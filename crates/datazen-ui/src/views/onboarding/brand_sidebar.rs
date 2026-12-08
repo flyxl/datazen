@@ -167,6 +167,8 @@ impl BrandSidebar {
             .child(
                 text(t("onboarding.sidebar.heading").to_owned())
                     .key("onboarding-sidebar-heading")
+                    .w_full()
+                    .wrap()
                     .font(TextStyle::new(19.5, 700.0).tracking(-0.4875))
                     .mb(9.0)
                     .color(k.c.text_base),
@@ -175,6 +177,8 @@ impl BrandSidebar {
             .child(
                 text(t("onboarding.sidebar.desc").to_owned())
                     .key("onboarding-sidebar-desc")
+                    .w_full()
+                    .wrap()
                     .font(TextStyle::new(10.125, 400.0).lh(16.7))
                     .mb(25.5)
                     .color(k.c.text_muted),

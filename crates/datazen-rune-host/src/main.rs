@@ -176,7 +176,10 @@ fn main() {
                 Box::new(datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)
                     .with_profile_archive(archive).with_native_mcp_listener())
             },
-            |main| datazen_rune_host::logging::start_gui(datazen_rune_host::tray::install(main)),
+            |main| {
+                let tray_available = !rune::is_headless() && datazen_rune_host::tray::install(main);
+                datazen_rune_host::logging::start_gui(tray_available);
+            },
         ).run();
         return;
     }
