@@ -15,23 +15,28 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::{AppState, constants::{APP_FONTS, APP_FONT_FAMILIES}, i18n::t, views::onboarding::{
-    SAMPLE_PRESET_SQL, OnboardingWizard, Step, WizardFooter, completed_onboarding_state,
-    wizard_state::{WizardAction, WizardState, wizard_reducer},
-    OnboardingWindow,
-    steps::sample_step::{SAMPLE_CONNECTION_NAME, SampleStepVm},
-    steps::{AiProviderStep, DoneStep, SampleStep, WelcomeStep},
-    use_detected_import_source::{DetectedImportSource, IMPORT_APP_ORDER, ImportProbe},
-    Entry, ImportSource,
-}};
 use crate::components::connection::connection_form_body::FormBodyVm;
+use crate::views::ai::model_profile_form::{ModelFormSelect, ModelProfileFormSlots};
+use crate::views::ai::use_model_profile_draft::{ModelProfileDraft, SaveRequest};
 use crate::views::onboarding::steps::import_step::ImportStepVm;
 use crate::views::onboarding::steps::manual_connection_step::ManualStepVm;
-use crate::views::settings::ai::model_profile_form::{ModelFormSelect, ModelProfileFormSlots};
-use crate::views::settings::ai::use_model_profile_draft::{ModelProfileDraft, SaveRequest};
+use crate::{
+    constants::{APP_FONTS, APP_FONT_FAMILIES},
+    i18n::t,
+    views::onboarding::{
+        completed_onboarding_state,
+        steps::sample_step::{SampleStepVm, SAMPLE_CONNECTION_NAME},
+        steps::{AiProviderStep, DoneStep, SampleStep, WelcomeStep},
+        use_detected_import_source::{DetectedImportSource, ImportProbe, IMPORT_APP_ORDER},
+        wizard_state::{wizard_reducer, WizardAction, WizardState},
+        Entry, ImportSource, OnboardingWindow, OnboardingWizard, Step, WizardFooter,
+        SAMPLE_PRESET_SQL,
+    },
+    AppState,
+};
 use datazen_ui_api::{AiModelProfile, BuiltinLanguage, DesktopAdapter};
 use rune::TextEdit;
-use rune::{App, AppHandle, AppSpec, Cx, El, WindowSpec, col};
+use rune::{col, App, AppHandle, AppSpec, Cx, El, WindowSpec};
 
 mod import;
 mod manual;
@@ -39,7 +44,12 @@ pub use import::{ImportPorts, PickedImport};
 
 pub type Proof = Arc<dyn std::any::Any + Send + Sync>;
 
-pub enum Choice { Skip, Sample, Manual(Proof), Import(Proof) }
+pub enum Choice {
+    Skip,
+    Sample,
+    Manual(Proof),
+    Import(Proof),
+}
 
 type Save = Box<dyn FnMut(i32, Choice) -> Result<Option<String>, ()>>;
 type Show = Box<dyn FnOnce(bool, Option<String>)>;
@@ -129,7 +139,9 @@ impl Journey {
 }
 
 fn open(s: &mut Journey) {
-    if s.show.is_none() { return; }
+    if s.show.is_none() {
+        return;
+    }
     // The deferred commit's payload: the sample's fixed publish, the manual
     // step's verified proof, or the import's verified pair. Every other
     // arrival (the skip paths) commits nothing.
@@ -156,16 +168,21 @@ fn open(s: &mut Journey) {
         _ => Choice::Skip,
     };
     let sample = matches!(&choice, Choice::Sample);
-    let Some(Ok(id)) = s.save.as_mut().map(|save| save(completed_onboarding_state().version, choice)) else {
+    let Some(Ok(id)) = s
+        .save
+        .as_mut()
+        .map(|save| save(completed_onboarding_state().version, choice))
+    else {
         s.error = true;
         return;
     };
     s.cancel = None;
-    if let Some(show) = s.show.take() { show(sample, id); }
+    if let Some(show) = s.show.take() {
+        show(sample, id);
+    }
 }
 
-fn view(s: &mut Journey, cx: &mut Cx<Journey>) -> El {
-    let _ = cx;
+fn view(s: &Journey, _cx: &mut Cx<Journey>) -> El {
     crate::i18n::with_language(s.locale.unwrap_or(BuiltinLanguage::English), || content(s))
 }
 
@@ -182,7 +199,11 @@ fn content(s: &Journey) -> El {
         .on_import(|s: &mut Journey| {
             // React's `importSource` seeding: a detected client becomes the
             // wizard's import source (the step's `initialSource` at mount).
-            let source = s.detected.detected().map(ImportSource::App).unwrap_or(ImportSource::File);
+            let source = s
+                .detected
+                .detected()
+                .map(ImportSource::App)
+                .unwrap_or(ImportSource::File);
             s.import_initial = source;
             import::reset(s, source);
             s.state = wizard_reducer(&s.state, &WizardAction::EnterImport);
@@ -200,7 +221,8 @@ fn content(s: &Journey) -> El {
                     // stays hidden (empty path) exactly like a pending seed.
                     s.sample_vm.seed_succeeded(String::new());
                 } else {
-                    s.sample_vm.seed_failed(t("onboarding.native.sampleUnavailable").to_owned());
+                    s.sample_vm
+                        .seed_failed(t("onboarding.native.sampleUnavailable").to_owned());
                 }
             }
             s.sample_requested = true;
@@ -217,8 +239,11 @@ fn content(s: &Journey) -> El {
     let ai = AiProviderStep::<Journey>::new(ai_slots()).build(s, dark, &mut layer);
     let done = done_step(s, dark);
     let footer = footer_step(s, dark);
-    let wizard = OnboardingWizard::<Journey>::new().step(s.state.step).entry(s.state.entry)
-        .has_credentials(s.ai_draft.has_credentials()).busy(s.ai_draft.saving)
+    let wizard = OnboardingWizard::<Journey>::new()
+        .step(s.state.step)
+        .entry(s.state.entry)
+        .has_credentials(s.ai_draft.has_credentials())
+        .busy(s.ai_draft.saving)
         .can_continue(match s.state.entry {
             // The machine's own helper: the import wrote (imported +
             // overwritten > 0).
@@ -228,13 +253,23 @@ fn content(s: &Journey) -> El {
             Entry::Manual => false,
         })
         .welcome(welcome)
-        .sample(sample).manual(manual::step(s, &mut layer)).import(import::step(s))
-        .ai(ai).done(done).footer(footer).build();
+        .sample(sample)
+        .manual(manual::step(s, &mut layer))
+        .import(import::step(s))
+        .ai(ai)
+        .done(done)
+        .footer(footer)
+        .build();
     let window = OnboardingWindow::<Journey>::new()
         .version(env!("CARGO_PKG_VERSION"))
         .wizard(wizard)
         .build(dark);
-    col().key("onboarding-root").w_full().h_full().child(window).children(layer)
+    col()
+        .key("onboarding-root")
+        .w_full()
+        .h_full()
+        .child(window)
+        .children(layer)
 }
 
 /// The footer per step: S0's skip-only bar, S1's back/skip with the Continue
@@ -268,37 +303,26 @@ fn footer_step(s: &Journey, dark: bool) -> El {
             // publish happens at open, so the completion uses SAVE_SUCCESS's
             // unconditional advance (carrying the connection name the done
             // summary reads — the machine's other step-1 exit).
-            .on_continue(|s| {
-                match s.state.entry {
-                    Entry::Import => {
-                        s.state = wizard_reducer(&s.state, &WizardAction::Continue);
-                    }
-                    Entry::Sample if s.sample_requested && s.sample_available => {
-                        s.state = wizard_reducer(&s.state, &WizardAction::SaveSuccess {
-                            connection_name: SAMPLE_CONNECTION_NAME.to_owned(),
-                        });
-                    }
-                    _ => {}
+            .on_continue(|s| match s.state.entry {
+                Entry::Import => {
+                    s.state = wizard_reducer(&s.state, &WizardAction::Continue);
                 }
+                Entry::Sample if s.sample_requested && s.sample_available => {
+                    s.state = wizard_reducer(
+                        &s.state,
+                        &WizardAction::SaveSuccess {
+                            connection_name: SAMPLE_CONNECTION_NAME.to_owned(),
+                        },
+                    );
+                }
+                _ => {}
             })
             .build(dark)
     } else if s.state.step == Step::S2 {
         WizardFooter::<Journey>::new(Step::S2)
             .show_finish(true)
             .busy(s.ai_draft.saving)
-            .on_back(|s| {
-                s.state = wizard_reducer(&s.state, &WizardAction::Back);
-                // React unmounted the step at S2; the way back remounts it
-                // fresh (the manual form resets, the import machinery
-                // re-seeds from the wizard's `importSource`).
-                if s.state.step == Step::S1 {
-                    match s.state.entry {
-                        Entry::Manual => manual::reset(s),
-                        Entry::Import => import::reset(s, s.import_initial),
-                        Entry::Sample => {}
-                    }
-                }
-            })
+            .on_back(back_from_ai_step)
             .on_skip(|s| s.state = wizard_reducer(&s.state, &WizardAction::Skip))
             .on_finish(finish_ai)
             .build(dark)
@@ -306,6 +330,19 @@ fn footer_step(s: &Journey, dark: bool) -> El {
         WizardFooter::<Journey>::new(Step::S0)
             .on_skip(|s| s.state = wizard_reducer(&s.state, &WizardAction::Skip))
             .build(dark)
+    }
+}
+
+/// The S2 Back action: return to S1 and remount that entry's local state,
+/// matching React's unmount/remount of the step component.
+fn back_from_ai_step(s: &mut Journey) {
+    s.state = wizard_reducer(&s.state, &WizardAction::Back);
+    if s.state.step == Step::S1 {
+        match s.state.entry {
+            Entry::Manual => manual::reset(s),
+            Entry::Import => import::reset(s, s.import_initial),
+            Entry::Sample => {}
+        }
     }
 }
 
@@ -326,8 +363,12 @@ fn leave_step_one(s: &mut Journey) {
 fn done_step(s: &Journey, dark: bool) -> El {
     let mut step = DoneStep::<Journey>::new()
         .entry(s.state.entry)
-        .ai_label(s.state.ai_label.clone()
-            .unwrap_or_else(|| t("onboarding.s3.aiNotConfigured").to_owned()))
+        .ai_label(
+            s.state
+                .ai_label
+                .clone()
+                .unwrap_or_else(|| t("onboarding.s3.aiNotConfigured").to_owned()),
+        )
         .ai_configured(s.state.ai_configured)
         .on_open(open);
     if let Some(result) = &s.state.import_result {
@@ -342,10 +383,17 @@ fn done_step(s: &Journey, dark: bool) -> El {
         // no error slot; React surfaces the failure through the wizard's
         // open handler before S3 is reached).
         let k = crate::ui::kit::kit(dark);
-        return col().key("onboarding-done-with-error").w_full().grow(1.0).min_h(0.0)
+        return col()
+            .key("onboarding-done-with-error")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
             .child(review)
-            .child(rune::text(t("onboarding.native.saveFailure").to_owned())
-                .key("onboarding-save-error").color(k.c.text_base));
+            .child(
+                rune::text(t("onboarding.native.saveFailure").to_owned())
+                    .key("onboarding-save-error")
+                    .color(k.c.text_base),
+            );
     }
     review
 }
@@ -365,7 +413,10 @@ fn ai_slots() -> ModelProfileFormSlots<Journey> {
         open: |s| s.ai_open,
         set_open: |s, value| s.ai_open = value,
         validating: |_| false,
-        config_error: |s| s.ai_error.then(|| t("settings.ai.nativeModelSaveFailed").to_owned()),
+        config_error: |s| {
+            s.ai_error
+                .then(|| t("settings.ai.nativeModelSaveFailed").to_owned())
+        },
         fetching_remote_models: |_| false,
         remote_models: |_| &[],
         providers: |_| &[],
@@ -384,12 +435,15 @@ fn ai_slots() -> ModelProfileFormSlots<Journey> {
         on_gate_api_retries: |s, value| s.ai_draft.set_gate_api_retries(value),
         on_gate_max_tool_tokens: |s, value| s.ai_draft.set_gate_max_tool_tokens(value),
         on_gate_max_tool_result_bytes: |s, value| s.ai_draft.set_gate_max_tool_result_bytes(value),
-        on_gate_max_tool_duration_secs: |s, value| s.ai_draft.set_gate_max_tool_duration_secs(value),
+        on_gate_max_tool_duration_secs: |s, value| {
+            s.ai_draft.set_gate_max_tool_duration_secs(value)
+        },
         on_db_policy_change: |s, value| s.ai_draft.set_gate_db_tool_policy(value),
         on_mcp_policy_change: |s, value| s.ai_draft.set_gate_mcp_tool_policy(value),
         on_toggle_default: |s| s.ai_draft.is_default = !s.ai_draft.is_default,
         on_toggle_sql_confirm: |s| {
-            s.ai_draft.set_gate_require_sql_confirm(!s.ai_draft.safety_gate.require_sql_confirm)
+            s.ai_draft
+                .set_gate_require_sql_confirm(!s.ai_draft.safety_gate.require_sql_confirm)
         },
         // The inline variant renders no action row of its own; the journey
         // footer's Finish is the primary action (the four stay wired to the
@@ -438,12 +492,21 @@ fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
     payload.is_default = Some(true);
     let name = payload.name.clone();
     s.ai_draft.begin_save();
-    let saved = s.ai_save.as_ref().map(|save| save(payload)).unwrap_or(Err(()));
+    let saved = s
+        .ai_save
+        .as_ref()
+        .map(|save| save(payload))
+        .unwrap_or(Err(()));
     s.ai_draft.end_save();
     match saved {
         Ok(()) => {
             s.ai_error = false;
-            s.state = wizard_reducer(&s.state, &WizardAction::Finish { ai_label: Some(name) });
+            s.state = wizard_reducer(
+                &s.state,
+                &WizardAction::Finish {
+                    ai_label: Some(name),
+                },
+            );
         }
         Err(()) => s.ai_error = true,
     }
@@ -453,85 +516,108 @@ pub fn first_run(
     sample_available: bool,
     import_ports: ImportPorts,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
-    /// The S2 save port (React's hook `onSave`): persists the configured
-    /// profile through the encrypted store Settings → AI reads.
+    // The S2 save port (React's hook `onSave`): persists the configured
+    // profile through the encrypted store Settings → AI reads.
     ai_save: impl Fn(AiModelProfile) -> Result<(), ()> + 'static,
-    /// T306's probe seam: does this client (`source_id`) have a supported
-    /// config on this machine, and where? `None` answers nothing detected.
+    // T306's probe seam: does this client (`source_id`) have a supported
+    // config on this machine, and where? `None` answers nothing detected.
     detect: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     save: impl FnMut(i32, Choice) -> Result<Option<String>, ()> + 'static,
     adapter: impl FnOnce() -> Box<dyn DesktopAdapter> + Send + 'static,
     ready: impl FnOnce(AppHandle<AppState>) + Send + 'static,
 ) -> App<AppState> {
     let mut main = super::app_with_adapter(Box::new(datazen_ui_api::UnimplementedAdapter))
-        .init(AppState::default).windowless().on_close(|_, tx| tx.quit());
+        .init(AppState::default)
+        .windowless()
+        .on_close(|_, tx| tx.quit());
     let owner = main.handle();
     let cancel = owner.clone();
     let child = App::new(AppSpec {
-        fonts: APP_FONTS, families: APP_FONT_FAMILIES, min_size: Some((640.,480.)),
-        ..AppSpec::new("Welcome to DataZen", (960.,720.), Journey::default, view)
+        fonts: APP_FONTS,
+        families: APP_FONT_FAMILIES,
+        min_size: Some((640., 480.)),
+        ..AppSpec::new("Welcome to DataZen", (960., 720.), Journey::default, view)
     });
     let child_handle = child.handle();
     let detect_child = child_handle.clone();
     let detect = Arc::new(detect);
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
-        .filter_map(|key| std::env::var(key).ok()).find(|value| !value.is_empty());
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty());
     let locale = if locale.is_some_and(|value| value.starts_with("zh")) {
         BuiltinLanguage::SimplifiedChinese
-    } else { BuiltinLanguage::English };
-    let child = child.init(move || {
-        let mut journey = Journey {
-            save: Some(Box::new(save)),
-            probe: Some(Arc::new(probe)),
-            detect: Some(detect.clone()),
-            ai_save: Some(Box::new(ai_save)),
-            import: import::ImportDraft::new(import_ports),
-            child: Some(child_handle.clone()),
-            sample_available,
-            locale: Some(locale),
-            show: Some(Box::new(move |prefill, sample| {
-                let handle = owner.clone();
-                owner.update(move |s, _| {
-                    *s = crate::bootstrap::start_shared_app_state(Some(adapter()));
-                    s.migration_window_opener = Some(handle.clone());
-                    #[cfg(target_os = "macos")]
-                    crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
-                    if let Some(id) = sample {
-                        if s.visible_connections().iter().any(|profile| profile.id == id && profile.engine == "sqlite") {
-                            s.open_connection(&id);
-                            s.onboarding_sample_open = s.connect_loading.map(|generation| (generation, id, prefill));
+    } else {
+        BuiltinLanguage::English
+    };
+    let child = child
+        .init(move || {
+            let mut journey = Journey {
+                save: Some(Box::new(save)),
+                probe: Some(Arc::new(probe)),
+                detect: Some(detect.clone()),
+                ai_save: Some(Box::new(ai_save)),
+                import: import::ImportDraft::new(import_ports),
+                child: Some(child_handle.clone()),
+                sample_available,
+                locale: Some(locale),
+                show: Some(Box::new(move |prefill, sample| {
+                    let handle = owner.clone();
+                    owner.update(move |s, _| {
+                        *s = crate::bootstrap::start_shared_app_state(Some(adapter()));
+                        s.migration_window_opener = Some(handle.clone());
+                        #[cfg(target_os = "macos")]
+                        crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
+                        if let Some(id) = sample {
+                            if s.visible_connections()
+                                .iter()
+                                .any(|profile| profile.id == id && profile.engine == "sqlite")
+                            {
+                                s.open_connection(&id);
+                                s.onboarding_sample_open = s
+                                    .connect_loading
+                                    .map(|generation| (generation, id, prefill));
+                            }
                         }
-                    }
-                    ready(handle.clone());
-                    handle.open();
-                    child_handle.close();
+                        ready(handle.clone());
+                        handle.open();
+                        child_handle.close();
+                    });
+                })),
+                cancel: Some(Box::new(move || cancel.quit())),
+                ..Default::default()
+            };
+            // The wizard's hook mount: `useModelProfileDraft({ profile: null })`
+            // — the fresh add-mode draft (the store assigns the identity).
+            journey.ai_draft.reseed(None, "", &[]);
+            // T306's pre-check: one probe round over the known clients (React
+            // fires the five invokes on mount); the report lands through the
+            // child handle (the probe-thread precedent). A failed spawn
+            // degrades to "nothing detected" — the round's loading must still
+            // end so the welcome card keeps its generic copy.
+            let round = journey.detected.resync_detection(true);
+            let detect_round = detect.clone();
+            let spawned = std::thread::Builder::new()
+                .name("onboarding-import-detect".into())
+                .spawn(move || {
+                    let results: Vec<ImportProbe> = IMPORT_APP_ORDER
+                        .iter()
+                        .map(|app| ImportProbe::Fulfilled {
+                            found: detect_round(app.source_id()).is_some(),
+                        })
+                        .collect();
+                    detect_child.update(move |s, _| s.detected.report_probes(round, &results));
                 });
-            })),
-            cancel: Some(Box::new(move || cancel.quit())),
-            ..Default::default()
-        };
-        // The wizard's hook mount: `useModelProfileDraft({ profile: null })`
-        // — the fresh add-mode draft (the store assigns the identity).
-        journey.ai_draft.reseed(None, "", &[]);
-        // T306's pre-check: one probe round over the known clients (React
-        // fires the five invokes on mount); the report lands through the
-        // child handle (the probe-thread precedent). A failed spawn
-        // degrades to "nothing detected" — the round's loading must still
-        // end so the welcome card keeps its generic copy.
-        let round = journey.detected.resync_detection(true);
-        let detect_round = detect.clone();
-        let spawned = std::thread::Builder::new().name("onboarding-import-detect".into())
-            .spawn(move || {
-                let results: Vec<ImportProbe> = IMPORT_APP_ORDER.iter()
-                    .map(|app| ImportProbe::Fulfilled { found: detect_round(app.source_id()).is_some() })
-                    .collect();
-                detect_child.update(move |s, _| s.detected.report_probes(round, &results));
-            });
-        if spawned.is_err() {
-            journey.detected.report_probes(round, &[]);
-        }
-        journey
-    }).on_close(|s, _| { if let Some(cancel) = s.cancel.take() { cancel(); } });
+            if spawned.is_err() {
+                journey.detected.report_probes(round, &[]);
+            }
+            journey
+        })
+        .on_close(|s, _| {
+            if let Some(cancel) = s.cancel.take() {
+                cancel();
+            }
+        });
     main.window(WindowSpec::from_app("onboarding", child).on_created(|window| window.center()));
     main
 }
@@ -539,21 +625,37 @@ pub fn first_run(
 /// Consume only the exact job's result, including failures. An unrelated late
 /// result cannot borrow the sample's editor directive.
 pub(crate) fn take_sample_open(state: &mut AppState, generation: u32, id: &str) -> Option<bool> {
-    if state.onboarding_sample_open.as_ref().is_some_and(|(owned, _, _)| *owned == generation) {
-        return state.onboarding_sample_open.take().and_then(|(_, owned_id, prefill)| (owned_id == id).then_some(prefill));
+    if state
+        .onboarding_sample_open
+        .as_ref()
+        .is_some_and(|(owned, _, _)| *owned == generation)
+    {
+        return state
+            .onboarding_sample_open
+            .take()
+            .and_then(|(_, owned_id, prefill)| (owned_id == id).then_some(prefill));
     }
     None
 }
 
 pub(crate) fn prefill_sample(state: &mut AppState, id: &str) -> bool {
-    if !state.desktop_connection.as_deref().is_some_and(|current| current == id) {
+    if !state
+        .desktop_connection
+        .as_deref()
+        .is_some_and(|current| current == id)
+    {
         return false;
     }
     let target = state.desktop.native_query_database_context();
-    if target.as_ref().is_some_and(|target| target.current.connection_id != id) {
+    if target
+        .as_ref()
+        .is_some_and(|target| target.current.connection_id != id)
+    {
         return false;
     }
-    let Some(tab) = state.open_query_tab("Query") else { return false; };
+    let Some(tab) = state.open_query_tab("Query") else {
+        return false;
+    };
     if let Some(target) = target {
         state.query_database_targets.insert(tab, target.current);
     }
@@ -571,10 +673,17 @@ mod tests {
     fn step_two(saved: Rc<RefCell<Vec<AiModelProfile>>>, ok: bool) -> Journey {
         let port = move |profile: AiModelProfile| {
             saved.borrow_mut().push(profile);
-            if ok { Ok(()) } else { Err(()) }
+            if ok {
+                Ok(())
+            } else {
+                Err(())
+            }
         };
         Journey {
-            state: WizardState { step: Step::S2, ..WizardState::initial() },
+            state: WizardState {
+                step: Step::S2,
+                ..WizardState::initial()
+            },
             ai_save: Some(Box::new(port)),
             ..Default::default()
         }
@@ -590,7 +699,10 @@ mod tests {
         assert_eq!(s.state.step, Step::S3);
         assert!(!s.state.ai_configured);
         assert_eq!(s.state.ai_label, None);
-        assert!(saved.borrow().is_empty(), "nothing may persist without credentials");
+        assert!(
+            saved.borrow().is_empty(),
+            "nothing may persist without credentials"
+        );
     }
 
     #[test]
@@ -619,7 +731,11 @@ mod tests {
         let mut s = step_two(saved.clone(), false);
         s.ai_draft.api_key = TextEdit::new("sk-test".to_owned());
         finish_ai(&mut s);
-        assert_eq!(s.state.step, Step::S2, "a failed save keeps the journey on step 2");
+        assert_eq!(
+            s.state.step,
+            Step::S2,
+            "a failed save keeps the journey on step 2"
+        );
         assert!(!s.state.ai_configured);
         assert!(s.ai_error);
         assert_eq!(saved.borrow().len(), 1, "the port ran once");
@@ -629,11 +745,15 @@ mod tests {
     #[test]
     fn the_s2_back_remounts_the_step_one_halves() {
         let mut s = Journey {
-            state: WizardState { step: Step::S2, entry: Entry::Manual, ..WizardState::initial() },
+            state: WizardState {
+                step: Step::S2,
+                entry: Entry::Manual,
+                ..WizardState::initial()
+            },
             ..Default::default()
         };
         s.manual_form.name = TextEdit::new("Draft".to_owned());
-        s.state = wizard_reducer(&s.state, &WizardAction::Back);
+        back_from_ai_step(&mut s);
         assert_eq!(s.state.step, Step::S1);
         // React unmounted the manual step at S2 — the form starts fresh.
         assert_eq!(s.manual_form.name.text, "");
