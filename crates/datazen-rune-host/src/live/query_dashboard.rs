@@ -42,9 +42,24 @@ struct CachedChart {
 pub(super) struct QueryDashboard {
     sources: Mutex<VecDeque<(NativeQueryArtifact, Arc<str>)>>,
     charts: Mutex<HashMap<String, CachedChart>>,
+    bar_alerts: Mutex<HashMap<u64, (u32, bool, i64)>>,
 }
 
 impl QueryDashboard {
+    pub(super) fn bar_alert(&self, id: u64, generation: u32) -> bool {
+        self.bar_alerts.lock().is_ok_and(|alerts| alerts.get(&id).is_some_and(|(current, fired, _)| *current == generation && *fired))
+    }
+
+    pub(super) fn accept_bar_alert(&self, id: u64, generation: u32, fired: bool) {
+        if let Ok(mut alerts) = self.bar_alerts.lock() {
+            alerts.insert(id, (generation, fired, chrono::Utc::now().timestamp_millis()));
+        }
+    }
+
+    pub(super) fn bar_observed_at(&self, id: u64) -> Option<i64> {
+        self.bar_alerts.lock().ok()?.get(&id).map(|(_, _, observed)| *observed)
+    }
+
     pub(super) fn remember(&self, source: &NativeQueryArtifact, sql: &str) {
         if sql.len() > MAX_QUERY_TEXT_BYTES {
             return;
@@ -225,7 +240,7 @@ pub(super) fn capture_error(error: live_query_export::RetainedTableError) -> Nat
 
 // Fingerprint the exact read recipe and profile endpoint. Credentials,
 // cosmetic preferences and transient revision counters never enter this seal.
-fn refresh_binding(
+pub(super) fn refresh_binding(
     profile: &datazen_driver_api::ConnectionConfig,
     database: Option<&str>,
     sql: &str,
@@ -330,8 +345,11 @@ pub(super) async fn refresh(
         row_count: page.total_rows,
         writable_keys: Vec::new(),
     };
-    live_query_export::retained_table(runtime, &source, CHART_ROWS)
+    let table = live_query_export::retained_table(runtime, &source, CHART_ROWS)
         .await.map_err(capture_error)?;
+    let alert = record.alert.as_ref().and_then(|rule| evaluate_alert(
+        rule, &table.columns.iter().map(|column| column.name.clone()).collect::<Vec<_>>(), &table.rows,
+    ));
     let profile = refresh_profile(service, connection).await?;
     if profiles.revision_of(connection) != revision.get()
         || refresh_binding(&profile, recipe.database.as_deref(), sql) != binding
@@ -343,7 +361,7 @@ pub(super) async fn refresh(
     {
         return Err(Error::PermissionDenied);
     }
-    dashboards.update_query_refresh(request, &record, source, binding)
+    dashboards.update_query_refresh_with_alert(request, &record, source, binding, alert)
 }
 
 // None means a genuine success: the caller must still obtain and verify the
@@ -388,4 +406,80 @@ fn query_error(error: datazen::shared::error::ApiError) -> NativeDashboardCaptur
         ApiErrorCode::ConfigRevisionMismatch => NativeDashboardCaptureError::PermissionDenied,
         _ => NativeDashboardCaptureError::Unavailable,
     }
+}
+
+/// The report editor refreshes the persisted source even when the navigator
+/// still has a different connection open.
+pub(super) async fn refresh_saved_sql(
+    runtime: &Arc<RuntimeConnectionUseCases>,
+    profiles: &crate::backend::HostProfiles,
+    service: &ConnectionService,
+    workflows: &WorkflowRegistry,
+    dashboards: &crate::dashboards::FileDashboardStore,
+    id: u64,
+) -> Result<SavedSqlResult, String> {
+    let scope = crate::dashboards::host_scope();
+    let board_id = dashboards.legacy_chart_board(id)?;
+    let unavailable = || "The saved SQL report is unavailable.".to_owned();
+    let board = super::dashboard_rules::get_dashboard(&scope, dashboards, &board_id)
+        .map_err(|_| unavailable())?;
+    let mut matches = board.widgets.iter().filter(|widget| crate::dashboards::widget_ui_id(&widget.id) == id);
+    let widget = matches.next().filter(|widget| board.enabled && widget.enabled).ok_or_else(unavailable)?;
+    if matches.next().is_some() { return Err(unavailable()); }
+    let recipe = workflows.get(&scope, &widget.workflow_id).await
+        .filter(crate::dashboards::stock_sql_add::is_generated_sql_definition).ok_or_else(unavailable)?;
+    let source = crate::dashboards::report_edit::source(&recipe).ok_or_else(unavailable)?;
+    let revision = Counter::new(profiles.revision_of(&source.connection_id));
+    let profile = refresh_profile(service, &source.connection_id).await.map_err(|_| unavailable())?;
+    if !ScriptDialect::linked_driver(&profile.database_type)
+        .is_some_and(|dialect| dialect.is_single_read_select(&source.sql)) {
+        return Err("The saved dashboard refresh requires a single read-only SELECT.".into());
+    }
+    let context = crate::host_request_context();
+    let token = runtime.issue_submission_token(context, IdempotentOperation::ExecuteAtTarget, None)
+        .await.map_err(|_| unavailable())?;
+    let receipt = runtime.execute_at_target(context, ExecuteAtTargetRequest {
+        target: ExecutionTarget::new(
+            ConnectionId::new(&source.connection_id),
+            NamespaceTarget::new(source.database, None, None, Vec::new()),
+        ),
+        expected_config_revision: revision,
+        call: CommandCall { command: "query".into(), input: serde_json::json!({"sql": source.sql}) },
+        idempotency_key: token.idempotency_key,
+    }).await.map_err(|_| unavailable())?;
+    let mut pages = ResultPages::new(1, false, None, false);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    live_query_command::capture(runtime, &receipt.execution_id, &stop, |_| {}, |output| pages.push(output))
+        .await.map_err(|_| "The saved report query failed.".to_owned())?;
+    let page = pages.finish().map_err(|_| unavailable())?.into_iter().next().ok_or_else(unavailable)?.page.page;
+    if page.columns.len() < 2 {
+        return Err("The saved report query needs a label and a value column.".into());
+    }
+    let alert = widget.alert.as_ref().and_then(|rule| evaluate_alert(rule, &page.columns,
+        &page.rows.iter().map(|row| row.iter().cloned().map(serde_json::Value::String).collect()).collect::<Vec<_>>(),
+    ));
+    let bars = page.rows.into_iter().filter_map(|row| {
+        let mut cells = row.into_iter();
+        Some((cells.next()?, cells.next()?.trim().parse().unwrap_or(0)))
+    }).collect();
+    Ok(SavedSqlResult { bars, alert, board_id, widget_id: widget.id.clone(), workflow_id: widget.workflow_id.clone() })
+}
+
+pub(super) struct SavedSqlResult {
+    pub(super) bars: Vec<(String, u32)>,
+    pub(super) alert: Option<(bool, f64)>,
+    pub(super) board_id: String,
+    pub(super) widget_id: String,
+    pub(super) workflow_id: String,
+}
+
+fn evaluate_alert(
+    rule: &datazen::dashboard::domain::types::AlertRule,
+    columns: &[String],
+    rows: &[Vec<serde_json::Value>],
+) -> Option<(bool, f64)> {
+    use datazen::dashboard::application::alert::{alert_op_str, eval_threshold, extract_metric};
+    let value = extract_metric(columns, rows, rule)?;
+    if !value.is_finite() { return None; }
+    Some((eval_threshold(value, alert_op_str(rule.op), rule.threshold), value))
 }

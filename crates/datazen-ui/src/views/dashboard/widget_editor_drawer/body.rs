@@ -110,7 +110,8 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         // siblings of the column (the fragment), the workflow branch is its
         // own `space-y-2` block.
         if self.state.hidden_mode() {
-            body = body.child(self.connection_block(k, layer)).child(self.sql_block(k));
+            body = body.child(self.connection_block(k, layer))
+                .children(self.database_field.iter().cloned()).child(self.sql_block(k));
         } else {
             body = body.child(self.workflow_block(k, layer));
         }
@@ -121,9 +122,10 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         if let Some(card) = self.monitor_card(dark) {
             body = body.child(card);
         }
-        body = body
-            .child(self.enabled_row(k))
-            .child(self.view_mode_block(k, layer));
+        body = body.child(self.enabled_row(k));
+        if self.show_view_mode {
+            body = body.child(self.view_mode_block(k, layer));
+        }
         // React's `draft.viewMode === 'chart' && draft.chartConfig` gate.
         if self.state.draft.view_mode == TileViewMode::Chart {
             if let Some((columns, preview)) = &self.stock_axes {
@@ -149,11 +151,16 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The title `Input` — the kit field at React's `h-10` in the mono face.
     fn title_field(&self, dark: bool) -> El {
-        let mut field = TextField::new("widget-editor-title-field", &self.state.title_edit)
+        let key = if self.edit_modal { "dashboard-widget-title-input" } else { "widget-editor-title-field" };
+        let mut field = TextField::new(key, &self.state.title_edit)
             .text_style(MONO_INPUT)
             .height(INPUT_H)
             .w_full()
             .placeholder(t("dashboard.widgetTitlePlaceholder"));
+        if self.edit_modal {
+            let k = crate::ui::kit::kit(dark);
+            field = field.fill(k.c.page).radius(k.radius.md).border(1.0, k.c.border_base);
+        }
         match &self.state_fn {
             Some(state_fn) => {
                 let edit_fn = Rc::clone(state_fn);
@@ -167,6 +174,23 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 // out (a documented rendering, not a crash).
                 field = field.disabled(true);
             }
+        }
+        if let (true, Some(save), Some(close)) = (self.edit_modal, &self.on_save, &self.on_close) {
+            let (save, close, state_fn) = (Rc::clone(save), Rc::clone(close), self.state_fn.clone());
+            field = field.on_key(move |state, event, tx| {
+                if !tx.by_keys() || event.mods != rune::Mods::default() ||
+                    !matches!(event.key, rune::Key::Enter | rune::Key::Escape) {
+                    return false;
+                }
+                if let Some(form) = state_fn.as_ref().map(|get| get(state)) {
+                    if form.title_edit.preedit().is_some() { return false; }
+                    if !tx.key_repeat() {
+                        if event.key == rune::Key::Escape { close(state, tx); }
+                        else if let Some(payload) = form.save_payload() { save(state, payload, tx); }
+                    }
+                }
+                true
+            });
         }
         field.build(dark)
     }
@@ -414,8 +438,14 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// interval mode; see [`super::WidgetEditorDrawerState::monitor_card_pair`]).
     fn monitor_card(&self, dark: bool) -> Option<El> {
         self.state.monitor_card_pair()?;
+        // Hosts without a monitor authorization port render the saved refresh
+        // policy without an inert authorize/revoke action.
+        if self.edit_modal && self.on_monitor_authorize.is_none() {
+            return Some(text(t("dashboard.nativeIntervalAuthorizationUnavailable")).role("status")
+                .font(type_hint()).color(crate::ui::kit::kit(dark).c.text_muted).wrap());
+        }
         let mut card = MonitorScheduleAuthorization::<S>::new(&self.state.monitor, self.now_ms)
-            .dirty(self.state.is_dirty());
+            .dirty(self.monitor_dirty || self.state.is_dirty());
         if let Some(authorize) = &self.on_monitor_authorize {
             let authorize = Rc::clone(authorize);
             card = card.on_authorize(move |s: &mut S| authorize(s));
@@ -504,7 +534,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 state.draft.chart_config.get_or_insert_with(Default::default).y_axes = vec![value.to_owned()];
                 state.open_select = None;
             }, k, layer);
-        row().w_full().gap(8.0).child(x).child(y)
+        col().w_full().gap(BODY_GAP)
+            .child(label_block("widget-editor-stock-x-field", t("chart.xAxis"), k, x))
+            .child(label_block("widget-editor-stock-y-field", t("dashboard.yAxis"), k, y))
     }
 
     /// The y-axes `Input` (placeholder `v, count`) — React's

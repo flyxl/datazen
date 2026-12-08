@@ -1,6 +1,6 @@
 //! Transient shell feedback stays attached to the active main window.
 
-use rune::{col, El, Tx};
+use rune::{El, Tx, col};
 use rune_kit::{ToastEffect, ToastEvent, ToastPage};
 
 use crate::i18n::t;
@@ -13,8 +13,14 @@ pub(crate) struct ShellFeedback {
     hovered: Option<String>,
     hint: Option<String>,
     pending_stop_error: bool,
-    notices: ToastHost<()>,
+    notices: ToastHost<Notice>,
+    pending_monitor: Vec<(String, String)>,
     now: f64,
+}
+
+enum Notice {
+    WindowQueryStop,
+    Dashboard { title: String, body: String },
 }
 
 impl Default for ShellFeedback {
@@ -25,6 +31,7 @@ impl Default for ShellFeedback {
             hint: None,
             pending_stop_error: false,
             notices: ToastHost::new(),
+            pending_monitor: Vec::new(),
             now: 0.0,
         }
     }
@@ -41,6 +48,10 @@ impl ShellFeedback {
 
     pub(crate) fn show_hint(&self, key: &str) -> bool {
         self.hint.as_deref() == Some(key)
+    }
+
+    pub(crate) fn dashboard_notification(&mut self, title: String, body: String) {
+        self.pending_monitor.push((title, body));
     }
 
     pub(crate) fn stop_failed(&mut self) {
@@ -110,7 +121,17 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx, covered: bool) -
         apply_effects(
             feedback
                 .notices
-                .show("window-query-stop", (), Some(7.0), now),
+                .show("window-query-stop", Notice::WindowQueryStop, Some(7.0), now),
+            tx,
+        );
+        dirty = true;
+    }
+    for (title, body) in std::mem::take(&mut feedback.pending_monitor) {
+        let key = format!("dashboard-monitor-{title}-{body}");
+        apply_effects(
+            feedback
+                .notices
+                .show(key, Notice::Dashboard { title, body }, Some(12.0), now),
             tx,
         );
         dirty = true;
@@ -138,10 +159,16 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
     let k = kit(state.dark_theme());
     let region = feedback.notices.render(k, |entry| {
         let id = entry.id;
-        Toast::new(
-            format!("shell-stop-error-{id}"),
-            t("query.session.closeWindowStopFailed"),
-        )
+        match &entry.options {
+            Notice::WindowQueryStop => Toast::new(
+                format!("shell-stop-error-{id}"),
+                t("query.session.closeWindowStopFailed"),
+            ),
+            Notice::Dashboard { title, body } => {
+                Toast::new(format!("dashboard-monitor-notice-{id}"), title.clone())
+                    .description(body.clone())
+            }
+        }
         .on_close(move |state: &mut AppState| {
             let feedback = &mut state.shell_feedback;
             feedback.notices.dismiss(id, feedback.now);

@@ -79,7 +79,9 @@ pub fn dashboards_page(
         }
     }
     if state.stock_sql_prepare_failed {
-        page = page.child(Button::new(t("common.cancel")).on_press(|s: &mut AppState| s.cancel_native_dashboard_report()).build(k));
+        page = page.child(Button::new(t("common.cancel"))
+            .on_press(|s: &mut AppState| s.cancel_native_dashboard_report())
+            .build(k).key("dashboard-report-prepare-cancel"));
     }
     if let Some(error) = state.widget_error.as_ref().filter(|_| !typed && (!native || state.dashboard_report_open)) {
         page = page.child(
@@ -99,12 +101,16 @@ pub fn dashboards_page(
     // In the real board Add is the final grid cell, including when no
     // reports exist; opening an inline draft suppresses just that cell.
     if let Some(board) = &board {
-        if state.desktop.supports_native_legacy_dashboard_report() {
+        if state.desktop.supports_native_dashboard_widget_title_edit() {
             use super::dashboard::native_widget_edit;
-            body_overlays.extend(native_widget_edit::overlay(state, &board.id, dark, k));
+            let edit = native_widget_edit::overlay(state, &board.id, dark, k, body_overlays);
+            body_overlays.extend(edit);
             page = page.children(native_widget_edit::notice(state, &board.id, k));
         }
-        return page.child(native_report_grid(state, board, &widgets, theme, k));
+        let history = state.desktop.read_native_dashboard(&board.id).ok().flatten().and_then(|readback| {
+            super::dashboard::native_query_history::overlay(state, &board.id, &readback.widgets, dark, k)
+        });
+        return page.child(native_report_grid(state, board, &widgets, theme, k)).children(history);
     }
     if widgets.is_empty() {
         // The demo's original widget-empty treatment.
@@ -209,6 +215,21 @@ fn native_report_grid(
                                 .wrap().color(k.c.text_muted)),
                         }
                     });
+                    let report = if state.desktop.supports_native_dashboard_sql_add()
+                        && !state.desktop.supports_native_legacy_dashboard_report()
+                    {
+                        let edit = exact.and_then(|exact| super::dashboard::native_widget_edit::button(
+                            state, &board.id, exact, datazen_ui_api::native_dashboard_widget_edit::Source::SavedSqlReport, k,
+                        ));
+                        let body = exact.and_then(|identity| scheduled_report_chart(state, &board.id, identity, widget.id, theme, k))
+                            .unwrap_or_else(|| bar_chart(state, widget.id, theme));
+                        let history = exact.filter(|identity| state.desktop.native_dashboard_query_run_scope(
+                            &board.id, &identity.id, &identity.workflow_id).is_some())
+                            .map(|identity| super::dashboard::native_query_history::button(&board.id, identity, k));
+                        Some((Some(row().gap(4.0).children(history).children(edit)), body))
+                    } else {
+                        report
+                    };
                     report_tile(state, widget, theme, k, true, delete, report)
                 },
                 None => add_report_tile(k, width),
@@ -294,7 +315,13 @@ fn native_report_toolbar(
         // No fake action when there is nothing to refresh.
         refresh = refresh.disabled(true);
     } else {
-        refresh = refresh.on_press(|state: &mut AppState| state.refresh_widget_bars());
+        refresh = refresh.on_press(|state: &mut AppState| {
+            if state.desktop.supports_native_dashboard_sql_add() {
+                state.refresh_visible_dashboard_reports(false);
+            } else {
+                state.refresh_widget_bars();
+            }
+        });
     }
     report_toolbar(state, board, count, k, dark).child(refresh.build(k).key("widget-refresh"))
 }
@@ -465,8 +492,44 @@ mod legacy_basic_locale_tests {
 /// from the widget's cache entry — the render never queries the widget's
 /// data; a read in flight, its failure sentence or the not-loaded hint
 /// each say themselves instead of a phantom empty chart.
+pub(super) fn scheduled_report_chart(state: &AppState, board: &str,
+    widget: &datazen_ui_api::NativeDashboardWidgetIdentity, native_id: u64,
+    theme: tok::Theme, k: &rune_kit::Kit) -> Option<El> {
+    use datazen_ui_api::NativeDashboardQueryRunStatus as Status;
+    let run = state.desktop.latest_native_dashboard_scheduled_run(board, &widget.id, &widget.workflow_id)?;
+    let body = match run.summary.status {
+        Status::SqlError => text(t("dashboard.runError")).role("status").color(k.c.danger.fg),
+        Status::Timeout => text(t("dashboard.runTimeout")).role("status").color(k.c.danger.fg),
+        Status::Succeeded => {
+            let bars: Vec<_> = run.table.rows.iter().filter_map(|row| {
+                let label = row.first()?;
+                let label = label.as_str().map_or_else(|| label.to_string(), str::to_owned);
+                let value = row.get(1)?;
+                let value = value.as_u64().and_then(|n| u32::try_from(n).ok())
+                    .or_else(|| value.as_str()?.trim().parse().ok()).unwrap_or(0);
+                Some((label, value))
+            }).collect();
+            render_bars(&bars, native_id, theme, 120.0)
+        }
+    };
+    Some(col().key("dashboard-scheduled-result").w_full()
+        .children(run.alert_fired.then(|| report_alert_badge(k.c.text_base))).child(body))
+}
+
 pub fn bar_chart(state: &AppState, id: u64, theme: tok::Theme) -> El {
-    bar_chart_sized(state, id, theme, 120.0)
+    let chart = bar_chart_sized(state, id, theme, 120.0);
+    if state.widget_bars.get(&id).is_some_and(|result| !result.loading
+        && state.desktop.native_dashboard_bar_alert_fired(id, result.generation)) {
+        col().w_full().child(report_alert_badge(theme.text_secondary)).child(chart)
+    } else {
+        chart
+    }
+}
+
+pub(super) fn report_alert_badge(color: Color) -> El {
+    row().key("dashboard-report-alert-fired").role("status").shrink().gap(4.0).center_y()
+        .child(icon(&crate::icons::ICON_ALERT_TRIANGLE, 14.0).color(color))
+        .child(text(t("dashboard.alertFired")).font(type_::LABEL).color(color))
 }
 
 pub(super) fn bar_chart_sized(state: &AppState, id: u64, theme: tok::Theme, chart_height: f32) -> El {
@@ -502,6 +565,10 @@ pub(super) fn bar_chart_sized(state: &AppState, id: u64, theme: tok::Theme, char
         .get(&id)
         .and_then(|entry| entry.bars.clone())
         .unwrap_or_default();
+    render_bars(&bars, id, theme, chart_height)
+}
+
+fn render_bars(bars: &[(String, u32)], id: u64, theme: tok::Theme, chart_height: f32) -> El {
     let max = bars
         .iter()
         .map(|(_, value)| *value)
@@ -513,7 +580,7 @@ pub(super) fn bar_chart_sized(state: &AppState, id: u64, theme: tok::Theme, char
         .w_full()
         .h(chart_height)
         .gap(10.0);
-    for (label, value) in &bars {
+    for (label, value) in bars {
         let height = if *value == 0 {
             2.0
         } else {

@@ -151,6 +151,7 @@ mod live_transfer;
 mod live_transfer_scope;
 #[path = "live/query_dashboard.rs"]
 mod query_dashboard;
+pub(crate) mod report_monitor;
 #[cfg(test)]
 #[path = "live/query_dashboard_tests.rs"]
 mod query_dashboard_tests;
@@ -394,6 +395,7 @@ enum HostJob {
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
     RunNativeIntegerTable(legacy_dashboard_report::stock::Packet),
     RefreshNativeDashboardQuery(datazen_ui_api::NativeDashboardQueryRefresh),
+    RefreshNativeDashboardSql { generation: u32, id: u64 },
     /// One widget's chart bars (E2): the widget's query runs over the live
     /// session the worker owns.
     WidgetBars {
@@ -492,6 +494,9 @@ type StructureFkSidecar = (
 
 /// A finished job on the answer channel.
 enum HostAnswer {
+    DashboardScheduleUpdated,
+    DashboardNotification { title: String, body: String },
+
     TableReadPreview {
         epoch: u64,
         result: Result<datazen_ui_api::NativeAppliedTablePlan, String>,
@@ -612,6 +617,7 @@ enum HostAnswer {
         generation: u32,
         id: u64,
         bars: Result<Vec<(String, u32)>, String>,
+        alert_fired: bool,
     },
     /// One table's inbound references (or its failure sentence) (E3).
     InboundRefs {
@@ -703,6 +709,7 @@ struct LiveSession {
     /// The configured database passed the live catalog check, or the catalog
     /// offered exactly one namespace; a multi-database fallback is not a choice.
     dashboard_save_database_verified: bool,
+    dashboard_databases: Vec<String>,
     sqlite_backup_identity: Option<String>,
     // Immutable provenance for this open. Never refresh from the current
     // profile on a report click, including after an object-filter save.
@@ -773,7 +780,7 @@ struct BasicDashboardSqlPreflight {
     lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
     board: crate::dashboards::stock_sql_add::BoardLease,
     session: QueuedSqlOwner,
-    namespace: String,
+    databases: datazen_ui_api::native_dashboard_sql_add::DatabaseOptions,
     profile_revision: u64,
 }
 
@@ -1279,6 +1286,7 @@ pub struct LiveAdapter {
     import_next_handle: std::sync::atomic::AtomicU64,
     /// The dashboard rows' file store (N13); the widget use case runs over
     /// it and the registry.
+    report_monitor: Option<Arc<report_monitor::Authority>>,
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     dashboard_manual_report: Option<NativeManualReportDraft>,
@@ -1523,10 +1531,9 @@ impl LiveAdapter {
         });
         // N5: the execution runtime over the three host parts, sharing the
         // one repository with the adapter's connection use case.
-        let (runtime, backend, profiles) = crate::backend::assemble_runtime(
-            Arc::clone(&registry),
-            Arc::clone(&repository),
-            data_dir,
+        let monitor_policy = Arc::new(std::sync::OnceLock::new());
+        let (runtime, backend, profiles) = crate::backend::assemble_runtime_with_monitor(
+            Arc::clone(&registry), Arc::clone(&repository), data_dir, monitor_policy.clone(),
         );
         let adapter_registry = Arc::clone(&registry);
         let jobs = Arc::new(crate::jobs::HostJobs::new());
@@ -1606,6 +1613,14 @@ impl LiveAdapter {
             crate::dashboards::FileDashboardStore::open(&data_dir.join("dashboards.json"))
                 .expect("the dashboard store opens"),
         );
+        let report_monitor = report_monitor::Authority::open(&data_dir.join("dashboard-monitor.sqlite3"),
+            dashboard_store.clone(), workflow_store.clone(), service.clone(), profiles.clone());
+        if let Some(authority) = report_monitor.as_ref() {
+            let _ = monitor_policy.set(authority.clone());
+        }
+        let monitor_host = report_monitor.as_ref().map(|authority| report_monitor::execution::Host::new(
+            authority.clone(), runtime.clone(), settings_document.clone(), answer_tx.clone(),
+        ));
         // T3: the snippets' file store.
         let snippets = Arc::new(
             crate::snippets::FileSnippets::open(&data_dir.join("snippets.json"))
@@ -1857,10 +1872,12 @@ impl LiveAdapter {
                                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
                                 HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(
                                     legacy_dashboard_report::stock::Answer::unavailable(packet)),
-                                HostJob::WidgetBars { generation, id, .. } => HostAnswer::WidgetBars {
+                                HostJob::WidgetBars { generation, id, .. } |
+                                HostJob::RefreshNativeDashboardSql { generation, id } => HostAnswer::WidgetBars {
                                     generation,
                                     id,
                                     bars: Err(format!("the job runtime did not start: {error}")),
+                                    alert_fired: false,
                                 },
                                 HostJob::InboundRefs { generation, .. } => HostAnswer::InboundRefs {
                                     generation,
@@ -2000,6 +2017,9 @@ impl LiveAdapter {
                 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
                 let mut workflow_projection_proof: Option<(workflow_widget_ui::Ticket,
                     QueuedSqlOwner, Arc<datazen_driver_sqlite::ProjectionMainProof>)> = None;
+                // Independent of the active page; the worker keeps its Tokio
+                // runtime live even while waiting for UI jobs.
+                let monitor_engine = monitor_host.as_ref().map(|host| host.start(&runtime));
                 while let Some(job) = runtime.block_on(job_rx.recv()) {
                     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
                     if workflow_projection_proof.as_ref().is_some_and(|(_, owner, proof)| {
@@ -2555,10 +2575,18 @@ impl LiveAdapter {
                             HostAnswer::Structure { generation, table, structure, fk_actions }
                         }
                         HostJob::RefreshNativeDashboardQuery(request) => {
+                            let previous = worker_dashboard_store.latest_query_alert(&request).map(|run| run.0);
                             let result = runtime.block_on(query_dashboard::refresh(
                                 &worker_runtime, &worker_profiles, &worker_service,
                                 &worker_workflows, &worker_dashboard_store, &request,
                             ));
+                            if let Some(host) = monitor_host.as_ref() {
+                                if let Some((_, status, alert)) = worker_dashboard_store.latest_query_alert(&request)
+                                    .filter(|run| Some(&run.0) != previous.as_ref()) {
+                                    runtime.block_on(host.observe_interactive(&request.board_id, &request.widget_id,
+                                        &request.workflow_id, status, alert));
+                                }
+                            }
                             HostAnswer::NativeDashboardQueryRefreshed { request, result }
                         }
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
@@ -2567,6 +2595,17 @@ impl LiveAdapter {
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
                         HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(runtime.block_on(
                             legacy_dashboard_report::stock::run(packet, &worker_data_dir, &worker_session, &worker_profiles))),
+                        HostJob::RefreshNativeDashboardSql { generation, id } => {
+                            let bars = runtime.block_on(query_dashboard::refresh_saved_sql(
+                                &worker_runtime, &worker_profiles, &worker_service, &worker_workflows, &worker_dashboard_store, id,
+                            ));
+                            if let (Some(host), Ok(run)) = (monitor_host.as_ref(), &bars) {
+                                runtime.block_on(host.observe_interactive(&run.board_id, &run.widget_id,
+                                    &run.workflow_id, datazen::dashboard::domain::types::WidgetRunStatus::Ok, run.alert));
+                            }
+                            let alert_fired = bars.as_ref().is_ok_and(|result| result.alert.is_some_and(|(fired, _)| fired));
+                            HostAnswer::WidgetBars { generation, id, bars: bars.map(|result| result.bars), alert_fired }
+                        }
                         HostJob::WidgetBars { generation, id, session } => {
                             let bars = if session.allows(&worker_session) {
                                 runtime.block_on(widget_bars(
@@ -2582,7 +2621,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before the widget could run.".into())
                             };
-                            HostAnswer::WidgetBars { generation, id, bars }
+                            HostAnswer::WidgetBars { generation, id, bars, alert_fired: false }
                         }
                         HostJob::InboundRefs { generation, table, session } => {
                             let refs = if session.allows(&worker_session) {
@@ -3056,6 +3095,7 @@ impl LiveAdapter {
                 }
                 runtime.block_on(retained.shutdown(&worker_session));
                 runtime.block_on(worker_transactions.prune(&worker_runtime, None));
+                if let Some(engine) = monitor_engine { engine.stop(); }
             })
             .expect("the live job worker starts");
         Self {
@@ -3149,6 +3189,7 @@ impl LiveAdapter {
             favorites,
             import_stash,
             import_next_handle: std::sync::atomic::AtomicU64::new(1),
+            report_monitor,
             dashboard_store,
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             dashboard_manual_report: None,
@@ -3215,6 +3256,7 @@ impl LiveAdapter {
             ),
             database: source_config.database.clone(),
             dashboard_save_database_verified: false,
+            dashboard_databases: Vec::new(),
             sqlite_backup_identity: None,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             opened_report_profile: None,
@@ -3548,6 +3590,7 @@ async fn open_connection_config(
                 handle: Some(handle),
                 database: Some(format!("db{db}")),
                 dashboard_save_database_verified: false,
+                dashboard_databases: Vec::new(),
                 sqlite_backup_identity: None,
                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                 opened_report_profile: None,
@@ -3676,7 +3719,7 @@ async fn open_connection_config(
                 },
                 // These are the same database names whose live catalog calls
                 // succeeded above, not names inferred from user input.
-                choices: databases,
+                choices: databases.clone(),
             })
     } else {
         None
@@ -3692,6 +3735,7 @@ async fn open_connection_config(
             handle: Some(handle),
             database,
             dashboard_save_database_verified,
+            dashboard_databases: databases,
             sqlite_backup_identity,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             opened_report_profile: None,
@@ -4413,7 +4457,7 @@ struct LegacyWidgetSource<'a> {
 }
 
 impl LegacyWidgetSource<'_> {
-    fn check(&self, live: &LiveSession) -> Result<(), String> {
+    fn target_database(&self, live: &LiveSession) -> Result<Option<String>, String> {
         let QueuedSqlAdmission::ExactSql(Some(queued)) = self.queued else {
             return Err("Open the report's saved SQL connection before running it.".into());
         };
@@ -4426,14 +4470,17 @@ impl LegacyWidgetSource<'_> {
         if saved!=queued.connection || self.query_connection.is_some_and(|id|id!=saved) {
             return Err("Open the report's saved SQL connection before running it.".into());
         }
-        if [self.database,self.query_database].into_iter().flatten()
-            .any(|database|database.trim().is_empty()||live.database.as_deref()!=Some(database)) {
+        let available = |name: &str| !name.trim().is_empty()
+            && (live.database.as_deref() == Some(name)
+                || live.dashboard_databases.iter().any(|database| database == name));
+        if self.database.zip(self.query_database).is_some_and(|(workflow, step)| workflow != step)
+            || [self.database, self.query_database].into_iter().flatten().any(|name| !available(name))
+        {
             return Err("Select the report's saved SQL database before running it.".into());
         }
-        // Old Native saved reports have no database field. Preserve the
-        // existing current namespace on the confirmed profile; never pick a
-        // different namespace or pretend one was saved.
-        Ok(())
+        // Older reports without a database keep the current namespace of
+        // their confirmed profile. Explicitly saved reports keep their own.
+        Ok(self.query_database.or(self.database).map(str::to_owned).or_else(|| live.database.clone()))
     }
 }
 
@@ -4448,9 +4495,9 @@ async fn widget_bars(
     id: u64,
 ) -> Result<Vec<(String, u32)>, String> {
     let scope = crate::dashboards::host_scope();
-    let dashboard=dashboard_rules::get_dashboard(
-        &scope,dashboard_store.as_ref(),crate::dashboards::DEFAULT_DASHBOARD_ID,
-    ).map_err(|error|error.to_string())?;
+    let board_id = dashboard_store.legacy_chart_board(id)?;
+    let dashboard = dashboard_rules::get_dashboard(&scope, dashboard_store.as_ref(), &board_id)
+        .map_err(|error| error.to_string())?;
     let mut widgets=dashboard.widgets.iter().filter(|widget|crate::dashboards::widget_ui_id(&widget.id)==id);
     let widget=widgets.next().ok_or_else(||format!("no widget {id}"))?;
     if widgets.next().is_some(){return Err("The dashboard report identity is ambiguous.".into());}
@@ -4458,6 +4505,11 @@ async fn widget_bars(
     // disabled cards. Only the trusted native catalog authorizes execution.
     if !widget.enabled { return Err("This dashboard report is disabled.".into()); }
     let definition=workflows.get(&scope,&widget.workflow_id).await.ok_or("the widget's workflow is missing")?;
+    if board_id != crate::dashboards::DEFAULT_DASHBOARD_ID
+        && !crate::dashboards::stock_sql_add::is_generated_sql_definition(&definition)
+    {
+        return Err("This dashboard report has no runnable SQL recipe.".into());
+    }
     let (sql,query_connection,query_database)=definition.steps.iter().find_map(|step|match step{
         WorkflowStep::Query{sql,connection,database,..}=>Some((sql,connection.as_deref(),database.as_deref())),
         _=>None,
@@ -5367,7 +5419,7 @@ async fn run_query_observed(
         let session = session.lock().expect("the live session lock");
         // Check binding inside the same snapshot that supplies the actual
         // executor target; there is no check/re-read target gap.
-        if let Some(source)=legacy_widget_source {source.check(&session)?;}
+        let report_database = legacy_widget_source.map(|source| source.target_database(&session)).transpose()?;
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
@@ -5377,7 +5429,9 @@ async fn run_query_observed(
         let dialect = session.driver.as_ref().and_then(|driver| {
             live_sqlite_script::ScriptDialect::linked_driver(&driver.driver_type())
         });
-        let database = if let Some(target) = target {
+        let database = if let Some(database) = report_database {
+            database
+        } else if let Some(target) = target {
             if !session.allows_query_database(target) {
                 return Err("The selected query database is no longer available.".into());
             }
@@ -5870,9 +5924,10 @@ impl LiveAdapter {
         let draft = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| &draft.lease == lease)
             .ok_or("report draft is no longer current")?;
         let owner = QueuedSqlAdmission::snapshot(&live);
-        let namespace = live.database.as_deref().filter(|_| live.dashboard_save_database_verified);
-        if !same_basic_dashboard_sql_source(&draft.session, &draft.namespace, draft.profile_revision,
-            owner.as_ref(), namespace, self.profiles.revision_of(&draft.session.connection))
+        let namespace = draft.databases.default.as_ref().ok_or("Select a database for this report.")?;
+        let current_namespace = live.dashboard_databases.contains(namespace).then_some(namespace.as_str());
+        if !same_basic_dashboard_sql_source(&draft.session, namespace, draft.profile_revision,
+            owner.as_ref(), current_namespace, self.profiles.revision_of(&draft.session.connection))
         {
             return Err("report draft source changed".into());
         }
@@ -5884,7 +5939,7 @@ impl LiveAdapter {
         let draft = self.basic_dashboard_sql_preflight.take().ok_or("report draft is no longer current")?;
         let board_id = draft.board.board_id().to_owned();
         let host = crate::dashboards::HostWidgets::new(Arc::clone(&self.workflows), Arc::clone(&self.dashboard_store))
-            .with_report_database(Some(draft.namespace)).with_stock_add(draft.board);
+            .with_report_database(draft.databases.default).with_stock_add(draft.board);
         let result = futures_executor::block_on(create_widget_from_sql(
             &crate::dashboards::host_scope(), &host, &board_id,
             &draft.session.connection, query, Some(title.trim().to_owned()),
@@ -5914,12 +5969,12 @@ impl LiveAdapter {
         let live = self.session.lock().map_err(|_| Error::Unavailable)?;
         let session = QueuedSqlAdmission::snapshot(&live)
             .filter(|owner| !owner.connection.trim().is_empty()).ok_or(Error::Unavailable)?;
-        let namespace = live.database.as_ref().filter(|name| !name.trim().is_empty()
-            && live.dashboard_save_database_verified).cloned().ok_or(Error::Unavailable)?;
+        let databases = live.report_database_options();
+        if databases.names.is_empty() { return Err(Error::Unavailable); }
         let profile_revision = self.profiles.revision_of(&session.connection);
         let lease = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
         self.basic_dashboard_sql_preflight = Some(BasicDashboardSqlPreflight {
-            lease: lease.clone(), board, session, namespace, profile_revision,
+            lease: lease.clone(), board, session, databases, profile_revision,
         });
         Ok(lease)
     }
@@ -8117,6 +8172,18 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::RefreshNativeDashboardQuery(request) => {
                 HostJob::RefreshNativeDashboardQuery(request)
             }
+            AdapterJob::RefreshNativeDashboardSql { generation, id } => {
+                let Ok(board) = self.dashboard_store.legacy_chart_board(id) else { return false; };
+                let scope = crate::dashboards::host_scope();
+                let Ok(board) = dashboard_rules::get_dashboard(&scope, self.dashboard_store.as_ref(), &board) else { return false; };
+                let Some(widget) = board.widgets.iter().find(|widget| crate::dashboards::widget_ui_id(&widget.id) == id) else { return false; };
+                if !futures_executor::block_on(self.workflows.get(&scope, &widget.workflow_id))
+                    .as_ref().is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition)
+                {
+                    return false;
+                }
+                HostJob::RefreshNativeDashboardSql { generation, id }
+            }
             AdapterJob::WidgetBars { generation, id } => {
                 if self.supports_native_legacy_dashboard_report() { return false; }
                 HostJob::WidgetBars {generation,id,session:QueuedSqlAdmission::capture(&self.session)}
@@ -8437,6 +8504,9 @@ impl DesktopAdapter for LiveAdapter {
                         structure,
                     });
                 }
+                HostAnswer::DashboardScheduleUpdated => deliveries.push(AdapterDelivery::NativeDashboardScheduleUpdated),
+                HostAnswer::DashboardNotification { title, body } =>
+                    deliveries.push(AdapterDelivery::NativeDashboardNotification { title, body }),
                 HostAnswer::NativeDashboardQueryRefreshed { request, result } => {
                     deliveries
                         .push(AdapterDelivery::NativeDashboardQueryRefreshed { request, result });
@@ -8457,7 +8527,9 @@ impl DesktopAdapter for LiveAdapter {
                     generation,
                     id,
                     bars,
+                    alert_fired,
                 } => {
+                    self.query_dashboard.accept_bar_alert(id, generation, alert_fired);
                     deliveries.push(AdapterDelivery::WidgetBarsRead {
                         generation,
                         id,
@@ -9483,21 +9555,64 @@ impl DesktopAdapter for LiveAdapter {
     fn native_dashboard_query_view_state(&self, board: &str, widget: &str, workflow: &str,
         scope: &datazen_ui_api::NativeDashboardQueryRunScope,
         revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> datazen_ui_api::NativeDashboardQueryViewState {
-        self.dashboard_store.query_view_state(board,widget,workflow,scope,revision)
+        use datazen_ui_api::{NativeDashboardQueryRunStatus as Status, NativeDashboardQueryViewState as View};
+        let state = self.dashboard_store.query_view_state(board, widget, workflow, scope, revision);
+        if state == View::Unknown { return state; }
+        self.newer_scheduled_chart_run(board, widget, workflow, scope).map_or(state, |run| match run.summary.status {
+            Status::SqlError => View::SqlError,
+            Status::Timeout => View::Timeout,
+            Status::Succeeded if run.alert_fired => View::Alert,
+            Status::Succeeded => View::Ready,
+        })
+    }
+
+    fn native_dashboard_bar_alert_fired(&self, id: u64, generation: u32) -> bool {
+        self.query_dashboard.bar_alert(id, generation)
     }
 
     fn native_dashboard_query_run_scope(&self, board: &str, widget: &str, workflow: &str)
         -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
-        self.dashboard_store.query_run_scope(board, widget, workflow)
+        self.dashboard_store.query_run_scope(board, widget, workflow).or_else(|| {
+            let monitor = self.report_monitor.as_ref()?;
+            if monitor.runs(board, widget, workflow, 1).is_empty() { return None; }
+            self.dashboard_store.scheduled_stock_scope(board, widget, workflow)
+        })
     }
     fn read_native_dashboard_query_run_index(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope)
         -> Result<Vec<datazen_ui_api::NativeDashboardQueryRunSummary>, datazen_ui_api::NativeDashboardCaptureError> {
-        self.dashboard_store.query_run_index(scope)
+        let scheduled = self.scheduled_runs_for_scope(scope);
+        let mut index = match self.dashboard_store.query_run_index(scope) {
+            Ok(index) => index,
+            Err(_) if scheduled.as_ref().is_some_and(|runs| !runs.is_empty()) => vec![],
+            Err(error) => return Err(error),
+        };
+        if let Some(run_list) = scheduled {
+            index.extend(run_list.into_iter().map(|run| run.summary));
+            index.sort_by(|a, b| b.observed_at_ms.cmp(&a.observed_at_ms));
+        }
+        Ok(index)
     }
     fn read_native_dashboard_query_run_detail(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope, run: &str)
         -> Result<datazen_ui_api::NativeDashboardQueryRunDetail, datazen_ui_api::NativeDashboardCaptureError> {
         use crate::dashboards::DashboardQueryRunResult as Source;
         use datazen_ui_api::NativeDashboardQueryRunDetail as Detail;
+        if let Some(scheduled) = self.scheduled_runs_for_scope(scope)
+            .and_then(|runs| runs.into_iter().find(|scheduled| scheduled.summary.run_id == run)) {
+            use datazen_ui_api::NativeDashboardQueryRunStatus as Status;
+            return Ok(match scheduled.summary.status {
+                Status::SqlError => Detail::SqlError,
+                Status::Timeout => Detail::Timeout,
+                Status::Succeeded => {
+                    let (board, widget, workflow) = self.dashboard_store.monitored_scope_target(scope)
+                        .ok_or(datazen_ui_api::NativeDashboardCaptureError::IdentityMismatch)?;
+                    match self.dashboard_store.query_chart(&board, &widget, &workflow) {
+                        Ok((_, current_config, _, preferred_display)) =>
+                            Detail::Chartable { table: scheduled.table, current_config, preferred_display },
+                        Err(_) => Detail::Table(scheduled.table),
+                    }
+                }
+            });
+        }
         match self.dashboard_store.query_run_result(scope, run)? {
             Source::SqlError => Ok(Detail::SqlError),
             Source::Timeout => Ok(Detail::Timeout),
@@ -9666,6 +9781,133 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
+    fn read_native_dashboard_editor_details(
+        &self, target: &datazen_ui_api::native_dashboard_widget_edit::Target,
+    ) -> Option<datazen_ui_api::native_dashboard_widget_edit::EditorDetails> {
+        use datazen_ui_api::native_dashboard_widget_edit::{EditorDetails, EditorSource};
+        let scope = crate::dashboards::host_scope();
+        let row = dashboard_rules::DashboardRepository::widget_row(self.dashboard_store.as_ref(), &scope, &target.widget_id).ok()?;
+        if row.dashboard_id != target.board_id || row.workflow_id != target.workflow_id { return None; }
+        let revision = crate::dashboards::report_edit::editor_revision(&row)?;
+        let widget = dashboard_rules::widget_from_record(&row).ok()?;
+        let recipe = futures_executor::block_on(self.workflows.get(&scope, &widget.workflow_id))?;
+        let source = if recipe.visibility == datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden {
+            EditorSource::Sql(crate::dashboards::report_edit::source(&recipe)?)
+        } else {
+            EditorSource::Workflow { name: recipe.name }
+        };
+        let refresh_mode = match widget.refresh.mode {
+            datazen::dashboard::domain::types::RefreshMode::Manual => datazen_ui_api::dashboard_types::RefreshMode::Manual,
+            datazen::dashboard::domain::types::RefreshMode::OnOpen => datazen_ui_api::dashboard_types::RefreshMode::OnOpen,
+            datazen::dashboard::domain::types::RefreshMode::Interval => datazen_ui_api::dashboard_types::RefreshMode::Interval,
+        };
+        let view_mode = match widget.view_mode {
+            ViewMode::Chart => datazen_ui_api::dashboard_types::ViewMode::Chart,
+            ViewMode::Table => datazen_ui_api::dashboard_types::ViewMode::Table,
+        };
+        let chart_config = widget.chart_config.as_ref().and_then(|config|
+            serde_json::to_value(config).ok().and_then(|value| serde_json::from_value(value).ok()));
+        Some(EditorDetails {
+            revision, source, view_mode, chart_config, enabled: widget.enabled,
+            refresh: datazen_ui_api::dashboard_types::RefreshPolicy { mode: refresh_mode, refresh_sec: widget.refresh.refresh_sec },
+            alert: widget.alert.as_ref().and_then(|rule|
+                serde_json::to_value(rule).ok().and_then(|value| serde_json::from_value(value).ok())),
+        })
+    }
+
+    fn native_dashboard_schedule_grant(&self, target: &datazen_ui_api::native_dashboard_widget_edit::Target)
+        -> Result<Option<datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant>, datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
+        self.report_schedule_grant(target)
+    }
+
+    fn authorize_native_dashboard_schedule(&mut self, target: &datazen_ui_api::native_dashboard_widget_edit::Target, revision: &str)
+        -> Result<datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant, datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
+        self.authorize_report_schedule(target, revision)
+    }
+
+    fn revoke_native_dashboard_schedule(&mut self, target: &datazen_ui_api::native_dashboard_widget_edit::Target)
+        -> Result<(), datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
+        self.revoke_report_schedule(target)
+    }
+
+    fn latest_native_dashboard_scheduled_run(&self, board: &str, widget: &str, workflow: &str)
+        -> Option<datazen_ui_api::native_dashboard_widget_edit::ScheduledRun> {
+        let run = self.report_monitor.as_ref()?.runs(board, widget, workflow, 1).into_iter().next()?;
+        let latest = report_monitor::execution::project(run)?;
+        if self.query_dashboard.bar_observed_at(crate::dashboards::widget_ui_id(widget))
+            .is_some_and(|time| time > latest.summary.observed_at_ms)
+        { return None; }
+        Some(latest)
+    }
+
+    fn native_dashboard_on_open_reports(&self, board: &str) -> Vec<String> {
+        self.dashboard_store.reports_to_refresh_on_open(board)
+    }
+
+    fn native_dashboard_editor_databases(&self, connection: &str)
+        -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions>
+    {
+        use datazen_ui_api::native_dashboard_sql_add::DatabaseOptions;
+        let profile = self.plain_config(connection).ok()?;
+        live_sqlite_script::ScriptDialect::linked_driver(&profile.database_type)?;
+        if let Ok(live) = self.session.lock() {
+            if live.connection.as_deref() == Some(connection) && !live.dashboard_databases.is_empty() {
+                return Some(live.report_database_options());
+            }
+        }
+        let default = if self.file_connection_engines.contains(&profile.database_type) {
+            // The SQL file driver exposes its selected file as the main database.
+            Some("main".to_owned())
+        } else {
+            profile.database.filter(|name| !name.trim().is_empty())
+        };
+        Some(DatabaseOptions { names: default.iter().cloned().collect(), default })
+    }
+
+    fn commit_native_dashboard_report_edit(
+        &mut self, request: datazen_ui_api::native_dashboard_widget_edit::EditReport,
+    ) -> Result<datazen_ui_api::native_dashboard_widget_edit::EditedReport, datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error, Source};
+        if !self.dashboard_widget_title.as_ref().is_some_and(|(lease, _)| lease == &request.lease) {
+            return Err(Error::Stale);
+        }
+        let (_, lease) = self.dashboard_widget_title.take().ok_or(Error::Stale)?;
+        let lease = match lease {
+            DashboardTitleLease::Existing(lease) => lease,
+            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+            DashboardTitleLease::Legacy(_) => return Err(Error::Unsupported),
+        };
+        let next_recipe = if request.sql == request.original_sql {
+            None
+        } else {
+            let old = request.original_sql.as_ref().ok_or(Error::Refused)?;
+            let input = request.sql.as_ref().ok_or(Error::Refused)?;
+            if input.sql.trim().is_empty() || input.sql.len() > 128 * 1024 || input.sql.contains('\0') { return Err(Error::Refused); }
+            let profile = self.plain_config(&input.connection_id).map_err(|_| Error::Refused)?;
+            let catalog = self.native_dashboard_editor_databases(&input.connection_id).ok_or(Error::Refused)?;
+            let database = input.database.clone().or(catalog.default);
+            if database.as_ref().is_none_or(|database|
+                !catalog.names.contains(database)
+                    && (old.connection_id != input.connection_id || old.database.as_ref() != Some(database)))
+            { return Err(Error::Refused); }
+            if matches!(lease.target.source, Source::QueryChart { .. })
+                && !live_sqlite_script::ScriptDialect::linked_driver(&profile.database_type)
+                    .is_some_and(|dialect| dialect.is_single_read_select(&input.sql))
+            { return Err(Error::Refused); }
+            let mut definition = datazen::dashboard::application::create::hidden_sql_workflow(
+                &format!("dash-wf-{}", uuid::Uuid::new_v4()), request.title.trim(), &input.connection_id, &input.sql,
+            );
+            definition.database = database;
+            let refresh_binding = query_dashboard::refresh_binding(&profile, definition.database.as_deref(), &input.sql);
+            Some(crate::dashboards::report_edit::RecipeEdit { definition, refresh_binding })
+        };
+        let widget = lease.target.widget_id.clone();
+        let result = self.dashboard_store.update_edited_report(lease, request, &self.workflow_edit_store, next_recipe)?;
+        self.query_dashboard.forget_chart(&widget);
+        if let Some(monitor) = &self.report_monitor { monitor.reload(); }
+        Ok(result)
+    }
+
     fn supports_native_dashboard_widget_title_edit(&self) -> bool {
         true
     }
@@ -9678,6 +9920,12 @@ impl DesktopAdapter for LiveAdapter {
             if self.native_dashboard_workflow_widget_scope(&datazen_ui_api::native_dashboard_workflow_widget::Target {
                 board:target.board_id.clone(),widget:target.widget_id.clone(),workflow:target.workflow_id.clone(),
             }).as_ref() != Some(ticket) { return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Stale); }
+        }
+        if matches!(&target.source, datazen_ui_api::native_dashboard_widget_edit::Source::SavedSqlReport) {
+            let definition = futures_executor::block_on(self.workflows.get(&crate::dashboards::host_scope(), &target.workflow_id));
+            if !definition.as_ref().is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition) {
+                return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Refused);
+            }
         }
         self.dashboard_widget_title = None;
         let (lease, title) = if matches!(&target.source, datazen_ui_api::native_dashboard_widget_edit::Source::LegacyReport) {
@@ -9758,6 +10006,17 @@ impl DesktopAdapter for LiveAdapter {
         Arc<datazen_ui_api::NativeDashboardQueryChart>,
         datazen_ui_api::NativeDashboardCaptureError,
     > {
+        if let Some(scope) = self.dashboard_store.query_run_scope(board_id, widget_id, workflow_id) {
+            if let Some(run) = self.newer_scheduled_chart_run(board_id, widget_id, workflow_id, &scope)
+                .filter(|run| run.summary.status == datazen_ui_api::NativeDashboardQueryRunStatus::Succeeded)
+            {
+                let (_, config, config_revision, preferred_display) =
+                    self.dashboard_store.query_chart(board_id, widget_id, workflow_id)?;
+                return Ok(Arc::new(datazen_ui_api::NativeDashboardQueryChart {
+                    preferred_display, config, table: run.table, config_revision,
+                }));
+            }
+        }
         self.dashboard_query_chart(board_id, widget_id, workflow_id)
     }
 
@@ -9829,14 +10088,31 @@ impl DesktopAdapter for LiveAdapter {
         self.prepare_basic_dashboard_sql_draft_for_lease(board)
     }
 
+    fn native_basic_dashboard_sql_databases(&self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId)
+        -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions>
+    {
+        self.basic_dashboard_sql_preflight.as_ref().filter(|draft| &draft.lease == lease)
+            .map(|draft| draft.databases.clone())
+    }
+
+    fn select_native_basic_dashboard_sql_database(
+        &mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId, database: &str,
+    ) -> bool {
+        let Some(draft) = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| &draft.lease == lease
+            && draft.databases.names.iter().any(|name| name == database)) else { return false };
+        draft.databases.default = Some(database.to_owned());
+        true
+    }
+
     fn native_basic_dashboard_sql_draft_current(&self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId) -> bool {
         let Some(draft) = self.basic_dashboard_sql_preflight.as_ref().filter(|draft| &draft.lease == lease)
             else { return false };
         let Ok(live) = self.session.lock() else { return false };
         let owner = QueuedSqlAdmission::snapshot(&live);
-        let namespace = live.database.as_deref().filter(|_| live.dashboard_save_database_verified);
-        same_basic_dashboard_sql_source(&draft.session, &draft.namespace, draft.profile_revision,
-            owner.as_ref(), namespace, self.profiles.revision_of(&draft.session.connection))
+        let Some(namespace) = draft.databases.default.as_ref() else { return false };
+        let current_namespace = live.dashboard_databases.contains(namespace).then_some(namespace.as_str());
+        same_basic_dashboard_sql_source(&draft.session, namespace, draft.profile_revision,
+            owner.as_ref(), current_namespace, self.profiles.revision_of(&draft.session.connection))
             && self.dashboard_store.stock_add_board(&draft.board).is_ok()
     }
 
@@ -9881,23 +10157,22 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
+    fn supports_native_dashboard_sql_add(&self) -> bool { true }
+
     fn prepare_native_dashboard_sql_add(&mut self, board_id: &str) -> Result<datazen_ui_api::native_dashboard_sql_add::Prepared, datazen_ui_api::native_dashboard_sql_add::Error> {
         self.prepare_stock_add(board_id)
     }
 
     #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
-    fn preview_native_dashboard_sql_add_columns(&self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId, sql:&str)
+    fn preview_native_dashboard_sql_add_columns(&self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId, database: &str, sql:&str)
         ->Result<Vec<String>,datazen_ui_api::native_dashboard_sql_add::Error> {
-        self.preview_stock_add_columns(lease,sql)
+        self.preview_stock_add_columns(lease,database,sql)
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
     fn save_native_dashboard_sql_add(&mut self, request: datazen_ui_api::native_dashboard_sql_add::Request) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
         self.save_stock_add(request)
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
     fn release_native_dashboard_sql_add(&mut self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId) {
         if self.dashboard_sql_add_draft.as_ref().is_some_and(|draft| &draft.id == lease) {
             self.dashboard_sql_add_draft = None;
@@ -11031,6 +11306,7 @@ mod tests {
         let board=a.create_first_native_dashboard("Reports").unwrap();
         let p=a.prepare_native_dashboard_sql_add(&board.id).unwrap();
         let widget=a.save_native_dashboard_sql_add(Request{lease:p.lease,board_id:p.board_id,connection_id:p.connection_id,
+            database:p.database_options.default.unwrap(),
             sql:"SELECT id, qty, fee FROM items ORDER BY id ASC LIMIT 12".into(),title:Some("Saved table".into()),
             view_mode:datazen_ui_api::dashboard_types::ViewMode::Table,chart_config:None}).unwrap();
         let saved=a.read_native_dashboard(&board.id).unwrap().unwrap();
@@ -12610,20 +12886,20 @@ steps:
         let live=adapter.session.lock().unwrap();
         let mut source=LegacyWidgetSource{queued:&queued,connection:Some("live"),database:None,
             query_connection:None,query_database:None};
-        assert!(source.check(&live).is_ok(),"old saved same-profile has no explicit namespace");
+        assert!(source.target_database(&live).is_ok(),"old saved same-profile has no explicit namespace");
         source.connection=None;
-        assert!(source.check(&live).unwrap_err().contains("no saved SQL connection"));
+        assert!(source.target_database(&live).unwrap_err().contains("no saved SQL connection"));
         source.connection=Some("live");
         source.database=Some("foreign-namespace");
-        assert!(source.check(&live).unwrap_err().contains("saved SQL database"));
+        assert!(source.target_database(&live).unwrap_err().contains("saved SQL database"));
         source.database=Some("main");
         source.query_database=Some("foreign-namespace");
-        assert!(source.check(&live).unwrap_err().contains("saved SQL database"));
+        assert!(source.target_database(&live).unwrap_err().contains("saved SQL database"));
         source.query_database=None;
         source.query_connection=Some("other-profile");
-        assert!(source.check(&live).unwrap_err().contains("saved SQL connection"));
+        assert!(source.target_database(&live).unwrap_err().contains("saved SQL connection"));
         source.query_connection=None;
-        assert!(source.check(&live).is_ok(),"exact explicit main on same profile");
+        assert!(source.target_database(&live).is_ok(),"exact explicit main on same profile");
     }
 
     #[test]
@@ -15924,6 +16200,7 @@ steps:
         poll_open(&mut adapter).unwrap();
         let req = |p: Prepared| Request {
             lease: p.lease, board_id: p.board_id, connection_id: p.connection_id,
+            database: p.database_options.default.unwrap(),
             sql: "deliberately not executable!".into(), title: Some("Saved report".into()),
             view_mode: datazen_ui_api::dashboard_types::ViewMode::Table,
             chart_config: Some(datazen_ui_api::ChartConfig { show_grid: false, ..Default::default() }),
@@ -15963,6 +16240,73 @@ steps:
         assert!(!dir.path().join("workflow-run-history.json").exists());
     }
 
+    #[test]
+    fn stock_sql_add_requires_a_catalog_choice_without_a_verified_default() {
+        use datazen_ui_api::native_dashboard_sql_add::{Error, Request};
+        let dir = tempfile::tempdir().unwrap();
+        let mut adapter = opened_adapter(dir.path());
+        let board = adapter.create_first_native_dashboard("Synthetic board").unwrap();
+        {
+            let mut session = adapter.session.lock().unwrap();
+            session.dashboard_save_database_verified = false;
+            session.dashboard_databases.push("reporting".into());
+        }
+        let draft = adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        assert_eq!(draft.database_options.names, ["main", "reporting"]);
+        assert!(draft.database_options.default.is_none());
+        let mut request = Request {
+            lease: draft.lease, board_id: draft.board_id, connection_id: draft.connection_id,
+            database: "not-in-catalog".into(), sql: "SELECT 'report', 7".into(), title: Some("Report".into()),
+            view_mode: datazen_ui_api::dashboard_types::ViewMode::Chart, chart_config: None,
+        };
+        assert_eq!(adapter.save_native_dashboard_sql_add(request.clone()), Err(Error::InvalidInput));
+        request.database = "reporting".into();
+        let id = adapter.save_native_dashboard_sql_add(request).unwrap();
+        let readback = adapter.read_native_dashboard(&board.id).unwrap().unwrap();
+        let widget = readback.widgets.iter().find(|widget| widget.id == id).unwrap();
+        let definition = futures_executor::block_on(adapter.workflows.get(
+            &crate::dashboards::host_scope(), &widget.workflow_id,
+        )).unwrap();
+        assert_eq!(definition.database.as_deref(), Some("reporting"));
+        let session = adapter.session.lock().unwrap();
+        assert_eq!(session.database.as_deref(), Some("main"), "saving leaves the active database alone");
+        let queued = QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&session));
+        let source = LegacyWidgetSource {
+            queued: &queued, connection: definition.connection.as_deref(),
+            database: definition.database.as_deref(), query_connection: None, query_database: None,
+        };
+        assert_eq!(source.target_database(&session).unwrap().as_deref(), Some("reporting"));
+    }
+
+    #[test]
+    fn stock_sql_add_saves_and_refreshes_on_the_selected_board() {
+        use datazen_ui_api::native_dashboard_sql_add::Request;
+        let dir = tempfile::tempdir().unwrap();
+        let mut adapter = opened_adapter(dir.path());
+        let first = adapter.create_first_native_dashboard("First board").unwrap();
+        let scope = crate::dashboards::host_scope();
+        let mut selected = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &first.id).unwrap();
+        selected.id = uuid::Uuid::new_v4().to_string();
+        selected.name = "Selected board".into();
+        let selected_id = selected.id.clone();
+        dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), selected).unwrap();
+
+        let draft = adapter.prepare_native_dashboard_sql_add(&selected_id).unwrap();
+        let id = adapter.save_native_dashboard_sql_add(Request {
+            lease: draft.lease, board_id: draft.board_id, connection_id: draft.connection_id,
+            database: draft.database_options.default.unwrap(), sql: "SELECT 'selected', 19".into(),
+            title: Some("Selected report".into()),
+            view_mode: datazen_ui_api::dashboard_types::ViewMode::Chart, chart_config: None,
+        }).unwrap();
+        assert!(adapter.read_native_dashboard(&first.id).unwrap().unwrap().widgets.is_empty());
+        let board = adapter.read_native_dashboard(&selected_id).unwrap().unwrap();
+        let [widget] = board.widgets.as_slice() else { panic!("expected the one saved report"); };
+        let native_id = crate::dashboards::widget_ui_id(&id);
+        assert_eq!(widget.source, datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart { native_id });
+        assert!(adapter.begin_job(AdapterJob::WidgetBars { generation: 2, id: native_id }));
+        assert_eq!(poll_bars(&mut adapter, native_id).unwrap(), [("selected".into(), 19)]);
+    }
+
     #[cfg(target_os="linux")]
     #[test]
     fn stock_sql_add_final_publish_failure_keeps_old_board_and_does_not_retry_hidden_recipe() {
@@ -15978,6 +16322,7 @@ steps:
         poll_open(&mut adapter).unwrap();
         let p=adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
         let req=Request { lease:p.lease, board_id:p.board_id, connection_id:p.connection_id,
+            database:p.database_options.default.unwrap(),
             sql:"not executed".into(), title:None, view_mode:datazen_ui_api::dashboard_types::ViewMode::Table, chart_config:None };
         let dashboard=dir.path().join("dashboards.json");
         let before=std::fs::read(&dashboard).unwrap();

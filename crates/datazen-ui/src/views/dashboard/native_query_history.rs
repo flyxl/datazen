@@ -47,7 +47,8 @@ impl AppState {
     ) -> Option<NativeDashboardQueryRunScope> {
         if self.active != Section::Dashboards
             || self.dashboard_report_open
-            || widget.source != NativeDashboardWidgetSource::RetainedQueryChart
+            || !matches!(widget.source, NativeDashboardWidgetSource::RetainedQueryChart
+                | NativeDashboardWidgetSource::LegacyDefaultChart { .. })
         {
             return None;
         }
@@ -141,24 +142,24 @@ impl History {
     pub(super) fn close(&mut self) { self.open = None; }
 }
 
-pub(super) fn button(board: &str, widget: &NativeDashboardWidgetIdentity, k: &Kit) -> El {
+pub(crate) fn button(board: &str, widget: &NativeDashboardWidgetIdentity, k: &Kit) -> El {
     let board = board.to_owned();
     let widget = widget.clone();
     let key = opener(&widget.id);
     let press = move |state: &mut AppState, tx: &mut Tx| state.open_query_history(&board, &widget, tx);
-    let button = Button::new(t("dashboard.history")).variant(ButtonVariant::Ghost)
-        .on_press_tx(press.clone()).build(k).key(key.clone());
+    let button = super::chart_widget_tile::header_icon(k, &key, t("dashboard.history"), &crate::icons::ICON_HISTORY)
+        .on_press_tx(press.clone());
     focused_enter(button, key, press)
 }
 
-pub(super) fn overlay(
+pub(crate) fn overlay(
     state: &AppState, board: &str, widgets: &[NativeDashboardWidgetIdentity], dark: bool, k: &Kit,
 ) -> Option<El> {
     let history = &state.native_dashboard_selection.history;
     let open = history.open.as_ref()?;
     if board != open.board || widgets.iter().filter(|widget|
         widget.id == open.widget.id && widget.workflow_id == open.widget.workflow_id
-            && widget.source == NativeDashboardWidgetSource::RetainedQueryChart
+            && widget.source == open.widget.source
     ).count() != 1
         || state.current_query_history_scope(board, &open.widget).as_ref() != Some(&open.scope)
     {

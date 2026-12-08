@@ -11,6 +11,8 @@ pub(crate) struct Draft {
     selected: bool,
     title: TextEdit,
     sql: TextEdit,
+    databases: Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions>,
+    databases_open: bool,
 }
 
 impl Draft {
@@ -30,7 +32,9 @@ impl Draft {
             return Err(Error::Stale);
         }
         let lease = state.desktop.prepare_native_basic_dashboard_sql_draft(board)?;
-        Ok(Self { lease, board: board.into(), selected, title: TextEdit::new(String::new()), sql: TextEdit::new(String::new()) })
+        let databases = state.desktop.native_basic_dashboard_sql_databases(&lease);
+        Ok(Self { lease, board: board.into(), selected, title: TextEdit::new(String::new()),
+            sql: TextEdit::new(String::new()), databases, databases_open: false })
     }
 
     pub(crate) fn cancel(self, state: &mut AppState) {
@@ -42,7 +46,8 @@ impl Draft {
     }
 
     fn valid_inputs(&self) -> bool {
-        self.title.preedit().is_none() && self.sql.preedit().is_none()
+        self.databases.as_ref().is_none_or(|options| options.default.is_some())
+            && self.title.preedit().is_none() && self.sql.preedit().is_none()
             && !self.title.text.trim().is_empty() && !self.sql.text.trim().is_empty()
     }
 }
@@ -110,6 +115,35 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
     let mut body = col().w_full().grow(1.0).min_h(0.0).padding(16.0).gap(8.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .child(text(t("dashboard.widgetTitle")).font(k.ty.text_small).color(k.c.text_muted)).child(title)
+        .children(draft.databases.as_ref().map(|options| {
+            let toggle = draft.lease.clone();
+            let close = draft.lease.clone();
+            let choose = draft.lease.clone();
+            super::report_database_field::build(
+                "dashboard-basic-draft-database", &options.names, options.default.as_deref(),
+                draft.databases_open, k, layer,
+                move |s| {
+                    if let Some(d) = s.basic_dashboard_sql_draft.as_mut().filter(|d| d.owned_by(&toggle)) {
+                        d.databases_open = !d.databases_open;
+                    }
+                },
+                move |s| {
+                    if let Some(d) = s.basic_dashboard_sql_draft.as_mut().filter(|d| d.owned_by(&close)) {
+                        d.databases_open = false;
+                    }
+                },
+                move |s, database| {
+                    if let Some(d) = s.basic_dashboard_sql_draft.as_mut().filter(|d| d.owned_by(&choose)) {
+                        if s.desktop.select_native_basic_dashboard_sql_database(&choose, database) {
+                            if let Some(options) = d.databases.as_mut() {
+                                options.default = Some(database.to_owned());
+                            }
+                        }
+                        d.databases_open = false;
+                    }
+                },
+            )
+        }))
         .child(text(t("dashboard.sql")).font(k.ty.text_small).color(k.c.text_muted)).child(sql);
     if let Some(error) = &state.widget_error {
         body = body.child(text(error.clone()).key("dashboard-basic-draft-error").role("alert")

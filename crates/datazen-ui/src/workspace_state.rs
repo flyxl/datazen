@@ -1553,6 +1553,15 @@ impl AppState {
         );
     }
 
+    pub(crate) fn refresh_saved_dashboard_sql(&mut self, id: u64) {
+        let generation = self.next_widget_bars_generation();
+        if self.desktop.begin_job(AdapterJob::RefreshNativeDashboardSql { generation, id }) {
+            self.widget_bars.insert(id, WidgetBarsState { generation, loading: true, error: None, bars: None });
+        } else {
+            self.begin_widget_bars_read(id);
+        }
+    }
+
     /// E2: ask for every widget's bars — the page's open, a save and the
     /// manual refresh button all restart the whole chart set.
     pub fn refresh_widget_bars(&mut self) {
@@ -1612,6 +1621,9 @@ impl AppState {
     /// when the delivery's generation is still the current one.
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
+            AdapterDelivery::NativeDashboardScheduleUpdated => {}
+            AdapterDelivery::NativeDashboardNotification { title, body } =>
+                self.shell_feedback.dashboard_notification(title, body),
             AdapterDelivery::ColumnStats { revision, result } => {
                 crate::data_grid::native_column_stats::deliver(self, revision, result);
             }

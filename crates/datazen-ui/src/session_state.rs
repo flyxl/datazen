@@ -50,7 +50,7 @@ impl AppState {
         if entering {
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
-                if self.basic_dashboard_sql_draft.is_some() { self.cancel_native_dashboard_report(); }
+                self.retire_dashboard_sql_drawer();
                 self.native_legacy_report_runs.retire();
                 self.retire_exact_dashboard_chart();
                 self.retire_native_dashboard_delete();
@@ -90,9 +90,9 @@ impl AppState {
             self.sync_desktop_connections();
         }
         if section == Section::Dashboards {
-            // E2: entering the dashboards page asks for every widget's
-            // bars — the chart renders the cached answers only.
-            if !self.uses_exact_dashboard_route() && !self.desktop.supports_native_legacy_dashboard_report() {
+            if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add() {
+                self.refresh_visible_dashboard_reports(true);
+            } else if !self.desktop.supports_native_legacy_dashboard_report() {
                 self.refresh_widget_bars();
             }
         }
@@ -137,6 +137,7 @@ impl AppState {
         }
         self.retire_table_time_display_route();
         if self.active == Section::Dashboards {
+            self.retire_dashboard_sql_drawer();
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
             self.retire_native_dashboard_rename();
@@ -157,7 +158,6 @@ impl AppState {
             self.cancel_query_editor_input();
         }
         self.retire_kv_database_picker();
-        if self.basic_dashboard_sql_draft.is_some() { self.cancel_native_dashboard_report(); }
         self.active = Section::Settings;
         if self.settings_section() == "general" {
             self.installed_language_packs =

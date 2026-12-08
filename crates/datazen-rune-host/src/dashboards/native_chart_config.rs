@@ -45,6 +45,19 @@ pub(super) fn retained_display(row:&WidgetRecord,capture:&DashboardQueryCapture,
         .map_or(ProjectionDisplay::Chart,|pref|pref.display)
 }
 
+pub(super) fn encode_report_display(
+    config: &str,
+    capture: &DashboardQueryCapture,
+    doc: &DashboardDocument,
+    display: ProjectionDisplay,
+) -> Result<String, Error> {
+    let mut fields = raw_fields(config).map_err(|_| Error::InvalidConfig)?;
+    fields.insert(RETAINED_DISPLAY_KEY.into(), to_raw_value(&RetainedDisplay {
+        version: 1, lifetime: capture.lifetime_binding(doc).ok_or(Error::Stale)?, display,
+    }).map_err(|_| Error::InvalidConfig)?);
+    serde_json::to_string(&fields).map_err(|_| Error::InvalidConfig)
+}
+
 fn splice_value(source:&str,value:&RawValue,replacement:&str)->Result<String,Error> {
     let before=value.get();
     let start=(before.as_ptr() as usize).checked_sub(source.as_ptr() as usize).ok_or(Error::Unavailable)?;
@@ -255,7 +268,7 @@ pub(super) fn verified_document(raw: &[u8], expected: &DashboardDocument)
     Ok(fields)
 }
 
-fn validate_config(old: &ChartConfig, next: &ChartConfig, source: &NativeQueryArtifact)
+pub(super) fn validate_config(old: &ChartConfig, next: &ChartConfig, source: &NativeQueryArtifact)
     -> Result<(), Error>
 {
     // Time-axis display extensions aren't part of these controls.
@@ -274,7 +287,7 @@ fn validate_config(old: &ChartConfig, next: &ChartConfig, source: &NativeQueryAr
     Ok(())
 }
 
-fn update_config_json(raw: &str, old: &ChartConfig, config: &ChartConfig) -> Result<String, Error> {
+pub(super) fn update_config_json(raw: &str, old: &ChartConfig, config: &ChartConfig) -> Result<String, Error> {
     let mut fields = raw_fields(raw).map_err(|_| Error::Unavailable)?;
     let old = serde_json::to_value(old).map_err(|_| Error::InvalidConfig)?;
     let next = serde_json::to_value(config).map_err(|_| Error::InvalidConfig)?;

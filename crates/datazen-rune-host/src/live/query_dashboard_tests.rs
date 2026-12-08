@@ -409,7 +409,22 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         assert!(rt.find(&format!("dashboard-exact-retained-expand-{}", widgets[0])).is_none());
         assert!(rt.find(&format!("dashboard-query-latest-sql-error-{}", widgets[1])).is_none());
         assert!(rt.find(&format!("dashboard-exact-retained-expand-{}", widgets[2])).is_some());
-        for widget in &widgets[1..] { click(&mut rt, &format!("dashboard-query-view-table-{widget}")); }
+        for widget in &widgets[1..] {
+            let bounds = |part: &str| rt.presented(&format!("dashboard-{part}-{widget}")).unwrap().0;
+            let header = bounds("exact-widget-header");
+            let title = bounds("exact-widget-title");
+            let chart = bounds("query-view-chart");
+            let table = bounds("query-view-table");
+            let refresh = bounds("exact-query-refresh");
+            let history = bounds("query-history-open");
+            for action in [chart, table, refresh, history] {
+                assert!((title[1] + title[3] / 2.0 - action[1] - action[3] / 2.0).abs() < 2.0);
+                assert!(action[0] + action[2] <= header[0] + header[2] + 1.0);
+            }
+            assert!(title[0] + title[2] <= chart[0] && chart[0] < table[0]
+                && table[0] < refresh[0] && refresh[0] < history[0]);
+            click(&mut rt, &format!("dashboard-query-view-table-{widget}"));
+        }
         let original = measure();
         for (i, widget) in widgets[..2].iter().enumerate() {
             let opener = format!("dashboard-query-history-open-{widget}");
@@ -610,6 +625,35 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             assert!(rt.find("dashboard-exact-chart-config-layout").is_none());
             click(&mut rt,&expand);assert!(rt.find("dashboard-exact-chart-config-layout").is_some());
             escape(&mut rt);
+
+            // The same retained card opens the report editor from its pencil.
+            // Chart settings are saved while the capture and its recipe remain intact.
+            let edit = format!("dashboard-widget-title-edit-{}", c.id);
+            let baseline = measure();
+            let path = dir.join("dashboards.json");
+            let permissions = std::fs::metadata(&path).unwrap().permissions();
+            let mut readonly = permissions.clone();
+            readonly.set_readonly(true);
+            std::fs::set_permissions(&path, readonly).unwrap();
+            click(&mut rt, &edit);
+            let trigger = "widget-editor-chart-type-select-trigger";
+            rt.update(|_, tx| tx.scroll_center_in_instant("widget-editor-drawer-body", trigger));
+            click(&mut rt, trigger);
+            click(&mut rt, "option0");
+            click(&mut rt, "dashboard-widget-title-save");
+            assert!(rt.find("dashboard-widget-edit-error").is_some());
+            assert!(rt.find("dashboard-widget-title-panel").is_some());
+            assert_eq!(measure(), baseline);
+            std::fs::set_permissions(&path, permissions).unwrap();
+            click(&mut rt, "dashboard-widget-title-save");
+            assert!(rt.find("dashboard-widget-title-panel").is_none());
+            assert_focused(&rt, &edit);
+            let saved = rt.state.desktop.read_native_dashboard_query_chart(&board.id, &c.id, &c.workflow_id).unwrap();
+            assert_eq!(saved.config.chart_type, datazen_ui_api::ChartType::Bar);
+            let after = measure();
+            assert_eq!(after[0], baseline[0]);
+            assert_ne!(after[1], baseline[1]);
+            assert_eq!(&after[2..], &baseline[2..]);
         }
 
         #[cfg(target_os="linux")]

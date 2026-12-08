@@ -18,6 +18,7 @@ mod writer_gate;
 mod native_delete;
 pub(crate) mod native_widget_edit;
 pub(crate) mod stock_sql_add;
+pub(crate) mod report_edit;
 mod native_query;
 pub(crate) mod pending_query_report;
 mod workflow_widget_lifetime;
@@ -448,15 +449,14 @@ impl FileDashboardStore {
                     && row.view_mode == "table" => NativeDashboardWidgetSource::SavedWorkflowTable,
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
                     && query_widgets.contains(&row.id) => NativeDashboardWidgetSource::RetainedQueryChart,
-                Some(record) if (id == DEFAULT_DASHBOARD_ID
-                        || cfg!(all(target_os = "linux", feature = "native-basic-dashboard-drawer")))
-                    && row.view_mode == "table" && row.enabled && row.refresh_mode == "manual"
+                Some(record) if row.view_mode == "table" && row.enabled && row.refresh_mode == "manual"
                     && row.refresh_sec.is_none() && !captures.contains_key(&row.id)
-                    && stock_sql_add::is_idle_table_recipe(&row, &record) => NativeDashboardWidgetSource::IdleSqlTable,
+                    && stock_sql_add::is_generated_sql_recipe(&row, &record) => NativeDashboardWidgetSource::IdleSqlTable,
                 #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
                 Some(_) if scalar_chart.is_some() => scalar_chart.unwrap(),
                 Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
-                    && id == DEFAULT_DASHBOARD_ID && row.view_mode == "chart"
+                    && row.view_mode == "chart"
+                    && (id == DEFAULT_DASHBOARD_ID || stock_sql_add::is_generated_sql_recipe(&row, &record))
                     && uuid::Uuid::parse_str(&row.id).is_ok()
                     && native_ids.get(&widget_ui_id(&row.id)) == Some(&1) => {
                     NativeDashboardWidgetSource::LegacyDefaultChart { native_id: widget_ui_id(&row.id) }
