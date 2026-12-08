@@ -8554,6 +8554,17 @@ impl DesktopAdapter for LiveAdapter {
         deliveries
     }
 
+    #[cfg(unix)]
+    fn supports_native_mcp_stdio_edit(&self) -> bool { true }
+    #[cfg(unix)]
+    fn review_native_mcp_stdio(&self, id: &str) -> Result<datazen_ui_api::NativeMcpStdioReview, datazen_ui_api::NativeMcpClientInventoryError> {
+        crate::settings::mcp_stdio_edit::review(&self.data_dir, id)
+    }
+    #[cfg(unix)]
+    fn edit_native_mcp_stdio(&mut self, edit: datazen_ui_api::NativeMcpStdioEdit) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
+        crate::settings::mcp_stdio_edit::apply(&self.data_dir, edit)
+    }
+
     fn read_native_mcp_client_inventory(
         &self,
     ) -> Result<

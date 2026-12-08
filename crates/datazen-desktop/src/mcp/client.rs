@@ -1,14 +1,11 @@
 //! MCP Client — connect to external MCP Servers and invoke their tools.
 
-use regex::Regex;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, Tool};
 use rmcp::service::RunningService;
 use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::sync::RwLock;
 
@@ -34,54 +31,7 @@ fn default_true() -> bool {
     true
 }
 
-/// Basenames permitted for MCP stdio server spawn (`Command::new`).
-const ALLOWED_MCP_COMMANDS: &[&str] = &[
-    "node", "nodejs", "npx", "npm", "pnpm", "yarn", "bun", "deno", "python", "python3", "uv",
-    "uvx", "ruby", "perl", "sh", "bash", "zsh", "datazen",
-];
-
-/// Returns the executable basename (strips directory and `.exe` on Windows).
-fn command_basename(cmd: &str) -> &str {
-    let base = Path::new(cmd)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(cmd);
-    base.strip_suffix(".exe").unwrap_or(base)
-}
-
-/// Validates that `cmd` is on the MCP spawn allowlist (deny-by-default).
-pub fn validate_mcp_spawn_command(cmd: &str) -> Result<(), String> {
-    let base = command_basename(cmd);
-    if ALLOWED_MCP_COMMANDS.contains(&base) {
-        Ok(())
-    } else {
-        Err(format!(
-            "MCP server command '{cmd}' is not allowed. Permitted executables: {}",
-            ALLOWED_MCP_COMMANDS.join(", ")
-        ))
-    }
-}
-
-fn mcp_server_id_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-zA-Z0-9_-]+$").unwrap())
-}
-
-/// Returns true when `id` matches `^[a-zA-Z0-9_-]+$` (non-empty).
-pub fn is_valid_mcp_server_id(id: &str) -> bool {
-    !id.is_empty() && mcp_server_id_regex().is_match(id)
-}
-
-/// Validates MCP server id; exported for IPC/tests and mirrored in frontend validation.
-pub fn validate_mcp_server_id(id: &str) -> Result<(), String> {
-    if is_valid_mcp_server_id(id) {
-        Ok(())
-    } else {
-        Err(format!(
-            "Invalid MCP server id '{id}': must match ^[a-zA-Z0-9_-]+$"
-        ))
-    }
-}
+pub use datazen::mcp::domain::client_config::{is_valid_mcp_server_id, validate_mcp_server_id, validate_mcp_spawn_command};
 
 /// Extract text from MCP tool result blocks; warn on non-text; summarize when only non-text.
 pub fn format_call_tool_result(result: &CallToolResult, qualified: &str) -> String {

@@ -267,6 +267,7 @@ pub struct AppState {
     pub(crate) settings_content: crate::views::settings_content_state::SettingsContentState,
     pub(crate) native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission,
     pub(crate) native_mcp_launch_saved: Option<bool>,
+    pub(crate) mcp_stdio_editor: crate::views::mcp_stdio_editor::Editor,
     pub(crate) native_mcp_inventory: Option<Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>>,
     pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
     pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
@@ -874,6 +875,7 @@ impl Default for AppState {
             native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission::Unavailable,
             native_mcp_launch_saved: None,
             native_mcp_inventory: None,
+            mcp_stdio_editor: Default::default(),
             native_tunnels: Default::default(),
             language_pack_preview: Default::default(),
             #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]

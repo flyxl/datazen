@@ -369,6 +369,9 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "Launch is disabled by default. Enable it explicitly for the initialized default local profile. Disabling stops new launches; close existing sessions in the client.",
         )),
         "settings.nativeMcpScope" => Some(("此模式仅公开宿主能力说明，不读取连接或查询历史，不执行 SQL，也不监听网络端口。", "This mode only exposes host capabilities. It does not read connections or query history, execute SQL, or listen on a network port.")),
+        "settings.nativeMcpStdioScope" => Some(("可保存停用的 stdio 配置或修改已保存配置的名称。此版本不启动客户端。", "Save disabled stdio configurations or rename existing ones. This build does not start clients.")),
+        "settings.nativeMcpStdioFailed" => Some(("无法保存配置。请检查 ID、名称和命令；如配置已更改，请重新打开。", "Could not save. Check the ID, name and command. Reopen the editor if the configuration changed.")),
+        "settings.nativeMcpStdioUnavailable" => Some(("无法编辑此配置。只能修改有效 stdio 配置的名称。", "This configuration could not be opened. Only saved stdio configurations can be renamed.")),
         "settings.nativeMcpClientReadOnly" => Some((
             "此 Rune 构建只能查看已保存的 MCP 客户端配置，不能编辑或连接服务器。",
             "This Rune build can only display saved MCP client configurations. Editing and connecting are unavailable.",
