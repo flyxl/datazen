@@ -384,7 +384,7 @@ impl<S: 'static> ConnectionFormBody<S> {
 
         // React line 36: the name block is `md:col-span-2`.
         grid = grid.child(
-            col().key("new-conn-name-block").w_full().gap(4.0)
+            col().key("new-conn-name-block").w_full().gap(if onboarding_width.is_some() { 2.0 } else { 4.0 })
                 .child(
                     Label::new("new-conn-name-label", t("newConn.connName"))
                         .required(true)

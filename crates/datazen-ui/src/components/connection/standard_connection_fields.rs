@@ -132,10 +132,10 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         if let Some(w) = self.onboarding_width {
             // Width supplied by the onboarding pane, not desktop width. The
             // centered form leaves 48px of inner padding, 2px border.
-            let pane = w - (w * 0.43).clamp(110.0, 220.0) - 50.0;
+            let pane = w - (w * 0.43).clamp(110.0, 220.0) - 59.0;
             if pane >= 214.0 && key != "new-conn-database" {
-                block = block.min_w(0.0).w((pane - 12.0) / 2.0);
-            } else { block = block.min_w(0.0).w_full(); }
+                block = block.min_w((pane - 12.0) / 2.0).gap(2.0);
+            } else { block = block.min_w(pane.max(0.0)).gap(2.0); }
         }
         block = block.child(
             Label::new(format!("{key}-label"), self.label_for(key))
