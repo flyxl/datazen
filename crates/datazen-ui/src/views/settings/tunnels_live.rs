@@ -19,6 +19,9 @@ use crate::{
     AppState,
 };
 
+#[path = "tunnels_ssh_agent.rs"]
+mod ssh_agent;
+
 const KEY: &str = "tunnel-edit-dialog";
 
 #[derive(Default)]
@@ -29,6 +32,7 @@ pub(crate) struct NativeTunnels {
     list_error: bool,
     epoch: u64,
     form: HttpProxyEditor,
+    ssh: ssh_agent::Editor,
 }
 
 #[derive(Default)]
@@ -129,6 +133,7 @@ impl AppState {
         self.native_tunnels.inspection = None;
         self.native_tunnels.form.value.password.replace_text(String::new());
         self.native_tunnels.form = HttpProxyEditor::default();
+        self.native_tunnels.ssh = ssh_agent::Editor::default();
     }
 }
 
@@ -138,7 +143,7 @@ fn is_current(state: &AppState) -> bool {
 }
 
 fn inspect(state: &mut AppState, ticket: &str) {
-    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.form.open
+    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.ssh.open || state.native_tunnels.form.open
         || !state.native_tunnels.rows.iter().any(|row| row.ticket.as_deref() == Some(ticket))
     {
         return;
@@ -160,7 +165,7 @@ fn inspection_copy(language: BuiltinLanguage, status: NativeTunnelReferenceStatu
 }
 
 fn open(state: &mut AppState, id: Option<&str>) {
-    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.form.open {
+    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.ssh.open || state.native_tunnels.form.open {
         return;
     }
     let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else { return };
@@ -325,7 +330,15 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .on_press(|s: &mut AppState| open(s, None)).build(k).key("tunnel-create")
             .h(28.0).px(9.0).radius(9.0));
     }
-    let scope = text(t("settings.nativeTunnels.scope")).key("tunnel-supported-scope").wrap()
+    if info.loaded && !info.list_error && state.desktop.supports_native_ssh_agent_tunnels() {
+        heading = heading.child(Button::new(t("settings.nativeTunnels.createAgent"))
+            .variant(ButtonVariant::Outline).control_size(ControlSize::Small)
+            .on_press(|s: &mut AppState| ssh_agent::open(s, None)).build(k).key("tunnel-ssh-create"));
+    }
+    let scope_key = if state.desktop.supports_native_ssh_agent_tunnels() {
+        "settings.nativeTunnels.agentScope"
+    } else { "settings.nativeTunnels.scope" };
+    let scope = text(t(scope_key)).key("tunnel-supported-scope").wrap()
         .font(TextStyle::new(12.0, 400.0).lh(16.0)).color(k.c.text_faint);
     let mut panel = col().key("settings-tunnels-section").w_full().gap(16.0).child(heading);
     if info.list_error {
@@ -369,6 +382,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     .on_press(move |s: &mut AppState| inspect(s, &ticket))
                     .build(k).key(format!("tunnel-inspect-{}", id)));
             }
+            if summary.kind == SavedTunnelKind::Ssh && state.desktop.supports_native_ssh_agent_tunnels() {
+                let ssh_id = id.clone();
+                item = item.child(Button::new(t("settings.tunnels.edit")).variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small).on_press(move |s: &mut AppState| ssh_agent::open(s, Some(&ssh_id)))
+                    .build(k).key(format!("tunnel-ssh-edit-{}", id)));
+            }
             if summary.kind == SavedTunnelKind::HttpProxy {
                 let button_key = format!("tunnel-edit-{}", id);
                 item = item.child(Button::new(t("settings.tunnels.edit")).variant(ButtonVariant::Ghost)
@@ -393,6 +412,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     }
     // Settings content scrolls; the bounded dialog and its dropdowns belong
     // to the shared window overlay, not to this short section panel.
+    ssh_agent::dialog(state, dark, k, layer);
     dialog(state, dark, k, layer);
     col().key("settings-section-tunnels").w_full().child(panel)
 }

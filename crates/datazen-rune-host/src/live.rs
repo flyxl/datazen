@@ -7197,6 +7197,20 @@ impl DesktopAdapter for LiveAdapter {
             |profiles| self.tunnels.inspect_references(ticket, profiles))
     }
 
+    #[cfg(unix)]
+    fn supports_native_ssh_agent_tunnels(&self) -> bool { true }
+
+    #[cfg(unix)]
+    fn native_ssh_agent_definition(&self, id: &str) -> Result<datazen_ui_api::NativeSshAgentDefinition, datazen_ui_api::NativeTunnelStoreError> {
+        self.tunnels.ssh_agent(id)
+    }
+
+    #[cfg(unix)]
+    fn save_native_ssh_agent_definition(&mut self, reviewed: Option<&datazen_ui_api::NativeSshAgentDefinition>, fields: datazen_ui_api::NativeSshAgentFields)
+        -> Result<(), datazen_ui_api::NativeTunnelStoreError> {
+        self.tunnels.save_ssh_agent(reviewed, fields)
+    }
+
     fn native_http_proxy_definition(
         &self,
         id: &str,
