@@ -22,10 +22,14 @@ mod config;
 mod meta;
 
 pub use config::{build_config as build_config_for_test, BuiltConfig, FormSnapshot};
-pub use meta::{ExistingConnection, ExistingHttpProxy, ExistingSsh, ExistingWebSocket, GroupInput};
+pub use meta::db_meta;
+pub use meta::{
+    ConnectionMode, DatabaseFieldType, DatabaseTypeMeta, ExistingConnection, ExistingHttpProxy,
+    ExistingSsh, ExistingWebSocket, GroupInput,
+};
 
 use config::{apply_type_defaults, build_config, capture, restore};
-use meta::{coerce_group, db_meta, sanitize_options, ConnectionMode, PRESET_DEVELOPMENT};
+use meta::{coerce_group, sanitize_options, PRESET_DEVELOPMENT};
 
 /// React `TunnelSource`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

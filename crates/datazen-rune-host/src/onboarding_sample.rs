@@ -43,10 +43,17 @@ pub fn save_first_run_ai_profile(
 /// unknown source id answers false (failures degrade to "nothing
 /// detected", exactly like a rejected promise in the hook).
 pub fn detect_import_source(source: &str) -> bool {
+    detect_import_source_path(source).is_some()
+}
+
+/// The pre-check's full answer (the T346 `DetectPath` effect): the detected
+/// config's display path when found, `None` otherwise. The import step's
+/// data-path field consumes it; the welcome card only reads found/not-found.
+pub fn detect_import_source_path(source: &str) -> Option<String> {
     use datazen::connection_import::{detect_import_path, ImportApp, PathContext};
-    ImportApp::parse(source)
-        .map(|app| detect_import_path(app, &PathContext::from_env()).found)
-        .unwrap_or(false)
+    let app = ImportApp::parse(source).ok()?;
+    let detected = detect_import_path(app, &PathContext::from_env());
+    detected.found.then(|| detected.path)
 }
 
 pub const SAMPLE_CONNECTION_NAME: &str = "Sample Playground";
