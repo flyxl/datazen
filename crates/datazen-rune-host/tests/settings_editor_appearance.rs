@@ -177,3 +177,47 @@ fn editor_rejects_an_external_change_and_preserves_an_invalid_preference() {
         .is_none());
     assert_eq!(fs::read(&path).unwrap(), invalid);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn empty_language_pack_card_keeps_one_install_row_at_both_widths() {
+    const INSTALL: &str = "native-language-pack-preview-pick";
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let original = br#"{"ui":{"language":"zh-CN","themeMode":"light"},"keep":29}"#;
+    fs::write(&path, original).unwrap();
+    let mut rt = open(profile.path(), "general", false);
+    for width in [960.0, 1440.0] {
+        rt.set_viewport((width, 900.0), 1.0);
+        rt.frame(0.0);
+        rt.settle_all();
+        let nodes = rt.elements();
+        let rect = |key: &str| {
+            nodes
+                .iter()
+                .find(|n| !n.exiting && n.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key} at {width}"))
+                .rect
+        };
+        let card = rect("settings-installed-language-packs");
+        let title = rect("settings-language-packs-title");
+        let row = rect("settings-language-packs-installed");
+        let install = rect(INSTALL);
+        // React's empty card is a 19.5pt heading, 16pt gap and a 36pt row.
+        assert!(
+            (row[1] - title[1] - title[3] - 16.0).abs() <= 1.0,
+            "{title:?} {row:?}"
+        );
+        assert!(
+            (card[3] - 71.5).abs() <= 2.0,
+            "{width}: {card:?} {title:?} {row:?}"
+        );
+        assert!(install[0] >= row[0] && install[0] + install[2] <= row[0] + row[2] + 1.0);
+        assert!(install[1] >= row[1] && install[1] + install[3] <= row[1] + row[3] + 1.0);
+        press(&mut rt, INSTALL);
+        assert!(rt.find("language-pack-install-pick").is_some());
+        press(&mut rt, "install-language-pack-cancel");
+        assert!(rt.find("language-pack-install-pick").is_none());
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+}
