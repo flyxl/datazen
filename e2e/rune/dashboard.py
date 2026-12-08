@@ -402,6 +402,39 @@ class DashboardJourney:
         self.assertEqual(json.loads(path.read_bytes()), {"dashboards": [], "widgets": []})
         self.assertEqual(workflows.read_bytes(), definitions)
 
+    def test_dashboard_retained_table_fullscreen_closes_without_writing(self):
+        delete_fixture(self.root)
+        history = self.root / "workflow-run-history.json"
+        output = {"columns": [{"name": "amount", "dataType": "INTEGER", "nullable": False}],
+                  "rows": [[42]], "rows_count": 1}
+        history.write_text(json.dumps([{
+            "id": "review-report-saved-run", "workflowId": "workflow",
+            "workflowName": "Keep workflow", "createdAt": "2026-01-01T00:00:00Z",
+            "variables": {}, "result": {"success": True, "steps": [], "totalTimeMs": 2,
+                                        "finalOutput": json.dumps(output)},
+        }]), encoding="utf-8")
+        files = [self.root / name for name in ("dashboards.json", "workflows.json")] + [history]
+        before = {path: path.read_bytes() for path in files}
+        opener = "dashboard-exact-retained-expand-review-report"
+        close = "dashboard-exact-retained-collapse"
+        actions = [tap(.55, "rail-dashboards"), tap(1.5, "dashboard-exact-board-ops"),
+                   tap(2.5, opener)]
+        for theme, size in (("light", "1440x900"), ("dark", "960x640")):
+            with self.subTest(theme=theme, size=size):
+                self._set_dashboard_delete_test_theme(theme)
+                opened = self.replay(actions, until=3.4, size=size, theme=theme)
+                self.expect_rendered(opened, key=close)
+                self.expect_rendered(opened, key="dashboard-exact-cell-0-0", text="42",
+                                     within="dashboard-exact-retained-expanded-content")
+                for dismiss in [tap(3.5, close), {"t": 3.5, "type": "key", "name": "Escape"}]:
+                    returned = self.replay([*actions, dismiss], until=4.4, size=size, theme=theme)
+                    self.assertFalse(visible(returned, key=close))
+                    self.assertTrue(any(node.get("key") == opener and node.get("focused")
+                                        for node in returned["elements"]))
+                self.assertEqual({path: path.read_bytes() for path in files}, before)
+                self.assertFalse(self.store.exists())
+                self.assertFalse(self.db.exists())
+
     def test_dashboard_delete_storage_permission_failure_preserves_reports(self):
         delete_fixture(self.root)
         self._set_dashboard_delete_test_theme("light")
