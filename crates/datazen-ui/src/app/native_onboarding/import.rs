@@ -205,6 +205,7 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
         let kit = crate::ui::kit::kit(dark);
         let mut field = TextField::new("onboarding-import-manual-file", &s.import.manual_file)
             .height(36.0)
+            .placeholder(t("onboarding.native.importAbsolutePath"))
             .label(t("onboarding.native.importAbsolutePath"));
         if s.import.machine.to_vm(true).busy {
             field = field.disabled(true);
