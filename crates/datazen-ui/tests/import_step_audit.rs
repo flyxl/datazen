@@ -29,8 +29,7 @@ use datazen_ui::views::onboarding::onboarding_wizard::{
     Entry, ImportApp, ImportSource, OnboardingWizard, Step,
 };
 use datazen_ui::views::onboarding::steps::import_step::{
-    ImportOutcome, ImportStep, ImportStepVm, ImportSummary, SOURCE_ORDER, import_summary,
-    source_id,
+    import_summary, source_id, ImportOutcome, ImportStep, ImportStepVm, ImportSummary, SOURCE_ORDER,
 };
 
 /// The default onboarding window (960×720 — the T021/T072 audits' default).
@@ -99,7 +98,9 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         .step(s.step)
         .entry(s.entry)
         .import(step.build(s.dark));
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    OnboardingWindow::<Scene>::new()
+        .wizard(wizard.build())
+        .build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {
@@ -187,7 +188,11 @@ fn the_step_renders_only_on_s1_import() {
         (Step::S2, Entry::Import),
         (Step::S3, Entry::Import),
     ] {
-        let rt = rt(Scene { step, entry, ..base() });
+        let rt = rt(Scene {
+            step,
+            entry,
+            ..base()
+        });
         assert!(
             !has(&rt, "onboarding-step-s1-import"),
             "{step:?}/{entry:?} does not mount the import step"
@@ -200,7 +205,8 @@ fn the_step_renders_only_on_s1_import() {
     {
         let rt = rt(Scene { ..base() });
         let root = maybe(&rt, "onboarding-step-s1-import").expect("S1-import mounts the step");
-        let seat = maybe(&rt, "onboarding-wizard-step-s1-import").expect("the wizard's import seat");
+        let seat =
+            maybe(&rt, "onboarding-wizard-step-s1-import").expect("the wizard's import seat");
         assert!(
             root.path.starts_with(&seat.path),
             "the step is mounted inside the wizard's S1-import seat"
@@ -236,8 +242,16 @@ fn the_header_reads_the_s1_import_pack() {
         let subtitle = maybe(&rt, "onboarding-step-s1-import-subtitle").expect("the subtitle");
         let picker = maybe(&rt, "onboarding-import-sources").expect("the picker row");
         let card = maybe(&rt, "onboarding-import-form").expect("the form card");
-        assert_eq!(title.text_color, Some(k.c.text_base), "dark={dark}: text-fg");
-        assert_eq!(subtitle.text_color, Some(k.c.text_muted), "dark={dark}: text-fg-secondary");
+        assert_eq!(
+            title.text_color,
+            Some(k.c.text_base),
+            "dark={dark}: text-fg"
+        );
+        assert_eq!(
+            subtitle.text_color,
+            Some(k.c.text_muted),
+            "dark={dark}: text-fg-secondary"
+        );
         assert!(
             (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 7.5).abs() < 0.5,
             "dark={dark}: the subtitle starts mb-2.5 (7.5pt) below the heading"
@@ -301,10 +315,17 @@ fn the_picker_shows_six_sources_in_react_order() {
             (button.rect[1], button.rect[0], id)
         })
         .collect();
-    placed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()));
+    placed.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .unwrap()
+            .then(a.1.partial_cmp(&b.1).unwrap())
+    });
     let order: Vec<&str> = placed.iter().map(|p| p.2).collect();
     let want: Vec<&str> = SOURCE_ORDER.iter().map(|s| source_id(*s)).collect();
-    assert_eq!(order, want, "the six sources render in React's SOURCE_ORDER");
+    assert_eq!(
+        order, want,
+        "the six sources render in React's SOURCE_ORDER"
+    );
     // Nothing else wears the picker's testid prefix.
     assert!(
         !has(&rt, "onboarding-import-source-vscode"),
@@ -355,7 +376,9 @@ fn pressing_a_source_button_selects_it() {
     assert_eq!(rt.state.vm.source, ImportSource::File);
     assert!(
         same_color(
-            maybe(&rt, "onboarding-import-source-file").expect("the file button").fill,
+            maybe(&rt, "onboarding-import-source-file")
+                .expect("the file button")
+                .fill,
             k.c.bg_accent.alpha(0.10)
         ),
         "the initial source wears bg-accent/10"
@@ -366,28 +389,39 @@ fn pressing_a_source_button_selects_it() {
         ImportSource::App(ImportApp::Navicat),
         "the press writes setSource(navicat)"
     );
+    // Let the pointer-hover to selected-color transition finish before
+    // comparing the resolved paint token.
+    for _ in 0..24 {
+        rt.frame(1.0 / 60.0);
+    }
+    let pressed_fill = maybe(&rt, "onboarding-import-source-navicat")
+        .expect("the navicat button")
+        .fill;
     assert!(
-        same_color(
-            maybe(&rt, "onboarding-import-source-navicat").expect("the navicat button").fill,
-            k.c.bg_accent.alpha(0.10)
-        ),
+        same_color(pressed_fill, k.c.bg_accent.alpha(0.10)),
         "the pressed source takes bg-accent/10"
     );
     assert!(
         same_color(
-            maybe(&rt, "onboarding-import-source-file").expect("the file button").fill,
+            maybe(&rt, "onboarding-import-source-file")
+                .expect("the file button")
+                .fill,
             k.c.surface_base
         ),
         "the previous source returns to bg-surface"
     );
     // The selected label's ink turns text-fg; the others stay secondary.
     assert_eq!(
-        maybe(&rt, "onboarding-import-source-navicat-label").expect("the label").text_color,
+        maybe(&rt, "onboarding-import-source-navicat-label")
+            .expect("the label")
+            .text_color,
         Some(k.c.text_base),
         "selected text-fg"
     );
     assert_eq!(
-        maybe(&rt, "onboarding-import-source-file-label").expect("the label").text_color,
+        maybe(&rt, "onboarding-import-source-file-label")
+            .expect("the label")
+            .text_color,
         Some(k.c.text_muted),
         "unselected text-fg-secondary"
     );
@@ -407,8 +441,14 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
         let mut rt = rt(Scene { ..base() });
         settle(&mut rt);
         assert!(has(&rt, "onboarding-import-form"), "the form card renders");
-        assert!(has(&rt, "import-data-path"), "the app flow's data-path field renders");
-        assert!(!has(&rt, "onboarding-import-success"), "no banner before an import");
+        assert!(
+            has(&rt, "import-data-path"),
+            "the app flow's data-path field renders"
+        );
+        assert!(
+            !has(&rt, "onboarding-import-success"),
+            "no banner before an import"
+        );
     }
     // The file flow swaps to the format hint.
     {
@@ -420,8 +460,14 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
             ..base()
         });
         settle(&mut rt);
-        assert!(has(&rt, "import-formats-hint"), "the file flow's hint renders");
-        assert!(!has(&rt, "import-data-path"), "no data-path field in the file flow");
+        assert!(
+            has(&rt, "import-formats-hint"),
+            "the file flow's hint renders"
+        );
+        assert!(
+            !has(&rt, "import-data-path"),
+            "no data-path field in the file flow"
+        );
     }
     // A run that created connections: the imported entry.
     {
@@ -482,7 +528,10 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
             ..base()
         });
         settle(&mut rt);
-        assert!(!has(&rt, "onboarding-import-success"), "written == 0 hides the banner");
+        assert!(
+            !has(&rt, "onboarding-import-success"),
+            "written == 0 hides the banner"
+        );
     }
 }
 
@@ -504,7 +553,9 @@ fn the_submit_button_label_and_disabled_rule() {
             "the app flow's primary label"
         );
         assert!(
-            maybe(&rt, "onboarding-import-submit").expect("the submit button").focusable,
+            maybe(&rt, "onboarding-import-submit")
+                .expect("the submit button")
+                .focusable,
             "idle submit is focusable"
         );
         assert_eq!(
@@ -561,7 +612,9 @@ fn the_submit_button_label_and_disabled_rule() {
             "busy reads the importing entry"
         );
         assert!(
-            !maybe(&rt, "onboarding-import-submit").expect("the submit button").focusable,
+            !maybe(&rt, "onboarding-import-submit")
+                .expect("the submit button")
+                .focusable,
             "busy locks the submit button"
         );
         assert_eq!(
@@ -608,7 +661,11 @@ fn the_summary_seam_maps_the_result() {
     );
     // No format name: the picker's label — the translated file entry in
     // the file flow, the client's display name in an app flow.
-    let no_format = ImportOutcome { imported: 2, overwritten: 0, source_format: None };
+    let no_format = ImportOutcome {
+        imported: 2,
+        overwritten: 0,
+        source_format: None,
+    };
     assert_eq!(
         import_summary(ImportSource::File, &no_format).source,
         t("onboarding.s1.importFileSource")
@@ -618,7 +675,10 @@ fn the_summary_seam_maps_the_result() {
         "DataGrip"
     );
     assert_eq!(import_summary(ImportSource::File, &no_format).imported, 2);
-    assert_eq!(import_summary(ImportSource::File, &no_format).overwritten, 0);
+    assert_eq!(
+        import_summary(ImportSource::File, &no_format).overwritten,
+        0
+    );
 }
 
 // ---- the geometry guard ---------------------------------------------------------------
@@ -653,7 +713,9 @@ fn every_part_stays_inside_the_window_horizontally() {
                 _ => {
                     scene.imp = ImportVm {
                         app_import: false,
-                        selected_file: Some("/tmp/a-very-long-connections-file.datazenconnections".to_owned()),
+                        selected_file: Some(
+                            "/tmp/a-very-long-connections-file.datazenconnections".to_owned(),
+                        ),
                         ..ImportVm::default()
                     };
                 }
