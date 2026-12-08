@@ -102,7 +102,10 @@ impl Default for ImportDraft {
 
 impl ImportDraft {
     pub(super) fn new(ports: ImportPorts) -> Self {
-        Self { ports: Some(Arc::new(ports)), ..Self::default() }
+        Self {
+            ports: Some(Arc::new(ports)),
+            ..Self::default()
+        }
     }
 }
 
@@ -156,7 +159,10 @@ fn source_id(source: MachineSource) -> &'static str {
 pub(super) fn reset(s: &mut Journey, source: ImportSource) {
     s.import.requested = true;
     s.import.machine = ImportState::new(machine_source(source), true);
-    s.import.fields = ImportVm { inline: true, ..ImportVm::default() };
+    s.import.fields = ImportVm {
+        inline: true,
+        ..ImportVm::default()
+    };
     s.import.epoch = s.import.epoch.wrapping_add(1);
     drive(s, ImportInput::Enabled(true));
 }
@@ -223,8 +229,12 @@ fn on_submit(s: &mut Journey) {
     if !s.import.requested {
         return;
     }
-    s.import.machine.set_password(s.import.fields.password.text.clone());
-    s.import.machine.set_data_path(s.import.fields.data_path.text.clone());
+    s.import
+        .machine
+        .set_password(s.import.fields.password.text.clone());
+    s.import
+        .machine
+        .set_data_path(s.import.fields.data_path.text.clone());
     drive(s, ImportInput::Submit);
 }
 
@@ -256,17 +266,25 @@ fn drive(s: &mut Journey, input: ImportInput) {
 fn run_effect(s: &mut Journey, effect: ImportEffect) {
     match effect {
         ImportEffect::DetectPath { source, generation } => detect_path(s, source, generation),
-        ImportEffect::BrowsePath { kind, source: _, generation } => {
-            browse_path(s, kind, generation)
-        }
+        ImportEffect::BrowsePath {
+            kind,
+            source: _,
+            generation,
+        } => browse_path(s, kind, generation),
         ImportEffect::PickImportFile => pick_import_file(s),
         ImportEffect::ImportAtPath { password, file } => import_at_path(s, password, file),
-        ImportEffect::ImportFromApp { source: _, password: _, data_path: _ } => {
+        ImportEffect::ImportFromApp {
+            source: _,
+            password: _,
+            data_path: _,
+        } => {
             // The honest first-run boundary: reading a client's local config
             // is the main window's import flow. The machine's `ImportFailed`
             // would map the message through the IPC error table, so the
             // boundary message lands as the local error directly.
-            s.import.machine.set_local_error(t("onboarding.native.importAppUnsupported").to_owned());
+            s.import
+                .machine
+                .set_local_error(t("onboarding.native.importAppUnsupported").to_owned());
         }
     }
 }
@@ -303,10 +321,12 @@ fn detect_path(s: &mut Journey, source: MachineSource, generation: u64) {
         return;
     };
     let id = source_id(source).to_owned();
-    let _ = std::thread::Builder::new().name("onboarding-import-detect".into()).spawn(move || {
-        let found = detect(&id);
-        child.update(move |s: &mut Journey, _| deliver_detected(s, generation, found));
-    });
+    let _ = std::thread::Builder::new()
+        .name("onboarding-import-detect".into())
+        .spawn(move || {
+            let found = detect(&id);
+            child.update(move |s: &mut Journey, _| deliver_detected(s, generation, found));
+        });
 }
 
 /// The detection thread's delivery (the machine's generation guard is the
@@ -316,7 +336,14 @@ fn deliver_detected(s: &mut Journey, generation: u64, found: Option<String>) {
         return;
     }
     match found {
-        Some(path) => drive(s, ImportInput::Detected { path, found: true, generation }),
+        Some(path) => drive(
+            s,
+            ImportInput::Detected {
+                path,
+                found: true,
+                generation,
+            },
+        ),
         None => drive(s, ImportInput::DetectFailed { generation }),
     }
 }
@@ -327,37 +354,45 @@ fn deliver_detected(s: &mut Journey, generation: u64, found: Option<String>) {
 fn browse_path(s: &mut Journey, kind: BrowseKind, generation: u64) {
     let Some(child) = s.child.clone() else { return };
     let title = t("onboarding.native.importBrowseFolderTitle").to_owned();
-    let _ = std::thread::Builder::new().name("onboarding-import-browse".into()).spawn(move || {
-        child.update(move |s: &mut Journey, tx: &mut Tx| {
-            if !s.import.requested {
-                return;
-            }
-            let options = FileDialogOptions { title, ..Default::default() };
-            let answer = move |s: &mut Journey, reply: rune::FileDialogResult, _: &mut Tx| {
+    let _ = std::thread::Builder::new()
+        .name("onboarding-import-browse".into())
+        .spawn(move || {
+            child.update(move |s: &mut Journey, tx: &mut Tx| {
                 if !s.import.requested {
                     return;
                 }
-                match reply {
-                    Ok(Some(path)) => drive(
-                        s,
-                        ImportInput::BrowsePicked {
-                            path: path.to_string_lossy().into_owned(),
-                            generation,
-                        },
-                    ),
-                    Ok(None) => {}
-                    Err(error) => drive(
-                        s,
-                        ImportInput::BrowseFailed { raw: error.to_string(), generation },
-                    ),
+                let options = FileDialogOptions {
+                    title,
+                    ..Default::default()
+                };
+                let answer = move |s: &mut Journey, reply: rune::FileDialogResult, _: &mut Tx| {
+                    if !s.import.requested {
+                        return;
+                    }
+                    match reply {
+                        Ok(Some(path)) => drive(
+                            s,
+                            ImportInput::BrowsePicked {
+                                path: path.to_string_lossy().into_owned(),
+                                generation,
+                            },
+                        ),
+                        Ok(None) => {}
+                        Err(error) => drive(
+                            s,
+                            ImportInput::BrowseFailed {
+                                raw: error.to_string(),
+                                generation,
+                            },
+                        ),
+                    }
+                };
+                match kind {
+                    BrowseKind::Folder => tx.open_folder(options, answer),
+                    BrowseKind::File => tx.open_file(options, answer),
                 }
-            };
-            match kind {
-                BrowseKind::Folder => tx.open_folder(options, answer),
-                BrowseKind::File => tx.open_file(options, answer),
-            }
+            });
         });
-    });
 }
 
 /// The file flow's first Submit: the connection-export picker. A pick feeds
@@ -366,29 +401,42 @@ fn browse_path(s: &mut Journey, kind: BrowseKind, generation: u64) {
 fn pick_import_file(s: &mut Journey) {
     let Some(child) = s.child.clone() else { return };
     let title = t("onboarding.native.importPickTitle").to_owned();
-    let _ = std::thread::Builder::new().name("onboarding-import-pick".into()).spawn(move || {
-        child.update(move |s: &mut Journey, tx: &mut Tx| {
-            if !s.import.requested {
-                return;
-            }
-            let options = FileDialogOptions { title, ..Default::default() }.filter(
-                "Connection exports",
-                &["json", "datazenconnection", "datazenconnections", "tableplusconnection"],
-            );
-            tx.open_file(options, move |s: &mut Journey, reply, _| {
+    let _ = std::thread::Builder::new()
+        .name("onboarding-import-pick".into())
+        .spawn(move || {
+            child.update(move |s: &mut Journey, tx: &mut Tx| {
                 if !s.import.requested {
                     return;
                 }
-                match reply {
-                    Ok(path) => drive(
-                        s,
-                        ImportInput::FilePicked(path.map(|path| path.to_string_lossy().into_owned())),
-                    ),
-                    Err(error) => drive(s, ImportInput::FilePickFailed(error.to_string())),
+                let options = FileDialogOptions {
+                    title,
+                    ..Default::default()
                 }
+                .filter(
+                    "Connection exports",
+                    &[
+                        "json",
+                        "datazenconnection",
+                        "datazenconnections",
+                        "tableplusconnection",
+                    ],
+                );
+                tx.open_file(options, move |s: &mut Journey, reply, _| {
+                    if !s.import.requested {
+                        return;
+                    }
+                    match reply {
+                        Ok(path) => drive(
+                            s,
+                            ImportInput::FilePicked(
+                                path.map(|path| path.to_string_lossy().into_owned()),
+                            ),
+                        ),
+                        Err(error) => drive(s, ImportInput::FilePickFailed(error.to_string())),
+                    }
+                });
             });
         });
-    });
 }
 
 /// The file flow's second Submit: the one-shot verification (the kernel
@@ -403,10 +451,12 @@ fn import_at_path(s: &mut Journey, password: String, file: String) {
     s.import.epoch = s.import.epoch.wrapping_add(1);
     let epoch = s.import.epoch;
     let path = PathBuf::from(file);
-    let _ = std::thread::Builder::new().name("onboarding-import-verify".into()).spawn(move || {
-        let result = (ports.verify)(path, password);
-        child.update(move |s: &mut Journey, _| deliver_verify(s, epoch, result));
-    });
+    let _ = std::thread::Builder::new()
+        .name("onboarding-import-verify".into())
+        .spawn(move || {
+            let result = (ports.verify)(path, password);
+            child.update(move |s: &mut Journey, _| deliver_verify(s, epoch, result));
+        });
 }
 
 /// The verify thread's delivery: success stashes the proof and reports
@@ -454,11 +504,13 @@ mod tests {
 
     fn ok_ports() -> ImportPorts {
         ImportPorts {
-            verify: |_, _| Ok(PickedImport {
-                name: "Local DB".to_owned(),
-                format: "DBX",
-                token: std::sync::Arc::new(()),
-            }),
+            verify: |_, _| {
+                Ok(PickedImport {
+                    name: "Local DB".to_owned(),
+                    format: "DBX",
+                    token: std::sync::Arc::new(()),
+                })
+            },
         }
     }
 
@@ -470,7 +522,10 @@ mod tests {
         // the `ImportAtPath` effect (its thread needs the runloop, so the
         // unit journey answers the delivery directly — the verify port's
         // stub result).
-        drive(&mut s, ImportInput::FilePicked(Some("/tmp/export.json".to_owned())));
+        drive(
+            &mut s,
+            ImportInput::FilePicked(Some("/tmp/export.json".to_owned())),
+        );
         assert_eq!(s.import.machine.selected_file(), Some("/tmp/export.json"));
         drive(&mut s, ImportInput::Submit);
         let picked = PickedImport {
@@ -478,11 +533,15 @@ mod tests {
             format: "DBX",
             token: std::sync::Arc::new(()),
         };
-        deliver_verify(&mut s, s.import.epoch, Ok(picked));
+        let epoch = s.import.epoch;
+        deliver_verify(&mut s, epoch, Ok(picked));
         assert_eq!(s.state.step, Step::S1, "IMPORT_SUCCESS reports in place");
         let summary = s.state.import_result.as_ref().unwrap();
         assert_eq!(summary.imported, 1);
-        assert_eq!(summary.source, "DBX", "the backend's format name is the summary's source");
+        assert_eq!(
+            summary.source, "DBX",
+            "the backend's format name is the summary's source"
+        );
         assert!(s.import.stash.is_some(), "the commit's proof is stashed");
         assert!(s.state.can_continue_from_step_one());
     }
@@ -493,7 +552,10 @@ mod tests {
             verify: |_, _| Err(()),
         });
         reset(&mut s, ImportSource::File);
-        drive(&mut s, ImportInput::FilePicked(Some("/tmp/export.json".to_owned())));
+        drive(
+            &mut s,
+            ImportInput::FilePicked(Some("/tmp/export.json".to_owned())),
+        );
         drive(&mut s, ImportInput::Submit);
         let epoch = s.import.epoch;
         deliver_verify(&mut s, epoch, Err(()));
@@ -506,7 +568,10 @@ mod tests {
     fn a_stale_verify_delivery_cannot_hijack_a_fresh_form() {
         let mut s = import_journey(ok_ports());
         reset(&mut s, ImportSource::File);
-        drive(&mut s, ImportInput::FilePicked(Some("/tmp/export.json".to_owned())));
+        drive(
+            &mut s,
+            ImportInput::FilePicked(Some("/tmp/export.json".to_owned())),
+        );
         // The form moved on (a reset bumps the epoch) — the late answer drops.
         reset(&mut s, ImportSource::File);
         let stale_epoch = s.import.epoch.wrapping_sub(1);
@@ -533,7 +598,9 @@ mod tests {
         assert!(!s.import.machine.detecting());
         assert_eq!(s.import.machine.data_path(), "/home/user/.dbeaver");
         assert_eq!(s.import.fields.data_path.text, "/home/user/.dbeaver");
-        s.import.machine.set_data_path("/home/user/.dbeaver".to_owned());
+        s.import
+            .machine
+            .set_data_path("/home/user/.dbeaver".to_owned());
         drive(&mut s, ImportInput::Submit);
         assert_eq!(
             s.import.machine.local_error(),

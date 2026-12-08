@@ -42,12 +42,8 @@
 //!   honest no-op).
 use rune::{El, TextEdit};
 
-use crate::components::connection::connection_advanced_settings::{
-    AdvancedAction, TunnelSource,
-};
-use crate::components::connection::connection_form_body::{
-    FormAction, FormBodyVm, FormVariant,
-};
+use crate::components::connection::connection_advanced_settings::{AdvancedAction, TunnelSource};
+use crate::components::connection::connection_form_body::{FormAction, FormBodyVm, FormVariant};
 use crate::components::connection::file_connection_fields::{
     FileFieldsAction, FileFieldsEvent, FileFieldsOutput,
 };
@@ -55,9 +51,7 @@ use crate::components::connection::use_connection_form::{
     db_meta, ConnectionMode, DatabaseFieldType, DatabaseTypeMeta,
 };
 use crate::i18n::t;
-use crate::views::onboarding::steps::manual_connection_step::{
-    ManualConnectionStep, ManualStepVm,
-};
+use crate::views::onboarding::steps::manual_connection_step::{ManualConnectionStep, ManualStepVm};
 use crate::views::onboarding::wizard_state::{wizard_reducer, WizardAction};
 
 use super::{Journey, Proof};
@@ -154,9 +148,7 @@ fn on_action(s: &mut Journey, action: FormAction) {
             s.manual_form.group = value.clone();
             s.manual_form.advanced.group = value;
         }
-        FormAction::ClearStoredCredentials(value) => {
-            s.manual_form.clear_stored_credentials = value
-        }
+        FormAction::ClearStoredCredentials(value) => s.manual_form.clear_stored_credentials = value,
         FormAction::OpenSelect(which) => s.manual_form.open_select = which,
         FormAction::Advanced(action) => on_advanced(s, action),
     }
@@ -200,27 +192,32 @@ fn pick_database_path(s: &mut Journey) {
     s.probe_epoch = s.probe_epoch.wrapping_add(1);
     let epoch = s.probe_epoch;
     let title = t("onboarding.native.manualPath").to_owned();
-    let _ = std::thread::Builder::new().name("onboarding-sqlite-path".into()).spawn(move || {
-        child.update(move |s: &mut Journey, tx: &mut rune::Tx| {
-            if s.probe_epoch != epoch || !s.manual_active() {
-                return;
-            }
-            let options = FileDialogOptions { title, ..Default::default() }
-                .filter("SQLite", &["sqlite", "sqlite3", "db", "db3"]);
-            tx.open_file(options, move |s: &mut Journey, reply, _| {
+    let _ = std::thread::Builder::new()
+        .name("onboarding-sqlite-path".into())
+        .spawn(move || {
+            child.update(move |s: &mut Journey, tx: &mut rune::Tx| {
                 if s.probe_epoch != epoch || !s.manual_active() {
                     return;
                 }
-                let path = reply.ok().flatten();
-                apply_file_event(
-                    s,
-                    FileFieldsEvent::PathPicked(
-                        path.map(|path| path.to_string_lossy().into_owned()),
-                    ),
-                );
+                let options = FileDialogOptions {
+                    title,
+                    ..Default::default()
+                }
+                .filter("SQLite", &["sqlite", "sqlite3", "db", "db3"]);
+                tx.open_file(options, move |s: &mut Journey, reply, _| {
+                    if s.probe_epoch != epoch || !s.manual_active() {
+                        return;
+                    }
+                    let path = reply.ok().flatten();
+                    apply_file_event(
+                        s,
+                        FileFieldsEvent::PathPicked(
+                            path.map(|path| path.to_string_lossy().into_owned()),
+                        ),
+                    );
+                });
             });
         });
-    });
 }
 
 /// React's `handleDatabaseTypeChange`: snapshot the current draft under the
@@ -232,8 +229,10 @@ fn change_type(s: &mut Journey, new_type: &str) {
     if s.manual_form.database_type == new_type {
         return;
     }
-    s.manual_snapshots
-        .insert(s.manual_form.database_type.clone(), ManualSnapshot::capture(&s.manual_form));
+    s.manual_snapshots.insert(
+        s.manual_form.database_type.clone(),
+        ManualSnapshot::capture(&s.manual_form),
+    );
     s.manual_form.database_type = new_type.to_owned();
     if let Some(saved) = s.manual_snapshots.get(new_type).cloned() {
         saved.restore(&mut s.manual_form);
@@ -268,7 +267,11 @@ fn apply_type_defaults(form: &mut FormBodyVm, meta: &DatabaseTypeMeta) {
     form.username = TextEdit::new(meta.default_user);
     form.database = TextEdit::new(match meta.database_field_type {
         DatabaseFieldType::Index => {
-            if meta.default_database.is_empty() { "0" } else { meta.default_database }
+            if meta.default_database.is_empty() {
+                "0"
+            } else {
+                meta.default_database
+            }
         }
         _ if meta.connection_mode == ConnectionMode::File => "",
         _ => meta.default_database,
@@ -295,7 +298,6 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
         }
         AdvancedAction::TunnelSource(TunnelSource::None) => {
             adv.tunnel_source = TunnelSource::None;
-            adv.tunnel_kind = None;
             adv.tunnel_id = None;
             adv.effective_tunnel_kind = None;
         }
@@ -308,14 +310,8 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
                 adv.tunnel_source = TunnelSource::Inline;
             }
         }
-        AdvancedAction::TunnelKind(None) => {
-            adv.tunnel_kind = None;
-            adv.tunnel_id = None;
-            adv.tunnel_source = TunnelSource::None;
-            adv.effective_tunnel_kind = None;
-        }
-        AdvancedAction::TunnelKind(Some(kind)) => {
-            adv.tunnel_kind = Some(kind);
+        AdvancedAction::TunnelKind(kind) => {
+            adv.tunnel_kind = kind;
             if adv.tunnel_source != TunnelSource::Saved {
                 adv.tunnel_source = TunnelSource::Inline;
             }
@@ -333,8 +329,12 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
 /// name and database path. Every other type answers `None` — the honest
 /// boundary (the commit publishes a read-only SQLite row only).
 fn probe_target(form: &FormBodyVm) -> Option<(String, String)> {
-    (form.database_type == "sqlite")
-        .then(|| (form.name.text.trim().to_owned(), form.database.text.trim().to_owned()))
+    (form.database_type == "sqlite").then(|| {
+        (
+            form.name.text.trim().to_owned(),
+            form.database.text.trim().to_owned(),
+        )
+    })
 }
 
 /// React's `handleTest` over the first-run seams: validate, then the
@@ -363,8 +363,9 @@ fn on_test(s: &mut Journey) {
     };
     s.probe_epoch = s.probe_epoch.wrapping_add(1);
     let epoch = s.probe_epoch;
-    let spawned =
-        std::thread::Builder::new().name("onboarding-sqlite-probe".into()).spawn(move || {
+    let spawned = std::thread::Builder::new()
+        .name("onboarding-sqlite-probe".into())
+        .spawn(move || {
             let result = probe(&name, &path);
             child.update(move |s: &mut Journey, _| {
                 if s.probe_epoch != epoch || !s.manual_active() {
@@ -403,7 +404,10 @@ fn on_save(s: &mut Journey) {
     let Some((name, path)) = probe_target(&s.manual_form) else {
         return; // tested implies SQLite; a type change re-locks Save first
     };
-    if s.manual_proof.as_ref().is_some_and(|(_, n, p)| n == &name && p == &path) {
+    if s.manual_proof
+        .as_ref()
+        .is_some_and(|(_, n, p)| n == &name && p == &path)
+    {
         dispatch_save_success(s, name);
         return;
     }
@@ -444,7 +448,12 @@ fn on_save(s: &mut Journey) {
 
 /// The `onAfterSave` → `onSaved(nameRef.current)` → `SAVE_SUCCESS` dispatch.
 fn dispatch_save_success(s: &mut Journey, name: String) {
-    s.state = wizard_reducer(&s.state, &WizardAction::SaveSuccess { connection_name: name });
+    s.state = wizard_reducer(
+        &s.state,
+        &WizardAction::SaveSuccess {
+            connection_name: name,
+        },
+    );
 }
 
 /// The hook's `validate`, over the fields the T103 body renders: the host
@@ -494,7 +503,10 @@ mod tests {
         assert_eq!(s.manual_form.form_variant, FormVariant::File);
         assert!(!s.manual_vm.tested, "a type change re-locks Save");
         assert!(s.manual_proof.is_none());
-        assert!(!s.manual_form.advanced.supports_ssl, "sqlite has no ssl select");
+        assert!(
+            !s.manual_form.advanced.supports_ssl,
+            "sqlite has no ssl select"
+        );
         // The stashed draft restores on the way back.
         change_type(&mut s, "postgresql");
         assert_eq!(s.manual_form.name.text, "My data");
@@ -510,7 +522,11 @@ mod tests {
         s.manual_form.name = TextEdit::new("Named".to_owned());
         s.manual_form.database = TextEdit::new("/tmp/a.sqlite".to_owned());
         // The proof attests a different path — the save may not dispatch.
-        s.manual_proof = Some((std::sync::Arc::new(()) as Proof, "Named".to_owned(), "/tmp/b.sqlite".to_owned()));
+        s.manual_proof = Some((
+            std::sync::Arc::new(()) as Proof,
+            "Named".to_owned(),
+            "/tmp/b.sqlite".to_owned(),
+        ));
         // No probe port: the re-verify fails honestly and keeps step 1.
         on_save(&mut s);
         assert_eq!(s.state.step, Step::S1, "a failed re-verify keeps step 1");
@@ -526,9 +542,17 @@ mod tests {
         s.manual_form.form_variant = FormVariant::File;
         s.manual_form.name = TextEdit::new("Named".to_owned());
         s.manual_form.database = TextEdit::new("/tmp/a.sqlite".to_owned());
-        s.manual_proof = Some((std::sync::Arc::new(()) as Proof, "Named".to_owned(), "/tmp/a.sqlite".to_owned()));
+        s.manual_proof = Some((
+            std::sync::Arc::new(()) as Proof,
+            "Named".to_owned(),
+            "/tmp/a.sqlite".to_owned(),
+        ));
         on_save(&mut s);
-        assert_eq!(s.state.step, Step::S2, "SAVE_SUCCESS advances to the AI step");
+        assert_eq!(
+            s.state.step,
+            Step::S2,
+            "SAVE_SUCCESS advances to the AI step"
+        );
         assert_eq!(s.state.connection_name.as_deref(), Some("Named"));
     }
 
@@ -538,7 +562,13 @@ mod tests {
         s.manual_form.database_type = "postgresql".to_owned();
         on_test(&mut s);
         assert!(!s.manual_vm.testing);
-        assert_eq!(s.manual_vm.test_result, Some(crate::views::onboarding::steps::manual_connection_step::TestOutcome::Fail));
-        assert_eq!(s.manual_form.test_err, t("onboarding.native.manualServerUnsupported"));
+        assert_eq!(
+            s.manual_vm.test_result,
+            Some(crate::views::onboarding::steps::manual_connection_step::TestOutcome::Fail)
+        );
+        assert_eq!(
+            s.manual_form.test_err,
+            t("onboarding.native.manualServerUnsupported")
+        );
     }
 }
