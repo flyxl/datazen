@@ -1612,6 +1612,9 @@ impl AppState {
     /// when the delivery's generation is still the current one.
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
+            AdapterDelivery::ColumnStats { revision, result } => {
+                crate::data_grid::native_column_stats::deliver(self, revision, result);
+            }
             AdapterDelivery::QueryCompletionColumns {
                 serial, target, result,
             } => self.finish_alias_columns(serial, target, result),

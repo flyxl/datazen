@@ -378,6 +378,7 @@ enum HostJob {
     ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
     ReadQueryCompletionColumns { serial: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
+    ReadColumnStats { revision: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, column: String },
     ReadErCatalog {
         request: datazen_ui_api::native_er_catalog::Request,
         reply: std::sync::mpsc::Sender<datazen_ui_api::native_er_catalog::Reply>,
@@ -591,6 +592,7 @@ enum HostAnswer {
     BoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<NativeTablePage, String> },
     BoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<TableStructure, String> },
     QueryCompletionColumns { serial: u64, target: datazen_ui_api::NativeStructureTarget, result: Result<Vec<String>, String> },
+    ColumnStats { revision: u64, result: Result<datazen_ui_api::native_column_stats::NativeColumnStats, String> },
     Structure {
         generation: u32,
         table: String,
@@ -1822,6 +1824,9 @@ impl LiveAdapter {
                                 HostJob::ReadBoundTable { generation, target, .. } => HostAnswer::BoundTable {
                                     generation, target, result: Err("The table worker could not start.".into()),
                                 },
+                                HostJob::ReadColumnStats { revision, .. } => HostAnswer::ColumnStats {
+                                    revision, result: Err(bound_structure::STALE.into()),
+                                },
                                 HostJob::ReadQueryCompletionColumns { serial, target, .. } => HostAnswer::QueryCompletionColumns {
                                     serial, target, result: Err("The metadata worker could not start.".into()),
                                 },
@@ -2509,6 +2514,10 @@ impl LiveAdapter {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
                             HostAnswer::BoundTable { generation, target, result }
+                        }
+                        HostJob::ReadColumnStats { revision, session, target, column } => {
+                            let result = runtime.block_on(column_stats::read(&worker_session, &session, &target, &column));
+                            HostAnswer::ColumnStats { revision, result }
                         }
                         HostJob::ReadQueryCompletionColumns { serial, session, target } => {
                             let result = runtime.block_on(bound_structure::read_query_columns(&worker_session, &session, &target));
@@ -6630,6 +6639,10 @@ impl DesktopAdapter for LiveAdapter {
         Ok(receive)
     }
 
+    fn supports_native_column_stats(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
+        self.session.lock().is_ok_and(|session| column_stats::available(target, &session))
+    }
+
     fn native_er_table_target(
         &self, attachment: &datazen_ui_api::native_navigator_objects::Attachment,
         database: &str, display_schema: &str, relation: &datazen_ui_api::native_er_catalog::Identity,
@@ -8089,6 +8102,9 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter, structured, value_search } => {
                 HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter, structured, value_search }
             }
+            AdapterJob::ReadColumnStats { revision, target, column } => HostJob::ReadColumnStats {
+                revision, session: QueuedSqlAdmission::capture(&self.session), target, column,
+            },
             AdapterJob::ReadQueryCompletionColumns { serial, target } => {
                 HostJob::ReadQueryCompletionColumns { session: QueuedSqlAdmission::capture(&self.session), serial, target }
             }
@@ -8395,6 +8411,9 @@ impl DesktopAdapter for LiveAdapter {
                         target,
                         result,
                     });
+                }
+                HostAnswer::ColumnStats { revision, result } => {
+                    deliveries.push(AdapterDelivery::ColumnStats { revision, result });
                 }
                 HostAnswer::QueryCompletionColumns { serial, target, result } => {
                     deliveries.push(AdapterDelivery::QueryCompletionColumns { serial, target, result });
@@ -16144,6 +16163,7 @@ pub(crate) mod test_support {
 
 #[path = "live/bound_structure.rs"]
 mod bound_structure;
+mod column_stats;
 
 #[path = "live/shortcut_reset.rs"]
 mod shortcut_reset;

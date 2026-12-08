@@ -68,6 +68,7 @@ struct CellPaint {
     sqlite_sort_indicators: bool,
     table_pinned: Option<u32>,
     table_header_lease: Option<freeze::HeaderLease>,
+    column_header_lease: Option<freeze::HeaderLease>,
     view_header_lease: Option<freeze::HeaderLease>,
     table_close_lease: Option<super::close_tab::Lease>,
     table_viewport_width: Option<f32>,
@@ -106,6 +107,7 @@ impl CellPaint {
                 (slot == GridSlot::Result).then_some(0)
             },
             table_header_lease: if sqlite_table { freeze::header_lease(state) } else { None },
+            column_header_lease: if slot == GridSlot::Table { freeze::column_header_lease(state) } else { None },
             view_header_lease: if slot == GridSlot::Table { freeze::view_header_lease(state) } else { None },
             table_close_lease: if slot == GridSlot::Table { super::close_tab::current(state) } else { None },
             table_viewport_width: None,
@@ -344,7 +346,7 @@ fn sheet(
     } else {
         viewport
     };
-    let viewport = if let Some(lease) = paint.table_header_lease.filter(|_| slot == GridSlot::Table) {
+    let viewport = if let Some(lease) = paint.column_header_lease.filter(|_| slot == GridSlot::Table) {
         viewport.focusable(true).tab_index(-1)
             .on_key(move |state: &mut crate::AppState, ev, tx| {
                 super::detail::owns_grid_space(state, lease, ev, tx) && crate::app_key(state, ev, tx)
@@ -1709,7 +1711,7 @@ fn header_cell(
     if slot == GridSlot::Table {
         cell = cell.on_press(move |state: &mut crate::AppState| state.cycle_sort(col_index));
     }
-    if let Some(lease) = paint.table_header_lease {
+    if let Some(lease) = paint.column_header_lease {
         cell = cell.on_secondary_press(move |state: &mut crate::AppState, press, _| {
             freeze::open(state, lease, display, press);
         });

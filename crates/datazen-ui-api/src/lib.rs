@@ -50,6 +50,7 @@ pub mod native_saved_object_filter;
 pub mod native_sql_close;
 pub mod native_sql_format;
 pub use native_bound_structure::NativeStructureTarget;
+pub mod native_column_stats;
 pub use native_saved_tunnels::{
     NativeHttpProxyDefinition, NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus, NativeTunnelStoreError,
 };
@@ -3006,6 +3007,8 @@ pub trait DesktopAdapter {
         _display_schema: &str, _relation: &native_er_catalog::Identity,
     ) -> Option<NativeStructureTarget> { None }
 
+    fn supports_native_column_stats(&self, _target: &NativeStructureTarget) -> bool { false }
+
     fn supports_native_er_export(&self) -> bool { false }
 
     /// The caller must recheck the mounted ER snapshot after a user-selected
@@ -4968,6 +4971,7 @@ pub enum AdapterJob {
     ReadBoundTable { generation: u32, target: NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<FilterCondition>, value_search: Option<native_navigator_objects::ValuePredicate> },
     ReadBoundStructure { generation: u32, target: NativeStructureTarget },
     ReadQueryCompletionColumns { serial: u64, target: NativeStructureTarget },
+    ReadColumnStats { revision: u64, target: NativeStructureTarget, column: String },
     ReadStructure {
         generation: u32,
         table: String,
@@ -5261,6 +5265,7 @@ pub enum AdapterDelivery {
     BoundTable { generation: u32, target: NativeStructureTarget, result: Result<NativeTablePage, String> },
     BoundStructure { generation: u32, target: NativeStructureTarget, result: Result<TableStructure, String> },
     QueryCompletionColumns { serial: u64, target: NativeStructureTarget, result: Result<Vec<String>, String> },
+    ColumnStats { revision: u64, result: Result<native_column_stats::NativeColumnStats, String> },
     StructureRead {
         generation: u32,
         table: String,

@@ -127,6 +127,7 @@ pub struct AppState {
     pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
     pub(crate) table_detail: crate::data_grid::detail::TableDetail,
     pub(crate) table_freeze: crate::data_grid::freeze::TableFreeze,
+    pub(crate) column_stats: crate::data_grid::native_column_stats::GridColumnStats,
     pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
     /// The filter the table page is opened with.
     pub filter: Option<ColumnFilter>,
@@ -770,6 +771,7 @@ impl Default for AppState {
             manual_table_sorts: Default::default(),
             table_detail: Default::default(),
             table_freeze: Default::default(),
+            column_stats: Default::default(),
             table_field_filter: Default::default(),
             filter: None,
             filter_column: 0,

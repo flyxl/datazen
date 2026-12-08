@@ -179,6 +179,17 @@ pub(super) fn header_lease(state: &AppState) -> Option<HeaderLease> {
     make_header_lease(state, Owner::current(state)?)
 }
 
+pub(super) fn column_header_lease(state: &AppState) -> Option<HeaderLease> {
+    if let Some(lease) = header_lease(state) {
+        return Some(lease);
+    }
+    let target = super::native_column_stats::target(state)?;
+    make_header_lease(state, Owner {
+        tab: state.tabs.selected()?.id, session: target.session,
+        connection: &target.connection, table: &target.table,
+    })
+}
+
 pub(super) fn view_header_lease(state: &AppState) -> Option<HeaderLease> {
     if !state.selected_bound_view() {
         return None;
@@ -200,7 +211,7 @@ fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<HeaderLease> 
 }
 
 pub(super) fn open(state: &mut AppState, lease: HeaderLease, column: u32, point: PointerPress) {
-    if header_lease(state) != Some(lease) || state.grid.displayed_raw(column).is_none() {
+    if column_header_lease(state) != Some(lease) || state.grid.displayed_raw(column).is_none() {
         return;
     }
     state.table_freeze.nonce = state.table_freeze.nonce.wrapping_add(1);
@@ -223,7 +234,7 @@ pub(super) fn open_cell(
 
 fn current_menu(state: &AppState) -> Option<&Menu> {
     let menu = state.table_freeze.menu.as_ref()?;
-    if header_lease(state) != Some(menu.lease) { return None; }
+    if column_header_lease(state) != Some(menu.lease) { return None; }
     if let Some(cell) = &menu.cell {
         if state.grid.displayed_raw(menu.column) != Some(cell.raw)
             || !state.grid.has_loaded_cell(cell.row, cell.raw)
@@ -330,17 +341,30 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }).build(kit(dark), layer);
         return;
     }
-    let Some(count) = frozen_columns(state) else { return; };
     let nonce = menu.nonce;
     // Use the real window overlay/menu wrapper: outside click, arrow keys,
     // Escape, flipping at the edge and disabled item semantics are shared.
     let trigger = el().size(0.0, 0.0).a11y_hidden();
-    let mut popup = context_menu::<AppState>(MENU, trigger, Some(menu.point))
-        .min_width(224.0)
-        .item(Item::new(t("dataTable.freezeThrough")).disabled(count == menu.column + 1)
-            .on_select(move |state| apply(state, nonce, true)))
-        .item(Item::new(t("dataTable.unfreezeColumns")).disabled(count == 0)
-            .on_select(move |state| apply(state, nonce, false)));
+    let mut popup = context_menu::<AppState>(MENU, trigger, Some(menu.point)).min_width(224.0);
+    let freeze_count = frozen_columns(state);
+    if let Some(count) = freeze_count {
+        popup = popup
+            .item(Item::new(t("dataTable.freezeThrough")).disabled(count == menu.column + 1)
+                .on_select(move |state| apply(state, nonce, true)))
+            .item(Item::new(t("dataTable.unfreezeColumns")).disabled(count == 0)
+                .on_select(move |state| apply(state, nonce, false)));
+    }
+    if super::native_column_stats::target(state).is_some() {
+        if freeze_count.is_some() {
+            popup = popup.separator();
+        }
+        popup = popup.item(Item::new(t("dataTable.columnStats")).on_select_tx(move |state, tx| {
+            let Some(menu) = current_menu(state).filter(|menu| menu.nonce == nonce) else { return; };
+            let (lease, column) = (menu.lease, menu.column);
+            state.table_freeze.dismiss();
+            super::native_column_stats::open(state, lease, column, tx);
+        }));
+    }
     if let Some(import) = table_import::item(state, nonce) {
         popup = popup.item(import);
     }

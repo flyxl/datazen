@@ -34,16 +34,11 @@
 //!
 //! - `toLocaleString()` becomes [`format_count`], a fixed comma grouping: the
 //!   native UI has one number format, not a locale-sensitive one.
-//! - The value column has no `max-w-96` cap; it takes the remaining row width
-//!   and still right-aligns and truncates with a tooltip.
-//! - The empty state (`ready` with no aggregate object) has no i18n key in the
-//!   zh-CN packs yet, so it keeps the English literal "No statistics reported."
-//!   (`columnStats.empty` is listed as a missing key in the track report).
 //! - The header close button's accessible label comes from [`Dialog`], which
 //!   still hardcodes "Close" instead of `common.close`; that is a base gap,
 //!   tracked outside this widget.
 
-use rune::{col, row, text, Align, El};
+use rune::{col, row, text, Align, El, TextStyle, Tx};
 use rune_kit::Kit;
 
 use crate::i18n::t;
@@ -53,7 +48,6 @@ use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// Which part of the lifecycle the dialog renders.
-#[allow(dead_code)] // component lands before its query-results caller
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColumnStatsStatus {
     /// No request is in flight and the dialog is closed.
@@ -72,7 +66,6 @@ pub enum ColumnStatsStatus {
 /// `Null` means the server did not report a value (SQL NULL / not requested),
 /// which is not the same thing as an empty string: the dialog paints `—` for
 /// the former and `''` for the latter.
-#[allow(dead_code)] // component lands before its query-results caller
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum StatsValue {
     /// No value was reported.
@@ -89,7 +82,6 @@ pub enum StatsValue {
 impl StatsValue {
     /// React's `formatValue`: `null`/`undefined` → `—`, empty string → `''`,
     /// anything else as the string form.
-    #[allow(dead_code)] // component lands before its query-results caller
     pub fn format(&self) -> String {
         match self {
             Self::Null => "—".to_owned(),
@@ -102,7 +94,6 @@ impl StatsValue {
 }
 
 /// The aggregates of one column. `None` counts are "the server had no value".
-#[allow(dead_code)] // component lands before its query-results caller
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnStats {
     /// `COUNT(*)` — the rows of the table, independent of the column.
@@ -124,7 +115,6 @@ pub struct ColumnStats {
 }
 
 /// The hook's state, as far as the dialog reads it.
-#[allow(dead_code)] // component lands before its query-results caller
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnStatsState {
     /// Which branch of the body renders.
@@ -142,7 +132,6 @@ pub struct ColumnStatsState {
 type CloseHook = Box<dyn FnOnce(Dialog) -> Dialog>;
 
 /// The column-statistics dialog panel.
-#[allow(dead_code)] // component lands before its query-results caller
 pub struct ColumnStatsDialog<'a> {
     key: &'a str,
     state: &'a ColumnStatsState,
@@ -152,7 +141,6 @@ pub struct ColumnStatsDialog<'a> {
 impl<'a> ColumnStatsDialog<'a> {
     /// A dialog for `state`, mounted under `key` (for example
     /// `"column-stats-dialog"`).
-    #[allow(dead_code)] // component lands before its query-results caller
     pub fn new(key: &'a str, state: &'a ColumnStatsState) -> Self {
         Self {
             key,
@@ -164,9 +152,19 @@ impl<'a> ColumnStatsDialog<'a> {
     /// The dismissal policy: the header close control, Escape, and (when the
     /// caller enables it) a press outside the panel. Without it nothing mounts,
     /// exactly as [`Dialog`] behaves.
-    #[allow(dead_code)] // component lands before its query-results caller
     pub fn on_close<S: 'static>(mut self, f: impl Fn(&mut S) + Clone + 'static) -> Self {
         self.close = Some(Box::new(move |dialog| dialog.on_close(f.clone())));
+        self
+    }
+
+    pub(crate) fn on_close_tx<S: 'static>(
+        mut self,
+        epoch: u64,
+        f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+    ) -> Self {
+        self.close = Some(Box::new(move |dialog| {
+            dialog.open_epoch(epoch).on_close_tx_with_focused_enter(f)
+        }));
         self
     }
 
@@ -182,9 +180,9 @@ impl<'a> ColumnStatsDialog<'a> {
     }
 
     /// Paints the panel into the modal layer.
-    #[allow(dead_code)] // component lands before its query-results caller
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
-        let k = kit(dark);
+        let mut k = kit(dark).clone();
+        k.c.bg_base = k.c.layer_02;
         // React's dialog is as tall as its content: the loading block, one
         // error line, or the statistics list. `.fit()` sized the panel before
         // this port, so even a two-row loading state reserved a blank 368pt
@@ -192,6 +190,7 @@ impl<'a> ColumnStatsDialog<'a> {
         let mut dialog = Dialog::new(self.key, self.title())
             .open(self.state.status != ColumnStatsStatus::Idle)
             .fit()
+            .header_pad((20.0, 18.0))
             .body_max_height(448.0);
         let children = self.body(&k, dark);
         if let Some(close) = self.close {
@@ -200,7 +199,7 @@ impl<'a> ColumnStatsDialog<'a> {
         for child in children {
             dialog = dialog.child(child);
         }
-        dialog.build(k, layer);
+        dialog.build(&k, layer);
     }
 
     /// The body children for the current status: one branch, never merged.
@@ -265,7 +264,7 @@ impl<'a> ColumnStatsDialog<'a> {
                 text(t("columnStats.avgUnsupported"))
                     .key(format!("{key}-avg-note"))
                     .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
+                    .color(k.c.text_faint)
                     .pt(8.0),
             );
         }
@@ -284,24 +283,27 @@ impl<'a> ColumnStatsDialog<'a> {
             // start/end/center/stretch, and the label and mono value share a
             // line height, so centering keeps the two columns level.
             .items_center()
+            .justify_between()
             .py(6.0)
             .child(
                 text(label.to_owned())
                     .key(format!("{key}-cell-{index}-label"))
                     .role("term")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
-                    .shrink(),
+                    .font(
+                        TextStyle { size: 14.0, ..k.ty.text_small }.lh(20.0),
+                    )
+                    .color(k.c.text_faint),
             )
             .child(
                 text(value.to_owned())
                     .key(format!("{key}-cell-{index}-value"))
                     .role("definition")
-                    .font(k.ty.mono)
+                    .font(
+                        TextStyle { size: 14.0, ..k.ty.mono }.lh(20.0),
+                    )
                     .color(k.c.text_base)
                     .align(Align::End)
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .shrink()
                     .max_w(384.0)
                     .truncate()
                     .help_when_truncated(value.to_owned()),

@@ -37,7 +37,7 @@ fn row(cells: &[serde_json::Value]) -> Vec<serde_json::Value> {
 
 #[test]
 fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
-    // The React test's exact expectation for a PG numeric column.
+    // The PG aggregate uses the same projection as React with qualified columns.
     let table = ColumnStatsTable {
         database_type: "postgresql",
         schema: Some("public"),
@@ -46,14 +46,14 @@ fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
     };
     assert_eq!(
         build_column_stats_sql(&table, "price", true),
-        "SELECT COUNT(*) AS row_count, COUNT(\"price\") AS non_null_count, \
-         COUNT(DISTINCT \"price\") AS distinct_count, MIN(\"price\") AS min_value, \
-         MAX(\"price\") AS max_value, AVG(\"price\") AS avg_value FROM \"public\".\"orders\""
+        "SELECT COUNT(*) AS row_count, COUNT(\"orders\".\"price\") AS non_null_count, \
+         COUNT(DISTINCT \"orders\".\"price\") AS distinct_count, MIN(\"orders\".\"price\") AS min_value, \
+         MAX(\"orders\".\"price\") AS max_value, AVG(\"orders\".\"price\") AS avg_value FROM \"public\".\"orders\""
     );
     // Text column: no AVG projection at all.
     let sql = build_column_stats_sql(&table, "note", false);
     assert!(!sql.contains("AVG"));
-    assert!(sql.contains("COUNT(DISTINCT \"note\")"));
+    assert!(sql.contains("COUNT(DISTINCT \"orders\".\"note\")"));
     // Quoting styles: backtick doubling, bracket doubling, none.
     let mysql = ColumnStatsTable {
         database_type: "mysql",
@@ -62,7 +62,7 @@ fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
         quote_char: '`',
     };
     assert!(build_column_stats_sql(&mysql, "co`l", false).contains("FROM `or``ders`"));
-    assert!(build_column_stats_sql(&mysql, "co`l", false).contains("COUNT(`co``l`)"));
+    assert!(build_column_stats_sql(&mysql, "co`l", false).contains("COUNT(`or``ders`.`co``l`)"));
     let mssql = ColumnStatsTable {
         database_type: "sqlserver",
         schema: Some("dbo"),
@@ -158,9 +158,9 @@ fn open_streams_the_aggregate_then_reports_ready() {
     // One round trip: the exact stream call.
     assert_eq!(
         stream.sql,
-        "SELECT COUNT(*) AS row_count, COUNT(\"price\") AS non_null_count, \
-         COUNT(DISTINCT \"price\") AS distinct_count, MIN(\"price\") AS min_value, \
-         MAX(\"price\") AS max_value, AVG(\"price\") AS avg_value FROM \"public\".\"orders\""
+        "SELECT COUNT(*) AS row_count, COUNT(\"orders\".\"price\") AS non_null_count, \
+         COUNT(DISTINCT \"orders\".\"price\") AS distinct_count, MIN(\"orders\".\"price\") AS min_value, \
+         MAX(\"orders\".\"price\") AS max_value, AVG(\"orders\".\"price\") AS avg_value FROM \"public\".\"orders\""
     );
     assert_eq!(stream.db_session_id, "session-1");
     assert!(!stream.apply_result_limit);
@@ -197,7 +197,7 @@ fn text_columns_omit_avg() {
     let mut hook = ColumnStatsHook::new();
     let stream = hook.open(&request(), "note", Some("text"));
     assert!(!stream.sql.contains("AVG"));
-    assert!(stream.sql.contains("COUNT(DISTINCT \"note\")"));
+    assert!(stream.sql.contains("COUNT(DISTINCT \"orders\".\"note\")"));
     assert!(!stream.include_avg);
 }
 
