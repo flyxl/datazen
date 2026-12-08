@@ -17,6 +17,7 @@ const PRESETS: [(u32, &str); 3] = [
 ];
 const LABEL: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
 const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const CLEANUP_CONFIRM_WIDTH: f32 = 512.0;
 
 mod choices;
 mod query_live;
@@ -333,7 +334,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             t("settings.dataCleanup.clearAll")),
     };
     Dialog::new("data-cleanup-workflow-confirm", t("settings.dataCleanup.confirmTitle"))
-        .open(true).open_epoch(epoch).width(496.0).fit().body_max_height(180.0)
+        .open(true).open_epoch(epoch).width(CLEANUP_CONFIRM_WIDTH).fit().body_max_height(180.0)
         .on_close(move |s: &mut AppState| answer(s, epoch, false))
         .child(text(message).key("data-cleanup-workflow-confirm-message")
             .font(LABEL).color(k.c.text_muted).w_full().wrap())
