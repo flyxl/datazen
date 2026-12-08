@@ -120,11 +120,11 @@ fn focused_safe_mode_return_persists_once_and_ignores_modified_and_repeated_keys
     rt.frame(0.0);
     let enter = rune::KeyEvent::from(rune::Key::Enter);
     rt.key(rune::KeyEvent {
+        key: rune::Key::Enter,
         mods: rune::Mods {
             cmd: true,
             ..Default::default()
         },
-        ..enter.clone()
     });
     assert_eq!(fs::read(&path).unwrap(), original);
     rt.key(enter.clone());

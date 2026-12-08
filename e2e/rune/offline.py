@@ -599,10 +599,10 @@ class OfflineJourneys:
         footer = self._settled_rect(tree, "appearance-section-more")
         self.assertAlmostEqual(error_box[1] - pack_box[1] - pack_box[3], 12, delta=1)
         self.assertAlmostEqual(footer[1] - error_box[1] - error_box[3], 32, delta=1)
-        error_texts = [node["text"] for node in tree["elements"]
-                       if "Is a directory" in (node.get("text") or "")]
-        self.assertTrue(any(visible(tree, text=text, within="settings-error") for text in error_texts),
-                        "the actual filesystem save failure is visible in Settings")
+        error_text = next(node["text"] for node in tree["elements"]
+                          if node.get("key") == "appearance-error" and not node.get("exiting"))
+        self.assertIn("The preference could not be saved.", error_text)
+        self.assertNotIn(str(blocked), error_text)
         self.assertEqual(expect_previous_scheme(tree), before_label)
         self.assertFalse(visible(tree, text=light_label, within=scheme))
         self.assertFalse(visible(tree, key=popup))
