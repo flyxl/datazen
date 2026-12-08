@@ -672,15 +672,21 @@ pub(in crate::views) fn page(
             tx.scroll_to_x(TAB_STRIP, next);
             true
         })
-        .gap(4.0).px(12.0).py(4.0);
+        .shrink();
     for board in &boards {
         let id = board.id.clone();
         let selected = selected_id == Some(id.as_str());
         let key = format!("dashboard-exact-board-{id}");
-        let button = Button::new(board.name.clone())
-            .variant(if selected { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
-            .on_press({ let id = id.clone(); move |state: &mut AppState| state.activate_elected_dashboard_tab(&id) })
-            .build(k).key(key.clone());
+        let activate = { let id = id.clone(); move |state: &mut AppState| state.activate_elected_dashboard_tab(&id) };
+        let mut button = row().key(key.clone()).role("button").label(board.name.clone())
+            .h(32.0).max_w(160.0).shrink().px(12.0).center_y()
+            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .focusable(true).focus_ring(2.0, 2.0, k.c.border_focus).on_press(activate)
+            .child(text(board.name.clone()).font(k.ty.text_xsmall_medium).color(k.c.text_base).truncate());
+        if selected {
+            button = button.fill(k.c.page).child(row().h(2.0).fill(k.c.bg_accent)
+                .pin(Some(0.0), None, Some(0.0), Some(0.0)).a11y_hidden());
+        }
         tabs = tabs.child(crate::ui::dialog::focused_enter(
             button, key, move |state: &mut AppState, _| state.activate_elected_dashboard_tab(&id),
         ));
@@ -695,7 +701,8 @@ pub(in crate::views) fn page(
             .build(k).key(NEW_BOARD)
     });
     page = page.child(
-        row().key("dashboard-exact-tab-row").w_full().shrink().center_y().fill(k.c.layer_02)
+        row().key("dashboard-exact-tab-row").w_full().h(33.0).shrink().center_y().fill(k.c.layer_02)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .child(tabs).children(new_action),
     ).children(super::native_delete::notice(state, k))
         .children(state.native_dashboard_selection.new_board_notice.map(|feedback| {
