@@ -236,6 +236,12 @@ pub struct ModelProfileForm<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {
+    // The desktop onboarding window uses CSS pixels at 1x. Keep the compact
+    // Settings dialog controls unchanged.
+    pub(super) fn input_height(&self) -> f32 {
+        if self.variant == FormVariant::Inline { 34.0 } else { INPUT_H }
+    }
+
     /// The form over the slots (React's default `variant: 'dialog'`).
     pub fn new(slots: ModelProfileFormSlots<S>) -> Self {
         Self {
@@ -335,7 +341,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         // The active tab's 2pt accent underline (React's `border-b-2`).
         col()
             .key(format!("{}-tab-{name}-group", self.key))
-            .child(button)
+            .child(if self.variant == FormVariant::Inline { button.h(35.0) } else { button })
             .child(
                 el()
                     .key(format!("{}-tab-{name}-active", self.key))
