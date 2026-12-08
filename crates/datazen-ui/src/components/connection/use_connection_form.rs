@@ -22,10 +22,14 @@ mod config;
 mod meta;
 
 pub use config::{build_config as build_config_for_test, BuiltConfig, FormSnapshot};
-pub use meta::{ExistingConnection, ExistingHttpProxy, ExistingSsh, ExistingWebSocket, GroupInput};
+pub use meta::db_meta;
+pub use meta::{
+    ConnectionMode, DatabaseFieldType, DatabaseTypeMeta, ExistingConnection, ExistingHttpProxy,
+    ExistingSsh, ExistingWebSocket, GroupInput,
+};
 
 use config::{apply_type_defaults, build_config, capture, restore};
-use meta::{coerce_group, db_meta, sanitize_options, ConnectionMode, PRESET_DEVELOPMENT};
+use meta::{coerce_group, sanitize_options, PRESET_DEVELOPMENT};
 
 /// React `TunnelSource`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,7 +250,9 @@ impl ConnectionFormState {
 
     #[allow(dead_code)] // derived VM; consumer: the tunnel editor (not wired).
     pub fn saved_tunnel(&self) -> Option<(&str, &str)> {
-        self.saved_tunnel_name.as_deref().map(|name| (self.tunnel_id.as_deref().unwrap_or(""), name))
+        self.saved_tunnel_name
+            .as_deref()
+            .map(|name| (self.tunnel_id.as_deref().unwrap_or(""), name))
     }
 
     #[allow(dead_code)] // derived VM; validation uses it (G3/P1-8).
@@ -419,11 +425,7 @@ impl ConnectionFormState {
         host.on_after_save();
     }
 
-    pub fn handle_database_type_change(
-        &mut self,
-        new_type: &str,
-        _host: &impl ConnectionFormHost,
-    ) {
+    pub fn handle_database_type_change(&mut self, new_type: &str, _host: &impl ConnectionFormHost) {
         if new_type == self.database_type {
             return;
         }
@@ -491,14 +493,20 @@ impl ConnectionFormState {
     fn load_existing(&mut self, existing: &ExistingConnection, host: &impl ConnectionFormHost) {
         self.database_type = existing.database_type.clone();
         self.name = existing.name.clone();
-        self.host = existing.host.clone().unwrap_or_else(|| "127.0.0.1".to_owned());
+        self.host = existing
+            .host
+            .clone()
+            .unwrap_or_else(|| "127.0.0.1".to_owned());
         self.port = existing.port.map(|p| p.to_string()).unwrap_or_else(|| {
             db_meta(&existing.database_type)
                 .map(|m| m.default_port.to_string())
                 .unwrap_or_default()
         });
         self.database = existing.database.clone().unwrap_or_default();
-        self.schema = existing.schema.clone().unwrap_or_else(|| "default".to_owned());
+        self.schema = existing
+            .schema
+            .clone()
+            .unwrap_or_else(|| "default".to_owned());
         self.username = existing.username.clone().unwrap_or_default();
         self.password = existing.password.clone().unwrap_or_default();
         self.ssl_mode = existing.ssl_mode.clone();
@@ -509,7 +517,10 @@ impl ConnectionFormState {
         if existing.group.is_none() {
             self.group.clear();
         }
-        self.color_tag = existing.color_tag.clone().unwrap_or_else(|| "#3b82f6".to_owned());
+        self.color_tag = existing
+            .color_tag
+            .clone()
+            .unwrap_or_else(|| "#3b82f6".to_owned());
         let existing_ro = db_meta(&existing.database_type).is_some_and(|m| m.read_only);
         self.read_only = existing_ro || existing.read_only;
         self.driver_read_only = existing_ro;
@@ -521,11 +532,7 @@ impl ConnectionFormState {
                 .find(|tunnel| &tunnel.id == id)
                 .map(|tunnel| tunnel.name.clone())
         });
-        self.hydrate_tunnel_named(
-            existing.tunnel_id.clone(),
-            existing.tunnel_kind,
-            saved_name,
-        );
+        self.hydrate_tunnel_named(existing.tunnel_id.clone(), existing.tunnel_kind, saved_name);
 
         if let Some(ssh) = &existing.ssh {
             if ssh.enabled {
@@ -625,7 +632,11 @@ pub enum FormAction {
 
 /// Apply one action to the host-owned state.
 #[allow(dead_code)] // host API; consumer: the connection dialog (not wired).
-pub fn step<H: ConnectionFormHost>(state: &mut ConnectionFormState, action: FormAction, host: &mut H) {
+pub fn step<H: ConnectionFormHost>(
+    state: &mut ConnectionFormState,
+    action: FormAction,
+    host: &mut H,
+) {
     match action {
         FormAction::SetName(v) => state.name = v,
         FormAction::SetHost(v) => state.host = v,
@@ -637,7 +648,9 @@ pub fn step<H: ConnectionFormHost>(state: &mut ConnectionFormState, action: Form
         FormAction::SetSslMode(v) => state.ssl_mode = v,
         FormAction::SetColorTag(v) => state.color_tag = v,
         FormAction::SetGroup(v) => state.group = coerce_group(v),
-        FormAction::SetReadOnly(v) => state.read_only = if state.driver_read_only { true } else { v },
+        FormAction::SetReadOnly(v) => {
+            state.read_only = if state.driver_read_only { true } else { v }
+        }
         FormAction::SetClearStoredCredentials(v) => state.clear_stored_credentials = v,
         FormAction::SetShowAdvanced(v) => state.show_advanced = v,
         FormAction::SetOptions(v) => state.options = sanitize_options(&v),
@@ -709,12 +722,10 @@ fn set_tunnel_id<H: ConnectionFormHost>(
     match id {
         Some(id) => {
             let tunnel = host.saved_tunnels().iter().find(|t| t.id == id).cloned();
-            let kind = tunnel.as_ref().and_then(|t| TunnelKind::from_value(&t.kind));
-            state.hydrate_tunnel_named(
-                Some(id),
-                kind,
-                tunnel.as_ref().map(|t| t.name.clone()),
-            );
+            let kind = tunnel
+                .as_ref()
+                .and_then(|t| TunnelKind::from_value(&t.kind));
+            state.hydrate_tunnel_named(Some(id), kind, tunnel.as_ref().map(|t| t.name.clone()));
         }
         None => {
             if state.tunnel_id.is_none() {

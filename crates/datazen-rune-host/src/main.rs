@@ -39,19 +39,30 @@ fn replace_saved_passwords() -> Result<(), &'static str> {
 
 fn main() {
     #[cfg(target_os = "linux")]
-    if let Some(enable) = std::env::args_os().nth(1).and_then(|arg| match arg.to_str() {
-        Some("--enable-mcp-server") => Some(true),
-        Some("--disable-mcp-server") => Some(false),
-        _ => None,
-    }) {
-        if std::env::args_os().len() != 2 || datazen_rune_host::native_mcp_consent::configure(enable).is_err() {
-            eprintln!("Could not change MCP launch permission for the verified default local profile.");
+    if let Some(enable) = std::env::args_os()
+        .nth(1)
+        .and_then(|arg| match arg.to_str() {
+            Some("--enable-mcp-server") => Some(true),
+            Some("--disable-mcp-server") => Some(false),
+            _ => None,
+        })
+    {
+        if std::env::args_os().len() != 2
+            || datazen_rune_host::native_mcp_consent::configure(enable).is_err()
+        {
+            eprintln!(
+                "Could not change MCP launch permission for the verified default local profile."
+            );
             std::process::exit(2);
         }
         return;
     }
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--mcp-server") {
-        if std::env::args_os().len() != 2 || io::stdin().is_terminal() || io::stdout().is_terminal() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--mcp-server")
+    {
+        if std::env::args_os().len() != 2 || io::stdin().is_terminal() || io::stdout().is_terminal()
+        {
             eprintln!("Launch --mcp-server from a local MCP client with piped stdin and stdout.");
             std::process::exit(2);
         }
@@ -71,11 +82,25 @@ fn main() {
         }
         return;
     }
-    #[cfg(all(feature = "native-query-regex", target_os = "linux", target_arch = "x86_64", target_pointer_width = "64"))]
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == datazen_regex_worker::WORKER_ARG) {
+    #[cfg(all(
+        feature = "native-query-regex",
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_pointer_width = "64"
+    ))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == datazen_regex_worker::WORKER_ARG)
+    {
         // Before logging, opening user data, constructing a driver or starting Rune.
         use std::process::Termination;
-        std::process::exit(if datazen_regex_worker::worker_main().report() == std::process::ExitCode::SUCCESS { 0 } else { 1 });
+        std::process::exit(
+            if datazen_regex_worker::worker_main().report() == std::process::ExitCode::SUCCESS {
+                0
+            } else {
+                1
+            },
+        );
     }
     if std::env::args_os()
         .nth(1)
@@ -88,13 +113,18 @@ fn main() {
         return;
     }
 
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--generate-mcp-token") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--generate-mcp-token")
+    {
         if std::env::args_os().len() != 2 {
             eprintln!("Usage: datazen-native --generate-mcp-token");
             std::process::exit(1);
         }
         let path = datazen_rune_host::default_connections_path();
-        let data_dir = path.parent().filter(|path| !path.as_os_str().is_empty())
+        let data_dir = path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| std::path::Path::new("."));
         match datazen_rune_host::native_mcp::generate_token(data_dir) {
             Ok(token) => println!("{token}"),
@@ -134,16 +164,14 @@ fn main() {
         datazen_ui::app::native_onboarding::first_run(
             sample_available,
             ImportPorts {
-                inspect: |path| {
-                    let preview = ImportPreview::inspect(&path).map_err(|_| ())?;
+                // The T346 `ImportAtPath` effect: the kernel parse gate plus
+                // the read-only database test, one shot (the deferred-commit
+                // import's whole verification).
+                verify: |path, password| {
+                    let (preview, verified) = ImportPreview::verify(&path, &password).map_err(|_| ())?;
                     let name = preview.name.clone();
-                    let database = preview.database.clone();
-                    Ok(PickedImport { name, database, token: std::sync::Arc::new(preview) })
-                },
-                test: |token| {
-                    let preview = token.clone().downcast::<ImportPreview>().map_err(|_| ())?;
-                    let proof = preview.test().map_err(|_| ())?;
-                    Ok(std::sync::Arc::new((preview, proof)))
+                    let format = preview.format();
+                    Ok(PickedImport { name, format, token: std::sync::Arc::new((preview, verified)) })
                 },
             },
             |name, path| {
@@ -155,8 +183,9 @@ fn main() {
             move |profile| {
                 datazen_rune_host::onboarding_sample::save_first_run_ai_profile(&ai_root, profile)
             },
-            // T306's pre-check: the kernel's known-config detection.
-            |source| datazen_rune_host::onboarding_sample::detect_import_source(source),
+            // T306's pre-check: the kernel's known-config detection, with the
+            // detected path (the import step's data-path default).
+            |source| datazen_rune_host::onboarding_sample::detect_import_source_path(source),
             move |version, choice| {
                 if !matches!(&choice, Choice::Skip) {
                     let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
@@ -164,7 +193,7 @@ fn main() {
                         Choice::Sample => datazen_rune_host::onboarding_sample::publish(parent, root, version),
                         Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish(parent, root, version),
                         Choice::Import(proof) => {
-                            let (preview, verified) = proof.downcast_ref::<(std::sync::Arc<ImportPreview>, ManualSqlite)>().ok_or(())?;
+                            let (preview, verified) = proof.downcast_ref::<(ImportPreview, ManualSqlite)>().ok_or(())?;
                             preview.publish(verified, parent, root, version)
                         }
                         Choice::Skip => unreachable!(),
@@ -197,9 +226,12 @@ fn main() {
     let archive = enter_profile(&path);
     #[cfg(target_os = "linux")]
     let file_diagnostics = startup_file_logging::before_profile_open(&path, false);
-    let repository = std::sync::Arc::new(datazen_rune_host::FileConnectionRepository::for_startup(&path));
+    let repository = std::sync::Arc::new(datazen_rune_host::FileConnectionRepository::for_startup(
+        &path,
+    ));
     let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, data_dir)
-        .with_profile_archive(archive).with_native_mcp_listener();
+        .with_profile_archive(archive)
+        .with_native_mcp_listener();
     #[cfg(target_os = "linux")]
     let (adapter, file_diagnostics) = match file_diagnostics {
         Some(original) if original.is_current() => {
@@ -233,7 +265,9 @@ fn main() {
     app.run();
 }
 
-fn enter_profile(path: &std::path::Path) -> Option<datazen_rune_host::profile_archive::ProfileArchive> {
+fn enter_profile(
+    path: &std::path::Path,
+) -> Option<datazen_rune_host::profile_archive::ProfileArchive> {
     match datazen_rune_host::profile_archive::ProfileArchive::enter(path) {
         Ok(archive) => archive,
         Err(_) => {

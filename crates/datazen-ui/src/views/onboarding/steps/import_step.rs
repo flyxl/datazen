@@ -113,8 +113,8 @@
 //! the picker row keeps React's wrap at narrow widths.
 
 // The onboarding wizard host (T114's `-step-s1-import` seat) is the
-// production consumer; until the window track wires it, this crate's
-// audit is the only caller.
+// production consumer (the first-run window's `import.rs` wiring over the
+// T346 import machine).
 #![allow(dead_code)]
 
 use std::rc::Rc;
@@ -250,6 +250,8 @@ pub struct ImportStep<S: 'static> {
     on_action: Option<ImportActionFn<S>>,
     /// `imp.submit()` — the host's import flow (T346).
     on_submit: Option<ActionFn<S>>,
+    /// `setSource`'s machine half (see [`Self::on_source_change`]).
+    on_source_change: Option<ActionFn<S>>,
 }
 
 impl<S: 'static> ImportStep<S> {
@@ -267,6 +269,7 @@ impl<S: 'static> ImportStep<S> {
             on_vm: None,
             on_action: None,
             on_submit: None,
+            on_source_change: None,
         }
     }
 
@@ -299,11 +302,17 @@ impl<S: 'static> ImportStep<S> {
         self
     }
 
+    /// `setSource`'s machine half: React's hook re-runs its detection
+    /// effect on the new `source` prop (the hook's state remounts), which
+    /// the step cannot do for the host — this slot is the host's cue to
+    /// rebuild its import machinery for the picker's new source.
+    pub fn on_source_change(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_source_change = Some(Rc::new(f));
+        self
+    }
+
     /// The machinery's VM accessor — the T103 `on_vm` seam, forwarded.
-    pub fn on_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static,
-    ) -> Self {
+    pub fn on_vm(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static) -> Self {
         self.on_vm = Some(Rc::new(f));
         self
     }
@@ -335,6 +344,7 @@ impl<S: 'static> ImportStep<S> {
             on_vm,
             on_action,
             on_submit,
+            on_source_change,
         } = self;
 
         // React pins the fields' variant here: `variant="inline"`.
@@ -364,7 +374,9 @@ impl<S: 'static> ImportStep<S> {
             .key("onboarding-import-form-scroll")
             .grow(1.0) // flex-1
             .min_h(0.0) // min-h-0
-            .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }) // overflow-y-auto
             .px(15.0) // p-5
             .py(15.0)
             .child(fields);
@@ -454,6 +466,7 @@ impl<S: 'static> ImportStep<S> {
                 step.source == source,
                 &detected_apps,
                 &on_step,
+                &on_source_change,
             ));
         }
 
@@ -500,6 +513,7 @@ fn source_button<S: 'static>(
     selected: bool,
     detected_apps: &[ImportApp],
     on_step: &Option<StepVmFn<S>>,
+    on_source_change: &Option<ActionFn<S>>,
 ) -> El {
     let id = source_id(source);
     let mut button = row()
@@ -543,10 +557,17 @@ fn source_button<S: 'static>(
             );
         }
     }
-    // onClick={() => setSource(s)} — the step-local write.
+    // onClick={() => setSource(s)} — the step-local write, plus the host's
+    // machine half (the hook remounts its state on the new `source` prop).
     if let Some(on_step) = on_step {
         let on_step = on_step.clone();
-        button = button.on_press(move |s: &mut S| on_step(s).source = source);
+        let on_source_change = on_source_change.clone();
+        button = button.on_press(move |s: &mut S| {
+            on_step(s).source = source;
+            if let Some(cb) = &on_source_change {
+                cb(s);
+            }
+        });
     }
     button
 }
