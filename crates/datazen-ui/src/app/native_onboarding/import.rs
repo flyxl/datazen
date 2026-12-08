@@ -533,7 +533,8 @@ mod tests {
             format: "DBX",
             token: std::sync::Arc::new(()),
         };
-        deliver_verify(&mut s, s.import.epoch, Ok(picked));
+        let epoch = s.import.epoch;
+        deliver_verify(&mut s, epoch, Ok(picked));
         assert_eq!(s.state.step, Step::S1, "IMPORT_SUCCESS reports in place");
         let summary = s.state.import_result.as_ref().unwrap();
         assert_eq!(summary.imported, 1);

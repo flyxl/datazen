@@ -182,8 +182,7 @@ fn open(s: &mut Journey) {
     }
 }
 
-fn view(s: &mut Journey, cx: &mut Cx<Journey>) -> El {
-    let _ = cx;
+fn view(s: &Journey, _: &mut Cx<Journey>) -> El {
     crate::i18n::with_language(s.locale.unwrap_or(BuiltinLanguage::English), || content(s))
 }
 
@@ -323,19 +322,7 @@ fn footer_step(s: &Journey, dark: bool) -> El {
         WizardFooter::<Journey>::new(Step::S2)
             .show_finish(true)
             .busy(s.ai_draft.saving)
-            .on_back(|s| {
-                s.state = wizard_reducer(&s.state, &WizardAction::Back);
-                // React unmounted the step at S2; the way back remounts it
-                // fresh (the manual form resets, the import machinery
-                // re-seeds from the wizard's `importSource`).
-                if s.state.step == Step::S1 {
-                    match s.state.entry {
-                        Entry::Manual => manual::reset(s),
-                        Entry::Import => import::reset(s, s.import_initial),
-                        Entry::Sample => {}
-                    }
-                }
-            })
+            .on_back(back_from_ai)
             .on_skip(|s| s.state = wizard_reducer(&s.state, &WizardAction::Skip))
             .on_finish(finish_ai)
             .build(dark)
@@ -343,6 +330,18 @@ fn footer_step(s: &Journey, dark: bool) -> El {
         WizardFooter::<Journey>::new(Step::S0)
             .on_skip(|s| s.state = wizard_reducer(&s.state, &WizardAction::Skip))
             .build(dark)
+    }
+}
+
+// Returning from S2 remounts the S1 form with the wizard's original entry.
+fn back_from_ai(s: &mut Journey) {
+    s.state = wizard_reducer(&s.state, &WizardAction::Back);
+    if s.state.step == Step::S1 {
+        match s.state.entry {
+            Entry::Manual => manual::reset(s),
+            Entry::Import => import::reset(s, s.import_initial),
+            Entry::Sample => {}
+        }
     }
 }
 
@@ -751,7 +750,7 @@ mod tests {
             ..Default::default()
         };
         s.manual_form.name = TextEdit::new("Draft".to_owned());
-        s.state = wizard_reducer(&s.state, &WizardAction::Back);
+        back_from_ai(&mut s);
         assert_eq!(s.state.step, Step::S1);
         // React unmounted the manual step at S2 — the form starts fresh.
         assert_eq!(s.manual_form.name.text, "");

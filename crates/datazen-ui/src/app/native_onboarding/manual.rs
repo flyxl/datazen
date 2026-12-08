@@ -298,7 +298,6 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
         }
         AdvancedAction::TunnelSource(TunnelSource::None) => {
             adv.tunnel_source = TunnelSource::None;
-            adv.tunnel_kind = None;
             adv.tunnel_id = None;
             adv.effective_tunnel_kind = None;
         }
@@ -311,14 +310,8 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
                 adv.tunnel_source = TunnelSource::Inline;
             }
         }
-        AdvancedAction::TunnelKind(None) => {
-            adv.tunnel_kind = None;
-            adv.tunnel_id = None;
-            adv.tunnel_source = TunnelSource::None;
-            adv.effective_tunnel_kind = None;
-        }
-        AdvancedAction::TunnelKind(Some(kind)) => {
-            adv.tunnel_kind = Some(kind);
+        AdvancedAction::TunnelKind(kind) => {
+            adv.tunnel_kind = kind;
             if adv.tunnel_source != TunnelSource::Saved {
                 adv.tunnel_source = TunnelSource::Inline;
             }
