@@ -50,7 +50,7 @@ impl AppState {
         if entering {
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
-                self.cancel_native_dashboard_report();
+                self.retire_dashboard_sql_drawer();
                 self.native_legacy_report_runs.retire();
                 self.retire_exact_dashboard_chart();
                 self.retire_native_dashboard_delete();
@@ -137,7 +137,7 @@ impl AppState {
         }
         self.retire_table_time_display_route();
         if self.active == Section::Dashboards {
-            self.cancel_native_dashboard_report();
+            self.retire_dashboard_sql_drawer();
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
             self.retire_native_dashboard_rename();
