@@ -133,6 +133,8 @@ fn content(s: &Journey) -> El {
     let done = done_step(s, dark);
     let footer = if (s.sample_requested || s.manual_requested || s.import.requested) && s.state.step == Step::S1 {
         WizardFooter::<Journey>::new(Step::S1)
+            .show_continue(s.sample_requested || s.import.requested)
+            .can_continue((s.sample_requested && s.sample_available) || s.import.tested.is_some())
             .on_back(|s| {
                 s.sample_requested = false;
                 s.sample_vm = SampleStepVm::default();
