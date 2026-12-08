@@ -192,7 +192,8 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
 
             // Fetch models + the manual-input checkbox (only with options).
             let remote_models = (self.slots.remote_models)(s);
-            if let Some(on_fetch) = self.slots.on_fetch_models {
+            let on_fetch = self.slots.on_fetch_models;
+            if on_fetch.is_some() || self.show_disabled_catalog_actions {
                 let fetching = (self.slots.fetching_remote_models)(s);
                 let mut fetch = Button::new(if fetching {
                     t("settings.ai.fetchingModels")
@@ -201,8 +202,8 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 })
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Large)
-                .disabled(fetching);
-                if !fetching {
+                .disabled(fetching || on_fetch.is_none());
+                if let Some(on_fetch) = on_fetch.filter(|_| !fetching) {
                     fetch = fetch.on_press(move |state: &mut S| (on_fetch)(state));
                 }
                 let mut fetch_row = row()

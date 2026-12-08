@@ -232,6 +232,7 @@ pub struct ModelProfileForm<'a, S: 'static> {
     pub(super) variant: FormVariant,
     pub(super) slots: ModelProfileFormSlots<S>,
     pub(crate) catalog_connection_labels: bool,
+    pub(crate) show_disabled_catalog_actions: bool,
     pub(crate) on_catalog_draft_edit: Option<fn(&mut S)>,
 }
 
@@ -248,6 +249,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             key: "ai-profile-form",
             variant: FormVariant::Dialog,
             catalog_connection_labels: false,
+            show_disabled_catalog_actions: false,
             on_catalog_draft_edit: None,
             slots,
         }
@@ -373,12 +375,13 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         } else {
             t("settings.ai.validate")
         };
-        let validate_group = self.slots.on_validate.map(|on_validate| {
+        let on_validate = self.slots.on_validate;
+        let validate_group = (on_validate.is_some() || self.show_disabled_catalog_actions).then(|| {
             let mut validate = Button::new(validate_label)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Large)
-                .disabled(validating);
-            if !validating {
+                .disabled(validating || on_validate.is_none());
+            if let Some(on_validate) = on_validate.filter(|_| !validating) {
                 validate = validate.on_press(move |state: &mut S| (on_validate)(state));
             }
             let validate = validate.build(k).key("ai-profile-validate");
