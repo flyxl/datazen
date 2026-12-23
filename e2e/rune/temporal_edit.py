@@ -57,8 +57,8 @@ class TemporalEditJourney:
         self.expect_rendered(tree, text="2026-12-21", within="cell-1-2")
         self.assertEqual(stored(), [(1, "2026-12-01"), (2, "2026-12-01")])
 
-        actions = [*staged, tap(13.65, "commit-staged"), tap(14.35, "confirm-dialog-ok")]
-        tree = self.replay(actions, until=16.1, **layout)
+        actions = [*staged, tap(13.65, "pending-commit")]
+        tree = self.replay(actions, until=15.6, **layout)
         self.assertFalse(visible(tree, key="pending-changes-bar"))
         self.assertEqual(stored(), [(1, "2026-12-01"), (2, "2026-12-21")])
 
@@ -83,8 +83,7 @@ class TemporalEditJourney:
         self.assertFalse(visible(tree, key="set-value-calendar-grid"))
         self.assertFalse(visible(tree, key="pending-changes-bar"))
         actions += [
-            tap(10.7, "set-value-date-apply"), tap(11.5, "commit-staged"),
-            tap(12.2, "confirm-dialog-ok"),
+            tap(10.7, "set-value-date-apply"), tap(11.5, "pending-commit"),
         ]
         tree = self.replay(actions, until=13.9, size="960x640", theme="light")
         self.assertFalse(visible(tree, key="pending-changes-bar"))
@@ -134,7 +133,7 @@ class TemporalEditJourney:
             *OPEN, *open_picker(5.25), *fill(7.2, picker, "2026-02-30"),
             tap(8.2, "set-value-date-apply"), tap(8.75, picker),
             key(9.1, "a", cmd=True), key(9.45, "Backspace"), tap(10.0, "set-value-date-apply"),
-            tap(10.7, "commit-staged"), tap(11.35, "confirm-dialog-ok"),
+            tap(10.7, "pending-commit"),
         ]
         tree = self.replay(actions, until=13, size="960x640", theme="light", checkpoints=(8.5,))
         invalid = json.loads((self.root / "tree.0.json").read_text())
@@ -182,7 +181,7 @@ class TemporalEditJourney:
         self.expect_rendered(tree, text="2 pending changes — use Commit/Rollback", within=pending)
         self.assertEqual(stored(), before)
 
-        actions = [*staged, tap(13.6, "commit-staged"), tap(14.3, "confirm-dialog-ok")]
+        actions = [*staged, tap(13.6, "pending-commit")]
         tree = self.replay(actions, until=16.1, **layout)
         self.assertFalse(visible(tree, key=pending))
         self.assertEqual(stored(), [(1, None), (2, "2026-12-13 09:15:00")])

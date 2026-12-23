@@ -19,9 +19,15 @@ VIEWPORT = "960x720"
 class QueryCodeEditorJourney(native.NativeJourneys):
     def editor_element(self, tree, child):
         self.expect_rendered(tree, key=EDITOR)
-        self.expect_rendered(tree, key=child, within=EDITOR)
+        parent_key = "query-code-editor-layout" if child in {"gutter", "gutter-numbers"} else EDITOR
+        if child == "gutter":
+            self.expect_rendered(tree, key=child, within=parent_key)
+        elif child == "gutter-numbers":
+            self.expect_rendered(tree, key=child, within="gutter")
+        else:
+            self.expect_rendered(tree, key=child, within=EDITOR)
         roots = [node["path"] for node in tree["elements"]
-                 if node.get("key") == EDITOR and not node.get("exiting")]
+                 if node.get("key") == parent_key and not node.get("exiting")]
         self.assertEqual(len(roots), 1)
         matches = [node for node in tree["elements"]
                    if node.get("key") == child and not node.get("exiting")

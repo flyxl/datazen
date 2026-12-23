@@ -7,10 +7,14 @@ use rune::{TextLine, TextStyle, Tx};
 use crate::{query_editor_tabs::QueryEditorViewport, AppState};
 
 pub(crate) const QUERY_EDITOR: &str = "query-code-editor";
+const QUERY_EDITOR_LAYOUT: &str = "query-code-editor-layout";
 
 impl QueryEditorViewport {
     pub(crate) fn horizontal_scroll_key(&self) -> String {
-        format!("{}/{QUERY_EDITOR}/body/scroll-x", self.anchor)
+        format!(
+            "{}/{QUERY_EDITOR_LAYOUT}/{QUERY_EDITOR}/body/scroll-x",
+            self.anchor
+        )
     }
 }
 
@@ -23,7 +27,10 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
     };
     let wrap = state.native_editor_soft_wrap_policy() == Some(true);
     let field = if wrap {
-        format!("{}/{QUERY_EDITOR}/body/code-pane/input", owner.anchor)
+        format!(
+            "{}/{QUERY_EDITOR_LAYOUT}/{QUERY_EDITOR}/body/code-pane/input",
+            owner.anchor
+        )
     } else {
         format!("{}/code-pane/input", owner.horizontal_scroll_key())
     };
