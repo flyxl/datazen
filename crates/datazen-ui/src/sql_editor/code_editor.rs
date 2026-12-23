@@ -184,10 +184,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .highlight_spans(move |sql| super::highlight_with_palette(sql, palette))
         .highlight_key((theme.id(), dark))
         .wrap(wrap)
-        .rows(QUERY_EDITOR_MIN_ROWS)
-        .line_number_min_digits(1)
-        .line_number_padding_x(7.0)
-        .fill_available_height(query_editor_fills_viewport(editor.doc(), style, wrap))
+        .rows(query_editor_rows(editor.doc(), style, wrap))
         .auto_indent(false)
         .indent_with_tab(false)
         .reveal_caret_on_focus(true)
@@ -306,11 +303,11 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     }
 }
 
-fn query_editor_fills_viewport(doc: &str, style: TextStyle, wrap: bool) -> bool {
+fn query_editor_rows(doc: &str, style: TextStyle, wrap: bool) -> usize {
     let logical_rows = doc.bytes().filter(|&byte| byte == b'\n').count() + 1;
     let Some(viewport_height) = rune::memo::window_layout_with("sql-editor-scroll", |rect| rect[3])
     else {
-        return logical_rows <= QUERY_EDITOR_MIN_ROWS;
+        return QUERY_EDITOR_MIN_ROWS;
     };
     let rows = if wrap {
         rune::memo::window_layout_with("code-pane/input", |rect| rect[2])
@@ -325,7 +322,12 @@ fn query_editor_fills_viewport(doc: &str, style: TextStyle, wrap: bool) -> bool 
         logical_rows
     };
     let natural_height = rows.max(QUERY_EDITOR_MIN_ROWS) as f32 * style.line_px() + 16.0;
-    natural_height <= viewport_height
+    if natural_height <= viewport_height {
+        ((viewport_height - 16.0).max(0.0) / style.line_px()).floor() as usize
+    } else {
+        QUERY_EDITOR_MIN_ROWS
+    }
+    .max(QUERY_EDITOR_MIN_ROWS)
 }
 
 /// Anchor completion to the actual shaped caret, including soft wraps and scrolling.

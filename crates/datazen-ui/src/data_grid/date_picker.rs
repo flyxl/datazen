@@ -5,8 +5,8 @@ use std::rc::Rc;
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, Timelike};
 use rune::{El, TextEdit, Tx};
 use rune_kit::{
-    DatePicker, DatePickerState, DateValue, IconButton, IconButtonVariant, Placement, Popover,
-    TimeField, TimeFieldState, TimeValue,
+    DatePickerState, DateValue, IconButton, IconButtonVariant, Placement, Popover, TimeField,
+    TimeFieldState, TimeValue,
 };
 
 use super::{
@@ -25,6 +25,8 @@ const CALENDAR: &str = "set-value-calendar";
 const CALENDAR_ANCHOR: &str = "set-value-calendar-trigger";
 const CALENDAR_CONTENT: &str = "set-value-calendar-content";
 const BUTTON: &str = "set-value-calendar-button";
+
+mod compact;
 
 struct Target {
     lease: HeaderLease,
@@ -244,16 +246,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .open(picker.calendar_open)
         .on_close_tx(close_calendar);
     if picker.calendar_open {
-        let mut calendar = DatePicker::new(&picker.calendar)
-            .key("set-value-calendar-grid")
-            .compact(true)
-            .on_edit(|state: &mut AppState| &mut state.table_date_picker.calendar)
-            .on_select_tx(pick_day)
-            .on_escape(close_calendar);
-        if let Some(today) = date_value(Local::now().date_naive()) {
-            calendar = calendar.today(today);
-        }
-        popover = popover.child(calendar.build(k));
+        popover = popover.child(compact::build(picker, k));
         if picker.vm.kind == PickerKind::DateTime {
             let time = TimeField::new(&picker.time)
                 .key("set-value-calendar-time")
