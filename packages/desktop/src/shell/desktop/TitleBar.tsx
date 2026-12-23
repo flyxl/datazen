@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { usePlatform, useUiStore } from '@datazen/frontend/shell';
@@ -50,6 +50,31 @@ export function TitleBar({ title, leftContent, rightContent }: TitleBarProps) {
   const platform = usePlatform();
   const isMac = platform === 'macos';
   const isFullscreen = useUiStore((s) => s.isFullscreen);
+
+  const leftControls = useRef<HTMLDivElement>(null);
+  const rightControls = useRef<HTMLDivElement>(null);
+  const titleSlot = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const left = leftControls.current;
+    const right = rightControls.current;
+    const slot = titleSlot.current;
+    if (!left || !right || !slot) return;
+
+    const reserveControls = () => {
+      const reserve = Math.max(
+        left.getBoundingClientRect().width,
+        right.getBoundingClientRect().width,
+      );
+      slot.style.paddingInline = `${reserve}px`;
+    };
+    reserveControls();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reserveControls);
+    observer.observe(left);
+    observer.observe(right);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!isMac || !IS_DESKTOP_BUILD) return;
@@ -161,7 +186,7 @@ export function TitleBar({ title, leftContent, rightContent }: TitleBarProps) {
 
   return (
     <header
-      className="relative flex h-10 min-h-[40px] shrink-0 items-center bg-titlebar"
+      className="relative flex h-10 min-h-[40px] shrink-0 items-center justify-between bg-titlebar"
       onMouseDown={!isMac ? handleDragMouseDown : undefined}
     >
       {/* macOS only: native drag region via attribute (safe with overlay titlebar) */}
@@ -169,13 +194,20 @@ export function TitleBar({ title, leftContent, rightContent }: TitleBarProps) {
       {/* Windows/Linux: web window controls (absolute positioned at right) */}
       {!isMac && <WindowControls />}
 
-      <div className={`relative z-10 flex items-center ${leftPad}`}>{leftContent}</div>
+      <div ref={leftControls} className={`relative z-10 flex shrink-0 items-center ${leftPad}`}>
+        {leftContent}
+      </div>
 
-      <div className="pointer-events-none flex min-w-0 flex-1 justify-center">
+      <div
+        ref={titleSlot}
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
+      >
         {title && <div className="truncate text-xs font-medium text-titlebar-fg">{title}</div>}
       </div>
 
-      <div className={`relative z-10 flex items-center ${rightPad}`}>{rightContent}</div>
+      <div ref={rightControls} className={`relative z-10 flex shrink-0 items-center ${rightPad}`}>
+        {rightContent}
+      </div>
     </header>
   );
 }

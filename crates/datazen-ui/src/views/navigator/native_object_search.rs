@@ -4,8 +4,10 @@ use std::{collections::HashMap, rc::Rc};
 use datazen_ui_api::{Catalog, ConnectionProfile, TabKind};
 use rune::{El, TextEdit};
 
-use super::global_object_search::{self, GlobalObjectSearchVm, ObjectSearchAction,
-    ObjectSearchResult, ObjectType, RelationInfo, SchemaIndexEntry};
+use super::global_object_search::{
+    self, GlobalObjectSearchVm, ObjectSearchAction, ObjectSearchResult, ObjectType, RelationInfo,
+    SchemaIndexEntry,
+};
 use crate::{AppState, Section};
 
 pub(crate) const OPEN_KEY: &str = "navigator-native-object-search";
@@ -19,7 +21,9 @@ struct Scope {
 
 impl Scope {
     // UI-only identity for the reusable view; it is never sent to a driver.
-    fn view_identity(&self) -> String { format!("native:{}", self.generation) }
+    fn view_identity(&self) -> String {
+        format!("native:{}", self.generation)
+    }
 }
 
 #[derive(Default)]
@@ -34,7 +38,11 @@ fn representable(value: &str) -> bool {
     !value.is_empty() && value.trim() == value
 }
 
-fn catalog_index(scope: &Scope, catalog: &Catalog, profile: Option<&ConnectionProfile>) -> Vec<SchemaIndexEntry> {
+fn catalog_index(
+    scope: &Scope,
+    catalog: &Catalog,
+    profile: Option<&ConnectionProfile>,
+) -> Vec<SchemaIndexEntry> {
     let mut counts = HashMap::<&str, usize>::new();
     // Count *all* raw occurrences before filtering or applying the display
     // bound, including table/view coincidences and unseen schemas.
@@ -49,10 +57,17 @@ fn catalog_index(scope: &Scope, catalog: &Catalog, profile: Option<&ConnectionPr
             if !representable(&database.name) || !representable(&schema.name) {
                 continue;
             }
-            let relations = schema.tables.iter().map(|name| (name, "table"))
+            let relations = schema
+                .tables
+                .iter()
+                .map(|name| (name, "table"))
                 .chain(schema.views.iter().map(|name| (name, "view")))
                 .filter(|(name, _)| representable(name) && counts.get(name.as_str()) == Some(&1))
-                .map(|(name, kind)| RelationInfo { name: name.clone(), schema: None, table_type: kind.into() })
+                .map(|(name, kind)| RelationInfo {
+                    name: name.clone(),
+                    schema: None,
+                    table_type: kind.into(),
+                })
                 .collect::<Vec<_>>();
             if !relations.is_empty() {
                 out.push(SchemaIndexEntry {
@@ -74,7 +89,10 @@ fn catalog_index(scope: &Scope, catalog: &Catalog, profile: Option<&ConnectionPr
 fn unique_open_target(catalog: &Catalog, result: &ObjectSearchResult) -> bool {
     let mut matches = catalog.databases.iter().flat_map(|database| {
         database.schemas.iter().flat_map(move |schema| {
-            schema.tables.iter().map(|name| (name, ObjectType::Table))
+            schema
+                .tables
+                .iter()
+                .map(|name| (name, ObjectType::Table))
                 .chain(schema.views.iter().map(|name| (name, ObjectType::View)))
                 .filter(move |(name, _)| *name == &result.name)
                 .map(move |(_, kind)| (database.name.as_str(), schema.name.as_str(), kind))
@@ -94,7 +112,10 @@ impl AppState {
             || self.connect_loading.is_some()
             || self.desktop_catalog.is_none()
             || self.native_kv.is_some()
-            || (self.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Table)
+            || (self
+                .tabs
+                .selected()
+                .is_some_and(|tab| tab.kind == TabKind::Table)
                 && (self.grid.editing || self.grid.dirty_cells() != 0))
         {
             return None;
@@ -110,16 +131,23 @@ impl AppState {
     }
 
     pub(crate) fn native_object_search_is_current(&self) -> bool {
-        self.native_object_search.scope.as_ref().is_some_and(|scope| {
-            self.native_object_search_scope().as_ref() == Some(scope)
-        })
+        self.native_object_search
+            .scope
+            .as_ref()
+            .is_some_and(|scope| self.native_object_search_scope().as_ref() == Some(scope))
     }
 
     pub(crate) fn open_native_object_search(&mut self) {
-        let Some(scope) = self.native_object_search_scope() else { return };
-        let Some(catalog) = self.desktop_catalog.as_ref() else { return };
-        let profile = self.desktop_connections.as_ref().and_then(|rows| rows.iter()
-            .find(|profile| profile.id == scope.connection));
+        let Some(scope) = self.native_object_search_scope() else {
+            return;
+        };
+        let Some(catalog) = self.desktop_catalog.as_ref() else {
+            return;
+        };
+        let profile = self
+            .desktop_connections
+            .as_ref()
+            .and_then(|rows| rows.iter().find(|profile| profile.id == scope.connection));
         let index = catalog_index(&scope, catalog, profile);
         self.close_navigator_value_search();
         self.native_object_search.epoch = self.native_object_search.epoch.wrapping_add(1);
@@ -146,10 +174,15 @@ impl AppState {
             ObjectSearchAction::Close => self.close_native_object_search(),
             ObjectSearchAction::ClearQuery => self.native_object_search.query = TextEdit::default(),
             ObjectSearchAction::OpenResult(result) => {
-                let Some(scope) = self.native_object_search.scope.as_ref() else { return };
+                let Some(scope) = self.native_object_search.scope.as_ref() else {
+                    return;
+                };
                 if result.connection_id != scope.connection
                     || result.db_session_id != scope.view_identity()
-                    || !self.desktop_catalog.as_ref().is_some_and(|catalog| unique_open_target(catalog, &result))
+                    || !self
+                        .desktop_catalog
+                        .as_ref()
+                        .is_some_and(|catalog| unique_open_target(catalog, &result))
                 {
                     return;
                 }
@@ -166,13 +199,21 @@ impl AppState {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    if !state.native_object_search_is_current() { return; }
+    if !state.native_object_search_is_current() {
+        return;
+    }
     let search = &state.native_object_search;
-    let vm = GlobalObjectSearchVm { open: true, query: search.query.clone(), index: search.index.clone() };
+    let vm = GlobalObjectSearchVm {
+        open: true,
+        query: search.query.clone(),
+        index: search.index.clone(),
+    };
     let epoch = search.epoch;
     let edit: Rc<dyn for<'a> Fn(&'a mut AppState) -> &'a mut TextEdit> =
         Rc::new(|state| &mut state.native_object_search.query);
-    let action = Rc::new(move |state: &mut AppState, action| state.native_object_search_action(epoch, action));
+    let action = Rc::new(move |state: &mut AppState, action| {
+        state.native_object_search_action(epoch, action)
+    });
     global_object_search::build_native(&vm, edit, action, dark, layer, epoch);
 }
 

@@ -20,22 +20,22 @@ use datazen_driver_api::*;
 
 mod adb;
 mod migration;
+mod read_only_probe;
 mod resource;
 mod resource_capabilities;
 mod schema_object_sql;
 mod sql_target;
 mod sqlite;
-mod read_only_probe;
 mod structure;
 mod sync_adapter;
 mod type_normalizer;
 pub use migration::{SqliteMigrationCapabilities, SqliteMigrationRenderer};
+pub use read_only_probe::{
+    probe_existing_read_only, ExistingSqliteReadOnlyProbe, ExistingSqliteReadOnlyProbeError,
+};
 use resource::SqliteResourceProvider;
 pub use schema_object_sql::SqliteSchemaObjectSql;
 pub use sqlite::*;
-pub use read_only_probe::{
-    ExistingSqliteReadOnlyProbe, ExistingSqliteReadOnlyProbeError, probe_existing_read_only,
-};
 pub use sync_adapter::SqliteSyncAdapter;
 pub use type_normalizer::SqliteTypeNormalizer;
 
@@ -72,8 +72,10 @@ impl SqliteFactory {
     fn provider(&self) -> Arc<dyn ResourceProvider> {
         SQLITE_PROVIDER
             .get_or_init(|| {
-                Arc::new(SqliteResourceProvider::new_with_publication(self.driver(), self.driver_id()))
-                    as Arc<dyn ResourceProvider>
+                Arc::new(SqliteResourceProvider::new_with_publication(
+                    self.driver(),
+                    self.driver_id(),
+                )) as Arc<dyn ResourceProvider>
             })
             .clone()
     }
@@ -97,7 +99,7 @@ impl DatabaseDriverFactory for SqliteFactory {
         Some(self.provider())
     }
     fn resource_capabilities(&self) -> CapabilitySet {
-        resource_capabilities::sqlite_capability_set()
+        self.provider().capabilities().capabilities.clone()
     }
 }
 datazen_driver_api::register_driver!(&SqliteFactory);
@@ -138,6 +140,13 @@ mod tests {
             "resource_provider() must be memoized: a rebuilt provider rejects every handle issued by the previous one"
         );
         assert_eq!(first.provider_id(), factory.driver_id());
+        assert!(factory.resource_capabilities().backup.enables_artifact());
+        assert!(!factory.resource_capabilities().backup.enables_restore());
+        assert!(first
+            .capabilities()
+            .snapshot
+            .confirmed
+            .contains_key(datazen_driver_api::sql_dump::stream::BACKUP_CAPABILITY,));
     }
 
     /// CM-19 / P4 Explain boundary. The pooled `supports_explain()` is real

@@ -187,10 +187,7 @@ impl UseResizableState {
     /// `onPointerUp(e)`: ends the drag and answers the persist write
     /// — `("resize:{storageKey}", size)` — when a storage key exists
     /// (the CURRENT size, not the drag's start).
-    pub fn pointer_up(
-        &mut self,
-        storage_key: Option<&str>,
-    ) -> Option<(String, f64)> {
+    pub fn pointer_up(&mut self, storage_key: Option<&str>) -> Option<(String, f64)> {
         self.drag = None;
         storage_key.map(|key| (self.options.storage_key(key), self.size))
     }
@@ -237,7 +234,9 @@ mod tests {
         let mut state = UseResizableState::new(options());
         // The CSS-sized panel measures 500: the down adopts it.
         let mut started = 0;
-        assert!(state.pointer_down(100.0, Some(500.0), || { started += 1; }));
+        assert!(state.pointer_down(100.0, Some(500.0), || {
+            started += 1;
+        }));
         assert_eq!(started, 1, "onResizeStart fired");
         assert_eq!(state.size(), 500.0, "adopted before the first move");
         assert!(state.dragging());
@@ -308,6 +307,10 @@ mod tests {
     fn the_setter_is_raw_not_clamped() {
         let mut state = UseResizableState::new(options());
         state.set_size(5_000.0);
-        assert_eq!(state.size(), 5_000.0, "the returned setSize is the raw setState");
+        assert_eq!(
+            state.size(),
+            5_000.0,
+            "the returned setSize is the raw setState"
+        );
     }
 }

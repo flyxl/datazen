@@ -172,6 +172,15 @@ const submissionTokenBody = (payload: unknown): unknown => ({
   submissionToken: field(payload, 'submissionToken'),
 });
 
+/** clearQueryHistory: preserve an optional connection/database scope. */
+const clearQueryHistoryBody = (payload: unknown): unknown => ({
+  ...(field(payload, 'connectionId') !== undefined
+    ? { connectionId: field(payload, 'connectionId') }
+    : {}),
+  ...(field(payload, 'database') !== undefined ? { database: field(payload, 'database') } : {}),
+  submissionToken: field(payload, 'submissionToken'),
+});
+
 /**
  * saveSchemaDiffProfile：桌面域形状是 `{ profile, submissionToken }`，HTTP
  * 体是 profile 平铺 + 令牌（契约 §6.13：`SchemaDiffProfile & SubmitRequest`）。
@@ -700,7 +709,7 @@ export const HTTP_ROUTES: Partial<Record<keyof MethodMap, RouteSpec>> = {
   clearQueryHistory: {
     httpMethod: 'DELETE',
     pathTemplate: '/query-history',
-    body: submissionTokenBody,
+    body: clearQueryHistoryBody,
     decode: voidDecode,
   },
   purgeHistory: {

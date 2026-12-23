@@ -26,10 +26,15 @@ pub fn build_request(ctx: &ExportContext, cancel_token: &str) -> Result<FetchReq
         .filter(|id| !id.is_empty())
         .ok_or_else(|| "Missing connection".to_owned())?;
     let columns = ctx.column_names.clone().unwrap_or_else(|| {
-        ctx.columns.iter().map(|column| column.name.clone()).collect::<Vec<_>>()
+        ctx.columns
+            .iter()
+            .map(|column| column.name.clone())
+            .collect::<Vec<_>>()
     });
     let source = match ctx.sql.as_deref().filter(|sql| !sql.is_empty()) {
-        Some(sql) => FetchTableSource::Sql { sql: sql.to_owned() },
+        Some(sql) => FetchTableSource::Sql {
+            sql: sql.to_owned(),
+        },
         None => FetchTableSource::Table,
     };
     Ok(FetchRequest {
@@ -103,9 +108,15 @@ mod tests {
     fn a_missing_or_empty_session_cannot_build_a_request() {
         let mut request = ctx();
         request.db_session_id = None;
-        assert_eq!(build_request(&request, "t").err().as_deref(), Some("Missing connection"));
+        assert_eq!(
+            build_request(&request, "t").err().as_deref(),
+            Some("Missing connection")
+        );
         request.db_session_id = Some(String::new());
-        assert_eq!(build_request(&request, "t").err().as_deref(), Some("Missing connection"));
+        assert_eq!(
+            build_request(&request, "t").err().as_deref(),
+            Some("Missing connection")
+        );
     }
 
     #[test]
@@ -125,7 +136,9 @@ mod tests {
     #[test]
     fn column_names_take_precedence_over_columns() {
         let mut request = ctx();
-        request.columns = vec![FetchColumn { name: "from_columns".to_owned() }];
+        request.columns = vec![FetchColumn {
+            name: "from_columns".to_owned(),
+        }];
         request.column_names = Some(vec!["from_names".to_owned()]);
         let built = build_request(&request, "t").unwrap_or_else(|_| panic!("unreachable"));
         assert_eq!(built.tables[0].columns, vec!["from_names".to_owned()]);
@@ -144,7 +157,12 @@ mod tests {
         assert_eq!(built.tables[0].source, FetchTableSource::Table);
         request.sql = Some("SELECT 1".to_owned());
         let built = build_request(&request, "t").unwrap_or_else(|_| panic!("unreachable"));
-        assert_eq!(built.tables[0].source, FetchTableSource::Sql { sql: "SELECT 1".to_owned() });
+        assert_eq!(
+            built.tables[0].source,
+            FetchTableSource::Sql {
+                sql: "SELECT 1".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -158,7 +176,10 @@ mod tests {
         request.mode = Some(BatchExportMode::DataAndStructure);
         request.output_mode = Some(BatchExportOutputMode::Zip);
         let built = build_request(&request, "t").unwrap_or_else(|_| panic!("unreachable"));
-        assert_eq!(built.tables[0].ddl.as_deref(), Some("CREATE TABLE orders (id INT)"));
+        assert_eq!(
+            built.tables[0].ddl.as_deref(),
+            Some("CREATE TABLE orders (id INT)")
+        );
         assert_eq!(built.tables[0].primary_key.as_deref(), Some(""));
         assert_eq!(built.tables[0].schema.as_deref(), Some("public"));
         assert_eq!(built.schema.as_deref(), Some("public"));
@@ -172,15 +193,29 @@ mod tests {
     fn results_map_to_the_three_honest_outcomes() {
         let mut deleted = None;
         assert_eq!(outcome(None, &mut deleted), FetchOutcome::Cancelled);
-        assert_eq!(outcome(Some(FetchResult::Cancelled), &mut deleted), FetchOutcome::Cancelled);
-        assert_eq!(outcome(Some(FetchResult::Saved(0)), &mut deleted), FetchOutcome::Saved);
+        assert_eq!(
+            outcome(Some(FetchResult::Cancelled), &mut deleted),
+            FetchOutcome::Cancelled
+        );
+        assert_eq!(
+            outcome(Some(FetchResult::Saved(0)), &mut deleted),
+            FetchOutcome::Saved
+        );
         assert_eq!(deleted, None);
         assert_eq!(
-            outcome(Some(FetchResult::Aborted { partial_deleted: true }), &mut deleted),
+            outcome(
+                Some(FetchResult::Aborted {
+                    partial_deleted: true
+                }),
+                &mut deleted
+            ),
             FetchOutcome::Aborted
         );
         assert_eq!(deleted, Some(true));
-        assert_eq!(outcome(Some(FetchResult::Saved(1)), &mut deleted), FetchOutcome::Saved);
+        assert_eq!(
+            outcome(Some(FetchResult::Saved(1)), &mut deleted),
+            FetchOutcome::Saved
+        );
         assert_eq!(deleted, Some(true));
     }
 
@@ -188,7 +223,12 @@ mod tests {
     fn abort_records_the_partial_file_flag() {
         let mut deleted = None;
         assert_eq!(
-            outcome(Some(FetchResult::Aborted { partial_deleted: false }), &mut deleted),
+            outcome(
+                Some(FetchResult::Aborted {
+                    partial_deleted: false
+                }),
+                &mut deleted
+            ),
             FetchOutcome::Aborted
         );
         assert_eq!(deleted, Some(false));

@@ -58,14 +58,12 @@
 
 use crate::constants::*;
 use crate::i18n::t;
-use crate::views::appearance_section::ThemeMode;
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::kit::kit;
 use crate::ui::palette;
-use crate::views::{
-    connection_page, modal_layer, query_selected, running_execution_close_host,
-};
+use crate::views::appearance_section::ThemeMode;
+use crate::views::{connection_page, modal_layer, query_selected, running_execution_close_host};
 use rune::tok::type_;
 use rune::{col, row, text, Align, Cx, El};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -103,7 +101,10 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     && state.grid.is_editable()
                 {
                     state.grid.paste_tsv(text);
-                } else if query_selected(state) && !state.query_tool_mounted() && state.sql.focused() {
+                } else if query_selected(state)
+                    && !state.query_tool_mounted()
+                    && state.sql.focused()
+                {
                     state.sql.insert(text);
                 }
             })
@@ -114,7 +115,14 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 t("menu.appName").to_owned(),
                 &mut layer,
             ))
-            .child(main_load_error_body(state, dark))
+            .child(
+                col()
+                    .key("menu-dismiss-scope")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(main_load_error_body(state, dark)),
+            )
             .children(layer);
     }
 
@@ -128,7 +136,8 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut notices = Vec::new();
     crate::native_result_message::mount(state, dark, &mut notices);
     crate::native_app_archive::mount(state, dark, &mut notices);
-    page.children(notices).children(running_execution_close_host(state, dark))
+    page.children(notices)
+        .children(running_execution_close_host(state, dark))
 }
 
 /// React's load-failure gate (`MainPage.tsx:112`): an empty store list plus
@@ -219,5 +228,3 @@ fn main_load_error_body(state: &AppState, dark: bool) -> El {
             ),
         )
 }
-
-

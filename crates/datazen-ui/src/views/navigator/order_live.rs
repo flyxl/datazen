@@ -4,7 +4,7 @@
 use super::navigator_tree_row::RowKind;
 use super::types::NavigatorRow;
 use super::use_connection_drag::{ConnectionDragMachine, DragConnectionSnapshot, DragEffect};
-use crate::{AppState, types::Section};
+use crate::{types::Section, AppState};
 use datazen_ui_api::native_connection_folders::{
     NativeFolderOutcome, NativeFolderView, NativeNavigatorEdit, NativeNavigatorEntry,
 };
@@ -244,10 +244,14 @@ impl Targets {
         let edit = effects.and_then(|effects| move_edit(gesture, effects));
         let inventory = gesture.inventory.clone();
         // Rune can also send a press for a drag released inside its source.
-        let suppress_press = self.rows[index].as_ref()
+        let suppress_press = self.rows[index]
+            .as_ref()
             .filter(|(_, handle)| contains(handle.get(), point))
             .map(|_| source.to_owned());
-        state.navigator_order_drag = DragState { suppress_press, ..Default::default() };
+        state.navigator_order_drag = DragState {
+            suppress_press,
+            ..Default::default()
+        };
         if let Some(edit) = edit {
             apply(state, &inventory, &edit);
         }

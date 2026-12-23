@@ -23,4 +23,4 @@ pub mod full_definitions;
 pub mod probe;
 
 pub use full_definitions::list_full_definitions;
-pub use probe::test_saved_tunnel;
+pub use probe::{test_saved_tunnel, test_tunnel_definition};

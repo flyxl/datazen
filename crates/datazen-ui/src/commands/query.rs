@@ -26,10 +26,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::commands::ai::workflow::{AiSubmissionTokenVm, with_submission_token};
+use crate::commands::ai::workflow::{with_submission_token, AiSubmissionTokenVm};
 use crate::commands::driver::{
-    DriverCommandRequest, ExecuteDriverCommand, ExecuteDriverCommandStream, execute_request,
-    execute_stream_request,
+    execute_request, execute_stream_request, DriverCommandRequest, ExecuteDriverCommand,
+    ExecuteDriverCommandStream,
 };
 
 /// `HistorySort`: the history page's order.
@@ -172,10 +172,20 @@ pub fn cancel_query_request(db_session_id: &str, execution_id: &str) -> QueryReq
     )
 }
 
-/// `clearQueryHistory` (the token-carrying write): the host mints the
-/// `saveUserAsset` token first and passes it here.
-pub fn clear_query_history_request(token: &AiSubmissionTokenVm) -> QueryRequest {
-    QueryRequest::native(QueryMethod::ClearQueryHistory, with_submission_token(json!({}), token))
+/// `clearQueryHistory` (the token-carrying write): optional scope narrows the
+/// clear to one connection/database; the host mints the `saveUserAsset` token.
+pub fn clear_query_history_request(
+    token: &AiSubmissionTokenVm,
+    connection_id: Option<&str>,
+    database: Option<&str>,
+) -> QueryRequest {
+    QueryRequest::native(
+        QueryMethod::ClearQueryHistory,
+        with_submission_token(
+            json!({ "connectionId": connection_id, "database": database }),
+            token,
+        ),
+    )
 }
 
 /// `getQueryHistoryPage`'s predicates (every absent half reads null,
@@ -212,10 +222,7 @@ pub fn get_query_history_page_request(options: &QueryHistoryPageOptions) -> Quer
 
 /// `deleteQueryHistoryEntry` — removes one row; resolves to 0 when the
 /// id was already gone.
-pub fn delete_query_history_entry_request(
-    id: &str,
-    token: &AiSubmissionTokenVm,
-) -> QueryRequest {
+pub fn delete_query_history_entry_request(id: &str, token: &AiSubmissionTokenVm) -> QueryRequest {
     QueryRequest::native(
         QueryMethod::DeleteQueryHistory,
         with_submission_token(json!({ "id": id }), token),
@@ -354,14 +361,25 @@ mod tests {
         assert_eq!(wire["request"]["input"], json!({ "sql": "SELECT 1" }));
         assert_eq!(wire["request"]["dbSessionId"], "s1");
         assert_eq!(wire["request"]["database"], "app");
-        assert!(wire["request"].get("schema").is_none(), "an unset schema is an absent key");
+        assert!(
+            wire["request"].get("schema").is_none(),
+            "an unset schema is an absent key"
+        );
 
         // Params ride only when the bag is non-empty (an empty object
         // drops back to `{sql}`).
         let empty = execute_query_request("s1", "SELECT 1", Some(&json!({})), None, None);
-        assert_eq!(empty.value["request"]["input"], json!({ "sql": "SELECT 1" }));
-        let bound =
-            execute_query_request("s1", "SELECT $1", Some(&json!({ "p": 1 })), None, Some("pub"));
+        assert_eq!(
+            empty.value["request"]["input"],
+            json!({ "sql": "SELECT 1" })
+        );
+        let bound = execute_query_request(
+            "s1",
+            "SELECT $1",
+            Some(&json!({ "p": 1 })),
+            None,
+            Some("pub"),
+        );
         assert_eq!(
             bound.value["request"]["input"],
             json!({ "sql": "SELECT $1", "params": { "p": 1 } })
@@ -383,7 +401,10 @@ mod tests {
         );
         assert_eq!(stream.command, "execute_driver_command_stream");
         assert_eq!(stream.value["request"]["command"], "query_stream");
-        assert_eq!(stream.value["request"]["input"], json!({ "sql": "SELECT 1" }));
+        assert_eq!(
+            stream.value["request"]["input"],
+            json!({ "sql": "SELECT 1" })
+        );
         assert_eq!(stream.value["request"]["database"], Value::Null);
         assert_eq!(stream.value["applyResultLimit"], true);
         assert_eq!(stream.value["recordHistory"], Value::Null);
@@ -391,10 +412,15 @@ mod tests {
 
     #[test]
     fn the_history_faces_shape_their_payloads() {
-        let clear = clear_query_history_request(&token());
+        let clear = clear_query_history_request(&token(), None, None);
         assert_eq!(clear.method.wire_name(), "clearQueryHistory");
-        assert!(clear.value.get("submissionToken").is_some() || clear.value.get("token").is_some(),
-            "the minted token rides the request");
+        assert!(
+            clear.value.get("submissionToken").is_some() || clear.value.get("token").is_some(),
+            "the minted token rides the request"
+        );
+        let scoped = clear_query_history_request(&token(), Some("conn-1"), Some("analytics"));
+        assert_eq!(scoped.value["connectionId"], "conn-1");
+        assert_eq!(scoped.value["database"], "analytics");
 
         let page = get_query_history_page_request(&QueryHistoryPageOptions {
             limit: 25,
@@ -402,7 +428,11 @@ mod tests {
         });
         assert_eq!(page.method.wire_name(), "getQueryHistoryPage");
         assert_eq!(page.value["limit"], 25);
-        assert_eq!(page.value["connectionId"], Value::Null, "the keys are always present");
+        assert_eq!(
+            page.value["connectionId"],
+            Value::Null,
+            "the keys are always present"
+        );
         assert_eq!(page.value["order"], "recent", "the order default");
         let page = get_query_history_page_request(&QueryHistoryPageOptions {
             limit: 10,
@@ -426,7 +456,11 @@ mod tests {
         assert_eq!(list.method.wire_name(), "listQueryFavorites");
         assert_eq!(list.value["connectionId"], "c1");
         let list = get_favorite_queries_request(None);
-        assert_eq!(list.value["connectionId"], Value::Null, "the React ?? null fill-in");
+        assert_eq!(
+            list.value["connectionId"],
+            Value::Null,
+            "the React ?? null fill-in"
+        );
 
         let add = add_favorite_query_request("c1", "Title", "SELECT 1", &token());
         assert_eq!(add.method.wire_name(), "createQueryFavorite");
@@ -436,14 +470,20 @@ mod tests {
         assert_eq!(delete.method.wire_name(), "deleteQueryFavorite");
         assert_eq!(delete.value["id"], "f1");
 
-        assert_eq!(get_favorites_root_request().method.wire_name(), "get_favorites_root");
+        assert_eq!(
+            get_favorites_root_request().method.wire_name(),
+            "get_favorites_root"
+        );
 
         // refreshFavorites: the connectionId key is ABSENT when unset.
         let refresh = refresh_favorites_request(Some("c1"));
         assert_eq!(refresh.method.wire_name(), "refresh_favorites");
         assert_eq!(refresh.value["connectionId"], "c1");
         let refresh = refresh_favorites_request(None);
-        assert!(refresh.value.get("connectionId").is_none(), "undefined drops the key");
+        assert!(
+            refresh.value.get("connectionId").is_none(),
+            "undefined drops the key"
+        );
     }
 
     #[test]
@@ -459,10 +499,22 @@ mod tests {
         assert_eq!(save.value["content"], "SELECT 1");
 
         for (request, name) in [
-            (begin_session_transaction_request("s1"), "begin_session_transaction"),
-            (commit_session_transaction_request("s1"), "commit_session_transaction"),
-            (rollback_session_transaction_request("s1"), "rollback_session_transaction"),
-            (session_transaction_status_request("s1"), "session_transaction_status"),
+            (
+                begin_session_transaction_request("s1"),
+                "begin_session_transaction",
+            ),
+            (
+                commit_session_transaction_request("s1"),
+                "commit_session_transaction",
+            ),
+            (
+                rollback_session_transaction_request("s1"),
+                "rollback_session_transaction",
+            ),
+            (
+                session_transaction_status_request("s1"),
+                "session_transaction_status",
+            ),
         ] {
             assert_eq!(request.method.wire_name(), name);
             assert_eq!(request.value["dbSessionId"], "s1");

@@ -96,6 +96,130 @@ async fn await_terminal_job(
     .expect("Schema Diff Job reaches a durable terminal state")
 }
 
+#[cfg(feature = "driver-sqlite")]
+#[tokio::test]
+async fn sqlite_schema_diff_command_rolls_back_then_regenerates_without_indexes() {
+    use crate::testing::app_state_test_support::TestAppState;
+    use datazen::migration::schema_diff::types::DeployStatus;
+    use rusqlite::{Connection, OpenFlags};
+
+    let test = TestAppState::new().await;
+    let factory = datazen_driver_sqlite::factory();
+    test.registry
+        .register_test_driver("sqlite", factory.create())
+        .await;
+    test.registry.register_test_factory("sqlite", factory).await;
+
+    let source = test._temp.path().join("desired.sqlite");
+    let target = test._temp.path().join("current.sqlite");
+    for (id, path, sql) in [
+        (
+            "source",
+            &source,
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT, note TEXT);
+            CREATE UNIQUE INDEX customers_label_unique ON customers(label);
+            INSERT INTO customers VALUES (3, 'source', 'example');",
+        ),
+        (
+            "target",
+            &target,
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT);
+            INSERT INTO customers VALUES (1, 'keep'), (2, 'keep');",
+        ),
+    ] {
+        let db = Connection::open(path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        db.execute_batch(sql).unwrap();
+        let config = serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "databaseType": "sqlite", "database": path,
+        }))
+        .unwrap();
+        test.store.save_connection(config).await.unwrap();
+    }
+    let source_before = std::fs::read(&source).unwrap();
+    let target_before = std::fs::read(&target).unwrap();
+    let app = host_command_app(test);
+    let source_session =
+        crate::commands::connect_dedicated(app.state(), "source".into(), Some("main".into()))
+            .await
+            .unwrap()
+            .db_session_id;
+    let target_session =
+        crate::commands::connect_dedicated(app.state(), "target".into(), Some("main".into()))
+            .await
+            .unwrap()
+            .db_session_id;
+
+    for (include_indexes, status, executed_count, statement_count) in [
+        (true, DeployStatus::RolledBack, 0, 2),
+        (false, DeployStatus::Committed, 1, 1),
+    ] {
+        let accepted = prepare_schema_diff_plan(
+            app.state(),
+            source_session.clone(),
+            target_session.clone(),
+            vec!["customers".into()],
+            None,
+            None,
+            None,
+            None,
+            false,
+            Some(include_indexes),
+            None,
+        )
+        .await
+        .unwrap();
+        let prepared = await_terminal_job(&app, &accepted.job_id)
+            .await
+            .prepared
+            .unwrap();
+        assert_eq!(prepared.plan.statements.len(), statement_count);
+        assert_eq!(std::fs::read(&target).unwrap(), target_before);
+        let accepted = execute_schema_diff_deploy(
+            app.state(),
+            target_session.clone(),
+            prepared.plan,
+            Some(true),
+            None,
+            None,
+            None,
+            Some("main".into()),
+            None,
+            None,
+            Some(prepared.plan_id),
+            Some(prepared.selection_revision),
+        )
+        .await
+        .unwrap();
+        let result = await_terminal_job(&app, &accepted.job_id)
+            .await
+            .deploy_result
+            .unwrap();
+        assert_eq!(
+            (result.status, result.executed_count, result.statement_count),
+            (status, executed_count, statement_count),
+            "{:?}",
+            result.errors
+        );
+
+        let db = Connection::open_with_flags(&target, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let count = |sql| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            count("SELECT COUNT(*) FROM customers WHERE id IN (1, 2) AND label = 'keep'"),
+            2
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM pragma_index_list('customers')"),
+            0
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM pragma_table_info('customers') WHERE name = 'note'"),
+            i64::from(!include_indexes)
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), source_before);
+    }
+}
+
 /// 经真实命令入口准备表级计划，并取回渲染好的计划正文。
 async fn prepare_pg_table_plan(
     app: &HostedCommandApp,

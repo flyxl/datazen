@@ -31,7 +31,8 @@ fn save_first_run_ai_profile(
 ) -> Result<(), ()> {
     let mut profile = profile;
     profile.is_default = Some(true);
-    store.edit(
+    store
+        .edit(
             datazen_ui_api::native_ai_profiles::NativeAiProfileEdit::Save {
                 profile,
                 existing_id: None,
@@ -46,7 +47,11 @@ fn stage_ai(
     stage: &fs::StagedDirectory,
     profile: datazen_ui_api::AiModelProfile,
 ) -> io::Result<()> {
-    stage_ai_with_store(stage, profile, crate::ai_profiles::NativeAiProfileStore::new)
+    stage_ai_with_store(
+        stage,
+        profile,
+        crate::ai_profiles::NativeAiProfileStore::new,
+    )
 }
 
 fn stage_ai_with_store(
@@ -64,7 +69,10 @@ fn stage_ai_with_store(
     for entry in std::fs::read_dir(&path)? {
         let entry = entry?;
         if !entry.file_type()?.is_file()
-            || !matches!(entry.file_name().to_str(), Some("profiles.enc" | "profiles.lock" | ".key"))
+            || !matches!(
+                entry.file_name().to_str(),
+                Some("profiles.enc" | "profiles.lock" | ".key")
+            )
         {
             return Err(fs::changed());
         }
@@ -73,10 +81,21 @@ fn stage_ai_with_store(
 }
 
 pub fn finish_with_ai(
-    parent: &File, root: &Path, version: i32, profile: datazen_ui_api::AiModelProfile,
+    parent: &File,
+    root: &Path,
+    version: i32,
+    profile: datazen_ui_api::AiModelProfile,
 ) -> io::Result<()> {
-    sample_publish::publish_with(parent, root, version, false, |_, _| Ok(false),
-        |stage| stage_ai(stage, profile), || Ok(())).map(|_| ())
+    sample_publish::publish_with(
+        parent,
+        root,
+        version,
+        false,
+        |_, _| Ok(false),
+        |stage| stage_ai(stage, profile),
+        || Ok(()),
+    )
+    .map(|_| ())
 }
 
 /// The first-run import pre-check (React's `detect_connection_import_path`
@@ -165,12 +184,14 @@ impl ManualSqlite {
         publish_connection(parent, root, version, Some(self))
     }
     pub fn publish_with_ai(
-        &self, parent: &File, root: &Path, version: i32,
+        &self,
+        parent: &File,
+        root: &Path,
+        version: i32,
         ai: Option<datazen_ui_api::AiModelProfile>,
     ) -> io::Result<SampleCompletion> {
         publish_connection_and_ai(parent, root, version, Some(self), ai, || Ok(()))
     }
-
 }
 
 /// A real seeded SQLite file and a real connection record. Kept private until Open;
@@ -186,7 +207,9 @@ impl PreparedSample {
     pub fn prepare(parent: &File, root: &Path) -> io::Result<Self> {
         let base = root.parent().ok_or_else(fs::changed)?;
         fs::verify_directory(parent, base)?;
-        if !fs::missing(parent, root.file_name().ok_or_else(fs::changed)?)? { return Err(fs::changed()); }
+        if !fs::missing(parent, root.file_name().ok_or_else(fs::changed)?)? {
+            return Err(fs::changed());
+        }
         let stage = fs::StagedDirectory::new(parent, base)?;
         let sample = fs::create_directory(&stage.directory, std::ffi::OsStr::new("sample"))?;
         sample_publish::sample::initialize(&sample, &stage.path.join("sample"))?;
@@ -198,39 +221,78 @@ impl PreparedSample {
         stage.verify()?;
         File::open(connections)?.sync_all()?;
         let seal = seed_seal::SeedSeal::capture(&stage.directory, &stage.path, sample)?;
-        Ok(Self { stage, seal, id, root: root.to_owned() })
+        Ok(Self {
+            stage,
+            seal,
+            id,
+            root: root.to_owned(),
+        })
     }
 
     /// The saved connection's stable path. The seeded file is promoted to it
     /// with the rest of the staged profile in a single non-replacing rename.
-    pub fn database_path(&self) -> std::path::PathBuf { self.root.join("sample/playground.db") }
+    pub fn database_path(&self) -> std::path::PathBuf {
+        self.root.join("sample/playground.db")
+    }
 
     pub fn commit_with_ai(
-        &self, parent: &File, root: &Path, version: i32,
+        &self,
+        parent: &File,
+        root: &Path,
+        version: i32,
         ai: Option<datazen_ui_api::AiModelProfile>,
     ) -> io::Result<SampleCompletion> {
-        let Some(ai) = ai else { return self.commit(parent, root, version); };
-        if root != self.root { return Err(fs::changed()); }
-        self.seal.verify(&self.stage.directory, &self.stage.path, false)?;
+        let Some(ai) = ai else {
+            return self.commit(parent, root, version);
+        };
+        if root != self.root {
+            return Err(fs::changed());
+        }
+        self.seal
+            .verify(&self.stage.directory, &self.stage.path, false)?;
         // Keep the ready seed untouched on failure: stage the same fixture and
         // connection ID anew so retry cannot publish partial AI artifacts.
-        let result = sample_publish::publish_with(parent, root, version, true,
+        let result = sample_publish::publish_with(
+            parent,
+            root,
+            version,
+            true,
             |staged, database| save_connection(staged, database, None, &self.id).map(|()| true),
             |stage| stage_ai(stage, ai),
-            || self.seal.verify(&self.stage.directory, &self.stage.path, false))?;
-        Ok(SampleCompletion { connection_id: self.id.clone(), parent_synced: result == sample_publish::Publication::Committed })
+            || {
+                self.seal
+                    .verify(&self.stage.directory, &self.stage.path, false)
+            },
+        )?;
+        Ok(SampleCompletion {
+            connection_id: self.id.clone(),
+            parent_synced: result == sample_publish::Publication::Committed,
+        })
     }
 
     pub fn commit(&self, parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
-        if root != self.root { return Err(fs::changed()); }
-        self.seal.verify(&self.stage.directory, &self.stage.path, false)?;
-        let result = sample_publish::finish(&self.stage, parent, root, version, ||
-            self.seal.verify(&self.stage.directory, &self.stage.path, true))?;
-        Ok(SampleCompletion { connection_id: self.id.clone(), parent_synced: result == sample_publish::Publication::Committed })
+        if root != self.root {
+            return Err(fs::changed());
+        }
+        self.seal
+            .verify(&self.stage.directory, &self.stage.path, false)?;
+        let result = sample_publish::finish(&self.stage, parent, root, version, || {
+            self.seal
+                .verify(&self.stage.directory, &self.stage.path, true)
+        })?;
+        Ok(SampleCompletion {
+            connection_id: self.id.clone(),
+            parent_synced: result == sample_publish::Publication::Committed,
+        })
     }
 }
 
-fn save_connection(staged: &Path, sample_database: &Path, manual: Option<&ManualSqlite>, id: &str) -> io::Result<()> {
+fn save_connection(
+    staged: &Path,
+    sample_database: &Path,
+    manual: Option<&ManualSqlite>,
+    id: &str,
+) -> io::Result<()> {
     let database = manual.map_or(sample_database, |manual| manual.path.as_path());
 
     let database = database.to_str().ok_or_else(|| {
@@ -293,7 +355,10 @@ fn publish_connection_with(
 }
 
 fn publish_connection_and_ai(
-    parent: &File, root: &Path, version: i32, manual: Option<&ManualSqlite>,
+    parent: &File,
+    root: &Path,
+    version: i32,
+    manual: Option<&ManualSqlite>,
     ai: Option<datazen_ui_api::AiModelProfile>,
     verify_export: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<SampleCompletion> {
@@ -306,7 +371,10 @@ fn publish_connection_and_ai(
         |staged, sample_database| {
             save_connection(staged, sample_database, manual, &id).map(|()| true)
         },
-        |stage| match ai { Some(profile) => stage_ai(stage, profile), None => Ok(()) },
+        |stage| match ai {
+            Some(profile) => stage_ai(stage, profile),
+            None => Ok(()),
+        },
         || {
             if let Some(manual) = manual {
                 let current = probe_file(&manual.path)?;
@@ -343,15 +411,32 @@ mod tests {
                 "maxContextBytes": 1024, "maxToolRounds": 1, "maxToolTokens": 1024,
                 "maxToolResultBytes": 1024, "maxToolDurationSecs": 30, "apiRetries": 0
             }
-        })).unwrap();
-        let publish = |profile, fail| sample_publish::publish_with(
-            &parent, &root, 1, false, |_, _| Ok(false),
-            |stage| stage_ai_with_store(stage, profile, crate::ai_profiles::NativeAiProfileStore::with_file_key),
-            || {
-                assert!(!root.exists());
-                if fail { Err(io::Error::other("fixture refuses final promotion")) } else { Ok(()) }
-            },
-        );
+        }))
+        .unwrap();
+        let publish = |profile, fail| {
+            sample_publish::publish_with(
+                &parent,
+                &root,
+                1,
+                false,
+                |_, _| Ok(false),
+                |stage| {
+                    stage_ai_with_store(
+                        stage,
+                        profile,
+                        crate::ai_profiles::NativeAiProfileStore::with_file_key,
+                    )
+                },
+                || {
+                    assert!(!root.exists());
+                    if fail {
+                        Err(io::Error::other("fixture refuses final promotion"))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+        };
         assert!(publish(profile.clone(), true).is_err());
         assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
         publish(profile, false).unwrap();
@@ -381,8 +466,17 @@ mod tests {
         let preview = PreparedSample::prepare(&parent, &root).unwrap();
         let staged = preview.stage.path.join("sample/playground.db");
         let inode = fs::metadata(&staged).unwrap().ino();
-        let db = rusqlite::Connection::open_with_flags(&staged, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        assert_eq!(db.query_row("SELECT count(*) FROM demo_sales", [], |r| r.get::<_, i64>(0)).unwrap(), 8);
+        let db = rusqlite::Connection::open_with_flags(
+            &staged,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM demo_sales", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            8
+        );
         drop(db);
         assert!(!root.exists());
         let path = preview.database_path();
@@ -502,7 +596,6 @@ mod tests {
     }
 }
 
-
 /// Explicitly requested onboarding and Settings calls use the same fixed
 /// loopback-only catalog transport. No saved credential is consulted.
 pub fn begin_local_model_action(
@@ -510,7 +603,6 @@ pub fn begin_local_model_action(
 ) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
     crate::ai_profiles::begin_local_model_action(request)
 }
-
 
 /// Credentials are consumed only by the pinned official catalog transport.
 /// No endpoint or provider string is accepted from the wizard.

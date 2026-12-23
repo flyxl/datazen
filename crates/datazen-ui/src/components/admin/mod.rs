@@ -24,14 +24,14 @@ pub use admin_create_dialog_view::AdminCreateDialog;
 #[allow(unused_imports)]
 // the CreateDatabaseDialog / CreateSchemaDialog wiring is the production consumer
 pub use admin_schema_fields::{
-    AdminSchemaFields, SchemaFieldEditFn, admin_schema_field, admin_schema_has_field,
-    schema_field_label, schema_properties, visible_schema_fields,
+    admin_schema_field, admin_schema_has_field, schema_field_label, schema_properties,
+    visible_schema_fields, AdminSchemaFields, SchemaFieldEditFn,
 };
 #[allow(unused_imports)]
 // the CreateUserDialog / PrivilegeView wiring is the production consumer
 pub use privilege_selector::{
-    IsPrivilegeSelectedFn, PrivilegeGroup, PrivilegeSelector, TogglePrivilegeFn, all_privileges,
-    privilege_groups, visible_privilege_groups,
+    all_privileges, privilege_groups, visible_privilege_groups, IsPrivilegeSelectedFn,
+    PrivilegeGroup, PrivilegeSelector, TogglePrivilegeFn,
 };
 
 pub mod admin_create_dialog;

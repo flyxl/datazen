@@ -53,7 +53,9 @@ fn postgres_statements(sql: &str) -> Result<Vec<String>, String> {
             .is_some_and(|token| token.eq_ignore_ascii_case("select"))
             || check_sql(statement, true, false).is_err()
     }) {
-        return Err("The PostgreSQL script may contain only non-mutating SELECT statements.".into());
+        return Err(
+            "The PostgreSQL script may contain only non-mutating SELECT statements.".into(),
+        );
     }
     Ok(statements)
 }
@@ -71,7 +73,10 @@ fn sqlite_statements(sql: &str) -> Result<Vec<String>, String> {
     }) {
         return Err("The SQLite script may contain only SELECT statements.".into());
     }
-    Ok(ranges.into_iter().map(|range| sql[range].trim().to_owned()).collect())
+    Ok(ranges
+        .into_iter()
+        .map(|range| sql[range].trim().to_owned())
+        .collect())
 }
 
 // The existing native renderer draws one fixed-width integer bar per row.
@@ -102,17 +107,22 @@ impl ColumnTypes {
         if matches!(self, Self::Rejected) {
             return;
         }
-        let columns: Option<Vec<_>> = indexed.then(|| {
-            header.iter().map(|column| {
-                let name = column.get("name")?.as_str()?;
-                let data_type = match column.get("dataType") {
-                    None | Some(Value::Null) => "",
-                    Some(Value::String(value)) => value.as_str(),
-                    _ => return None,
-                };
-                Some((name.to_owned(), data_type.to_owned()))
-            }).collect::<Option<Vec<_>>>()
-        }).flatten();
+        let columns: Option<Vec<_>> = indexed
+            .then(|| {
+                header
+                    .iter()
+                    .map(|column| {
+                        let name = column.get("name")?.as_str()?;
+                        let data_type = match column.get("dataType") {
+                            None | Some(Value::Null) => "",
+                            Some(Value::String(value)) => value.as_str(),
+                            _ => return None,
+                        };
+                        Some((name.to_owned(), data_type.to_owned()))
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
         match (columns, &*self) {
             (Some(columns), Self::Missing) => *self = Self::Aligned(columns),
             (Some(columns), Self::Aligned(previous)) if previous == &columns => {}
@@ -121,14 +131,22 @@ impl ColumnTypes {
     }
 
     fn for_page(self, names: &[String], rows: &[Vec<String>]) -> Vec<String> {
-        let Self::Aligned(columns) = self else { return Vec::new(); };
+        let Self::Aligned(columns) = self else {
+            return Vec::new();
+        };
         if columns.len() != names.len()
-            || !columns.iter().zip(names).all(|((name, _), shown)| name == shown)
+            || !columns
+                .iter()
+                .zip(names)
+                .all(|((name, _), shown)| name == shown)
             || !rows.iter().all(|row| row.len() == names.len())
         {
             return Vec::new();
         }
-        columns.into_iter().map(|(_, data_type)| data_type).collect()
+        columns
+            .into_iter()
+            .map(|(_, data_type)| data_type)
+            .collect()
     }
 }
 
@@ -155,15 +173,26 @@ impl Page {
                     *supported &= exact_bar_value(row.get(index).and_then(Option::as_ref));
                 }
             } else {
-                self.chart_columns = Some(row.iter().map(|cell| exact_bar_value(cell.as_ref())).collect());
+                self.chart_columns = Some(
+                    row.iter()
+                        .map(|cell| exact_bar_value(cell.as_ref()))
+                        .collect(),
+                );
             }
         }
-        self.null_cells.push(row.iter().map(|cell| matches!(cell, None | Some(Cell::Null))).collect());
-        self.rows.push(row.into_iter().map(super::cell_to_text).collect());
+        self.null_cells.push(
+            row.iter()
+                .map(|cell| matches!(cell, None | Some(Cell::Null)))
+                .collect(),
+        );
+        self.rows
+            .push(row.into_iter().map(super::cell_to_text).collect());
     }
 
     fn has_chartable_values(&self) -> bool {
-        if !self.has_metadata || self.truncated || !(1..=MAX_AUTO_CHART_ROWS).contains(&self.rows.len())
+        if !self.has_metadata
+            || self.truncated
+            || !(1..=MAX_AUTO_CHART_ROWS).contains(&self.rows.len())
             || !self.rows.iter().all(|row| row.len() == self.columns.len())
         {
             return false;
@@ -172,9 +201,14 @@ impl Page {
         // The display strings identify that column, but only the actual typed
         // wire values can decide eligibility: numeric-looking text is not a bar.
         let value_col = (0..self.columns.len()).find(|&col| {
-            self.rows.iter().any(|row| row[col].trim().parse::<f64>().is_ok())
+            self.rows
+                .iter()
+                .any(|row| row[col].trim().parse::<f64>().is_ok())
         });
-        value_col.and_then(|col| self.chart_columns.as_ref()?.get(col)).copied() == Some(true)
+        value_col
+            .and_then(|col| self.chart_columns.as_ref()?.get(col))
+            .copied()
+            == Some(true)
     }
 }
 
@@ -194,7 +228,12 @@ pub(super) struct ResultPages {
 }
 
 impl ResultPages {
-    pub(super) fn new(count: usize, script: bool, display_limit: Option<u32>, detect_chart: bool) -> Self {
+    pub(super) fn new(
+        count: usize,
+        script: bool,
+        display_limit: Option<u32>,
+        detect_chart: bool,
+    ) -> Self {
         Self {
             pages: (0..count).map(|_| Page::default()).collect(),
             script,
@@ -286,15 +325,13 @@ impl ResultPages {
 
     pub(super) fn finish(self) -> Result<Vec<CollectedPage>, String> {
         if self.script
-            && self
-                .pages
-                .iter()
-                .any(|page| {
-                    // PostgreSQL has a typed terminal summary even for an empty
-                    // SELECT. Never invent a page without metadata and completion.
-                    !page.has_metadata || page.columns.is_empty()
-                        || !(page.has_rows || page.summary.is_some())
-                })
+            && self.pages.iter().any(|page| {
+                // PostgreSQL has a typed terminal summary even for an empty
+                // SELECT. Never invent a page without metadata and completion.
+                !page.has_metadata
+                    || page.columns.is_empty()
+                    || !(page.has_rows || page.summary.is_some())
+            })
         {
             return Err("The SELECT script returned incomplete statement results.".into());
         }
@@ -310,7 +347,8 @@ impl ResultPages {
                     page.summary.and_then(|summary| {
                         let verb = sql_main_keyword(&summary.sql)?;
                         matches!(verb.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE")
-                            .then_some(summary.rows_affected).flatten()
+                            .then_some(summary.rows_affected)
+                            .flatten()
                     })
                 } else {
                     None
@@ -342,7 +380,6 @@ impl ResultPages {
     }
 }
 
-
 #[cfg(test)]
 mod auto_chart_tests {
     use super::*;
@@ -354,7 +391,10 @@ mod auto_chart_tests {
             ..Page::default()
         };
         for (index, value) in series.into_iter().enumerate() {
-            page.push_row(vec![Some(Cell::String(format!("group-{index}"))), value], true);
+            page.push_row(
+                vec![Some(Cell::String(format!("group-{index}"))), value],
+                true,
+            );
         }
         page
     }
@@ -394,8 +434,14 @@ mod auto_chart_tests {
             has_metadata: true,
             ..Page::default()
         };
-        page.push_row(vec![Some(Cell::String("42".into())), Some(Cell::Integer(2))], true);
-        assert!(!page.has_chartable_values(), "the manual renderer chooses column 0");
+        page.push_row(
+            vec![Some(Cell::String("42".into())), Some(Cell::Integer(2))],
+            true,
+        );
+        assert!(
+            !page.has_chartable_values(),
+            "the manual renderer chooses column 0"
+        );
     }
 }
 
@@ -405,9 +451,10 @@ mod query_type_tests {
     use datazen_driver_api::Value as Cell;
 
     fn header(statement: usize, columns: &[(&str, Option<&str>)]) -> Value {
-        let columns: Vec<_> = columns.iter().map(|(name, data_type)| {
-            serde_json::json!({ "name": name, "dataType": data_type })
-        }).collect();
+        let columns: Vec<_> = columns
+            .iter()
+            .map(|(name, data_type)| serde_json::json!({ "name": name, "dataType": data_type }))
+            .collect();
         serde_json::json!({
             "kind": "statementMetadata", "statementIndex": statement, "columns": columns,
         })
@@ -415,8 +462,12 @@ mod query_type_tests {
 
     fn chunk(statement: usize, rows: Vec<Vec<Option<Cell>>>) -> Value {
         serde_json::to_value(ResultChunk {
-            statement_index: statement, rows, sql: "SELECT 1".into(), rows_affected: None,
-        }).unwrap()
+            statement_index: statement,
+            rows,
+            sql: "SELECT 1".into(),
+            rows_affected: None,
+        })
+        .unwrap()
     }
 
     fn same_text() -> Vec<Option<Cell>> {
@@ -430,18 +481,39 @@ mod query_type_tests {
         // PG can deliver row batches before statementMetadata, and the host
         // can subsequently emit the identical metadata from the final receipt.
         collector.push(chunk(0, vec![same_text()])).unwrap();
-        collector.push(header(0, &[("duplicate", Some("TIMESTAMPTZ")), ("duplicate", Some("TEXT"))])).unwrap();
-        collector.push(chunk(1, vec![vec![Some(Cell::String("unknown".into()))]])).unwrap();
+        collector
+            .push(header(
+                0,
+                &[
+                    ("duplicate", Some("TIMESTAMPTZ")),
+                    ("duplicate", Some("TEXT")),
+                ],
+            ))
+            .unwrap();
+        collector
+            .push(chunk(1, vec![vec![Some(Cell::String("unknown".into()))]]))
+            .unwrap();
         collector.push(header(1, &[("unknown", None)])).unwrap();
         collector.push(chunk(0, vec![same_text()])).unwrap();
-        collector.push(header(0, &[("duplicate", Some("TIMESTAMPTZ")), ("duplicate", Some("TEXT"))])).unwrap();
+        collector
+            .push(header(
+                0,
+                &[
+                    ("duplicate", Some("TIMESTAMPTZ")),
+                    ("duplicate", Some("TEXT")),
+                ],
+            ))
+            .unwrap();
 
         let pages = collector.finish().unwrap();
         assert_eq!(pages[0].page.column_types, ["TIMESTAMPTZ", "TEXT"]);
         assert_eq!(pages[0].page.page.columns, ["duplicate", "duplicate"]);
         assert_eq!(pages[0].page.page.rows.len(), 2);
         for row in &pages[0].page.page.rows {
-            assert_eq!(row.iter().map(String::as_str).collect::<Vec<_>>(), ["2024-02-29T16:34:56.000001+00:00"; 2]);
+            assert_eq!(
+                row.iter().map(String::as_str).collect::<Vec<_>>(),
+                ["2024-02-29T16:34:56.000001+00:00"; 2]
+            );
         }
         assert_eq!(pages[1].page.column_types, [""]);
         assert_eq!(pages[1].page.page.rows.len(), 1);
@@ -466,15 +538,22 @@ mod query_type_tests {
         ] {
             let mut collector = ResultPages::new(1, false, None, false);
             collector.push(chunk(0, vec![same_text()])).unwrap();
-            for receipt in headers { collector.push(receipt).unwrap(); }
+            for receipt in headers {
+                collector.push(receipt).unwrap();
+            }
             let pages = collector.finish().unwrap();
             assert!(pages[0].page.column_types.is_empty());
-            assert_eq!(pages[0].page.page.rows[0], ["2024-02-29T16:34:56.000001+00:00"; 2]);
+            assert_eq!(
+                pages[0].page.page.rows[0],
+                ["2024-02-29T16:34:56.000001+00:00"; 2]
+            );
         }
 
         let mut collector = ResultPages::new(1, false, None, false);
         collector.push(good).unwrap();
-        collector.push(chunk(0, vec![vec![Some(Cell::String("short row".into()))]])).unwrap();
+        collector
+            .push(chunk(0, vec![vec![Some(Cell::String("short row".into()))]]))
+            .unwrap();
         let pages = collector.finish().unwrap();
         assert!(pages[0].page.column_types.is_empty());
         assert_eq!(pages[0].page.page.rows[0], ["short row"]);

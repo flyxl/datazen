@@ -22,7 +22,10 @@ fn model(input: &QuickLookInput) -> QuickLookModel {
 
 #[test]
 fn blob_detection_is_a_case_sensitive_substring_test() {
-    assert_eq!(BLOB_TYPE_KEYWORDS, ["blob", "binary", "bytea", "image", "raw"]);
+    assert_eq!(
+        BLOB_TYPE_KEYWORDS,
+        ["blob", "binary", "bytea", "image", "raw"]
+    );
     for name in ["blob", "ximagex", "raw-bytes", "binary_data"] {
         assert!(is_blob_type(name), "{name}");
     }
@@ -77,7 +80,10 @@ fn raw_json_and_edit_text_keep_the_wire_shape() {
     assert_eq!(to_edit_string(&json!(3.0)), "3");
     assert_eq!(to_edit_string(&json!(3.5)), "3.5");
     assert_eq!(to_edit_string(&json!(true)), "true");
-    assert_eq!(to_edit_string(&json!({"b": 1, "a": 2})), "{\"a\":2,\"b\":1}");
+    assert_eq!(
+        to_edit_string(&json!({"b": 1, "a": 2})),
+        "{\"a\":2,\"b\":1}"
+    );
 }
 
 #[test]
@@ -126,7 +132,11 @@ fn body_precedence_is_binary_then_editor_then_json_then_pre() {
     let binary_view = model(&binary).view;
     assert!(!binary_view.show_save);
     match binary_view.body {
-        QuickLookBody::Binary { bytes, file_name, test_id } => {
+        QuickLookBody::Binary {
+            bytes,
+            file_name,
+            test_id,
+        } => {
             assert_eq!(bytes, vec![1, 2, 3]);
             assert_eq!(file_name, "payload");
             assert_eq!(test_id, BINARY_TEST_ID);
@@ -205,29 +215,49 @@ fn save_routes_by_type_and_json_prettiness() {
     int.column_type = "bigint".to_owned();
     int.can_commit = true;
     let int_model = model(&int);
-    assert_eq!(resolve_save(&int_model, "42").commit, Some(CommitValue::Number(42.0)));
-    assert!(matches!(resolve_save(&int_model, "x").commit, Some(CommitValue::Number(v)) if v.is_nan()));
+    assert_eq!(
+        resolve_save(&int_model, "42").commit,
+        Some(CommitValue::Number(42.0))
+    );
+    assert!(
+        matches!(resolve_save(&int_model, "x").commit, Some(CommitValue::Number(v)) if v.is_nan())
+    );
 
     for name in ["serial", "int4", "bigserial"] {
         let mut typed = input();
         typed.column_type = name.to_owned();
         typed.can_commit = true;
         let built = model(&typed);
-        assert!(matches!(resolve_save(&built, "7").commit, Some(CommitValue::Number(_))), "{name}");
+        assert!(
+            matches!(
+                resolve_save(&built, "7").commit,
+                Some(CommitValue::Number(_))
+            ),
+            "{name}"
+        );
     }
 
     let mut boolean = input();
     boolean.column_type = "boolean".to_owned();
     boolean.can_commit = true;
     let bool_model = model(&boolean);
-    assert_eq!(resolve_save(&bool_model, "true").commit, Some(CommitValue::Bool(true)));
-    assert_eq!(resolve_save(&bool_model, "yes").commit, Some(CommitValue::Bool(false)));
+    assert_eq!(
+        resolve_save(&bool_model, "true").commit,
+        Some(CommitValue::Bool(true))
+    );
+    assert_eq!(
+        resolve_save(&bool_model, "yes").commit,
+        Some(CommitValue::Bool(false))
+    );
 
     let mut float = input();
     float.column_type = "numeric".to_owned();
     float.can_commit = true;
     let float_model = model(&float);
-    assert_eq!(resolve_save(&float_model, "3.5").commit, Some(CommitValue::Number(3.5)));
+    assert_eq!(
+        resolve_save(&float_model, "3.5").commit,
+        Some(CommitValue::Number(3.5))
+    );
 
     assert_eq!(resolve_save(&int_model, "").commit, Some(CommitValue::Null));
 }
@@ -238,7 +268,10 @@ fn save_without_a_commit_handler_does_nothing() {
     let outcome = resolve_save(&built, "changed");
     assert_eq!(outcome.commit, None);
     assert!(!outcome.close);
-    assert_eq!(resolve_event(QuickLookEvent::Save, &built, "changed"), Vec::new());
+    assert_eq!(
+        resolve_event(QuickLookEvent::Save, &built, "changed"),
+        Vec::new()
+    );
 }
 
 #[test]

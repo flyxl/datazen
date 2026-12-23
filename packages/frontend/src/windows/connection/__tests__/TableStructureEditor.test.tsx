@@ -19,6 +19,7 @@ const {
   mockGetStructureCapabilities,
   mockConfirmApply,
   mockExportTableStructureToFile,
+  indexView,
 } = vi.hoisted(() => ({
   mockPlanTableStructureChanges: vi.fn().mockResolvedValue({ statements: [] }),
   mockExecuteTargetCommand: vi.fn().mockResolvedValue({}),
@@ -26,6 +27,7 @@ const {
   mockGetStructureCapabilities: vi.fn().mockResolvedValue({ createTable: true }),
   mockConfirmApply: vi.fn().mockResolvedValue(true),
   mockExportTableStructureToFile: vi.fn().mockResolvedValue('ok'),
+  indexView: { real: false },
 }));
 
 vi.mock('../../../lib/schemaCache', async (importOriginal) => ({
@@ -60,7 +62,7 @@ vi.mock('../../../lib/databaseTypes', () => ({
       structureEditor: {
         enabled: true,
         defaultColumnType: 'text',
-        indexMethods: ['btree'],
+        indexMethods: ['btree', 'hash'],
         columnTypes: [{ value: 'text', label: 'text' }],
         fields: {},
       },
@@ -119,26 +121,29 @@ vi.mock('../structure/StructureColumnTable', () => ({
   ),
 }));
 
-vi.mock('../structure/StructureIndexTable', () => ({
-  StructureIndexTable: (props: {
-    onUpdate: (id: string, patch: Record<string, unknown>) => void;
-    onRemove: (id: string) => void;
-  }) => (
-    <div data-testid="index-table">
-      <button
-        type="button"
-        data-testid="idx-update"
-        onClick={() => props.onUpdate('i1', { name: 'idx_a' })}
-      >
-        idx-update
-      </button>
-      <button type="button" data-testid="idx-remove" onClick={() => props.onRemove('i1')}>
-        idx-remove
-      </button>
-    </div>
-  ),
-  suggestedIndexName: () => 'idx_new',
-}));
+vi.mock('../structure/StructureIndexTable', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../structure/StructureIndexTable')>();
+  return {
+    StructureIndexTable: (props: Parameters<typeof actual.StructureIndexTable>[0]) =>
+      indexView.real ? (
+        <actual.StructureIndexTable {...props} />
+      ) : (
+        <div data-testid="index-table">
+          <button
+            type="button"
+            data-testid="idx-update"
+            onClick={() => props.onUpdate('i1', { name: 'idx_a' })}
+          >
+            idx-update
+          </button>
+          <button type="button" data-testid="idx-remove" onClick={() => props.onRemove('i1')}>
+            idx-remove
+          </button>
+        </div>
+      ),
+    suggestedIndexName: actual.suggestedIndexName,
+  };
+});
 
 vi.mock('../structure/StructurePlanPreview', () => ({
   StructurePlanPreview: (props: { onClose: () => void }) => (
@@ -152,6 +157,7 @@ vi.mock('../structure/StructurePlanPreview', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  indexView.real = false;
   useSchemaStore.setState({ schemas: new Map() });
   mockPlanTableStructureChanges.mockResolvedValue({ statements: [] });
   mockExecuteTargetCommand.mockResolvedValue({});
@@ -324,6 +330,68 @@ describe('TableStructureEditor targets the panel database', () => {
       expect.anything(),
       expect.objectContaining({ command: 'refresh_schema_metadata' }),
     );
+  });
+
+  it('previews and submits a hash index in the same schema as the new table', async () => {
+    indexView.real = true;
+    mockGetStructureCapabilities.mockResolvedValue({
+      createTable: true,
+      createIndex: true,
+      indexType: true,
+      indexMethods: ['btree', 'hash'],
+    });
+    const statements = [
+      {
+        sql: 'CREATE TABLE "reviewed"."notes" ("id" integer PRIMARY KEY)',
+        summary: 'table',
+        risk: 'additive',
+      },
+      {
+        sql: 'CREATE INDEX "notes_id_hash" ON "reviewed"."notes" USING hash ("id")',
+        summary: 'index',
+        risk: 'additive',
+      },
+    ];
+    mockPlanTableStructureChanges.mockResolvedValue({ statements });
+    const onSuccess = vi.fn();
+    await mountAndLoad({ schema: 'reviewed', onSuccess });
+    fillTableName('notes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'structEditor.addIndex' }));
+    fireEvent.click(screen.getByRole('button', { name: 'indexes.addColumn' }));
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'id' }));
+    fireEvent.click(screen.getByRole('button', { name: 'indexes.indexType' }));
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'hash' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'indexes.indexName' }), {
+      target: { value: 'notes_id_hash' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'structEditor.previewSQL' }));
+    await waitFor(() => expect(screen.getByTestId('plan-preview')).toBeInTheDocument());
+    expect(mockPlanTableStructureChanges).toHaveBeenCalledWith(
+      'conn-1',
+      expect.objectContaining({
+        table: 'notes',
+        schema: 'reviewed',
+        currentIndexes: [
+          expect.objectContaining({ name: 'notes_id_hash', columns: ['id'], indexType: 'hash' }),
+        ],
+      }),
+      'db_b',
+      'connection-1',
+    );
+    expect(mockExecuteTargetCommand).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'structEditor.createTable' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    for (const [index, statement] of statements.entries()) {
+      expect(mockExecuteTargetCommand).toHaveBeenNthCalledWith(
+        index + 1,
+        { targetArgs: ['conn-1', 'db_b', 'reviewed', undefined, 'connection-1'] },
+        { command: 'query', input: { sql: statement.sql } },
+        'completion',
+      );
+    }
   });
 
   it('passes null when no target database is set', async () => {

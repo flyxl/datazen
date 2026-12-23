@@ -44,8 +44,8 @@ fn view(state: &StepState, _cx: &mut Cx<StepState>) -> El {
             state.disabled.clone(),
         )
         .on_toggle_disabled(|s: &mut StepState, t| s.toggled.push(t))
-        .on_open_schema_diff(|s: &mut StepState| s.schema_diff_opens += 1)
-        .on_open_data_transfer(|s: &mut StepState| s.transfer_opens += 1)
+        .on_open_schema_diff_tx(|s: &mut StepState, _tx| s.schema_diff_opens += 1)
+        .on_open_data_transfer_tx(|s: &mut StepState, _tx| s.transfer_opens += 1)
         .on_update_source_filter(|_s: &mut StepState, _t, _f| {})
         .on_toggle_filter_editor(|_s: &mut StepState, _t| {})
         .build(true),
@@ -145,7 +145,10 @@ fn a_compared_state_still_maps_this_step() {
         };
         let rt = mount(scene);
         assert!(has_key(&rt, "data-sync-mapping-panel"), "{state:?} maps");
-        assert!(!has_key(&rt, "data-sync-objects-step-inspecting"), "{state:?} does not spin");
+        assert!(
+            !has_key(&rt, "data-sync-objects-step-inspecting"),
+            "{state:?} does not spin"
+        );
     }
 }
 
@@ -166,7 +169,10 @@ fn pass_through_callbacks_reach_the_step() {
     click(&mut rt, "data-sync-mapping-row-users->tgt_users-include");
     assert_eq!(rt.state.toggled, vec!["users".to_owned()]);
     // The incompatible row's buttons reach the step's callbacks.
-    click(&mut rt, "data-sync-mapping-row-legacy_incompatible->tgt_legacy_incompatible-schema-diff");
+    click(
+        &mut rt,
+        "data-sync-mapping-row-legacy_incompatible->tgt_legacy_incompatible-schema-diff",
+    );
     assert_eq!(rt.state.schema_diff_opens, 1);
     click(
         &mut rt,

@@ -93,10 +93,7 @@ pub fn resolve_jump(
 
 /// React `setResolving(current => new Set(current).add(cellKey))`.
 #[allow(dead_code)] // pure set transition; remove with the host wiring.
-pub fn resolving_add(
-    resolving: &BTreeSet<String>,
-    cell_key: &str,
-) -> BTreeSet<String> {
+pub fn resolving_add(resolving: &BTreeSet<String>, cell_key: &str) -> BTreeSet<String> {
     let mut next = resolving.clone();
     next.insert(cell_key.to_owned());
     next
@@ -104,10 +101,7 @@ pub fn resolving_add(
 
 /// React's `.finally(() => setResolving(current => { ...delete(cellKey) }))`.
 #[allow(dead_code)] // pure set transition; remove with the host wiring.
-pub fn resolving_remove(
-    resolving: &BTreeSet<String>,
-    cell_key: &str,
-) -> BTreeSet<String> {
+pub fn resolving_remove(resolving: &BTreeSet<String>, cell_key: &str) -> BTreeSet<String> {
     let mut next = resolving.clone();
     next.remove(cell_key);
     next
@@ -143,9 +137,6 @@ pub fn derive_breadcrumb(
 /// React `handleShowReferencingRows`'s decision: only a row that exists can be
 /// opened; the host performs `openReferencingRows`.
 #[allow(dead_code)] // pure decision; remove with the host wiring.
-pub fn resolve_referencing_rows(
-    row_index: usize,
-    row_count: usize,
-) -> Option<usize> {
+pub fn resolve_referencing_rows(row_index: usize, row_count: usize) -> Option<usize> {
     (row_index < row_count).then_some(row_index)
 }

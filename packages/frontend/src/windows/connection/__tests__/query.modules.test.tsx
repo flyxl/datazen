@@ -1429,6 +1429,7 @@ describe('[tester] query/QuerySidebarSection history', () => {
 
     fireEvent.click(screen.getByLabelText('query.clearHistory'));
     await waitFor(() => expect(queryCommands.clearQueryHistory).toHaveBeenCalled());
+    expect(queryCommands.clearQueryHistory).toHaveBeenCalledWith('cfg-1', 'app');
     expect(loadHistory).toHaveBeenCalledWith('cfg-1');
   });
 });

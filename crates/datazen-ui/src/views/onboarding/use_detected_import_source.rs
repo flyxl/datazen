@@ -165,7 +165,11 @@ impl DetectedImportSource {
     /// starts as the `enabled` argument (React's default argument is
     /// `true`; see [`Default`]).
     pub fn new(enabled: bool) -> Self {
-        Self { detected_apps: Vec::new(), loading: enabled, round: 0 }
+        Self {
+            detected_apps: Vec::new(),
+            loading: enabled,
+            round: 0,
+        }
     }
 
     /// React's `useEffect` on `[enabled]` — the host calls this on mount
@@ -247,7 +251,7 @@ fn probe_hits(results: &[ImportProbe]) -> Vec<ImportApp> {
         .collect()
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
     use super::*;
 
@@ -291,7 +295,10 @@ pub mod tests {
         assert!(hook.loading());
         // React's default argument: `useDetectedImportSource()` mounts the
         // same way as `useDetectedImportSource(true)`.
-        assert_eq!(DetectedImportSource::default(), DetectedImportSource::new(true));
+        assert_eq!(
+            DetectedImportSource::default(),
+            DetectedImportSource::new(true)
+        );
     }
 
     #[test]
@@ -318,8 +325,15 @@ pub mod tests {
                 ImportProbe::Rejected,                   // dbx — rejected
             ],
         );
-        assert_eq!(hook.detected_apps(), &[ImportApp::Dbeaver, ImportApp::Tableplus]);
-        assert_eq!(hook.detected(), Some(ImportApp::Dbeaver), "the first in ORDER wins");
+        assert_eq!(
+            hook.detected_apps(),
+            &[ImportApp::Dbeaver, ImportApp::Tableplus]
+        );
+        assert_eq!(
+            hook.detected(),
+            Some(ImportApp::Dbeaver),
+            "the first in ORDER wins"
+        );
         assert!(!hook.loading(), "the finally ends loading");
     }
 
@@ -373,7 +387,11 @@ pub mod tests {
         assert!(!hook.loading());
         hook.resync_detection(true);
         assert!(hook.loading(), "setLoading(true)");
-        assert_eq!(hook.detected_apps().len(), 5, "the enabled branch does not clear");
+        assert_eq!(
+            hook.detected_apps().len(),
+            5,
+            "the enabled branch does not clear"
+        );
         assert_eq!(hook.detected(), Some(ImportApp::Dbeaver));
     }
 
@@ -413,7 +431,11 @@ pub mod tests {
         let first = hook.resync_detection(true);
         let second = hook.resync_detection(true); // re-enable before reporting
         hook.report_probes(first, &[ImportProbe::Fulfilled { found: true }; 5]);
-        assert_eq!(hook.detected_apps(), &[], "the stale round's hits do not land");
+        assert_eq!(
+            hook.detected_apps(),
+            &[],
+            "the stale round's hits do not land"
+        );
         assert!(hook.loading(), "the new round is still pending");
         hook.report_probes(second, &[ImportProbe::Fulfilled { found: false }; 5]);
         assert_eq!(hook.detected_apps(), &[]);
@@ -430,16 +452,20 @@ pub mod tests {
         let mut hook = DetectedImportSource::new(true);
         let round = hook.resync_detection(true);
         let mut wizard = OnboardingWizard::<()>::new();
-        assert_eq!(wizard.import_source(), ImportSource::File, "useState('file')");
+        assert_eq!(
+            wizard.import_source(),
+            ImportSource::File,
+            "useState('file')"
+        );
         wizard.resync_detected(hook.detected()); // still loading, nothing reported
         assert_eq!(wizard.import_source(), ImportSource::File);
         hook.report_probes(
             round,
             &[
-                ImportProbe::Fulfilled { found: true },  // dbeaver
+                ImportProbe::Fulfilled { found: true }, // dbeaver
                 ImportProbe::Rejected,
                 ImportProbe::Rejected,
-                ImportProbe::Fulfilled { found: true },  // tableplus
+                ImportProbe::Fulfilled { found: true }, // tableplus
                 ImportProbe::Rejected,
             ],
         );
@@ -460,15 +486,18 @@ pub mod tests {
         hook.report_probes(
             round,
             &[
-                ImportProbe::Fulfilled { found: true },  // dbeaver
+                ImportProbe::Fulfilled { found: true }, // dbeaver
                 ImportProbe::Rejected,
-                ImportProbe::Fulfilled { found: true },  // navicat
+                ImportProbe::Fulfilled { found: true }, // navicat
                 ImportProbe::Rejected,
-                ImportProbe::Fulfilled { found: true },  // dbx
+                ImportProbe::Fulfilled { found: true }, // dbx
             ],
         );
         let fed: Vec<ImportApp> = hook.detected_apps().to_vec();
-        assert_eq!(fed, [ImportApp::Dbeaver, ImportApp::Navicat, ImportApp::Dbx]);
+        assert_eq!(
+            fed,
+            [ImportApp::Dbeaver, ImportApp::Navicat, ImportApp::Dbx]
+        );
         assert_eq!(hook.detected(), Some(ImportApp::Dbeaver));
     }
 }

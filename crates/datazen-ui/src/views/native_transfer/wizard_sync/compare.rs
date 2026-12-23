@@ -1,29 +1,40 @@
-use datazen_ui_api::native_data_sync::{Operation, PAGE_SIZE, Page, ReviewRow};
-use rune::{El, Tx, col, row};
+use datazen_ui_api::native_data_sync::{Operation, Page, ReviewRow, PAGE_SIZE};
+use rune::{col, row, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
-use super::{FILTERS, card, count, label, nav_button};
+use super::{card, count, label, nav_button, FILTERS};
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{field::TextField, kit::kit, theme::colors, toggle::Checkbox},
+    views::data_sync::{
+        compare_summary::CompareSummary,
+        mapping_view::{display_table_name, table_matches_filter, CompareSummaryStats},
+        DataSyncMappingStatus, DataSyncTableResult, TableDiffFilter,
+    },
 };
 
-pub(in crate::views::native_transfer) fn compare(
-    state: &AppState,
-    dark: bool,
-    width: f32,
-    height: f32,
-) -> El {
+pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, height: f32) -> El {
     let form = &state.native_transfer.formal_sync;
     let c = colors(dark);
     let Some(comparison) = &form.comparison else {
         return card(dark)
             .key("data-sync-compare")
-            .children(
-                form.busy()
-                    .then(|| label(t("common.loading"), dark).role("status")),
-            );
+            .children(form.comparing().then(|| {
+                row()
+                    .center_y()
+                    .justify_center()
+                    .gap(8.0)
+                    .child(label(t("sync.comparing"), dark).role("status"))
+                    .child(nav_button(
+                        "data-sync-cancel-compare",
+                        t("common.cancel"),
+                        None,
+                        false,
+                        dark,
+                        Some(AppState::cancel_formal_sync_comparison),
+                    ))
+            }));
     };
     let [inserts, updates, deletes] = comparison
         .tables
@@ -31,25 +42,23 @@ pub(in crate::views::native_transfer) fn compare(
         .fold([0, 0, 0], |[i, u, d], table| {
             [i + table.inserts, u + table.updates, d + table.deletes]
         });
-    let summary = row()
-        .gap(12.0)
-        .center_y()
-        .flex_wrap()
-        .child(label(count("sync.summaryInserts", inserts), dark).color(c.success))
-        .child(label(count("sync.summaryUpdates", updates), dark).color(c.accent))
-        .child(label(count("sync.summaryDeletes", deletes), dark).color(c.danger))
-        .child(label(
-            count(
-                "sync.summaryUnchanged",
-                comparison
-                    .tables
-                    .iter()
-                    .filter(|table| table.inserts == 0 && table.updates == 0 && table.deletes == 0)
-                    .count(),
-            ),
-            dark,
-        ));
+    let summary = CompareSummary::<AppState>::new(CompareSummaryStats {
+        inserts,
+        updates,
+        deletes,
+        unchanged_tables: comparison
+            .tables
+            .iter()
+            .filter(|table| table.inserts == 0 && table.updates == 0 && table.deletes == 0)
+            .count(),
+        incompatible: comparison.incompatible.len(),
+    })
+    .on_copy_report_tx(copy_report)
+    .on_explain_diff(super::explanation::open)
+    .explain_loading(state.native_transfer.sync_explanation.pending())
+    .build(dark);
     let list = col()
+        .key("data-sync-compare-table-list")
         .min_w(0.0)
         .gap(4.0)
         .padding(8.0)
@@ -66,26 +75,47 @@ pub(in crate::views::native_transfer) fn compare(
                 .on_edit(|s: &mut AppState| &mut s.native_transfer.formal_sync.table_search)
                 .build(dark),
         )
-        .child(row_filters(state, dark))
+        .child(table_filters(state, dark))
         .children(
             comparison
                 .tables
                 .iter()
+                .map(|table| DataSyncTableResult {
+                    source_table: table.table.source_table.clone(),
+                    target_table: table.table.target_table.clone(),
+                    insert_count: Some(table.inserts),
+                    update_count: Some(table.updates),
+                    delete_count: Some(table.deletes),
+                    unchanged_count: Some(table.unchanged),
+                    ..Default::default()
+                })
+                .chain(
+                    comparison
+                        .incompatible
+                        .iter()
+                        .map(|pair| DataSyncTableResult {
+                            source_table: pair.source_table.clone(),
+                            target_table: pair.target_table.clone(),
+                            status: DataSyncMappingStatus::Incompatible,
+                            ..Default::default()
+                        }),
+                )
                 .filter(|table| {
-                    table
-                        .table
-                        .source_table
-                        .to_lowercase()
-                        .contains(&form.table_search.text.trim().to_lowercase())
+                    table_matches_filter(table, form.table_filter, form.table_search.text.trim())
                 })
                 .map(|table| {
-                    let id = table.table.source_table.clone();
+                    let id = table.source_table.clone();
                     let variant = if form.table.as_ref() == Some(&id) {
                         ButtonVariant::Neutral
                     } else {
                         ButtonVariant::GhostMuted
                     };
-                    Button::new(&id)
+                    let mut caption = display_table_name(&table);
+                    if table.status == DataSyncMappingStatus::Incompatible {
+                        caption.push_str(" · ");
+                        caption.push_str(t("sync.mappingIncompatible"));
+                    }
+                    Button::new(&caption)
                         .variant(variant)
                         .control_size(ControlSize::Regular)
                         .disabled(form.busy())
@@ -101,35 +131,17 @@ pub(in crate::views::native_transfer) fn compare(
     let detail = row_detail(state, dark);
     let layout = row()
         .w_full()
-        .min_h((height - 280.0).max(150.0))
-        .gap(8.0)
+        .min_h((height - 321.0).max(150.0))
         .border(1.0, c.edge)
         .border_layout()
         .radius(8.0)
-        .child(list.w(if width < 768.0 { 200.0 } else { 260.0 }))
-        .child(detail.w(0.0).grow(1.0).padding(8.0));
+        .child(list.w(0.0).grow(1.0))
+        .child(detail.w(0.0).grow(1.4).padding(8.0));
     col()
         .key("data-sync-compare")
         .w_full()
-        .gap(8.0)
-        .child(
-            row()
-                .min_h(32.0)
-                .center_y()
-                .flex_wrap()
-                .gap(10.0)
-                .child(label(t("sync.compareSummaryTitle").to_uppercase(), dark).color(c.fg))
-                .child(summary)
-                .child(nav_button(
-                    "data-sync-copy-report",
-                    t("sync.copyReport"),
-                    None,
-                    false,
-                    dark,
-                    Some(copy_report),
-                ))
-                .child(super::explanation::button(state, dark)),
-        )
+        .gap(0.0)
+        .child(summary)
         .child(layout)
         .children(
             comparison
@@ -137,7 +149,6 @@ pub(in crate::views::native_transfer) fn compare(
                 .as_deref()
                 .map(|reason| label(reason, dark).color(c.warning)),
         )
-
 }
 
 fn copy_report(state: &mut AppState, tx: &mut Tx) {
@@ -159,6 +170,36 @@ fn copy_report(state: &mut AppState, tx: &mut Tx) {
             .join("\n");
         tx.copy(report);
     }
+}
+
+fn table_filters(state: &AppState, dark: bool) -> El {
+    use TableDiffFilter::{All, Delete, Incompatible, Insert, Unchanged, Update};
+    let selected = state.native_transfer.formal_sync.table_filter;
+    row().gap(2.0).center_y().flex_wrap().children(
+        [
+            (All, "all", "sync.filter.all"),
+            (Insert, "insert", "sync.filter.insert"),
+            (Update, "update", "sync.filter.update"),
+            (Delete, "delete", "sync.filter.delete"),
+            (Unchanged, "unchanged", "sync.filter.unchanged"),
+            (Incompatible, "incompatible", "sync.filter.incompatible"),
+        ]
+        .into_iter()
+        .map(|(filter, key, caption)| {
+            Button::new(t(caption))
+                .variant(if selected == filter {
+                    ButtonVariant::Neutral
+                } else {
+                    ButtonVariant::GhostMuted
+                })
+                .control_size(ControlSize::Regular)
+                .on_press(move |s: &mut AppState| {
+                    s.native_transfer.formal_sync.table_filter = filter
+                })
+                .build(kit(dark))
+                .key(format!("data-sync-table-filter-{key}"))
+        }),
+    )
 }
 
 fn row_filters(state: &AppState, dark: bool) -> El {
@@ -193,11 +234,25 @@ fn row_filters(state: &AppState, dark: bool) -> El {
 
 fn row_detail(state: &AppState, dark: bool) -> El {
     let form = &state.native_transfer.formal_sync;
+    if let (Some(comparison), Some(table)) = (&form.comparison, &form.table) {
+        if comparison
+            .incompatible
+            .iter()
+            .any(|pair| &pair.source_table == table)
+        {
+            return col()
+                .key("data-sync-row-diff")
+                .gap(8.0)
+                .child(label(table, dark))
+                .child(label(t("sync.incompatibleHint"), dark).color(colors(dark).warning));
+        }
+    }
     let detail = col()
         .key("data-sync-row-diff")
         .w_full()
         .min_w(0.0)
         .gap(8.0)
+        .child(row_filters(state, dark))
         .child(
             label(
                 form.table
@@ -378,7 +433,13 @@ fn column_headers(columns: &[String], dark: bool) -> El {
         )
 }
 
-fn change_row(state: &AppState, dark: bool, page: &Page, columns: &[String], review: &ReviewRow) -> El {
+fn change_row(
+    state: &AppState,
+    dark: bool,
+    page: &Page,
+    columns: &[String],
+    review: &ReviewRow,
+) -> El {
     let id = review.id;
     let change = &review.change;
     let operation = change.operation;

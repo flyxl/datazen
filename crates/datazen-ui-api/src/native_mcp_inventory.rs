@@ -17,6 +17,21 @@ pub struct NativeMcpClientInventory {
     pub runtime: NativeMcpRuntimeSupport,
 }
 
+/// The host-owned live runtime snapshot shown beside saved configurations.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NativeMcpClientSnapshot {
+    pub servers: Vec<crate::McpClientStatus>,
+    pub tools: Vec<crate::McpToolInfo>,
+}
+
+/// A user action from the shared MCP Client section.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeMcpClientAction {
+    Refresh,
+    Connect(String),
+    Disconnect(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeMcpClientInventoryError {
     UnsupportedHost,
@@ -33,6 +48,13 @@ pub struct NativeMcpStdioReview {
 }
 
 pub enum NativeMcpStdioEdit {
-    Create { id: String, name: String, command: String },
-    Rename { reviewed: NativeMcpStdioReview, name: String },
+    Create {
+        id: String,
+        name: String,
+        command: String,
+    },
+    Rename {
+        reviewed: NativeMcpStdioReview,
+        name: String,
+    },
 }

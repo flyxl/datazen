@@ -19,6 +19,24 @@ use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
 pub const RESTORE_APPLY_KIND: &str = "databaseRestoreApply";
+
+/// Short status for the restore window. Detailed Job diagnostics are separate.
+pub fn restore_failure_summary(outcome: Option<EffectOutcome>) -> &'static str {
+    match outcome {
+        Some(EffectOutcome::NotStarted) => "Restore failed before writing to the database.",
+        Some(EffectOutcome::RolledBack) => "Restore failed and its changes were rolled back.",
+        Some(EffectOutcome::PartiallyApplied) => {
+            "Restore failed after some changes committed. Verify the target before retrying."
+        }
+        Some(EffectOutcome::Completed) => {
+            "The changes committed, but the restore job did not finish cleanly. Verify the target before retrying."
+        }
+        None | Some(EffectOutcome::Unknown) => {
+            "The restore outcome could not be verified. Inspect the target before retrying."
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RestorePlan {

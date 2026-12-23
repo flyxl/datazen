@@ -23,13 +23,27 @@ fn wraps_multirange_utf8_and_keeps_direction_in_one_history_step() {
     let mut editor = SqlEditor::from_doc(doc);
     editor.selection = Selection {
         main: 1,
-        ranges: vec![Sel { anchor: 0, head: 6 }, Sel { anchor: 11, head: 7 }],
+        ranges: vec![
+            Sel { anchor: 0, head: 6 },
+            Sel {
+                anchor: 11,
+                head: 7,
+            },
+        ],
     };
     let original = editor.selection.clone();
     assert!(editor.type_query_bracket("("));
     assert_eq!(editor.doc(), "(中文)\n(last)");
-    assert_eq!(editor.selection().ranges(),
-               [Sel { anchor: 1, head: 7 }, Sel { anchor: 14, head: 10 }]);
+    assert_eq!(
+        editor.selection().ranges(),
+        [
+            Sel { anchor: 1, head: 7 },
+            Sel {
+                anchor: 14,
+                head: 10
+            }
+        ]
+    );
     assert_eq!(editor.selection().main_index(), 1);
     assert_eq!(editor.undo_stack.len(), 1);
     assert!(editor.undo());
@@ -43,7 +57,8 @@ fn wraps_multirange_utf8_and_keeps_direction_in_one_history_step() {
 fn mixed_caret_and_range_either_apply_as_one_pair_edit_or_not_at_all() {
     let mut editor = SqlEditor::from_doc("one\ntwo");
     editor.selection = Selection {
-        main: 1, ranges: vec![Sel { anchor: 0, head: 3 }, Sel::caret(4)],
+        main: 1,
+        ranges: vec![Sel { anchor: 0, head: 3 }, Sel::caret(4)],
     };
     assert!(!editor.type_query_bracket("("));
     assert_eq!(editor.doc(), "one\ntwo", "no partly wrapped document");
@@ -73,7 +88,10 @@ fn a_closer_follows_inner_edits_and_a_skip_is_not_an_undo_event() {
     assert!(!editor.type_query_bracket(")"));
     assert!(editor.undo());
     assert_eq!(editor.doc(), "()");
-    assert!(!editor.type_query_bracket(")"), "consumed mark cannot resurrect");
+    assert!(
+        !editor.type_query_bracket(")"),
+        "consumed mark cannot resurrect"
+    );
 }
 
 #[test]
@@ -83,7 +101,10 @@ fn history_keeps_only_surviving_marks_and_cannot_certify_a_redone_or_literal_clo
     editor.insert("x");
     assert!(editor.undo());
     assert_eq!(editor.doc(), "()");
-    assert!(editor.type_query_bracket(")"), "surviving mark remaps on undo");
+    assert!(
+        editor.type_query_bracket(")"),
+        "surviving mark remaps on undo"
+    );
 
     let mut editor = SqlEditor::from_doc("");
     assert!(editor.type_query_bracket("("));
@@ -91,18 +112,27 @@ fn history_keeps_only_surviving_marks_and_cannot_certify_a_redone_or_literal_clo
     assert!(editor.redo());
     assert_eq!(editor.doc(), "()");
     assert_eq!(editor.main_head(), 1);
-    assert!(!editor.type_query_bracket(")"), "redo does not synthesize provenance");
+    assert!(
+        !editor.type_query_bracket(")"),
+        "redo does not synthesize provenance"
+    );
 
     let mut editor = SqlEditor::from_doc("");
     assert!(editor.type_query_bracket("("));
     editor.replace_range(1, 2, ")");
     editor.set_main_caret(1);
-    assert!(!editor.type_query_bracket(")"), "even identical replacing text is literal");
+    assert!(
+        !editor.type_query_bracket(")"),
+        "even identical replacing text is literal"
+    );
 
     let mut editor = SqlEditor::from_doc("");
     editor.insert("()");
     editor.set_main_caret(1);
-    assert!(!editor.type_query_bracket(")"), "pasting a pair does not mint a mark");
+    assert!(
+        !editor.type_query_bracket(")"),
+        "pasting a pair does not mint a mark"
+    );
 }
 
 #[test]
@@ -124,7 +154,11 @@ fn backspace_retains_the_base_edit_behavior() {
     let mut editor = SqlEditor::from_doc("");
     assert!(editor.type_query_bracket("("));
     editor.backspace();
-    assert_eq!(editor.doc(), ")", "the React host did not mount the separate pair-delete keymap");
+    assert_eq!(
+        editor.doc(),
+        ")",
+        "the React host did not mount the separate pair-delete keymap"
+    );
 }
 
 #[test]
@@ -149,8 +183,16 @@ fn each_new_pair_uses_the_same_lookahead_and_preserves_utf8_selection_orientatio
         let before = editor.selection.clone();
         assert!(editor.type_query_bracket(open));
         assert_eq!(editor.doc(), format!("{open}中文{close} {open}xy{close}"));
-        assert_eq!(editor.selection().ranges(),
-                   [Sel { anchor: 7, head: 1 }, Sel { anchor: 10, head: 12 }]);
+        assert_eq!(
+            editor.selection().ranges(),
+            [
+                Sel { anchor: 7, head: 1 },
+                Sel {
+                    anchor: 10,
+                    head: 12
+                }
+            ]
+        );
         assert_eq!(editor.selection().main_index(), 1);
         assert_eq!(editor.undo_stack.len(), 1);
         assert!(editor.undo());
@@ -167,7 +209,10 @@ fn generated_closers_are_typed_by_family_even_in_mixed_nested_pairs() {
     }
     assert_eq!(editor.doc(), "([{}])");
     assert_eq!(editor.main_head(), 3);
-    assert!(!editor.type_query_bracket("]"), "do not skip the generated brace");
+    assert!(
+        !editor.type_query_bracket("]"),
+        "do not skip the generated brace"
+    );
     assert_eq!(editor.main_head(), 3);
     // Just as in app_key, a key declined by pairing is typed normally.
     editor.insert("]");
@@ -181,7 +226,10 @@ fn generated_closers_are_typed_by_family_even_in_mixed_nested_pairs() {
     assert!(editor.undo());
     assert_eq!(editor.doc(), "([{}])");
     assert_eq!(editor.main_head(), 3);
-    assert!(!editor.type_query_bracket("}"), "Undo cannot renew a consumed brace");
+    assert!(
+        !editor.type_query_bracket("}"),
+        "Undo cannot renew a consumed brace"
+    );
 }
 
 #[test]
@@ -191,7 +239,10 @@ fn literal_secondary_carets_paste_and_same_glyph_replacements_never_skip() {
         assert!(editor.type_query_bracket(open));
         editor.add_cursor(2);
         editor.selection.main = 0;
-        assert!(!editor.type_query_bracket(close), "secondary closer has no marker");
+        assert!(
+            !editor.type_query_bracket(close),
+            "secondary closer has no marker"
+        );
         assert_eq!(editor.doc(), format!("{open}{close}{close}"));
         assert_eq!(editor.selection().ranges(), [Sel::caret(1), Sel::caret(2)]);
 
@@ -204,7 +255,10 @@ fn literal_secondary_carets_paste_and_same_glyph_replacements_never_skip() {
         assert!(editor.type_query_bracket(open));
         editor.replace_range(1, 2, close);
         editor.set_main_caret(1);
-        assert!(!editor.type_query_bracket(close), "identical new text is literal");
+        assert!(
+            !editor.type_query_bracket(close),
+            "identical new text is literal"
+        );
     }
 }
 

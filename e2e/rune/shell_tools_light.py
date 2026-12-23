@@ -7,10 +7,86 @@ import unittest
 
 import run
 from offline import key
-from scenarios import IN_WINDOW_TOOLS_MENU, fixture, open_tool_steps, tap
+from scenarios import IN_WINDOW_TOOLS_MENU, fixture, open_tool_steps, query_steps, tap, visible
 
 
 class ShellFooterJourneys(run.NativeJourneys):
+    theme = "light"
+
+    def test_query_footer_survives_a_route_round_trip(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf8")
+        original = self.db.read_bytes()
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": self.theme}}), encoding="utf8",
+        )
+        actions = [
+            *query_steps("SELECT customer_name FROM customers ORDER BY id;"),
+            tap(10.8, "rail-workflows"),
+            tap(12, "rail-connections"),
+        ]
+        self.replay(actions, until=13.5, size="960x640", checkpoints=[10.5, 11.7, 13.1])
+        frames = [json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(3)]
+        for frame in (frames[0], frames[2]):
+            self.expect_rendered(frame, text="fixture-ada", within="result-workspace")
+            self.expect_rendered(frame, key="status-connection-label", text="Connected")
+            bar = self._settled_rect(frame, "content-status-bar")
+            self.assertAlmostEqual(bar[3], 40, delta=.5)
+            self.assertAlmostEqual(bar[1] + bar[3], frame["viewport"][1], delta=.5)
+        self.assertFalse(visible(frames[1], key="content-status-bar"))
+        self.assertEqual(self.db.read_bytes(), original)
+
+    def test_main_frame_stays_aligned_through_scaled_workspace_routes(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        title = ("A very long isolated connection title " * 32).strip()
+        profile["connections"][0].update(name=title, readOnly=True)
+        self.store.write_text(json.dumps(profile), encoding="utf8")
+        original = self.db.read_bytes()
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": self.theme}}), encoding="utf8",
+        )
+        routes = [
+            ("rail-workflows", "workflow-workspace"),
+            ("rail-dashboards", "dashboards-page"),
+            ("rail-workspace", "workspace-view"),
+            ("rail-wapps", "extension-management-page"),
+        ]
+        actions = [tap(.7, "conn-open-e2e-sqlite")]
+        checkpoints = [3.6]
+        for index, (button, _) in enumerate(routes):
+            at = 4 + index * 2
+            actions.extend([tap(at, button), tap(at + 1, "rail-connections")])
+            checkpoints.extend([at + .8, at + 1.8])
+        for size, scale in (("960x640", 2), ("1440x900", 1)):
+            with self.subTest(size=size, scale=scale):
+                self.replay(actions, until=12, size=size, scale=scale, checkpoints=checkpoints)
+                for index in range(len(checkpoints)):
+                    frame = json.loads((self.root / f"tree.{index}.json").read_bytes())
+                    width, height = frame["viewport"]
+                    self.assertEqual(self._settled_rect(frame, "datazen-titlebar"), [0, 0, width, 40])
+                    x, _, w, _ = self._settled_rect(frame, "datazen-titlebar-label")
+                    self.assertAlmostEqual(x + w / 2, width / 2, delta=1)
+                    toggle = self._settled_rect(frame, "datazen-theme-toggle")
+                    self.assertLessEqual(x + w, toggle[0] + 1)
+                    if index % 2:
+                        _, surface = routes[index // 2]
+                        self.expect_rendered(frame, key=surface)
+                        _, y, _, h = self._settled_rect(frame, surface)
+                        top = y
+                        if surface == "workspace-view" and visible(frame, key="workspace-pages-status"):
+                            _, top, _, status_height = self._settled_rect(frame, "workspace-pages-status")
+                            self.assertAlmostEqual(top + status_height, y, delta=1)
+                        self.assertAlmostEqual(top, 40, delta=1, msg=surface)
+                        self.assertAlmostEqual(y + h, height, delta=1, msg=surface)
+                    else:
+                        self.expect_rendered(frame, key="datazen-titlebar-label",
+                                             text=f"{title} - SQLite - DataZen")
+                        self.expect_rendered(frame, key="tree-table-customers")
+                self.assertEqual(self.db.read_bytes(), original)
+
     def test_connection_landing_panel_and_other_routes_own_their_footer(self):
         fixture(self.store, self.db)
         profile = json.loads(self.store.read_bytes())
@@ -18,7 +94,7 @@ class ShellFooterJourneys(run.NativeJourneys):
         self.store.write_text(json.dumps(profile), encoding="utf8")
         original = self.db.read_bytes()
         (self.root / "settings.json").write_text(json.dumps({
-            "ui": {"language": "en", "themeMode": "light"},
+            "ui": {"language": "en", "themeMode": self.theme},
             "rowCountMode": "exact",
             "customKeymap": {"newQuery": "Mod-Shift-F9", "formatSql": "Mod-Alt-f"},
         }), encoding="utf8")
@@ -40,7 +116,7 @@ class ShellFooterJourneys(run.NativeJourneys):
         self.expect_rendered(home, key="home-mcp-command-text", text="datazen --mcp")
         self.expect_rendered(home, key="home-mcp-desc-i18n")
         self.expect_rendered(home, key="home-mcp-copy-button")
-        self.expect_rendered(home, key="db.sqlite", within="conn-badge-e2e-sqlite")
+        self.expect_rendered(home, key="db.sqlite", within="conn-chip-e2e-sqlite")
         self.expect_rendered(home, key="db.sqlite", within="conn-badge-sqlite")
         absent(home, "connection-rename-e2e-sqlite")
         primary = "Cmd" if sys.platform == "darwin" else "Ctrl"
@@ -87,6 +163,11 @@ class ShellFooterJourneys(run.NativeJourneys):
             self.assertLessEqual(label[0] + label[2], ctx[0] + 1)
             self.assertLessEqual(ctx[0] + ctx[2], hint[0] + 1)
         panel(self.replay(opened, until=5.1))
+        narrow = self.replay(opened, until=5.1, size="700x560")
+        context = self._settled_rect(narrow, "status-context")
+        hint = self._settled_rect(narrow, "status-shortcuts")
+        self.assertGreater(context[2], 0)
+        self.assertLessEqual(context[0] + context[2], hint[0] + 1)
         workspace = [*opened, tap(5.4, "rail-dashboards"), key(5.85, "Tab"), key(6.3, "Enter")]
         snap = self.replay(workspace, until=7.3)
         active_mode(snap, "rail-workspace", "rail-connections")
@@ -138,11 +219,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--theme", choices=("light", "dark"), default="light")
     args = parser.parse_args()
+    ShellFooterJourneys.theme = args.theme
     run.BINARY = args.binary.resolve(strict=True)
     run.ARTIFACTS = args.artifacts
     if run.ARTIFACTS:
         run.ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    check = ShellFooterJourneys("test_connection_landing_panel_and_other_routes_own_their_footer")
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite([check]))
+    cases = (
+        "test_connection_landing_panel_and_other_routes_own_their_footer",
+        "test_main_frame_stays_aligned_through_scaled_workspace_routes",
+        "test_query_footer_survives_a_route_round_trip",
+    )
+    result = unittest.TextTestRunner(verbosity=2).run(
+        unittest.TestSuite(ShellFooterJourneys(name) for name in cases)
+    )
     raise SystemExit(0 if result.wasSuccessful() else 1)

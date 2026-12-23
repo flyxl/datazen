@@ -43,7 +43,7 @@ const pack = {
   'migration.progress.counts': '読み取り / 変換 / 試行 / コミット / 不明',
   'migration.cancel.none': 'キャンセルは要求されていません。',
   'migration.cancel.notStarted':
-    '実行開始前にキャンセルが要求されたため、何も書き込まれませんでした。',
+    'キャンセル要求は記録されましたが、確定したコミット境界はありません。',
   'migration.cancel.requestedInFlight':
     '実行中にキャンセルが要求されました。停止した位置はまだ不明です — 以下の判定を確認してください。',
   'migration.cancel.settledPartially':

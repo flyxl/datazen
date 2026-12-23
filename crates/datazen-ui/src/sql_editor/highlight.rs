@@ -13,7 +13,11 @@ pub(crate) fn highlight_with_palette(src: &str, palette: SyntaxPalette) -> Vec<S
     highlight_tokens(src, palette, None)
 }
 
-pub(crate) fn highlight_code_block(src: &str, palette: SyntaxPalette, names: (Color, Color)) -> Vec<Span> {
+pub(crate) fn highlight_code_block(
+    src: &str,
+    palette: SyntaxPalette,
+    names: (Color, Color),
+) -> Vec<Span> {
     highlight_tokens(src, palette, Some(names))
 }
 
@@ -61,7 +65,11 @@ fn highlight_tokens(src: &str, palette: SyntaxPalette, names: Option<(Color, Col
                     i += 1;
                 }
             }
-            let color = if quote == b'"' { names.map(|(name, _)| name) } else { None };
+            let color = if quote == b'"' {
+                names.map(|(name, _)| name)
+            } else {
+                None
+            };
             spans.push(Span::new(start, i).color(color.unwrap_or(palette.tokens.string)));
             continue;
         }
@@ -81,22 +89,52 @@ fn highlight_tokens(src: &str, palette: SyntaxPalette, names: Option<(Color, Col
                 i += 1;
             }
             let word = &src[start..i];
-            if names.is_some() && ["TRUE", "FALSE", "NULL"].iter().any(|literal| word.eq_ignore_ascii_case(literal)) {
+            if names.is_some()
+                && ["TRUE", "FALSE", "NULL"]
+                    .iter()
+                    .any(|literal| word.eq_ignore_ascii_case(literal))
+            {
                 spans.push(Span::new(start, i).color(palette.tokens.number));
-            } else if is_keyword(word) || (names.is_some() && ["VIEW", "MATERIALIZED", "REPLACE"].iter().any(|keyword| word.eq_ignore_ascii_case(keyword))) {
+            } else if is_keyword(word)
+                || (names.is_some()
+                    && ["VIEW", "MATERIALIZED", "REPLACE"]
+                        .iter()
+                        .any(|keyword| word.eq_ignore_ascii_case(keyword)))
+            {
                 let span = Span::new(start, i).color(palette.tokens.keyword);
                 spans.push(if names.is_some() { span } else { span.bold() });
             } else if let Some((name, type_name)) = names {
-                let types = ["INTEGER", "INT", "BIGINT", "SMALLINT", "TEXT", "CHAR", "VARCHAR", "REAL",
-                    "DOUBLE", "FLOAT", "NUMERIC", "DECIMAL", "BLOB", "BOOLEAN", "DATE", "TIMESTAMP"];
-                let color = if types.iter().any(|typ| word.eq_ignore_ascii_case(typ)) { type_name } else { name };
+                let types = [
+                    "INTEGER",
+                    "INT",
+                    "BIGINT",
+                    "SMALLINT",
+                    "TEXT",
+                    "CHAR",
+                    "VARCHAR",
+                    "REAL",
+                    "DOUBLE",
+                    "FLOAT",
+                    "NUMERIC",
+                    "DECIMAL",
+                    "BLOB",
+                    "BOOLEAN",
+                    "DATE",
+                    "TIMESTAMP",
+                ];
+                let color = if types.iter().any(|typ| word.eq_ignore_ascii_case(typ)) {
+                    type_name
+                } else {
+                    name
+                };
                 spans.push(Span::new(start, i).color(color));
             }
             continue;
         }
         let color = match bytes[i] {
-            b'=' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'!' | b'|' | b'&'
-                => palette.operator,
+            b'=' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'!' | b'|' | b'&' => {
+                palette.operator
+            }
             b'.' | b',' | b';' | b'(' | b')' | b'[' | b']' => palette.punctuation,
             _ => None,
         };
@@ -110,4 +148,6 @@ fn highlight_tokens(src: &str, palette: SyntaxPalette, names: Option<(Color, Col
 
 // keep KEYWORDS referenced to avoid unused warning pattern in some builds? not needed.
 #[allow(dead_code)]
-fn _keywords_len() -> usize { KEYWORDS.len() }
+fn _keywords_len() -> usize {
+    KEYWORDS.len()
+}

@@ -61,7 +61,37 @@ pub fn build<S: 'static>(
         .child(bottom_border(dark));
 
     if let Some(root) = vm.favorites_root.as_deref() {
+        aside = aside.child(root_hint(root, dark));
+    }
+
+    if vm.favorites.is_empty() {
         aside = aside.child(
+            row()
+                .key("query-no-favorites")
+                .w_full()
+                .px(12.0)
+                .py(16.0)
+                .child(
+                    text(t("query.noFavorites"))
+                        .font(k.ty.text_small)
+                        .color(k.c.text_muted),
+                ),
+        );
+    }
+    for (at, favorite) in vm.favorites.iter().enumerate() {
+        let key = format!("favorite-item-{at}");
+        aside = aside.child(favorite_row(
+            favorite, at, &key, on_action, None, true, dark,
+        ));
+    }
+    layer.push(aside);
+}
+
+pub(crate) fn root_hint(root: &str, dark: bool) -> El {
+    let k = kit(dark);
+    col()
+        .w_full()
+        .child(
             row()
                 .key(FAVORITES_ROOT_KEY)
                 .w_full()
@@ -80,36 +110,22 @@ pub fn build<S: 'static>(
                         .key("query-favorites-root-path")
                         .font(k.ty.mono)
                         .color(k.c.text_muted)
+                        .grow(1.0)
+                        .w_full()
                         .wrap_anywhere()
                         .min_w(0.0),
                 ),
-        );
-    }
-
-    if vm.favorites.is_empty() {
-        aside = aside.child(
-            row()
-                .key("query-no-favorites")
-                .w_full()
-                .px(12.0)
-                .py(16.0)
-                .child(
-                    text(t("query.noFavorites"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
-        );
-    }
-    for (at, favorite) in vm.favorites.iter().enumerate() {
-        aside = aside.child(favorite_row(favorite, at, on_action, dark));
-    }
-    layer.push(aside);
+        )
+        .child(bottom_border(dark))
 }
 
-fn favorite_row<S: 'static>(
+pub(crate) fn favorite_row<S: 'static>(
     favorite: &FavoriteVm,
     at: usize,
+    row_key: &str,
     on_action: &Option<QuerySidebarActionFn<S>>,
+    on_open: Option<Rc<dyn Fn(&mut S, &mut rune::Tx) + 'static>>,
+    include_delete: bool,
     dark: bool,
 ) -> El {
     let k = kit(dark);
@@ -141,35 +157,42 @@ fn favorite_row<S: 'static>(
                 .w_full()
                 .min_w(0.0),
         );
-    if let Some(callback) = on_action.clone() {
+    if let Some(callback) = on_open {
+        open = open.on_press_tx(move |s: &mut S, tx: &mut rune::Tx| callback(s, tx));
+    } else if let Some(callback) = on_action.clone() {
         let fav = favorite.clone();
         open = open.on_press(move |s: &mut S| {
             callback(s, QuerySidebarAction::OpenFavorite(fav.clone()));
         });
     }
 
-    let delete = icon_button::<S>(
-        &format!("favorite-delete-{at}"),
-        t("common.delete"),
-        &ICON_TRASH,
-        on_action.clone().map(|callback| {
-            let id = favorite.id.clone();
-            Rc::new(move |s: &mut S| callback(s, QuerySidebarAction::DeleteFavorite(id.clone())))
-                as Rc<dyn Fn(&mut S)>
-        }),
-        dark,
-    );
+    let delete = include_delete.then(|| {
+        icon_button::<S>(
+            &format!("favorite-delete-{at}"),
+            t("common.delete"),
+            &ICON_TRASH,
+            on_action.clone().map(|callback| {
+                let id = favorite.id.clone();
+                Rc::new(move |s: &mut S| {
+                    callback(s, QuerySidebarAction::DeleteFavorite(id.clone()))
+                }) as Rc<dyn Fn(&mut S)>
+            }),
+            dark,
+        )
+        .group_opacity(0.0, 1.0)
+    });
 
     let mut row_el = row()
-        .key(format!("favorite-item-{at}"))
+        .key(row_key.to_owned())
         .w_full()
         .min_w(0.0)
         .gap(4.0)
         .center_y()
         .px(4.0)
+        .hover_group()
         .hover(k.c.surface_raised)
         .child(open)
-        .child(delete);
+        .children(delete);
     if let Some(callback) = on_action.clone() {
         let fav = favorite.clone();
         row_el = row_el.on_secondary_press(move |s, press, _tx| {

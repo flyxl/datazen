@@ -150,8 +150,9 @@ impl ExportVm {
     }
 
     fn has_key_column(&self) -> bool {
-        self.columns.iter().any(|column| column.is_primary_key
-            && (!self.navigator || self.selected_cols.contains(&column.name)))
+        self.columns.iter().any(|column| {
+            column.is_primary_key && (!self.navigator || self.selected_cols.contains(&column.name))
+        })
     }
 
     /// React `buildExportFormatOptions` in the OBJECT option order. Disabled
@@ -171,7 +172,11 @@ impl ExportVm {
             .into_iter()
             .map(|format| {
                 if format == DataFormat::SqlUpdate && !self.has_key_column() {
-                    FormatOption { format, disabled: true, reason_key: Some("export.formatDisabledNoKey") }
+                    FormatOption {
+                        format,
+                        disabled: true,
+                        reason_key: Some("export.formatDisabledNoKey"),
+                    }
                 } else if format == DataFormat::Parquet && (!self.is_desktop || !streaming) {
                     FormatOption {
                         format,
@@ -185,7 +190,11 @@ impl ExportVm {
                         reason_key: Some("export.formatDisabledWebSqlScope"),
                     }
                 } else {
-                    FormatOption { format, disabled: false, reason_key: None }
+                    FormatOption {
+                        format,
+                        disabled: false,
+                        reason_key: None,
+                    }
                 }
             })
             .collect()
@@ -207,7 +216,11 @@ impl ExportVm {
     /// React `buildExportScopeOptions` labels.
     pub fn scope_labels(&self) -> Vec<(ExportScope, String, bool)> {
         if self.navigator {
-            return vec![(ExportScope::EntireTable, t("export.entireTable").to_owned(), false)];
+            return vec![(
+                ExportScope::EntireTable,
+                t("export.entireTable").to_owned(),
+                false,
+            )];
         }
         let rows = self.rows.len().to_string();
         let selected = self.selected_rows.len().to_string();
@@ -238,7 +251,9 @@ impl ExportVm {
     pub fn row_count(&self) -> u64 {
         match self.effective_scope() {
             ExportScope::EntireTable => self.total_rows.unwrap_or(self.rows.len() as u64),
-            ExportScope::Selected if !self.selected_rows.is_empty() => self.selected_rows.len() as u64,
+            ExportScope::Selected if !self.selected_rows.is_empty() => {
+                self.selected_rows.len() as u64
+            }
             _ => self.rows.len() as u64,
         }
     }
@@ -266,7 +281,11 @@ impl ExportVm {
 
     #[allow(dead_code)] // consumer: the export-dialog host wiring (not landed); remove when wired.
     pub fn select_all(&mut self) {
-        self.selected_cols = self.columns.iter().map(|column| column.name.clone()).collect();
+        self.selected_cols = self
+            .columns
+            .iter()
+            .map(|column| column.name.clone())
+            .collect();
     }
 
     #[allow(dead_code)] // consumer: the export-dialog host wiring (not landed); remove when wired.
@@ -351,7 +370,10 @@ pub enum ExportAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, ExportAction) + 'static>;
 type ActionTx<S> = Rc<dyn Fn(&mut S, ExportAction, &mut Tx) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionTx<S>>, action: ExportAction) -> impl Fn(&mut S, &mut Tx) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionTx<S>>,
+    action: ExportAction,
+) -> impl Fn(&mut S, &mut Tx) + Clone {
     let callback = on_action.clone();
     move |s: &mut S, tx: &mut Tx| {
         if let Some(callback) = &callback {
@@ -398,20 +420,43 @@ pub(crate) fn build_tx<S: 'static>(
         .width(if vm.navigator { 576.0 } else { 480.0 })
         .body_max_height(320.0)
         .description(description)
-        .child(row().key(format!("{ROOT}-body")).w_full().min_w(0.0).child(body_el));
-    let primary = if vm.navigator { ButtonVariant::Submit } else { ButtonVariant::Contrast };
-    let secondary = if vm.navigator { ButtonVariant::Outline } else { ButtonVariant::Ghost };
+        .child(
+            row()
+                .key(format!("{ROOT}-body"))
+                .w_full()
+                .min_w(0.0)
+                .child(body_el),
+        );
+    let primary = if vm.navigator {
+        ButtonVariant::Submit
+    } else {
+        ButtonVariant::Contrast
+    };
+    let secondary = if vm.navigator {
+        ButtonVariant::Outline
+    } else {
+        ButtonVariant::Ghost
+    };
     if vm.navigator {
-        dialog = dialog.header_pad((20.0, 17.0)).body_pad((20.0, 16.0))
-            .body_max_height(392.0).footer_pad((20.0, 12.0)).footer_height(60.0);
+        dialog = dialog
+            .header_pad((20.0, 17.0))
+            .body_pad((20.0, 16.0))
+            .body_max_height(392.0)
+            .footer_pad((20.0, 12.0))
+            .footer_height(60.0);
     }
 
     let button = |label, variant, suffix, disabled, action| {
         let key = format!("{ROOT}-{suffix}");
         let press = emit(&on_footer, action);
         focused_enter(
-            Button::new(label).variant(variant).control_size(ControlSize::ExtraLarge)
-                .disabled(disabled).on_press_tx(press.clone()).build(k).key(&key),
+            Button::new(label)
+                .variant(variant)
+                .control_size(ControlSize::ExtraLarge)
+                .disabled(disabled)
+                .on_press_tx(press.clone())
+                .build(k)
+                .key(&key),
             key,
             move |state, tx| {
                 if !disabled {
@@ -421,20 +466,51 @@ pub(crate) fn build_tx<S: 'static>(
         )
     };
     if matches!(vm.status, ExportStatus::Success | ExportStatus::Aborted) {
-        dialog = dialog.footer(button(t("common.close"), primary, "confirm", false, ExportAction::Close));
+        dialog = dialog.footer(button(
+            t("common.close"),
+            primary,
+            "confirm",
+            false,
+            ExportAction::Close,
+        ));
     } else {
         if vm.effective_scope() == ExportScope::EntireTable && vm.is_desktop {
-            let label = if vm.cancelling { t("export.cancelling") } else { t("export.cancelExport") };
-            dialog = dialog.footer(button(label, secondary, "cancel-export",
-                !vm.exporting || vm.cancelling, ExportAction::CancelExport));
+            let label = if vm.cancelling {
+                t("export.cancelling")
+            } else {
+                t("export.cancelExport")
+            };
+            dialog = dialog.footer(button(
+                label,
+                secondary,
+                "cancel-export",
+                !vm.exporting || vm.cancelling,
+                ExportAction::CancelExport,
+            ));
         }
-        dialog = dialog.footer(button(t("common.cancel"), secondary, "cancel",
-            vm.exporting, ExportAction::Close));
-        let label = if vm.exporting { t("export.exporting") } else { t("export.export") };
-        dialog = dialog.footer(button(label, primary, "confirm",
-            vm.export_disabled(), ExportAction::Export));
+        dialog = dialog.footer(button(
+            t("common.cancel"),
+            secondary,
+            "cancel",
+            vm.exporting,
+            ExportAction::Close,
+        ));
+        let label = if vm.exporting {
+            t("export.exporting")
+        } else {
+            t("export.export")
+        };
+        dialog = dialog.footer(button(
+            label,
+            primary,
+            "confirm",
+            vm.export_disabled(),
+            ExportAction::Export,
+        ));
     }
-    dialog.on_close_tx_with_focused_enter(emit(&on_footer, ExportAction::Close)).build(k, layer);
+    dialog
+        .on_close_tx_with_focused_enter(emit(&on_footer, ExportAction::Close))
+        .build(k, layer);
 }
 
 fn build_body<S: 'static>(
@@ -445,14 +521,19 @@ fn build_body<S: 'static>(
     layer: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
-    let mut body = col().key(format!("{ROOT}-form")).w_full().min_w(0.0)
+    let mut body = col()
+        .key(format!("{ROOT}-form"))
+        .w_full()
+        .min_w(0.0)
         .gap(if vm.navigator { 16.0 } else { 12.0 });
     match vm.status {
         ExportStatus::Success => {
             return body.child(
                 crate::components::export::ExportSuccessPanel::new(
-                    format!("{ROOT}-success"), t("export.success"),
-                ).build(dark),
+                    format!("{ROOT}-success"),
+                    t("export.success"),
+                )
+                .build(dark),
             );
         }
         ExportStatus::Aborted => {
@@ -471,13 +552,23 @@ fn build_body<S: 'static>(
         _ => {}
     }
     if vm.export_locked() {
-        body = body.child(text(t("export.disabledByDriver")).key(format!("{ROOT}-locked").to_owned()).wrap());
+        body = body.child(
+            text(t("export.disabledByDriver"))
+                .key(format!("{ROOT}-locked").to_owned())
+                .wrap(),
+        );
     }
 
     // Format select + disabled reasons.
     let options = vm.format_options();
-    let labels: Vec<String> = options.iter().map(|option| option.format.label().to_owned()).collect();
-    let values: Vec<String> = options.iter().map(|option| option.format.value().to_owned()).collect();
+    let labels: Vec<String> = options
+        .iter()
+        .map(|option| option.format.label().to_owned())
+        .collect();
+    let values: Vec<String> = options
+        .iter()
+        .map(|option| option.format.value().to_owned())
+        .collect();
     // The kit matches `current` against option labels, not wire values.
     let current_label = options
         .iter()
@@ -497,7 +588,9 @@ fn build_body<S: 'static>(
         select = select.on_close(move |s: &mut S| close(s, ExportAction::FormatSelectOpen(false)));
         select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
             let format = DataFormat::from_value(value);
-            let disabled = options.iter().any(|option| option.format == format && option.disabled);
+            let disabled = options
+                .iter()
+                .any(|option| option.format == format && option.disabled);
             if !disabled {
                 callback(s, ExportAction::SetFormat(format));
             }
@@ -505,11 +598,17 @@ fn build_body<S: 'static>(
         });
     }
     let format = select.build(k, layer);
-    let label = text(t("export.format")).key(format!("{ROOT}-format-label")).wrap();
+    let label = text(t("export.format"))
+        .key(format!("{ROOT}-format-label"))
+        .wrap();
     body = if vm.navigator {
-        body.child(col().w_full().gap(4.0)
-            .child(label.font(k.ty.text_xsmall).color(k.c.text_muted))
-            .child(format.h(36.0)))
+        body.child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(label.font(k.ty.text_xsmall).color(k.c.text_muted))
+                .child(format.h(36.0)),
+        )
     } else {
         body.child(label).child(format)
     };
@@ -524,7 +623,10 @@ fn build_body<S: 'static>(
     // Scope select.
     let scopes = vm.scope_labels();
     let scope_labels: Vec<String> = scopes.iter().map(|(_, label, _)| label.clone()).collect();
-    let scope_values: Vec<String> = scopes.iter().map(|(scope, _, _)| scope.value().to_owned()).collect();
+    let scope_values: Vec<String> = scopes
+        .iter()
+        .map(|(scope, _, _)| scope.value().to_owned())
+        .collect();
     let current_scope = vm.effective_scope();
     let current_scope_label = scopes
         .iter()
@@ -539,20 +641,28 @@ fn build_body<S: 'static>(
         .on_toggle(move |_s: &mut S| {});
     if let Some(callback) = on_action.clone() {
         let open = callback.clone();
-        scope_sel = scope_sel.on_toggle(move |s: &mut S| open(s, ExportAction::ScopeSelectOpen(true)));
+        scope_sel =
+            scope_sel.on_toggle(move |s: &mut S| open(s, ExportAction::ScopeSelectOpen(true)));
         let close = callback.clone();
-        scope_sel = scope_sel.on_close(move |s: &mut S| close(s, ExportAction::ScopeSelectOpen(false)));
+        scope_sel =
+            scope_sel.on_close(move |s: &mut S| close(s, ExportAction::ScopeSelectOpen(false)));
         scope_sel = scope_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
             callback(s, ExportAction::SetScope(ExportScope::from_value(value)));
             callback(s, ExportAction::ScopeSelectOpen(false));
         });
     }
     let scope = scope_sel.build(k, layer);
-    let label = text(t("export.range")).key(format!("{ROOT}-scope-label")).wrap();
+    let label = text(t("export.range"))
+        .key(format!("{ROOT}-scope-label"))
+        .wrap();
     body = if vm.navigator {
-        body.child(col().w_full().gap(4.0)
-            .child(label.font(k.ty.text_xsmall).color(k.c.text_muted))
-            .child(scope.h(36.0)))
+        body.child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(label.font(k.ty.text_xsmall).color(k.c.text_muted))
+                .child(scope.h(36.0)),
+        )
     } else {
         body.child(label).child(scope)
     };
@@ -562,7 +672,12 @@ fn build_body<S: 'static>(
 
     // Summary.
     let counts = if vm.navigator && vm.total_rows.is_none() {
-        format!("{} · {} {}", t("pagination.rowsUnknown"), vm.selected_cols.len(), t("common.columns"))
+        format!(
+            "{} · {} {}",
+            t("pagination.rowsUnknown"),
+            vm.selected_cols.len(),
+            t("common.columns")
+        )
     } else {
         t("export.willExport")
             .replace("{rows}", &vm.row_count().to_string())
@@ -571,19 +686,30 @@ fn build_body<S: 'static>(
     let summary = format!("{counts}, {} {}", t("export.formatAs"), vm.format.label());
     let summary = text(summary).key(format!("{ROOT}-summary")).wrap();
     body = if vm.navigator {
-        body.child(row().w_full().px(12.0).py(8.0).radius(k.radius.md)
-            .border(1.0, k.c.border_base).fill(k.c.surface_base)
-            .child(summary.font(k.ty.text_xsmall).color(k.c.text_muted)))
+        body.child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .radius(k.radius.md)
+                .border(1.0, k.c.border_base)
+                .fill(k.c.surface_base)
+                .child(summary.font(k.ty.text_xsmall).color(k.c.text_muted)),
+        )
     } else {
         body.child(summary)
     };
     if !vm.error.is_empty() {
-        body = body.child(CopyableError::new(format!("{ROOT}-error"), vm.error.clone()).build::<S>(k));
+        body =
+            body.child(CopyableError::new(format!("{ROOT}-error"), vm.error.clone()).build::<S>(k));
     }
     body
 }
 
-fn emit_action<S: 'static>(on_action: &Option<ActionFn<S>>, action: ExportAction) -> impl Fn(&mut S) + Clone {
+fn emit_action<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: ExportAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |state| {
         if let Some(callback) = &callback {
@@ -597,9 +723,17 @@ fn build_column_picker<S: 'static>(
     on_action: &Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
-    let mut picker = col().key(format!("{ROOT}-columns")).w_full().min_w(0.0).gap(4.0);
+    let mut picker = col()
+        .key(format!("{ROOT}-columns"))
+        .w_full()
+        .min_w(0.0)
+        .gap(4.0);
     let selected_all = !vm.columns.is_empty() && vm.selected_cols.len() == vm.columns.len();
-    let action = if selected_all { "common.deselectAll" } else { "common.selectAll" };
+    let action = if selected_all {
+        "common.deselectAll"
+    } else {
+        "common.selectAll"
+    };
     picker = picker.child(
         row()
             .key(format!("{ROOT}-columns-actions"))
@@ -608,10 +742,24 @@ fn build_column_picker<S: 'static>(
             .child(text(t("export.selectColumns")).wrap())
             .child(
                 text(t(action))
-                    .key(format!("{ROOT}-{}", if selected_all { "clear-all" } else { "select-all" }))
+                    .key(format!(
+                        "{ROOT}-{}",
+                        if selected_all {
+                            "clear-all"
+                        } else {
+                            "select-all"
+                        }
+                    ))
                     .role("button")
                     .focusable(true)
-                    .on_press(emit_action(on_action, if selected_all { ExportAction::ClearAll } else { ExportAction::SelectAll })),
+                    .on_press(emit_action(
+                        on_action,
+                        if selected_all {
+                            ExportAction::ClearAll
+                        } else {
+                            ExportAction::SelectAll
+                        },
+                    )),
             ),
     );
     for column in &vm.columns {
@@ -620,7 +768,8 @@ fn build_column_picker<S: 'static>(
             .label(column.name.clone());
         if let Some(callback) = on_action.clone() {
             let name = column.name.clone();
-            checkbox = checkbox.on_toggle(move |s: &mut S| callback(s, ExportAction::ToggleColumn(name.clone())));
+            checkbox = checkbox
+                .on_toggle(move |s: &mut S| callback(s, ExportAction::ToggleColumn(name.clone())));
         }
         picker = picker.child(checkbox.build(&kit(dark)));
     }

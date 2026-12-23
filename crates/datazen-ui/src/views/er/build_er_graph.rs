@@ -36,9 +36,7 @@ use crate::views::er::graph::{
 };
 use crate::views::er::layout_er_graph::layout_er_graph_default;
 use crate::views::er::node_metrics::{er_node_height, ER_AUTO_COLLAPSE_COLUMNS, ER_NODE_WIDTH};
-use crate::views::er::relation_style::{
-    ER_DECLARED_COLOR, ER_PREDICTED_COLOR, ER_PREDICTED_DASH,
-};
+use crate::views::er::relation_style::{ER_DECLARED_COLOR, ER_PREDICTED_COLOR, ER_PREDICTED_DASH};
 use crate::views::er::table_node::{TableColumnVm, TableNodeVm};
 
 /// How quiet an ambiguous inference sits: still visible, never as loud as a
@@ -110,14 +108,19 @@ pub fn default_collapsed_tables(schemas: &[TableSchema]) -> HashSet<String> {
 /// absent or unknown name falls back to the first column the table does
 /// report.
 fn handle_column(schema: Option<&TableSchema>, wanted: Option<&str>) -> String {
-    let Some(schema) = schema else { return String::new() };
+    let Some(schema) = schema else {
+        return String::new();
+    };
     if schema.columns.is_empty() {
         return String::new();
     }
     let needle = wanted.map(|name| name.to_lowercase());
-    let found = needle
-        .as_ref()
-        .and_then(|needle| schema.columns.iter().find(|c| c.name.to_lowercase() == *needle));
+    let found = needle.as_ref().and_then(|needle| {
+        schema
+            .columns
+            .iter()
+            .find(|c| c.name.to_lowercase() == *needle)
+    });
     found.unwrap_or(&schema.columns[0]).name.clone()
 }
 
@@ -134,9 +137,7 @@ fn handle_column(schema: Option<&TableSchema>, wanted: Option<&str>) -> String {
 /// The output keeps first-occurrence order (the React `Map` semantics), and
 /// the stats readout counts the lines that are actually drawn — hence the
 /// export.
-pub fn dedupe_symmetric_predictions(
-    relations: &[ErPredictedRelation],
-) -> Vec<ErPredictedRelation> {
+pub fn dedupe_symmetric_predictions(relations: &[ErPredictedRelation]) -> Vec<ErPredictedRelation> {
     let mut order: Vec<String> = Vec::new();
     let mut best: HashMap<String, ErPredictedRelation> = HashMap::new();
     for relation in relations {
@@ -197,7 +198,11 @@ pub fn build_er_graph(
     }
 
     /// Tables related to `table`, by constraint or by inference.
-    fn relations_of(schemas: &[TableSchema], predicted: &[ErPredictedRelation], table: &str) -> Vec<String> {
+    fn relations_of(
+        schemas: &[TableSchema],
+        predicted: &[ErPredictedRelation],
+        table: &str,
+    ) -> Vec<String> {
         let mut related: HashSet<String> = HashSet::new();
         if let Some(schema) = schemas.iter().find(|s| s.table_name == table) {
             for fk in &schema.foreign_keys {
@@ -344,7 +349,10 @@ pub fn build_er_graph(
         );
         let to_column = handle_column(
             schema_by_name.get(relation.to_table.as_str()).copied(),
-            relation.column_pairs.first().map(|pair| pair.right.as_str()),
+            relation
+                .column_pairs
+                .first()
+                .map(|pair| pair.right.as_str()),
         );
         edges.push(ErEdge {
             // The engine's id already encodes both tables and every column
@@ -361,7 +369,12 @@ pub fn build_er_graph(
             style: ErEdgeStyle {
                 stroke: Some(ER_PREDICTED_COLOR.to_owned()),
                 stroke_dasharray: Some(
-                    if ambiguous { AMBIGUOUS_DASH } else { ER_PREDICTED_DASH }.to_owned(),
+                    if ambiguous {
+                        AMBIGUOUS_DASH
+                    } else {
+                        ER_PREDICTED_DASH
+                    }
+                    .to_owned(),
                 ),
                 opacity: Some(if ambiguous { AMBIGUOUS_OPACITY } else { 1.0 }),
                 ..ErEdgeStyle::default()

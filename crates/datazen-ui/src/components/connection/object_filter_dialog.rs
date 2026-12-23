@@ -68,8 +68,10 @@ impl ObjectFilterVm {
     pub fn open(&mut self, saved: &ObjectFilterPrefs) {
         self.open = true;
         self.hide_system_schemas = saved.hide_system_schemas;
-        self.table_name_include.replace_text(saved.table_name_include.clone());
-        self.table_name_exclude.replace_text(saved.table_name_exclude.clone());
+        self.table_name_include
+            .replace_text(saved.table_name_include.clone());
+        self.table_name_exclude
+            .replace_text(saved.table_name_exclude.clone());
         self.saving = false;
     }
 
@@ -132,8 +134,13 @@ fn footer_button<S: 'static>(
     if !disabled {
         button = button.on_press(press(on_action, action.clone()));
     }
-    let button = button.build(k).key(key).h(36.0).min_w(if save { 66.0 } else { 82.0 })
-        .px(16.0).radius(8.0);
+    let button = button
+        .build(k)
+        .key(key)
+        .h(36.0)
+        .min_w(if save { 66.0 } else { 82.0 })
+        .px(16.0)
+        .radius(8.0);
     if disabled || on_action.is_none() {
         return button;
     }
@@ -195,10 +202,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
         appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
         let k = &appearance;
-        let root = col()
-            .key("object-filter-dialog-root")
-            .w_full()
-            .h_full();
+        let root = col().key("object-filter-dialog-root").w_full().h_full();
         if !vm.open {
             return root;
         }
@@ -214,10 +218,18 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             });
         }
 
-        let pattern_field = |key, edit| TextField::new(key, edit)
-            .height(40.0).pad_x(12.0).radius(9.0)
-            .fill(k.c.surface_raised_base).border(1.0, k.c.border_base)
-            .text_style(TextStyle { size: 13.0, ..k.ty.mono });
+        let pattern_field = |key, edit| {
+            TextField::new(key, edit)
+                .height(40.0)
+                .pad_x(12.0)
+                .radius(9.0)
+                .fill(k.c.surface_raised_base)
+                .border(1.0, k.c.border_base)
+                .text_style(TextStyle {
+                    size: 13.0,
+                    ..k.ty.mono
+                })
+        };
         let label_style = TextStyle::new(12.0, 400.0).lh(16.0);
         let mut include = pattern_field("object-filter-include", &vm.table_name_include)
             .label(t("objectFilter.include"))
@@ -228,10 +240,12 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         if let Some(accessor) = self.on_vm.as_ref().filter(|_| !vm.saving) {
             let include_acc = accessor.clone();
             let exclude_acc = accessor.clone();
-            include = include
-                .on_edit(rune::edit_access(move |s: &mut S| &mut include_acc(s).table_name_include));
-            exclude = exclude
-                .on_edit(rune::edit_access(move |s: &mut S| &mut exclude_acc(s).table_name_exclude));
+            include = include.on_edit(rune::edit_access(move |s: &mut S| {
+                &mut include_acc(s).table_name_include
+            }));
+            exclude = exclude.on_edit(rune::edit_access(move |s: &mut S| {
+                &mut exclude_acc(s).table_name_exclude
+            }));
         } else {
             include = include.disabled(true);
             exclude = exclude.disabled(true);
@@ -242,9 +256,14 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         checkbox_appearance.c.text_muted = k.c.text_base;
         let mut checkbox = toggle.build(&checkbox_appearance);
         if let Some(on_action) = self.on_action.as_ref().filter(|_| !vm.saving) {
-            let activate = press(&Some(on_action.clone()), ObjectFilterAction::ToggleHide(!vm.hide_system_schemas));
+            let activate = press(
+                &Some(on_action.clone()),
+                ObjectFilterAction::ToggleHide(!vm.hide_system_schemas),
+            );
             checkbox = checkbox.on_key(move |state: &mut S, event, tx| {
-                if event.mods != Mods::default() || !matches!(&event.key, Key::Text(key) if key == " ") {
+                if event.mods != Mods::default()
+                    || !matches!(&event.key, Key::Text(key) if key == " ")
+                {
                     return false;
                 }
                 if !tx.key_repeat() {
@@ -293,8 +312,13 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                     .min_w(0.0)
                     .wrap(),
             )
-            .children(self.error.map(|error| text(error).key("object-filter-error")
-                .font(k.ty.text_xsmall).color(k.c.text_muted).wrap()));
+            .children(self.error.map(|error| {
+                text(error)
+                    .key("object-filter-error")
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted)
+                    .wrap()
+            }));
 
         let no_action = None;
         let mut cancel = footer_button(
@@ -302,7 +326,11 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             "object-filter-cancel",
             t("common.cancel"),
             vm.saving,
-            if self.dismiss_tx.is_some() { &no_action } else { &self.on_action },
+            if self.dismiss_tx.is_some() {
+                &no_action
+            } else {
+                &self.on_action
+            },
             ObjectFilterAction::Close,
         );
         if !vm.saving {
@@ -334,7 +362,8 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                 ObjectFilterAction::Save(vm.trimmed_prefs()),
             ));
         if let Some(dismiss) = self.dismiss_tx {
-            dialog = dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| dismiss(state, tx));
+            dialog =
+                dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| dismiss(state, tx));
         } else if self.on_action.is_some() {
             let close = self.on_action.clone();
             dialog = dialog.on_close(move |s: &mut S| {

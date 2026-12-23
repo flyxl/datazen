@@ -28,6 +28,8 @@ const pack = {
     '该任务被受理后、应用在开始执行前发生了重启，因此没有执行任何迁移工作。若要重试，请准备一份新的计划。',
   'migration.verdict.requiresReconcile': '应用其他内容前，请先依据已记录的边界核对目标。',
   'migration.verdict.resumeThrough': '恢复可能从边界 # 接续',
+  'migration.prefillScopeUnavailable':
+    '所选数据库或 Schema 与连接保存的范围不同。请编辑连接设置或重新选择源端。',
   'migration.verdict.rereview': '审阅新的计划',
   'migration.verdict.rereviewBlocked':
     '本次运行仍须先与目标核对，才能再次写入任何内容。请以只读方式验证，然后关闭并重新打开此窗口以审阅新的计划。',
@@ -35,7 +37,7 @@ const pack = {
   'migration.boundary.unverified': '已提交但无证据 — 未验证',
   'migration.progress.counts': '已读取 / 已转换 / 已尝试 / 已提交 / 未知',
   'migration.cancel.none': '未请求取消。',
-  'migration.cancel.notStarted': '在运行开始前请求了取消，未写入任何内容。',
+  'migration.cancel.notStarted': '已记录取消请求，但没有已确认的提交边界。',
   'migration.cancel.requestedInFlight':
     '运行进行中请求了取消。停止位置尚未确定 — 请查看下方的判定。',
   'migration.cancel.settledPartially': '运行进行中请求了取消。部分边界已提交，其余未应用。',

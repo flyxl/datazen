@@ -40,7 +40,7 @@ use std::collections::HashMap;
 
 use super::editor_session_controller::{
     ApiErrorCode, CloseMode, EditorSessionController, ExecutionReceipt, ExecutionState,
-    ExecutionTarget, NamespaceTarget, OwnerRef, SessionError, SessionEffect, SessionView,
+    ExecutionTarget, NamespaceTarget, OwnerRef, SessionEffect, SessionError, SessionView,
     TransactionState,
 };
 
@@ -360,7 +360,9 @@ impl DatabaseSwitch {
                     result: None,
                 }
             }
-            (SwitchPhase::AwaitConfirm, SwitchInput::Confirm(false)) => self.finish(SwitchResult::Cancelled),
+            (SwitchPhase::AwaitConfirm, SwitchInput::Confirm(false)) => {
+                self.finish(SwitchResult::Cancelled)
+            }
             (SwitchPhase::AwaitConfirm, SwitchInput::Confirm(true)) => {
                 self.phase = SwitchPhase::AwaitRollback;
                 SwitchStep {

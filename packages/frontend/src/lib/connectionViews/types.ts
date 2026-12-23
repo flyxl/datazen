@@ -6,6 +6,7 @@
 export type {
   NodeContextMenuPayload,
   ConnectionOpenTarget,
+  CreateTableOpenTarget,
   ConnectionViewActions,
   ConnectionViewProps,
 } from '@datazen/driver-sdk';

@@ -1,21 +1,24 @@
 use super::{
-    Envelope, Request, live_data_sync, live_migration_profiles, live_sync, live_sync_recovery,
-    live_transfer, live_transfer_sql_file, schema_deploy, schema_objects,
+    live_data_sync, live_migration_profiles, live_sync, live_sync_recovery, live_transfer,
+    live_transfer_sql_file, schema_deploy, schema_objects, Envelope, Request,
 };
-use crate::history::migration_run_support::{READ_ERROR, read_native_migration_history};
+use crate::history::migration_run_support::{read_native_migration_history, READ_ERROR};
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::history::HistoryService;
 use datazen_ui_api::{
-    AdapterDelivery, native_migration_profiles, native_transfer::NativeSyncHistoryError,
+    native_migration_profiles, native_transfer::NativeSyncHistoryError, AdapterDelivery,
 };
-use std::{path::Path, sync::atomic::Ordering};
+use std::{
+    path::Path,
+    sync::{atomic::Ordering, Arc},
+};
 
 impl Envelope {
     pub(in super::super) async fn run(
         self,
         service: &ConnectionService,
-        registry: &DriverRegistry,
+        registry: &Arc<DriverRegistry>,
         history: &HistoryService,
         data_dir: &Path,
         sync_ports: Option<&live_data_sync::ExecutionPorts<'_>>,
@@ -24,11 +27,25 @@ impl Envelope {
             return;
         }
         let result = match self.request {
-            Request::SaveSchemaConfig { epoch, endpoints, config, destination } =>
-                AdapterDelivery::NativeSchemaConfigSaved {
-                    epoch,
-                    result: schema_objects::save_config(service, registry, endpoints, config, destination).await,
-                },
+            Request::SyncJobs => AdapterDelivery::NativeDataSyncJobsRead(
+                live_data_sync::recent_apply_jobs(sync_ports.and_then(|ports| ports.jobs)).await,
+            ),
+            Request::SaveSchemaConfig {
+                epoch,
+                endpoints,
+                config,
+                destination,
+            } => AdapterDelivery::NativeSchemaConfigSaved {
+                epoch,
+                result: schema_objects::save_config(
+                    service,
+                    registry,
+                    endpoints,
+                    config,
+                    destination,
+                )
+                .await,
+            },
             Request::History { epoch, operation } => AdapterDelivery::NativeMigrationHistoryRead {
                 epoch,
                 operation,
@@ -73,10 +90,19 @@ impl Envelope {
                 side,
                 choice,
                 allow_sql,
+                target_scope,
             } => AdapterDelivery::NativeTransferRead {
                 epoch,
                 side,
-                result: live_transfer::catalog(service, registry, choice, allow_sql).await,
+                result: live_transfer::catalog(
+                    service,
+                    registry,
+                    choice,
+                    allow_sql,
+                    side,
+                    target_scope,
+                )
+                .await,
             },
             Request::SyncCatalog {
                 epoch,
@@ -95,7 +121,17 @@ impl Envelope {
             } => AdapterDelivery::NativeDataSync {
                 epoch,
                 result: match sync_ports {
-                    Some(ports) => session.run(registry, ports, request, cancelled).await,
+                    Some(ports) => {
+                        session
+                            .run(registry, ports, request, cancelled, &|job| {
+                                if self.alive.load(Ordering::Acquire) {
+                                    let _ = self.reply.send(
+                                        AdapterDelivery::NativeDataSyncJobProgress { epoch, job },
+                                    );
+                                }
+                            })
+                            .await
+                    }
                     None => Err("The Data Sync execution ports are unavailable.".into()),
                 },
             },
@@ -208,12 +244,17 @@ impl Envelope {
                 request,
                 session,
                 cancelled,
-            } => AdapterDelivery::NativeDatabaseTransfer {
-                epoch,
-                result: session
-                    .run(service, registry, history, request, cancelled)
-                    .await,
-            },
+            } => {
+                let result = match sync_ports.and_then(|ports| ports.jobs) {
+                    Some(jobs) => {
+                        session
+                            .run(service, registry, history, jobs, request, cancelled)
+                            .await
+                    }
+                    None => Err("The local Data Transfer job host is unavailable.".into()),
+                };
+                AdapterDelivery::NativeDatabaseTransfer { epoch, result }
+            }
             Request::ReviewSqlFile {
                 epoch,
                 request,
@@ -246,6 +287,7 @@ impl Envelope {
         }
         let message = || "The Data Sync window worker could not start.".to_owned();
         let delivery = match self.request {
+            Request::SyncJobs => AdapterDelivery::NativeDataSyncJobsRead(Err(message())),
             Request::SaveSchemaConfig { epoch, .. } => AdapterDelivery::NativeSchemaConfigSaved {
                 epoch,
                 result: Err("The Schema Compare worker could not start.".into()),

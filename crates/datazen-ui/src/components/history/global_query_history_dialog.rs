@@ -239,10 +239,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         self
     }
 
-    pub fn on_filter_open(
-        mut self,
-        f: impl Fn(&mut S, HistoryFilterOpen) + 'static,
-    ) -> Self {
+    pub fn on_filter_open(mut self, f: impl Fn(&mut S, HistoryFilterOpen) + 'static) -> Self {
         self.filter_open = Some(Rc::new(f));
         self
     }
@@ -260,10 +257,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
     /// Favorite / delete / open actions. Copy is forwarded for parity, but the
     /// clipboard write and feedback wake belong to the card's `CopyButton`.
-    pub fn on_action(
-        mut self,
-        f: impl Fn(&mut S, HistoryEntryAction, String) + 'static,
-    ) -> Self {
+    pub fn on_action(mut self, f: impl Fn(&mut S, HistoryEntryAction, String) + 'static) -> Self {
         self.action = Some(Rc::new(f));
         self
     }
@@ -345,7 +339,11 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .open_epoch(self.vm.open_epoch)
             .width(768.0)
             .fill_height()
-            .max_height(if self.compact_connections_panel { 511.0 } else { 720.0 })
+            .max_height(if self.compact_connections_panel {
+                511.0
+            } else {
+                720.0
+            })
             .header_pad((20.0, 14.0))
             .body_pad((20.0, 16.0))
             .footer_pad((16.0, 8.0))
@@ -481,7 +479,9 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         row()
             .key(format!("{key}-notice"))
             .role(match self.vm.notice_key {
-                Some("query.historyOpenConnectionUnavailable" | "query.historyOpenTargetUnsupported") => "alert",
+                Some(
+                    "query.historyOpenConnectionUnavailable" | "query.historyOpenTargetUnsupported",
+                ) => "alert",
                 _ => "status",
             })
             .w_full()
@@ -554,11 +554,10 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .child(select_all.build(k).key(format!("{key}-select-all")))
             .child(export.build(k).key(format!("{key}-export")))
             .child(
-                row()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .justify_end()
-                    .children((!self.read_only || self.clear.is_some() || self.vm.confirm_clear).then(|| self.clear_controls(k))),
+                row().grow(1.0).min_w(0.0).justify_end().children(
+                    (!self.read_only || self.clear.is_some() || self.vm.confirm_clear)
+                        .then(|| self.clear_controls(k)),
+                ),
             )
     }
 
@@ -567,7 +566,8 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         if self.vm.confirm_clear {
             let mut confirm = Button::new(t("query.historyConfirm"))
                 .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small).disabled(self.confirm_clear.is_none());
+                .control_size(ControlSize::Small)
+                .disabled(self.confirm_clear.is_none());
             if let Some(handler) = self.confirm_clear.clone() {
                 confirm = confirm.on_press_tx(move |s: &mut S, tx| handler(s, tx));
             }
@@ -613,7 +613,9 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .min_w(0.0)
             .gap(8.0)
             .max_h(360.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false });
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            });
 
         if let Some(error) = self.vm.error_key.map(t).or(self.vm.error.as_deref()) {
             let message = if error.is_empty() {
@@ -765,11 +767,9 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 /// it is applied here — delegated to `history_query::apply_status_filter`
 /// (the React helper's single source, T099).
 pub(crate) fn visible_entries(vm: &GlobalHistoryVm) -> Vec<&GlobalHistoryEntry> {
-    super::history_query::apply_status_filter(
-        &vm.page.entries,
-        vm.query.status,
-        |row| row.entry.success,
-    )
+    super::history_query::apply_status_filter(&vm.page.entries, vm.query.status, |row| {
+        row.entry.success
+    })
 }
 
 /// React's `truncationNotice`: the backend had more matches than it returned
@@ -778,7 +778,9 @@ fn truncation(page: &HistoryPageVm) -> Option<(usize, usize)> {
     super::history_query::truncation_notice(page.entries.len(), page.total)
 }
 
-fn connection_names(options: &[HistoryConnectionOption]) -> std::collections::HashMap<&str, String> {
+fn connection_names(
+    options: &[HistoryConnectionOption],
+) -> std::collections::HashMap<&str, String> {
     options
         .iter()
         .map(|option| (option.id.as_str(), option.name.clone()))

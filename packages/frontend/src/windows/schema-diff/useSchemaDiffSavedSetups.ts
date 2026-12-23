@@ -196,6 +196,8 @@ export function useSchemaDiffSavedSetups({
     if (
       pendingProfile ||
       pendingConfigConnectionChange ||
+      pendingConfig?.sourceDatabase !== undefined ||
+      pendingConfig?.targetDatabase !== undefined ||
       endpointMatchesProfile ||
       endpointMatchesConfig
     ) {
@@ -260,7 +262,43 @@ export function useSchemaDiffSavedSetups({
       setImportConfigError('');
       try {
         const cfg = JSON.parse(text) as SchemaDiffConfigJson;
-        if (cfg.version !== 2 || !cfg.sourceConnectionId || !cfg.targetConnectionId) {
+        const validNamespace = (value: unknown) =>
+          value === undefined || (typeof value === 'string' && value.trim().length > 0);
+        if (
+          cfg.version !== 2 ||
+          !cfg.sourceConnectionId ||
+          !cfg.targetConnectionId ||
+          !validNamespace(cfg.sourceDatabase) ||
+          !validNamespace(cfg.sourceSchema) ||
+          !validNamespace(cfg.targetDatabase) ||
+          !validNamespace(cfg.targetSchema) ||
+          (cfg.sourceSchema !== undefined && cfg.sourceDatabase === undefined) ||
+          (cfg.targetSchema !== undefined && cfg.targetDatabase === undefined)
+        ) {
+          throw new Error(t('schemaDiff.invalidConfig'));
+        }
+        if (
+          cfg.sourceDatabase &&
+          cfg.sourceConnectionId === endpoints.sourceId &&
+          ((endpoints.sourceDatabases.length > 0 &&
+            !endpoints.sourceDatabases.includes(cfg.sourceDatabase)) ||
+            (cfg.sourceSchema &&
+              cfg.sourceDatabase === endpoints.sourceDatabase &&
+              endpoints.sourceSchemas.length > 0 &&
+              !endpoints.sourceSchemas.includes(cfg.sourceSchema)))
+        ) {
+          throw new Error(t('schemaDiff.invalidConfig'));
+        }
+        if (
+          cfg.targetDatabase &&
+          cfg.targetConnectionId === endpoints.targetId &&
+          ((endpoints.targetDatabases.length > 0 &&
+            !endpoints.targetDatabases.includes(cfg.targetDatabase)) ||
+            (cfg.targetSchema &&
+              cfg.targetDatabase === endpoints.targetDatabase &&
+              endpoints.targetSchemas.length > 0 &&
+              !endpoints.targetSchemas.includes(cfg.targetSchema)))
+        ) {
           throw new Error(t('schemaDiff.invalidConfig'));
         }
         const importedConfig: SchemaDiffConfigJson = {
@@ -271,13 +309,27 @@ export function useSchemaDiffSavedSetups({
         configLoadEndpointRef.current = {
           sourceConnectionId: importedConfig.sourceConnectionId,
           targetConnectionId: importedConfig.targetConnectionId,
-          sourceDatabase: endpoints.sourceDatabase,
-          targetDatabase: endpoints.targetDatabase,
-          sourceSchema: endpoints.sourceSchema,
-          targetSchema: endpoints.targetSchema,
+          sourceDatabase: cfg.sourceDatabase ?? endpoints.sourceDatabase,
+          targetDatabase: cfg.targetDatabase ?? endpoints.targetDatabase,
+          sourceSchema: cfg.sourceDatabase ? (cfg.sourceSchema ?? '') : endpoints.sourceSchema,
+          targetSchema: cfg.targetDatabase ? (cfg.targetSchema ?? '') : endpoints.targetSchema,
         };
         endpoints.setSourceId(cfg.sourceConnectionId);
         endpoints.setTargetId(cfg.targetConnectionId);
+        if (cfg.sourceDatabase) {
+          endpoints.restoreSourceScope(
+            cfg.sourceConnectionId,
+            cfg.sourceDatabase,
+            cfg.sourceSchema ?? '',
+          );
+        }
+        if (cfg.targetDatabase) {
+          endpoints.restoreTargetScope(
+            cfg.targetConnectionId,
+            cfg.targetDatabase,
+            cfg.targetSchema ?? '',
+          );
+        }
         const targetOnly = new Set(cfg.targetOnlyTables ?? []);
         setTablePicks(
           (cfg.tables ?? []).map((name) =>
@@ -329,9 +381,67 @@ export function useSchemaDiffSavedSetups({
     ) {
       return;
     }
+    const selectedScopes = [
+      {
+        requestedDatabase: config.sourceDatabase,
+        requestedSchema: config.sourceSchema,
+        connectionId: endpoints.sourceId,
+        database: endpoints.sourceDatabase,
+        schema: endpoints.sourceSchema,
+        databases: endpoints.sourceDatabases,
+        schemas: endpoints.sourceSchemas,
+        session: endpoints.sourceSession,
+      },
+      {
+        requestedDatabase: config.targetDatabase,
+        requestedSchema: config.targetSchema,
+        connectionId: endpoints.targetId,
+        database: endpoints.targetDatabase,
+        schema: endpoints.targetSchema,
+        databases: endpoints.targetDatabases,
+        schemas: endpoints.targetSchemas,
+        session: endpoints.targetSession,
+      },
+    ];
+    for (const scope of selectedScopes) {
+      const {
+        requestedDatabase,
+        requestedSchema,
+        connectionId,
+        database,
+        schema,
+        databases,
+        schemas,
+        session,
+      } = scope;
+      if (!requestedDatabase) continue;
+      if (session?.connectionId !== connectionId || session.database !== database) return;
+      const databaseMatches = database === requestedDatabase;
+      if (!databases.length || (databaseMatches && requestedSchema && !schemas.length)) return;
+      if (
+        !databases.includes(requestedDatabase) ||
+        (databaseMatches && requestedSchema && !schemas.includes(requestedSchema))
+      ) {
+        configLoadEndpointRef.current = null;
+        setPendingConfigLoad(null);
+        setObjectsLoading(false);
+        setTablePicks([]);
+        setError(t('schemaDiff.invalidConfig'));
+        return;
+      }
+      if (!databaseMatches || (requestedSchema && schema !== requestedSchema)) return;
+    }
     setPendingConfigLoad(null);
     void inspectImportedObjects(config);
-  }, [endpoints, inspectImportedObjects, pendingConfigLoad]);
+  }, [
+    endpoints,
+    inspectImportedObjects,
+    pendingConfigLoad,
+    setError,
+    setObjectsLoading,
+    setTablePicks,
+    t,
+  ]);
 
   const inspectProfileSource = useCallback(
     async (profile: SchemaDiffProfile) => {
@@ -343,8 +453,18 @@ export function useSchemaDiffSavedSetups({
         const tgtConnId = await endpoints.ensureConnected('target');
         if (!srcConnId || !tgtConnId) return;
         const [sourceRows, targetRows] = await Promise.all([
-          databaseCommands.listTables(srcConnId, profile.sourceDatabase, profile.sourceSchema ?? null, endpoints.sourceId),
-          databaseCommands.listTables(tgtConnId, profile.targetDatabase, profile.targetSchema ?? null, endpoints.targetId),
+          databaseCommands.listTables(
+            srcConnId,
+            profile.sourceDatabase,
+            profile.sourceSchema ?? null,
+            endpoints.sourceId,
+          ),
+          databaseCommands.listTables(
+            tgtConnId,
+            profile.targetDatabase,
+            profile.targetSchema ?? null,
+            endpoints.targetId,
+          ),
         ]);
         const catalog = await unifiedObjects.load(
           srcConnId,
@@ -579,6 +699,10 @@ export function useSchemaDiffSavedSetups({
       version: 2,
       sourceConnectionId: endpoints.sourceId,
       targetConnectionId: endpoints.targetId,
+      sourceDatabase: endpoints.sourceDatabase || undefined,
+      sourceSchema: endpoints.sourceSchema || undefined,
+      targetDatabase: endpoints.targetDatabase || undefined,
+      targetSchema: endpoints.targetSchema || undefined,
       tables: selectedTables,
       targetOnlyTables: enabledTargetOnlyTableNames(tablePicks),
       sourceObjects,

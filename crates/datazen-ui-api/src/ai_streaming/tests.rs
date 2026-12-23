@@ -12,8 +12,8 @@ use crate::ai_types::{AiChatMessage, AiChatSession, AiMessageRole, AiMessageStat
 
 use super::seams::{AiStoreView, Nl2sqlStreamingSlice};
 use super::test_support::{
-    GatePhase, SharedStore, TestEnv, chunk, env, error_payload, fixture_memory, fixture_session,
-    fixture_tool_call, NOW_ISO,
+    chunk, env, error_payload, fixture_memory, fixture_session, fixture_tool_call, GatePhase,
+    SharedStore, TestEnv, NOW_ISO,
 };
 
 fn visible_chat(test: &TestEnv) -> AiChatSession {
@@ -119,8 +119,10 @@ fn nl2sql_done_finalizes_the_sql_and_unregisters_the_route() {
 fn a_chunk_for_an_unknown_request_touches_nothing() {
     let mut test = env();
     test.store.seed_chat(fixture_session("s1", "r-chat"));
-    test.streaming
-        .handle_stream_chunk(&mut SharedStore(test.store.clone()), &chunk("r-elsewhere", "hi"));
+    test.streaming.handle_stream_chunk(
+        &mut SharedStore(test.store.clone()),
+        &chunk("r-elsewhere", "hi"),
+    );
     // Neither session matched, so no set ran at all and the registry was
     // never consulted.
     assert!(test.store.sets().is_empty());
@@ -146,8 +148,10 @@ fn chunks_route_to_the_chat_session_and_accumulate_the_stream() {
     test.registry.begin("r-chat");
     let mut payload = chunk("r-chat", "lo");
     payload.reasoning = Some(" more".to_owned());
-    payload.tool_calls =
-        Some(vec![fixture_tool_call("mcp/server/tool"), fixture_tool_call("other")]);
+    payload.tool_calls = Some(vec![
+        fixture_tool_call("mcp/server/tool"),
+        fixture_tool_call("other"),
+    ]);
     payload.egress_summary = Some("  scope  ".to_owned());
     payload.memory_used = Some(vec![fixture_memory("M2")]);
     test.streaming
@@ -156,7 +160,10 @@ fn chunks_route_to_the_chat_session_and_accumulate_the_stream() {
     assert_eq!(session.stream_content, "Hello");
     assert_eq!(session.stream_reasoning, "think more");
     // The first mcp/-prefixed call wins (findMcpToolName).
-    assert_eq!(session.stream_mcp_tool_name.as_deref(), Some("mcp/server/tool"));
+    assert_eq!(
+        session.stream_mcp_tool_name.as_deref(),
+        Some("mcp/server/tool")
+    );
     // The first chunk's trimmed egress landed.
     assert_eq!(session.egress_summary.as_deref(), Some("scope"));
     // The payload's memory list becomes both the in-flight and the
@@ -174,7 +181,10 @@ fn chunks_route_to_the_chat_session_and_accumulate_the_stream() {
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &chunk("r-chat", "!"));
     let session = visible_chat(&test);
     assert_eq!(session.stream_content, "Hello!");
-    assert_eq!(session.stream_mcp_tool_name.as_deref(), Some("mcp/server/tool"));
+    assert_eq!(
+        session.stream_mcp_tool_name.as_deref(),
+        Some("mcp/server/tool")
+    );
 }
 
 #[test]
@@ -218,8 +228,10 @@ fn late_chunks_are_dropped_by_the_registry_gate() {
     // The run carries a cancel mark: every non-terminal chunk is late.
     test.registry.begin("r-chat");
     test.registry.mark_cancelling("r-chat");
-    test.streaming
-        .handle_stream_chunk(&mut SharedStore(test.store.clone()), &chunk("r-chat", " late"));
+    test.streaming.handle_stream_chunk(
+        &mut SharedStore(test.store.clone()),
+        &chunk("r-chat", " late"),
+    );
     // Dropped before the store: the rendered text never moved.
     assert_eq!(visible_chat(&test).stream_content, "kept");
     assert!(test.store.sets().is_empty());
@@ -237,8 +249,10 @@ fn late_chunks_are_dropped_by_the_registry_gate() {
     // And an untracked request passes ungated (React only gates when
     // `registry.has(requestId)` holds).
     test.store.seed_chat(fixture_session("s2", "r-ghost"));
-    test.streaming
-        .handle_stream_chunk(&mut SharedStore(test.store.clone()), &chunk("r-ghost", " go"));
+    test.streaming.handle_stream_chunk(
+        &mut SharedStore(test.store.clone()),
+        &chunk("r-ghost", " go"),
+    );
     assert_eq!(visible_chat(&test).stream_content, " go");
     assert_eq!(test.registry.chunk_calls().len(), 2);
 }
@@ -271,7 +285,10 @@ fn done_builds_the_assistant_message_and_persists_the_chat() {
     assert_eq!(message.reasoning.as_deref(), Some("think more"));
     // No text questions: the tool-call questions filled in.
     assert_eq!(first_question_id(&test), Some("q-tool".to_owned()));
-    assert_eq!(message.tool_calls.as_ref().map(|calls| calls.len()), Some(1));
+    assert_eq!(
+        message.tool_calls.as_ref().map(|calls| calls.len()),
+        Some(1)
+    );
     assert_eq!(message.cancelled, Some(false));
     assert_eq!(message.status, Some(AiMessageStatus::Complete));
     assert_eq!(message.created_at.as_deref(), Some(NOW_ISO));
@@ -289,7 +306,10 @@ fn done_builds_the_assistant_message_and_persists_the_chat() {
     assert_eq!(test.streaming.unregister_request_id("r-chat"), None);
     assert_eq!(test.persister.calls().len(), 1);
     assert_eq!(
-        test.persister.calls().first().map(|persisted| persisted.id.clone()),
+        test.persister
+            .calls()
+            .first()
+            .map(|persisted| persisted.id.clone()),
         Some("s1".to_owned())
     );
     // No migration error was reported.
@@ -328,7 +348,10 @@ fn done_routes_to_the_workflow_session_without_persisting() {
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
     assert_eq!(
-        visible_workflow(&test).messages.first().map(|message| message.content.clone()),
+        visible_workflow(&test)
+            .messages
+            .first()
+            .map(|message| message.content.clone()),
         Some("answer!".to_owned())
     );
     // The chat session never moved and nothing persisted.
@@ -370,7 +393,10 @@ fn question_precedence_runs_xml_then_tool_calls() {
     let message = chat_message(&test, 0);
     assert_eq!(message.questions, None);
     // The non-questions tool call is still carried on the message.
-    assert_eq!(message.tool_calls.as_ref().map(|calls| calls.len()), Some(1));
+    assert_eq!(
+        message.tool_calls.as_ref().map(|calls| calls.len()),
+        Some(1)
+    );
 }
 
 #[test]
@@ -460,7 +486,10 @@ fn stream_error_appends_a_failed_assistant_message_and_persists() {
     // Persisted once with the failed session.
     assert_eq!(test.persister.calls().len(), 1);
     assert_eq!(
-        test.persister.calls().first().map(|persisted| persisted.id.clone()),
+        test.persister
+            .calls()
+            .first()
+            .map(|persisted| persisted.id.clone()),
         Some("s1".to_owned())
     );
 }
@@ -501,7 +530,10 @@ fn stream_error_is_gated_when_the_registry_already_settled() {
     // (React returns before unregisterRequestId on a gated error).
     assert!(visible_chat(&test).messages.is_empty());
     assert!(test.persister.calls().is_empty());
-    assert_eq!(test.streaming.unregister_request_id("r-done").as_deref(), Some("chat::a"));
+    assert_eq!(
+        test.streaming.unregister_request_id("r-done").as_deref(),
+        Some("chat::a")
+    );
 }
 
 // ── handleCancelTimeout ─────────────────────────────────────────────────
@@ -566,7 +598,10 @@ fn cancel_timeout_finalizes_the_workflow_session_without_persisting() {
         .handle_cancel_timeout(&mut SharedStore(test.store.clone()), "r-wf");
     let session = visible_workflow(&test);
     assert_eq!(
-        session.messages.first().map(|message| message.content.clone()),
+        session
+            .messages
+            .first()
+            .map(|message| message.content.clone()),
         Some("partial".to_owned())
     );
     assert_eq!(session.request_id, None);
@@ -589,7 +624,10 @@ fn cancel_timeout_prefers_the_chat_session_when_both_match() {
         .handle_cancel_timeout(&mut SharedStore(test.store.clone()), "r-same");
     // The chat arm ran (and persisted); the workflow is untouched.
     assert_eq!(
-        visible_chat(&test).messages.first().map(|message| message.content.clone()),
+        visible_chat(&test)
+            .messages
+            .first()
+            .map(|message| message.content.clone()),
         Some("chat partial".to_owned())
     );
     assert!(visible_workflow(&test).messages.is_empty());
@@ -669,8 +707,11 @@ fn persist_stream_session_reports_the_error_with_the_fallback() {
     let mut test = env();
     test.store.seed_chat(fixture_session("s1", "r-chat"));
     test.registry.begin("r-chat");
-    test.persister
-        .program_result(SessionPersistResult { ok: false, error: None, detail: None });
+    test.persister.program_result(SessionPersistResult {
+        ok: false,
+        error: None,
+        detail: None,
+    });
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
     assert_eq!(
@@ -688,13 +729,19 @@ fn persist_stream_session_reports_the_error_with_the_fallback() {
     });
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
-    assert_eq!(test.store.session_migration_error().as_deref(), Some("db locked"));
+    assert_eq!(
+        test.store.session_migration_error().as_deref(),
+        Some("db locked")
+    );
     // A successful write reports nothing.
     let mut test = env();
     test.store.seed_chat(fixture_session("s1", "r-chat"));
     test.registry.begin("r-chat");
-    test.persister
-        .program_result(SessionPersistResult { ok: true, error: None, detail: None });
+    test.persister.program_result(SessionPersistResult {
+        ok: true,
+        error: None,
+        detail: None,
+    });
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
     assert_eq!(test.store.session_migration_error(), None);

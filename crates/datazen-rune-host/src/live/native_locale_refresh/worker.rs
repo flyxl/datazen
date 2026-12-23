@@ -13,9 +13,13 @@ use std::{
 pub(in crate::live) struct GeneralOwner(Arc<()>);
 
 impl GeneralOwner {
-    pub(in crate::live) fn new() -> Self { Self(Arc::new(())) }
+    pub(in crate::live) fn new() -> Self {
+        Self(Arc::new(()))
+    }
 
-    fn same(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 #[derive(Clone)]
@@ -27,15 +31,21 @@ pub(in crate::live) struct GeneralRequest {
 
 impl GeneralRequest {
     fn same(&self, other: &Self) -> bool {
-        self.serial == other.serial && self.owner.same(&other.owner)
+        self.serial == other.serial
+            && self.owner.same(&other.owner)
             && Arc::ptr_eq(&self.binding, &other.binding)
     }
 }
 
 pub(in crate::live) enum GeneralDelivery {
-    Snapshot { builtin: BuiltinLanguage, custom: Option<Arc<LanguagePackMessages>> },
+    Snapshot {
+        builtin: BuiltinLanguage,
+        custom: Option<Arc<LanguagePackMessages>>,
+    },
     // Terminal until a fresh, independently approved owner is built.
-    Retired { builtin: BuiltinLanguage },
+    Retired {
+        builtin: BuiltinLanguage,
+    },
 }
 
 #[derive(Default)]
@@ -78,9 +88,16 @@ impl GeneralLocaleWorker {
         }
         let mailbox = Arc::new(Mailbox::default());
         let owned = Arc::clone(&mailbox);
-        let thread = thread::Builder::new().name("native-general-locale".into())
-            .spawn(move || run(owned, observer, after_read)).ok()?;
-        Some(Self { mailbox, thread, binding: Arc::new(()), serial: 0 })
+        let thread = thread::Builder::new()
+            .name("native-general-locale".into())
+            .spawn(move || run(owned, observer, after_read))
+            .ok()?;
+        Some(Self {
+            mailbox,
+            thread,
+            binding: Arc::new(()),
+            serial: 0,
+        })
     }
 
     pub(in crate::live) fn request(&mut self, owner: &GeneralOwner) -> Option<GeneralRequest> {
@@ -90,7 +107,9 @@ impl GeneralLocaleWorker {
         }
         self.serial = self.serial.checked_add(1)?;
         let request = GeneralRequest {
-            owner: owner.clone(), binding: Arc::clone(&self.binding), serial: self.serial,
+            owner: owner.clone(),
+            binding: Arc::clone(&self.binding),
+            serial: self.serial,
         };
         state.latest = Some(request.clone());
         state.pending = Some(request.clone());
@@ -101,7 +120,11 @@ impl GeneralLocaleWorker {
 
     pub(in crate::live) fn leave(&self, owner: &GeneralOwner) {
         if let Ok(mut state) = self.mailbox.state.lock() {
-            if state.latest.as_ref().is_some_and(|request| request.owner.same(owner)) {
+            if state
+                .latest
+                .as_ref()
+                .is_some_and(|request| request.owner.same(owner))
+            {
                 state.latest = None;
                 state.pending = None;
                 state.reply = None;
@@ -112,7 +135,11 @@ impl GeneralLocaleWorker {
 
     pub(in crate::live) fn take(&self, request: &GeneralRequest) -> Option<GeneralDelivery> {
         let mut state = self.mailbox.state.lock().ok()?;
-        if !state.latest.as_ref().is_some_and(|latest| latest.same(request)) {
+        if !state
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.same(request))
+        {
             return None;
         }
         state.reply.take()
@@ -140,19 +167,31 @@ fn run(
 ) {
     loop {
         let request = {
-            let Ok(state) = mailbox.state.lock() else { return; };
+            let Ok(state) = mailbox.state.lock() else {
+                return;
+            };
             let Ok(mut state) = mailbox.changed.wait_while(state, |state| {
                 !state.closed && !state.retired && state.pending.is_none()
-            }) else { return; };
-            if state.closed || state.retired { return; }
-            let Some(request) = state.pending.take() else { return; };
+            }) else {
+                return;
+            };
+            if state.closed || state.retired {
+                return;
+            }
+            let Some(request) = state.pending.take() else {
+                return;
+            };
             request
         };
         let observed = observer.observe_bound();
         after_read(&request);
         let anchor_current = observed.is_ok() && observer.authority.is_current();
-        let Ok(mut state) = mailbox.state.lock() else { return; };
-        if state.closed { return; }
+        let Ok(mut state) = mailbox.state.lock() else {
+            return;
+        };
+        if state.closed {
+            return;
+        }
         if !anchor_current {
             // Even an abandoned in-flight request can discover that this
             // worker's launch authority is gone. Never re-pin on that thread.
@@ -160,14 +199,24 @@ fn run(
             state.retired = true;
             state.pending = None;
             let (builtin, _) = observer.snapshot();
-            state.reply = state.latest.as_ref().map(|_| GeneralDelivery::Retired { builtin });
+            state.reply = state
+                .latest
+                .as_ref()
+                .map(|_| GeneralDelivery::Retired { builtin });
             mailbox.changed.notify_all();
             return;
         }
-        if state.latest.as_ref().is_some_and(|latest| latest.same(&request)) {
+        if state
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.same(&request))
+        {
             observer.adopt(observed.ok().flatten());
             let (builtin, custom) = observer.snapshot();
-            state.reply = Some(GeneralDelivery::Snapshot { builtin, custom: custom.cloned() });
+            state.reply = Some(GeneralDelivery::Snapshot {
+                builtin,
+                custom: custom.cloned(),
+            });
             mailbox.changed.notify_all();
         }
     }
@@ -175,8 +224,8 @@ fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::tests::{identity, Fixture};
+    use super::*;
     use datazen_ui_api::DesktopAdapter;
     use std::{fs, sync::mpsc, time::Duration};
 
@@ -184,12 +233,25 @@ mod tests {
 
     fn wait_take(worker: &GeneralLocaleWorker, request: &GeneralRequest) -> GeneralDelivery {
         let state = worker.mailbox.state.lock().unwrap();
-        let (state, result) = worker.mailbox.changed.wait_timeout_while(state, TIMEOUT, |state| {
-            state.latest.as_ref().is_some_and(|latest| latest.same(request)) && state.reply.is_none()
-        }).unwrap();
-        assert!(!result.timed_out(), "latest locale observation did not return");
+        let (state, result) = worker
+            .mailbox
+            .changed
+            .wait_timeout_while(state, TIMEOUT, |state| {
+                state
+                    .latest
+                    .as_ref()
+                    .is_some_and(|latest| latest.same(request))
+                    && state.reply.is_none()
+            })
+            .unwrap();
+        assert!(
+            !result.timed_out(),
+            "latest locale observation did not return"
+        );
         drop(state);
-        worker.take(request).expect("one delivery for the still-mounted request")
+        worker
+            .take(request)
+            .expect("one delivery for the still-mounted request")
     }
 
     #[test]
@@ -210,7 +272,8 @@ mod tests {
                 first = false;
                 wait.recv_timeout(TIMEOUT).unwrap();
             }
-        }).unwrap();
+        })
+        .unwrap();
         let owner = GeneralOwner::new();
         let older = worker.request(&owner).unwrap();
         assert_eq!(observations.recv_timeout(TIMEOUT).unwrap(), older.serial);
@@ -228,8 +291,13 @@ mod tests {
 
         release.send(()).unwrap();
         assert_eq!(observations.recv_timeout(TIMEOUT).unwrap(), current.serial);
-        let GeneralDelivery::Snapshot { builtin: BuiltinLanguage::English, custom: Some(pack) }
-            = wait_take(&worker, &current) else { panic!("latest verified snapshot required"); };
+        let GeneralDelivery::Snapshot {
+            builtin: BuiltinLanguage::English,
+            custom: Some(pack),
+        } = wait_take(&worker, &current)
+        else {
+            panic!("latest verified snapshot required");
+        };
         assert_eq!(pack.messages["common.ok"], "other");
         assert!(worker.take(&current).is_none());
         assert!(worker.take(&older).is_none());
@@ -245,11 +313,18 @@ mod tests {
         assert!(worker.take(&current).is_none());
         let retired = worker.request(&GeneralOwner::new()).unwrap();
         assert_eq!(observations.recv_timeout(TIMEOUT).unwrap(), retired.serial);
-        assert!(matches!(wait_take(&worker, &retired),
-            GeneralDelivery::Retired { builtin: BuiltinLanguage::English }));
+        assert!(matches!(
+            wait_take(&worker, &retired),
+            GeneralDelivery::Retired {
+                builtin: BuiltinLanguage::English
+            }
+        ));
         assert!(worker.request(&GeneralOwner::new()).is_none());
         assert!(GeneralLocaleWorker::launch(&a, &anchor).is_none());
-        assert_eq!([identity(&store), identity(&settings), identity(&bits)], before);
+        assert_eq!(
+            [identity(&store), identity(&settings), identity(&bits)],
+            before
+        );
         assert!(observations.try_recv().is_err());
     }
 
@@ -258,9 +333,17 @@ mod tests {
         let worker = adapter.general_locale_worker.as_ref().unwrap();
         let (_, _, request) = adapter.general_locale_request.as_ref().unwrap();
         let state = worker.mailbox.state.lock().unwrap();
-        let (_state, elapsed) = worker.mailbox.changed.wait_timeout_while(state, TIMEOUT, |state| {
-            state.latest.as_ref().is_some_and(|latest| latest.same(request)) && state.reply.is_none()
-        }).unwrap();
+        let (_state, elapsed) = worker
+            .mailbox
+            .changed
+            .wait_timeout_while(state, TIMEOUT, |state| {
+                state
+                    .latest
+                    .as_ref()
+                    .is_some_and(|latest| latest.same(request))
+                    && state.reply.is_none()
+            })
+            .unwrap();
         assert!(!elapsed.timed_out());
     }
 
@@ -321,9 +404,14 @@ mod tests {
             reader = reader.with_startup_diagnostics(rejected);
             assert!(reader.general_locale_request.is_none());
             assert!(reader.general_locale_worker.is_none());
-            assert!(reader.poll_native_general_locale_entry().is_none(), "old ready result was retired");
-            assert!(!reader.begin_native_general_locale_entry(52), "no new ticket on rejected anchor");
+            assert!(
+                reader.poll_native_general_locale_entry().is_none(),
+                "old ready result was retired"
+            );
+            assert!(
+                !reader.begin_native_general_locale_entry(52),
+                "no new ticket on rejected anchor"
+            );
         }
     }
-
 }

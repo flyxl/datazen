@@ -33,6 +33,7 @@ use rune::El;
 mod body;
 
 pub use body::build_body;
+pub(crate) use body::build_body_with_filter;
 
 /// React `ActiveTab`.
 #[allow(dead_code)] // VM surface; consumed by the body and the tests.
@@ -76,6 +77,8 @@ pub struct DocumentViewVm {
     pub initial_database: Option<String>,
 
     pub active_tab: DocTab,
+    pub host_read_only: bool,
+    pub hide_queries: bool,
     pub databases: Vec<String>,
     pub loading_databases: bool,
     pub selected_db: Option<String>,
@@ -137,26 +140,11 @@ impl DocumentViewVm {
     }
 }
 
-/// Extract `_id` from a JSON document. A missing/null id is `None`. The whole
-/// string value is returned — commas are part of the id, not a separator.
-pub fn document_id(json: &str) -> Option<String> {
-    let trimmed = json.trim();
-    let rest = trimmed.strip_prefix('{')?.trim();
-    let after_key = rest.strip_prefix("\"_id\"")?.trim_start().strip_prefix(':')?.trim_start();
-    let value = if let Some(quoted) = after_key.strip_prefix('"') {
-        // React `getDocumentId` keeps the full string, commas included.
-        let end = quoted.find('"')?;
-        &quoted[..end]
-    } else {
-        let end = after_key
-            .find(|c: char| c == ',' || c == '}' || c.is_whitespace())
-            .unwrap_or(after_key.len());
-        &after_key[..end]
-    };
-    if value.is_empty() || value == "null" {
-        return None;
-    }
-    Some(value.to_owned())
+/// Keep the JSON type of the document's identifier for the driver's filter.
+pub fn document_id(json: &str) -> Option<serde_json::Value> {
+    let mut document: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(json).ok()?;
+    document.remove("_id").filter(|id| !id.is_null())
 }
 
 /// Host calls the view emits. No SQL is built here.

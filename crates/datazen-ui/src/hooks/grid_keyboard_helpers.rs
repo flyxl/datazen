@@ -26,9 +26,7 @@
 //! files and the `pub use` re-export here keeps the consumers'
 //! paths valid during the dedupe.
 
-use crate::table_data_connection_state::{
-    CellCoord, CellRange, GridSelection, GridSelectionMode,
-};
+use crate::table_data_connection_state::{CellCoord, CellRange, GridSelection, GridSelectionMode};
 
 /// `GridKeyEventLike`: the structural projection of a key event — only
 /// the fields the decision needs.
@@ -114,12 +112,19 @@ fn arrow_move(key: &str) -> Option<(i64, i64)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridKeyIntent {
     /// `{ kind: 'move'; deltaRow; deltaColumn }`.
-    Move { delta_row: i64, delta_column: i64 },
+    Move {
+        delta_row: i64,
+        delta_column: i64,
+    },
     /// `{ kind: 'move-page'; direction }`.
-    MovePage { down: bool },
+    MovePage {
+        down: bool,
+    },
     /// `{ kind: 'move-edge'; edge }` — `row-start` / `row-end` /
     /// `grid-start` / `grid-end`.
-    MoveEdge { edge: GridEdge },
+    MoveEdge {
+        edge: GridEdge,
+    },
     SelectAllRows,
     BeginEdit,
     /// `Tab` leaves the grid.
@@ -167,10 +172,16 @@ pub enum GridKeyCommand {
     /// `{ kind: 'set-selection'; selection }`.
     SetSelection(GridSelection),
     /// `{ kind: 'row-select'; rowIndex; opts }`.
-    RowSelect { row_index: usize, multi: bool, range: bool },
+    RowSelect {
+        row_index: usize,
+        multi: bool,
+        range: bool,
+    },
     SelectAllRows,
     /// `{ kind: 'begin-edit'; coord }`.
-    BeginEdit { coord: CellCoord },
+    BeginEdit {
+        coord: CellCoord,
+    },
     /// Claimed and prevented, but no state changes (border no-op,
     /// `Tab`).
     Consume,
@@ -207,21 +218,36 @@ pub fn read_grid_key_intent(e: &GridKeyEventLike, ctx: &GridKeyboardContext) -> 
     // `Home`.
     if mod_key && (e.key == "arrowleft" || e.key == "arrowright") {
         return GridKeyIntent::MoveEdge {
-            edge: if e.key == "arrowleft" { GridEdge::RowStart } else { GridEdge::RowEnd },
+            edge: if e.key == "arrowleft" {
+                GridEdge::RowStart
+            } else {
+                GridEdge::RowEnd
+            },
         };
     }
     if let Some((delta_row, delta_column)) = arrow_move(&e.key) {
-        return GridKeyIntent::Move { delta_row, delta_column };
+        return GridKeyIntent::Move {
+            delta_row,
+            delta_column,
+        };
     }
     match e.key.as_str() {
         "home" => {
             return GridKeyIntent::MoveEdge {
-                edge: if mod_key { GridEdge::GridStart } else { GridEdge::RowStart },
+                edge: if mod_key {
+                    GridEdge::GridStart
+                } else {
+                    GridEdge::RowStart
+                },
             }
         }
         "end" => {
             return GridKeyIntent::MoveEdge {
-                edge: if mod_key { GridEdge::GridEnd } else { GridEdge::RowEnd },
+                edge: if mod_key {
+                    GridEdge::GridEnd
+                } else {
+                    GridEdge::RowEnd
+                },
             }
         }
         "pageup" => return GridKeyIntent::MovePage { down: false },
@@ -244,7 +270,11 @@ pub fn read_grid_key_intent(e: &GridKeyEventLike, ctx: &GridKeyboardContext) -> 
             };
         }
         "a" => {
-            return if mod_key { GridKeyIntent::SelectAllRows } else { GridKeyIntent::Pass }
+            return if mod_key {
+                GridKeyIntent::SelectAllRows
+            } else {
+                GridKeyIntent::Pass
+            }
         }
         // Printable characters, `Space`, `Delete`/`Backspace`: not the
         // grid's.
@@ -265,7 +295,10 @@ pub fn resolve_keyboard_cursor(
         GridSelectionMode::Row => {
             let last = last_selected_index?;
             let first = column_order.first()?;
-            Some(CellCoord { row_index: last, column_name: first.clone() })
+            Some(CellCoord {
+                row_index: last,
+                column_name: first.clone(),
+            })
         }
         GridSelectionMode::None => None,
     }
@@ -315,9 +348,11 @@ pub fn clamp_grid_cursor(
 /// `currentCursor`: the cursor the command layer works with, in
 /// whichever mode the grid is in.
 fn current_cursor(ctx: &GridKeyboardContext, selection: &GridSelection) -> Option<CellCoord> {
-    ctx.cursor
-        .clone()
-        .or_else(|| (ctx.mode == GridSelectionMode::Cell).then(|| selection.focus.clone()).flatten())
+    ctx.cursor.clone().or_else(|| {
+        (ctx.mode == GridSelectionMode::Cell)
+            .then(|| selection.focus.clone())
+            .flatten()
+    })
 }
 
 /// `enterCellMode`: entering the grid from `none` mode — the remembered
@@ -327,9 +362,12 @@ fn enter_cell_mode(ctx: &GridKeyboardContext) -> GridKeyCommand {
     let entry = resolve_entry_cursor(ctx.cursor.as_ref(), ctx.row_count, ctx.column_order);
     match entry {
         None => GridKeyCommand::Consume,
-        Some(entry) => GridKeyCommand::SetSelection(
-            selection_from_anchor_focus(&entry, &entry, GridSelectionMode::Cell, &[]),
-        ),
+        Some(entry) => GridKeyCommand::SetSelection(selection_from_anchor_focus(
+            &entry,
+            &entry,
+            GridSelectionMode::Cell,
+            &[],
+        )),
     }
 }
 
@@ -356,7 +394,10 @@ fn build_cell_selection(
     // An unmodified move collapses the main region and drops the extra
     // ranges — the same thing a plain click does (02 §4.7).
     GridKeyCommand::SetSelection(selection_from_anchor_focus(
-        next, next, GridSelectionMode::Cell, &[],
+        next,
+        next,
+        GridSelectionMode::Cell,
+        &[],
     ))
 }
 
@@ -377,13 +418,17 @@ fn resolve_begin_edit(ctx: &GridKeyboardContext, selection: &GridSelection) -> G
 fn edge_coord(edge: GridEdge, cursor: &CellCoord, ctx: &GridKeyboardContext) -> Option<CellCoord> {
     match edge {
         GridEdge::RowStart => coord_at(cursor.row_index, 0, ctx.column_order),
-        GridEdge::RowEnd => {
-            coord_at(cursor.row_index, ctx.column_order.len().saturating_sub(1), ctx.column_order)
-        }
+        GridEdge::RowEnd => coord_at(
+            cursor.row_index,
+            ctx.column_order.len().saturating_sub(1),
+            ctx.column_order,
+        ),
         GridEdge::GridStart => coord_at(0, 0, ctx.column_order),
-        GridEdge::GridEnd => {
-            coord_at(ctx.row_count.saturating_sub(1), ctx.column_order.len().saturating_sub(1), ctx.column_order)
-        }
+        GridEdge::GridEnd => coord_at(
+            ctx.row_count.saturating_sub(1),
+            ctx.column_order.len().saturating_sub(1),
+            ctx.column_order,
+        ),
     }
 }
 
@@ -395,9 +440,16 @@ fn cell_movement_target(
     cursor: &CellCoord,
 ) -> Option<CellCoord> {
     match *movement {
-        GridMovement::Move { delta_row, delta_column } => {
-            move_cell_focus(cursor, delta_row, delta_column, ctx.row_count, ctx.column_order)
-        }
+        GridMovement::Move {
+            delta_row,
+            delta_column,
+        } => move_cell_focus(
+            cursor,
+            delta_row,
+            delta_column,
+            ctx.row_count,
+            ctx.column_order,
+        ),
         GridMovement::MovePage { down } => {
             let delta = resolve_page_delta(ctx.viewport_row_count) * if down { 1 } else { -1 };
             move_cell_focus(cursor, delta, 0, ctx.row_count, ctx.column_order)
@@ -417,9 +469,13 @@ enum GridMovement {
 impl GridMovement {
     fn of(intent: &GridKeyIntent) -> Option<Self> {
         match *intent {
-            GridKeyIntent::Move { delta_row, delta_column } => {
-                Some(Self::Move { delta_row, delta_column })
-            }
+            GridKeyIntent::Move {
+                delta_row,
+                delta_column,
+            } => Some(Self::Move {
+                delta_row,
+                delta_column,
+            }),
             GridKeyIntent::MovePage { down } => Some(Self::MovePage { down }),
             GridKeyIntent::MoveEdge { edge } => Some(Self::MoveEdge { edge }),
             _ => None,
@@ -515,12 +571,16 @@ pub fn resolve_grid_key_command(
         GridKeyIntent::LeaveGrid => GridKeyCommand::Consume,
         GridKeyIntent::SelectAllRows => GridKeyCommand::SelectAllRows,
         GridKeyIntent::BeginEdit => resolve_begin_edit(ctx, selection),
-        GridKeyIntent::Move { .. } | GridKeyIntent::MovePage { .. } | GridKeyIntent::MoveEdge { .. } => {
-            resolve_movement(&GridMovement::of(intent).unwrap_or(GridMovement::Move {
+        GridKeyIntent::Move { .. }
+        | GridKeyIntent::MovePage { .. }
+        | GridKeyIntent::MoveEdge { .. } => resolve_movement(
+            &GridMovement::of(intent).unwrap_or(GridMovement::Move {
                 delta_row: 0,
                 delta_column: 0,
-            }), ctx, selection)
-        }
+            }),
+            ctx,
+            selection,
+        ),
     }
 }
 
@@ -528,7 +588,10 @@ pub fn resolve_grid_key_command(
 
 /// `columnIndexFromCoord`.
 pub fn column_index_from_coord(coord: &CellCoord, column_order: &[String]) -> i64 {
-    column_order.iter().position(|name| *name == coord.column_name).map_or(-1, |i| i as i64)
+    column_order
+        .iter()
+        .position(|name| *name == coord.column_name)
+        .map_or(-1, |i| i as i64)
 }
 
 /// `cellCoordEquals`.
@@ -548,7 +611,10 @@ pub fn coord_at(
     column_order: &[String],
 ) -> Option<CellCoord> {
     let name = column_order.get(column_index)?;
-    Some(CellCoord { row_index, column_name: name.clone() })
+    Some(CellCoord {
+        row_index,
+        column_name: name.clone(),
+    })
 }
 
 /// `clampCellCoord`: pull a coordinate back into the grid. An unknown
@@ -566,7 +632,10 @@ pub fn clamp_cell_coord(
         return None;
     }
     let row_index = coord.row_index.min(row_count - 1);
-    Some(CellCoord { row_index, column_name: coord.column_name.clone() })
+    Some(CellCoord {
+        row_index,
+        column_name: coord.column_name.clone(),
+    })
 }
 
 /// `moveCellFocus`.
@@ -585,16 +654,17 @@ pub fn move_cell_focus(
         return None;
     }
     let from_column = from_column as usize;
-    let clamp = |value: i64, max: usize| -> usize {
-        value.clamp(0, max as i64) as usize
-    };
+    let clamp = |value: i64, max: usize| -> usize { value.clamp(0, max as i64) as usize };
     let next_row = clamp(focus.row_index as i64 + delta_row, row_count - 1);
     let next_column = clamp(from_column as i64 + delta_column, column_order.len() - 1);
     if next_row == focus.row_index && next_column == from_column {
         return None;
     }
     let name = column_order.get(next_column)?;
-    Some(CellCoord { row_index: next_row, column_name: name.clone() })
+    Some(CellCoord {
+        row_index: next_row,
+        column_name: name.clone(),
+    })
 }
 
 /// `normalizeCellRange`: normalize a range so rows grow downwards and
@@ -602,10 +672,7 @@ pub fn move_cell_focus(
 /// `id` sorts before `name` while the grid may show the opposite. An
 /// unknown column has no position to compare, so the range is "not
 /// found".
-pub fn normalize_cell_range(
-    range: &CellRange,
-    column_order: &[String],
-) -> Option<CellRange> {
+pub fn normalize_cell_range(range: &CellRange, column_order: &[String]) -> Option<CellRange> {
     let start_column = column_index_from_coord(&range.start, column_order);
     let end_column = column_index_from_coord(&range.end, column_order);
     if start_column < 0 || end_column < 0 {
@@ -619,8 +686,14 @@ pub fn normalize_cell_range(
         (&range.end, &range.start)
     };
     Some(CellRange {
-        start: CellCoord { row_index: top_row, column_name: left.column_name.clone() },
-        end: CellCoord { row_index: bottom_row, column_name: right.column_name.clone() },
+        start: CellCoord {
+            row_index: top_row,
+            column_name: left.column_name.clone(),
+        },
+        end: CellCoord {
+            row_index: bottom_row,
+            column_name: right.column_name.clone(),
+        },
     })
 }
 
@@ -633,17 +706,17 @@ pub fn normalize_selection_range(
     let anchor = selection.anchor.as_ref()?;
     let focus = selection.focus.as_ref()?;
     normalize_cell_range(
-        &CellRange { start: anchor.clone(), end: focus.clone() },
+        &CellRange {
+            start: anchor.clone(),
+            end: focus.clone(),
+        },
         column_order,
     )
 }
 
 /// `selectionRanges`: every region the selection covers, main region
 /// first, then the extra ranges (all normalized).
-pub fn selection_ranges(
-    selection: &GridSelection,
-    column_order: &[String],
-) -> Vec<CellRange> {
+pub fn selection_ranges(selection: &GridSelection, column_order: &[String]) -> Vec<CellRange> {
     if selection.mode != GridSelectionMode::Cell {
         return Vec::new();
     }
@@ -660,11 +733,7 @@ pub fn selection_ranges(
 }
 
 /// `cellRangeContains`.
-pub fn cell_range_contains(
-    range: &CellRange,
-    coord: &CellCoord,
-    column_order: &[String],
-) -> bool {
+pub fn cell_range_contains(range: &CellRange, coord: &CellCoord, column_order: &[String]) -> bool {
     let Some(normalized) = normalize_cell_range(range, column_order) else {
         return false;
     };
@@ -702,7 +771,10 @@ pub fn toggle_extra_range(
     column_order: &[String],
 ) -> GridSelection {
     let extra = normalize_cell_range(
-        &CellRange { start: coord.clone(), end: coord.clone() },
+        &CellRange {
+            start: coord.clone(),
+            end: coord.clone(),
+        },
         column_order,
     );
     let Some(extra) = extra else {
@@ -779,11 +851,17 @@ mod tests {
     }
 
     fn coord(row: usize, column: &str) -> CellCoord {
-        CellCoord { row_index: row, column_name: column.to_owned() }
+        CellCoord {
+            row_index: row,
+            column_name: column.to_owned(),
+        }
     }
 
     fn event(key: &str) -> GridKeyEventLike {
-        GridKeyEventLike { key: key.to_owned(), ..Default::default() }
+        GridKeyEventLike {
+            key: key.to_owned(),
+            ..Default::default()
+        }
     }
 
     fn ctx<'a>(column_order: &'a [String]) -> GridKeyboardContext<'a> {
@@ -805,21 +883,36 @@ mod tests {
         // ① IME composition owns every key.
         let mut composing = event("arrowdown");
         composing.is_composing = true;
-        assert_eq!(read_grid_key_intent(&composing, &context), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&composing, &context),
+            GridKeyIntent::Pass
+        );
         let mut process = event("process");
         process.is_composing = false;
-        assert_eq!(read_grid_key_intent(&process, &context), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&process, &context),
+            GridKeyIntent::Pass
+        );
         // ② an open editor owns the keyboard.
         context.editing = true;
-        assert_eq!(read_grid_key_intent(&event("arrowdown"), &context), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&event("arrowdown"), &context),
+            GridKeyIntent::Pass
+        );
         context.editing = false;
         // ③ Escape is 01's, not the grid's.
-        assert_eq!(read_grid_key_intent(&event("escape"), &context), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&event("escape"), &context),
+            GridKeyIntent::Pass
+        );
         // ④ clipboard/undo.
         for key in ["c", "x", "v", "z"] {
             let mut clipboard = event(key);
             clipboard.meta_key = true;
-            assert_eq!(read_grid_key_intent(&clipboard, &context), GridKeyIntent::Pass);
+            assert_eq!(
+                read_grid_key_intent(&clipboard, &context),
+                GridKeyIntent::Pass
+            );
         }
         // ⑤ Alt.
         let mut alt = event("arrowdown");
@@ -834,41 +927,57 @@ mod tests {
         // The arrows.
         assert_eq!(
             read_grid_key_intent(&event("arrowup"), &context),
-            GridKeyIntent::Move { delta_row: -1, delta_column: 0 }
+            GridKeyIntent::Move {
+                delta_row: -1,
+                delta_column: 0
+            }
         );
         assert_eq!(
             read_grid_key_intent(&event("arrowright"), &context),
-            GridKeyIntent::Move { delta_row: 0, delta_column: 1 }
+            GridKeyIntent::Move {
+                delta_row: 0,
+                delta_column: 1
+            }
         );
         // Mod+arrow is the row edge.
         let mut left = event("arrowleft");
         left.meta_key = true;
         assert_eq!(
             read_grid_key_intent(&left, &context),
-            GridKeyIntent::MoveEdge { edge: GridEdge::RowStart }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowStart
+            }
         );
         let mut right = event("arrowright");
         right.ctrl_key = true;
         assert_eq!(
             read_grid_key_intent(&right, &context),
-            GridKeyIntent::MoveEdge { edge: GridEdge::RowEnd }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowEnd
+            }
         );
         // Home/End, bare and with mod.
         assert_eq!(
             read_grid_key_intent(&event("home"), &context),
-            GridKeyIntent::MoveEdge { edge: GridEdge::RowStart }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowStart
+            }
         );
         let mut home = event("home");
         home.meta_key = true;
         assert_eq!(
             read_grid_key_intent(&home, &context),
-            GridKeyIntent::MoveEdge { edge: GridEdge::GridStart }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::GridStart
+            }
         );
         let mut end = event("end");
         end.ctrl_key = true;
         assert_eq!(
             read_grid_key_intent(&end, &context),
-            GridKeyIntent::MoveEdge { edge: GridEdge::GridEnd }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::GridEnd
+            }
         );
         // Pages.
         assert_eq!(
@@ -880,26 +989,47 @@ mod tests {
             GridKeyIntent::MovePage { down: true }
         );
         // Tab leaves.
-        assert_eq!(read_grid_key_intent(&event("tab"), &context), GridKeyIntent::LeaveGrid);
+        assert_eq!(
+            read_grid_key_intent(&event("tab"), &context),
+            GridKeyIntent::LeaveGrid
+        );
         // Enter/F2 begin an edit (with a selection); Cmd+Enter is the
         // global run shortcut.
-        assert_eq!(read_grid_key_intent(&event("enter"), &context), GridKeyIntent::BeginEdit);
-        assert_eq!(read_grid_key_intent(&event("f2"), &context), GridKeyIntent::BeginEdit);
+        assert_eq!(
+            read_grid_key_intent(&event("enter"), &context),
+            GridKeyIntent::BeginEdit
+        );
+        assert_eq!(
+            read_grid_key_intent(&event("f2"), &context),
+            GridKeyIntent::BeginEdit
+        );
         let mut run = event("enter");
         run.meta_key = true;
         assert_eq!(read_grid_key_intent(&run, &context), GridKeyIntent::Pass);
         // Without a selection Enter is claimed-but-idle.
         let mut none_mode = ctx(&columns);
         none_mode.mode = GridSelectionMode::None;
-        assert_eq!(read_grid_key_intent(&event("enter"), &none_mode), GridKeyIntent::Ignored);
+        assert_eq!(
+            read_grid_key_intent(&event("enter"), &none_mode),
+            GridKeyIntent::Ignored
+        );
         // Cmd+A selects every row; a bare 'a' is not the grid's.
         let mut select_all = event("a");
         select_all.meta_key = true;
-        assert_eq!(read_grid_key_intent(&select_all, &context), GridKeyIntent::SelectAllRows);
-        assert_eq!(read_grid_key_intent(&event("a"), &context), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&select_all, &context),
+            GridKeyIntent::SelectAllRows
+        );
+        assert_eq!(
+            read_grid_key_intent(&event("a"), &context),
+            GridKeyIntent::Pass
+        );
         // Everything else passes through.
         for key in [" ", "delete", "backspace", "q"] {
-            assert_eq!(read_grid_key_intent(&event(key), &context), GridKeyIntent::Pass);
+            assert_eq!(
+                read_grid_key_intent(&event(key), &context),
+                GridKeyIntent::Pass
+            );
         }
     }
 
@@ -944,7 +1074,11 @@ mod tests {
     #[test]
     fn the_page_delta_is_one_screen_minus_one_row() {
         assert_eq!(resolve_page_delta(20), 19);
-        assert_eq!(resolve_page_delta(1), 1, "a one-row viewport still steps one");
+        assert_eq!(
+            resolve_page_delta(1),
+            1,
+            "a one-row viewport still steps one"
+        );
         assert_eq!(resolve_page_delta(0), 1, "never zero");
     }
 
@@ -959,7 +1093,10 @@ mod tests {
             mode: GridSelectionMode::Cell,
         };
         // A plain move collapses to the new single cell.
-        let intent = GridKeyIntent::Move { delta_row: 0, delta_column: 1 };
+        let intent = GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: 1,
+        };
         let command = resolve_grid_key_command(&intent, &context, &selection);
         assert_eq!(
             command,
@@ -974,24 +1111,37 @@ mod tests {
         // unchanged (02 §7 E4/E5 — it must not collapse into the border).
         let mut at_first = ctx(&columns);
         at_first.cursor = Some(coord(3, "id"));
-        let border = GridKeyIntent::Move { delta_row: 0, delta_column: -1 };
-        assert_eq!(resolve_grid_key_command(&border, &at_first, &selection), GridKeyCommand::Consume);
+        let border = GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: -1,
+        };
+        assert_eq!(
+            resolve_grid_key_command(&border, &at_first, &selection),
+            GridKeyCommand::Consume
+        );
         // From an inner column the same move is a real move (clamped).
-        let inner = GridKeyIntent::Move { delta_row: 0, delta_column: -1 };
+        let inner = GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: -1,
+        };
         let command = resolve_grid_key_command(&inner, &context, &selection);
         let GridKeyCommand::SetSelection(moved) = command else {
             panic!("expected a selection");
         };
         assert_eq!(moved.focus.as_ref(), Some(&coord(3, "id")));
         // Row edges.
-        let edge = GridKeyIntent::MoveEdge { edge: GridEdge::RowStart };
+        let edge = GridKeyIntent::MoveEdge {
+            edge: GridEdge::RowStart,
+        };
         let command = resolve_grid_key_command(&edge, &context, &selection);
         let GridKeyCommand::SetSelection(moved) = command else {
             panic!("expected a selection");
         };
         assert_eq!(moved.focus.as_ref(), Some(&coord(3, "id")));
         // Grid edges.
-        let grid_end = GridKeyIntent::MoveEdge { edge: GridEdge::GridEnd };
+        let grid_end = GridKeyIntent::MoveEdge {
+            edge: GridEdge::GridEnd,
+        };
         let command = resolve_grid_key_command(&grid_end, &context, &selection);
         let GridKeyCommand::SetSelection(moved) = command else {
             panic!("expected a selection");
@@ -1003,7 +1153,11 @@ mod tests {
         let GridKeyCommand::SetSelection(moved) = command else {
             panic!("expected a selection");
         };
-        assert_eq!(moved.focus.as_ref(), Some(&coord(9, "name")), "3 + 19 clamps to the last row");
+        assert_eq!(
+            moved.focus.as_ref(),
+            Some(&coord(9, "name")),
+            "3 + 19 clamps to the last row"
+        );
     }
 
     #[test]
@@ -1011,21 +1165,35 @@ mod tests {
         let columns = columns();
         let mut context = ctx(&columns);
         context.extend = true;
-        let extra = CellRange { start: coord(8, "id"), end: coord(8, "id") };
+        let extra = CellRange {
+            start: coord(8, "id"),
+            end: coord(8, "id"),
+        };
         let selection = GridSelection {
             anchor: Some(coord(3, "id")),
             focus: Some(coord(3, "name")),
             extra_ranges: vec![extra.clone()],
             mode: GridSelectionMode::Cell,
         };
-        let intent = GridKeyIntent::Move { delta_row: 0, delta_column: 1 };
+        let intent = GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: 1,
+        };
         let command = resolve_grid_key_command(&intent, &context, &selection);
         let GridKeyCommand::SetSelection(extended) = command else {
             panic!("expected a selection");
         };
-        assert_eq!(extended.anchor.as_ref(), Some(&coord(3, "id")), "the anchor stays");
+        assert_eq!(
+            extended.anchor.as_ref(),
+            Some(&coord(3, "id")),
+            "the anchor stays"
+        );
         assert_eq!(extended.focus.as_ref(), Some(&coord(3, "notes")));
-        assert_eq!(extended.extra_ranges, vec![extra], "the extra ranges survive");
+        assert_eq!(
+            extended.extra_ranges,
+            vec![extra],
+            "the extra ranges survive"
+        );
         // A missing anchor adopts the cursor as a single-cell region.
         let mut anchorless = selection.clone();
         anchorless.anchor = None;
@@ -1033,7 +1201,11 @@ mod tests {
         let GridKeyCommand::SetSelection(adopted) = command else {
             panic!("expected a selection");
         };
-        assert_eq!(adopted.anchor.as_ref(), Some(&coord(3, "notes")), "the cursor is the anchor");
+        assert_eq!(
+            adopted.anchor.as_ref(),
+            Some(&coord(3, "notes")),
+            "the cursor is the anchor"
+        );
     }
 
     #[test]
@@ -1048,7 +1220,10 @@ mod tests {
             mode: GridSelectionMode::None,
         };
         // The remembered cursor is the landing spot.
-        let intent = GridKeyIntent::Move { delta_row: 1, delta_column: 0 };
+        let intent = GridKeyIntent::Move {
+            delta_row: 1,
+            delta_column: 0,
+        };
         let command = resolve_grid_key_command(&intent, &context, &selection);
         assert_eq!(
             command,
@@ -1069,7 +1244,10 @@ mod tests {
         assert_eq!(entered.focus.as_ref(), Some(&coord(0, "id")));
         // An empty grid consumes.
         context.row_count = 0;
-        assert_eq!(resolve_grid_key_command(&intent, &context, &selection), GridKeyCommand::Consume);
+        assert_eq!(
+            resolve_grid_key_command(&intent, &context, &selection),
+            GridKeyCommand::Consume
+        );
     }
 
     #[test]
@@ -1084,36 +1262,65 @@ mod tests {
             mode: GridSelectionMode::Row,
         };
         // A vertical move selects the next row.
-        let intent = GridKeyIntent::Move { delta_row: 1, delta_column: 0 };
+        let intent = GridKeyIntent::Move {
+            delta_row: 1,
+            delta_column: 0,
+        };
         assert_eq!(
             resolve_grid_key_command(&intent, &context, &selection),
-            GridKeyCommand::RowSelect { row_index: 4, multi: false, range: false }
+            GridKeyCommand::RowSelect {
+                row_index: 4,
+                multi: false,
+                range: false
+            }
         );
         // Shift extends the row range.
         context.extend = true;
         assert_eq!(
             resolve_grid_key_command(&intent, &context, &selection),
-            GridKeyCommand::RowSelect { row_index: 4, multi: false, range: true }
+            GridKeyCommand::RowSelect {
+                row_index: 4,
+                multi: false,
+                range: true
+            }
         );
         context.extend = false;
         // A horizontal arrow has no row; an edge has no row.
-        let horizontal = GridKeyIntent::Move { delta_row: 0, delta_column: 1 };
+        let horizontal = GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: 1,
+        };
         assert_eq!(
             resolve_grid_key_command(&horizontal, &context, &selection),
             GridKeyCommand::Consume
         );
-        let edge = GridKeyIntent::MoveEdge { edge: GridEdge::RowStart };
-        assert_eq!(resolve_grid_key_command(&edge, &context, &selection), GridKeyCommand::Consume);
+        let edge = GridKeyIntent::MoveEdge {
+            edge: GridEdge::RowStart,
+        };
+        assert_eq!(
+            resolve_grid_key_command(&edge, &context, &selection),
+            GridKeyCommand::Consume
+        );
         // The top border is a no-op (one more ↑ must not wipe the
         // selection, 02 §7 E6).
         context.cursor = Some(coord(0, "id"));
-        let up = GridKeyIntent::Move { delta_row: -1, delta_column: 0 };
-        assert_eq!(resolve_grid_key_command(&up, &context, &selection), GridKeyCommand::Consume);
+        let up = GridKeyIntent::Move {
+            delta_row: -1,
+            delta_column: 0,
+        };
+        assert_eq!(
+            resolve_grid_key_command(&up, &context, &selection),
+            GridKeyCommand::Consume
+        );
         // A page key clamps into the page (E11).
         let page = GridKeyIntent::MovePage { down: true };
         assert_eq!(
             resolve_grid_key_command(&page, &context, &selection),
-            GridKeyCommand::RowSelect { row_index: 9, multi: false, range: false }
+            GridKeyCommand::RowSelect {
+                row_index: 9,
+                multi: false,
+                range: false
+            }
         );
     }
 
@@ -1129,7 +1336,9 @@ mod tests {
         };
         assert_eq!(
             resolve_grid_key_command(&GridKeyIntent::BeginEdit, &context, &selection),
-            GridKeyCommand::BeginEdit { coord: coord(3, "name") }
+            GridKeyCommand::BeginEdit {
+                coord: coord(3, "name")
+            }
         );
         // None mode is claimed-but-idle.
         let mut none_mode = ctx(&columns);
@@ -1142,7 +1351,10 @@ mod tests {
 
     #[test]
     fn the_composing_guard_checks_both_signals() {
-        let mut e = GridKeyDownEvent { key: "a".to_owned(), ..Default::default() };
+        let mut e = GridKeyDownEvent {
+            key: "a".to_owned(),
+            ..Default::default()
+        };
         assert!(!is_composing_event(&e));
         e.native_is_composing = true;
         assert!(is_composing_event(&e));
@@ -1181,11 +1393,24 @@ mod tests {
         assert_eq!(column_index_from_coord(&coord(0, "missing"), &columns), -1);
         assert_eq!(coord_at(2, 1, &columns).as_ref(), Some(&coord(2, "name")));
         assert_eq!(coord_at(2, 3, &columns), None, "past the last column");
-        assert_eq!(clamp_cell_coord(&coord(99, "id"), 10, &columns).as_ref(), Some(&coord(9, "id")));
+        assert_eq!(
+            clamp_cell_coord(&coord(99, "id"), 10, &columns).as_ref(),
+            Some(&coord(9, "id"))
+        );
         assert_eq!(clamp_cell_coord(&coord(0, "missing"), 10, &columns), None);
-        assert_eq!(clamp_cell_coord(&coord(0, "id"), 0, &columns), None, "empty grid");
-        assert!(cell_coord_equals(Some(&coord(1, "id")), Some(&coord(1, "id"))));
-        assert!(!cell_coord_equals(Some(&coord(1, "id")), Some(&coord(1, "name"))));
+        assert_eq!(
+            clamp_cell_coord(&coord(0, "id"), 0, &columns),
+            None,
+            "empty grid"
+        );
+        assert!(cell_coord_equals(
+            Some(&coord(1, "id")),
+            Some(&coord(1, "id"))
+        ));
+        assert!(!cell_coord_equals(
+            Some(&coord(1, "id")),
+            Some(&coord(1, "name"))
+        ));
         assert!(!cell_coord_equals(Some(&coord(1, "id")), None));
         assert!(cell_coord_equals(None, None));
     }
@@ -1213,7 +1438,11 @@ mod tests {
             None,
             "an unknown column has no move"
         );
-        assert_eq!(move_cell_focus(&coord(3, "name"), 1, 0, 0, &columns), None, "empty grid");
+        assert_eq!(
+            move_cell_focus(&coord(3, "name"), 1, 0, 0, &columns),
+            None,
+            "empty grid"
+        );
     }
 
     #[test]
@@ -1222,7 +1451,10 @@ mod tests {
             &coord(1, "id"),
             &coord(2, "name"),
             GridSelectionMode::Row,
-            &[CellRange { start: coord(8, "id"), end: coord(8, "id") }],
+            &[CellRange {
+                start: coord(8, "id"),
+                end: coord(8, "id"),
+            }],
         );
         assert_eq!(selection.mode, GridSelectionMode::Row);
         assert!(selection.anchor.is_none());
@@ -1232,7 +1464,10 @@ mod tests {
             &coord(1, "id"),
             &coord(2, "name"),
             GridSelectionMode::Cell,
-            &[CellRange { start: coord(8, "id"), end: coord(8, "id") }],
+            &[CellRange {
+                start: coord(8, "id"),
+                end: coord(8, "id"),
+            }],
         );
         assert_eq!(cell.anchor.as_ref(), Some(&coord(1, "id")));
         assert_eq!(cell.focus.as_ref(), Some(&coord(2, "name")));

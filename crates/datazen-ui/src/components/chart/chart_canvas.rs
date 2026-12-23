@@ -314,8 +314,7 @@ pub trait ChartRenderer<S: 'static> {
 
 /// A factory the canvas calls once per build to obtain the renderer for the
 /// selected chart type. Inject the real renderers here later.
-pub type RendererFactory<S> =
-    dyn Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static;
+pub type RendererFactory<S> = dyn Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static;
 
 /// Honest placeholder for an unported chart engine. Renders only a note with a
 /// stable marker key; no fake bars/lines/points.

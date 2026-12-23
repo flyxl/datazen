@@ -39,8 +39,7 @@ impl DdlRowExtractor {
 }
 
 pub type SqlDialectProvider = dyn Fn(&str) -> Option<DdlDialect>;
-pub type DdlFetcher =
-    dyn FnMut(&str, &str, &str, &DdlRowExtractor, &str) -> Result<String, String>;
+pub type DdlFetcher = dyn FnMut(&str, &str, &str, &DdlRowExtractor, &str) -> Result<String, String>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructureExportInput {
@@ -63,7 +62,13 @@ fn js_string(value: &Value) -> String {
         Value::Null => "null".to_owned(),
         Value::Array(items) => items
             .iter()
-            .map(|item| if item.is_null() { String::new() } else { js_string(item) })
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_string(item)
+                }
+            })
             .collect::<Vec<_>>()
             .join(","),
         Value::Object(_) => "[object Object]".to_owned(),
@@ -86,10 +91,12 @@ pub fn export_table_structure_to_file(
     let query = (dialect.get_table_ddl_query)(table_name);
     let extract_column_index = query.extract_column_index;
     let extract = DdlRowExtractor {
-        extract: Box::new(move |rows: &[Vec<Value>]| match rows.first().and_then(|row| row.get(extract_column_index)) {
-            Some(Value::String(text)) => text.clone(),
-            Some(Value::Null) | None => String::new(),
-            Some(value) => js_string(value),
+        extract: Box::new(move |rows: &[Vec<Value>]| {
+            match rows.first().and_then(|row| row.get(extract_column_index)) {
+                Some(Value::String(text)) => text.clone(),
+                Some(Value::Null) | None => String::new(),
+                Some(value) => js_string(value),
+            }
         }),
     };
     let ddl = get_ddl(db_session_id, table_name, &query.sql, &extract, database)?;
@@ -127,15 +134,25 @@ mod tests {
 
     #[test]
     fn missing_dialect_returns_unsupported_without_io() {
-        let mut get_ddl = |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
-            panic!("get_ddl must not run")
-        };
-        let mut exporter = |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
-            panic!("export must not run")
-        };
+        let mut get_ddl =
+            |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
+                panic!("get_ddl must not run")
+            };
+        let mut exporter =
+            |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
+                panic!("export must not run")
+            };
         let result = export_table_structure_to_file(
-            "s1", "t", "db", "none", None, &|_| None, &mut get_ddl, &mut exporter,
-        ).expect("ok");
+            "s1",
+            "t",
+            "db",
+            "none",
+            None,
+            &|_| None,
+            &mut get_ddl,
+            &mut exporter,
+        )
+        .expect("ok");
         assert_eq!(result, ExportTableStructureResult::Unsupported);
         assert_eq!(result.as_str(), "unsupported");
     }
@@ -144,8 +161,14 @@ mod tests {
     fn ddl_is_fetched_and_forwarded_with_the_exact_query_and_schema() {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        let mut get_ddl = move |session: &str, table: &str, sql: &str, _: &DdlRowExtractor, database: &str| -> Result<String, String> {
-            sink.borrow_mut().push(format!("{session}|{table}|{sql}|{database}"));
+        let mut get_ddl = move |session: &str,
+                                table: &str,
+                                sql: &str,
+                                _: &DdlRowExtractor,
+                                database: &str|
+              -> Result<String, String> {
+            sink.borrow_mut()
+                .push(format!("{session}|{table}|{sql}|{database}"));
             Ok("CREATE TABLE t (...)".to_owned())
         };
         let exports = Rc::new(RefCell::new(Vec::new()));
@@ -159,11 +182,22 @@ mod tests {
             Some(dialect("SHOW DDL", 1))
         };
         let result = export_table_structure_to_file(
-            "s1", "users", "main", "postgres", Some("public"), &provider, &mut get_ddl, &mut exporter,
-        ).expect("ok");
+            "s1",
+            "users",
+            "main",
+            "postgres",
+            Some("public"),
+            &provider,
+            &mut get_ddl,
+            &mut exporter,
+        )
+        .expect("ok");
         assert_eq!(result, ExportTableStructureResult::Saved);
         assert_eq!(result.as_str(), "saved");
-        assert_eq!(seen.borrow().as_slice(), &["s1|users|SHOW DDL:users|main".to_owned()]);
+        assert_eq!(
+            seen.borrow().as_slice(),
+            &["s1|users|SHOW DDL:users|main".to_owned()]
+        );
         let inputs = exports.borrow();
         assert_eq!(inputs.len(), 1);
         assert_eq!(inputs[0].db_session_id, "s1");
@@ -176,9 +210,10 @@ mod tests {
 
     #[test]
     fn absent_schema_stays_absent() {
-        let mut get_ddl = |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
-            Ok(String::new())
-        };
+        let mut get_ddl =
+            |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
+                Ok(String::new())
+            };
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
         let mut exporter = move |input: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
@@ -186,8 +221,16 @@ mod tests {
             Ok(SingleTableStructureExportResult::Cancelled)
         };
         let result = export_table_structure_to_file(
-            "s1", "t", "db", "pg", None, &|_| Some(dialect("q", 0)), &mut get_ddl, &mut exporter,
-        ).expect("ok");
+            "s1",
+            "t",
+            "db",
+            "pg",
+            None,
+            &|_| Some(dialect("q", 0)),
+            &mut get_ddl,
+            &mut exporter,
+        )
+        .expect("ok");
         assert_eq!(result, ExportTableStructureResult::Cancelled);
         assert_eq!(seen.borrow().as_slice(), &[None]);
     }
@@ -196,23 +239,47 @@ mod tests {
     fn extractor_handles_string_number_null_and_empty_rows() {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        let mut get_ddl = move |_: &str, _: &str, _: &str, extract: &DdlRowExtractor, _: &str| -> Result<String, String> {
+        let mut get_ddl = move |_: &str,
+                                _: &str,
+                                _: &str,
+                                extract: &DdlRowExtractor,
+                                _: &str|
+              -> Result<String, String> {
             sink.borrow_mut().push(extract.extract(&[]));
-            sink.borrow_mut().push(extract.extract(&[vec![Value::Null, Value::String("DDL".into())]]));
-            sink.borrow_mut().push(extract.extract(&[vec![Value::String("x".into()), Value::from(42)]]));
-            sink.borrow_mut().push(extract.extract(&[vec![Value::String("x".into()), Value::Null]]));
-            sink.borrow_mut().push(extract.extract(&[vec![Value::String("x".into()), json_bool()]]));
+            sink.borrow_mut()
+                .push(extract.extract(&[vec![Value::Null, Value::String("DDL".into())]]));
+            sink.borrow_mut()
+                .push(extract.extract(&[vec![Value::String("x".into()), Value::from(42)]]));
+            sink.borrow_mut()
+                .push(extract.extract(&[vec![Value::String("x".into()), Value::Null]]));
+            sink.borrow_mut()
+                .push(extract.extract(&[vec![Value::String("x".into()), json_bool()]]));
             Ok("d".to_owned())
         };
-        let mut exporter = |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
-            Ok(SingleTableStructureExportResult::Saved)
-        };
+        let mut exporter =
+            |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
+                Ok(SingleTableStructureExportResult::Saved)
+            };
         export_table_structure_to_file(
-            "s", "t", "db", "pg", None, &|_| Some(dialect("q", 1)), &mut get_ddl, &mut exporter,
-        ).expect("ok");
+            "s",
+            "t",
+            "db",
+            "pg",
+            None,
+            &|_| Some(dialect("q", 1)),
+            &mut get_ddl,
+            &mut exporter,
+        )
+        .expect("ok");
         assert_eq!(
             seen.borrow().as_slice(),
-            &["".to_owned(), "DDL".to_owned(), "42".to_owned(), "".to_owned(), "true".to_owned()]
+            &[
+                "".to_owned(),
+                "DDL".to_owned(),
+                "42".to_owned(),
+                "".to_owned(),
+                "true".to_owned()
+            ]
         );
     }
 
@@ -222,29 +289,49 @@ mod tests {
 
     #[test]
     fn ddl_and_exporter_errors_propagate() {
-        let mut get_ddl = |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
-            Err("ddl failed".to_owned())
-        };
-        let mut exporter = |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
-            panic!("export must not run")
-        };
+        let mut get_ddl =
+            |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
+                Err("ddl failed".to_owned())
+            };
+        let mut exporter =
+            |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
+                panic!("export must not run")
+            };
         assert_eq!(
             export_table_structure_to_file(
-                "s", "t", "db", "pg", None, &|_| Some(dialect("q", 0)), &mut get_ddl, &mut exporter,
-            ).unwrap_err(),
+                "s",
+                "t",
+                "db",
+                "pg",
+                None,
+                &|_| Some(dialect("q", 0)),
+                &mut get_ddl,
+                &mut exporter,
+            )
+            .unwrap_err(),
             "ddl failed"
         );
 
-        let mut get_ddl = |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
-            Ok("d".to_owned())
-        };
-        let mut exporter = |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
-            Err("export failed".to_owned())
-        };
+        let mut get_ddl =
+            |_: &str, _: &str, _: &str, _: &DdlRowExtractor, _: &str| -> Result<String, String> {
+                Ok("d".to_owned())
+            };
+        let mut exporter =
+            |_: &StructureExportInput| -> Result<SingleTableStructureExportResult, String> {
+                Err("export failed".to_owned())
+            };
         assert_eq!(
             export_table_structure_to_file(
-                "s", "t", "db", "pg", None, &|_| Some(dialect("q", 0)), &mut get_ddl, &mut exporter,
-            ).unwrap_err(),
+                "s",
+                "t",
+                "db",
+                "pg",
+                None,
+                &|_| Some(dialect("q", 0)),
+                &mut get_ddl,
+                &mut exporter,
+            )
+            .unwrap_err(),
             "export failed"
         );
     }

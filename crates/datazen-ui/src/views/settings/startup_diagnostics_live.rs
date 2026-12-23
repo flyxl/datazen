@@ -118,36 +118,38 @@ pub(super) fn view(
             .wrap()
     };
     let label = t("settings.startupDiagnosticFiles");
-    let mut body = col()
-        .key(PANEL)
-        .w_full()
-        .gap(8.0)
-        .pt(12.0);
+    let mut body = col().key(PANEL).w_full().gap(8.0).pt(12.0);
     if let Some((token, enabled)) = panel.action() {
         let token = token.to_owned();
         let keyboard_token = token.clone();
-        body = body.child(toggle_row(
-            &k,
-            layer,
-            ToggleRow {
-                key: TOGGLE.into(),
-                label,
-                hint: None,
-                checked: !enabled,
-                disabled: false,
-            },
-            Rc::new(move |state, next| choose(state, revision, &token, next)),
-        ).on_key(move |state: &mut AppState, event, tx| {
-            // Rune already dispatches Space through the switch's own press
-            // callback. Add unmodified Enter only when this switch is focused.
-            if event.key != Key::Enter || event.mods != Mods::default() || tx.focused() != Some(SWITCH) {
-                return false;
-            }
-            if !tx.key_repeat() {
-                choose(state, revision, &keyboard_token, enabled);
-            }
-            true
-        }));
+        body = body.child(
+            toggle_row(
+                &k,
+                layer,
+                ToggleRow {
+                    key: TOGGLE.into(),
+                    label,
+                    hint: None,
+                    checked: !enabled,
+                    disabled: false,
+                },
+                Rc::new(move |state, next| choose(state, revision, &token, next)),
+            )
+            .on_key(move |state: &mut AppState, event, tx| {
+                // Rune already dispatches Space through the switch's own press
+                // callback. Add unmodified Enter only when this switch is focused.
+                if event.key != Key::Enter
+                    || event.mods != Mods::default()
+                    || tx.focused() != Some(SWITCH)
+                {
+                    return false;
+                }
+                if !tx.key_repeat() {
+                    choose(state, revision, &keyboard_token, enabled);
+                }
+                true
+            }),
+        );
     } else {
         // No switch whose disabled/unchecked visual could pretend a failed
         // read verified "Off" or that a read-only route can revoke consent.
@@ -161,19 +163,34 @@ pub(super) fn view(
     }
 
     let status_message = match status {
-        Status::NotConfigured { enable_token: Some(_) } => "settings.startupDiagnosticDefaultOff",
-        Status::Disabled { enable_token: Some(_) } => "settings.startupDiagnosticOff",
-        Status::Enabled { disable_token: Some(_) } => "settings.startupDiagnosticOn",
-        Status::NotConfigured { enable_token: None }
-        | Status::Disabled { enable_token: None } => "settings.startupDiagnosticReadOnlyOff",
-        Status::Enabled { disable_token: None } => "settings.startupDiagnosticReadOnlyOn",
+        Status::NotConfigured {
+            enable_token: Some(_),
+        } => "settings.startupDiagnosticDefaultOff",
+        Status::Disabled {
+            enable_token: Some(_),
+        } => "settings.startupDiagnosticOff",
+        Status::Enabled {
+            disable_token: Some(_),
+        } => "settings.startupDiagnosticOn",
+        Status::NotConfigured { enable_token: None } | Status::Disabled { enable_token: None } => {
+            "settings.startupDiagnosticReadOnlyOff"
+        }
+        Status::Enabled {
+            disable_token: None,
+        } => "settings.startupDiagnosticReadOnlyOn",
         Status::Busy => "settings.startupDiagnosticBusy",
         Status::Unavailable => "settings.startupDiagnosticUnavailable",
     };
     body = body
         .child(prose("settings-startup-diagnostics-status", status_message).role("status"))
-        .child(prose("settings-startup-diagnostics-effects", "settings.startupDiagnosticEffects"))
-        .child(prose("settings-startup-diagnostics-budget", "settings.startupDiagnosticBudget"));
+        .child(prose(
+            "settings-startup-diagnostics-effects",
+            "settings.startupDiagnosticEffects",
+        ))
+        .child(prose(
+            "settings-startup-diagnostics-budget",
+            "settings.startupDiagnosticBudget",
+        ));
 
     let notice = match panel.notice {
         Some(Write::Saved) => Some("settings.startupDiagnosticSaved"),
@@ -195,7 +212,10 @@ pub(super) fn view(
             .focusable(true)
             .on_press(move |state: &mut AppState| check_again(state, revision))
             .on_key(move |state: &mut AppState, event, tx| {
-                if event.key != Key::Enter || event.mods != Mods::default() || tx.focused() != Some(CHECK) {
+                if event.key != Key::Enter
+                    || event.mods != Mods::default()
+                    || tx.focused() != Some(CHECK)
+                {
                     return false;
                 }
                 if !tx.key_repeat() {
@@ -309,16 +329,22 @@ mod tests {
     }
 
     fn off(token: &str) -> Status {
-        Status::Disabled { enable_token: Some(token.into()) }
+        Status::Disabled {
+            enable_token: Some(token.into()),
+        }
     }
 
     fn on(token: &str) -> Status {
-        Status::Enabled { disable_token: Some(token.into()) }
+        Status::Enabled {
+            disable_token: Some(token.into()),
+        }
     }
 
     #[test]
     fn mounted_startup_diagnostics_toggles_exact_token_on_pointer_and_space_only() {
-        let spy = Spy::new(Some(Status::NotConfigured { enable_token: Some("first-token".into()) }));
+        let spy = Spy::new(Some(Status::NotConfigured {
+            enable_token: Some("first-token".into()),
+        }));
         let mut rt = mounted(&spy, (960.0, 640.0));
         assert_eq!(spy.reads.get(), 1);
         assert!(spy.writes.borrow().is_empty());
@@ -326,25 +352,48 @@ mod tests {
         assert!(rt.find("settings-log-level-trigger").is_some());
         assert!(rt.find("settings-log-path").is_none());
         assert!(rt.find("settings-open-log-dir").is_none());
-        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(SWITCH) && e.role == "switch" && e.focusable));
+        assert!(rt
+            .elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some(SWITCH) && e.role == "switch" && e.focusable));
 
-        let initial = rt.state.settings_content.native_startup_diagnostics.revision;
+        let initial = rt
+            .state
+            .settings_content
+            .native_startup_diagnostics
+            .revision;
         *spy.status.borrow_mut() = Some(on("second-token"));
         click(&mut rt, SWITCH);
         assert_eq!(&*spy.writes.borrow(), &[("first-token".into(), true)]);
         assert_eq!(spy.reads.get(), 2);
         assert!(rt.find("settings-startup-diagnostics-notice").is_some());
         choose(&mut rt.state, initial, "first-token", true);
-        assert_eq!(spy.writes.borrow().len(), 1, "mounted action may not be replayed");
+        assert_eq!(
+            spy.writes.borrow().len(),
+            1,
+            "mounted action may not be replayed"
+        );
 
         *spy.status.borrow_mut() = Some(off("third-token"));
         rt.update(|_, tx| tx.focus(SWITCH, true));
         rt.frame(0.0);
-        rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods::default(),
+        });
         draw(&mut rt);
-        assert_eq!(&*spy.writes.borrow(), &[("first-token".into(), true), ("second-token".into(), false)]);
+        assert_eq!(
+            &*spy.writes.borrow(),
+            &[("first-token".into(), true), ("second-token".into(), false)]
+        );
         assert_eq!(spy.reads.get(), 3);
-        assert_eq!(rt.state.settings_content.native_startup_diagnostics.action(), Some(("third-token", true)));
+        assert_eq!(
+            rt.state
+                .settings_content
+                .native_startup_diagnostics
+                .action(),
+            Some(("third-token", true))
+        );
     }
 
     #[test]
@@ -354,7 +403,9 @@ mod tests {
             Some(Status::Busy),
             Some(Status::Unavailable),
             Some(Status::Disabled { enable_token: None }),
-            Some(Status::Enabled { disable_token: None }),
+            Some(Status::Enabled {
+                disable_token: None,
+            }),
         ] {
             let supported = status.is_some();
             let mut spy = Spy::new(status);
@@ -406,14 +457,22 @@ mod tests {
         let spy = Spy::new(Some(off("mounted-consent")));
         let mut rt = mounted(&spy, (960.0, 640.0));
         rt.poll = Some(crate::app::app_poll);
-        let mounted_revision = rt.state.settings_content.native_startup_diagnostics.revision;
+        let mounted_revision = rt
+            .state
+            .settings_content
+            .native_startup_diagnostics
+            .revision;
         rt.state.read_generation = 8;
         let delivery = |generation, catalog| AdapterDelivery::ConnectionOpened {
             generation,
             id: "fixture-only".into(),
             catalog,
         };
-        let empty_catalog = || Ok(Catalog { databases: Vec::new() });
+        let empty_catalog = || {
+            Ok(Catalog {
+                databases: Vec::new(),
+            })
+        };
 
         spy.deliveries.borrow_mut().extend([
             delivery(7, empty_catalog()),
@@ -422,16 +481,26 @@ mod tests {
         draw(&mut rt);
         assert_eq!(rt.state.active, Section::Settings);
         assert!(rt.find(SWITCH).is_some());
-        assert_eq!(spy.invalidated.get(), 0, "stale/failed jobs leave Settings mounted");
+        assert_eq!(
+            spy.invalidated.get(),
+            0,
+            "stale/failed jobs leave Settings mounted"
+        );
 
-        spy.deliveries.borrow_mut().push(delivery(8, empty_catalog()));
+        spy.deliveries
+            .borrow_mut()
+            .push(delivery(8, empty_catalog()));
         draw(&mut rt);
         assert_eq!(rt.state.active, Section::Workspace);
         assert!(rt.find(PANEL).is_none());
         assert_eq!(spy.invalidated.get(), 1, "host token must be retired");
         choose(&mut rt.state, mounted_revision, "mounted-consent", true);
         draw(&mut rt);
-        assert_eq!(spy.invalidated.get(), 1, "subsequent polls must not revoke again");
+        assert_eq!(
+            spy.invalidated.get(),
+            1,
+            "subsequent polls must not revoke again"
+        );
         assert_eq!(spy.reads.get(), 1);
         assert!(spy.writes.borrow().is_empty());
     }
@@ -440,7 +509,11 @@ mod tests {
     fn mounted_startup_diagnostics_route_exit_invalidates_action_even_if_token_repeats() {
         let spy = Spy::new(Some(off("same-test-token")));
         let mut rt = mounted(&spy, (960.0, 640.0));
-        let first = rt.state.settings_content.native_startup_diagnostics.revision;
+        let first = rt
+            .state
+            .settings_content
+            .native_startup_diagnostics
+            .revision;
         rt.state.set_settings_section("general");
         assert_eq!(spy.invalidated.get(), 1);
         rt.state.set_settings_section("logging");

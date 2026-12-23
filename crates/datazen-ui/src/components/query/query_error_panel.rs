@@ -47,16 +47,14 @@
 //!   `help` where the kit carries it; there is no hover tooltip engine in
 //!   the test surface.
 //!
-//! No production consumer yet: the query workspace wiring task mounts it
-//! on a failed execution.
-
-// The production consumer is the query-workspace wiring task; until then
-// the component tests are the only callers.
+//! The query workspace mounts it on a failed execution. Unsupported AI
+//! actions remain absent until the host provides a real implementation.
 #![allow(dead_code)]
 
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, Tx};
+use rune_kit::ControlSize;
 
 use crate::i18n::t;
 use crate::icons::{
@@ -78,6 +76,7 @@ pub struct QueryErrorPanel<'a, S: 'static> {
     on_explain: Option<Rc<dyn Fn(&mut S)>>,
     on_fix_sql: Option<Rc<dyn Fn(&mut S)>>,
     on_retry: Option<Rc<dyn Fn(&mut S)>>,
+    retry_key: &'static str,
     on_ask_in_chat: Option<Rc<dyn Fn(&mut S)>>,
     on_copy: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
 }
@@ -91,6 +90,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
             on_explain: None,
             on_fix_sql: None,
             on_retry: None,
+            retry_key: "query-retry",
             on_ask_in_chat: None,
             on_copy: None,
         }
@@ -122,6 +122,13 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
 
     pub fn on_retry(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_retry = Some(Rc::new(f));
+        self
+    }
+
+    /// A host may retain a stable local key for a retry entry point while
+    /// the default remains React's `query-retry` test id.
+    pub fn retry_key(mut self, key: &'static str) -> Self {
+        self.retry_key = key;
         self
     }
 
@@ -157,16 +164,20 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
                     .font(k.ty.text_xsmall_medium)
                     .color(c.danger.fg),
             )
-            .child(self.copy_control());
+            .child(self.copy_control(dark));
 
-        // React's `<pre>`: monospace, wrapping, `mt-2`.
-        let message = text(self.message)
-            .key("query-error-message")
-            .w_full()
-            .mt(8.0)
-            .font(k.ty.mono)
-            .color(c.danger.fg)
-            .wrap();
+        // React's `<pre>`: `font-mono text-sm leading-relaxed`, wrapping;
+        // the 10px gap aligns the message after Native's 20px copy button.
+        let message = col().w_full().mt(10.0).pr(4.0).child(
+            text(self.message)
+                .key("query-error-message")
+                .w_full()
+                // Rune's platform mono is a little narrower than WebKit's
+                // `font-mono`; this keeps the same words on each line.
+                .font(k.ty.body.mono().lh(22.0).tracking(0.15))
+                .color(c.danger.fg)
+                .wrap(),
+        );
 
         let mut panel = col()
             .key("query-error-panel")
@@ -187,15 +198,19 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
 
     /// The header's copy control: the `CopyButton` base with the panel's
     /// message and copy callback (React's `handleCopyError`).
-    fn copy_control(&self) -> El {
+    fn copy_control(&self, dark: bool) -> El {
         let mut button = CopyButton::new("query-copy-error", self.message)
+            .control_size(ControlSize::Mini)
+            .label_style(kit(dark).ty.small)
+            .height(20.0)
+            .padding(8.0, 2.0)
             .copied(self.copied)
             .help(&t("common.copy"));
         if let Some(on_copy) = &self.on_copy {
             let on_copy = Rc::clone(on_copy);
             button = button.on_copy_tx(move |s: &mut S, tx: &mut Tx| on_copy(s, tx));
         }
-        button.build::<S>(true)
+        button.build::<S>(dark)
     }
 
     /// The action row: `mt-3 flex flex-wrap items-center gap-1`, one small
@@ -244,20 +259,24 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
         }
         if let Some(on_retry) = &self.on_retry {
             row = row.child(action_button(
-                "query-retry",
+                self.retry_key,
                 (&ICON_ROTATE_CCW, t("common.retry").to_string()),
                 Rc::clone(on_retry),
                 &k,
             ));
         }
         if let Some(on_ask_in_chat) = &self.on_ask_in_chat {
-            row = row.child(action_button(
-                "query-ask-in-chat",
-                (&ICON_MESSAGE_SQUARE, t("query.editor.askInChat").to_string()),
-                Rc::clone(on_ask_in_chat),
-                &k,
-            ))
-            .help(t("query.editor.askInChatHint"));
+            row = row
+                .child(action_button(
+                    "query-ask-in-chat",
+                    (
+                        &ICON_MESSAGE_SQUARE,
+                        t("query.editor.askInChat").to_string(),
+                    ),
+                    Rc::clone(on_ask_in_chat),
+                    &k,
+                ))
+                .help(t("query.editor.askInChatHint"));
         }
         Some(row)
     }
@@ -273,11 +292,15 @@ fn action_button<S: 'static>(
     on_press: Rc<dyn Fn(&mut S)>,
     k: &rune_kit::Kit,
 ) -> El {
-    row()
+    let click = Rc::clone(&on_press);
+    let enter = Rc::clone(&on_press);
+    let button = row()
         .key(key)
         .role("button")
         .label(label.clone())
         .help(label.clone())
+        .focusable(true)
+        .focus_ring(2.0, 0.0, k.c.bg_accent)
         .items_center()
         .gap(4.0)
         .px(8.0)
@@ -293,8 +316,9 @@ fn action_button<S: 'static>(
         .child(
             text(label)
                 .key("label")
-                .font(k.ty.small)
+                .font(k.ty.small.lh(16.0))
                 .color(k.c.text_accent),
         )
-        .on_press(move |s: &mut S| on_press(s))
+        .on_press(move |s: &mut S| click(s));
+    crate::ui::dialog::focused_enter(button, key.to_owned(), move |s: &mut S, _| enter(s))
 }

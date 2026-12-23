@@ -39,7 +39,7 @@
 //!   returns candidates in the same order the scopes list them.
 
 use crate::relation_metadata::identity::{
-    QualifiedRelationId, SqlRelationSourceKind, SqlIdentifierSegment,
+    QualifiedRelationId, SqlIdentifierSegment, SqlRelationSourceKind,
 };
 
 use super::schema_completion::{SqlCompletionDialect, SqlToken};
@@ -214,10 +214,7 @@ pub enum RelationResolveResult {
 /// The innermost scope containing `cursor`; when the cursor sits past a
 /// scope's end (trailing whitespace, a typed dot), the scope that starts
 /// before or at the cursor wins — React's fallback, kept verbatim.
-pub fn find_scope_at_cursor<'a>(
-    scopes: &'a [SqlScope],
-    cursor: usize,
-) -> Option<&'a SqlScope> {
+pub fn find_scope_at_cursor<'a>(scopes: &'a [SqlScope], cursor: usize) -> Option<&'a SqlScope> {
     let mut best: Option<&SqlScope> = None;
     let mut best_size = usize::MAX;
     for scope in scopes {
@@ -248,10 +245,7 @@ pub fn find_scope_at_cursor<'a>(
 }
 
 /// The scope chain from `scope_id` out to the root (innermost first).
-pub fn get_scope_chain<'a>(
-    scopes: &'a [SqlScope],
-    scope_id: &str,
-) -> Vec<&'a SqlScope> {
+pub fn get_scope_chain<'a>(scopes: &'a [SqlScope], scope_id: &str) -> Vec<&'a SqlScope> {
     let mut chain = Vec::new();
     let mut current = scopes.iter().find(|s| s.id == scope_id);
     while let Some(scope) = current {
@@ -299,10 +293,7 @@ fn binding_matches_name(
 
 /// `relationKey`/`foldSegment` (quoteHelper.ts): quoted segments pass
 /// through unfolded, unquoted segments fold by the dialect.
-fn fold_segment(
-    segment: &SqlIdentifierSegment,
-    dialect: &SqlCompletionDialect,
-) -> String {
+fn fold_segment(segment: &SqlIdentifierSegment, dialect: &SqlCompletionDialect) -> String {
     if segment.quoted {
         segment.name.clone()
     } else {

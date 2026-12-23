@@ -329,9 +329,7 @@ pub fn mark_disabled_tables(
     rows.iter()
         .map(|r| {
             let mut next = r.clone();
-            if r.status == DataSyncMappingStatus::Matched
-                && disabled.contains(&r.source_table)
-            {
+            if r.status == DataSyncMappingStatus::Matched && disabled.contains(&r.source_table) {
                 next.status = DataSyncMappingStatus::Disabled;
                 next.rows = Vec::new();
             }

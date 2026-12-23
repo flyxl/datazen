@@ -50,7 +50,9 @@ fn execute_adb_command(
     command: &str,
     input: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    state.desktop.execute_driver_command(ADB_DRIVER_TYPE, command, input)
+    state
+        .desktop
+        .execute_driver_command(ADB_DRIVER_TYPE, command, input)
 }
 
 /// List the device's installed packages.

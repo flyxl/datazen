@@ -26,11 +26,7 @@ use crate::support::value_presentation::settings::StoredValuePresentationSetting
 /// lifetime is the updater's captured borrow (the source identity).
 pub enum ValuePresentationSettingsUpdate<'a> {
     Whole(StoredValuePresentationSettings),
-    Apply(
-        Box<
-            dyn FnOnce(StoredValuePresentationSettings) -> StoredValuePresentationSettings + 'a,
-        >,
-    ),
+    Apply(Box<dyn FnOnce(StoredValuePresentationSettings) -> StoredValuePresentationSettings + 'a>),
 }
 
 /// Resolve one save input into the next stored value (objects pass
@@ -61,7 +57,10 @@ pub fn with_timestamp_renderer(
     let mut next = fresh.clone();
     next.renderers.insert(
         TIMESTAMP_CONTRIBUTION_ID.to_string(),
-        StoredRendererSettings { enabled, options: options.clone() },
+        StoredRendererSettings {
+            enabled,
+            options: options.clone(),
+        },
     );
     next
 }

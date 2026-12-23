@@ -100,8 +100,7 @@ pub(super) fn render_connection_status(
     let color = status.fill(dark)?;
     let title = t(key);
     Some(
-        el()
-            .key(format!("tree-status-dot-{connection_id}"))
+        el().key(format!("tree-status-dot-{connection_id}"))
             .size(8.0, 8.0)
             .radius(4.0)
             .shrink()

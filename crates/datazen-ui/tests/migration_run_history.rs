@@ -138,6 +138,7 @@ fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> Migratio
         conflict_count: 3,
         rollback_outcome: rollback.to_owned(),
         error_summary: Some("Commit or rollback could not be confirmed.".to_owned()),
+        confirmed_data_rows: Vec::new(),
     }
 }
 
@@ -160,7 +161,9 @@ fn the_trigger_opens_the_dialog_with_contract_keys() {
         assert!(has_key(&rt, key), "dialog key {key} is composed");
     }
     assert_eq!(
-        element(&rt, "migration-run-history-dialog-title").text.as_deref(),
+        element(&rt, "migration-run-history-dialog-title")
+            .text
+            .as_deref(),
         Some(t("migrationHistory.title")),
         "dialog title uses the exact i18n key"
     );
@@ -180,7 +183,10 @@ fn loading_error_and_empty_states_are_mutually_exclusive_as_in_react() {
         "loading mounts the spinner"
     );
     assert!(has_text(&rt, t("common.loading")), "loading label rendered");
-    assert!(!has_key(&rt, "migration-run-empty"), "no empty state while loading");
+    assert!(
+        !has_key(&rt, "migration-run-empty"),
+        "no empty state while loading"
+    );
 
     rt.state.loading = false;
     rt.state.error = Some("history fetch failed".to_owned());
@@ -200,7 +206,10 @@ fn loading_error_and_empty_states_are_mutually_exclusive_as_in_react() {
         Some(t("migrationHistory.empty")),
         "empty state uses the exact i18n key"
     );
-    assert!(!has_key(&rt, "migration-run-loading-spinner"), "spinner gone");
+    assert!(
+        !has_key(&rt, "migration-run-loading-spinner"),
+        "spinner gone"
+    );
 }
 
 #[test]
@@ -210,10 +219,18 @@ fn rows_show_status_phase_timestamp_and_counts_and_select_a_run() {
     rt.state.items = vec![run(MigrationOperation::DataSync, "unknown", "unknown")];
     settle(&mut rt);
 
-    assert!(has_key(&rt, "migration-run-sync-unknown-run"), "row key rendered");
-    assert!(has_text(&rt, "failed · finished"), "status and phase rendered");
+    assert!(
+        has_key(&rt, "migration-run-sync-unknown-run"),
+        "row key rendered"
+    );
+    assert!(
+        has_text(&rt, "failed · finished"),
+        "status and phase rendered"
+    );
     assert_eq!(
-        element(&rt, "migration-run-count-sync-unknown-run").text.as_deref(),
+        element(&rt, "migration-run-count-sync-unknown-run")
+            .text
+            .as_deref(),
         Some("0/1"),
         "committed/selected counts rendered"
     );
@@ -224,7 +241,10 @@ fn rows_show_status_phase_timestamp_and_counts_and_select_a_run() {
         time.contains("2026-09-23"),
         "startedAt is formatted for display: {time}"
     );
-    assert!(!has_key(&rt, "migration-run-detail"), "no detail before selection");
+    assert!(
+        !has_key(&rt, "migration-run-detail"),
+        "no detail before selection"
+    );
 
     click(&mut rt, "migration-run-sync-unknown-run");
     assert_eq!(
@@ -232,7 +252,10 @@ fn rows_show_status_phase_timestamp_and_counts_and_select_a_run() {
         Some(RUN_ID),
         "row press passes the run id"
     );
-    assert!(has_key(&rt, "migration-run-detail"), "selection opens the detail");
+    assert!(
+        has_key(&rt, "migration-run-detail"),
+        "selection opens the detail"
+    );
 }
 
 #[test]
@@ -264,7 +287,10 @@ fn detail_shows_outcome_counts_profile_and_error_summary() {
         .unwrap_or_default();
     assert_eq!(
         profile,
-        format!("{}: profile-1 @ 2026-09-23T00:00:00Z", t("migrationHistory.profile")),
+        format!(
+            "{}: profile-1 @ 2026-09-23T00:00:00Z",
+            t("migrationHistory.profile")
+        ),
         "profile id and revision rendered when present"
     );
     assert_eq!(
@@ -299,9 +325,27 @@ fn rollback_display_branches_exactly_like_react() {
             false,
             true,
         ),
-        (MigrationOperation::DataTransfer, "legacyOutcome", "legacyOutcome".to_owned(), false, false),
-        (MigrationOperation::DataSync, "unknown", "unknown".to_owned(), false, false),
-        (MigrationOperation::SchemaDiff, "partiallyApplied", "partiallyApplied".to_owned(), false, false),
+        (
+            MigrationOperation::DataTransfer,
+            "legacyOutcome",
+            "legacyOutcome".to_owned(),
+            false,
+            false,
+        ),
+        (
+            MigrationOperation::DataSync,
+            "unknown",
+            "unknown".to_owned(),
+            false,
+            false,
+        ),
+        (
+            MigrationOperation::SchemaDiff,
+            "partiallyApplied",
+            "partiallyApplied".to_owned(),
+            false,
+            false,
+        ),
     ];
     for (operation, rollback, expected, uncertain, localized) in cases {
         assert_eq!(
@@ -320,12 +364,16 @@ fn rollback_display_branches_exactly_like_react() {
         rt.state.selected = Some(RUN_ID.to_owned());
         settle(&mut rt);
         assert_eq!(
-            element(&rt, "migration-history-rollback-label").text.as_deref(),
+            element(&rt, "migration-history-rollback-label")
+                .text
+                .as_deref(),
             Some(expected.as_str()),
             "{operation:?}/{rollback}: rendered rollback label"
         );
         assert_eq!(
-            element(&rt, "migration-history-rollback-outcome").label.as_deref(),
+            element(&rt, "migration-history-rollback-outcome")
+                .label
+                .as_deref(),
             Some(rollback),
             "data-outcome mirror"
         );

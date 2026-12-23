@@ -143,7 +143,12 @@ pub fn resolve_toolbar_labels(t: &dyn Translate) -> ToolbarLabels {
         export_label: t.translate(KEY_EXPORT, &[]),
         chart_types: CHART_TYPES
             .iter()
-            .map(|chart_type| (*chart_type, t.translate(chart_type_label_key(*chart_type), &[])))
+            .map(|chart_type| {
+                (
+                    *chart_type,
+                    t.translate(chart_type_label_key(*chart_type), &[]),
+                )
+            })
             .collect(),
     }
 }

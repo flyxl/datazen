@@ -20,7 +20,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit};
+use rune::{col, row, text, El, TextEdit};
 
 use crate::i18n::t;
 use crate::ui::field::TextField;
@@ -74,18 +74,12 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
         }
     }
 
-    pub fn scheme_open(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut bool + 'static,
-    ) -> Self {
+    pub fn scheme_open(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut bool + 'static) -> Self {
         self.scheme_open = Some(Rc::new(f));
         self
     }
 
-    pub fn on_scheme(
-        mut self,
-        f: impl Fn(&mut S, HttpProxyScheme) + 'static,
-    ) -> Self {
+    pub fn on_scheme(mut self, f: impl Fn(&mut S, HttpProxyScheme) + 'static) -> Self {
         self.on_scheme = Some(Rc::new(f));
         self
     }
@@ -95,7 +89,7 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
         let value = self.value;
         let mut root = col().key(ROOT).w_full().gap(12.0);
 
-        root = root.child(field_block(
+        let host = field_block(
             "host",
             "newConn.httpProxyHost",
             "proxy.corp.example",
@@ -104,8 +98,8 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             false,
             true,
             dark,
-        ));
-        root = root.child(field_block(
+        );
+        let port = field_block(
             "port",
             "newConn.httpProxyPort",
             "8080",
@@ -114,7 +108,8 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             false,
             true,
             dark,
-        ));
+        );
+        root = root.child(field_pair(host, port));
 
         let labels = ["HTTP", "HTTPS"];
         let values = ["http", "https"];
@@ -141,20 +136,20 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             // accessor it simply never opens rather than panicking in debug.
             scheme = scheme.on_toggle(|_s: &mut S| {});
         }
-        root = root.child(
-            col()
-                .key("new-conn-http-proxy-scheme-block")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    Label::new("new-conn-http-proxy-scheme-label", t("newConn.httpProxyScheme"))
-                        .required(true)
-                        .build(dark),
+        let scheme = col()
+            .key("new-conn-http-proxy-scheme-block")
+            .w_full()
+            .gap(4.0)
+            .child(
+                Label::new(
+                    "new-conn-http-proxy-scheme-label",
+                    t("newConn.httpProxyScheme"),
                 )
-                .child(scheme.build(&k, layer)),
-        );
-
-        root = root.child(field_block(
+                .required(true)
+                .build(dark),
+            )
+            .child(scheme.build(&k, layer).h(36.0));
+        let timeout = field_block(
             "timeout",
             "newConn.httpProxyTimeout",
             "30",
@@ -163,8 +158,10 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             false,
             false,
             dark,
-        ));
-        root = root.child(field_block(
+        );
+        root = root.child(field_pair(scheme, timeout));
+
+        let username = field_block(
             "username",
             "newConn.httpProxyUsername",
             "",
@@ -173,8 +170,8 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             false,
             false,
             dark,
-        ));
-        root = root.child(field_block(
+        );
+        let password = field_block(
             "password",
             "newConn.httpProxyPassword",
             "",
@@ -183,7 +180,8 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             true,
             false,
             dark,
-        ));
+        );
+        root = root.child(field_pair(username, password));
         root.child(
             text(t("newConn.httpProxyHint"))
                 .key("new-conn-http-proxy-hint")
@@ -192,6 +190,14 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
                 .wrap(),
         )
     }
+}
+
+fn field_pair(left: El, right: El) -> El {
+    row()
+        .w_full()
+        .gap(12.0)
+        .child(col().grow(1.0).min_w(0.0).child(left))
+        .child(col().grow(1.0).min_w(0.0).child(right))
 }
 
 fn field_block<S: 'static>(
@@ -207,7 +213,7 @@ fn field_block<S: 'static>(
     let k = kit(dark);
     let key = format!("new-conn-http-proxy-{suffix}");
     let mut field = TextField::new(key.clone(), &value)
-        .height(32.0)
+        .height(40.0)
         .pad_x(10.0)
         .radius(k.radius.sm)
         .fill(k.c.surface_base)
@@ -221,6 +227,10 @@ fn field_block<S: 'static>(
         .key(format!("{key}-block"))
         .w_full()
         .gap(4.0)
-        .child(Label::new(format!("{key}-label"), t(label_key)).required(required).build(dark))
+        .child(
+            Label::new(format!("{key}-label"), t(label_key))
+                .required(required)
+                .build(dark),
+        )
         .child(field.build(dark))
 }

@@ -42,7 +42,12 @@ impl<T> Default for SchemaResourceCache<T> {
 impl<T: Clone> SchemaResourceCache<T> {
     pub fn keys(&self) -> Vec<String> {
         let mut out = Vec::new();
-        for key in self.values.keys().chain(self.errors.keys()).chain(self.inflight.keys()) {
+        for key in self
+            .values
+            .keys()
+            .chain(self.errors.keys())
+            .chain(self.inflight.keys())
+        {
             if !out.contains(key) {
                 out.push(key.clone());
             }
@@ -85,11 +90,13 @@ impl<T: Clone> SchemaResourceCache<T> {
         }
         match result {
             Ok(value) => {
-                self.values.insert(key.to_owned(), ValueEntry { value, at: now });
+                self.values
+                    .insert(key.to_owned(), ValueEntry { value, at: now });
                 self.errors.remove(key);
             }
             Err(error) => {
-                self.errors.insert(key.to_owned(), ErrorEntry { error, at: now });
+                self.errors
+                    .insert(key.to_owned(), ErrorEntry { error, at: now });
             }
         }
         self.inflight.remove(key);
@@ -111,18 +118,28 @@ mod tests {
     #[test]
     fn a_fresh_request_then_success_is_cached_until_the_value_ttl() {
         let mut c = cache();
-        let LoadStart::Fresh(id) = c.begin_load("a", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Ok("v".to_owned()), 1_000);
-        assert_eq!(c.begin_load("a", 1_000 + VALUE_TTL_MS - 1), LoadStart::Cached("v".to_owned()));
+        assert_eq!(
+            c.begin_load("a", 1_000 + VALUE_TTL_MS - 1),
+            LoadStart::Cached("v".to_owned())
+        );
         assert_eq!(c.begin_load("a", 1_000 + VALUE_TTL_MS), LoadStart::Fresh(2));
     }
 
     #[test]
     fn an_error_is_replayed_only_inside_the_error_ttl() {
         let mut c = cache();
-        let LoadStart::Fresh(id) = c.begin_load("a", 5_000) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", 5_000) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Err("boom".to_owned()), 5_100);
-        assert_eq!(c.begin_load("a", 5_100 + ERROR_TTL_MS - 1), LoadStart::Failed("boom".to_owned()));
+        assert_eq!(
+            c.begin_load("a", 5_100 + ERROR_TTL_MS - 1),
+            LoadStart::Failed("boom".to_owned())
+        );
         assert_eq!(c.begin_load("a", 5_100 + ERROR_TTL_MS), LoadStart::Fresh(2));
     }
 
@@ -151,31 +168,49 @@ mod tests {
     #[test]
     fn success_clears_a_prior_error() {
         let mut c = cache();
-        let LoadStart::Fresh(id) = c.begin_load("a", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Err("boom".to_owned()), 1);
-        let LoadStart::Fresh(id) = c.begin_load("a", ERROR_TTL_MS + 1) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", ERROR_TTL_MS + 1) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Ok("value".to_owned()), ERROR_TTL_MS + 2);
-        assert_eq!(c.begin_load("a", ERROR_TTL_MS + 2), LoadStart::Cached("value".to_owned()));
+        assert_eq!(
+            c.begin_load("a", ERROR_TTL_MS + 2),
+            LoadStart::Cached("value".to_owned())
+        );
     }
 
     #[test]
     fn a_failure_leaves_an_expired_value_listed() {
         let mut c = cache();
-        let LoadStart::Fresh(id) = c.begin_load("a", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Ok("old".to_owned()), 0);
-        let LoadStart::Fresh(id) = c.begin_load("a", VALUE_TTL_MS) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", VALUE_TTL_MS) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Err("boom".to_owned()), VALUE_TTL_MS + 1);
         assert!(c.keys().contains(&"a".to_owned()));
         assert_eq!(c.keys().len(), 1);
-        assert_eq!(c.begin_load("a", VALUE_TTL_MS + 1), LoadStart::Failed("boom".to_owned()));
+        assert_eq!(
+            c.begin_load("a", VALUE_TTL_MS + 1),
+            LoadStart::Failed("boom".to_owned())
+        );
     }
 
     #[test]
     fn keys_is_the_deduped_union_of_values_errors_and_inflight() {
         let mut c = cache();
-        let LoadStart::Fresh(id) = c.begin_load("a", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("a", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("a", id, Ok("v".to_owned()), 1);
-        let LoadStart::Fresh(id) = c.begin_load("b", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("b", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("b", id, Err("boom".to_owned()), 1);
         assert_eq!(c.begin_load("c", 2), LoadStart::Fresh(3));
         assert!(c.keys().contains(&"a".to_owned()));
@@ -187,15 +222,16 @@ mod tests {
     #[test]
     fn invalidate_only_touches_matching_keys() {
         let mut c = cache();
-        let LoadStart::Fresh(id) = c.begin_load("keep", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("keep", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("keep", id, Ok("v".to_owned()), 0);
-        let LoadStart::Fresh(id) = c.begin_load("drop", 0) else { panic!("expected a fresh request") };
+        let LoadStart::Fresh(id) = c.begin_load("drop", 0) else {
+            panic!("expected a fresh request")
+        };
         c.complete_load("drop", id, Ok("v".to_owned()), 0);
         c.invalidate(|key| key == "drop");
-        assert_eq!(
-            c.begin_load("keep", 0),
-            LoadStart::Cached("v".to_owned())
-        );
+        assert_eq!(c.begin_load("keep", 0), LoadStart::Cached("v".to_owned()));
         assert_eq!(c.begin_load("drop", 0), LoadStart::Fresh(3));
     }
 

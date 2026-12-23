@@ -102,7 +102,8 @@ pub fn resolve_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHintsDa
     if normalized.contains("date") || normalized.contains("time") {
         return "date".to_owned();
     }
-    if normalized.contains("blob") || normalized.contains("binary") || normalized.contains("bytea") {
+    if normalized.contains("blob") || normalized.contains("binary") || normalized.contains("bytea")
+    {
         return "binary".to_owned();
     }
     "text".to_owned()
@@ -113,7 +114,9 @@ pub fn is_integer_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHint
     if normalized.is_empty() || resolve_cell_type(Some(&normalized), hints) != "number" {
         return false;
     }
-    ["int", "serial"].iter().any(|token| normalized.contains(token))
+    ["int", "serial"]
+        .iter()
+        .any(|token| normalized.contains(token))
 }
 
 pub fn build_column_editor_info_from_defs(
@@ -163,17 +166,21 @@ pub fn is_fk_cell_navigable(
         None => return false,
     };
     for column in &group.local_columns {
-        if !row.get(column).and_then(|value| value.as_ref()).is_some_and(|value| *value != Value::Null) {
+        if !row
+            .get(column)
+            .and_then(|value| value.as_ref())
+            .is_some_and(|value| *value != Value::Null)
+        {
             return false;
         }
     }
-    let first_visible = visible_columns.iter().find(|column| group.local_columns.contains(column));
+    let first_visible = visible_columns
+        .iter()
+        .find(|column| group.local_columns.contains(column));
     first_visible.is_some_and(|column| column == column_name)
 }
 
-pub fn fk_navigable_by_row(
-    config: &VirtualBodyConfig,
-) -> BTreeMap<usize, BTreeSet<String>> {
+pub fn fk_navigable_by_row(config: &VirtualBodyConfig) -> BTreeMap<usize, BTreeSet<String>> {
     let mut result = BTreeMap::new();
     let foreign_keys = match config.foreign_keys.as_ref() {
         Some(foreign_keys) if !foreign_keys.index.is_empty() => foreign_keys,

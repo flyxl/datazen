@@ -47,6 +47,30 @@ pub(crate) async fn execute_driver_command_impl(
     run_driver_command(state, request, None, None).await
 }
 
+pub(super) fn inject_declared_database_target(
+    input_schema: &serde_json::Value,
+    database: Option<&str>,
+    input: &mut serde_json::Value,
+) {
+    let Some(database) = database.filter(|name| !name.trim().is_empty()) else {
+        return;
+    };
+    let Some(properties) = input_schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return;
+    };
+    if properties.contains_key("database") {
+        if let Some(input) = input.as_object_mut() {
+            input.insert(
+                "database".into(),
+                serde_json::Value::String(database.to_owned()),
+            );
+        }
+    }
+}
+
 /// 域内私有编排核心（原 `execute_driver_command_with_mode`，B2 域刀收编）：
 /// 解析驱动 → 策略校验（连接要求 / 保存对话框交互要求）→ 限额与信封目标
 /// 注入 → 输入校验与访问分级 → SQL 守卫（只读连接 / 安全模式 / 档位）→
@@ -107,6 +131,16 @@ pub(super) async fn run_driver_command(
             request.schema.as_deref(),
         );
     }
+
+    // Some non-SQL driver commands declare a database-scoped target (for
+    // example PostgreSQL `drop_schema`). Keep the request envelope as the
+    // authority and pass it only when the driver explicitly declares that
+    // input field; the driver then routes the command through its own pool.
+    inject_declared_database_target(
+        &definition.input_schema,
+        request.database.as_deref(),
+        &mut request.input,
+    );
 
     validate_command_input(&definition, &request.input).map_err(CommandError::Validation)?;
     check_command_access(&definition, access_level_for_mode(permission_mode))
@@ -186,6 +220,7 @@ pub(super) async fn run_driver_command(
                     record_sql_command_outcome(
                         state,
                         db_session_id.as_deref(),
+                        request.database.as_deref(),
                         sql,
                         true,
                         execution_time_ms,
@@ -216,6 +251,7 @@ pub(super) async fn run_driver_command(
                     record_sql_command_outcome(
                         state,
                         db_session_id.as_deref(),
+                        request.database.as_deref(),
                         sql,
                         false,
                         0,

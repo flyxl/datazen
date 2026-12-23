@@ -33,6 +33,7 @@ export function MainPage() {
   const connections = useConnectionStore((s) => s.connections);
   const connectionsLoaded = useConnectionStore((s) => s.connectionsLoaded);
   const loadError = useConnectionStore((s) => s.error);
+  const loading = useConnectionStore((s) => s.loading);
   const fetchConnections = useConnectionStore((s) => s.fetchConnections);
   const fetchGroups = useConnectionStore((s) => s.fetchGroups);
 
@@ -120,9 +121,19 @@ export function MainPage() {
         <div
           className="flex flex-1 flex-col items-center justify-center gap-4 px-6"
           data-testid="main-load-error"
+          aria-busy={loading}
         >
-          <p className="select-text text-center text-sm text-danger">{loadError}</p>
-          <Button data-testid="main-load-retry" onClick={() => void fetchConnections()}>
+          <p role="alert" className="select-text text-center text-sm text-danger">
+            {loadError}
+          </p>
+          <Button
+            data-testid="main-load-retry"
+            aria-disabled={loading || undefined}
+            className="aria-disabled:opacity-50"
+            onClick={() => {
+              if (!loading) void fetchConnections();
+            }}
+          >
             {t('common.retry')}
           </Button>
         </div>

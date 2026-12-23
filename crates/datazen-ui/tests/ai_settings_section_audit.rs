@@ -8,13 +8,13 @@
 //!
 //! Tester-written: the coder's module is treated as a black box.
 
-use rune::{col, Env, El, Runtime};
 use datazen_ui_api::{AiModelProfile, AiProviderType, AiSettingsConfig};
+use rune::{col, El, Env, Runtime};
 
+use datazen_ui::views::ai::use_model_profile_draft::{default_safety_gate, SafetyPresetKey};
 use datazen_ui::views::ai_settings_section::{
     AiSettingsSection, AiSettingsSectionState, EgressToggle, CONTEXT_DIR_SAVED_WINDOW,
 };
-use datazen_ui::views::ai::use_model_profile_draft::{default_safety_gate, SafetyPresetKey};
 
 /// A full api-shape profile (the ModelProfileListItem currency).
 fn profile(id: &str, name: &str, model: &str, is_default: Option<bool>) -> AiModelProfile {
@@ -118,7 +118,7 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             s.saved_dirs.push(dir);
             s.context_dir = s.saved_dirs.last().cloned().unwrap_or_default();
         })
-        .on_browse_context_dir(|s: &mut AuditState| s.browsed += 1)
+        .on_browse_context_dir(|s: &mut AuditState, _tx: &mut rune::Tx| s.browsed += 1)
         .on_open_context_dir(|s: &mut AuditState| s.opened_dir += 1)
         .on_add_model(|s: &mut AuditState| {
             s.adds += 1;
@@ -136,7 +136,7 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             s.actives_set.push(profile.id);
         })
         .on_delete_model(|s: &mut AuditState, id: String| s.deleted.push(id))
-        .on_toggle_strict_egress(|s: &mut AuditState, enabled: bool| {
+        .on_toggle_strict_egress(|s: &mut AuditState, enabled: bool, _title, _message| {
             match s.section.toggle_strict_egress(enabled, s.ai_strict_egress) {
                 EgressToggle::NeedsConfirm(_) => {}
                 EgressToggle::Apply(value) => {
@@ -160,7 +160,10 @@ fn rt(scene: AuditState) -> Runtime<AuditState> {
         scene,
         view,
         (960.0, 640.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt
@@ -240,7 +243,10 @@ fn add_and_edit_drive_the_dialog_state() {
     let p = profile("p1", "GPT", "gpt-4", None);
     state.begin_edit_model(&p);
     assert!(state.dialog_open);
-    assert_eq!(state.editing_profile.as_ref().map(|p| p.id.as_str()), Some("p1"));
+    assert_eq!(
+        state.editing_profile.as_ref().map(|p| p.id.as_str()),
+        Some("p1")
+    );
     state.close_model_dialog();
     assert!(!state.dialog_open);
     // React keeps `editingProfile` after close (a reopen needs an explicit
@@ -259,19 +265,34 @@ fn egress_toggle_confirms_only_the_true_to_false_edge() {
         EgressToggle::NeedsConfirm(_)
     ));
     // undefined -> false: no confirm (React's falsy check).
-    assert_eq!(state.toggle_strict_egress(false, None), EgressToggle::Apply(false));
+    assert_eq!(
+        state.toggle_strict_egress(false, None),
+        EgressToggle::Apply(false)
+    );
     // false -> false (already off): no confirm.
-    assert_eq!(state.toggle_strict_egress(false, Some(false)), EgressToggle::Apply(false));
+    assert_eq!(
+        state.toggle_strict_egress(false, Some(false)),
+        EgressToggle::Apply(false)
+    );
     // Any -> true: no confirm, direct apply.
-    assert_eq!(state.toggle_strict_egress(true, Some(false)), EgressToggle::Apply(true));
-    assert_eq!(state.toggle_strict_egress(true, None), EgressToggle::Apply(true));
+    assert_eq!(
+        state.toggle_strict_egress(true, Some(false)),
+        EgressToggle::Apply(true)
+    );
+    assert_eq!(
+        state.toggle_strict_egress(true, None),
+        EgressToggle::Apply(true)
+    );
 
     // The confirm's resolution: OK applies, Cancel does not.
     let mut state = AiSettingsSectionState::new();
     if let EgressToggle::NeedsConfirm(id) = state.toggle_strict_egress(false, Some(true)) {
         let _ = id;
     }
-    assert!(!state.resolve_egress_confirm(false), "cancel resolves, writes nothing");
+    assert!(
+        !state.resolve_egress_confirm(false),
+        "cancel resolves, writes nothing"
+    );
     assert!(state.egress_confirm.pending.is_none());
     if let EgressToggle::NeedsConfirm(_) = state.toggle_strict_egress(false, Some(true)) {}
     assert!(state.resolve_egress_confirm(true), "OK applies the write");
@@ -325,7 +346,10 @@ fn mount_with_config_lists_the_profiles() {
     assert!(has(&rt, "model-profile-item-p1"));
     assert!(has(&rt, "model-profile-item-p2"));
     assert_eq!(text_of(&rt, "ai-settings-section-configured"), "已配置");
-    assert_eq!(text_of(&rt, "ai-settings-section-error"), "provider rejected the key");
+    assert_eq!(
+        text_of(&rt, "ai-settings-section-error"),
+        "provider rejected the key"
+    );
     // All gated sections render now.
     assert!(has(&rt, "audit-context-settings"));
     assert!(has(&rt, "audit-skills"));
@@ -359,7 +383,7 @@ fn egress_disable_needs_the_warning_confirm() {
     scene.ai_strict_egress = Some(true);
     let mut rt = rt(scene);
     assert!(!has(&rt, "confirm-dialog"));
-    press(&mut rt, "ai-settings-section-egress");
+    press(&mut rt, "ai-settings-section-egress-switch");
     assert!(has(&rt, "confirm-dialog"), "the warning confirm mounts");
     assert!(rt.state.egress_writes.is_empty());
     // Cancel: no write, the confirm clears.
@@ -367,7 +391,7 @@ fn egress_disable_needs_the_warning_confirm() {
     assert!(!has(&rt, "confirm-dialog"));
     assert!(rt.state.egress_writes.is_empty());
     // Again, this time OK: one false write lands.
-    press(&mut rt, "ai-settings-section-egress");
+    press(&mut rt, "ai-settings-section-egress-switch");
     assert!(has(&rt, "confirm-dialog"));
     press(&mut rt, "confirm-dialog-ok");
     assert!(!has(&rt, "confirm-dialog"));
@@ -382,7 +406,7 @@ fn egress_enable_applies_directly() {
     let mut scene = AuditState::empty();
     scene.ai_strict_egress = Some(false);
     let mut rt = rt(scene);
-    press(&mut rt, "ai-settings-section-egress");
+    press(&mut rt, "ai-settings-section-egress-switch");
     assert!(!has(&rt, "confirm-dialog"));
     assert_eq!(rt.state.egress_writes, vec![true]);
     assert_eq!(rt.state.ai_strict_egress, Some(true));
@@ -395,7 +419,7 @@ fn egress_disable_from_undefined_applies_directly() {
     let mut scene = AuditState::empty();
     scene.ai_strict_egress = None;
     let mut rt = rt(scene);
-    press(&mut rt, "ai-settings-section-egress");
+    press(&mut rt, "ai-settings-section-egress-switch");
     assert!(!has(&rt, "confirm-dialog"));
     assert_eq!(rt.state.egress_writes, vec![false]);
 }
@@ -432,7 +456,9 @@ fn context_dir_row_saves_and_flips_the_label() {
 #[test]
 fn default_dir_lands_in_the_placeholder() {
     let mut scene = AuditState::empty();
-    scene.section.note_default_context_dir(Some("/default/ctx".to_owned()));
+    scene
+        .section
+        .note_default_context_dir(Some("/default/ctx".to_owned()));
     let rt = rt(scene);
     // The placeholder is the field's hint text (Rune TextField renders
     // it while the draft is empty).
@@ -450,7 +476,10 @@ fn default_dir_lands_in_the_placeholder() {
 fn row_actions_route_to_the_host() {
     let mut scene = AuditState::empty();
     scene.settings_config = Some(config(
-        vec![profile("p1", "GPT", "gpt-4", Some(true)), profile("p2", "Local", "llama", None)],
+        vec![
+            profile("p1", "GPT", "gpt-4", Some(true)),
+            profile("p2", "Local", "llama", None),
+        ],
         "p1",
     ));
     let mut rt = rt(scene);

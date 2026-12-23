@@ -171,7 +171,7 @@ export function TableFilterToolbar({
 
   return (
     <>
-      <div className="flex shrink-0 items-start gap-0.5 border-b border-edge px-2 py-0.5">
+      <div className="@container flex shrink-0 flex-wrap items-start gap-x-0.5 gap-y-2 border-b border-edge px-2 py-0.5">
         {children}
         <button
           type="button"
@@ -196,7 +196,7 @@ export function TableFilterToolbar({
           database={database}
           tableName={tableName}
         />
-        <div className="ml-1 flex min-w-0 flex-1 items-center">
+        <div className="ml-1 flex min-w-0 flex-1 items-center @max-[480px]:ml-0 @max-[480px]:basis-full">
           <input
             type="text"
             value={quickFilter}

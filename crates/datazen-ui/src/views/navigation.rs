@@ -8,6 +8,7 @@ use rune::{col, El};
 use std::rc::Rc;
 
 pub(crate) mod connection_menu;
+pub(crate) mod migration_menu;
 pub(crate) mod object_structure;
 pub(crate) mod saved_delete;
 pub(crate) mod saved_object_filter;
@@ -26,7 +27,9 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             on_collapse_all: Some(Rc::new(port_host::collapse_all)),
             on_import: Some(Rc::new(|state| {
                 super::navigator::connection_export_live::open_import(
-                    state, ImportSource::File, "navigator-import",
+                    state,
+                    ImportSource::File,
+                    "navigator-import",
                 );
             })),
             on_export: state.desktop.supports_native_connection_export().then(|| {
@@ -40,7 +43,8 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             })),
             on_collapse_sidebar: Some(Rc::new(|state| state.navigator_hidden = true)),
             on_search_values: state.available_navigator_value_search().map(|_| {
-                Rc::new(super::navigator::native_value_search::open) as Rc<dyn Fn(&mut AppState, &mut rune::Tx)>
+                Rc::new(super::navigator::native_value_search::open)
+                    as Rc<dyn Fn(&mut AppState, &mut rune::Tx)>
             }),
             ..Default::default()
         },

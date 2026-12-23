@@ -223,8 +223,10 @@ impl SqlEditor {
     }
 
     pub(crate) fn is_pristine_empty(&self) -> bool {
-        self.document.text.is_empty() && self.composition().is_none()
-            && self.undo_stack.is_empty() && self.redo_stack.is_empty()
+        self.document.text.is_empty()
+            && self.composition().is_none()
+            && self.undo_stack.is_empty()
+            && self.redo_stack.is_empty()
     }
 
     pub fn doc(&self) -> &str {
@@ -268,7 +270,10 @@ impl SqlEditor {
     }
 
     pub fn composition(&self) -> Option<&str> {
-        self.document.preedit().map(|(text, _)| text).or(self.composition.as_deref())
+        self.document
+            .preedit()
+            .map(|(text, _)| text)
+            .or(self.composition.as_deref())
     }
 
     pub fn focused(&self) -> bool {
@@ -324,30 +329,61 @@ impl SqlEditor {
     }
 
     pub(crate) fn alias_completion_serial(&self) -> Option<u64> {
-        self.completion.as_ref().and_then(|popup| popup.alias_serial)
+        self.completion
+            .as_ref()
+            .and_then(|popup| popup.alias_serial)
     }
 
-    pub(crate) fn show_alias_columns(&mut self, serial: u64, scope: CompletionScope,
-        start: usize, prefix: &str, columns: Vec<String>, policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+    pub(crate) fn show_alias_columns(
+        &mut self,
+        serial: u64,
+        scope: CompletionScope,
+        start: usize,
+        prefix: &str,
+        columns: Vec<String>,
+        policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+        table_prefix: Option<&str>,
     ) {
         use datazen_ui_api::NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
-        let dialect = crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id("sqlite");
-        let mut items: Vec<_> = columns.into_iter().filter(|name| !name.is_empty()
-            && starts_with_ignore_ascii_case(name, prefix)).flat_map(|name| {
-            let quoted = dialect.quote_identifier(&name);
-            let smart = if dialect.should_quote_identifier(&name) { quoted.clone() } else { name };
-            match policy {
-                Always => [Some(quoted), None],
-                Both => [Some(smart), Some(quoted)],
-                Unquoted => [Some(smart), None],
-            }
-        }).flatten().collect();
+        let dialect =
+            crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id(
+                "sqlite",
+            );
+        let mut items: Vec<_> = columns
+            .into_iter()
+            .filter(|name| !name.is_empty() && starts_with_ignore_ascii_case(name, prefix))
+            .flat_map(|name| {
+                let qualifier = table_prefix.map(|value| format!("{value}."));
+                let qualify = |identifier: String| {
+                    qualifier
+                        .as_ref()
+                        .map_or(identifier.clone(), |prefix| format!("{prefix}{identifier}"))
+                };
+                let quoted = qualify(dialect.quote_identifier(&name));
+                let smart = if dialect.should_quote_identifier(&name) {
+                    quoted.clone()
+                } else {
+                    qualify(name)
+                };
+                match policy {
+                    Always => [Some(quoted), None],
+                    Both => [Some(smart), Some(quoted)],
+                    Unquoted => [Some(smart), None],
+                }
+            })
+            .flatten()
+            .collect();
         items.sort_unstable();
         items.dedup();
         items.truncate(COMPLETION_LIMIT);
         self.completion = (!items.is_empty()).then(|| Completion {
-            start, prefix: prefix.to_owned(), items, selected: 0, scope: Some(scope),
-            function_applications: FunctionApplications::new(), alias_serial: Some(serial),
+            start,
+            prefix: prefix.to_owned(),
+            items,
+            selected: 0,
+            scope: Some(scope),
+            function_applications: FunctionApplications::new(),
+            alias_serial: Some(serial),
         });
     }
 
@@ -408,10 +444,13 @@ impl SqlEditor {
         if caret.anchor != caret.head
             || ((completion.scope.is_some() || function.is_some()) && self.selection.len() != 1)
             || self.composition().is_some()
-            || self.document.text.get(completion.start..caret.head) != Some(completion.prefix.as_str())
+            || self.document.text.get(completion.start..caret.head)
+                != Some(completion.prefix.as_str())
             || (function.is_some()
                 && !function_completion::plain_select_expression(
-                    &self.document.text, completion.start, &completion.prefix,
+                    &self.document.text,
+                    completion.start,
+                    &completion.prefix,
                 ))
         {
             return false;
@@ -448,8 +487,10 @@ impl SqlEditor {
             .take(COMPLETION_LIMIT)
             .map(|keyword| (*keyword).to_owned())
             .collect();
-        let function_applications = if query && self.selection.len() == 1
-            && caret.anchor == head && self.composition().is_none()
+        let function_applications = if query
+            && self.selection.len() == 1
+            && caret.anchor == head
+            && self.composition().is_none()
         {
             function_completion::applications(&self.document.text, start, prefix)
         } else {
@@ -478,12 +519,19 @@ impl SqlEditor {
     /// Replace the ordinary keyword popup only if this exact native catalog can
     /// actually offer a relation in a supported FROM or JOIN position.
     #[cfg(test)]
-    pub(crate) fn refresh_from_catalog(&mut self, scope: CompletionScope, catalog: &datazen_ui_api::Catalog) {
+    pub(crate) fn refresh_from_catalog(
+        &mut self,
+        scope: CompletionScope,
+        catalog: &datazen_ui_api::Catalog,
+    ) {
         self.refresh_from_catalog_with_policy(scope, catalog, None);
     }
 
     #[cfg(test)]
-    pub(crate) fn request_completion(&mut self, from: Option<(CompletionScope, &datazen_ui_api::Catalog)>) {
+    pub(crate) fn request_completion(
+        &mut self,
+        from: Option<(CompletionScope, &datazen_ui_api::Catalog)>,
+    ) {
         self.request_completion_with_policy(from, None);
     }
 
@@ -497,7 +545,9 @@ impl SqlEditor {
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition().is_some() {
             return;
         }
-        let Some((start, prefix)) = super::from_completion::from_prefix(&self.document.text, caret.head, false) else {
+        let Some((start, prefix)) =
+            super::from_completion::from_prefix(&self.document.text, caret.head, false)
+        else {
             return;
         };
         if let Some(completion) = catalog_completion(scope, catalog, start, prefix, policy) {
@@ -516,17 +566,29 @@ impl SqlEditor {
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition().is_some() {
             return;
         }
-        if let Some((start, prefix)) = super::from_completion::from_prefix(&self.document.text, caret.head, true) {
-            self.completion = from.and_then(|(scope, catalog)| catalog_completion(scope, catalog, start, prefix, policy));
+        if let Some((start, prefix)) =
+            super::from_completion::from_prefix(&self.document.text, caret.head, true)
+        {
+            self.completion = from.and_then(|(scope, catalog)| {
+                catalog_completion(scope, catalog, start, prefix, policy)
+            });
             return;
         }
-        let Some(before) = self.document.text.get(..caret.head) else { return };
-        let Some(after) = self.document.text.get(caret.head..) else { return };
+        let Some(before) = self.document.text.get(..caret.head) else {
+            return;
+        };
+        let Some(after) = self.document.text.get(caret.head..) else {
+            return;
+        };
         // Keep the independent keyword source conservative: no explicit
         // guesses inside quoted/comment/qualified input or mid-identifier.
         if before.contains(['\'', '"', '`', '#', '$', '[', ']', '\\', '.'])
-            || before.contains("--") || before.contains("/*")
-            || after.chars().next().is_some_and(super::from_completion::identifier_continuation)
+            || before.contains("--")
+            || before.contains("/*")
+            || after
+                .chars()
+                .next()
+                .is_some_and(super::from_completion::identifier_continuation)
         {
             self.completion_close();
             return;
@@ -648,7 +710,8 @@ impl SqlEditor {
         self.document.text = snapshot.doc;
         self.document_revision = self.document_revision.wrapping_add(1);
         self.selection = snapshot.selection;
-        self.bracket_closers.restore_survivors(snapshot.bracket_closers);
+        self.bracket_closers
+            .restore_survivors(snapshot.bracket_closers);
         self.keep_bracket_closers_on_main_line();
     }
 
@@ -692,7 +755,9 @@ impl SqlEditor {
     /// Blank selected ranges do not supply a SQL execution target.
     pub(crate) fn has_query_execution_selection(&self) -> bool {
         self.selection.ranges().iter().any(|range| {
-            !self.document.text[range.from()..range.to()].trim().is_empty()
+            !self.document.text[range.from()..range.to()]
+                .trim()
+                .is_empty()
         })
     }
 
@@ -713,12 +778,15 @@ impl SqlEditor {
         &self,
         resolve: impl FnOnce(&str) -> Result<Vec<std::ops::Range<usize>>, String>,
     ) -> Result<Option<String>, String> {
-        self.query_execution_text_with(|source| Some(resolve(source)), |source, mut range| {
-            if source.as_bytes().get(range.end) == Some(&b';') {
-                range.end += 1;
-            }
-            source[range].trim().to_owned()
-        })
+        self.query_execution_text_with(
+            |source| Some(resolve(source)),
+            |source, mut range| {
+                if source.as_bytes().get(range.end) == Some(&b';') {
+                    range.end += 1;
+                }
+                source[range].trim().to_owned()
+            },
+        )
     }
 
     fn query_execution_text_with(
@@ -731,7 +799,10 @@ impl SqlEditor {
             .ranges()
             .iter()
             .filter(|range| range.from() < range.to());
-        let target = self.has_query_execution_selection().then(|| selected.next()).flatten();
+        let target = self
+            .has_query_execution_selection()
+            .then(|| selected.next())
+            .flatten();
         if let Some(range) = target {
             if selected.next().is_some() {
                 return Err("Select one SQL statement before running.".into());
@@ -780,12 +851,13 @@ impl SqlEditor {
             return false;
         }
         let main = self.selection.main();
-        let start =
-            if main.from() != main.to() && self.document.text.get(main.from()..main.to()) == Some(needle) {
-                main.to()
-            } else {
-                main.head
-            };
+        let start = if main.from() != main.to()
+            && self.document.text.get(main.from()..main.to()) == Some(needle)
+        {
+            main.to()
+        } else {
+            main.head
+        };
         let found = self.document.text[start..]
             .find(needle)
             .map(|i| start + i)
@@ -808,7 +880,9 @@ impl SqlEditor {
     }
 
     pub(super) fn find_previous_from_bar(&mut self) -> bool {
-        if self.find_regex { return false; }
+        if self.find_regex {
+            return false;
+        }
         let needle = self.find_input.text.clone();
         self.find_dock_literal(&super::plain_find::decode_input(&needle), false)
     }
@@ -861,7 +935,9 @@ impl SqlEditor {
 
     /// The find bar's Find: read the bar's needle.
     pub fn find_from_bar(&mut self) -> bool {
-        if self.find_regex { return false; }
+        if self.find_regex {
+            return false;
+        }
         let needle = self.find_input.text.clone();
         self.find_dock_literal(&super::plain_find::decode_input(&needle), true)
     }
@@ -869,7 +945,9 @@ impl SqlEditor {
     /// The find bar's Replace: select the next occurrence or edit the one
     /// already selected. True means the dock should reveal the selection.
     pub fn replace_current_from_bar(&mut self) -> bool {
-        if self.find_regex { return false; }
+        if self.find_regex {
+            return false;
+        }
         let needle = self.find_input.text.clone();
         let replacement = self.replace_input.text.clone();
         self.replace_next_literal(
@@ -880,7 +958,9 @@ impl SqlEditor {
 
     /// The find bar's Replace all.
     pub fn replace_all_from_bar(&mut self) -> usize {
-        if self.find_regex { return 0; }
+        if self.find_regex {
+            return 0;
+        }
         let needle = self.find_input.text.clone();
         let replacement = self.replace_input.text.clone();
         self.replace_all_dock_literal(
@@ -903,7 +983,9 @@ impl SqlEditor {
 
     /// `Ime::Preedit`. Empty ends the composition and leaves the document alone.
     pub fn preedit(&mut self, text: &str) {
-        if text.is_empty() { self.document.cancel_composition(); }
+        if text.is_empty() {
+            self.document.cancel_composition();
+        }
         self.completion_close();
         self.composition = if text.is_empty() {
             None
@@ -986,7 +1068,11 @@ impl SqlEditor {
     }
 
     pub(super) fn splice_doc(&mut self, from: usize, to: usize, text: &str) {
-        if self.snippet_session.as_mut().is_some_and(|session| !session.map_edit(from, to, text.len())) {
+        if self
+            .snippet_session
+            .as_mut()
+            .is_some_and(|session| !session.map_edit(from, to, text.len()))
+        {
             self.snippet_session = None;
         }
         self.bracket_closers.map_edit(from, to, text.len());
@@ -1029,7 +1115,12 @@ fn catalog_completion(
     prefix: &str,
     policy: Option<CatalogQuotePolicy<'_>>,
 ) -> Option<Completion> {
-    let items = super::from_completion::relations_with_policy(catalog, &scope.target.database, prefix, policy);
+    let items = super::from_completion::relations_with_policy(
+        catalog,
+        &scope.target.database,
+        prefix,
+        policy,
+    );
     (!items.is_empty()).then(|| Completion {
         start,
         prefix: prefix.to_owned(),

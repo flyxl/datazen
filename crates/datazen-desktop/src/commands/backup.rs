@@ -4,6 +4,8 @@ use super::AppState;
 use datazen_driver_api::{ConnectionConfig, DatabaseDriver};
 use std::{path::PathBuf, sync::Arc};
 use tauri::{Emitter, State};
+mod restore_pick;
+pub use restore_pick::RestoreFilePick;
 pub(crate) fn parse_backup_options(
     options: &[String],
 ) -> Result<datazen_driver_api::BackupDumpOptions, CommandError> {
@@ -278,6 +280,26 @@ async fn pick_sql_open_path(app: &tauri::AppHandle) -> Result<Option<PathBuf>, C
     super::dialog::open_file(app, vec![("SQL".into(), vec!["sql".into()])]).await
 }
 
+#[tauri::command]
+pub async fn pick_restore_sql_file(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    db_session_id: String,
+    database: Option<String>,
+) -> Result<Option<RestoreFilePick>, CommandError> {
+    let Some(path) = pick_sql_open_path(&app).await? else {
+        return Ok(None);
+    };
+    restore_pick::prepare(window.label().into(), db_session_id, database, path)
+        .await
+        .map(Some)
+}
+
+#[tauri::command]
+pub async fn discard_restore_sql_file_pick(window: tauri::WebviewWindow, pick_token: String) {
+    restore_pick::discard(window.label(), &pick_token).await;
+}
+
 /// Native save dialog + database backup. Returns `true` if written.
 #[tauri::command]
 pub async fn backup_database(
@@ -332,17 +354,30 @@ pub async fn backup_database(
 #[tauri::command]
 pub async fn restore_sql_file(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     db_session_id: String,
     database: Option<String>,
     options: Option<Vec<String>>,
     override_path: Option<String>,
+    pick_token: Option<String>,
 ) -> Result<bool, CommandError> {
-    let input_path = match resolve_override_path(override_path, OVERRIDE_DISABLED_MSG)? {
-        Some(path) => Some(path),
-        None => pick_sql_open_path(&app).await?,
+    use super::restore_job::RestoreSource;
+    let input = if let Some(token) = pick_token {
+        if override_path.is_some() {
+            return Err(CommandError::Validation("Choose one restore input.".into()));
+        }
+        Some(RestoreSource::Staged(
+            restore_pick::take(window.label(), &token, &db_session_id, database.as_deref()).await?,
+        ))
+    } else {
+        match resolve_override_path(override_path, OVERRIDE_DISABLED_MSG)? {
+            Some(path) => Some(path),
+            None => pick_sql_open_path(&app).await?,
+        }
+        .map(RestoreSource::Path)
     };
-    let Some(input_path) = input_path else {
+    let Some(input) = input else {
         return Ok(false);
     };
     super::restore_job::restore_from_native_file(
@@ -350,7 +385,7 @@ pub async fn restore_sql_file(
         &app,
         &db_session_id,
         database,
-        input_path,
+        input,
         options,
     )
     .await?;

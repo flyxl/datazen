@@ -1,0 +1,477 @@
+//! Live host wiring for the React-port MCP Client settings section.
+
+use std::rc::Rc;
+
+use datazen_ui_api::{
+    AdapterDelivery, AdapterJob, McpServerConfig, McpServerTransport, NativeMcpClientAction,
+    NativeMcpClientInventoryError, NativeMcpClientSnapshot,
+};
+use rune::{tok, El, TextEdit};
+
+use super::mcp_client_section::McpClientSection;
+use super::mcp_client_section_state::{
+    McpClientSectionState, McpServerConfigVm, McpTransport, SavePlan,
+};
+use crate::{types::Section, AppState};
+
+fn from_config(config: McpServerConfig) -> McpServerConfigVm {
+    McpServerConfigVm {
+        id: config.id,
+        name: config.name,
+        transport: McpTransport::Stdio,
+        command: config.command.unwrap_or_default(),
+        args: config.args.unwrap_or_default(),
+        env: config.env.unwrap_or_default(),
+        enabled: config.enabled,
+        enabled_for_ai: config.enabled_for_ai.unwrap_or(true),
+    }
+}
+
+fn to_config(config: &McpServerConfigVm) -> McpServerConfig {
+    McpServerConfig {
+        id: config.id.clone(),
+        name: config.name.clone(),
+        transport: McpServerTransport::Stdio,
+        command: Some(config.command.clone()),
+        args: Some(config.args.clone()),
+        env: Some(config.env.clone()),
+        enabled: config.enabled,
+        enabled_for_ai: Some(config.enabled_for_ai),
+    }
+}
+
+pub(crate) fn enter(state: &mut AppState) {
+    state.native_mcp_client = McpClientSectionState::default();
+    match state.desktop.read_native_mcp_client_configs() {
+        Ok(configs) => {
+            state.native_mcp_client.available = true;
+            state.native_mcp_client.saved_configs = configs.into_iter().map(from_config).collect();
+            queue_action(state, NativeMcpClientAction::Refresh);
+        }
+        Err(NativeMcpClientInventoryError::UnsupportedHost) => {}
+        Err(_) => {
+            state.native_mcp_client.available = true;
+            state.native_mcp_client.mcp_error =
+                Some("Could not read saved MCP client settings.".to_owned());
+        }
+    }
+}
+
+pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    if !state.native_mcp_client.available {
+        return super::mcp_client_inventory_live::view(state, theme, dark);
+    }
+
+    let env_key: Rc<dyn for<'x> Fn(&'x mut AppState, usize) -> &'x mut TextEdit> =
+        Rc::new(|state: &mut AppState, index: usize| {
+            &mut state.native_mcp_client.env_rows[index].key
+        });
+    let env_value: Rc<dyn for<'x> Fn(&'x mut AppState, usize) -> &'x mut TextEdit> =
+        Rc::new(|state: &mut AppState, index: usize| {
+            &mut state.native_mcp_client.env_rows[index].value
+        });
+    let mut layer = Vec::new();
+    McpClientSection::new(
+        &state.native_mcp_client,
+        dark,
+        |state: &mut AppState| &mut state.native_mcp_client.draft.id,
+        |state: &mut AppState| &mut state.native_mcp_client.draft.name,
+        |state: &mut AppState| &mut state.native_mcp_client.draft.command,
+        |state: &mut AppState| &mut state.native_mcp_client.draft.args,
+        env_key,
+        env_value,
+    )
+    .on_connect(|state, id| queue_action(state, NativeMcpClientAction::Connect(id)))
+    .on_disconnect(|state, id| queue_action(state, NativeMcpClientAction::Disconnect(id)))
+    .on_toggle_enabled(toggle_enabled)
+    .on_draft_enabled(|state, enabled| state.native_mcp_client.set_draft_enabled(enabled))
+    .on_draft_enabled_for_ai(|state, enabled| {
+        state.native_mcp_client.set_draft_enabled_for_ai(enabled)
+    })
+    .on_edit(|state, id| {
+        if let Some(config) = state
+            .native_mcp_client
+            .saved_configs
+            .iter()
+            .find(|config| config.id == id)
+            .cloned()
+        {
+            state.native_mcp_client.start_edit(&config);
+        }
+    })
+    .on_delete(delete_config)
+    .on_add_server(|state| state.native_mcp_client.start_add())
+    .on_save(save_draft)
+    .on_cancel(|state| state.native_mcp_client.close_form())
+    .on_add_env(|state| state.native_mcp_client.add_env_row())
+    .on_remove_env(|state, index| state.native_mcp_client.remove_env_row(index))
+    .on_clear_mcp_error(|state| state.native_mcp_client.mcp_error = None)
+    .on_clear_server_error(|state, id| {
+        state.native_mcp_client.mcp_server_errors.remove(&id);
+    })
+    .on_toggle_tools(|state, id| state.native_mcp_client.toggle_server_tools(&id))
+    .build(&mut layer)
+}
+
+fn save_configs(state: &mut AppState, next: Vec<McpServerConfigVm>) -> bool {
+    let previous = state.native_mcp_client.saved_configs.clone();
+    let connected = state.native_mcp_client.mcp_servers.clone();
+    match state
+        .desktop
+        .save_native_mcp_client_configs(next.iter().map(to_config).collect())
+    {
+        Ok(()) => {
+            state.native_mcp_client.saved_configs = next.clone();
+            state.native_mcp_client.mcp_error = None;
+            for server in connected {
+                let old = previous.iter().find(|config| config.id == server.server_id);
+                let current = next.iter().find(|config| config.id == server.server_id);
+                if old != current || current.is_none_or(|config| !config.enabled) {
+                    queue_action(
+                        state,
+                        NativeMcpClientAction::Disconnect(server.server_id.clone()),
+                    );
+                    if old != current && current.is_some_and(|config| config.enabled) {
+                        queue_action(
+                            state,
+                            NativeMcpClientAction::Connect(server.server_id.clone()),
+                        );
+                    }
+                }
+            }
+            true
+        }
+        Err(error) => {
+            state.native_mcp_client.mcp_error = Some(match error {
+                NativeMcpClientInventoryError::UnreadableSettings => {
+                    "Could not save MCP client settings.".to_owned()
+                }
+                NativeMcpClientInventoryError::InvalidInventory => {
+                    "The MCP client settings are invalid.".to_owned()
+                }
+                NativeMcpClientInventoryError::UnsupportedHost => {
+                    "MCP client settings are unavailable in this host.".to_owned()
+                }
+            });
+            false
+        }
+    }
+}
+
+fn save_draft(state: &mut AppState) {
+    if let SavePlan::Save { next, .. } = state.native_mcp_client.begin_save() {
+        if save_configs(state, next) {
+            state.native_mcp_client.note_save_ok();
+        } else {
+            state.native_mcp_client.note_save_failed();
+        }
+    }
+}
+
+fn delete_config(state: &mut AppState, id: String) {
+    let plan = state.native_mcp_client.delete_plan(&id);
+    if save_configs(state, plan.next) {
+        state
+            .native_mcp_client
+            .mcp_server_errors
+            .remove(&plan.clear_server_error_id);
+    }
+}
+
+fn toggle_enabled(state: &mut AppState, id: String, enabled: bool) {
+    let next = state.native_mcp_client.toggle_enabled_plan(&id, enabled);
+    save_configs(state, next);
+}
+
+fn queue_action(state: &mut AppState, action: NativeMcpClientAction) {
+    let section = &mut state.native_mcp_client;
+    if section.pending_epoch.is_some() {
+        section.queued_actions.push(action);
+        return;
+    }
+    submit_action(state, action);
+}
+
+fn submit_action(state: &mut AppState, action: NativeMcpClientAction) {
+    let section = &mut state.native_mcp_client;
+    section.next_epoch = section.next_epoch.wrapping_add(1).max(1);
+    let epoch = section.next_epoch;
+    section.pending_epoch = Some(epoch);
+    if let NativeMcpClientAction::Connect(id) = &action {
+        section.mcp_connecting = true;
+        section.mcp_connecting_server_id = Some(id.clone());
+        section.mcp_server_errors.remove(id);
+        section.mcp_error = None;
+    }
+    let accepted = state
+        .desktop
+        .begin_job(AdapterJob::NativeMcpClient { epoch, action });
+    if !accepted {
+        section.pending_epoch = None;
+        section.mcp_connecting = false;
+        section.mcp_connecting_server_id = None;
+        section.mcp_error = Some("The MCP client worker is unavailable.".to_owned());
+    }
+}
+
+pub(crate) fn deliver(
+    state: &mut AppState,
+    epoch: u64,
+    action: NativeMcpClientAction,
+    result: Result<NativeMcpClientSnapshot, String>,
+) {
+    let section = &mut state.native_mcp_client;
+    if section.pending_epoch != Some(epoch) {
+        return;
+    }
+    section.pending_epoch = None;
+    section.mcp_connecting = false;
+    section.mcp_connecting_server_id = None;
+    match result {
+        Ok(snapshot) => {
+            section.deliver_servers(
+                snapshot
+                    .servers
+                    .into_iter()
+                    .map(|server| datazen_ui_api::WebMcpConnectedServer {
+                        server_id: server.server_id,
+                        server_name: server.server_name,
+                        tool_count: server.tools_count,
+                    })
+                    .collect(),
+            );
+            section.deliver_tools(
+                snapshot
+                    .tools
+                    .into_iter()
+                    .map(|tool| datazen_ui_api::WebMcpToolInfo {
+                        server_id: tool.server_id,
+                        server_name: tool.server_name,
+                        tool_name: tool.tool_name,
+                        qualified_name: tool.qualified_name,
+                        description: tool.description,
+                        input_schema: tool.input_schema,
+                    })
+                    .collect(),
+            );
+            if let NativeMcpClientAction::Connect(id) = &action {
+                section.mcp_server_errors.remove(id);
+            }
+            section.mcp_error = None;
+        }
+        Err(error) => match action {
+            NativeMcpClientAction::Connect(id) => {
+                section.mcp_server_errors.insert(id, error);
+            }
+            NativeMcpClientAction::Refresh | NativeMcpClientAction::Disconnect(_) => {
+                section.mcp_error = Some(error);
+            }
+        },
+    }
+    if let Some(next) =
+        (!section.queued_actions.is_empty()).then(|| section.queued_actions.remove(0))
+    {
+        submit_action(state, next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::{
+        AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
+        McpClientStatus, NativeMcpClientInventoryError, NativeMcpClientSnapshot, TablePage,
+    };
+    use rune::{Env, Runtime};
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Fixture {
+        configs: Rc<RefCell<Vec<McpServerConfig>>>,
+        jobs: Rc<RefCell<Vec<AdapterJob>>>,
+    }
+
+    impl DesktopAdapter for Fixture {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not used".into())
+        }
+
+        fn read_native_mcp_client_configs(
+            &self,
+        ) -> Result<Vec<McpServerConfig>, NativeMcpClientInventoryError> {
+            Ok(self.configs.borrow().clone())
+        }
+
+        fn save_native_mcp_client_configs(
+            &mut self,
+            configs: Vec<McpServerConfig>,
+        ) -> Result<(), NativeMcpClientInventoryError> {
+            *self.configs.borrow_mut() = configs;
+            Ok(())
+        }
+
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            self.jobs.borrow_mut().push(job);
+            true
+        }
+    }
+
+    fn press(rt: &mut Runtime<AppState>, key: &str) {
+        rt.settle_all();
+        rt.frame(0.0);
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("missing pressable {key}"));
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..24 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn actual_settings_route_saves_config_and_delivers_live_tools() {
+        let configs = Rc::new(RefCell::new(Vec::new()));
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.desktop = Box::new(Fixture {
+            configs: configs.clone(),
+            jobs: jobs.clone(),
+        });
+        state.active = Section::Settings;
+        state.set_settings_section("mcpClient");
+        let mut rt = Runtime::new(
+            state,
+            crate::app::view,
+            (960.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        assert!(rt.find("mcp-client-section").is_some());
+        let (epoch, action) = match jobs.borrow_mut().remove(0) {
+            AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
+            _ => panic!("unexpected MCP client initialization job"),
+        };
+        rt.update(|state, _| {
+            state.deliver_host_job(AdapterDelivery::NativeMcpClient {
+                epoch,
+                action,
+                result: Ok(NativeMcpClientSnapshot::default()),
+            })
+        });
+        rt.frame(1.0 / 60.0);
+
+        press(&mut rt, "mcp-add-server");
+        assert!(
+            rt.state.native_mcp_client.show_form,
+            "add action opens the form"
+        );
+        rt.state.native_mcp_client.draft.id = rune::TextEdit::new("fixture");
+        rt.state.native_mcp_client.draft.name = rune::TextEdit::new("Fixture server");
+        rt.state.native_mcp_client.draft.command = rune::TextEdit::new("/usr/bin/python3");
+        rt.frame(1.0 / 60.0);
+        assert!(
+            !rt.state.native_mcp_client.save_disabled(),
+            "valid fixture can be saved"
+        );
+        press(&mut rt, "mcp-save");
+        assert_eq!(configs.borrow().len(), 1);
+        assert!(!rt.state.native_mcp_client.show_form);
+        assert!(rt.find("mcp-config-connect-fixture").is_some());
+
+        press(&mut rt, "mcp-config-connect-fixture");
+        let (epoch, action) = match jobs.borrow_mut().remove(0) {
+            AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
+            _ => panic!("unexpected MCP client connect job"),
+        };
+        assert_eq!(action, NativeMcpClientAction::Connect("fixture".into()));
+        rt.update(|state, _| {
+            state.deliver_host_job(AdapterDelivery::NativeMcpClient {
+                epoch,
+                action,
+                result: Ok(NativeMcpClientSnapshot {
+                    servers: vec![McpClientStatus {
+                        server_id: "fixture".into(),
+                        server_name: "Fixture server".into(),
+                        tools_count: 1,
+                    }],
+                    tools: vec![datazen_ui_api::McpToolInfo {
+                        server_id: "fixture".into(),
+                        server_name: "Fixture server".into(),
+                        tool_name: "fixture_echo".into(),
+                        qualified_name: "mcp/fixture/fixture_echo".into(),
+                        description: Some("Synthetic local tool".into()),
+                        input_schema: serde_json::json!({"type":"object"}),
+                    }],
+                }),
+            })
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.native_mcp_client.mcp_servers.len(), 1);
+        assert!(
+            rt.find("mcp-runtime-server-fixture").is_some(),
+            "runtime keys: {:?}",
+            rt.elements()
+                .iter()
+                .filter_map(|element| element.key.as_deref())
+                .filter(|key| key.contains("runtime") || key.contains("fixture"))
+                .collect::<Vec<_>>()
+        );
+        press(&mut rt, "mcp-server-tools-toggle-fixture");
+        assert!(rt
+            .find("mcp-server-tool-mcp/fixture/fixture_echo")
+            .is_some());
+
+        press(&mut rt, "mcp-server-disconnect-fixture");
+        let (epoch, action) = match jobs.borrow_mut().remove(0) {
+            AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
+            _ => panic!("unexpected MCP client disconnect job"),
+        };
+        assert_eq!(action, NativeMcpClientAction::Disconnect("fixture".into()));
+        rt.update(|state, _| {
+            state.deliver_host_job(AdapterDelivery::NativeMcpClient {
+                epoch,
+                action,
+                result: Ok(NativeMcpClientSnapshot::default()),
+            })
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.native_mcp_client.mcp_servers.is_empty());
+        assert!(rt.find("mcp-config-connect-fixture").is_some());
+
+        press(&mut rt, "mcp-config-connect-fixture");
+        let (epoch, action) = match jobs.borrow_mut().remove(0) {
+            AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
+            _ => panic!("unexpected MCP client failed-connect job"),
+        };
+        rt.update(|state, _| {
+            state.deliver_host_job(AdapterDelivery::NativeMcpClient {
+                epoch,
+                action,
+                result: Err("synthetic isolated failure".into()),
+            })
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("mcp-config-error-fixture").is_some());
+        assert!(rt.find("mcp-config-reconnect-fixture").is_some());
+    }
+}

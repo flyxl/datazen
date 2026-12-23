@@ -355,4 +355,3 @@ impl AiChatMessageListState {
         self.unread_count = 0;
     }
 }
-

@@ -15,10 +15,9 @@ impl EditorSessionController {
         result: Result<SubmissionToken, SessionError>,
     ) -> Vec<SessionEffect> {
         // The open's token -> request open.
-        let is_open_token = self
-            .opening
-            .as_ref()
-            .is_some_and(|opening| opening.call_id == call_id && opening.phase == OpenPhase::AwaitToken);
+        let is_open_token = self.opening.as_ref().is_some_and(|opening| {
+            opening.call_id == call_id && opening.phase == OpenPhase::AwaitToken
+        });
         if is_open_token {
             return match result {
                 Ok(token) => {
@@ -32,10 +31,17 @@ impl EditorSessionController {
                         owner: self.owner.clone(),
                         idempotency_key: token.idempotency_key.clone(),
                     };
-                    vec![SessionEffect::Open { call_id: id, request, token }]
+                    vec![SessionEffect::Open {
+                        call_id: id,
+                        request,
+                        token,
+                    }]
                 }
                 Err(error) => {
-                    let resume = self.opening.as_ref().is_some_and(|opening| opening.resume_op);
+                    let resume = self
+                        .opening
+                        .as_ref()
+                        .is_some_and(|opening| opening.resume_op);
                     self.opening = None;
                     if resume {
                         self.last_result = Some(Err(error));
@@ -49,7 +55,12 @@ impl EditorSessionController {
         // The current operation's token -> its main call.
         let op_ctx = self.current.as_ref().and_then(|op| {
             if op.call_id == call_id && op.phase == Phase::IssueToken {
-                Some((op.kind, op.session.clone(), op.call.clone(), op.desired.clone()))
+                Some((
+                    op.kind,
+                    op.session.clone(),
+                    op.call.clone(),
+                    op.desired.clone(),
+                ))
             } else {
                 None
             }
@@ -79,7 +90,10 @@ impl EditorSessionController {
                             request: ExecuteRequest {
                                 handle: session.handle.clone(),
                                 expected_context_revision: session.context_revision.clone(),
-                                call: call.unwrap_or(CommandCall { command: String::new(), input: String::new() }),
+                                call: call.unwrap_or(CommandCall {
+                                    command: String::new(),
+                                    input: String::new(),
+                                }),
                                 idempotency_key: key,
                             },
                             token,
@@ -109,12 +123,19 @@ impl EditorSessionController {
         }
 
         // A public cancel awaiting its token.
-        if let Some(PublicCall::CancelAwaitToken { execution_id }) = self.pending_public.get(&call_id).cloned() {
+        if let Some(PublicCall::CancelAwaitToken { execution_id }) =
+            self.pending_public.get(&call_id).cloned()
+        {
             self.pending_public.remove(&call_id);
             if let Ok(token) = result {
                 let id = self.alloc_call_id();
-                self.pending_public.insert(id, PublicCall::CancelAwaitResult);
-                return vec![SessionEffect::Cancel { call_id: id, execution_id, token }];
+                self.pending_public
+                    .insert(id, PublicCall::CancelAwaitResult);
+                return vec![SessionEffect::Cancel {
+                    call_id: id,
+                    execution_id,
+                    token,
+                }];
             }
         }
         Vec::new()
@@ -127,14 +148,16 @@ impl EditorSessionController {
         call_id: u64,
         result: Result<OpenSessionReceipt, SessionError>,
     ) -> Vec<SessionEffect> {
-        let is_open = self
-            .opening
-            .as_ref()
-            .is_some_and(|opening| opening.call_id == call_id && opening.phase == OpenPhase::AwaitOpen);
+        let is_open = self.opening.as_ref().is_some_and(|opening| {
+            opening.call_id == call_id && opening.phase == OpenPhase::AwaitOpen
+        });
         if !is_open {
             return Vec::new();
         }
-        let resume = self.opening.as_ref().is_some_and(|opening| opening.resume_op);
+        let resume = self
+            .opening
+            .as_ref()
+            .is_some_and(|opening| opening.resume_op);
         match result {
             Ok(receipt) => {
                 self.session = Some(receipt.session.clone());
@@ -144,7 +167,9 @@ impl EditorSessionController {
                 let mut effects = Vec::new();
                 if !self.page_closer_armed {
                     self.page_closer_armed = true;
-                    effects.push(SessionEffect::RegisterPageCloser { controller_id: self.id });
+                    effects.push(SessionEffect::RegisterPageCloser {
+                        controller_id: self.id,
+                    });
                 }
                 self.publish();
                 if resume && self.session.is_some() {
@@ -195,7 +220,11 @@ impl EditorSessionController {
         if !matches {
             return Vec::new();
         }
-        let handle = self.current.as_ref().and_then(|op| op.session.as_ref()).map(|session| session.handle.clone());
+        let handle = self
+            .current
+            .as_ref()
+            .and_then(|op| op.session.as_ref())
+            .map(|session| session.handle.clone());
         let mut effects = Vec::new();
         match result {
             Ok(receipt) => {
@@ -225,7 +254,10 @@ impl EditorSessionController {
         if !matches {
             return Vec::new();
         }
-        let previous_handle = self.current.as_ref().and_then(|op| op.previous_handle.clone());
+        let previous_handle = self
+            .current
+            .as_ref()
+            .and_then(|op| op.previous_handle.clone());
         let mut effects = Vec::new();
         match result {
             Ok(receipt) => {
@@ -304,7 +336,10 @@ impl EditorSessionController {
             // Best effort: every outcome is swallowed.
             return self.advance_queue();
         }
-        if matches!(self.pending_public.get(&call_id), Some(PublicCall::PageUnload)) {
+        if matches!(
+            self.pending_public.get(&call_id),
+            Some(PublicCall::PageUnload)
+        ) {
             self.pending_public.remove(&call_id);
         }
         Vec::new()
@@ -387,7 +422,10 @@ impl EditorSessionController {
         call_id: u64,
         result: Result<CancelReceipt, SessionError>,
     ) -> Vec<SessionEffect> {
-        if !matches!(self.pending_public.remove(&call_id), Some(PublicCall::CancelAwaitResult)) {
+        if !matches!(
+            self.pending_public.remove(&call_id),
+            Some(PublicCall::CancelAwaitResult)
+        ) {
             return Vec::new();
         }
         self.last_result = Some(result.map(OpResult::Cancel));

@@ -11,6 +11,16 @@ import { commandResultColumns, commandResultRows } from '../../lib/processListRe
 import type { QueryResult, Value, ColumnInfo } from '../../types';
 import { Spinner } from '../../components/ui/Spinner';
 
+const PROCESS_COLUMN_WIDTHS: Record<string, number> = {
+  pid: 62,
+  user: 88,
+  database: 92,
+  client: 100,
+  state: 68,
+  query: 120,
+  durationMs: 76,
+};
+
 export interface ProcessListCache {
   rows: (string | number | boolean | null)[][];
   columns?: { name: string; dataType: string; nullable?: boolean }[];
@@ -19,6 +29,7 @@ export interface ProcessListCache {
 interface ProcessListViewProps {
   dbSessionId: string;
   connectionName?: string;
+  readOnly?: boolean;
   /** 面板 id（用于把加载的数据写回对应 tab）。 */
   panelId?: string;
   /** 该 tab 已缓存的数据；用于首帧直接展示，随后总是重新拉取以保证最新。 */
@@ -57,6 +68,7 @@ function queryResultToPanelData(result: QueryResult | null): ProcessListCache | 
 export function ProcessListView({
   dbSessionId,
   connectionName,
+  readOnly = false,
   initialData,
   onDataChange,
 }: ProcessListViewProps) {
@@ -101,9 +113,20 @@ export function ProcessListView({
   }, [dbSessionId]);
 
   const columns: ColumnDef[] = useMemo(() => {
-    if (!result) return commandResultColumns([], t);
-    return commandResultColumns(result.columns, t);
+    if (!result) return commandResultColumns([], t, false);
+    return commandResultColumns(result.columns, t, false);
   }, [result, t]);
+
+  const initialWidths = useMemo(
+    () =>
+      Object.fromEntries(
+        columns.flatMap(({ id, name }) => {
+          const width = PROCESS_COLUMN_WIDTHS[id];
+          return width ? [[name, width]] : [];
+        }),
+      ),
+    [columns],
+  );
 
   const pidColumnIndex = useMemo(() => {
     if (!result) return -1;
@@ -111,10 +134,10 @@ export function ProcessListView({
   }, [result]);
 
   const handleKill = useCallback(async () => {
-    if (!result || highlightedRow == null || pidColumnIndex < 0) return;
+    if (readOnly || !result || highlightedRow == null || pidColumnIndex < 0) return;
     const pidValue = result.rows[highlightedRow]?.[pidColumnIndex];
     const pid = typeof pidValue === 'number' ? pidValue : Number(pidValue);
-    if (!Number.isFinite(pid)) return;
+    if (!Number.isSafeInteger(pid) || pid <= 0) return;
 
     const targetContext = [connectionName, `${t('processList.colPid')}: ${pid}`]
       .filter(Boolean)
@@ -130,18 +153,33 @@ export function ProcessListView({
     setKilling(true);
     setError(null);
     try {
-      await driverCommands.execute({
+      const response = await driverCommands.execute({
         dbSessionId,
         command: 'kill_process',
         input: { pid, force: true },
       });
+      const result = response.data;
+      if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+        setError(t('common.operationFailed'));
+        return;
+      }
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setKilling(false);
     }
-  }, [confirmKill, dbSessionId, highlightedRow, load, pidColumnIndex, result, t]);
+  }, [
+    confirmKill,
+    connectionName,
+    dbSessionId,
+    highlightedRow,
+    load,
+    pidColumnIndex,
+    readOnly,
+    result,
+    t,
+  ]);
 
   const rows = (result?.rows ?? []) as Value[][];
 
@@ -163,16 +201,18 @@ export function ProcessListView({
         >
           {loading ? <Spinner size="md" /> : <RefreshCw className="h-3.5 w-3.5" />}
         </Button>
-        <Button
-          variant="ghost"
-          className="h-7 gap-1 !px-2 text-xs"
-          title={t('processList.kill')}
-          disabled={killing || highlightedRow == null || pidColumnIndex < 0}
-          onClick={() => void handleKill()}
-        >
-          {killing ? <Spinner size="md" /> : <Skull className="h-3.5 w-3.5" />}
-          {t('processList.kill')}
-        </Button>
+        {!readOnly && (
+          <Button
+            variant="ghost"
+            className="h-7 gap-1 !px-2 text-xs"
+            title={t('processList.kill')}
+            disabled={killing || highlightedRow == null || pidColumnIndex < 0}
+            onClick={() => void handleKill()}
+          >
+            {killing ? <Spinner size="md" /> : <Skull className="h-3.5 w-3.5" />}
+            {t('processList.kill')}
+          </Button>
+        )}
       </div>
       {error && (
         <div className="border-b border-edge px-3 py-2">
@@ -182,7 +222,9 @@ export function ProcessListView({
       <div className="min-h-0 flex-1">
         <DataTable
           columns={columns}
+          persistedColumnWidths={initialWidths}
           rows={rows}
+          showRowNumbers={false}
           highlightedRow={highlightedRow}
           onRowClick={(row) => setHighlightedRow(row)}
         />

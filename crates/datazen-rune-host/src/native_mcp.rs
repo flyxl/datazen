@@ -71,6 +71,7 @@ impl Settings {
 pub struct Listener {
     cancel: CancellationToken,
     thread: Option<JoinHandle<()>>,
+    pub(crate) port: u16,
 }
 
 impl Drop for Listener {
@@ -133,6 +134,7 @@ pub(crate) fn start(
     Ok(Some(Listener {
         cancel,
         thread: Some(thread),
+        port,
     }))
 }
 
@@ -152,11 +154,33 @@ pub fn generate_token(data_dir: &Path) -> Result<String, &'static str> {
     let error = "Could not write the MCP token hash.";
     std::fs::create_dir_all(data_dir).map_err(|_| error)?;
     let mut file = tempfile::NamedTempFile::new_in(data_dir).map_err(|_| error)?;
-    serde_json::to_writer(&mut file, &serde_json::json!({"hash": hash})).map_err(|_| error)?;
+    let last4 = token.get(token.len().saturating_sub(4)..).ok_or(error)?;
+    serde_json::to_writer(
+        &mut file,
+        &serde_json::json!({"hash": hash, "last4": last4}),
+    )
+    .map_err(|_| error)?;
     file.flush().map_err(|_| error)?;
     file.as_file().sync_all().map_err(|_| error)?;
     file.persist(data_dir.join(TOKEN_FILE)).map_err(|_| error)?;
     Ok(token)
+}
+
+pub(crate) fn token_file_snapshot(data_dir: &Path) -> Result<Vec<u8>, &'static str> {
+    std::fs::read(data_dir.join(TOKEN_FILE)).map_err(|_| "Could not read the MCP token file.")
+}
+
+pub(crate) fn restore_token_file(data_dir: &Path, contents: &[u8]) -> Result<(), &'static str> {
+    use std::io::Write as _;
+
+    let error = "Could not restore the MCP token file.";
+    std::fs::create_dir_all(data_dir).map_err(|_| error)?;
+    let mut file = tempfile::NamedTempFile::new_in(data_dir).map_err(|_| error)?;
+    file.write_all(contents).map_err(|_| error)?;
+    file.flush().map_err(|_| error)?;
+    file.as_file().sync_all().map_err(|_| error)?;
+    file.persist(data_dir.join(TOKEN_FILE)).map_err(|_| error)?;
+    Ok(())
 }
 
 fn read_token_hash(data_dir: &Path) -> Result<[u8; 32], &'static str> {
@@ -179,6 +203,21 @@ fn read_token_hash(data_dir: &Path) -> Result<[u8; 32], &'static str> {
         *byte = u8::from_str_radix(pair, 16).map_err(|_| error)?;
     }
     Ok(hash)
+}
+
+pub(crate) fn token_configured(data_dir: &Path) -> bool {
+    read_token_hash(data_dir).is_ok()
+}
+
+pub(crate) fn token_last4(data_dir: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct StoredToken {
+        last4: String,
+    }
+
+    let token: StoredToken =
+        serde_json::from_slice(&std::fs::read(data_dir.join(TOKEN_FILE)).ok()?).ok()?;
+    (token.last4.len() == 4 && token.last4.is_ascii()).then_some(token.last4)
 }
 
 fn token_hash(token: &str) -> Option<[u8; 32]> {
@@ -277,13 +316,15 @@ pub(crate) fn collect_connection_impact(
 
     fn read_allowlist(data_dir: &Path) -> Option<Vec<String>> {
         const MAX_SETTINGS: u64 = 4 * 1024 * 1024;
-        let file = match std::fs::OpenOptions::new().read(true)
+        let file = match std::fs::OpenOptions::new()
+            .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(crate::settings::settings_path(data_dir)) {
-                Ok(file) => file,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
-                Err(_) => return None,
-            };
+            .open(crate::settings::settings_path(data_dir))
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+            Err(_) => return None,
+        };
         if !file.metadata().ok()?.is_file() {
             return None;
         }
@@ -294,7 +335,11 @@ pub(crate) fn collect_connection_impact(
         }
         // Direct typed parsing rejects duplicate recognized properties,
         // unlike deserializing into a generic JSON object first.
-        Some(serde_json::from_slice::<Settings>(&bytes).ok()?.mcp_allowed_connection_ids)
+        Some(
+            serde_json::from_slice::<Settings>(&bytes)
+                .ok()?
+                .mcp_allowed_connection_ids,
+        )
     }
 
     let coverage = match read_allowlist(data_dir) {
@@ -312,6 +357,8 @@ pub(crate) fn collect_connection_impact(
         }
         _ => ReferenceCoverage::Unavailable,
     };
-    impact.coverage.insert(ReferenceKind::McpPermission, coverage);
+    impact
+        .coverage
+        .insert(ReferenceKind::McpPermission, coverage);
     impact.sort_and_dedup();
 }

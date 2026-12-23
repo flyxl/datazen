@@ -476,9 +476,7 @@ pub struct PreparedExport {
 /// has more than one file and they are not all `.sql` (a multi-file
 /// non-SQL export has nowhere to go as a single file). A single file, or
 /// several `.sql` files, merge into one target instead.
-pub fn prepare_export(
-    request: &TablesExportRequest,
-) -> Result<PreparedExport, ExportPlanError> {
+pub fn prepare_export(request: &TablesExportRequest) -> Result<PreparedExport, ExportPlanError> {
     let plans = build_file_plans(request)?;
     if plans.is_empty() {
         return Err(ExportPlanError::NoTables);
@@ -494,10 +492,7 @@ pub fn prepare_export(
 /// (`build_file_plans` emits only `{table}.sql` plans), so it is `.sql`
 /// whatever the data format says; a zip container is `.zip`; everything
 /// else keeps the data format's extension.
-pub fn default_export_extension(
-    request: &TablesExportRequest,
-    use_zip: bool,
-) -> &'static str {
+pub fn default_export_extension(request: &TablesExportRequest, use_zip: bool) -> &'static str {
     if use_zip {
         "zip"
     } else if request.mode == ExportMode::StructureOnly {

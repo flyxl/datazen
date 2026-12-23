@@ -8,7 +8,7 @@ use datazen_ui_api::{
 };
 use std::{
     cell::OnceCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
 };
 
 #[derive(Default)]
@@ -90,6 +90,7 @@ pub(crate) fn edge(index: usize, relation: &ErPredictedRelation) -> Option<Graph
 
 pub(crate) fn styles(
     relations: &[ErPredictedRelation],
+    drawn_edges: &HashSet<&str>,
     dark: bool,
 ) -> HashMap<String, crate::graph_canvas::DashedEdge> {
     use crate::graph_canvas::DashedEdge;
@@ -97,7 +98,11 @@ pub(crate) fn styles(
     relations
         .iter()
         .enumerate()
-        .map(|(index, r)| {
+        .filter_map(|(index, r)| {
+            let id = edge_id(index);
+            if !drawn_edges.contains(id.as_str()) {
+                return None;
+            }
             let (on, off) = super::er_relation_legend::PREDICTED_DASH;
             let style = if r.ambiguous {
                 DashedEdge {
@@ -112,7 +117,7 @@ pub(crate) fn styles(
                     off,
                 }
             };
-            (edge_id(index), style)
+            Some((id, style))
         })
         .collect()
 }

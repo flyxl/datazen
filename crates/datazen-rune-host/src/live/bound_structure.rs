@@ -72,7 +72,9 @@ pub(super) async fn read(
             }
         });
     let result = match schema {
-        Ok(schema) => structure_with_ddl(driver, handle, &bound.table, target.clone(), schema, kind).await,
+        Ok(schema) => {
+            structure_with_ddl(driver, handle, &bound.table, target.clone(), schema, kind).await
+        }
         Err(error) if kind == "view" => TableStructure {
             ddl: read_relation_ddl(driver.as_ref(), &handle, &bound.table, &target, kind).await,
             column_error: Some(error),
@@ -86,7 +88,6 @@ pub(super) async fn read(
     }
     Ok(result)
 }
-
 
 // The worksheet never receives schema/DDL, table rows, or another session's
 // cached result; this request is intentionally SQLite tables only.
@@ -104,11 +105,25 @@ pub(super) async fn read_query_columns(
             return Err(STALE.into());
         }
         let driver = guard.driver.clone().ok_or(STALE)?;
-        if driver.driver_type().as_str() != "sqlite" { return Err(STALE.into()); }
-        (owner, resolve(bound, &guard).ok_or(STALE)?, driver, guard.handle.clone().ok_or(STALE)?)
+        if driver.driver_type().as_str() != "sqlite" {
+            return Err(STALE.into());
+        }
+        (
+            owner,
+            resolve(bound, &guard).ok_or(STALE)?,
+            driver,
+            guard.handle.clone().ok_or(STALE)?,
+        )
     };
-    let (columns, _) = driver.get_columns(&handle, &bound.table, &target.database, target.schema.as_deref())
-        .await.map_err(|_| "Could not read completion columns.")?;
+    let (columns, _) = driver
+        .get_columns(
+            &handle,
+            &bound.table,
+            &target.database,
+            target.schema.as_deref(),
+        )
+        .await
+        .map_err(|_| "Could not read completion columns.")?;
     let guard = live.lock().map_err(|_| STALE)?;
     if QueuedSqlAdmission::snapshot(&guard).as_ref() != Some(&owner)
         || resolve(bound, &guard).as_ref() != Some(&target)

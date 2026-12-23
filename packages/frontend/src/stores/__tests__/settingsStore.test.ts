@@ -105,6 +105,37 @@ describe('settingsStore', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
+  it('serializes overlapping setting saves so later updates keep earlier fields', async () => {
+    let releaseFirstSave: (() => void) | undefined;
+    const firstSaveGate = new Promise<void>((resolve) => {
+      releaseFirstSave = resolve;
+    });
+    mockSettingsCommands.saveSettings
+      .mockImplementationOnce(async () => firstSaveGate)
+      .mockResolvedValue(undefined);
+
+    const firstUpdate = useSettingsStore
+      .getState()
+      .updateSettings({ editorCompletionIncludeTablePrefix: false });
+    await vi.waitFor(() => expect(mockSettingsCommands.saveSettings).toHaveBeenCalledTimes(1));
+
+    const secondUpdate = useSettingsStore.getState().updateSettings({ enableFkPrediction: true });
+    expect(mockSettingsCommands.saveSettings).toHaveBeenCalledTimes(1);
+
+    releaseFirstSave?.();
+    await Promise.all([firstUpdate, secondUpdate]);
+
+    const secondSavedSettings = mockSettingsCommands.saveSettings.mock.calls[1]?.[0] as {
+      editorCompletionIncludeTablePrefix: boolean;
+      enableFkPrediction: boolean;
+    };
+    expect(secondSavedSettings).toMatchObject({
+      editorCompletionIncludeTablePrefix: false,
+      enableFkPrediction: true,
+    });
+    expect(useSettingsStore.getState().settings).toMatchObject(secondSavedSettings);
+  });
+
   it('loadSettings preserves a saved non-builtin language code (e.g. installed language pack)', async () => {
     mockSettingsCommands.getSettings.mockResolvedValueOnce({
       theme: { mode: 'light', packId: null },

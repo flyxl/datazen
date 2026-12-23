@@ -42,7 +42,7 @@
 use crate::ai::grant_state::{
     GrantConfig, GrantEffect, GrantInput, GrantPhase, GrantState, GrantTimerHandle,
 };
-use crate::ai::target_claim::{AiTargetClaim, editor_grant, independent};
+use crate::ai::target_claim::{editor_grant, independent, AiTargetClaim};
 
 /// React `UseAiEditorGrantParams`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -74,7 +74,11 @@ impl AiEditorGrant {
     /// drive deterministic time through it).
     pub fn with_config(params: UseAiEditorGrantParams, config: GrantConfig) -> Self {
         let machine = Self::machine_for(&params, config);
-        Self { params, machine, claimed_client_instance_id: None }
+        Self {
+            params,
+            machine,
+            claimed_client_instance_id: None,
+        }
     }
 
     /// React's `canShare = Boolean(connectionId && editorSessionId)`.
@@ -95,12 +99,16 @@ impl AiEditorGrant {
     /// React's `phase` (the `INDEPENDENT` constant when there is no
     /// machine — `state === null` keeps the initial snapshot).
     pub fn phase(&self) -> GrantPhase {
-        self.machine.as_ref().map_or(GrantPhase::Independent, |m| m.snapshot().phase)
+        self.machine
+            .as_ref()
+            .map_or(GrantPhase::Independent, |m| m.snapshot().phase)
     }
 
     /// React's `error`.
     pub fn error(&self) -> Option<&str> {
-        self.machine.as_ref().and_then(|m| m.snapshot().error.as_deref())
+        self.machine
+            .as_ref()
+            .and_then(|m| m.snapshot().error.as_deref())
     }
 
     /// The live snapshot (independent when there is no machine).
@@ -182,8 +190,7 @@ impl AiEditorGrant {
         result: Result<(crate::ai::grant_state::AiGrantReceipt, String), String>,
     ) -> Vec<GrantEffect> {
         let claimed_id = result.as_ref().ok().map(|(_, id)| id.clone());
-        let machine_result =
-            result.map(|(receipt, _)| receipt);
+        let machine_result = result.map(|(receipt, _)| receipt);
         let effects = self
             .machine
             .as_mut()
@@ -257,7 +264,9 @@ impl AiEditorGrant {
 
     /// The unmount path: dispose the machine (the effect cleanup).
     pub fn dispose(&mut self) -> Vec<GrantEffect> {
-        self.machine.as_mut().map_or_else(Vec::new, GrantState::dispose)
+        self.machine
+            .as_mut()
+            .map_or_else(Vec::new, GrantState::dispose)
     }
 
     /// The `useMemo` key: `(connectionId, editorSessionId)`.

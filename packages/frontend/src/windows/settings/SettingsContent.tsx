@@ -26,8 +26,8 @@ import {
   type KeymapPreset,
   getActionShortcut,
   formatShortcutForDisplay,
-  normalizeShortcutInput,
 } from '../../lib/keymap';
+import { KeymapShortcutInput } from './KeymapShortcutInput';
 import { SectionTitle, SettingRow, ToggleRow } from './settingsUi';
 import { SettingHint } from './SettingHint';
 import { Slider } from '../../components/ui/Slider';
@@ -634,18 +634,15 @@ export function SettingsContent({ initialSection, onBack }: Readonly<SettingsCon
                           {t(action.labelKey as import('../../locales').I18nKey)}
                         </span>
                         <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={formatShortcutForDisplay(currentVal)}
-                            placeholder="e.g. Mod-Enter"
-                            onChange={(e) => {
-                              const newCustom = {
-                                ...(settings.customKeymap || {}),
-                                [action.id]: normalizeShortcutInput(e.target.value),
-                              };
-                              updateField('customKeymap', newCustom);
+                          <KeymapShortcutInput
+                            ariaLabel={t(action.labelKey as import('../../locales').I18nKey)}
+                            shortcut={currentVal}
+                            onSave={(shortcut) => {
+                              const newCustom = { ...(settings.customKeymap || {}) };
+                              if (shortcut) newCustom[action.id] = shortcut;
+                              else delete newCustom[action.id];
+                              void updateField('customKeymap', newCustom);
                             }}
-                            className="h-7 w-32 rounded border border-edge bg-surface px-2 font-mono text-[11px] text-fg outline-none focus:border-accent"
                           />
                           <kbd className="min-w-10 rounded border border-edge bg-surface-raised px-1.5 py-0.5 text-center font-mono text-[10px] text-fg-muted">
                             {formatShortcutForDisplay(currentVal)}

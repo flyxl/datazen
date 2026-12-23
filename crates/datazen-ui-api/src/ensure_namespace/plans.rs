@@ -8,7 +8,10 @@ use crate::ensure_namespace::types::{
 
 fn merge(segments: &[&str], kind: MergeKind, names: Vec<String>) -> MergeCall {
     MergeCall {
-        segments: segments.iter().map(|segment| (*segment).to_owned()).collect(),
+        segments: segments
+            .iter()
+            .map(|segment| (*segment).to_owned())
+            .collect(),
         kind,
         names,
     }
@@ -35,7 +38,10 @@ fn schema_groups(items: &[TableInfo], schemas: &[String]) -> BTreeMap<String, Ve
         if !is_schema_grouping_schema(Some(schema)) {
             continue;
         }
-        groups.entry(schema.to_owned()).or_default().push(item.name.clone());
+        groups
+            .entry(schema.to_owned())
+            .or_default()
+            .push(item.name.clone());
     }
     groups
 }
@@ -56,8 +62,13 @@ pub fn plan_path_hierarchy(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
     let items = match deps.path_items.get(&fetch_path) {
         Some(items) => items.clone(),
         None => {
-            let fetched = deps.list_tables_result.get(&fetch_path).cloned().unwrap_or_default();
-            plan.cached_path_items.push((fetch_path.clone(), fetched.clone()));
+            let fetched = deps
+                .list_tables_result
+                .get(&fetch_path)
+                .cloned()
+                .unwrap_or_default();
+            plan.cached_path_items
+                .push((fetch_path.clone(), fetched.clone()));
             fetched
         }
     };
@@ -67,7 +78,8 @@ pub fn plan_path_hierarchy(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
             .filter(|item| is_path_nav(item))
             .map(|item| path_nav_segment(item, &root_id))
             .collect();
-        plan.merges.push(merge(segments, MergeKind::Branch, children));
+        plan.merges
+            .push(merge(segments, MergeKind::Branch, children));
         return plan;
     }
     if items.iter().any(is_path_nav) && segments.len() == 2 {
@@ -76,10 +88,17 @@ pub fn plan_path_hierarchy(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
             .filter(|item| is_path_nav(item))
             .map(|item| path_nav_segment(item, &root_id))
             .collect();
-        plan.merges.push(merge(segments, MergeKind::Branch, children));
+        plan.merges
+            .push(merge(segments, MergeKind::Branch, children));
         return plan;
     }
-    let names = table_names(&items.iter().filter(|item| !is_path_nav(item)).cloned().collect::<Vec<_>>());
+    let names = table_names(
+        &items
+            .iter()
+            .filter(|item| !is_path_nav(item))
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
     plan.merges.push(merge(segments, MergeKind::Tables, names));
     plan
 }
@@ -88,7 +107,8 @@ pub fn plan_postgresql(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
     let mut plan = EnsurePlan::default();
     if segments.is_empty() {
         if deps.is_multi_database {
-            plan.merges.push(merge(&[], MergeKind::Branch, deps.databases_result.clone()));
+            plan.merges
+                .push(merge(&[], MergeKind::Branch, deps.databases_result.clone()));
             return plan;
         }
         let Some(preferred) = preferred_database(deps) else {
@@ -97,13 +117,24 @@ pub fn plan_postgresql(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
         let catalog = deps.list_catalog_result.get(preferred);
         let all = match catalog {
             Some(catalog) => catalog.tables.clone(),
-            None => deps.list_tables_result.get(preferred).cloned().unwrap_or_default(),
+            None => deps
+                .list_tables_result
+                .get(preferred)
+                .cloned()
+                .unwrap_or_default(),
         };
-        let schemas = catalog.map(|catalog| catalog.schemas.as_slice()).unwrap_or(&[]);
+        let schemas = catalog
+            .map(|catalog| catalog.schemas.as_slice())
+            .unwrap_or(&[]);
         let groups = schema_groups(&all, schemas);
-        plan.merges.push(merge(&[], MergeKind::Branch, groups.keys().cloned().collect()));
+        plan.merges.push(merge(
+            &[],
+            MergeKind::Branch,
+            groups.keys().cloned().collect(),
+        ));
         for (schema, names) in groups {
-            plan.merges.push(merge(&[schema.as_str()], MergeKind::Tables, names));
+            plan.merges
+                .push(merge(&[schema.as_str()], MergeKind::Tables, names));
         }
         return plan;
     }
@@ -112,14 +143,31 @@ pub fn plan_postgresql(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
         let catalog = deps.list_catalog_result.get(database);
         let all: Vec<TableInfo> = match catalog {
             Some(catalog) => catalog.tables.clone(),
-            None => deps.list_tables_result.get(database).cloned().unwrap_or_default(),
+            None => deps
+                .list_tables_result
+                .get(database)
+                .cloned()
+                .unwrap_or_default(),
         };
-        let all: Vec<TableInfo> = all.into_iter().filter(|item| item.table_type != TableType::View).collect();
-        let schemas = catalog.map(|catalog| catalog.schemas.as_slice()).unwrap_or(&[]);
+        let all: Vec<TableInfo> = all
+            .into_iter()
+            .filter(|item| item.table_type != TableType::View)
+            .collect();
+        let schemas = catalog
+            .map(|catalog| catalog.schemas.as_slice())
+            .unwrap_or(&[]);
         let groups = schema_groups(&all, schemas);
-        plan.merges.push(merge(&[database], MergeKind::Branch, groups.keys().cloned().collect()));
+        plan.merges.push(merge(
+            &[database],
+            MergeKind::Branch,
+            groups.keys().cloned().collect(),
+        ));
         for (schema, names) in groups {
-            plan.merges.push(merge(&[database, schema.as_str()], MergeKind::Tables, names));
+            plan.merges.push(merge(
+                &[database, schema.as_str()],
+                MergeKind::Tables,
+                names,
+            ));
         }
         return plan;
     }
@@ -128,20 +176,32 @@ pub fn plan_postgresql(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
         let from_memory: Vec<TableInfo> = deps
             .tables
             .iter()
-            .filter(|item| item.table_type != TableType::View && item.schema.as_deref() == Some(schema))
+            .filter(|item| {
+                item.table_type != TableType::View && item.schema.as_deref() == Some(schema)
+            })
             .cloned()
             .collect();
         if !from_memory.is_empty() {
-            plan.merges.push(merge(&[schema], MergeKind::Tables, table_names(&from_memory)));
+            plan.merges.push(merge(
+                &[schema],
+                MergeKind::Tables,
+                table_names(&from_memory),
+            ));
             return plan;
         }
         let Some(preferred) = preferred_database(deps) else {
             return plan;
         };
-        let all = deps.list_tables_result.get(preferred).cloned().unwrap_or_default();
+        let all = deps
+            .list_tables_result
+            .get(preferred)
+            .cloned()
+            .unwrap_or_default();
         let names = table_names(
             &all.into_iter()
-                .filter(|item| item.table_type != TableType::View && item.schema.as_deref() == Some(schema))
+                .filter(|item| {
+                    item.table_type != TableType::View && item.schema.as_deref() == Some(schema)
+                })
                 .collect::<Vec<_>>(),
         );
         plan.merges.push(merge(&[schema], MergeKind::Tables, names));
@@ -152,13 +212,19 @@ pub fn plan_postgresql(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
 pub fn plan_default_sql(segments: &[&str], deps: &EnsureDeps) -> EnsurePlan {
     let mut plan = EnsurePlan::default();
     if segments.is_empty() {
-        plan.merges.push(merge(&[], MergeKind::Branch, deps.databases_result.clone()));
+        plan.merges
+            .push(merge(&[], MergeKind::Branch, deps.databases_result.clone()));
         return plan;
     }
     if segments.len() == 1 {
         let database = segments[0];
-        let all = deps.list_tables_result.get(database).cloned().unwrap_or_default();
-        plan.merges.push(merge(&[database], MergeKind::Tables, table_names(&all)));
+        let all = deps
+            .list_tables_result
+            .get(database)
+            .cloned()
+            .unwrap_or_default();
+        plan.merges
+            .push(merge(&[database], MergeKind::Tables, table_names(&all)));
     }
     plan
 }
@@ -192,7 +258,8 @@ mod tests {
     #[test]
     fn path_hierarchy_uses_aliases_and_caches_fetched_items() {
         let mut deps = EnsureDeps::default();
-        deps.path_aliases.insert("display".to_owned(), "42".to_owned());
+        deps.path_aliases
+            .insert("display".to_owned(), "42".to_owned());
         deps.list_tables_result.insert(
             "42/app".to_owned(),
             vec![
@@ -276,7 +343,11 @@ mod tests {
         deps.list_catalog_result.insert(
             "shop".to_owned(),
             crate::ensure_namespace::types::CatalogResult {
-                schemas: vec!["public".to_owned(), "CATALOG".to_owned(), "private".to_owned()],
+                schemas: vec![
+                    "public".to_owned(),
+                    "CATALOG".to_owned(),
+                    "private".to_owned(),
+                ],
                 tables: vec![
                     info("users", Some("public"), TableType::Table),
                     info("v", Some("public"), TableType::View),
@@ -361,7 +432,10 @@ mod tests {
         assert_eq!(root.merges[0].names, vec!["db1"]);
         deps.list_tables_result.insert(
             "db1".to_owned(),
-            vec![info("t", None, TableType::Table), info("v", None, TableType::View)],
+            vec![
+                info("t", None, TableType::Table),
+                info("v", None, TableType::View),
+            ],
         );
         let tables = plan_default_sql(&["db1"], &deps);
         assert_eq!(tables.merges[0].kind, MergeKind::Tables);

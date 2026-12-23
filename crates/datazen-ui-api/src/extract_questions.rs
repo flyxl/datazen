@@ -28,7 +28,13 @@ fn js_string(value: &Value) -> String {
         Value::Null => "null".to_owned(),
         Value::Array(items) => items
             .iter()
-            .map(|item| if item.is_null() { String::new() } else { js_string(item) })
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_string(item)
+                }
+            })
             .collect::<Vec<_>>()
             .join(","),
         Value::Object(_) => "[object Object]".to_owned(),
@@ -49,7 +55,10 @@ fn question_from_value(value: &Value) -> Option<AiQuestion> {
                 let option = item.as_object()?;
                 let id = option.get("id")?.as_str()?;
                 let label = option.get("label")?.as_str()?;
-                Some(AiQuestionOption { id: id.to_owned(), label: label.to_owned() })
+                Some(AiQuestionOption {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                })
             })
             .collect(),
         _ => Vec::new(),
@@ -69,18 +78,30 @@ fn questions_from_array(items: &[Value]) -> Vec<AiQuestion> {
 
 pub fn extract_questions(content: &str) -> ExtractQuestionsResult {
     let Some((start, open_end, close_start, close_end)) = find_block(content) else {
-        return ExtractQuestionsResult { clean_content: content.to_owned(), questions: Vec::new() };
+        return ExtractQuestionsResult {
+            clean_content: content.to_owned(),
+            questions: Vec::new(),
+        };
     };
     let json_str = content[open_end..close_start].trim();
     let clean_content = format!("{}{}", &content[..start], &content[close_end..]);
     let clean_content = clean_content.trim().to_owned();
     let Ok(raw) = serde_json::from_str::<Value>(json_str) else {
-        return ExtractQuestionsResult { clean_content: content.to_owned(), questions: Vec::new() };
+        return ExtractQuestionsResult {
+            clean_content: content.to_owned(),
+            questions: Vec::new(),
+        };
     };
     let Some(items) = raw.as_array() else {
-        return ExtractQuestionsResult { clean_content: content.to_owned(), questions: Vec::new() };
+        return ExtractQuestionsResult {
+            clean_content: content.to_owned(),
+            questions: Vec::new(),
+        };
     };
-    ExtractQuestionsResult { clean_content, questions: questions_from_array(items) }
+    ExtractQuestionsResult {
+        clean_content,
+        questions: questions_from_array(items),
+    }
 }
 
 pub fn parse_tool_call_questions(tool_calls: Option<&[AiToolCall]>) -> Vec<AiQuestion> {
@@ -112,7 +133,10 @@ mod tests {
             prompt: prompt.to_owned(),
             options: options
                 .into_iter()
-                .map(|(id, label)| AiQuestionOption { id: id.to_owned(), label: label.to_owned() })
+                .map(|(id, label)| AiQuestionOption {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                })
                 .collect(),
             allow_multiple: Some(multiple),
         }
@@ -138,7 +162,10 @@ mod tests {
         let content = "before <ask_questions>\n[{\"id\":\"q1\",\"prompt\":\"Pick\",\"options\":[{\"id\":\"a\",\"label\":\"A\"}],\"allowMultiple\":true}]\n</ask_questions> after";
         let result = extract_questions(content);
         assert_eq!(result.clean_content, "before  after");
-        assert_eq!(result.questions, vec![question("q1", "Pick", vec![("a", "A")], true)]);
+        assert_eq!(
+            result.questions,
+            vec![question("q1", "Pick", vec![("a", "A")], true)]
+        );
     }
 
     #[test]
@@ -200,7 +227,10 @@ mod tests {
             r#"{"questions":[{"id":"q","prompt":"Why","options":[{"id":"o","label":"Because"}],"allowMultiple":false}]}"#,
         );
         let questions = parse_tool_call_questions(Some(&[first, ask]));
-        assert_eq!(questions, vec![question("q", "Why", vec![("o", "Because")], false)]);
+        assert_eq!(
+            questions,
+            vec![question("q", "Why", vec![("o", "Because")], false)]
+        );
     }
 
     #[test]

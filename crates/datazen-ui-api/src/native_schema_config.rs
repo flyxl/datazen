@@ -13,6 +13,14 @@ pub struct Config {
     pub version: u8,
     pub source_connection_id: String,
     pub target_connection_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_database: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_schema: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_database: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_schema: Option<String>,
     #[serde(default)]
     pub tables: Vec<String>,
     #[serde(default)]
@@ -49,6 +57,14 @@ impl Config {
             || self.source_connection_id.trim().is_empty()
             || self.target_connection_id.trim().is_empty()
             || self.source_connection_id == self.target_connection_id
+            || !valid_namespace(
+                self.source_database.as_deref(),
+                self.source_schema.as_deref(),
+            )
+            || !valid_namespace(
+                self.target_database.as_deref(),
+                self.target_schema.as_deref(),
+            )
             || self
                 .tables
                 .iter()
@@ -61,6 +77,11 @@ impl Config {
         }
         Ok(())
     }
+}
+
+fn valid_namespace(database: Option<&str>, schema: Option<&str>) -> bool {
+    database.is_none_or(|name| !name.trim().is_empty())
+        && schema.is_none_or(|name| database.is_some() && !name.trim().is_empty())
 }
 
 fn valid_objects(objects: &[SchemaObject]) -> bool {
@@ -95,10 +116,19 @@ fn valid_objects(objects: &[SchemaObject]) -> bool {
 /// by the host. Accept React's schema-qualified spelling without guessing
 /// the schema of a table in a different scope.
 pub fn catalog_table<'a>(catalog: &'a TransferCatalog, name: &str) -> Option<&'a str> {
-    let scoped = catalog.sql_scope.as_ref().and_then(|scope| scope.schema.as_deref())
+    let scoped = catalog
+        .sql_scope
+        .as_ref()
+        .and_then(|scope| scope.schema.as_deref())
         .and_then(|schema| name.strip_prefix(schema))
         .and_then(|suffix| suffix.strip_prefix('.'));
-    let lookup = |name| catalog.tables.iter().find(|table| table.as_str() == name).map(String::as_str);
+    let lookup = |name| {
+        catalog
+            .tables
+            .iter()
+            .find(|table| table.as_str() == name)
+            .map(String::as_str)
+    };
     scoped.and_then(lookup).or_else(|| lookup(name))
 }
 

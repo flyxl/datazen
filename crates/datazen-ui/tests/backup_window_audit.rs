@@ -303,9 +303,10 @@ fn audit_restore_confirm_dialog_renders_title_message_and_buttons() {
     probe.restore_confirm = Some(RestoreConfirm {
         title: t("common.restoreDatabase").to_owned(),
         message:
-            "目标数据库「app」已有 3 个对象。继续将先删除现有表/视图，再写入备份内容。是否覆盖？"
+            "目标数据库「Main PG / app」已有 3 个对象。继续将删除并重建 SQL 文件中与现有对象同名的对象。是否替换？"
                 .to_owned(),
         epoch: 1,
+        overwrite: false,
     });
     let rt = runtime(probe, DESIGN);
     assert!(has_key(&rt, "backup-restore-confirm"));
@@ -315,7 +316,7 @@ fn audit_restore_confirm_dialog_renders_title_message_and_buttons() {
     );
     assert!(rt.elements().iter().any(|e| e.text.as_deref()
         == Some(
-            "目标数据库「app」已有 3 个对象。继续将先删除现有表/视图，再写入备份内容。是否覆盖？"
+            "目标数据库「Main PG / app」已有 3 个对象。继续将删除并重建 SQL 文件中与现有对象同名的对象。是否替换？"
         )));
     assert!(has_key(&rt, "confirm-dialog-cancel"));
     assert!(has_key(&rt, "confirm-dialog-ok"));

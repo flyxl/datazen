@@ -10,6 +10,6 @@ pub mod web_context_menu;
 
 pub use web_context_menu::{
     is_separator, normalize_native_menu_items, position_root_menu, position_submenu,
-    CONTEXT_MENU_PAD, NativeMenuItemDef, OpenSubmenu, PredefinedEdit, SubmenuSide,
-    WebContextMenuHost, WebContextMenuState,
+    NativeMenuItemDef, OpenSubmenu, PredefinedEdit, SubmenuSide, WebContextMenuHost,
+    WebContextMenuState, CONTEXT_MENU_PAD,
 };

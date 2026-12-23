@@ -11,7 +11,10 @@ function matchShortcut(
   def: string,
   ctx: { mod: boolean; shift: boolean; alt: boolean; key: string },
 ): boolean {
-  const parts = def.toLowerCase().split('+').map((p) => p.trim());
+  const parts = def
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim());
   let needsMod = false;
   let needsShift = false;
   let needsAlt = false;
@@ -42,10 +45,11 @@ export function useKeyboardShortcuts(shortcuts: ShortcutDef[]) {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('[aria-modal="true"]')) return;
       const tag = target?.tagName?.toLowerCase();
-      const inField =
-        tag === 'input' || tag === 'textarea' || target?.isContentEditable === true;
+      const inField = tag === 'input' || tag === 'textarea' || target?.isContentEditable === true;
 
       const mod = e.metaKey || e.ctrlKey;
       const shift = e.shiftKey;

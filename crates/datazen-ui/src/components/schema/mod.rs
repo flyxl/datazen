@@ -5,7 +5,7 @@
 
 #[allow(unused_imports)] // consumers will be added by the schema-diff view wiring
 pub use schema_diff_panel::{
-    format_schema_diff_text, formatSchemaDiffText, ChangedColumnDiffVm, CheckConstraintDiffVm,
+    formatSchemaDiffText, format_schema_diff_text, ChangedColumnDiffVm, CheckConstraintDiffVm,
     ColumnDiffVm, SchemaDiffPanel, TableOptionsDiffVm, TableOptionsSnapshotVm, TableSchemaDiffVm,
 };
 

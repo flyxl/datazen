@@ -71,14 +71,18 @@ fn the_status_line_counts_dirty_cells_not_edits() {
     grid.commit_edit();
     let status = status_line(&grid);
     assert!(status.contains("0 dirty"), "status says 0 dirty: {status}");
-    assert!(status.contains("selection r1c1..r1c1"), "selection stays: {status}");
+    assert!(
+        status.contains("selection r1c1..r1c1"),
+        "selection stays: {status}"
+    );
 }
 
 #[test]
 fn loading_the_next_page_keeps_the_column_window_and_the_frozen_column() {
     let columns: Vec<String> = (0..30).map(|i| format!("c{i}")).collect();
-    let rows: Vec<Vec<String>> =
-        (0..50).map(|r| columns.iter().map(|c| format!("{c}-{r}")).collect()).collect();
+    let rows: Vec<Vec<String>> = (0..50)
+        .map(|r| columns.iter().map(|c| format!("{c}-{r}")).collect())
+        .collect();
     let page = |rows: Vec<Vec<String>>, page: u32| datazen_ui_api::TablePage {
         table: "t".into(),
         columns: columns.clone(),
@@ -100,7 +104,11 @@ fn loading_the_next_page_keeps_the_column_window_and_the_frozen_column() {
     grid.load_page(&page(rows[25..].to_vec(), 1));
     assert_eq!(grid.page(), 1);
     assert_eq!(grid.pages(), 2);
-    assert_eq!(grid.origin_col(), 0, "a fresh page starts at the first column");
+    assert_eq!(
+        grid.origin_col(),
+        0,
+        "a fresh page starts at the first column"
+    );
     grid.scroll_x().set(COL_W * 20.0);
     assert!(grid.sync_scroll());
     let cols = grid.built_columns();
@@ -169,6 +177,43 @@ fn find_next_and_prev_navigate_hits_and_wrap() {
     assert_eq!(grid.current_find_hit(), Some((1, 2)));
     assert!(grid.find_prev());
     assert_eq!(grid.current_find_hit(), Some((0, 1)));
+}
+
+#[test]
+fn native_row_selection_matches_shared_single_multi_range_and_select_all_rules() {
+    let mut grid = sample_result_grid();
+
+    grid.select_row(0);
+    assert_eq!(grid.selected_row_indices(), Some(vec![0]));
+    assert_eq!(grid.selected_row(), Some(0));
+    assert_eq!(grid.copy_tsv(), "1\talice\thello");
+
+    grid.select_row_with_modifiers(2, false, true);
+    assert_eq!(grid.selected_row_indices(), Some(vec![0, 1, 2]));
+    assert_eq!(grid.selected_row(), None);
+    assert!(status_line(&grid).contains("selection 3 rows"));
+    assert_eq!(
+        grid.copy_tsv(),
+        "1\talice\thello\n2\tbob\tALICE again\n3\tcarol\tworld"
+    );
+
+    grid.select_row_with_modifiers(1, true, false);
+    assert_eq!(grid.selected_row_indices(), Some(vec![0, 2]));
+    assert_eq!(grid.copy_tsv(), "1\talice\thello\n3\tcarol\tworld");
+
+    grid.toggle_select_all_rows();
+    assert_eq!(grid.selected_row_count(), 3);
+    assert!(grid.all_selected());
+    grid.toggle_select_all_rows();
+    assert!(!grid.has_selection());
+    assert!(!grid.all_selected());
+
+    grid.select_row(1);
+    grid.select_row(1);
+    assert!(
+        !grid.has_selection(),
+        "clicking the sole selected row clears it"
+    );
 }
 
 #[test]
@@ -247,7 +292,10 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
     };
     grid.load_native_table_page(&read);
     assert_eq!(grid.column_type(0), Some("INTEGER"));
-    assert!(grid.can_next_page(), "a small estimate is not a paging bound");
+    assert!(
+        grid.can_next_page(),
+        "a small estimate is not a paging bound"
+    );
     assert_eq!(table_page_text(&grid), "Page 1");
     assert_eq!(
         table_count_text(&grid),
@@ -262,21 +310,33 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
     read.page.page = 1;
     read.row_count = Count::Unknown;
     grid.load_native_table_page(&read);
-    assert!(grid.can_next_page(), "a full unknown-total offset page can advance");
+    assert!(
+        grid.can_next_page(),
+        "a full unknown-total offset page can advance"
+    );
     assert_eq!(table_page_text(&grid), "Page 2");
     assert_eq!(table_count_text(&grid), t("pagination.rowsUnknown"));
 
     read.bounded_offset = false;
     grid.load_native_table_page(&read);
-    assert!(!grid.can_next_page(), "do not guess after a cursor or unpaged read");
+    assert!(
+        !grid.can_next_page(),
+        "do not guess after a cursor or unpaged read"
+    );
     read.bounded_offset = true;
     read.page.rows.pop();
     grid.load_native_table_page(&read);
-    assert!(!grid.can_next_page(), "a short offset page stops even with no count");
+    assert!(
+        !grid.can_next_page(),
+        "a short offset page stops even with no count"
+    );
     read.page.rows.clear();
     read.row_count = Count::Estimated(100);
     grid.load_native_table_page(&read);
-    assert!(!grid.can_next_page(), "a large estimate cannot advance an empty page");
+    assert!(
+        !grid.can_next_page(),
+        "a large estimate cannot advance an empty page"
+    );
 
     read.page.page = 0;
     read.row_count = Count::Exact(0);
@@ -287,12 +347,14 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
 
     read.page.total_rows = 12;
     grid.load_page(&read.page);
-    assert!(grid.can_next_page(), "legacy/query load resets nonexact metadata");
+    assert!(
+        grid.can_next_page(),
+        "legacy/query load resets nonexact metadata"
+    );
     assert_eq!(grid.row_count(), Count::Exact(12));
     assert_eq!(table_page_text(&grid), "Page 1 / 6");
     assert_eq!(table_count_text(&grid), "12 rows");
 }
-
 
 #[test]
 fn native_table_column_types_cannot_outlive_their_page() {
@@ -319,19 +381,29 @@ fn native_table_column_types_cannot_outlive_their_page() {
         bounded_offset: true,
     };
     grid.load_native_table_page(&read);
-    assert_eq!((grid.column_type(0), grid.column_type(1)), (Some("INTEGER"), None));
+    assert_eq!(
+        (grid.column_type(0), grid.column_type(1)),
+        (Some("INTEGER"), None)
+    );
     assert!(grid.is_declared_numeric(0));
     assert!(!grid.is_declared_numeric(1));
 
     read.page.table = "second".into();
     read.column_types = vec!["TEXT".into(), "   ".into()];
     grid.load_native_table_page(&read);
-    assert_eq!((grid.column_type(0), grid.column_type(1)), (Some("TEXT"), None));
+    assert_eq!(
+        (grid.column_type(0), grid.column_type(1)),
+        (Some("TEXT"), None)
+    );
     assert!(!grid.is_declared_numeric(0));
 
     read.column_types.pop();
     grid.load_native_table_page(&read);
-    assert_eq!(grid.column_type(0), None, "unmatched metadata is not projected");
+    assert_eq!(
+        grid.column_type(0),
+        None,
+        "unmatched metadata is not projected"
+    );
 
     read.column_types.push("BLOB".into());
     grid.load_native_table_page(&read);
@@ -363,7 +435,12 @@ fn field_filter_projects_geometry_navigation_and_copy_but_not_raw_edits_or_pk() 
     let mut grid = DataGrid::new();
     grid.load_page(&TablePage {
         table: "customers".into(),
-        columns: vec!["id".into(), "private".into(), "display name".into(), "score".into()],
+        columns: vec![
+            "id".into(),
+            "private".into(),
+            "display name".into(),
+            "score".into(),
+        ],
         rows: vec![vec!["91".into(), "secret".into(), "Åsa".into(), "7".into()]],
         page: 0,
         page_size: 25,
@@ -378,8 +455,13 @@ fn field_filter_projects_geometry_navigation_and_copy_but_not_raw_edits_or_pk() 
     grid.begin_edit();
     grid.editor = TextEdit::new("8");
     grid.commit_edit();
-    let original_batch = grid.commit_batch().expect("draft addresses raw score and PK");
-    assert_eq!(original_batch.rows[0].identity, [("id".to_string(), "91".to_string())]);
+    let original_batch = grid
+        .commit_batch()
+        .expect("draft addresses raw score and PK");
+    assert_eq!(
+        original_batch.rows[0].identity,
+        [("id".to_string(), "91".to_string())]
+    );
     assert_eq!(original_batch.rows[0].changes[0].0, "score");
 
     // Reversing the checkbox payload cannot reorder the schema.
@@ -398,7 +480,11 @@ fn field_filter_projects_geometry_navigation_and_copy_but_not_raw_edits_or_pk() 
     assert_eq!(grid.focus(), (0, 2));
     assert_eq!(grid.copy_tsv(), "Åsa\t8");
     grid.select_row(0);
-    assert_eq!(grid.copy_tsv(), "Åsa\t8", "whole row copy cannot leak hidden values");
+    assert_eq!(
+        grid.copy_tsv(),
+        "Åsa\t8",
+        "whole row copy cannot leak hidden values"
+    );
     assert!(grid.set_displayed_columns(Some(&[])));
     assert_eq!(grid.selected_row(), Some(0));
     assert!(!grid.has_selection());
@@ -409,52 +495,134 @@ fn field_filter_projects_geometry_navigation_and_copy_but_not_raw_edits_or_pk() 
 
     grid.select(0, 1);
     assert!(grid.set_displayed_columns(Some(&["id".into(), "display name".into()])));
-    assert!(!grid.has_selection(), "hiding the anchor/focus truly clears cell selection");
+    assert!(
+        !grid.has_selection(),
+        "hiding the anchor/focus truly clears cell selection"
+    );
     grid.select(0, 1);
-    assert!(!grid.has_selection(), "stale hidden hit cannot select or edit the raw cell");
+    assert!(
+        !grid.has_selection(),
+        "stale hidden hit cannot select or edit the raw cell"
+    );
     grid.nudge(0, 1, false);
-    assert_eq!(grid.focus(), (0, 2), "native arrows skip hidden raw columns");
+    assert_eq!(
+        grid.focus(),
+        (0, 2),
+        "native arrows skip hidden raw columns"
+    );
     assert_eq!(grid.commit_batch().unwrap(), original_batch);
 }
 
 #[test]
 fn quick_look_plain_staging_cannot_cross_row_or_projection_and_only_updates_local_batch() {
     use super::model::QuickLookWrite::Selected;
-    use datazen_ui_api::{NativeCellCopyKind::{Text, Unsupported}, NativeTablePage, NativeTableRowCount, TablePage};
+    use datazen_ui_api::{
+        NativeCellCopyKind::{Text, Unsupported},
+        NativeTablePage, NativeTableRowCount, TablePage,
+    };
     let mut grid = DataGrid::new();
     grid.load_native_table_page(&NativeTablePage {
         page: TablePage {
-            table: "customers".into(), columns: vec!["id".into(), "memo".into()],
-            rows: vec![vec!["1".into(), "prior".into()], vec!["2".into(), "other".into()]],
-            page: 0, page_size: 25, total_rows: 2, sort: None, filter: None,
-            primary_key: vec!["id".into()], read_only: None,
+            table: "customers".into(),
+            columns: vec!["id".into(), "memo".into()],
+            rows: vec![
+                vec!["1".into(), "prior".into()],
+                vec!["2".into(), "other".into()],
+            ],
+            page: 0,
+            page_size: 25,
+            total_rows: 2,
+            sort: None,
+            filter: None,
+            primary_key: vec!["id".into()],
+            read_only: None,
         },
         column_types: vec!["INTEGER".into(), "TEXT".into()],
-        bounded_offset: false, applied_plan: None, row_count: NativeTableRowCount::Exact(2),
+        bounded_offset: false,
+        applied_plan: None,
+        row_count: NativeTableRowCount::Exact(2),
         cell_copy_kinds: vec![vec![Unsupported, Text], vec![Unsupported, Text]],
     });
     grid.select(0, 1);
     let (row, original_revision) = grid.detail_row_owner().unwrap();
-    assert!(grid.stage_owned_quick_look_text(row, Selected(original_revision), 1, "memo", "prior", "prior".into()));
+    assert!(grid.stage_owned_quick_look_text(
+        row,
+        Selected(original_revision),
+        1,
+        "memo",
+        "prior",
+        "prior".into()
+    ));
     for candidate in ["{not-json", "contains\0nul"] {
-        assert!(!grid.stage_owned_quick_look_text(row, Selected(original_revision), 1, "memo", "prior", candidate.into()));
+        assert!(!grid.stage_owned_quick_look_text(
+            row,
+            Selected(original_revision),
+            1,
+            "memo",
+            "prior",
+            candidate.into()
+        ));
     }
     grid.select(1, 1);
-    assert!(!grid.stage_owned_quick_look_text(row, Selected(original_revision), 1, "memo", "prior", "stale".into()));
+    assert!(!grid.stage_owned_quick_look_text(
+        row,
+        Selected(original_revision),
+        1,
+        "memo",
+        "prior",
+        "stale".into()
+    ));
     grid.set_displayed_columns(Some(&["id".into()]));
-    assert!(!grid.stage_owned_quick_look_text(row, Selected(original_revision), 1, "memo", "prior", "hidden".into()));
+    assert!(!grid.stage_owned_quick_look_text(
+        row,
+        Selected(original_revision),
+        1,
+        "memo",
+        "prior",
+        "hidden".into()
+    ));
     assert!(grid.commit_batch().is_none());
     grid.set_displayed_columns(None);
     grid.select(0, 1);
     let (_, current_revision) = grid.detail_row_owner().unwrap();
     grid.set_editable(false);
-    assert!(!grid.stage_owned_quick_look_text(row, Selected(current_revision), 1, "memo", "prior", "readonly".into()));
+    assert!(!grid.stage_owned_quick_look_text(
+        row,
+        Selected(current_revision),
+        1,
+        "memo",
+        "prior",
+        "readonly".into()
+    ));
     grid.set_editable(true);
-    assert!(grid.stage_owned_quick_look_text(row, Selected(current_revision), 1, "memo", "prior", "  staged\n ".into()));
-    assert!(!grid.stage_owned_quick_look_text(row, Selected(current_revision), 1, "memo", "prior", "replay".into()));
+    assert!(grid.stage_owned_quick_look_text(
+        row,
+        Selected(current_revision),
+        1,
+        "memo",
+        "prior",
+        "  staged\n ".into()
+    ));
+    assert!(!grid.stage_owned_quick_look_text(
+        row,
+        Selected(current_revision),
+        1,
+        "memo",
+        "prior",
+        "replay".into()
+    ));
     assert_eq!(grid.focus(), (0, 1));
     assert_eq!(grid.original(0, 1), "prior");
-    let batch = grid.commit_batch().expect("same local Grid commit batch, not sent");
+    let batch = grid
+        .commit_batch()
+        .expect("same local Grid commit batch, not sent");
     assert_eq!(batch.rows[0].identity, [("id".to_owned(), "1".to_owned())]);
-    assert_eq!(batch.rows[0].changes, [("memo".to_owned(), "prior".to_owned(), "  staged\n ".to_owned())]);
+    assert_eq!(
+        batch.rows[0].changes,
+        [(
+            "memo".to_owned(),
+            Some("prior".to_owned()),
+            Some("  staged\n ".to_owned())
+        )]
+    );
 }

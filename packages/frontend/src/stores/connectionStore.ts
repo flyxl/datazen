@@ -114,10 +114,10 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
   error: null,
 
   fetchConnections: async () => {
-    set({ loading: true, error: null });
+    set({ loading: true });
     try {
       const connections = await connectionCommands.getConnections();
-      set({ connections, loading: false, connectionsLoaded: true });
+      set({ connections, loading: false, connectionsLoaded: true, error: null });
     } catch (e) {
       set({
         loading: false,

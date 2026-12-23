@@ -6,5 +6,5 @@
 pub mod connection_card_list;
 pub mod home_hero;
 pub mod mcp_promo_bar;
-pub mod shortcut_footer;
 pub mod recent_queries_list;
+pub mod shortcut_footer;

@@ -40,9 +40,19 @@ impl FileFavorites {
     /// a fresh one is an empty store.
     pub fn open(root: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|error| {
-            format!("cannot create the favorites root {}: {error}", root.display())
+            format!(
+                "cannot create the favorites root {}: {error}",
+                root.display()
+            )
         })?;
-        Ok(Self { root: root.to_owned(), last_ulid: Mutex::new([b'0'; 26]) })
+        Ok(Self {
+            root: root.to_owned(),
+            last_ulid: Mutex::new([b'0'; 26]),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Every favorite under the root, newest first (the ULID's high bits are
@@ -100,8 +110,10 @@ impl FileFavorites {
             .map_err(|error| format!("cannot create {}: {error}", trash_dir.display()))?;
         let now = chrono::Utc::now();
         let stamp = now.format("%Y-%m-%dT%H-%M-%S");
-        let target = trash_dir
-            .join(format!("{stamp}-{:03}__{id}.{FAVORITE_EXTENSION}", now.timestamp_subsec_millis()));
+        let target = trash_dir.join(format!(
+            "{stamp}-{:03}__{id}.{FAVORITE_EXTENSION}",
+            now.timestamp_subsec_millis()
+        ));
         std::fs::rename(&path, &target)
             .map_err(|error| format!("cannot move {}: {error}", path.display()))
     }
@@ -195,7 +207,10 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<StoredFavorite>, skipped: &mut V
         if path.extension().and_then(|ext| ext.to_str()) != Some(FAVORITE_EXTENSION) {
             continue;
         }
-        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("");
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("");
         if !is_safe_stem(stem) {
             continue;
         }
@@ -369,26 +384,43 @@ mod tests {
     fn the_file_shape_is_the_desktops() {
         let root = temp_root("shape");
         let store = FileFavorites::open(&root).unwrap();
-        let id = store.add("live", "top spenders", "SELECT * FROM users").unwrap();
+        let id = store
+            .add("live", "top spenders", "SELECT * FROM users")
+            .unwrap();
 
         let path = root.join(format!("{id}.sql"));
         let body = std::fs::read_to_string(&path).unwrap();
-        assert!(body.starts_with("-- title: top spenders\n"), "title first: {body}");
-        assert!(body.contains("-- connectionId: live\n"), "connection: {body}");
+        assert!(
+            body.starts_with("-- title: top spenders\n"),
+            "title first: {body}"
+        );
+        assert!(
+            body.contains("-- connectionId: live\n"),
+            "connection: {body}"
+        );
         assert!(
             body.lines().take(4).all(|line| line.starts_with("-- ")),
             "the metadata block is contiguous at the top: {body}"
         );
-        assert!(body.ends_with("SELECT * FROM users\n"), "the statement and one trailing newline: {body}");
+        assert!(
+            body.ends_with("SELECT * FROM users\n"),
+            "the statement and one trailing newline: {body}"
+        );
 
         // The id is a 26-character Crockford ULID: file name order is
         // creation order.
         assert_eq!(id.len(), 26);
-        assert!(id.bytes().all(|b| ALPHABET.contains(&b)), "Crockford base32: {id}");
+        assert!(
+            id.bytes().all(|b| ALPHABET.contains(&b)),
+            "Crockford base32: {id}"
+        );
 
         // Two saves inside one millisecond mint increasing ids.
         let second = store.add("live", "another", "SELECT 1").unwrap();
-        assert!(second > id, "monotonic inside a millisecond: {id} -> {second}");
+        assert!(
+            second > id,
+            "monotonic inside a millisecond: {id} -> {second}"
+        );
     }
 
     #[test]
@@ -402,10 +434,16 @@ mod tests {
         store.rename(&id, "renamed").unwrap();
         let path = root.join(format!("{id}.sql"));
         assert!(path.is_file(), "the id file is still there");
-        assert!(!root.join("renamed.sql").exists(), "no second file appeared");
+        assert!(
+            !root.join("renamed.sql").exists(),
+            "no second file appeared"
+        );
         let listed = store.list();
         assert_eq!(listed[0].title, "renamed");
-        assert_eq!(listed[0].sql, "SELECT 1\n", "the statement survived the rename");
+        assert_eq!(
+            listed[0].sql, "SELECT 1\n",
+            "the statement survived the rename"
+        );
         assert_eq!(listed[0].id, id);
 
         // A fresh store over the same root reads the same favorite.
@@ -422,13 +460,20 @@ mod tests {
             .map(|entry| entry.path())
             .collect();
         assert_eq!(trashed.len(), 1, "the bytes survive in trash");
-        let trashed_name = trashed[0].file_name().unwrap().to_string_lossy().into_owned();
+        let trashed_name = trashed[0]
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         assert!(
             trashed_name.ends_with(&format!("__{id}.sql")),
             "the trash entry carries the id: {trashed_name}"
         );
         let bytes = std::fs::read_to_string(&trashed[0]).unwrap();
-        assert!(bytes.contains("renamed"), "the trashed file keeps the content");
+        assert!(
+            bytes.contains("renamed"),
+            "the trashed file keeps the content"
+        );
     }
 
     #[test]
@@ -440,13 +485,24 @@ mod tests {
         std::fs::write(root.join("plain.sql"), "-- just a note\nSELECT 2\n").unwrap();
         // A title with a line break must not spill into the statement.
         let store = FileFavorites::open(&root).unwrap();
-        store.add("live", "odd\\nnot a newline", "SELECT 3").unwrap();
+        store
+            .add("live", "odd\\nnot a newline", "SELECT 3")
+            .unwrap();
 
         let listed = store.list();
-        let plain = listed.iter().find(|f| f.id == "plain").expect("plain.sql lists");
+        let plain = listed
+            .iter()
+            .find(|f| f.id == "plain")
+            .expect("plain.sql lists");
         assert_eq!(plain.sql, "-- just a note\nSELECT 2\n");
-        assert_eq!(plain.title, "plain", "a file with no title derives it from the stem");
-        let odd = listed.iter().find(|f| f.title == "odd\\nnot a newline").expect("the escaped title lists");
+        assert_eq!(
+            plain.title, "plain",
+            "a file with no title derives it from the stem"
+        );
+        let odd = listed
+            .iter()
+            .find(|f| f.title == "odd\\nnot a newline")
+            .expect("the escaped title lists");
         assert_eq!(odd.sql, "SELECT 3\n");
     }
 
@@ -456,8 +512,14 @@ mod tests {
         let store = FileFavorites::open(&root).unwrap();
         assert!(store.delete("../escape").is_err());
         assert!(store.rename("no such", "x").is_err());
-        assert!(store.add("live", " ", "SELECT 1").is_err(), "a blank title is refused");
-        assert!(store.add("live", "t", "  ").is_err(), "a blank statement is refused");
+        assert!(
+            store.add("live", " ", "SELECT 1").is_err(),
+            "a blank title is refused"
+        );
+        assert!(
+            store.add("live", "t", "  ").is_err(),
+            "a blank statement is refused"
+        );
     }
 }
 

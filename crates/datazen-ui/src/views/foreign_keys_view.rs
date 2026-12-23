@@ -134,7 +134,11 @@ pub fn build<S: 'static>(
                 .min_h(0.0)
                 .center()
                 .gap(8.0)
-                .child(Spinner::new("foreign-keys-spinner").size(SpinnerSize::Lg).build(dark))
+                .child(
+                    Spinner::new("foreign-keys-spinner")
+                        .size(SpinnerSize::Lg)
+                        .build(dark),
+                )
                 .child(
                     text(t("fk.loading"))
                         .key("foreign-keys-loading-text")
@@ -181,7 +185,8 @@ pub fn build<S: 'static>(
     for fk in &state.foreign_keys {
         body = body.child(fk_row(fk, &identity.database, on_open_table.clone(), dark));
     }
-    let count = t("common.foreignKeyCount").replace("{count}", &state.foreign_keys.len().to_string());
+    let count =
+        t("common.foreignKeyCount").replace("{count}", &state.foreign_keys.len().to_string());
     let mut root = col()
         .key(ROOT_KEY)
         .w_full()
@@ -218,7 +223,9 @@ pub fn build<S: 'static>(
                 .min_h(0.0)
                 .min_w(0.0)
                 .clip_soft(0.0)
-                .scroll(rune::ScrollSpec { stick_bottom: false })
+                .scroll(rune::ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(header)
                 .child(body),
         );
@@ -270,12 +277,16 @@ fn chips(values: &[String], key_prefix: &str, accent: bool, dark: bool) -> El {
                 .px(6.0)
                 .center_y()
                 .radius(4.0)
-                .fill(if accent { k.alpha(k.c.text_accent, 0.10) } else { k.alpha(k.c.warning.fg, 0.10) })
-                .child(
-                    text(value.clone())
-                        .font(k.ty.text_xsmall)
-                        .color(if accent { k.c.text_accent } else { k.c.warning.fg }),
-                ),
+                .fill(if accent {
+                    k.alpha(k.c.text_accent, 0.10)
+                } else {
+                    k.alpha(k.c.warning.fg, 0.10)
+                })
+                .child(text(value.clone()).font(k.ty.text_xsmall).color(if accent {
+                    k.c.text_accent
+                } else {
+                    k.c.warning.fg
+                })),
         );
     }
     wrap
@@ -320,7 +331,16 @@ fn fk_row<S: 'static>(
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(chips(&fk.columns, &format!("foreign-keys-local-{}", fk.name), false, dark).grow(1.0).min_w(0.0))
+        .child(
+            chips(
+                &fk.columns,
+                &format!("foreign-keys-local-{}", fk.name),
+                false,
+                dark,
+            )
+            .grow(1.0)
+            .min_w(0.0),
+        )
         .child(referenced.grow(1.0).min_w(0.0))
         .child(
             chips(

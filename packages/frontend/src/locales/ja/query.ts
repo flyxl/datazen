@@ -524,6 +524,7 @@ const pack = {
     'フィルタリングされたエクスポート ステートメントを構築できませんでした。ページまたはテーブル全体は引き続き利用可能です。',
   'export.selectColumns': '列の選択',
   'export.willExport': '{rows} 行、{cols} 列をエクスポートします',
+  'export.willExportAllRows': 'すべての行、{cols} 列をエクスポートします',
   'export.formatAs': 'として',
   'export.exporting': 'エクスポート中…',
   'export.export': '輸出',

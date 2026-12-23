@@ -1,6 +1,10 @@
 import type { ConnectionConfig, DatabaseObject, TableInfo } from '../../../types';
 import type { ConnectionMatch } from '../../../lib/connectionLocator';
-import type { ConnectionOpenTarget } from '../../../lib/connectionViews/types';
+import type {
+  ConnectionOpenTarget,
+  ConnectionViewActions,
+  CreateTableOpenTarget,
+} from '../../../lib/connectionViews/types';
 import type { SchemaTreeCategoryDef } from '../schema-tree/schemaTreeCategories';
 import type { TableContextInput, TableSqlActionKind } from '../../../lib/tableSqlActions';
 import type { TreeRowLevel } from '@datazen/ui';
@@ -179,7 +183,12 @@ export interface ConnectionNavigatorTreeHandle {
 
 export interface ConnectionNavigatorTreeProps {
   onSelectConnection: (connectionId: string) => void;
-  onSelectTable: (tableName: string, schema: string | null, database: string) => void;
+  onSelectTable: (
+    tableName: string,
+    schema: string | null,
+    database: string,
+    kind?: 'view',
+  ) => void;
   onSelectKvDb?: (connectionId: string, dbName: string) => void;
   activeConnectionId: string | null;
   onNewConnection: (defaultGroup?: string) => void;
@@ -206,11 +215,11 @@ export interface ConnectionNavigatorTreeProps {
     ) => boolean | void;
     openTableAction?: (context: TableContextInput, action: TableSqlActionKind) => void;
     openSqlFile?: () => void;
-    createTable?: () => void;
+    createTable?: (target?: CreateTableOpenTarget) => void;
     openCreateDatabase?: () => void;
     openCreateSchema?: () => void;
     openCreateUser?: () => void;
-    openErDiagram?: (focusTable?: string, database?: string) => void;
+    openErDiagram?: ConnectionViewActions['openErDiagram'];
     /**
      * Open a table's structure (or the standalone structure editor when the
      * driver supports one). The navigator's table context menu needs this to

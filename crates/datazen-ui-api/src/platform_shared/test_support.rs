@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::mcp_client::{
     McpFetch, McpHttpResponse, McpRequestInit, WebMcpClientManager, WebMcpServerConfig,
@@ -92,12 +92,20 @@ pub fn raw_response(
 
 /// React's `jsonResponse`.
 pub fn json_response(status: u16, body: &Value, headers: Vec<(&str, &str)>) -> McpHttpResponse {
-    raw_response(status, serde_json::to_string(body).unwrap_or_default(), headers)
+    raw_response(
+        status,
+        serde_json::to_string(body).unwrap_or_default(),
+        headers,
+    )
 }
 
 /// React's `rpcResult`.
 pub fn rpc_result(id: &Value, result: Value, headers: Vec<(&str, &str)>) -> McpHttpResponse {
-    json_response(200, &json!({ "jsonrpc": "2.0", "id": id, "result": result }), headers)
+    json_response(
+        200,
+        &json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        headers,
+    )
 }
 
 /// React's `rpcError`.

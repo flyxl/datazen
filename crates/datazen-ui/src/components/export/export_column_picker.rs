@@ -270,13 +270,9 @@ impl<S: 'static> ExportColumnPicker<S> {
 
         let choice = identity.to_owned();
         let checkbox = Checkbox::new(format!("{base}-checkbox"), checked)
+            .label(col.name.clone())
             .on_toggle(move |state: &mut S| toggle(state, choice.clone()))
             .build(k);
-        let checkbox = if col.identity.is_some() {
-            checkbox.label(col.name.clone())
-        } else {
-            checkbox
-        };
 
         let toggle_name = identity.to_owned();
         let mut row_el = row()

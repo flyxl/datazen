@@ -263,6 +263,7 @@ export function SchemaDiffPlanPanel({
         <button
           type="button"
           className="text-accent underline disabled:opacity-50"
+          data-testid="schema-diff-regenerate-plan"
           disabled={regenerating}
           onClick={onRegenerate}
         >

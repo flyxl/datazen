@@ -6,8 +6,14 @@ use super::types::{
 
 pub fn verdict_view(store: &PanelResultEditStore, key: Option<&str>) -> VerdictView {
     match key {
-        Some(key) => VerdictView { verdict: store.verdict(key).cloned(), resolving: store.resolving(key) },
-        None => VerdictView { verdict: None, resolving: false },
+        Some(key) => VerdictView {
+            verdict: store.verdict(key).cloned(),
+            resolving: store.resolving(key),
+        },
+        None => VerdictView {
+            verdict: None,
+            resolving: false,
+        },
     }
 }
 
@@ -65,7 +71,9 @@ pub fn assert_result_writable(
     match store.verdict(&key) {
         Some(verdict) if !verdict.writable => {
             let reason = verdict.reason.unwrap_or(GridReadOnlyReason::UnknownOrigin);
-            Err(ResultWritableError { message_key: grid_read_only_message_key(reason) })
+            Err(ResultWritableError {
+                message_key: grid_read_only_message_key(reason),
+            })
         }
         _ => Ok(()),
     }

@@ -67,7 +67,10 @@ pub fn frozen_lefts(
     for index in 0..columns.len() {
         lefts.push(left);
         if index < frozen_columns {
-            left += column_widths.get(index).copied().unwrap_or(DEFAULT_COLUMN_WIDTH);
+            left += column_widths
+                .get(index)
+                .copied()
+                .unwrap_or(DEFAULT_COLUMN_WIDTH);
         }
     }
     lefts
@@ -142,7 +145,10 @@ pub fn build_cell_input(
 ) -> GridCellInput {
     let config = context.config;
     let row_index = context.row_index;
-    let info = config.cell_editing.as_ref().and_then(|editing| editing.column_editor_info.get(&column.name));
+    let info = config
+        .cell_editing
+        .as_ref()
+        .and_then(|editing| editing.column_editor_info.get(&column.name));
     let editor = config.cell_editing.as_ref().map(|editing| EditorCellFacts {
         panel_id: Some(editing.panel_id.clone()),
         has_value_handler: editing.has_cell_value_handler,
@@ -157,9 +163,8 @@ pub fn build_cell_input(
     });
     let active_cell = config.active_cell.as_ref();
     let active = config.cell_selection_enabled
-        && active_cell.is_some_and(|coord| {
-            coord.row_index == row_index && coord.column_name == column.name
-        });
+        && active_cell
+            .is_some_and(|coord| coord.row_index == row_index && coord.column_name == column.name);
     let selected = config.cell_selection_enabled && config.is_cell_selected;
 
     GridCellInput {
@@ -168,13 +173,21 @@ pub fn build_cell_input(
         column_type: column.column_type.clone().unwrap_or_default(),
         value: row.get(column_index).cloned().unwrap_or(None),
         width: column_width(config, column_index) as u32,
-        sticky: sticky_info(column_index, config.frozen_columns, context.lefts, context.tint_classes),
+        sticky: sticky_info(
+            column_index,
+            config.frozen_columns,
+            context.lefts,
+            context.tint_classes,
+        ),
         selected,
-        error: config.cell_errors.contains(&error_key(row_index, &column.name)),
+        error: config
+            .cell_errors
+            .contains(&error_key(row_index, &column.name)),
         active,
-        editing: config.editing_cell.as_ref().is_some_and(|cell| {
-            cell.0 == row_index && cell.1 == column.name
-        }),
+        editing: config
+            .editing_cell
+            .as_ref()
+            .is_some_and(|cell| cell.0 == row_index && cell.1 == column.name),
         cell_type: info.map(|info| info.cell_type.clone()),
         column_info,
         editor,
@@ -182,20 +195,35 @@ pub fn build_cell_input(
         grid_semantics: config.cell_selection_enabled,
         dirty: dirty.is_some(),
         dirty_tooltip: dirty.map(|cell| {
-            dirty_cell_tooltip(cell.original.as_ref(), cell.next.as_ref(), cell.expression.as_deref())
+            dirty_cell_tooltip(
+                cell.original.as_ref(),
+                cell.next.as_ref(),
+                cell.expression.as_deref(),
+            )
         }),
         dirty_aria_label: dirty.map(|cell| {
-            dirty_cell_aria_label(cell.original.as_ref(), cell.next.as_ref(), cell.expression.as_deref())
+            dirty_cell_aria_label(
+                cell.original.as_ref(),
+                cell.next.as_ref(),
+                cell.expression.as_deref(),
+            )
         }),
         fk: context.fk_affordances.get(&column.name).cloned(),
         has_fk_activate: config.has_fk_activate,
         has_quick_look: config.on_cell_quick_look,
-        presentation_plan: config.presentation_plan_by_column.get(&column.name).cloned(),
+        presentation_plan: config
+            .presentation_plan_by_column
+            .get(&column.name)
+            .cloned(),
     }
 }
 
 fn column_width(config: &VirtualBodyConfig, index: usize) -> i64 {
-    config.column_widths.get(index).copied().unwrap_or(DEFAULT_COLUMN_WIDTH)
+    config
+        .column_widths
+        .get(index)
+        .copied()
+        .unwrap_or(DEFAULT_COLUMN_WIDTH)
 }
 
 pub fn build_row_cell_views(
@@ -218,7 +246,10 @@ pub fn build_row_cell_views(
         config.highlighted_row == Some(row_index),
         config.alternating_rows,
     );
-    let can_write = config.cell_editing.as_ref().is_some_and(|editing| editing.has_cell_value_handler)
+    let can_write = config
+        .cell_editing
+        .as_ref()
+        .is_some_and(|editing| editing.has_cell_value_handler)
         || config.on_cell_edit;
     let fks = match config.foreign_keys.as_ref() {
         Some(foreign_keys) => fk_affordances(foreign_keys, navigable, row_index, can_write),

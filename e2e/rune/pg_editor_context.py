@@ -27,7 +27,7 @@ def run_legacy_postgres_editor_database_context(self, primary, alternate):
     (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
     primary.write_profile(self, default_database=False)
     trigger = "query-context-database-trigger"
-    opened = [tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "conn-toolbar-new-query")]
+    opened = [tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "home-quick-new-query")]
     menu = self.replay([*opened, tap(6.5, trigger)], until=8.0)
     self.expect_rendered(menu, text=primary.database, within=trigger)
     self.expect_rendered(menu, key="sql-run")
@@ -92,7 +92,7 @@ def run_legacy_postgres_database_context_lifecycle(self, primary, alternate):
     run_id = "rune_context_lifecycle_" + uuid.uuid4().hex
     tags = [f"{run_id}_{i}" for i in range(len(selected))]
     trigger = "query-context-database-trigger"
-    actions = [tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "conn-toolbar-new-query")]
+    actions = [tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "home-quick-new-query")]
     statements = []
     for i, (target, tag) in enumerate(zip(selected, tags)):
         at = 7 + i * 5
@@ -168,7 +168,7 @@ def run_legacy_postgres_editor_database_isolation(self, primary, alternate):
                 {"t": at+.55, "type": "paste", "text": sql}, tap(at+1.35, "sql-run")]
 
     actions = [
-        tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "conn-toolbar-new-query"),
+        tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "home-quick-new-query"),
         tap(6.8, trigger), tap(7.5, f"option{keys.index(alternate.database)}"),
         *submit(8.5, "first_editor_alt", alternate.database),
         tap(13, "conn-toolbar-new-query"),
@@ -221,7 +221,7 @@ def run_legacy_postgres_explain_selected_database(self, primary, alternate):
                 {"t": at+.55, "type": "paste", "text": statement}]
     trigger = "query-context-database-trigger"
     actions = [
-        tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "conn-toolbar-new-query"),
+        tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "home-quick-new-query"),
         tap(6.6, trigger), tap(7.6, f"option{ordered.index(alternate.database)}"),
         *paste(8.6, snapshot), tap(10, "sql-run"),
         *paste(13, updated), tap(14.3, "sql-explain"),
@@ -296,7 +296,7 @@ def run_legacy_postgres_from_completion_selected_database(self, primary, alterna
     primary.write_profile(self, default_database=False, read_only=True)
     trigger = "query-context-database-trigger"
     base = [
-        tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "conn-toolbar-new-query"),
+        tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "home-quick-new-query"),
         tap(6.2, "sql-editor-scroll"), key(6.5, "a", cmd=True),
         {"t": 6.9, "type": "paste", "text": start_sql},
     ]

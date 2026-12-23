@@ -2,12 +2,12 @@
 use crate::state_def::AppState;
 use crate::types::{QuerySidebarPanel, Section};
 use crate::views::query::query_sidebar_section::HistoryScope;
-use rune::TextEdit;
 use datazen_ui_api::{
-    AdapterJob, QueryHistorySnapshot, TabKind, ToolbarQueryHistoryEntry,
-    ToolbarQueryHistoryScope, ToolbarQueryHistorySearchError, ToolbarQueryHistorySearchPage,
+    AdapterJob, QueryHistorySnapshot, TabKind, ToolbarQueryHistoryEntry, ToolbarQueryHistoryScope,
+    ToolbarQueryHistorySearchError, ToolbarQueryHistorySearchPage,
     ToolbarQueryHistorySearchRequest, TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES,
 };
+use rune::TextEdit;
 
 #[derive(Default)]
 pub(crate) struct QueryHistoryState {
@@ -21,7 +21,8 @@ pub(crate) struct QueryHistoryState {
     toolbar: ToolbarSearch,
 }
 
-pub(crate) type SearchResult = Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>;
+pub(crate) type SearchResult =
+    Result<ToolbarQueryHistorySearchPage, ToolbarQueryHistorySearchError>;
 
 #[derive(Default)]
 struct ToolbarSearch {
@@ -51,17 +52,29 @@ pub(crate) struct HistoryMenu {
 impl AppState {
     pub(crate) fn history_record_sql(&self, id: &str) -> Option<&str> {
         let entries: &[ToolbarQueryHistoryEntry] = if self.uses_toolbar_history_search() {
-            &self.current_toolbar_history_search()?.as_ref().ok()?.entries
+            &self
+                .current_toolbar_history_search()?
+                .as_ref()
+                .ok()?
+                .entries
         } else {
             &self.query_history.result.as_ref()?.as_ref().ok()?.entries
         };
-        let mut rows = entries.iter().map(|row| &row.record).filter(|row| row.id == id);
+        let mut rows = entries
+            .iter()
+            .map(|row| &row.record)
+            .filter(|row| row.id == id);
         let first = rows.next()?;
         (!id.is_empty() && rows.next().is_none()).then_some(first.sql.as_str())
     }
 
     pub(crate) fn owns_history_row(&self, request: &HistoryMenu) -> bool {
-        self.owns_history_selection(&request.owner, &request.connection, request.generation, &request.id)
+        self.owns_history_selection(
+            &request.owner,
+            &request.connection,
+            request.generation,
+            &request.id,
+        )
     }
 
     fn owns_history_selection(
@@ -101,7 +114,9 @@ impl AppState {
         {
             return false;
         }
-        let Some(sql) = self.history_record_sql(id).map(str::to_owned) else { return false };
+        let Some(sql) = self.history_record_sql(id).map(str::to_owned) else {
+            return false;
+        };
         if self.sql.doc() != sql {
             // Snapshot before any range/caret change, as the formatter does.
             // Undo restores the old document and its actual selection in one step.
@@ -117,7 +132,10 @@ impl AppState {
     }
 
     pub(crate) fn active_history_menu(&self) -> Option<&HistoryMenu> {
-        self.query_history.row_menu.as_ref().filter(|request| self.owns_history_row(request))
+        self.query_history
+            .row_menu
+            .as_ref()
+            .filter(|request| self.owns_history_row(request))
     }
 }
 impl QueryHistoryState {
@@ -202,7 +220,10 @@ impl QueryLibraryDocks {
 impl AppState {
     fn current_query_accepts_library_action(&self) -> bool {
         self.active == Section::Workspace
-            && self.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Query)
+            && self
+                .tabs
+                .selected()
+                .is_some_and(|tab| tab.kind == TabKind::Query)
     }
 
     pub(crate) fn query_sidebar_shows(&self, panel: QuerySidebarPanel) -> bool {
@@ -221,7 +242,9 @@ impl AppState {
 
     fn invalidate_query_sidebar_drag(&mut self) {
         self.query_sidebar_drag_epoch = self.query_sidebar_drag_epoch.wrapping_add(1);
-        if self.splitter_preview.as_ref()
+        if self
+            .splitter_preview
+            .as_ref()
             .is_some_and(|(key, _)| key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY)
         {
             self.splitter_preview = None;
@@ -240,7 +263,9 @@ impl AppState {
             self.query_library_docks = Some(QueryLibraryDocks { favorites, history });
             self.query_sidebar_open = false;
         }
-        self.query_library_docks.as_mut().expect("docks were just adopted")
+        self.query_library_docks
+            .as_mut()
+            .expect("docks were just adopted")
     }
 
     pub(crate) fn open_query_library_dock(&mut self, dock: QueryLibraryDock) {
@@ -276,7 +301,9 @@ impl AppState {
 
     fn retire_query_library_dock(&mut self, dock: QueryLibraryDock) {
         match dock {
-            QueryLibraryDock::Favorites => crate::views::workspace::query_favorite_ui::retire_dock(self),
+            QueryLibraryDock::Favorites => {
+                crate::views::workspace::query_favorite_ui::retire_dock(self)
+            }
             QueryLibraryDock::History => {
                 self.retire_toolbar_history_clear();
                 self.query_history.reset();
@@ -287,7 +314,9 @@ impl AppState {
     // The saved-only Snippets drawer and the old whole-drawer close retain
     // exclusive semantics. Do not use the latter for an individual dock X.
     fn retire_query_library_docks(&mut self) {
-        let Some(docks) = self.query_library_docks.take() else { return };
+        let Some(docks) = self.query_library_docks.take() else {
+            return;
+        };
         for dock in [QueryLibraryDock::Favorites, QueryLibraryDock::History] {
             if docks.is_open(dock) {
                 self.retire_query_library_dock(dock);
@@ -318,10 +347,14 @@ impl AppState {
         {
             return;
         }
-        if self.query_library_docks.is_none() && self.query_sidebar_shows(QuerySidebarPanel::History) {
+        if self.query_library_docks.is_none()
+            && self.query_sidebar_shows(QuerySidebarPanel::History)
+        {
             self.retire_query_library_dock(QueryLibraryDock::History);
         }
-        if self.query_library_docks.is_none() && self.query_sidebar_shows(QuerySidebarPanel::Favorites) {
+        if self.query_library_docks.is_none()
+            && self.query_sidebar_shows(QuerySidebarPanel::Favorites)
+        {
             crate::views::workspace::query_favorite_ui::retire_dock(self);
         }
         self.retire_query_library_docks();
@@ -396,40 +429,71 @@ impl AppState {
             return false;
         }
         let h = &self.query_history;
-        h.toolbar.opted_in || h.scope == HistoryScope::All || !h.search.text.trim().is_empty()
-            || h.scope != h.toolbar.initial_scope || h.search.text != h.toolbar.initial_text
+        h.toolbar.opted_in
+            || h.scope == HistoryScope::All
+            || !h.search.text.trim().is_empty()
+            || h.scope != h.toolbar.initial_scope
+            || h.search.text != h.toolbar.initial_text
             || self.should_verify_truncated_current_history()
     }
 
     fn should_verify_truncated_current_history(&self) -> bool {
-        let Some(snapshot) = self.query_history.result.as_ref().and_then(|result| result.as_ref().ok())
-        else { return false; };
+        let Some(snapshot) = self
+            .query_history
+            .result
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+        else {
+            return false;
+        };
         if snapshot.total <= snapshot.entries.len() as u64 {
             return false;
         }
         // Only the real live SQL attachment can verify a potentially false
         // fallback. A generic/fixture adapter retains its legacy snapshot.
-        let Some(live) = self.live_toolbar_history_lease().filter(|lease| lease.attachment.is_some())
-        else { return false; };
-        let Some(database) = live.request.selected_database.as_deref().map(str::trim)
-            .filter(|db| !db.is_empty() && !std::path::Path::new(db).is_absolute() && !db.contains('\\'))
-        else { return false; };
-        !snapshot.entries.iter().any(|row| row.record.database.as_deref() == Some(database))
+        let Some(live) = self
+            .live_toolbar_history_lease()
+            .filter(|lease| lease.attachment.is_some())
+        else {
+            return false;
+        };
+        let Some(database) = live
+            .request
+            .selected_database
+            .as_deref()
+            .map(str::trim)
+            .filter(|db| {
+                !db.is_empty() && !std::path::Path::new(db).is_absolute() && !db.contains('\\')
+            })
+        else {
+            return false;
+        };
+        !snapshot
+            .entries
+            .iter()
+            .any(|row| row.record.database.as_deref() == Some(database))
     }
 
     fn live_toolbar_history_lease(&self) -> Option<SearchLease> {
-        if !self.session_open() || !self.query_sidebar_shows(QuerySidebarPanel::History)
+        if !self.session_open()
+            || !self.query_sidebar_shows(QuerySidebarPanel::History)
             || self.database_row_er_foreground()
         {
             return None;
         }
-        let editor = self.query_editor_viewport().filter(|editor| editor.owns_current_query(self))?;
+        let editor = self
+            .query_editor_viewport()
+            .filter(|editor| editor.owns_current_query(self))?;
         let connection_id = self.desktop_connection.clone()?;
-        let attachment = self.desktop.native_navigator_objects_attachment()
+        let attachment = self
+            .desktop
+            .native_navigator_objects_attachment()
             .filter(|a| a.connection == connection_id);
-        let selected_database = self.query_database_selection()
-            .and_then(|(_, context)| (context.current.connection_id == connection_id)
-                .then_some(context.current.database))
+        let selected_database = self
+            .query_database_selection()
+            .and_then(|(_, context)| {
+                (context.current.connection_id == connection_id).then_some(context.current.database)
+            })
             .or_else(|| attachment.as_ref().and_then(|a| a.default_database.clone()));
         let scope = match self.query_history.scope {
             HistoryScope::Current => ToolbarQueryHistoryScope::Current,
@@ -437,26 +501,33 @@ impl AppState {
         };
         Some(SearchLease {
             editor,
-            session: attachment.as_ref().map(|a| a.generation)
+            session: attachment
+                .as_ref()
+                .map(|a| a.generation)
                 .or(self.navigator_value_search_session_generation),
             attachment: attachment.map(|a| a.attachment_token),
             request: ToolbarQueryHistorySearchRequest {
-                connection_id, scope, selected_database,
+                connection_id,
+                scope,
+                selected_database,
                 search: self.query_history.search.text.clone(),
             },
         })
     }
 
     fn matches_toolbar_history_lease(&self, saved: &SearchLease, live: &SearchLease) -> bool {
-        saved.editor.owns_current_query(self) && saved.session == live.session
-            && saved.attachment == live.attachment && saved.request == live.request
+        saved.editor.owns_current_query(self)
+            && saved.session == live.session
+            && saved.attachment == live.attachment
+            && saved.request == live.request
     }
 
     pub(crate) fn current_toolbar_history_search(&self) -> Option<&SearchResult> {
         let toolbar = &self.query_history.toolbar;
         let saved = toolbar.lease.as_ref()?;
         let live = self.live_toolbar_history_lease()?;
-        self.matches_toolbar_history_lease(saved, &live).then_some(toolbar.response.as_ref()?)
+        self.matches_toolbar_history_lease(saved, &live)
+            .then_some(toolbar.response.as_ref()?)
     }
 
     pub(crate) fn tick_toolbar_history_search(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
@@ -473,7 +544,11 @@ impl AppState {
             }
             return false;
         };
-        let same = self.query_history.toolbar.lease.as_ref()
+        let same = self
+            .query_history
+            .toolbar
+            .lease
+            .as_ref()
             .is_some_and(|saved| self.matches_toolbar_history_lease(saved, &live));
         let h = &mut self.query_history;
         let dirty = !same;
@@ -497,11 +572,20 @@ impl AppState {
                 return dirty;
             }
             h.toolbar.due = None;
-            let request = h.toolbar.lease.as_ref().expect("scheduled search owns a lease").request.clone();
+            let request = h
+                .toolbar
+                .lease
+                .as_ref()
+                .expect("scheduled search owns a lease")
+                .request
+                .clone();
             if request.search.len() <= TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES {
-                h.pending = self.desktop.begin_job(AdapterJob::SearchToolbarQueryHistory {
-                    generation: h.generation, request,
-                });
+                h.pending = self
+                    .desktop
+                    .begin_job(AdapterJob::SearchToolbarQueryHistory {
+                        generation: h.generation,
+                        request,
+                    });
                 if !h.pending {
                     h.toolbar.response = Some(Err(ToolbarQueryHistorySearchError::Unavailable));
                 }
@@ -521,7 +605,9 @@ impl AppState {
 
     #[cfg(test)]
     pub(crate) fn install_toolbar_history_search_fixture(&mut self, result: SearchResult) {
-        let lease = self.live_toolbar_history_lease().expect("test owns a live toolbar");
+        let lease = self
+            .live_toolbar_history_lease()
+            .expect("test owns a live toolbar");
         self.query_history.invalidate_projection();
         self.query_history.toolbar.opted_in = true;
         self.query_history.toolbar.lease = Some(lease);
@@ -530,10 +616,17 @@ impl AppState {
     }
 
     pub(crate) fn deliver_toolbar_history_search(&mut self, generation: u32, result: SearchResult) {
-        let Some(live) = self.live_toolbar_history_lease() else { return; };
+        let Some(live) = self.live_toolbar_history_lease() else {
+            return;
+        };
         let h = &self.query_history;
-        if !h.pending || h.generation != generation
-            || !h.toolbar.lease.as_ref().is_some_and(|saved| self.matches_toolbar_history_lease(saved, &live))
+        if !h.pending
+            || h.generation != generation
+            || !h
+                .toolbar
+                .lease
+                .as_ref()
+                .is_some_and(|saved| self.matches_toolbar_history_lease(saved, &live))
         {
             return;
         }
@@ -565,10 +658,15 @@ mod tests {
         s.query_history.toolbar.due = None;
         s.query_history.pending = true;
         let generation = s.query_history.generation;
-        let result = || Ok(ToolbarQueryHistorySearchPage {
-            effective_scope: ToolbarQueryHistoryEffectiveScope::All,
-            groups: vec![], connection_total: 0, matched_total: 0, entries: vec![],
-        });
+        let result = || {
+            Ok(ToolbarQueryHistorySearchPage {
+                effective_scope: ToolbarQueryHistoryEffectiveScope::All,
+                groups: vec![],
+                connection_total: 0,
+                matched_total: 0,
+                entries: vec![],
+            })
+        };
         s.deliver_toolbar_history_search(generation.wrapping_sub(1), result());
         assert!(s.query_history.pending);
         s.query_history.search.text = "newer".into();
@@ -590,8 +688,14 @@ mod tests {
         s.close_query_sidebar();
         s.select_query_sidebar(QuerySidebarPanel::History);
         assert!(s.uses_toolbar_history_search());
-        assert_eq!((&*s.query_history.search.text, s.query_history.search.anchor,
-            s.query_history.search.focus), ("older than fifty", 10, 3));
+        assert_eq!(
+            (
+                &*s.query_history.search.text,
+                s.query_history.search.anchor,
+                s.query_history.search.focus
+            ),
+            ("older than fifty", 10, 3)
+        );
         assert!(s.tick_toolbar_history_search(2.0, &mut tx));
         s.deliver_toolbar_history_search(retired, result());
         assert!(s.current_toolbar_history_search().is_none());
@@ -643,8 +747,20 @@ mod tests {
         let before = s.sql.selection().clone();
 
         assert!(!s.apply_toolbar_history(&owner, "other", generation, "real-id", &mut tx));
-        assert!(!s.apply_toolbar_history(&owner, "history-owner", generation.wrapping_add(1), "real-id", &mut tx));
-        assert!(!s.apply_toolbar_history(&owner, "history-owner", generation, "not-real-id", &mut tx));
+        assert!(!s.apply_toolbar_history(
+            &owner,
+            "history-owner",
+            generation.wrapping_add(1),
+            "real-id",
+            &mut tx
+        ));
+        assert!(!s.apply_toolbar_history(
+            &owner,
+            "history-owner",
+            generation,
+            "not-real-id",
+            &mut tx
+        ));
         assert_eq!(s.sql.doc(), "original draft");
         assert_eq!(s.sql.selection(), &before);
         assert!(s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
@@ -654,7 +770,10 @@ mod tests {
         assert!(s.sql.undo());
         assert_eq!(s.sql.doc(), "original draft");
         assert_eq!(s.sql.selection(), &before);
-        assert!(!s.sql.undo(), "same-text activation must not add an undo record");
+        assert!(
+            !s.sql.undo(),
+            "same-text activation must not add an undo record"
+        );
         assert!(s.sql.redo());
         assert_eq!(s.sql.doc(), saved);
         s.open_query_tab("Other").unwrap();
@@ -670,7 +789,10 @@ mod tests {
         state.active = Section::Workspace;
         let tab = state.open_query_tab("Query").unwrap();
         state.select_query_sidebar(QuerySidebarPanel::History);
-        assert!(state.query_library_docks.is_none(), "legacy callers have not opted in");
+        assert!(
+            state.query_library_docks.is_none(),
+            "legacy callers have not opted in"
+        );
         state.query_history.scope = HistoryScope::All;
         state.query_history.search = TextEdit::new("persistent search");
         state.query_history.pending = true;
@@ -678,7 +800,10 @@ mod tests {
         state.set_query_snippet_menu_owner(Some(tab));
 
         state.close_query_library_dock(Favorites);
-        assert!(state.query_library_docks.is_none(), "inactive close has no effect");
+        assert!(
+            state.query_library_docks.is_none(),
+            "inactive close has no effect"
+        );
         state.open_query_library_dock(Favorites);
         assert!(state.query_sidebar_shows(QuerySidebarPanel::History));
         assert!(state.query_library_dock_is_open(Favorites));
@@ -691,8 +816,19 @@ mod tests {
         assert_eq!(state.query_history.scope, HistoryScope::All);
         assert_eq!(state.query_history.search.text, "persistent search");
         assert_eq!(state.query_snippet_menu_owner(), Some(tab));
-        state.query_history.deliver(read, Err("current response".into()));
-        assert_eq!(state.query_history.result.as_ref().unwrap().as_ref().unwrap_err(), "current response");
+        state
+            .query_history
+            .deliver(read, Err("current response".into()));
+        assert_eq!(
+            state
+                .query_history
+                .result
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap_err(),
+            "current response"
+        );
 
         state.open_query_library_dock(Favorites);
         state.close_query_library_dock(History);
@@ -702,7 +838,9 @@ mod tests {
         let retired = state.query_history.generation;
         state.close_query_library_dock(History);
         assert_eq!(state.query_history.generation, retired);
-        state.query_history.deliver(read, Err("late response".into()));
+        state
+            .query_history
+            .deliver(read, Err("late response".into()));
         assert!(state.query_history.result.is_none());
 
         state.select_query_sidebar(QuerySidebarPanel::Snippets);
@@ -742,7 +880,10 @@ mod tests {
             }],
         }));
         state.query_history.row_menu = Some(HistoryMenu {
-            owner, connection: "history-owner".into(), generation, id: "stable".into(),
+            owner,
+            connection: "history-owner".into(),
+            generation,
+            id: "stable".into(),
             point: rune::PointerPress { x: 10.0, y: 20.0 },
         });
 
@@ -773,7 +914,9 @@ mod tests {
         let closed = state.query_history.generation;
         state.toggle_query_sidebar(QuerySidebarPanel::History);
         assert!(!state.query_sidebar_open);
-        state.query_history.deliver(closed, Err("late close".into()));
+        state
+            .query_history
+            .deliver(closed, Err("late close".into()));
         assert!(state.query_history.result.is_none());
 
         state.toggle_query_sidebar(QuerySidebarPanel::History);
@@ -784,7 +927,9 @@ mod tests {
         let switched = state.query_history.generation;
         state.toggle_query_sidebar(QuerySidebarPanel::Snippets);
         assert!(state.query_sidebar_shows(QuerySidebarPanel::Snippets));
-        state.query_history.deliver(switched, Err("late switch".into()));
+        state
+            .query_history
+            .deliver(switched, Err("late switch".into()));
         assert!(state.query_history.result.is_none());
     }
 }

@@ -36,14 +36,17 @@ pub mod editor_action_bar;
 pub mod execution_result_panel;
 // T113: the page port (T145) mounts the sidebar list; the AI panel's
 // workflow tab (T334, segment-3) is the family's remaining caller.
-pub mod history_section;
 pub(crate) mod compact_history;
+pub mod history_section;
 pub mod step_result_utils;
 // T145: the workflow page port — the page-level assembly that mounts the
 // form, the history list and the action bar as its production consumer (the
 // section swap in `views/workspace.rs` routes here).
-pub mod workflow_page;
+pub(crate) mod command_sql_input;
+pub(crate) mod native_command_catalog;
+pub(crate) mod native_edit_step;
 pub(crate) mod query_format;
+pub mod workflow_page;
 // T070: the page's edit pane (T145) is the form's production consumer.
 // T484: the richer editor draft's parking lot behind the legacy
 // WorkflowPage callback.
@@ -81,5 +84,7 @@ pub use history_section::*;
 pub use step_result_utils::*;
 // T145: the page's view models and pure helpers — the section arm in
 // `views/workspace.rs` calls the page function through this re-export.
-pub use workflow_page::*;
 pub use workflow_form::*;
+pub use workflow_page::*;
+
+pub(crate) mod result_chart;

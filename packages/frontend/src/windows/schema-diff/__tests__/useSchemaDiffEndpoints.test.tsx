@@ -23,7 +23,9 @@ import { setBackendClient } from '@datazen/backend-client';
 // form-split R6: the invoke wrappers ride the bound backend transport now
 // (same binding pattern as file.test.ts — the mock keeps its invoke shape).
 setBackendClient('test', {
-  transport: { call: (c: string, p?: unknown) => (p === undefined ? invokeMock(c) : invokeMock(c, p)) },
+  transport: {
+    call: (c: string, p?: unknown) => (p === undefined ? invokeMock(c) : invokeMock(c, p)),
+  },
 } as never);
 vi.mock('../../../lib/crossWindowBus', () => ({
   listenCrossWindow: vi.fn().mockResolvedValue(() => {}),
@@ -198,6 +200,49 @@ describe('useSchemaDiffEndpoints', () => {
     });
 
     expect(result.current.validateEndpoints()).toBe(true);
+  });
+
+  it('restores the saved source database and schema over discovered defaults', async () => {
+    vi.mocked(databaseCommands.listCatalog).mockResolvedValue({
+      database: 'datazen_sync_tgt',
+      schemas: ['public', 'imported_schema'],
+      relations: [],
+    });
+    const { result } = renderHook(() => useSchemaDiffEndpoints());
+    await waitFor(() => expect(result.current.connections).toHaveLength(3));
+
+    act(() => {
+      result.current.setSourceId('pg-src');
+      result.current.restoreSourceScope('pg-src', 'datazen_sync_tgt', 'imported_schema');
+    });
+
+    await waitFor(() => {
+      expect(result.current.sourceDatabases).toContain('datazen_sync_src');
+      expect(result.current.sourceSchemas).toContain('public');
+      expect(result.current.sourceSession?.database).toBe('datazen_sync_tgt');
+      expect(result.current.sourceSchema).toBe('imported_schema');
+    });
+  });
+
+  it('restores the saved target database and schema over the connection defaults', async () => {
+    vi.mocked(databaseCommands.listCatalog).mockResolvedValue({
+      database: 'datazen_sync_src',
+      schemas: ['public', 'imported_schema'],
+      relations: [],
+    });
+    const { result } = renderHook(() => useSchemaDiffEndpoints());
+    await waitFor(() => expect(result.current.connections).toHaveLength(3));
+
+    act(() => {
+      result.current.setTargetId('pg-tgt');
+      result.current.restoreTargetScope('pg-tgt', 'datazen_sync_src', 'imported_schema');
+    });
+
+    await waitFor(() => {
+      expect(result.current.targetDatabases).toContain('datazen_sync_tgt');
+      expect(result.current.targetSession?.database).toBe('datazen_sync_src');
+      expect(result.current.targetSchema).toBe('imported_schema');
+    });
   });
 
   it('handleSwap exchanges source and target endpoint state', async () => {

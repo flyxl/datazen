@@ -1,8 +1,11 @@
-//! Linux query history only. Cooperating writers share a stable sidecar;
+//! Unix query-history transactions. Cooperating writers share a stable sidecar;
 //! only exact committed postimages may replace the caller’s local cache.
 use super::{HistoryError, QueryHistoryEntry, KEEP};
 use chrono::{DateTime, Utc};
-use rustix::{fs::{open, openat, renameat, unlinkat, AtFlags, Mode, OFlags}, io::Errno};
+use rustix::{
+    fs::{open, openat, renameat, unlinkat, AtFlags, Mode, OFlags},
+    io::Errno,
+};
 use std::{
     fs::{File, Metadata, TryLockError},
     io::{Read, Write},
@@ -10,6 +13,7 @@ use std::{
     path::Path,
 };
 
+#[cfg(unix)]
 pub(crate) mod toolbar_clear_review;
 
 const LIMIT: usize = 32 * 1024 * 1024;
@@ -23,9 +27,13 @@ type Revision = (u64, u64, i64, i64, i64, i64, u64);
 type Result<T> = std::result::Result<T, HistoryError>;
 type Committed<T> = (T, Option<Vec<QueryHistoryEntry>>);
 
-fn err(message: &'static str) -> HistoryError { HistoryError::new(message) }
+fn err(message: &'static str) -> HistoryError {
+    HistoryError::new(message)
+}
 
-pub(super) fn retention_error(error: HistoryError) -> datazen_ui_api::native_query_retention::Error {
+pub(super) fn retention_error(
+    error: HistoryError,
+) -> datazen_ui_api::native_query_retention::Error {
     use datazen_ui_api::native_query_retention::Error;
     match error.message.as_str() {
         BUSY => Error::Busy,
@@ -35,19 +43,36 @@ pub(super) fn retention_error(error: HistoryError) -> datazen_ui_api::native_que
 }
 
 fn revision(m: &Metadata) -> Revision {
-    (m.dev(), m.ino(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(), m.len())
+    (
+        m.dev(),
+        m.ino(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+        m.len(),
+    )
 }
 
-fn metadata(f: &File) -> Result<Metadata> { f.metadata().map_err(|_| err(IO)) }
+fn metadata(f: &File) -> Result<Metadata> {
+    f.metadata().map_err(|_| err(IO))
+}
 
 fn directory(path: &Path) -> Result<Option<File>> {
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    match open(parent, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW |
-        OFlags::CLOEXEC, Mode::empty())
-    {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    match open(
+        parent,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
         Ok(fd) => {
             let file = File::from(fd);
-            if metadata(&file)?.mode() & 0o022 != 0 { return Err(err(IO)); }
+            if metadata(&file)?.mode() & 0o022 != 0 {
+                return Err(err(IO));
+            }
             Ok(Some(file))
         }
         Err(Errno::NOENT) => Ok(None),
@@ -56,13 +81,18 @@ fn directory(path: &Path) -> Result<Option<File>> {
 }
 
 fn child(dir: &File, name: &Path) -> Result<Option<File>> {
-    match openat(dir, name, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK |
-        OFlags::CLOEXEC, Mode::empty())
-    {
+    match openat(
+        dir,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
         Ok(fd) => {
             let f = File::from(fd);
             let m = metadata(&f)?;
-            if !m.is_file() || m.nlink() != 1 || m.uid() != metadata(dir)?.uid()
+            if !m.is_file()
+                || m.nlink() != 1
+                || m.uid() != metadata(dir)?.uid()
                 || m.mode() & 0o022 != 0
             {
                 return Err(err(IO));
@@ -76,13 +106,17 @@ fn child(dir: &File, name: &Path) -> Result<Option<File>> {
 
 fn lock(dir: &File, name: &Path) -> Result<File> {
     let sidecar = name.with_added_extension("lock");
-    let lock = File::from(openat(dir, &sidecar, OFlags::RDWR | OFlags::CREATE |
-        OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        Mode::RUSR | Mode::WUSR).map_err(|_| err(IO))?);
+    let lock = File::from(
+        openat(
+            dir,
+            &sidecar,
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(|_| err(IO))?,
+    );
     let m = metadata(&lock)?;
-    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o077 != 0
-        || m.uid() != metadata(dir)?.uid()
-    {
+    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o077 != 0 || m.uid() != metadata(dir)?.uid() {
         return Err(err(IO));
     }
     match lock.try_lock() {
@@ -112,12 +146,16 @@ struct SpanReader<'a> {
 
 impl SpanReader<'_> {
     fn peek(&mut self) -> Option<u8> {
-        while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) { self.at += 1; }
+        while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
+            self.at += 1;
+        }
         self.bytes.get(self.at).copied()
     }
 
     fn take(&mut self, wanted: u8) -> Result<()> {
-        if self.peek() != Some(wanted) { return Err(err(INVALID)); }
+        if self.peek() != Some(wanted) {
+            return Err(err(INVALID));
+        }
         self.at += 1;
         Ok(())
     }
@@ -128,7 +166,9 @@ impl SpanReader<'_> {
         self.take(b'"')?;
         while let Some(byte) = self.bytes.get(self.at).copied() {
             self.at += 1;
-            if byte == b'"' { return Ok(start..self.at); }
+            if byte == b'"' {
+                return Ok(start..self.at);
+            }
             if byte == 92 {
                 self.bytes.get(self.at).ok_or_else(|| err(INVALID))?;
                 self.at += 1;
@@ -140,16 +180,24 @@ impl SpanReader<'_> {
     fn value(&mut self) -> Result<std::ops::Range<usize>> {
         let first = self.peek().ok_or_else(|| err(INVALID))?;
         let start = self.at;
-        if first == b'"' { return self.string(); }
+        if first == b'"' {
+            return self.string();
+        }
         if matches!(first, b'[' | b'{') {
             let mut nesting = 0usize;
             while let Some(byte) = self.bytes.get(self.at).copied() {
                 match byte {
-                    b'"' => { self.string()?; continue; }
+                    b'"' => {
+                        self.string()?;
+                        continue;
+                    }
                     b'[' | b'{' => nesting += 1,
                     b']' | b'}' => {
                         nesting = nesting.checked_sub(1).ok_or_else(|| err(INVALID))?;
-                        if nesting == 0 { self.at += 1; return Ok(start..self.at); }
+                        if nesting == 0 {
+                            self.at += 1;
+                            return Ok(start..self.at);
+                        }
                     }
                     _ => {}
                 }
@@ -157,39 +205,61 @@ impl SpanReader<'_> {
             }
             return Err(err(INVALID));
         }
-        while self.bytes.get(self.at).is_some_and(|b|
-            !b.is_ascii_whitespace() && !matches!(*b, b',' | b']' | b'}'))
+        while self
+            .bytes
+            .get(self.at)
+            .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(*b, b',' | b']' | b'}'))
         {
             self.at += 1;
         }
-        if start == self.at { return Err(err(INVALID)); }
+        if start == self.at {
+            return Err(err(INVALID));
+        }
         Ok(start..self.at)
     }
 }
 
 fn read_rows(source: &File) -> Result<(Revision, Vec<Row>)> {
     let before = revision(&metadata(source)?);
-    if before.6 > LIMIT as u64 { return Err(err(LARGE)); }
+    if before.6 > LIMIT as u64 {
+        return Err(err(LARGE));
+    }
     let mut raw = Vec::new();
-    source.take(LIMIT as u64 + 1).read_to_end(&mut raw).map_err(|_| err(IO))?;
-    if raw.len() > LIMIT { return Err(err(LARGE)); }
+    source
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| err(IO))?;
+    if raw.len() > LIMIT {
+        return Err(err(LARGE));
+    }
     if before != revision(&metadata(source)?) || before.6 != raw.len() as u64 {
         return Err(err(STALE));
     }
-    if raw.iter().all(u8::is_ascii_whitespace) { return Ok((before, Vec::new())); }
+    if raw.iter().all(u8::is_ascii_whitespace) {
+        return Ok((before, Vec::new()));
+    }
     let entries: Vec<QueryHistoryEntry> = serde_json::from_slice(&raw).map_err(|_| err(INVALID))?;
     let mut ids = std::collections::HashSet::new();
     let mut scanner = SpanReader { bytes: &raw, at: 0 };
     scanner.take(b'[')?;
     let mut rows = Vec::with_capacity(entries.len());
     for (index, entry) in entries.into_iter().enumerate() {
-        if entry.id.is_empty() || !ids.insert(entry.id.clone()) { return Err(err(INVALID)); }
-        if index != 0 { scanner.take(b',')?; }
+        if entry.id.is_empty() || !ids.insert(entry.id.clone()) {
+            return Err(err(INVALID));
+        }
+        if index != 0 {
+            scanner.take(b',')?;
+        }
         let range = scanner.value()?;
-        rows.push(Row { entry, raw: raw[range].to_vec() });
+        rows.push(Row {
+            entry,
+            raw: raw[range].to_vec(),
+        });
     }
     scanner.take(b']')?;
-    if scanner.peek().is_some() { return Err(err(INVALID)); }
+    if scanner.peek().is_some() {
+        return Err(err(INVALID));
+    }
     Ok((before, rows))
 }
 
@@ -198,21 +268,35 @@ fn named(path: &Path) -> Result<&Path> {
 }
 
 pub(super) fn read(path: &Path) -> Result<Vec<QueryHistoryEntry>> {
-    let Some(dir) = directory(path)? else { return Ok(Vec::new()); };
+    let Some(dir) = directory(path)? else {
+        return Ok(Vec::new());
+    };
     match child(&dir, named(path)?)? {
         None => Ok(Vec::new()),
-        Some(file) => Ok(read_rows(&file)?.1.into_iter().map(|row| row.entry).collect()),
+        Some(file) => Ok(read_rows(&file)?
+            .1
+            .into_iter()
+            .map(|row| row.entry)
+            .collect()),
     }
 }
 
 fn exact(dir: &File, name: &Path, before: Option<Revision>) -> Result<()> {
-    let current = child(dir, name)?.as_ref().map(|f| metadata(f).map(|m| revision(&m))).transpose()?;
-    if current == before { Ok(()) } else { Err(err(STALE)) }
+    let current = child(dir, name)?
+        .as_ref()
+        .map(|f| metadata(f).map(|m| revision(&m)))
+        .transpose()?;
+    if current == before {
+        Ok(())
+    } else {
+        Err(err(STALE))
+    }
 }
 
-fn transaction<T>(path: &Path, change: impl FnOnce(&mut Vec<Row>) -> Result<(T, bool)>)
-    -> Result<Committed<T>>
-{
+fn transaction<T>(
+    path: &Path,
+    change: impl FnOnce(&mut Vec<Row>) -> Result<(T, bool)>,
+) -> Result<Committed<T>> {
     transaction_with(path, change, || Ok(()))
 }
 
@@ -244,7 +328,10 @@ fn anchored_transaction<T>(
     before_commit: impl FnOnce() -> Result<()>,
 ) -> Result<Committed<T>> {
     anchored_transaction_with_revision(
-        path, reviewed_parent, |dir, _, rows| change(dir, rows), before_commit,
+        path,
+        reviewed_parent,
+        |dir, _, rows| change(dir, rows),
+        before_commit,
     )
 }
 
@@ -276,27 +363,51 @@ fn anchored_transaction_with_revision<T, Authorization>(
     };
     let (value, changed) = change(&dir, before, &mut rows)?;
     exact(&dir, name, before)?;
-    if !changed { return Ok((value, None)); }
-    let len = rows.iter().try_fold(2 + rows.len().saturating_sub(1), |n, row|
-        n.checked_add(row.raw.len())).ok_or_else(|| err(LARGE))?;
-    if len > LIMIT { return Err(err(LARGE)); }
+    if !changed {
+        return Ok((value, None));
+    }
+    let len = rows
+        .iter()
+        .try_fold(2 + rows.len().saturating_sub(1), |n, row| {
+            n.checked_add(row.raw.len())
+        })
+        .ok_or_else(|| err(LARGE))?;
+    if len > LIMIT {
+        return Err(err(LARGE));
+    }
     let leaf = format!(".query-history-stage-{}", uuid::Uuid::new_v4());
     let stage = Path::new(&leaf);
-    let mut staged = File::from(openat(&dir, stage, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL |
-        OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR).map_err(|_| err(IO))?);
+    let mut staged = File::from(
+        openat(
+            &dir,
+            stage,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(|_| err(IO))?,
+    );
     let m = metadata(&staged)?;
-    let owns_stage = || child(&dir, stage).ok().flatten()
-        .and_then(|f| f.metadata().ok()).is_some_and(|got| (got.dev(), got.ino()) == (m.dev(), m.ino()));
+    let owns_stage = || {
+        child(&dir, stage)
+            .ok()
+            .flatten()
+            .and_then(|f| f.metadata().ok())
+            .is_some_and(|got| (got.dev(), got.ino()) == (m.dev(), m.ino()))
+    };
     let commit = (|| {
         staged.write_all(b"[").map_err(|_| err(IO))?;
         for (i, row) in rows.iter().enumerate() {
-            if i != 0 { staged.write_all(b",").map_err(|_| err(IO))?; }
+            if i != 0 {
+                staged.write_all(b",").map_err(|_| err(IO))?;
+            }
             staged.write_all(&row.raw).map_err(|_| err(IO))?;
         }
         staged.write_all(b"]").map_err(|_| err(IO))?;
         staged.sync_all().map_err(|_| err(IO))?;
         exact(&dir, name, before)?;
-        if !owns_stage() { return Err(err(STALE)); }
+        if !owns_stage() {
+            return Err(err(STALE));
+        }
         let current_dir = directory(path)?.ok_or_else(|| err(STALE))?;
         let (old_parent, next_parent) = (metadata(&dir)?, metadata(&current_dir)?);
         if (old_parent.dev(), old_parent.ino()) != (next_parent.dev(), next_parent.ino()) {
@@ -307,7 +418,9 @@ fn anchored_transaction_with_revision<T, Authorization>(
         drop(authorization);
         renamed
     })();
-    if commit.is_err() && owns_stage() { let _ = unlinkat(&dir, stage, AtFlags::empty()); }
+    if commit.is_err() && owns_stage() {
+        let _ = unlinkat(&dir, stage, AtFlags::empty());
+    }
     commit?;
     Ok((value, Some(rows.into_iter().map(|row| row.entry).collect())))
 }
@@ -317,7 +430,10 @@ fn rewrite_outcome(old: &[u8], entry: &QueryHistoryEntry) -> Result<Vec<u8>> {
     // The retained ID, SQL and every opaque sibling remain original bytes.
     let fields = [
         ("executedAt", serde_json::to_vec(&entry.executed_at)),
-        ("executionTimeMs", serde_json::to_vec(&entry.execution_time_ms)),
+        (
+            "executionTimeMs",
+            serde_json::to_vec(&entry.execution_time_ms),
+        ),
         ("rowsAffected", serde_json::to_vec(&entry.rows_affected)),
         ("success", serde_json::to_vec(&entry.success)),
         ("errorMessage", serde_json::to_vec(&entry.error_message)),
@@ -340,7 +456,9 @@ fn rewrite_outcome(old: &[u8], entry: &QueryHistoryEntry) -> Result<Vec<u8>> {
             out.extend(replacement.take().ok_or_else(|| err(INVALID))?);
             cursor = span.end;
         }
-        if scan.peek() != Some(b',') { break; }
+        if scan.peek() != Some(b',') {
+            break;
+        }
         scan.take(b',')?;
     }
     scan.take(b'}')?;
@@ -360,9 +478,14 @@ fn rewrite_outcome(old: &[u8], entry: &QueryHistoryEntry) -> Result<Vec<u8>> {
 
 pub(super) fn add(path: &Path, mut entry: QueryHistoryEntry) -> Result<Committed<()>> {
     transaction(path, |rows| {
-        let comparable = rows.iter().rposition(|row| row.entry.connection_id == entry.connection_id
-            && row.entry.database == entry.database && row.entry.schema == entry.schema);
-        let raw = if let Some(index) = comparable.filter(|&i| rows[i].entry.sql.trim() == entry.sql.trim()) {
+        let comparable = rows.iter().rposition(|row| {
+            row.entry.connection_id == entry.connection_id
+                && row.entry.database == entry.database
+                && row.entry.schema == entry.schema
+        });
+        let raw = if let Some(index) =
+            comparable.filter(|&i| rows[i].entry.sql.trim() == entry.sql.trim())
+        {
             let old = rows.remove(index);
             entry.id = old.entry.id;
             entry.sql = old.entry.sql;
@@ -375,7 +498,9 @@ pub(super) fn add(path: &Path, mut entry: QueryHistoryEntry) -> Result<Committed
         };
         rows.push(Row { entry, raw });
         let overflow = rows.len().saturating_sub(KEEP);
-        if overflow != 0 { rows.drain(..overflow); }
+        if overflow != 0 {
+            rows.drain(..overflow);
+        }
         Ok(((), true))
     })
 }
@@ -398,6 +523,24 @@ pub(super) fn purge(path: &Path, cutoff: Option<DateTime<Utc>>) -> Result<Commit
     })
 }
 
+pub(super) fn clear_scope(
+    path: &Path,
+    connection_id: Option<&str>,
+    database: Option<&str>,
+) -> Result<Committed<u64>> {
+    transaction(path, |rows| {
+        let before = rows.len();
+        rows.retain(|row| {
+            let in_connection =
+                connection_id.is_none_or(|connection| row.entry.connection_id != connection);
+            let in_database = database.is_none_or(|name| row.entry.database != name);
+            in_connection || in_database
+        });
+        let removed = (before - rows.len()) as u64;
+        Ok((removed, removed != 0))
+    })
+}
+
 /// Process-local review. No Clone or public fields; the worker must still own
 /// its epoch, expiration, and opaque command token. Dropping this is Cancel.
 pub(crate) struct QueryRetentionReview {
@@ -409,8 +552,12 @@ pub(crate) struct QueryRetentionReview {
 }
 
 impl QueryRetentionReview {
-    pub(crate) fn count(&self) -> u64 { self.count }
-    pub(crate) fn cutoff(&self) -> Option<DateTime<Utc>> { self.cutoff }
+    pub(crate) fn count(&self) -> u64 {
+        self.count
+    }
+    pub(crate) fn cutoff(&self) -> Option<DateTime<Utc>> {
+        self.cutoff
+    }
 
     pub(crate) fn directory_identity(&self) -> Result<(u64, u64)> {
         let identity = metadata(&self.parent)?;
@@ -426,12 +573,12 @@ impl QueryRetentionReview {
         }
         Ok(())
     }
-
 }
 
 fn candidate_digest(rows: &[Row], cutoff: Option<DateTime<Utc>>) -> ([u8; 32], u64) {
     use sha2::{Digest, Sha256};
-    let mut candidates: Vec<_> = rows.iter()
+    let mut candidates: Vec<_> = rows
+        .iter()
         .filter(|row| cutoff.is_none_or(|cutoff| row.entry.executed_at < cutoff))
         .collect();
     candidates.sort_unstable_by(|a, b| a.entry.id.cmp(&b.entry.id));
@@ -449,7 +596,10 @@ fn candidate_digest(rows: &[Row], cutoff: Option<DateTime<Utc>>) -> ([u8; 32], u
     (hash.finalize().into(), count)
 }
 
-pub(super) fn preview_retention(path: &Path, cutoff: Option<DateTime<Utc>>) -> Result<QueryRetentionReview> {
+pub(super) fn preview_retention(
+    path: &Path,
+    cutoff: Option<DateTime<Utc>>,
+) -> Result<QueryRetentionReview> {
     // A read-only coherent snapshot; no sidecar or staging file on preview.
     // An atomic replacement or in-place edit during parsing invalidates it.
     let parent = directory(path)?.ok_or_else(|| err(IO))?;
@@ -465,10 +615,19 @@ pub(super) fn preview_retention(path: &Path, cutoff: Option<DateTime<Utc>>) -> R
     let (digest, count) = candidate_digest(&rows, cutoff);
     exact(&parent, name, before)?;
     current_parent(path, &parent)?;
-    Ok(QueryRetentionReview { parent, path: path.to_owned(), cutoff, digest, count })
+    Ok(QueryRetentionReview {
+        parent,
+        path: path.to_owned(),
+        cutoff,
+        digest,
+        count,
+    })
 }
 
-pub(super) fn commit_retention(path: &Path, review: QueryRetentionReview) -> Result<Committed<u64>> {
+pub(super) fn commit_retention(
+    path: &Path,
+    review: QueryRetentionReview,
+) -> Result<Committed<u64>> {
     if path != review.path.as_path() {
         return Err(err(STALE));
     }
@@ -476,14 +635,23 @@ pub(super) fn commit_retention(path: &Path, review: QueryRetentionReview) -> Res
     if review.count == 0 {
         return Ok((0, None));
     }
-    anchored_transaction(path, Some(&review.parent), |dir, rows| {
-        same_parent(&review.parent, dir)?;
-        if candidate_digest(rows, review.cutoff) != (review.digest, review.count) {
-            return Err(err(STALE));
-        }
-        rows.retain(|row| review.cutoff.is_some_and(|cutoff| row.entry.executed_at >= cutoff));
-        Ok((review.count, review.count != 0))
-    }, || Ok(()))
+    anchored_transaction(
+        path,
+        Some(&review.parent),
+        |dir, rows| {
+            same_parent(&review.parent, dir)?;
+            if candidate_digest(rows, review.cutoff) != (review.digest, review.count) {
+                return Err(err(STALE));
+            }
+            rows.retain(|row| {
+                review
+                    .cutoff
+                    .is_some_and(|cutoff| row.entry.executed_at >= cutoff)
+            });
+            Ok((review.count, review.count != 0))
+        },
+        || Ok(()),
+    )
 }
 
 #[cfg(test)]
@@ -495,9 +663,16 @@ mod tests {
 
     fn row(id: &str, sql: &str, connection: &str, at: i64) -> QueryHistoryEntry {
         QueryHistoryEntry {
-            id: id.into(), connection_id: connection.into(), database: "main".into(),
-            schema: None, sql: sql.into(), executed_at: DateTime::from_timestamp(at, 0).unwrap(),
-            execution_time_ms: 12, rows_affected: Some(1), success: true, error_message: None,
+            id: id.into(),
+            connection_id: connection.into(),
+            database: "main".into(),
+            schema: None,
+            sql: sql.into(),
+            executed_at: DateTime::from_timestamp(at, 0).unwrap(),
+            execution_time_ms: 12,
+            rows_affected: Some(1),
+            success: true,
+            error_message: None,
         }
     }
 
@@ -551,7 +726,10 @@ mod tests {
                 assert_eq!(revision(&fs::metadata(&path).unwrap()), exact_before);
                 let cached = host.recent(10, None, None, None).await.unwrap();
                 assert_eq!(cached.len(), 1);
-                assert_eq!(cached[0].executed_at, DateTime::from_timestamp(1, 0).unwrap());
+                assert_eq!(
+                    cached[0].executed_at,
+                    DateTime::from_timestamp(1, 0).unwrap()
+                );
                 assert_eq!(read(&path).unwrap().last().unwrap().id, id);
             });
         }
@@ -578,13 +756,22 @@ mod tests {
             assert_eq!(fs::read(&path).unwrap(), original);
             assert_eq!(revision(&fs::metadata(&path).unwrap()), initial);
             let accepted = host.preview_query_retention(Some(cutoff)).unwrap();
-            peer.add(row("equal", "SELECT 2", "scope", 2)).await.unwrap();
-            peer.add(row("newer", "SELECT 3", "scope", 3)).await.unwrap();
+            peer.add(row("equal", "SELECT 2", "scope", 2))
+                .await
+                .unwrap();
+            peer.add(row("newer", "SELECT 3", "scope", 3))
+                .await
+                .unwrap();
             assert_eq!(host.commit_query_retention(accepted).unwrap(), 1);
             let reopened = FileQueryHistory::open(&path).unwrap();
             for history in [&host, &reopened] {
-                let ids: Vec<_> = history.recent(10, None, None, None).await.unwrap()
-                    .into_iter().map(|row| row.id).collect();
+                let ids: Vec<_> = history
+                    .recent(10, None, None, None)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|row| row.id)
+                    .collect();
                 assert_eq!(ids, ["equal", "newer"]);
             }
         });
@@ -598,7 +785,8 @@ mod tests {
         let path = profile.join("query-history.json");
         add(&path, row("old", "SELECT 1", "scope", 1)).unwrap();
         let before = fs::read(&path).unwrap();
-        let review = preview_retention(&path, Some(DateTime::from_timestamp(2, 0).unwrap())).unwrap();
+        let review =
+            preview_retention(&path, Some(DateTime::from_timestamp(2, 0).unwrap())).unwrap();
         let old_profile = root.path().join("old-profile");
         fs::rename(&profile, &old_profile).unwrap();
         fs::create_dir(&profile).unwrap();
@@ -609,7 +797,10 @@ mod tests {
         let HistoryError { message } = result.unwrap_err();
         assert_eq!(message, STALE);
         assert_eq!(fs::read(&path).unwrap(), before);
-        assert_eq!(fs::read(old_profile.join("query-history.json")).unwrap(), before);
+        assert_eq!(
+            fs::read(old_profile.join("query-history.json")).unwrap(),
+            before
+        );
         assert_eq!(fs::read(sibling).unwrap(), b"untouched");
         assert!(!path.with_added_extension("lock").exists());
         assert_eq!(fs::read_dir(profile).unwrap().count(), 2);
@@ -643,7 +834,9 @@ mod tests {
         repeated.execution_time_ms = 20;
         add(&path, repeated).unwrap();
         let updated = fs::read_to_string(&path).unwrap();
-        assert!(updated.contains(r#""extension":{"amount":18446744073709551617,"raw":[0.12345678901234567890123456789]}"#));
+        assert!(updated.contains(
+            r#""extension":{"amount":18446744073709551617,"raw":[0.12345678901234567890123456789]}"#
+        ));
         let rows = read(&path).unwrap();
         assert_eq!(rows[0].id, "peer");
         assert_eq!(rows[1].id, "equal");
@@ -658,31 +851,58 @@ mod tests {
         let first = FileQueryHistory::open(&path).unwrap();
         let peer = FileQueryHistory::open(&path).unwrap();
         futures_executor::block_on(async {
-            first.add(row("first", "SELECT 1", "scope", 1)).await.unwrap();
+            first
+                .add(row("first", "SELECT 1", "scope", 1))
+                .await
+                .unwrap();
             peer.add(row("peer", "SELECT 2", "scope", 2)).await.unwrap();
             let accepted = fs::read(&path).unwrap();
             let dir = directory(&path).unwrap().unwrap();
             let held = lock(&dir, named(&path).unwrap()).unwrap();
             let HistoryError { message } = first.delete("first").await.unwrap_err();
             assert_eq!(message, BUSY);
-            assert_eq!(first.recent(10, None, None, None).await.unwrap()[0].id, "first");
+            assert_eq!(
+                first.recent(10, None, None, None).await.unwrap()[0].id,
+                "first"
+            );
             assert_eq!(fs::read(&path).unwrap(), accepted);
             drop(held);
-            assert!(transaction_with(&path, |rows| { rows.clear(); Ok(((), true)) },
-                || Err(err(IO))).is_err());
+            assert!(transaction_with(
+                &path,
+                |rows| {
+                    rows.clear();
+                    Ok(((), true))
+                },
+                || Err(err(IO))
+            )
+            .is_err());
             assert_eq!(fs::read(&path).unwrap(), accepted);
-            assert!(!fs::read_dir(root.path()).unwrap().any(|entry|
-                entry.unwrap().file_name().to_string_lossy().starts_with(".query-history-stage-")));
+            assert!(!fs::read_dir(root.path()).unwrap().any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".query-history-stage-")
+            }));
 
             assert_eq!(first.delete("first").await.unwrap(), 1);
-            assert_eq!(first.recent(10, None, None, None).await.unwrap()[0].id, "peer");
+            assert_eq!(
+                first.recent(10, None, None, None).await.unwrap()[0].id,
+                "peer"
+            );
             let restarted = FileQueryHistory::open(&path).unwrap();
-            assert_eq!(restarted.recent(10, None, None, None).await.unwrap()[0].id, "peer");
+            assert_eq!(
+                restarted.recent(10, None, None, None).await.unwrap()[0].id,
+                "peer"
+            );
             let malformed = b"invalid JSON";
             fs::write(&path, malformed).unwrap();
             assert!(first.add(row("bad", "SELECT 3", "scope", 3)).await.is_err());
             assert_eq!(fs::read(&path).unwrap(), malformed);
-            assert_eq!(first.recent(10, None, None, None).await.unwrap()[0].id, "peer");
+            assert_eq!(
+                first.recent(10, None, None, None).await.unwrap()[0].id,
+                "peer"
+            );
         });
     }
 }

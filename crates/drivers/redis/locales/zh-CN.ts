@@ -296,6 +296,13 @@ const locale = {
   'redis.grp.bitmap': '位图',
   // Real-time MONITOR
   'redis.monitorStart': '开始监控',
+  'redis.monitor': '监控',
+  'redis.monitorBufferSize': '事件缓冲区',
+  'redis.monitorAutoScroll': '自动滚动',
+  'redis.monitorTime': '时间',
+  'redis.monitorDatabase': '数据库',
+  'redis.monitorClient': '客户端',
+  'redis.monitorCommand': '命令',
   'redis.monitorStop': '停止监控',
   'redis.monitorPause': '暂停',
   'redis.monitorResume': '恢复',

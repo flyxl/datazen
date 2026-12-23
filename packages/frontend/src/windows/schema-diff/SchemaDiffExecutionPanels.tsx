@@ -179,7 +179,7 @@ export function SchemaDiffExecutionPanels({
 
       {step === 'deploy' && (
         <SchemaDiffRightPanel
-          className="min-h-0 flex-1 border border-edge"
+          className="min-h-[max(180px,calc(100vh_-_278px))] flex-1 border border-edge"
           activeTab="deploy"
           onTabChange={() => {}}
           plan={plan}

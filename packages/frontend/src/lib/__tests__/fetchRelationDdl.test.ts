@@ -37,7 +37,7 @@ describe('fetchRelationDdl', () => {
       expect.stringContaining('SHOW CREATE TABLE `users`'),
       expect.any(Function),
       'app',
-      { namespacePath: ['app'] },
+      { objectKind: 'table', namespacePath: ['app'] },
     );
   });
 
@@ -54,8 +54,35 @@ describe('fetchRelationDdl', () => {
       expect.stringContaining("WHERE type='table' AND name='sqlite_users'"),
       expect.any(Function),
       'main',
-      { namespacePath: ['main'] },
+      { objectKind: 'table', namespacePath: ['main'] },
     );
+  });
+
+  it('looks up same-named views by their explicit schema', async () => {
+    vi.mocked(databaseCommands.getObjectDdl)
+      .mockResolvedValueOnce('CREATE VIEW reporting.users AS SELECT 1')
+      .mockResolvedValueOnce('CREATE VIEW audit.users AS SELECT 2');
+
+    await expect(
+      fetchRelationDdl('sess-1', 'users', 'tenant', 'postgresql', true, 'reporting'),
+    ).resolves.toBe('CREATE VIEW reporting.users AS SELECT 1');
+    await expect(
+      fetchRelationDdl('sess-1', 'users', 'tenant', 'postgresql', true, 'audit'),
+    ).resolves.toBe('CREATE VIEW audit.users AS SELECT 2');
+
+    for (const schema of ['reporting', 'audit']) {
+      expect(databaseCommands.getObjectDdl).toHaveBeenCalledWith(
+        'sess-1',
+        'view',
+        'users',
+        schema,
+        null,
+        null,
+        null,
+        'tenant',
+      );
+    }
+    expect(schemaCache.getCachedDDL).not.toHaveBeenCalled();
   });
 
   it('falls back to databaseCommands.getObjectDdl if dialect is not found or fails', async () => {
@@ -87,7 +114,7 @@ describe('fetchRelationDdl', () => {
       expect.any(String),
       expect.any(Function),
       'tenant_db',
-      { namespacePath: ['tenant_db'] },
+      { objectKind: 'table', namespacePath: ['tenant_db'] },
     );
 
     vi.mocked(schemaCache.getCachedDDL).mockRejectedValueOnce(new Error('fail'));

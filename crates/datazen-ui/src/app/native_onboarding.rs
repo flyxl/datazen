@@ -233,7 +233,9 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
                         s.sample_vm.seed_succeeded(path);
                         s.sample_proof = Some(proof);
                     }
-                    None => s.sample_vm.seed_failed(t("onboarding.native.sampleUnavailable").to_owned()),
+                    None => s
+                        .sample_vm
+                        .seed_failed(t("onboarding.native.sampleUnavailable").to_owned()),
                 }
             }
             s.state = wizard_reducer(&s.state, &WizardAction::EnterSample);
@@ -341,7 +343,10 @@ fn footer_step(s: &Journey, dark: bool) -> El {
             .show_finish(true)
             .busy(s.ai_draft.saving)
             .on_back(back_from_ai)
-            .on_skip(|s| { s.retire_catalog(); s.state = wizard_reducer(&s.state, &WizardAction::Skip); })
+            .on_skip(|s| {
+                s.retire_catalog();
+                s.state = wizard_reducer(&s.state, &WizardAction::Skip);
+            })
             .on_finish(finish_ai)
             .build(dark)
     } else {
@@ -438,7 +443,8 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
                 };
                 Some(t(key).to_owned())
             } else {
-                s.ai_error.then(|| t("settings.ai.nativeModelSaveFailed").to_owned())
+                s.ai_error
+                    .then(|| t("settings.ai.nativeModelSaveFailed").to_owned())
             }
         },
         fetching_remote_models: |s| s.ai_catalog.pending == Some(false),
@@ -446,13 +452,29 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
         providers: |_| &[],
         validate_ok: |s| s.ai_catalog.reachable,
         on_set_tab: |s, tab| s.ai_draft.tab = tab,
-        on_provider_change: |s, provider| { s.retire_catalog(); s.ai_draft.handle_provider_change(provider, &[]); },
-        on_protocol_change: |s, protocol| { s.retire_catalog(); s.ai_draft.handle_protocol_change(&protocol); },
-        on_fetch_models: s.allows_catalog(false).then_some(|s: &mut Journey| s.start_catalog(false)),
+        on_provider_change: |s, provider| {
+            s.retire_catalog();
+            s.ai_draft.handle_provider_change(provider, &[]);
+        },
+        on_protocol_change: |s, protocol| {
+            s.retire_catalog();
+            s.ai_draft.handle_protocol_change(&protocol);
+        },
+        on_fetch_models: s
+            .allows_catalog(false)
+            .then_some(|s: &mut Journey| s.start_catalog(false)),
         on_toggle_manual_model: |s| s.ai_draft.manual_model_input = !s.ai_draft.manual_model_input,
-        on_model_change: |s, value| { s.invalidate_catalog_result(); s.ai_draft.model = TextEdit::new(value); },
-        on_validate: s.allows_catalog(true).then_some(|s: &mut Journey| s.start_catalog(true)),
-        on_apply_preset: |s, preset| { s.retire_catalog(); s.ai_draft.apply_preset(preset); },
+        on_model_change: |s, value| {
+            s.invalidate_catalog_result();
+            s.ai_draft.model = TextEdit::new(value);
+        },
+        on_validate: s
+            .allows_catalog(true)
+            .then_some(|s: &mut Journey| s.start_catalog(true)),
+        on_apply_preset: |s, preset| {
+            s.retire_catalog();
+            s.ai_draft.apply_preset(preset);
+        },
         on_egress_change: |s, value| s.ai_draft.set_gate_data_egress(value),
         on_gate_max_sample_rows: |s, value| s.ai_draft.set_gate_max_sample_rows(value),
         on_gate_max_tool_rounds: |s, value| s.ai_draft.set_gate_max_tool_rounds(value),
@@ -551,14 +573,41 @@ pub fn first_run(
     // config on this machine, and where? `None` answers nothing detected.
     detect: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     save: impl FnMut(i32, Choice, bool) -> Result<Option<String>, ()> + 'static,
-    adapter: impl FnOnce() -> Box<dyn DesktopAdapter> + Send + 'static,
+    adapter: impl FnOnce() -> (
+            Box<dyn DesktopAdapter>,
+            Option<std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>>,
+        ) + Send
+        + 'static,
     ready: impl FnOnce(AppHandle<AppState>) + Send + 'static,
 ) -> App<AppState> {
     let mut main = super::app_with_adapter(Box::new(datazen_ui_api::UnimplementedAdapter))
         .init(AppState::default)
         .windowless()
-        .on_close(|_, tx| tx.quit());
+        .on_close(|state, tx| {
+            if let Some(host) = state.wapp_page_surface_host.as_ref() {
+                host.release_window();
+            }
+            tx.quit();
+        });
     let owner = main.handle();
+    let bind_page_host = owner.clone();
+    let release_page_host = owner.clone();
+    main = main
+        .on_window(move |window| {
+            let window = window.clone();
+            bind_page_host.update(move |state, _| {
+                if let Some(host) = state.wapp_page_surface_host.as_ref() {
+                    host.attach_window(window);
+                }
+            });
+        })
+        .on_window_released(move |_| {
+            release_page_host.update(|state, _| {
+                if let Some(host) = state.wapp_page_surface_host.as_ref() {
+                    host.release_window();
+                }
+            });
+        });
     let cancel = owner.clone();
     let child = App::new(AppSpec {
         fonts: APP_FONTS,
@@ -592,7 +641,9 @@ pub fn first_run(
                 show: Some(Box::new(move |prefill, sample| {
                     let handle = owner.clone();
                     owner.update(move |s, _| {
-                        *s = crate::bootstrap::start_shared_app_state(Some(adapter()));
+                        let (adapter, page_host) = adapter();
+                        *s = crate::bootstrap::start_shared_app_state(Some(adapter));
+                        s.wapp_page_surface_host = page_host;
                         s.set_native_app_handle(handle.clone());
                         #[cfg(target_os = "macos")]
                         crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());

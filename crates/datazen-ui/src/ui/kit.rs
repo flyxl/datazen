@@ -10,6 +10,15 @@ use super::theme::colors;
 static DARK: OnceLock<Kit> = OnceLock::new();
 static LIGHT: OnceLock<Kit> = OnceLock::new();
 
+pub(crate) fn primary_kit(dark: bool) -> Kit {
+    let mut primary = kit(dark).clone();
+    let app = colors(dark);
+    primary.c.bg_button_neutral = app.accent;
+    primary.c.text_base = app.on_accent;
+    primary.c.hover = app.accent_hover;
+    primary
+}
+
 pub fn kit(dark: bool) -> &'static Kit {
     let slot = if dark { &DARK } else { &LIGHT };
     slot.get_or_init(|| {

@@ -187,7 +187,9 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .radius(6.0)
                             .fill(theme.control_off)
                             .child(
-                                text(t("common.selectAll")).font(type_::LABEL).color(theme.text),
+                                text(t("common.selectAll"))
+                                    .font(type_::LABEL)
+                                    .color(theme.text),
                             )
                             .on_press(|state: &mut AppState| state.sync_select_all()),
                     )
@@ -261,7 +263,11 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .center_y()
                     .radius(6.0)
                     .fill(theme.control_off)
-                    .child(text(t("common.preview")).font(type_::LABEL).color(theme.text))
+                    .child(
+                        text(t("common.preview"))
+                            .font(type_::LABEL)
+                            .color(theme.text),
+                    )
                     .on_press(|state: &mut AppState| state.sync_show_preview()),
             );
         }

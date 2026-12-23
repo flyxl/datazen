@@ -2,7 +2,6 @@
 use std::collections::{BTreeMap, HashSet};
 
 use datazen_ui_api::{
-    AdapterJob,
     native_database_transfer::{
         Applied, PlanRequest, Reply, Request, Reviewed, TableMapping, TargetTypeOverride,
     },
@@ -11,11 +10,12 @@ use datazen_ui_api::{
         NativeSqlFileMode as Mode, NativeSqlFileWriteMode, TransferCatalog, TransferChoice,
         TransferEndpoint, TransferSide,
     },
+    AdapterJob,
 };
 use rune::{TextEdit, Tx};
 
 use crate::{
-    native_database_transfer_ddl::{DdlDrafts, editor_key},
+    native_database_transfer_ddl::{editor_key, DdlDrafts},
     native_transfer_state::{MigrationStep, NativeTool},
     state_def::AppState,
     views::data_transfer::{
@@ -38,6 +38,7 @@ pub(crate) struct DatabaseForm {
     pub reviewing: bool,
     pub running: bool,
     pub cancellation_requested: bool,
+    pub reconciliation_required: bool,
     epoch: u32,
     focus: Option<(String, bool)>,
 }
@@ -65,6 +66,7 @@ impl Default for DatabaseForm {
             reviewing: false,
             running: false,
             cancellation_requested: false,
+            reconciliation_required: false,
             epoch: 0,
             focus: None,
         }
@@ -162,7 +164,10 @@ impl DatabaseForm {
                 );
                 Some(ProfileTable {
                     source_table: name.clone(),
-                    ddl_override: self.ddl.override_for(name, &target_table).map(str::to_owned),
+                    ddl_override: self
+                        .ddl
+                        .override_for(name, &target_table)
+                        .map(str::to_owned),
                     target_table,
                     enabled: self.enabled(name, target, mode),
                     create_new,
@@ -273,6 +278,7 @@ fn explicit_target_types(columns: &[TransferColumnMapping]) -> Vec<TargetTypeOve
 
 fn endpoint(catalog: &TransferCatalog) -> TransferEndpoint {
     TransferEndpoint {
+        explicit_scope: catalog.choice.requested_scope.is_some(),
         connection_id: catalog.choice.connection_id.clone(),
         table: catalog.choice.table.clone().unwrap_or_default(),
         identity: catalog.identity.clone(),
@@ -290,6 +296,9 @@ impl AppState {
     pub(crate) fn database_transfer_request(&self) -> Result<PlanRequest, String> {
         let state = &self.native_transfer;
         let draft = &state.database_transfer;
+        if draft.reconciliation_required {
+            return Err(crate::i18n::t("migration.verdict.rereviewBlocked").to_owned());
+        }
         let options = &state.profiles.transfer_options;
         let (Some(source), Some(target)) = (&state.source.catalog, &state.target.catalog) else {
             return Err("Reread the source and target catalogs.".into());
@@ -372,15 +381,15 @@ impl AppState {
         let (target_name, new_target) = draft.database_transfer.target_for(name, target, mode);
         let source_choice =
             (source.choice.table.as_deref() != Some(name)).then(|| TransferChoice {
-                connection_id: source.choice.connection_id.clone(),
                 table: Some(name.to_owned()),
+                ..source.choice.clone()
             });
         let target_choice = (!new_target
             && target.tables.contains(&target_name)
             && target.choice.table.as_ref() != Some(&target_name))
         .then(|| TransferChoice {
-            connection_id: target.choice.connection_id.clone(),
             table: Some(target_name),
+            ..target.choice.clone()
         });
         if let Some(choice) = source_choice {
             self.choose_transfer(TransferSide::Source, choice);
@@ -568,7 +577,10 @@ impl AppState {
         if self.native_transfer.database_transfer.ddl.dirty {
             match self.database_transfer_request() {
                 Ok(request) => {
-                    self.native_transfer.database_transfer.ddl.execute_after_review = true;
+                    self.native_transfer
+                        .database_transfer
+                        .ddl
+                        .execute_after_review = true;
                     self.submit_database_transfer(Request::Review(request), tx);
                 }
                 Err(error) => self.native_transfer.database_transfer.error = Some(error),
@@ -579,7 +591,13 @@ impl AppState {
     }
 
     fn confirm_or_run_database_transfer(&mut self, tx: &mut Tx) {
-        if self.native_transfer.database_transfer.review.as_ref().is_some_and(|review| review.destructive) {
+        if self
+            .native_transfer
+            .database_transfer
+            .review
+            .as_ref()
+            .is_some_and(|review| review.destructive)
+        {
             self.native_transfer.confirm_open = true;
         } else {
             self.run_database_transfer(tx);
@@ -649,9 +667,11 @@ impl AppState {
             Ok(Reply::Reviewed(review)) if reviewed => {
                 if form.ddl.execute_after_review {
                     form.ddl.dirty = false;
-                    if form.review.as_ref().is_none_or(|previous| {
-                        previous.generated_scope != review.generated_scope
-                    }) {
+                    if form
+                        .review
+                        .as_ref()
+                        .is_none_or(|previous| previous.generated_scope != review.generated_scope)
+                    {
                         form.ddl.execute_after_review = false;
                         form.error = Some(crate::i18n::t("transfer.previewScopeChanged").into());
                     }
@@ -662,18 +682,31 @@ impl AppState {
                 form.focus = Some(("data-transfer-execute".into(), true));
             }
             Ok(Reply::Applied(result)) if !reviewed => {
+                form.reconciliation_required = result.tables.iter().any(|table| {
+                    table.outcome == datazen_ui_api::native_database_transfer::Outcome::Unknown
+                });
                 form.applied = Some(result);
-                form.focus = Some(("data-transfer-next".into(), true));
+                let focus = if form.reconciliation_required {
+                    "data-transfer-reconcile-required"
+                } else {
+                    "data-transfer-next"
+                };
+                form.focus = Some((focus.into(), true));
             }
             Err(error) => {
                 let key = if std::mem::take(&mut form.ddl.execute_after_review) {
                     form.ddl.rejected_source = form.review.as_ref().and_then(|review| {
                         review.statements.iter().find_map(|statement| {
                             let heading = format!("{}: ", statement.source);
-                            error.starts_with(&heading).then(|| statement.source.clone())
+                            error
+                                .starts_with(&heading)
+                                .then(|| statement.source.clone())
                         })
                     });
-                    form.ddl.rejected_source.as_deref().or(form.ddl.last_edited.as_deref())
+                    form.ddl
+                        .rejected_source
+                        .as_deref()
+                        .or(form.ddl.last_edited.as_deref())
                         .map_or_else(|| "data-transfer-execute".to_owned(), editor_key)
                 } else {
                     "data-transfer-back".to_owned()

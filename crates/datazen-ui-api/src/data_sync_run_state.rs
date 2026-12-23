@@ -131,7 +131,10 @@ mod tests {
         assert!(state.write_outcome_uncertain);
         assert!(state.scope_reconfirmation_required);
         state.set_write_outcome_uncertain(SetAction::Value(false));
-        assert!(!state.write_outcome_uncertain, "the fence is only cleared by an explicit set");
+        assert!(
+            !state.write_outcome_uncertain,
+            "the fence is only cleared by an explicit set"
+        );
     }
 
     #[test]
@@ -141,15 +144,22 @@ mod tests {
         assert!(state.write_outcome_uncertain);
         state.set_write_outcome_uncertain(SetAction::Update(Box::new(|current| !current)));
         assert!(!state.write_outcome_uncertain);
-        state.set_scope_reconfirmation_required(SetAction::Update(Box::new(|current| current || true)));
+        state.set_scope_reconfirmation_required(SetAction::Update(Box::new(|current| {
+            current || true
+        })));
         assert!(state.scope_reconfirmation_required);
     }
 
     #[test]
     fn the_execution_result_can_be_set_and_updated_without_losing_fields() {
         let mut state = DataSyncRunState::new();
-        state.set_last_execution_result(SetAction::Value(Some(result(DataSyncExecutionOutcome::Committed))));
-        let committed = state.last_execution_result.clone().expect("a committed result");
+        state.set_last_execution_result(SetAction::Value(Some(result(
+            DataSyncExecutionOutcome::Committed,
+        ))));
+        let committed = state
+            .last_execution_result
+            .clone()
+            .expect("a committed result");
         assert_eq!(committed.applied, 3);
         assert_eq!(committed.outcome, DataSyncExecutionOutcome::Committed);
 
@@ -159,7 +169,10 @@ mod tests {
             next.error = Some("unknown outcome".to_owned());
             Some(next)
         })));
-        let unknown = state.last_execution_result.clone().expect("an updated result");
+        let unknown = state
+            .last_execution_result
+            .clone()
+            .expect("an updated result");
         assert_eq!(unknown.outcome, DataSyncExecutionOutcome::Unknown);
         assert_eq!(unknown.error.as_deref(), Some("unknown outcome"));
         assert_eq!(unknown.applied, 3, "unmentioned fields survive the update");
@@ -171,7 +184,10 @@ mod tests {
     #[test]
     fn outcome_wire_spellings_and_surface_are_pinned() {
         assert_eq!(DataSyncExecutionOutcome::NotStarted.as_str(), "not_started");
-        assert_eq!(DataSyncExecutionOutcome::PartiallyApplied.as_str(), "partially_applied");
+        assert_eq!(
+            DataSyncExecutionOutcome::PartiallyApplied.as_str(),
+            "partially_applied"
+        );
         assert_eq!(DataSyncExecutionOutcome::RolledBack.as_str(), "rolled_back");
         assert_eq!(DataSyncExecutionOutcome::Unknown.as_str(), "unknown");
         assert_eq!(DATA_SYNC_RUN_STATE_GAP.len(), 3);

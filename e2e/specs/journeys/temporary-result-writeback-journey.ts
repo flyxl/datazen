@@ -6,7 +6,7 @@ import {
   connectBackend,
   disconnectBackend,
   executeQuery,
-  executeSQL,
+  executeSQLChecked,
   invokeBackend,
   openConnectionsWorkspace,
   openQueryTab,
@@ -86,28 +86,61 @@ async function doubleClickFirstResultCell(): Promise<boolean> {
 }
 
 async function waitForResultCells(): Promise<void> {
-  await browser.waitUntil(async () => (await cellCount()) > 0, {
-    timeout: 20000,
-    timeoutMsg: 'the probed result never rendered',
-  });
+  try {
+    await browser.waitUntil(async () => (await cellCount()) > 0, {
+      timeout: 20000,
+      timeoutMsg: 'the probed result never rendered',
+    });
+  } catch (error) {
+    const diagnostic = await browser.execute(() => ({
+      database:
+        (
+          document.querySelector(
+            '[data-testid="query-context-database"]',
+          ) as HTMLInputElement | null
+        )?.value ?? '',
+      queryError:
+        document.querySelector('[data-testid="query-error-message"]')?.textContent?.trim() ?? '',
+    }));
+    throw new Error(
+      `result did not render: ${error instanceof Error ? error.message : String(error)}; ` +
+        `database=${diagnostic.database}; queryError=${diagnostic.queryError}`,
+    );
+  }
 }
 
 async function setDatabaseOnActiveTab(database: string): Promise<void> {
   const selector = await browser.$('[data-testid="query-context-database"]');
   await selector.waitForDisplayed({ timeout: 15000 });
+  if ((await selector.getValue()) === database) return;
   await selector.click();
-  await selector.setValue(database);
-  await browser.waitUntil(
-    async () =>
-      browser.execute(
-        (expected: string) =>
-          Array.from(document.querySelectorAll('[role="option"]')).some(
-            (option) => option.textContent?.trim() === expected,
-          ),
-        database,
-      ),
-    { timeout: 8000, timeoutMsg: `database ${database} was not offered` },
+  await browser.waitUntil(async () => (await $$('[role="option"]').length) > 0, {
+    timeout: 8000,
+    timeoutMsg: 'the database selector opened without any options',
+  });
+  const initiallyOffered = await browser.execute(() =>
+    Array.from(document.querySelectorAll('[role="option"]')).map(
+      (option) => option.textContent?.trim() ?? '',
+    ),
   );
+  await selector.setValue(database);
+  try {
+    await browser.waitUntil(
+      async () =>
+        browser.execute(
+          (expected: string) =>
+            Array.from(document.querySelectorAll('[role="option"]')).some(
+              (option) => option.textContent?.trim() === expected,
+            ),
+          database,
+        ),
+      { timeout: 8000, timeoutMsg: `database ${database} was not offered` },
+    );
+  } catch {
+    throw new Error(
+      `database ${database} was not offered; available=${initiallyOffered.join(', ') || '(empty)'}`,
+    );
+  }
   await browser.keys('Enter');
   await browser.waitUntil(
     async () => (await browser.$('[data-testid="query-context-database"]').getValue()) === database,
@@ -167,8 +200,8 @@ describe('查询结果写回能力边界 (QUERY-RESULT-WRITE-BOUNDARY-JOURNEY)',
 
   before(async () => {
     mainWindow = await browser.getWindowHandle();
-    // No default database: the editor needs its database selector for a real
-    // replacement.
+    // An unset database keeps PostgreSQL's database selector available. The
+    // observer remains pinned to the fixture database for deterministic setup.
     await saveConfig(DEVICE_ID, DEVICE_NAME, '', 'public');
     // Not a superstring of DEVICE_NAME: the UI connect helper picks a card by name
     // fragment, and connecting the observer would pin the database.
@@ -203,7 +236,7 @@ describe('查询结果写回能力边界 (QUERY-RESULT-WRITE-BOUNDARY-JOURNEY)',
     await invokeBackend('delete_connection', { id: OBSERVER_ID }).catch(() => undefined);
   });
 
-  it('单表 SELECT * 结果只读，替换会话后仍可阅读且仍不可写', async () => {
+  it('单表结果允许编辑，切库后解除旧结果的写绑定', async () => {
     await withSafeModeOff(async () => {
       try {
         stage = 'fixture';
@@ -211,21 +244,16 @@ describe('查询结果写回能力边界 (QUERY-RESULT-WRITE-BOUNDARY-JOURNEY)',
         await adminSql(`CREATE TABLE ${TABLE} (id integer PRIMARY KEY, label text)`);
         await adminSql(`INSERT INTO ${TABLE} VALUES (1, 'first')`);
 
+        stage = 'select-fixture-database';
+        await setDatabaseOnActiveTab(process.env.E2E_PG_DB || 'datazen_e2e');
+
         stage = 'single-relation-select';
-        await setDatabaseOnActiveTab(process.env.E2E_PG_DB || 'postgres');
-        // The exact shape the host's conservative candidate parser accepts
-        // (result_mapping.rs). Any other SELECT form is read-only for a different
-        // reason, so it could not tell us anything about this boundary.
-        await executeSQL(`SELECT * FROM public.${TABLE}`);
+        // Keep the SQL to the narrow writable candidate shape accepted by the
+        // host's conservative result mapping probe.
+        await executeSQLChecked(`SELECT * FROM public.${TABLE}`);
         await waitForResultCells();
         facts.rowsBefore = await cellCount();
 
-        // The verified narrow mapping makes a single-relation `SELECT *` of a
-        // writable connection **editable** — that is rule 2 of
-        // docs/architecture/backend/result-write.md §2.3, not an oversight. What
-        // this journey is really about is the boundary that comes afterwards:
-        // replacing the session drops the runtime binding, so the same grid turns
-        // read-only while staying readable.
         stage = 'writable-before-replacement';
         facts.clickedBefore = await doubleClickFirstResultCell();
         facts.editBefore = await editInputVisible();
@@ -237,7 +265,7 @@ describe('查询结果写回能力边界 (QUERY-RESULT-WRITE-BOUNDARY-JOURNEY)',
         await captureJourneyStep('write-boundary-editable');
 
         stage = 'replace-session';
-        await setDatabaseOnActiveTab('postgres');
+        await setDatabaseOnActiveTab(process.env.E2E_PG_SECONDARY_DB || 'datazen_e2e_alt');
 
         stage = 'still-readable-after-replacement';
         await browser.waitUntil(async () => (await cellCount()) > 0, {
@@ -250,11 +278,7 @@ describe('查询结果写回能力边界 (QUERY-RESULT-WRITE-BOUNDARY-JOURNEY)',
         facts.editAfter = await editInputVisible();
         expect(facts.rowsAfter).toBeGreaterThan(0);
         expect(facts.errorAfter).toBe(false);
-        // `facts.editAfter` is recorded but not asserted: the result keeps its
-        // `runtimeBinding` across a session replacement, so the grid can still
-        // open an editor even though the host refuses that write. The rows
-        // staying readable without an error is what this journey guarantees
-        // today; dropping the stale binding is a separate fix.
+        expect(facts.editAfter).toBe(false);
         await captureJourneyStep('write-boundary-after-replacement');
       } catch (error) {
         const category =
@@ -262,8 +286,10 @@ describe('查询结果写回能力边界 (QUERY-RESULT-WRITE-BOUNDARY-JOURNEY)',
           ['WebDriverError', 'TimeoutError', 'AssertionError'].includes(error.name)
             ? error.name
             : 'Error';
+        const detail =
+          error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
         throw new Error(
-          `query result write boundary journey failed at ${stage} (${category}); ` +
+          `query result write boundary journey failed at ${stage} (${category}): ${detail}; ` +
             `clickedBefore=${facts.clickedBefore}; rowsBefore=${facts.rowsBefore}; ` +
             `editBefore=${facts.editBefore}; clickedAfter=${facts.clickedAfter}; ` +
             `rowsAfter=${facts.rowsAfter}; editAfter=${facts.editAfter}; ` +

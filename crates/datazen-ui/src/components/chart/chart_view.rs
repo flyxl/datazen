@@ -331,7 +331,11 @@ pub fn default_config(fields: &[ChartField]) -> ChartConfig {
         .filter(|f| f.inferred_type == InferredFieldType::Numeric)
         .collect();
     ChartConfig {
-        y_axes: numerics.first().map(|f| f.name.clone()).into_iter().collect(),
+        y_axes: numerics
+            .first()
+            .map(|f| f.name.clone())
+            .into_iter()
+            .collect(),
         ..ChartConfig::default()
     }
 }
@@ -395,6 +399,7 @@ pub struct ChartView<'a, S: 'static> {
     palette_epoch: u32,
     export_open: bool,
     show_export: bool,
+    overlay_status: Option<(&'static str, String)>,
     on_change: Option<ChangeFn<S>>,
     on_toggle_split: Option<ActionFn<S>>,
     on_expand: Option<ActionFn<S>>,
@@ -425,6 +430,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             palette_epoch: 0,
             export_open: false,
             show_export: true,
+            overlay_status: None,
             on_change: None,
             on_toggle_split: None,
             on_expand: None,
@@ -522,7 +528,10 @@ impl<'a, S: 'static> ChartView<'a, S> {
         self
     }
 
-    pub fn on_export_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx, ExportFormat) + 'static) -> Self {
+    pub fn on_export_tx(
+        mut self,
+        f: impl Fn(&mut S, &mut rune::Tx, ExportFormat) + 'static,
+    ) -> Self {
         self.on_export = Some(Rc::new(f));
         self
     }
@@ -611,7 +620,9 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .min_w(0.0)
             .min_h(0.0) // React `min-h-0`
             .child(self.toolbar(dark, layer))
-            .children((!self.expanded || !self.modal_expansion).then(|| self.body(k, dark, &derived)));
+            .children(
+                (!self.expanded || !self.modal_expansion).then(|| self.body(k, dark, &derived)),
+            );
         if self.expanded {
             layer.push(self.overlay(k, dark, &derived));
         }
@@ -694,14 +705,23 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .grow(1.0)
             .min_w(0.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false }); // `overflow-y-auto`
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }); // `overflow-y-auto`
         if d.show_empty_canvas {
             area = area.child(ChartEmptyState::new(ChartEmptyReason::NoConfig).build(dark));
         } else if d.show_split {
             area = area.child(self.split_grid(k, dark, d));
         } else {
             let mount = format!("chart-view-canvas-{}", self.palette_epoch);
-            area = area.child(self.canvas_mount(dark, &d.render_config, &d.transform.data, false, mount, true));
+            area = area.child(self.canvas_mount(
+                dark,
+                &d.render_config,
+                &d.transform.data,
+                false,
+                mount,
+                true,
+            ));
         }
         area
     }
@@ -752,7 +772,9 @@ impl<'a, S: 'static> ChartView<'a, S> {
         mount_key: String,
         with_click: bool,
     ) -> El {
-        let mut canvas = ChartCanvas::<S>::new(config, data).dark(dark).compact(compact);
+        let mut canvas = ChartCanvas::<S>::new(config, data)
+            .dark(dark)
+            .compact(compact);
         if with_click {
             if let Some(on_click) = self.on_data_point_click.clone() {
                 canvas = canvas.on_data_point_click(move |s: &mut S, i| on_click(s, i));
@@ -772,6 +794,11 @@ impl<'a, S: 'static> ChartView<'a, S> {
 
     /// The `ChartExpandOverlay` portal: the window-covering column (below the
     /// 40pt top band), its toolbar row and the configurator + canvas row.
+    pub(crate) fn overlay_status(mut self, status: Option<(&'static str, String)>) -> Self {
+        self.overlay_status = status;
+        self
+    }
+
     fn overlay(&self, k: &Kit, dark: bool, d: &Derived) -> El {
         let c = &k.c;
         let mut close = close_button(k);
@@ -801,8 +828,21 @@ impl<'a, S: 'static> ChartView<'a, S> {
                             .color(c.text_strong), // React `text-fg`
                     )
                     .child(el().key(OVERLAY_SPACER_KEY).grow(1.0).min_w(0.0))
-                    .children(self.show_export.then(|| self.export_button(k, OVERLAY_PNG_KEY, ExportFormat::Png)))
-                    .children(self.show_export.then(|| self.export_button(k, OVERLAY_SVG_KEY, ExportFormat::Svg)))
+                    .children(self.overlay_status.as_ref().map(|(key, message)| {
+                        text(message.clone())
+                            .key(*key)
+                            .role("status")
+                            .font(k.ty.text_xsmall)
+                            .color(c.text_muted)
+                    }))
+                    .children(
+                        self.show_export
+                            .then(|| self.export_button(k, OVERLAY_PNG_KEY, ExportFormat::Png)),
+                    )
+                    .children(
+                        self.show_export
+                            .then(|| self.export_button(k, OVERLAY_SVG_KEY, ExportFormat::Svg)),
+                    )
                     .children(self.show_export.then(|| separator(c.border_base)))
                     .child(close),
             )
@@ -882,8 +922,7 @@ struct Derived {
 
 /// React's `mx-1 h-4 w-px bg-edge` span: a 16pt hairline with 4pt margins.
 fn separator(color: rune::Color) -> El {
-    el()
-        .key(OVERLAY_SEP_KEY)
+    el().key(OVERLAY_SEP_KEY)
         .ml(SEP_MX)
         .mr(SEP_MX)
         .h(SEP_H)

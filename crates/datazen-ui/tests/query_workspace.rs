@@ -3,8 +3,8 @@ use datazen_ui::test_support::*;
 #[test]
 fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid() {
     use datazen_ui_api::{
-        AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile,
-        DesktopAdapter, QueryApi, TablePage, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+        AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
+        QueryApi, TablePage, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
     };
 
     struct DeferredQuery;
@@ -13,7 +13,12 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
             Ok(Vec::new())
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
@@ -30,9 +35,13 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
     rt.state.desktop = Box::new(DeferredQuery);
     let first = rt.state.open_query_tab("First").unwrap();
     let second = rt.state.open_query_tab("Second").unwrap();
-    rt.state.load_result_page(vec!["second".into()], vec![vec!["keep this row".into()]]);
+    rt.state
+        .load_result_page(vec!["second".into()], vec![vec!["keep this row".into()]]);
     assert!(rt.state.select_tab(first));
-    assert!(rt.state.result_grid.is_none(), "the second tab's rows stay with it");
+    assert!(
+        rt.state.result_grid.is_none(),
+        "the second tab's rows stay with it"
+    );
 
     rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
     rt.state.run_query();
@@ -45,9 +54,13 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         page: Ok(page.into()),
         execution_stats: None,
         artifact: None,
+        published: None,
         native_block_reason: None,
     });
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "keep this row");
+    assert_eq!(
+        rt.state.result_grid.as_ref().unwrap().cell(0, 0),
+        "keep this row"
+    );
     assert!(rt.state.select_tab(first));
     assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
 }
@@ -86,7 +99,10 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
     assert_eq!(runtime.state.query_result_tabs.len(), 1);
     let first = runtime.state.query_result_tabs[0].id;
     assert_eq!(runtime.state.selected_query_result, Some(first));
-    assert!(runtime.state.result_grid.is_some(), "first run produced a result");
+    assert!(
+        runtime.state.result_grid.is_some(),
+        "first run produced a result"
+    );
     assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
 
     // Second run creates another result tab and selects it.
@@ -112,11 +128,14 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
 
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
-    assert!(runtime
-        .state
-        .query_result_tabs
-        .iter()
-        .any(|t| t.id == first && t.pinned), "pinned tab persists across runs");
+    assert!(
+        runtime
+            .state
+            .query_result_tabs
+            .iter()
+            .any(|t| t.id == first && t.pinned),
+        "pinned tab persists across runs"
+    );
     assert!(runtime.state.query_result_tabs.len() >= 3);
 }
 
@@ -136,14 +155,29 @@ fn a3_query_workspace_renders_toolbar_sidebar_and_result_tabs() {
     assert!(runtime.find("sql-run").is_some());
     assert!(runtime.find("sql-format").is_some());
     assert!(runtime.find("sql-explain").is_some());
-    assert!(runtime.find("query-sidebar").is_none(), "real query library starts collapsed");
+    assert!(
+        runtime.find("query-sidebar").is_none(),
+        "real query library starts collapsed"
+    );
     tap_query(&mut runtime, "query-library-favorites-toggle");
-    assert!(runtime.find("query-sidebar").is_some(), "genuine Favorites disclosure opens the library");
-    assert!(runtime.find("query-result-tabs").is_some(), "result tabs bar rendered");
-    assert!(runtime.find("query-result-tab-1").is_some(), "first result tab rendered");
+    assert!(
+        runtime.find("query-sidebar").is_some(),
+        "genuine Favorites disclosure opens the library"
+    );
+    assert!(
+        runtime.find("query-result-tabs").is_some(),
+        "result tabs bar rendered"
+    );
+    assert!(
+        runtime.find("query-result-tab-1").is_some(),
+        "first result tab rendered"
+    );
 }
 fn query_rect(runtime: &Runtime<AppState>, key: &str) -> [f32; 4] {
-    runtime.presented(key).unwrap_or_else(|| panic!("visible {key}")).0
+    runtime
+        .presented(key)
+        .unwrap_or_else(|| panic!("visible {key}"))
+        .0
 }
 
 fn tap_query(runtime: &mut Runtime<AppState>, key: &str) {
@@ -160,7 +194,9 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     rt.poll = Some(datazen_ui::app_poll);
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_query_tab("Query").unwrap();
-    rt.state.set_layout_size(QUERY_EDITOR_HEIGHT_KEY, 350).unwrap();
+    rt.state
+        .set_layout_size(QUERY_EDITOR_HEIGHT_KEY, 350)
+        .unwrap();
     let sql = "SELECT 99;\nSELECT 1";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.state.sql.set_main_selection(11, sql.len());
@@ -173,22 +209,42 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     let footer = query_rect(&rt, "query-results");
     let main = query_rect(&rt, "query-main");
     assert_eq!(toolbar[3], 36.0);
-    assert_eq!(toolbar[1] + toolbar[3], editor[1], "no gap under the top toolbar");
+    assert_eq!(
+        toolbar[1] + toolbar[3],
+        editor[1],
+        "no gap under the top toolbar"
+    );
     assert_eq!(editor[1] + editor[3], footer[1]);
-    assert_eq!(footer[3], 30.0, "compact idle footer, not an empty result card");
+    assert_eq!(
+        footer[3], 30.0,
+        "compact idle footer, not an empty result card"
+    );
     assert_eq!(footer[1] + footer[3], main[1] + main[3]);
-    assert!(editor[3] > 450.0, "idle canvas uses available height: {editor:?}");
-    assert_eq!([gutter_track[0], gutter_track[1], gutter_track[3]], [viewport[0], viewport[1], viewport[3]]);
+    assert!(
+        editor[3] > 450.0,
+        "idle canvas uses available height: {editor:?}"
+    );
+    assert_eq!(
+        [gutter_track[0], gutter_track[1], gutter_track[3]],
+        [viewport[0], viewport[1], viewport[3]]
+    );
     assert!(rt.find("query-idle-hint").is_some());
     assert!(rt.find("query-result-tabs").is_none());
     assert!(rt.find("splitter:query-editor-height").is_none());
     assert!(rt.find("sql-find-open").is_some());
-    assert!(rt.find("sql-find-input").is_none(), "idle Query does not reserve a find bar");
+    assert!(
+        rt.find("sql-find-input").is_none(),
+        "idle Query does not reserve a find bar"
+    );
     assert!(rt.find("sql-replace-input").is_none());
     assert_eq!(viewport[1], editor[1], "no gap under the editor pane edge");
 
     tap_query(&mut rt, "sql-run");
-    let grid = rt.state.result_grid.as_ref().expect("toolbar executes the selected statement");
+    let grid = rt
+        .state
+        .result_grid
+        .as_ref()
+        .expect("toolbar executes the selected statement");
     assert_eq!(grid.cell(0, 0), "1");
     assert_eq!(rt.state.sql.doc(), sql);
     assert!(rt.find("query-idle-hint").is_none());
@@ -196,11 +252,17 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     let after_toolbar = query_rect(&rt, "query-toolbar");
     let after_editor = query_rect(&rt, "query-editor-pane");
     assert_eq!(after_toolbar[1] + after_toolbar[3], after_editor[1]);
-    assert!(after_editor[3] <= 350.0, "real results reuse the persisted split");
+    assert!(
+        after_editor[3] <= 350.0,
+        "real results reuse the persisted split"
+    );
     assert!(rt.find("result-cell-0-0").is_some());
 
     tap_query(&mut rt, "query-library-history-toggle");
-    assert_eq!(rt.state.query_sidebar_panel, types::QuerySidebarPanel::History);
+    assert_eq!(
+        rt.state.query_sidebar_panel,
+        types::QuerySidebarPanel::History
+    );
     assert!(rt.find("query-history-panel").is_some());
     tap_query(&mut rt, "query-library-history-toggle");
     assert!(rt.find("query-sidebar-pane").is_none());
@@ -227,12 +289,33 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
     };
     send(&mut rt, rune::Key::Text(" ".into()), rune::Mods::default());
     assert_eq!(rt.state.sql.doc(), "A Z");
-    send(&mut rt, rune::Key::Text(" ".into()), rune::Mods { shift:true,..Default::default() });
+    send(
+        &mut rt,
+        rune::Key::Text(" ".into()),
+        rune::Mods {
+            shift: true,
+            ..Default::default()
+        },
+    );
     assert_eq!(rt.state.sql.doc(), "A  Z");
     assert_eq!(rt.state.sql.undo_stack.len(), 2);
-    send(&mut rt, rune::Key::Command('z'), rune::Mods { cmd:true,..Default::default() });
+    send(
+        &mut rt,
+        rune::Key::Command('z'),
+        rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    );
     assert_eq!(rt.state.sql.doc(), "A Z");
-    send(&mut rt, rune::Key::Command('z'), rune::Mods { cmd:true,..Default::default() });
+    send(
+        &mut rt,
+        rune::Key::Command('z'),
+        rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    );
     assert_eq!(rt.state.sql.doc(), "AβZ");
     assert_eq!(rt.state.sql.selected_text(), "β");
 
@@ -251,9 +334,16 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
         send(&mut rt, rune::Key::Text(" ".into()), rune::Mods::default());
         rt.settle_all();
         rt.frame(0.0);
-        assert!(rt.find(panel).is_none(), "Space still activates the focused real Library button");
+        assert!(
+            rt.find(panel).is_none(),
+            "Space still activates the focused real Library button"
+        );
     }
-    assert_eq!(rt.state.sql.doc(), "AβZ", "toolbar Space never types behind it");
+    assert_eq!(
+        rt.state.sql.doc(),
+        "AβZ",
+        "toolbar Space never types behind it"
+    );
 }
 
 #[test]
@@ -270,15 +360,23 @@ fn narrow_query_toolbar_can_scroll_to_its_last_action() {
     let toolbar = query_rect(&rt, "query-toolbar-scroll");
     let last_before = query_rect(&rt, "sql-tx-rollback");
     let edge = toolbar[0] + toolbar[2];
-    assert!(last_before[0] + last_before[2] > edge, "fixture actually overflows");
+    assert!(
+        last_before[0] + last_before[2] > edge,
+        "fixture actually overflows"
+    );
     let (x, y) = rt.find("query-toolbar-scroll").unwrap();
     rt.wheel_xy(x, y, -1000.0, 0.0);
     rt.frame(0.2);
     let last_after = query_rect(&rt, "sql-tx-rollback");
-    assert!(last_after[0] >= toolbar[0] && last_after[0] + last_after[2] <= edge,
-        "last action now accessible in toolbar: {last_after:?} vs {toolbar:?}");
+    assert!(
+        last_after[0] >= toolbar[0] && last_after[0] + last_after[2] <= edge,
+        "last action now accessible in toolbar: {last_after:?} vs {toolbar:?}"
+    );
     tap_query(&mut rt, "sql-tx-rollback");
-    assert!(rt.state.query_notice.is_some(), "the scrolled action still hits its own callback");
+    assert!(
+        rt.state.query_notice.is_some(),
+        "the scrolled action still hits its own callback"
+    );
 }
 
 #[test]
@@ -288,7 +386,10 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
     let mut rt = runtime();
     rt.state.workspace.connect("local").unwrap();
     let query = rt.state.open_query_tab("Existing query").unwrap();
-    rt.state.workspace.save_snippet("Supplier", "SELECT 42;").unwrap();
+    rt.state
+        .workspace
+        .save_snippet("Supplier", "SELECT 42;")
+        .unwrap();
     rt.state.sql = sql_editor::SqlEditor::from_doc("");
     rt.frame(0.1);
     let full = query_rect(&rt, "query-toolbar");
@@ -306,8 +407,11 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
     };
     assert_closed(&rt);
     for (toggle, panel) in actions {
-        let action = rt.elements().into_iter().find(|e| !e.exiting
-            && e.key.as_deref() == Some(toggle)).expect("physical toolbar control");
+        let action = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(toggle))
+            .expect("physical toolbar control");
         assert_eq!(action.role, "button");
         assert!(action.focusable);
         tap_query(&mut rt, toggle);
@@ -327,11 +431,17 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
         assert_eq!([pane[1], pane[3]], [parent[1], parent[3]]);
         assert_eq!(opened[2] + separator[2] + pane[2], full[2]);
         if panel == "query-snippets-panel" {
-            assert_eq!(pane[0], full[0], "working Snippets panel still belongs on the left");
+            assert_eq!(
+                pane[0], full[0],
+                "working Snippets panel still belongs on the left"
+            );
             assert_eq!(pane[0] + pane[2], separator[0]);
             assert_eq!(separator[0] + separator[2], opened[0]);
         } else {
-            assert_eq!(opened[0], full[0], "drawer doesn't indent the actual Query canvas");
+            assert_eq!(
+                opened[0], full[0],
+                "drawer doesn't indent the actual Query canvas"
+            );
             assert_eq!(opened[0] + opened[2], separator[0]);
             assert_eq!(separator[0] + separator[2], pane[0]);
             assert_eq!(pane[0] + pane[2], full[0] + full[2]);
@@ -347,11 +457,17 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
             if panel == "query-history-panel" {
                 let search = query_rect(&rt, "query-history-search-row");
                 let scope = query_rect(&rt, "query-history-scope-row");
-                assert!(search[1] + search[3] <= scope[1], "Search comes before Scope");
+                assert!(
+                    search[1] + search[3] <= scope[1],
+                    "Search comes before Scope"
+                );
             }
         }
         for (_, other) in actions.into_iter().filter(|(_, other)| *other != panel) {
-            assert!(rt.find(other).is_none(), "only the selected live panel mounts");
+            assert!(
+                rt.find(other).is_none(),
+                "only the selected live panel mounts"
+            );
         }
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(query));
     }
@@ -362,7 +478,11 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
     assert_closed(&rt);
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(query));
-    assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), None, "disclosure is session-only");
+    assert_eq!(
+        rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY),
+        None,
+        "disclosure is session-only"
+    );
 }
 
 #[test]
@@ -379,7 +499,9 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     let query = rt.state.open_query_tab("Existing width").unwrap();
     rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 42;");
     rt.state.sql.set_main_caret(4);
-    rt.state.set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 288).unwrap();
+    rt.state
+        .set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 288)
+        .unwrap();
     rt.frame(0.0);
     let full = query_rect(&rt, "query-toolbar");
     let right = full[0] + full[2];
@@ -392,7 +514,10 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
         let pane = query_rect(rt, PANE);
         let toolbar = query_rect(rt, "query-toolbar");
         let separator = query_rect(rt, HANDLE);
-        assert_eq!([toolbar[0], toolbar[0] + toolbar[2]], [full[0], separator[0]]);
+        assert_eq!(
+            [toolbar[0], toolbar[0] + toolbar[2]],
+            [full[0], separator[0]]
+        );
         assert_eq!([separator[2], separator[0] + separator[2]], [1.0, pane[0]]);
         assert_eq!([pane[2], pane[0] + pane[2]], [width, right]);
     };
@@ -401,11 +526,16 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
         rt.frame(1.0 / 60.0);
     };
     let press = |rt: &mut Runtime<AppState>, key| {
-        rt.key(KeyEvent { key, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
         rt.frame(1.0 / 60.0);
     };
     let focused = |rt: &Runtime<AppState>, key: &str| {
-        rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key) && e.focused)
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some(key) && e.focused)
     };
 
     tap_query(&mut rt, HISTORY);
@@ -415,7 +545,10 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     rt.frame(1.0 / 60.0);
     rt.pointer_move(x - 32.0, y);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.splitter_preview, Some((QUERY_SIDEBAR_WIDTH_KEY.into(), 320)));
+    assert_eq!(
+        rt.state.splitter_preview,
+        Some((QUERY_SIDEBAR_WIDTH_KEY.into(), 320))
+    );
     assert_drawer(&rt, 320.0);
     assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(288));
     rt.pointer_up(x - 32.0, y);
@@ -445,14 +578,20 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
         }
         press(&mut rt, Key::Tab);
     }
-    assert!(focused(&rt, HANDLE), "right separator is reachable by keyboard");
+    assert!(
+        focused(&rt, HANDLE),
+        "right separator is reachable by keyboard"
+    );
     press(&mut rt, Key::Right);
     settle(&mut rt);
     assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(319));
     assert_drawer(&rt, 319.0);
 
     tap_query(&mut rt, "query-library-close");
-    assert!(focused(&rt, HISTORY), "closing the drawer returns focus to its real opener");
+    assert!(
+        focused(&rt, HISTORY),
+        "closing the drawer returns focus to its real opener"
+    );
     assert!(rt.find(PANE).is_none());
     assert!(rt.find(HANDLE).is_none());
     assert_eq!(query_rect(&rt, "query-toolbar"), full);
@@ -461,10 +600,15 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(query));
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
     assert_eq!(rt.state.sql.main_head(), 4);
-    assert!(rt.state.query_result_tabs.is_empty(), "resizing or opening never executes");
+    assert!(
+        rt.state.query_result_tabs.is_empty(),
+        "resizing or opening never executes"
+    );
 
     tap_query(&mut rt, "query-library-close");
-    rt.state.set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 240).unwrap();
+    rt.state
+        .set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 240)
+        .unwrap();
     settle(&mut rt);
     for opener in [HISTORY, "query-library-favorites-toggle"] {
         tap_query(&mut rt, opener);
@@ -481,7 +625,10 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
 #[test]
 fn right_query_drawers_use_the_original_surface_without_repainting_left_snippets() {
     for dark in [false, true] {
-        let env = Env { system_dark: dark, scale: 1.0 };
+        let env = Env {
+            system_dark: dark,
+            scale: 1.0,
+        };
         let mut rt = Runtime::new(AppState::default(), view, (1440.0, 900.0), env);
         rt.state.workspace.connect("local").unwrap();
         rt.state.open_query_tab("Drawer appearance").unwrap();
@@ -492,20 +639,41 @@ fn right_query_drawers_use_the_original_surface_without_repainting_left_snippets
         let colors = &datazen_ui::ui::kit::kit(dark).c;
         assert_ne!(colors.layer_02, colors.surface_raised);
         for (toggle, panel, fill) in [
-            ("query-library-history-toggle", "query-history-panel", colors.layer_02),
-            ("query-library-favorites-toggle", "query-favorites-panel", colors.layer_02),
-            ("query-sidebar-tab-snippets", "query-snippets-panel", colors.surface_raised),
+            (
+                "query-library-history-toggle",
+                "query-history-panel",
+                colors.layer_02,
+            ),
+            (
+                "query-library-favorites-toggle",
+                "query-favorites-panel",
+                colors.layer_02,
+            ),
+            (
+                "query-sidebar-tab-snippets",
+                "query-snippets-panel",
+                colors.surface_raised,
+            ),
         ] {
             tap_query(&mut rt, toggle);
             assert!(rt.find(panel).is_some());
-            let drawer = rt.elements().into_iter().find(|e| !e.exiting
-                && e.key.as_deref() == Some("query-sidebar")).expect("actual painted Library pane");
+            let drawer = rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("query-sidebar"))
+                .expect("actual painted Library pane");
             assert_eq!(drawer.fill, fill, "{panel}, dark={dark}");
             assert!(rt.find("query-library-close").is_some());
             assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), None);
             if panel == "query-history-panel" {
-                assert!(rt.find("query-history-search").is_some(), "skin keeps the real History search");
-                assert!(rt.find("history-scope-current").is_some(), "skin keeps actual scope controls");
+                assert!(
+                    rt.find("query-history-search").is_some(),
+                    "skin keeps the real History search"
+                );
+                assert!(
+                    rt.find("history-scope-current").is_some(),
+                    "skin keeps actual scope controls"
+                );
             }
         }
         tap_query(&mut rt, "query-library-close");
@@ -516,15 +684,25 @@ fn right_query_drawers_use_the_original_surface_without_repainting_left_snippets
 #[test]
 fn mounted_editor_font_thumb_uses_the_chromium_surface_in_both_themes() {
     for (dark, reference) in [(false, "#f6f8fb"), (true, "#0b0e14")] {
-        let env = Env { system_dark: dark, scale: 1.0 };
+        let env = Env {
+            system_dark: dark,
+            scale: 1.0,
+        };
         let mut rt = Runtime::new(AppState::default(), view, (1440.0, 900.0), env);
         rt.frame(0.0);
         tap_query(&mut rt, "rail-settings");
         tap_query(&mut rt, "settings-nav-editor");
-        let thumb = rt.elements().into_iter().find(|e| !e.exiting
-            && e.key.as_deref() == Some("settings-font-size-thumb")).expect("live font slider thumb");
+        let thumb = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("settings-font-size-thumb"))
+            .expect("live font slider thumb");
         assert_eq!(&thumb.rect[2..], &[16.0, 16.0]);
-        assert_eq!(thumb.fill, rune::color::hex(reference).unwrap(), "dark={dark}");
+        assert_eq!(
+            thumb.fill,
+            rune::color::hex(reference).unwrap(),
+            "dark={dark}"
+        );
     }
 }
 
@@ -574,7 +752,10 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
         "there are no saved snippets to list"
     );
     assert!(rt.find("snippet-edit-dialog").is_none());
-    assert!(rt.find("snippet-update").is_none(), "nothing has been saved to update");
+    assert!(
+        rt.find("snippet-update").is_none(),
+        "nothing has been saved to update"
+    );
     let pos = x + width * (10.0 / 14.0);
     rt.pointer_down(pos, y + height * 0.5);
     rt.pointer_up(pos, y + height * 0.5);
@@ -626,8 +807,8 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
 #[test]
 fn rejected_native_run_does_not_execute_the_demo_statement() {
     use datazen_ui_api::{
-        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage, WorkspaceApi,
-        DESKTOP_NOT_IMPLEMENTED,
+        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
     };
     use std::{cell::Cell, rc::Rc};
 
@@ -637,14 +818,21 @@ fn rejected_native_run_does_not_execute_the_demo_statement() {
             Ok(Vec::new())
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
-        fn supports_native_query_stop(&self) -> bool { true }
+        fn supports_native_query_stop(&self) -> bool {
+            true
+        }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             if matches!(job, AdapterJob::RunQuery { .. }) {
                 self.0.set(self.0.get() + 1);
@@ -658,7 +846,10 @@ fn rejected_native_run_does_not_execute_the_demo_statement() {
     runtime.state.open_query_tab("Query").unwrap();
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
-    let previous = runtime.state.selected_query_result.expect("live demo result before worker loss");
+    let previous = runtime
+        .state
+        .selected_query_result
+        .expect("live demo result before worker loss");
     let attempted = Rc::new(Cell::new(0));
     runtime.state.desktop = Box::new(ClosedWorker(attempted.clone()));
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 2");

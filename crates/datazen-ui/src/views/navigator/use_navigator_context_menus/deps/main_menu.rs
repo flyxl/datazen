@@ -65,8 +65,16 @@ pub fn build_main_group_context_menu_items<A: Clone>(
     ];
     if !is_ungrouped {
         items.push(MenuNode::separator());
-        items.push(MenuNode::item("rename-group", &labels.rename_group, on_rename_group));
-        items.push(MenuNode::item("delete-group", &labels.delete_group, on_delete_group));
+        items.push(MenuNode::item(
+            "rename-group",
+            &labels.rename_group,
+            on_rename_group,
+        ));
+        items.push(MenuNode::item(
+            "delete-group",
+            &labels.delete_group,
+            on_delete_group,
+        ));
     }
     items
 }
@@ -121,18 +129,34 @@ pub fn build_main_connection_context_menu_items<A: Clone>(
 
     // ── Primary actions ────────────────────────────────────────
     items.push(MenuNode::item(
-        if is_connected { "disconnect" } else { "open-connection" },
-        if is_connected { &labels.disconnect } else { &labels.open_connection },
+        if is_connected {
+            "disconnect"
+        } else {
+            "open-connection"
+        },
+        if is_connected {
+            &labels.disconnect
+        } else {
+            &labels.open_connection
+        },
         slots.on_open_or_disconnect,
     ));
 
     items.push(MenuNode::separator());
 
     // ── Query actions ──────────────────────────────────────────
-    items.push(MenuNode::item("new-query", &labels.new_query, slots.on_new_query));
+    items.push(MenuNode::item(
+        "new-query",
+        &labels.new_query,
+        slots.on_new_query,
+    ));
 
     if let Some(action) = slots.on_query_history {
-        items.push(MenuNode::item("query-history", &labels.query_history, action));
+        items.push(MenuNode::item(
+            "query-history",
+            &labels.query_history,
+            action,
+        ));
     }
 
     items.push(MenuNode::separator());
@@ -145,11 +169,19 @@ pub fn build_main_connection_context_menu_items<A: Clone>(
             &labels.duplicate_connection,
             slots.on_duplicate,
         ),
-        MenuNode::item("copy-connection-url", &labels.copy_connection_url, slots.on_copy_url),
+        MenuNode::item(
+            "copy-connection-url",
+            &labels.copy_connection_url,
+            slots.on_copy_url,
+        ),
         MenuNode::item("copy-name", &labels.copy_name, slots.on_copy_name),
     ];
     if let Some(action) = slots.on_object_filter {
-        connection_items.push(MenuNode::item("object-filter", &labels.object_filter, action));
+        connection_items.push(MenuNode::item(
+            "object-filter",
+            &labels.object_filter,
+            action,
+        ));
     }
     items.push(MenuNode::Submenu {
         id: "connection-submenu".to_owned(),
@@ -164,7 +196,11 @@ pub fn build_main_connection_context_menu_items<A: Clone>(
         monitor_items.push(MenuNode::item("process-list", &labels.process_list, action));
     }
     if let Some(action) = slots.on_server_status {
-        monitor_items.push(MenuNode::item("server-status", &labels.server_status, action));
+        monitor_items.push(MenuNode::item(
+            "server-status",
+            &labels.server_status,
+            action,
+        ));
     }
     if let Some(action) = slots.on_backup {
         ops_items.push(MenuNode::item("backup", &labels.backup, action));
@@ -195,7 +231,11 @@ pub fn build_main_connection_context_menu_items<A: Clone>(
             create_items.push(MenuNode::item("create-database", &labels.database, action));
         }
         if let Some(action) = slots.on_create_schema.clone() {
-            create_items.push(MenuNode::item("create-schema", &labels.create_schema, action));
+            create_items.push(MenuNode::item(
+                "create-schema",
+                &labels.create_schema,
+                action,
+            ));
         }
         if let Some(action) = slots.on_create_user.clone() {
             create_items.push(MenuNode::item("create-user", &labels.user, action));
@@ -214,17 +254,23 @@ pub fn build_main_connection_context_menu_items<A: Clone>(
     let mut organize_items = Vec::new();
     if let Some(action) = slots.on_pin {
         organize_items.push(MenuNode::item(
-            if pinned { "unpin-connection" } else { "pin-connection" },
-            if pinned { &labels.unpin_connection } else { &labels.pin_connection },
+            if pinned {
+                "unpin-connection"
+            } else {
+                "pin-connection"
+            },
+            if pinned {
+                &labels.unpin_connection
+            } else {
+                &labels.pin_connection
+            },
             action,
         ));
     }
     let mut move_items: Vec<MenuNode<A>> = slots
         .move_targets
         .iter()
-        .map(|t| {
-            MenuNode::item(&format!("move-group-{}", t.id), &t.label, t.action.clone())
-        })
+        .map(|t| MenuNode::item(&format!("move-group-{}", t.id), &t.label, t.action.clone()))
         .collect();
     if grouped {
         move_items.push(MenuNode::item(

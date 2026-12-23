@@ -24,10 +24,7 @@ pub fn control_disabled_key(_control: StructureCapabilityFlag) -> &'static str {
 /// Port of `capEnabled(caps, control)` — a null capability set fails closed.
 // consumers: the future structure-editor view; delete this allow when it lands.
 #[allow(dead_code)]
-pub fn cap_enabled(
-    caps: Option<&StructureCapabilities>,
-    control: StructureCapabilityFlag,
-) -> bool {
+pub fn cap_enabled(caps: Option<&StructureCapabilities>, control: StructureCapabilityFlag) -> bool {
     let Some(caps) = caps else {
         return false;
     };

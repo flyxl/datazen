@@ -31,6 +31,9 @@
  * Locators are all `data-*` attributes — no viewport geometry, per the
  * "数据属性解耦" rule.
  */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { browser, $, expect } from '@wdio/globals';
 import { t } from '../i18n.js';
 import {
@@ -304,6 +307,52 @@ describe('UIX — @datazen/ui 抽取后的对话框与复制行为', function ()
       timeout: 8000,
       timeoutMsg: 'ResultMessageDialog 未在点击确定后关闭',
     });
+  });
+
+  it('UIX-007: app data import warning cancels or reports an invalid archive', async () => {
+    const opener = '[data-testid="workspace-nav-databases"]';
+    await $(opener).waitForDisplayed({ timeout: 20000 });
+    await browser.waitUntil(() =>
+      browser.execute((selector) => {
+        const button = document.querySelector<HTMLElement>(selector);
+        button?.focus();
+        return button !== null && document.activeElement === button;
+      }, opener),
+    );
+
+    const directory = await mkdtemp(join(tmpdir(), 'datazen-e2e-import-'));
+    try {
+      const archive = join(directory, 'invalid.zip');
+      await writeFile(archive, 'invalid ZIP fixture');
+      const confirm = '[data-testid="confirm-dialog-ok"]';
+      const cancel = '[data-testid="confirm-dialog-cancel"]';
+      const result = '[data-testid="result-message-ok"]';
+      const openWarning = async () => {
+        await resetDialogQueue();
+        await injectDialogPath(archive);
+        await emitCrossWindowEvent('menu:import-config');
+        await $(confirm).waitForDisplayed();
+      };
+
+      await openWarning();
+      await expect($(confirm)).toHaveText(t('common.confirm'));
+      await expect($(cancel)).toHaveText(t('common.cancel'));
+      await captureJourneyStep('uix-007-app-import-warning', 0, true);
+      await browser.keys('Escape');
+      await $(confirm).waitForExist({ reverse: true });
+      expect(await $(result).isExisting()).toBe(false);
+      await browser.waitUntil(() =>
+        browser.execute((selector) => document.activeElement?.matches(selector) === true, opener),
+      );
+
+      await openWarning();
+      await $(confirm).click();
+      await $(result).waitForDisplayed();
+      await expect($('[data-testid="result-message-copy"]')).toBeDisplayed();
+      await $(result).click();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('UIX-006: 确认备份密钥的 ConfirmDialog → 第二个 ResultMessageDialog（成功）', async () => {

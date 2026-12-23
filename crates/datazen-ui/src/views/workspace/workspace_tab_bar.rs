@@ -191,7 +191,11 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
                     // `text-fg-secondary` otherwise (the one `text_muted`
                     // token, the area's ruling).
                     .font(TextStyle::new(12.0, 400.0))
-                    .color(if active { k.c.text_base } else { k.c.text_muted })
+                    .color(if active {
+                        k.c.text_base
+                    } else {
+                        k.c.text_muted
+                    })
                     .max_w(160.0)
                     .truncate(),
             );
@@ -250,7 +254,11 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
             .w_full()
             .h(2.0) // h-0.5
             .shrink()
-            .fill(if active { k.c.bg_accent } else { rune::Color::TRANSPARENT });
+            .fill(if active {
+                k.c.bg_accent
+            } else {
+                rune::Color::TRANSPARENT
+            });
 
         let mut entry = col()
             .key(entry_key.clone())

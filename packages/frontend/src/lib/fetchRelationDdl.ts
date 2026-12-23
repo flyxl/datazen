@@ -18,7 +18,9 @@ export async function fetchRelationDdl(
   if (!dbSessionId || !tableName || !database) return '';
 
   const dialect = databaseType ? getSqlDialect(databaseType as DatabaseType) : null;
-  if (dialect?.ddl) {
+  // Some dialect queries only filter on the relation name. Qualified views
+  // use the driver object command so a same-named view cannot win that lookup.
+  if (dialect?.ddl && !(isView && schema != null)) {
     const { sql, extractColumnIndex } =
       isView && dialect.ddl.getViewDdlQuery
         ? dialect.ddl.getViewDdlQuery(tableName, schema)
@@ -35,7 +37,10 @@ export async function fetchRelationDdl(
           return typeof val === 'string' ? val : val != null ? String(val) : '';
         },
         database,
-        { namespacePath: [database] },
+        {
+          objectKind: isView ? 'view' : 'table',
+          namespacePath: [schema ?? database],
+        },
       );
       if (ddl && ddl.trim()) return ddl;
     } catch {

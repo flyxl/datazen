@@ -51,11 +51,7 @@ pub struct FilterCondition {
 }
 
 impl FilterCondition {
-    pub fn new(
-        column: impl Into<String>,
-        operator: &'static str,
-        value: FilterValue,
-    ) -> Self {
+    pub fn new(column: impl Into<String>, operator: &'static str, value: FilterValue) -> Self {
         FilterCondition {
             column: column.into(),
             operator,
@@ -110,7 +106,8 @@ impl FilterConditionChip {
 
     /// An owned editor may request focus for the field it mounts on expansion.
     pub(crate) fn on_edit_tx<S: 'static>(
-        mut self, f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+        mut self,
+        f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
     ) -> Self {
         let key = format!("{}-edit", self.key);
         self.edit = Some(Box::new(move |e| {

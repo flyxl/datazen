@@ -62,7 +62,8 @@ const LOADING_PAD_Y: f32 = 32.0;
 
 /// `CountStrategy` from `packages/backend-client` (`datazen_driver_api` owns the
 /// Rust kernel form, which `datazen-ui` does not depend on).
-#[allow(dead_code)] // mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
+#[allow(dead_code)]
+// mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountStrategy {
     Exact,
@@ -82,7 +83,8 @@ impl CountStrategy {
 }
 
 /// `TableReadPreviewSql` from `packages/backend-client`, mirrored minimally.
-#[allow(dead_code)] // mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
+#[allow(dead_code)]
+// mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableReadPreviewSql {
     pub data_sql: String,
@@ -255,7 +257,10 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             dialog = dialog.child(banner);
         }
 
-        let mut body = col().key("filter-sql-preview-statements").w_full().gap(12.0);
+        let mut body = col()
+            .key("filter-sql-preview-statements")
+            .w_full()
+            .gap(12.0);
         for statement in &statements {
             let label = text(statement.label.clone())
                 .key(format!("{}-label", statement.key))
@@ -269,7 +274,9 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 .w_full()
                 .min_w(0.0)
                 .max_h(PRE_MAX_HEIGHT)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .radius(9.0)
                 .fill(k.c.surface_weak)
                 .border(1.0, k.c.border_muted)
@@ -318,16 +325,25 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 .variant(variant)
                 .control_size(ControlSize::Large)
                 .label_with(move |_, ink| {
-                    text(label).key("label").font(rune::TextStyle::new(13.0, 600.0).lh(20.0)).color(ink)
+                    text(label)
+                        .key("label")
+                        .font(rune::TextStyle::new(13.0, 600.0).lh(20.0))
+                        .color(ink)
                 })
         };
         let mut close = footer_button(t("common.close"), ButtonVariant::Outline)
-            .build(k).key("filter-sql-preview-close").h(36.0).px(18.0).radius(9.0);
+            .build(k)
+            .key("filter-sql-preview-close")
+            .h(36.0)
+            .px(18.0)
+            .radius(9.0);
         if let Some(handler) = self.on_close.clone() {
             let pointer = handler.clone();
             close = crate::ui::dialog::focused_enter(
                 close.on_press_tx(move |s: &mut S, tx| pointer(s, tx)),
-                "filter-sql-preview-close".into(), move |s, tx| handler(s, tx));
+                "filter-sql-preview-close".into(),
+                move |s, tx| handler(s, tx),
+            );
         }
         dialog = dialog.footer(close);
 
@@ -342,14 +358,19 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             .disabled(!has_preview)
             .build(k)
             .key("filter-sql-preview-copy")
-            .h(36.0).px(18.0).gap(8.0).radius(9.0);
+            .h(36.0)
+            .px(18.0)
+            .gap(8.0)
+            .radius(9.0);
         let mut copy = copy;
         if has_preview {
             let composed = self.copy_all_text();
             let handler = self.on_copy.clone();
             let guard = self.copy_guard.clone();
             let activate = move |s: &mut S, tx: &mut Tx| {
-                if guard.as_ref().is_some_and(|guard| !guard(s)) { return; }
+                if guard.as_ref().is_some_and(|guard| !guard(s)) {
+                    return;
+                }
                 tx.copy(composed.clone());
                 tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
                 if let Some(handler) = &handler {
@@ -357,7 +378,10 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 }
             };
             copy = crate::ui::dialog::focused_enter(
-                copy.on_press_tx(activate.clone()), "filter-sql-preview-copy".into(), activate);
+                copy.on_press_tx(activate.clone()),
+                "filter-sql-preview-copy".into(),
+                activate,
+            );
         } else {
             copy = copy.focusable(false);
         }

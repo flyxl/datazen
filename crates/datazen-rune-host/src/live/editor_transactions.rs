@@ -39,6 +39,7 @@ impl Transactions {
         generation: u32,
         target: &NativeQueryDatabase,
         sql: &str,
+        auto_commit: bool,
     ) -> Result<Option<Pin>, String> {
         if let Some(pin) = self.pin(tab) {
             return if pin.generation == generation && &pin.target == target {
@@ -47,13 +48,31 @@ impl Transactions {
                 Err("The editor transaction belongs to another database session.".into())
             };
         }
-        if datazen_ui_api::analyze_transaction_sql(sql).begin_count == 0 {
+        let analysis = datazen_ui_api::analyze_transaction_sql(sql);
+        if analysis.begin_count == 0 && auto_commit {
             return Ok(None);
         }
         let editor = EditorSessionId::new(format!("native-{generation}-{tab}"));
         let handle = live_query_command::open_for_editor(runtime, target, editor)
             .await
             .map_err(|_| "The editor transaction session could not be opened.")?;
+        if analysis.begin_count == 0 {
+            let ctx = crate::host_request_context();
+            if runtime
+                .session_transaction(
+                    ctx,
+                    handle.db_session_id.as_str(),
+                    SessionTransactionOperation::Begin,
+                )
+                .await
+                .is_err()
+            {
+                live_query_command::close_result_session(runtime, handle).await;
+                return Err(
+                    "The autocommit-disabled query transaction could not be started.".into(),
+                );
+            }
+        }
         let pin = Pin {
             generation,
             target: target.clone(),
@@ -71,7 +90,15 @@ impl Transactions {
         runtime: &RuntimeConnectionUseCases,
         tab: u32,
         pin: &Pin,
+        sql: &str,
+        succeeded: bool,
     ) {
+        // The session view can lag a just-accepted BEGIN. Keep the lease when
+        // that exact request opened a transaction, and keep it after failures
+        // so an aborted server session can still be explicitly rolled back.
+        if !succeeded || datazen_ui_api::analyze_transaction_sql(sql).has_unclosed_begin {
+            return;
+        }
         let ctx = crate::host_request_context();
         if runtime
             .get_session(ctx, pin.handle.clone())
@@ -85,6 +112,32 @@ impl Transactions {
         {
             self.release(runtime, tab).await;
         }
+    }
+
+    pub(super) async fn rollback(
+        &self,
+        runtime: &RuntimeConnectionUseCases,
+        tab: u32,
+        pin: Pin,
+    ) -> bool {
+        if self.pin(tab).as_ref() != Some(&pin) {
+            return false;
+        }
+        let ctx = crate::host_request_context();
+        if runtime
+            .session_transaction(
+                ctx,
+                pin.handle.db_session_id.as_str(),
+                SessionTransactionOperation::Rollback,
+            )
+            .await
+            .is_err()
+            || self.pin(tab).as_ref() != Some(&pin)
+        {
+            return false;
+        }
+        self.release(runtime, tab).await;
+        true
     }
 
     pub(super) async fn switch(

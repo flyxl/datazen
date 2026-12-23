@@ -570,8 +570,10 @@ pub fn format_rows_as_text(
         ExportDataFormat::Markdown => {
             // The one serializer's Markdown branch (DB-10): same
             // escaping as the clipboard's "Copy as Markdown Table".
-            let head: Vec<String> =
-                cols.iter().map(|col| escape_markdown_cell_text(col)).collect();
+            let head: Vec<String> = cols
+                .iter()
+                .map(|col| escape_markdown_cell_text(col))
+                .collect();
             let separator: Vec<&str> = cols.iter().map(|_| "---").collect();
             let mut lines = vec![
                 format!("| {} |", head.join(" | ")),
@@ -639,9 +641,7 @@ fn write_xlsx_cell(
             Ok(())
         }
         Value::String(text) => {
-            worksheet
-                .write_string(row, col, text)
-                .map_err(xlsx_error)?;
+            worksheet.write_string(row, col, text).map_err(xlsx_error)?;
             Ok(())
         }
         Value::Array(_) | Value::Object(_) => {
@@ -669,19 +669,15 @@ pub fn format_rows_as_xlsx(
     for (ci, name) in cols.iter().enumerate() {
         let col = u16::try_from(ci).map_err(|_| {
             ExportFormatError::XlsxFailed(
-                "export exceeds Excel's worksheet limits (1048576 rows / 16384 columns)"
-                    .to_owned(),
+                "export exceeds Excel's worksheet limits (1048576 rows / 16384 columns)".to_owned(),
             )
         })?;
-        worksheet
-            .write_string(0, col, name)
-            .map_err(xlsx_error)?;
+        worksheet.write_string(0, col, name).map_err(xlsx_error)?;
     }
     for (ri, row) in rows.iter().enumerate() {
         let row_index = u32::try_from(ri + 1).map_err(|_| {
             ExportFormatError::XlsxFailed(
-                "export exceeds Excel's worksheet limits (1048576 rows / 16384 columns)"
-                    .to_owned(),
+                "export exceeds Excel's worksheet limits (1048576 rows / 16384 columns)".to_owned(),
             )
         })?;
         for (ci, _) in cols.iter().enumerate() {

@@ -1,9 +1,16 @@
 use rune::{Key, KeyEvent, Mods, Tx};
 
-use crate::sql_editor::{SqlEditor, on_key, on_query_key};
+use crate::sql_editor::{on_key, on_query_key, SqlEditor};
 
 fn pressing(editor: &mut SqlEditor, key: Key) -> bool {
-    on_query_key(editor, &KeyEvent { key, mods: Mods::default() }, &mut Tx::default())
+    on_query_key(
+        editor,
+        &KeyEvent {
+            key,
+            mods: Mods::default(),
+        },
+        &mut Tx::default(),
+    )
 }
 
 fn at_end(doc: &str) -> SqlEditor {
@@ -48,21 +55,38 @@ fn function_completion_uses_ported_label_and_apply_as_one_edit() {
 #[test]
 fn function_completion_ignores_literals_comments_relation_and_split_tokens() {
     for left in [
-        "SELECT '", "SELECT \"", "SELECT `", "SELECT [", "SELECT $$",
-        "SELECT -- ", "SELECT /* ", "SELECT # ", "SELECT 0; SELECT ",
-        "SELECT * FROM ", "SELECT * FROM foo JOIN ", "SELECT foo.",
-        "SELECT 1 AS ", "SELECT column_a ", "UPDATE t SET a = ",
+        "SELECT '",
+        "SELECT \"",
+        "SELECT `",
+        "SELECT [",
+        "SELECT $$",
+        "SELECT -- ",
+        "SELECT /* ",
+        "SELECT # ",
+        "SELECT 0; SELECT ",
+        "SELECT * FROM ",
+        "SELECT * FROM foo JOIN ",
+        "SELECT foo.",
+        "SELECT 1 AS ",
+        "SELECT column_a ",
+        "UPDATE t SET a = ",
     ] {
         let mut editor = at_end(left);
         assert!(pressing(&mut editor, Key::Text("coa".into())));
-        assert!(editor.completion_items().is_empty(), "{left:?} offered a function");
+        assert!(
+            editor.completion_items().is_empty(),
+            "{left:?} offered a function"
+        );
     }
     for suffix in ["lesce", " (x, y)"] {
         let seed = format!("SELECT {suffix}");
         let mut editor = at_end(&seed);
         editor.set_main_caret("SELECT ".len());
         assert!(pressing(&mut editor, Key::Text("coa".into())));
-        assert!(editor.completion_items().is_empty(), "{suffix:?} offered a rewrite");
+        assert!(
+            editor.completion_items().is_empty(),
+            "{suffix:?} offered a rewrite"
+        );
         assert_eq!(editor.doc(), format!("SELECT coa{suffix}"));
     }
 }
@@ -70,7 +94,10 @@ fn function_completion_ignores_literals_comments_relation_and_split_tokens() {
 #[test]
 fn function_completion_does_not_change_other_canvases_or_multi_range_selection() {
     let mut generic = at_end("SELECT ");
-    let input = KeyEvent { key: Key::Text("coa".into()), mods: Mods::default() };
+    let input = KeyEvent {
+        key: Key::Text("coa".into()),
+        mods: Mods::default(),
+    };
     assert!(on_key(&mut generic, &input, &mut Tx::default()));
     assert!(generic.completion_items().is_empty());
 

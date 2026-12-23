@@ -62,7 +62,11 @@ fn read_only_blocks_strict_writes_only() {
 #[test]
 fn safe_mode_blocks_ddl_and_where_less_writes() {
     let drop = assessment(vec![statement(0, "DROP", SqlRiskClassification::Mutation)]);
-    let truncate = assessment(vec![statement(0, "TRUNCATE", SqlRiskClassification::Mutation)]);
+    let truncate = assessment(vec![statement(
+        0,
+        "TRUNCATE",
+        SqlRiskClassification::Mutation,
+    )]);
     let mut update = statement(0, "UPDATE", SqlRiskClassification::Mutation);
     update.has_top_level_where = false;
     let no_where = assessment(vec![update.clone()]);
@@ -75,11 +79,18 @@ fn safe_mode_blocks_ddl_and_where_less_writes() {
     assert!(host_guard_would_block(&no_where, host));
     update.has_top_level_where = true;
     assert!(!host_guard_would_block(&assessment(vec![update]), host));
-    let delete = assessment(vec![statement(0, "DELETE", SqlRiskClassification::Mutation)]);
+    let delete = assessment(vec![statement(
+        0,
+        "DELETE",
+        SqlRiskClassification::Mutation,
+    )]);
     let mut no_where_delete = statement(0, "DELETE", SqlRiskClassification::Mutation);
     no_where_delete.has_top_level_where = false;
     assert!(!host_guard_would_block(&delete, host));
-    assert!(host_guard_would_block(&assessment(vec![no_where_delete]), host));
+    assert!(host_guard_would_block(
+        &assessment(vec![no_where_delete]),
+        host
+    ));
 }
 
 #[test]
@@ -101,10 +112,7 @@ fn a_hidden_write_verb_is_blocked_under_either_guard() {
             safe_mode: true,
         }
     ));
-    assert!(!host_guard_would_block(
-        &risk,
-        HostGuardMode::default()
-    ));
+    assert!(!host_guard_would_block(&risk, HostGuardMode::default()));
 }
 
 #[test]
@@ -131,7 +139,11 @@ fn hard_block_takes_priority_over_confirmation() {
 
 #[test]
 fn confirmation_reasons_follow_production_and_high_risk() {
-    let mut risky = assessment(vec![statement(0, "UPDATE", SqlRiskClassification::Mutation)]);
+    let mut risky = assessment(vec![statement(
+        0,
+        "UPDATE",
+        SqlRiskClassification::Mutation,
+    )]);
     risky.classification = SqlRiskClassification::Mutation;
     risky.has_high_risk = true;
     let decision = assess_execution_risk(

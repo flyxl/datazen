@@ -36,11 +36,16 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+    rt.elements()
+        .iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
-    rt.elements().iter().filter_map(|e| e.text.clone()).collect()
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect()
 }
 
 /// The audit host: content, slot snapshot, wiring, event records.
@@ -106,7 +111,12 @@ fn view(state: &Audit, _cx: &mut Cx<Audit>) -> El {
     content = content.is_streaming(state.streaming);
     let page = content.build(&state.slots, state.dark, &mut layer);
     rune_kit::root(
-        col().key("audit-page").w_full().h_full().padding(16.0).child(page),
+        col()
+            .key("audit-page")
+            .w_full()
+            .h_full()
+            .padding(16.0)
+            .child(page),
         layer,
     )
 }
@@ -187,12 +197,25 @@ fn an_inline_fence_without_a_newline_is_not_a_code_segment() {
 fn a_fence_on_its_own_line_splits_the_prose_around_it() {
     let segments = parse_message_segments("intro\n```sql\nmid\n```\noutro");
     assert_eq!(segments.len(), 3);
-    assert_eq!(segments[0], MessageSegment::Text { content: "intro\n".to_string() });
+    assert_eq!(
+        segments[0],
+        MessageSegment::Text {
+            content: "intro\n".to_string()
+        }
+    );
     assert_eq!(
         segments[1],
-        MessageSegment::Code { language: "sql".to_string(), code: "mid".to_string() }
+        MessageSegment::Code {
+            language: "sql".to_string(),
+            code: "mid".to_string()
+        }
     );
-    assert_eq!(segments[2], MessageSegment::Text { content: "\noutro".to_string() });
+    assert_eq!(
+        segments[2],
+        MessageSegment::Text {
+            content: "\noutro".to_string()
+        }
+    );
 }
 
 #[test]
@@ -248,11 +271,11 @@ fn a_fullscreen_slot_renders_the_fullscreen_tree() {
     let mut audit = Audit::case("```sql\nSELECT 1\n```", "postgresql", false);
     audit.slots[0].toggle_fullscreen();
     let rt = runtime(audit, 960.0, 640.0);
-    // The fullscreen tree mounts under the `-fullscreen` key; the inline
-    // root (plain `-code-0`) does not (the header exists in both trees,
-    // under the same key — React's fullscreen keeps its header too).
+    // The modal covers the inline root while preserving its original opener.
     assert!(has_key(&rt, "ai-message-content-code-0-fullscreen"));
-    assert!(!has_key(&rt, "ai-message-content-code-0"));
+    assert!(rt.elements().iter().any(|node| {
+        node.key.as_deref() == Some("ai-message-content-code-0-fullscreen-toggle") && node.inert
+    }));
 }
 
 #[test]
@@ -263,7 +286,10 @@ fn a_dialect_open_slot_opens_the_listbox_in_the_layer() {
     // The dialect listbox renders through the layer the build fills; the
     // select's field is present either way, and the open state is the
     // slot's (the trigger reports the open state in its own tree).
-    assert!(has_key(&rt, "ai-message-content-code-0-dialect-field-trigger"));
+    assert!(has_key(
+        &rt,
+        "ai-message-content-code-0-dialect-field-trigger"
+    ));
     let trigger = element(&rt, "ai-message-content-code-0-dialect-field-trigger");
     assert!(trigger.expanded.unwrap_or(false), "the listbox is open");
 }
@@ -276,7 +302,7 @@ fn the_slot_dialect_seeds_the_block_not_the_builder_default() {
     audit.slots[0] = AiCodeBlockState::new("mysql");
     let rt = runtime(audit, 960.0, 640.0);
     assert!(
-        texts(&rt).iter().any(|t| t == "mysql"),
+        texts(&rt).iter().any(|t| t == "MySQL"),
         "the slot's dialect shows: {:?}",
         texts(&rt)
     );
@@ -324,11 +350,7 @@ fn click_text(rt: &mut Runtime<Audit>) {
 #[test]
 fn no_horizontal_overflow_at_960_and_1440() {
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
-        let audit = Audit::case(
-            "words ".repeat(120).as_str(),
-            "postgresql",
-            false,
-        );
+        let audit = Audit::case("words ".repeat(120).as_str(), "postgresql", false);
         let rt = runtime(audit, w, h);
         assert_no_horizontal_overflow(&rt, w, "the markdown text wraps within the window");
     }
@@ -346,8 +368,23 @@ fn mixed_message_fits_both_windows() {
     );
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         let audit = Audit::case(&content, "postgresql", false);
-        let rt = runtime(audit, w, h);
-        assert_no_horizontal_overflow(&rt, w, "the mixed message fits");
+        let mut rt = runtime(audit, w, h);
+        let code_key = "ai-message-content-code-0-code";
+        let content_key = "ai-message-content-code-0-content";
+        let original = element(&rt, code_key).rect;
+        assert!(original[0] + original[2] > w);
+        for node in rt
+            .elements()
+            .iter()
+            .filter(|node| node.key.as_deref() != Some(code_key))
+        {
+            assert!(node.rect[0] + node.rect[2] <= w + 0.5, "{}", node.path);
+        }
+        let (x, y) = rt.find(content_key).expect("SQL scroll viewport");
+        rt.wheel_xy(x, y, -300.0, 0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(element(&rt, code_key).rect[0] < original[0]);
     }
 }
 
@@ -363,7 +400,12 @@ fn bubble_audit_view(state: &Audit, _cx: &mut Cx<Audit>) -> El {
         .on_insert_sql(|s: &mut Audit, sql: &str| s.inserts.push(sql.to_string()));
     let body = bubble.build(state.dark, &mut layer);
     rune_kit::root(
-        col().key("audit-page").w_full().h_full().padding(16.0).child(body),
+        col()
+            .key("audit-page")
+            .w_full()
+            .h_full()
+            .padding(16.0)
+            .child(body),
         layer,
     )
 }
@@ -392,7 +434,7 @@ fn the_bubble_seeds_slots_with_its_dialect_and_renders_the_block() {
     let rt = bubble_runtime(audit, 960.0, 640.0);
     assert!(has_key(&rt, "chat-bubble-content-ai-code-0"));
     assert!(
-        texts(&rt).iter().any(|t| t == "mysql"),
+        texts(&rt).iter().any(|t| t == "MySQL"),
         "the bubble's sql_dialect seeds the block: {:?}",
         texts(&rt)
     );
@@ -402,7 +444,8 @@ fn the_bubble_seeds_slots_with_its_dialect_and_renders_the_block() {
 fn the_bubble_dialect_seed_follows_set_messages_semantics() {
     // set_messages seeds with the recorded dialect: assert the seed count
     // and dialect through the list state the way the panel does.
-    let mut list = datazen_ui::components::ai::ai_chat_message_list_state::AiChatMessageListState::default();
+    let mut list =
+        datazen_ui::components::ai::ai_chat_message_list_state::AiChatMessageListState::default();
     list.set_sql_dialect("clickhouse");
     let messages = vec![AiChatMessage::new(
         AiChatRole::Assistant,
@@ -412,6 +455,12 @@ fn the_bubble_dialect_seed_follows_set_messages_semantics() {
     // Two fenced blocks seed two slots, each with the recorded dialect.
     let probe = list.bubble_state(0);
     assert_eq!(probe.code_blocks().len(), 2);
-    assert_eq!(probe.code_blocks()[0].selected_dialect, SqlDialect::ClickHouse);
-    assert_eq!(probe.code_blocks()[1].selected_dialect, SqlDialect::ClickHouse);
+    assert_eq!(
+        probe.code_blocks()[0].selected_dialect,
+        SqlDialect::ClickHouse
+    );
+    assert_eq!(
+        probe.code_blocks()[1].selected_dialect,
+        SqlDialect::ClickHouse
+    );
 }

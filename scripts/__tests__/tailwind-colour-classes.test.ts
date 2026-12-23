@@ -28,6 +28,7 @@ const COLOUR_UTILITIES = [
   'bg',
   'text',
   'border',
+  'ring-offset',
   'ring',
   'fill',
   'stroke',
@@ -309,6 +310,7 @@ const known = new Set<string>([
  */
 function resolve(utility: string, token: string): boolean {
   if (utility === 'stroke' && SVG_STROKE_GEOMETRY.has(token)) return true;
+  if (utility === 'ring' && /^offset-\d+$/.test(token)) return true;
   if (NON_COLOUR_ARGUMENTS.has(token)) return true;
   if (NON_COLOUR_ARGUMENTS.has(token.split('-')[0])) return true;
   for (const candidate of known) {
@@ -646,5 +648,9 @@ describe('Tailwind colour utilities reference a colour that exists', () => {
     expect(scanOne('<div className="text-linecap" />;')).toEqual([
       'synthetic/fixture.tsx:1 `text-linecap`',
     ]);
+  });
+
+  it('recognizes ring-offset colours and ignores ring-offset width utilities', () => {
+    expect(scanOne('<button className="ring-offset-2 ring-offset-surface" />;')).toEqual([]);
   });
 });

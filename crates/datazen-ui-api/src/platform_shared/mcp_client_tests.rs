@@ -12,16 +12,16 @@
 //! `mcp_client.rs`, `mcpClient.test.ts` → this file — which also keeps
 //! both under the single-file size discipline.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::mcp_client::{
-    McpContentBlock, McpFetch, McpJsonRpcError, McpToolCallResult, WebMcpClient,
-    WebMcpClientManager, WebMcpConnectedServer, WebMcpServerConfig, WebMcpToolInfo,
-    format_call_tool_result, mcp_qualified_name,
+    format_call_tool_result, mcp_qualified_name, McpContentBlock, McpFetch, McpJsonRpcError,
+    McpToolCallResult, WebMcpClient, WebMcpClientManager, WebMcpConnectedServer,
+    WebMcpServerConfig, WebMcpToolInfo,
 };
 use super::test_support::{
-    FakeMcpServer, MCP_URL, SESSION, Responder, config_with_id, connected, connected_with,
-    example_config, second_config,
+    config_with_id, connected, connected_with, example_config, second_config, FakeMcpServer,
+    Responder, MCP_URL, SESSION,
 };
 #[test]
 fn initialize_handshake_echoes_the_session_header() {
@@ -75,10 +75,16 @@ fn initialize_handshake_echoes_the_session_header() {
     // The Mcp-Session-Id response header is saved and echoed on every
     // later request.
     assert_eq!(
-        initialized.headers.get("Mcp-Session-Id").map(String::as_str),
+        initialized
+            .headers
+            .get("Mcp-Session-Id")
+            .map(String::as_str),
         Some(SESSION)
     );
-    assert_eq!(list.headers.get("Mcp-Session-Id").map(String::as_str), Some(SESSION));
+    assert_eq!(
+        list.headers.get("Mcp-Session-Id").map(String::as_str),
+        Some(SESSION)
+    );
 
     // serverName comes from initialize's serverInfo.name; tools/list
     // is already cached at connect.
@@ -118,14 +124,9 @@ fn a_stateless_server_never_sends_a_session_header_or_delete() {
     // React suite: initialize answered without the session header.
     let initialize: Responder = Box::new(|body| {
         let id = body.get("id").cloned().unwrap_or(json!(0));
-        super::test_support::rpc_result(
-            &id,
-            json!({ "serverInfo": { "name": "S" } }),
-            Vec::new(),
-        )
+        super::test_support::rpc_result(&id, json!({ "serverInfo": { "name": "S" } }), Vec::new())
     });
-    let server =
-        FakeMcpServer::with_overrides(vec![("initialize", initialize)]);
+    let server = FakeMcpServer::with_overrides(vec![("initialize", initialize)]);
     let mut manager = WebMcpClientManager::new(Box::new(server.clone()));
     let stateless = WebMcpServerConfig {
         server_id: "stateless".to_string(),
@@ -146,7 +147,10 @@ fn a_stateless_server_never_sends_a_session_header_or_delete() {
         }
     }
     manager.disconnect("stateless");
-    assert!(!server.sent_requests().iter().any(|req| req.method == "DELETE"));
+    assert!(!server
+        .sent_requests()
+        .iter()
+        .any(|req| req.method == "DELETE"));
 }
 
 #[test]
@@ -223,7 +227,10 @@ fn serves_repeat_calls_from_the_cache_without_new_requests() {
     }
     match manager.tools(Some("example")) {
         Ok(_) => {}
-        Err(error) => panic!("expected the server-filtered tools, got {}", error.message()),
+        Err(error) => panic!(
+            "expected the server-filtered tools, got {}",
+            error.message()
+        ),
     }
     assert_eq!(server.sent_requests().len(), 3);
 }
@@ -244,13 +251,15 @@ fn flattens_all_servers_and_filters_by_server_id() {
         Err(error) => panic!("expected the flattened tools, got {}", error.message()),
     };
     assert_eq!(all.len(), 4);
-    assert!(
-        all.iter()
-            .all(|tool| tool.server_id == "example" || tool.server_id == "second")
-    );
+    assert!(all
+        .iter()
+        .all(|tool| tool.server_id == "example" || tool.server_id == "second"));
     let only = match manager.tools(Some("second")) {
         Ok(tools) => tools,
-        Err(error) => panic!("expected the second server's tools, got {}", error.message()),
+        Err(error) => panic!(
+            "expected the second server's tools, got {}",
+            error.message()
+        ),
     };
     assert!(only.iter().all(|tool| tool.server_id == "second"));
     let ids: Vec<String> = manager
@@ -496,12 +505,9 @@ fn initialize_json_rpc_error_returns_the_prefix_with_the_mcp_error_text() {
 
 #[test]
 fn rejected_initialized_notification_returns_failed_to_initialize_mcp_client() {
-    let initialized: Responder = Box::new(|_| {
-        super::test_support::json_response(500, &Value::Null, Vec::new())
-    });
-    let server = FakeMcpServer::with_overrides(vec![
-        ("notifications/initialized", initialized),
-    ]);
+    let initialized: Responder =
+        Box::new(|_| super::test_support::json_response(500, &Value::Null, Vec::new()));
+    let server = FakeMcpServer::with_overrides(vec![("notifications/initialized", initialized)]);
     let mut manager = WebMcpClientManager::new(Box::new(server.clone()));
 
     match manager.connect(&example_config()) {
@@ -518,18 +524,14 @@ fn rejected_initialized_notification_returns_failed_to_initialize_mcp_client() {
 fn tools_list_failure_returns_failed_to_list_tools_and_cleans_up_the_session() {
     // parity: the session is terminated (DELETE + session header) when
     // tools/list fails, exactly like the desktop cancels its service.
-    let tools_list: Responder = Box::new(|_| {
-        super::test_support::json_response(500, &Value::Null, Vec::new())
-    });
+    let tools_list: Responder =
+        Box::new(|_| super::test_support::json_response(500, &Value::Null, Vec::new()));
     let server = FakeMcpServer::with_overrides(vec![("tools/list", tools_list)]);
     let mut manager = WebMcpClientManager::new(Box::new(server.clone()));
 
     match manager.connect(&example_config()) {
         Ok(_) => panic!("expected the tools/list failure"),
-        Err(error) => assert_eq!(
-            error.message(),
-            "Failed to list tools: HTTP 500 status-500"
-        ),
+        Err(error) => assert_eq!(error.message(), "Failed to list tools: HTTP 500 status-500"),
     }
     let delete = match server
         .sent_requests()
@@ -584,7 +586,10 @@ fn reconnecting_the_same_id_replaces_the_old_client_and_terminates_its_session()
 fn mcp_qualified_name_matches_the_shared_routing_rule() {
     // The kernel rule (datazen::ai::application::mcp_tools) is
     // `mcp/{serverId}/{toolName}` — mirrored here, pinned by this row.
-    assert_eq!(mcp_qualified_name("my-server_1", "search"), "mcp/my-server_1/search");
+    assert_eq!(
+        mcp_qualified_name("my-server_1", "search"),
+        "mcp/my-server_1/search"
+    );
     assert_eq!(mcp_qualified_name("example", "echo"), "mcp/example/echo");
 }
 
@@ -611,8 +616,14 @@ fn format_call_tool_result_mirrors_the_channels() {
 
     let non_text = McpToolCallResult {
         content: Some(vec![
-            McpContentBlock { kind: "image".to_string(), text: None },
-            McpContentBlock { kind: "resource".to_string(), text: None },
+            McpContentBlock {
+                kind: "image".to_string(),
+                text: None,
+            },
+            McpContentBlock {
+                kind: "resource".to_string(),
+                text: None,
+            },
         ]),
         is_error: None,
     };
@@ -781,11 +792,7 @@ fn json_rpc_error_message_formats_with_and_without_a_code() {
 fn a_malformed_tool_entry_fails_the_whole_list() {
     let tools_list: Responder = Box::new(|body| {
         let id = body.get("id").cloned().unwrap_or(json!(0));
-        super::test_support::rpc_result(
-            &id,
-            json!({ "tools": [{ "nope": 1 }] }),
-            Vec::new(),
-        )
+        super::test_support::rpc_result(&id, json!({ "tools": [{ "nope": 1 }] }), Vec::new())
     });
     let server = FakeMcpServer::with_overrides(vec![("tools/list", tools_list)]);
     let mut manager = WebMcpClientManager::new(Box::new(server.clone()));
@@ -800,7 +807,9 @@ fn a_malformed_tool_entry_fails_the_whole_list() {
     // registering a garbage tool.
     match manager.connect(&config) {
         Err(error) => assert!(
-            error.message().starts_with("Failed to list tools: invalid tool entry:"),
+            error
+                .message()
+                .starts_with("Failed to list tools: invalid tool entry:"),
             "the malformed entry fails the whole list, got {}",
             error.message()
         ),

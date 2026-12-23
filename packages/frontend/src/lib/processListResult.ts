@@ -66,6 +66,7 @@ export function commandResultRows(data: unknown): QueryResult {
 export function commandResultColumns(
   fallback: ColumnInfo[] = DEFAULT_PROCESS_COLUMNS,
   t?: (key: I18nKey) => string,
+  includeTypes = true,
 ): ColumnDef[] {
   const columns = fallback.length > 0 ? fallback : DEFAULT_PROCESS_COLUMNS;
   return columns.map((c) => {
@@ -73,7 +74,7 @@ export function commandResultColumns(
     return {
       id: c.name,
       name: labelKey ? (t ? t(labelKey) : c.name) : c.name,
-      type: c.dataType,
+      type: includeTypes ? c.dataType : undefined,
     };
   });
 }

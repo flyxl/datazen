@@ -23,7 +23,6 @@ import { CopyableError } from '../ui/CopyableError';
 import { useI18n } from '../../hooks/useI18n';
 import {
   readJobCounter,
-  sumJobCounters,
   type MigrationJobVerdict,
   type VerdictSeverity,
 } from '../../lib/migrationJobVerdict';
@@ -139,7 +138,7 @@ export function MigrationJobVerdictPanel({
   const { t } = useI18n();
   const boundaries = commitBoundaries ?? [];
   const artifacts = artifactIds ?? [];
-  const committedRows = sumJobCounters(progress?.committed, progress?.unknown);
+  const committedRows = readJobCounter(progress?.committed);
   // Counts, not lists: the verdict folds the boundaries into two numbers so the
   // shared engine stays free of the wire-level `CommitBoundary` shape.
   const verified = verdict.verifiedBoundaries;
@@ -179,10 +178,7 @@ export function MigrationJobVerdictPanel({
         {t(cancelDispositionKey(verdict))}
       </p>
       {cancelRequested && cancelAcknowledged === false ? (
-        <p
-          data-testid={`${testIdPrefix}-cancel-unknown-job`}
-          className="text-warning"
-        >
+        <p data-testid={`${testIdPrefix}-cancel-unknown-job`} className="text-warning">
           {t('migration.cancel.unknownJob')}
         </p>
       ) : null}
@@ -272,9 +268,7 @@ export function MigrationJobVerdictPanel({
       {recoveryVerdict ? (
         <p data-testid={`${testIdPrefix}-recovery-verdict`} data-verdict={recoveryVerdict}>
           {t('migration.verdict.recoveryLabel')}:{' '}
-          {recoveryVerdict === 'notExecuted'
-            ? t('migration.verdict.notExecuted')
-            : recoveryVerdict}
+          {recoveryVerdict === 'notExecuted' ? t('migration.verdict.notExecuted') : recoveryVerdict}
         </p>
       ) : null}
       {recoveryReason ? (

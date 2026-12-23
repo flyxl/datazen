@@ -51,9 +51,8 @@
 use chrono::{Datelike, Timelike};
 
 use crate::support::value_presentation::temporal_math::{
+    format_offset_seconds, instant_to_wall_parts, is_valid_time_zone_name, validate_instant_parts,
     InstantParts, InstantToWallError, InstantValidationError, TemporalFormatError,
-    format_offset_seconds, instant_to_wall_parts, is_valid_time_zone_name,
-    validate_instant_parts,
 };
 
 /// The three output formats (React `TimestampOutputFormat`).
@@ -96,9 +95,8 @@ pub fn is_valid_iana_time_zone_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 100 {
         return false;
     }
-    name.bytes().all(|byte| {
-        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'+' | b'-' | b'/')
-    })
+    name.bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'+' | b'-' | b'/'))
 }
 
 /// The machine's default zone (`{ kind: 'local' }` resolution; 'UTC' when
@@ -242,8 +240,8 @@ fn format_iso_utc(instant: &InstantParts) -> TimestampFormatResult {
 }
 
 fn format_iso_tz(instant: &InstantParts, time_zone_name: &str) -> TimestampFormatResult {
-    let converted = instant_to_wall_parts(instant, time_zone_name)
-        .map_err(|reason| match reason {
+    let converted =
+        instant_to_wall_parts(instant, time_zone_name).map_err(|reason| match reason {
             // instant and zone were validated at the entry point; this arm
             // is defensive. readback-failed has no format-layer code and
             // folds into invalid-instant per React's convention.
@@ -264,7 +262,10 @@ fn format_iso_tz(instant: &InstantParts, time_zone_name: &str) -> TimestampForma
     );
     // ±HH:MM for whole-minute offsets; historical sub-minute offsets render
     // ±HH:MM:SS — the same rule as temporalMath's format_offset_seconds.
-    Ok(format!("{body}{}", format_offset_seconds(converted.offset_seconds as f64)))
+    Ok(format!(
+        "{body}{}",
+        format_offset_seconds(converted.offset_seconds as f64)
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -325,7 +326,12 @@ fn locale_shape(locale: &str) -> LocaleShape {
         // like 'zzz', which ICU falls back to its default language for).
         (true, date_en as fn(u32, u32, i32) -> String, ", ", '.')
     };
-    LocaleShape { twelve_hour, date, date_time_sep, fraction_sep }
+    LocaleShape {
+        twelve_hour,
+        date,
+        date_time_sep,
+        fraction_sep,
+    }
 }
 
 fn format_locale(
@@ -371,17 +377,17 @@ fn format_locale(
         )
     };
     let time = if show_fraction {
-        format!(
-            "{time}{}{:03}",
-            shape.fraction_sep,
-            wall.nanos / 1_000_000
-        )
+        format!("{time}{}{:03}", shape.fraction_sep, wall.nanos / 1_000_000)
     } else {
         time
     };
 
     let marker = short_offset_marker(converted.offset_seconds);
-    let meridiem_part = if meridiem.is_empty() { String::new() } else { format!(" {meridiem}") };
+    let meridiem_part = if meridiem.is_empty() {
+        String::new()
+    } else {
+        format!(" {meridiem}")
+    };
     Ok(format!(
         "{date}{}{time}{meridiem_part} {marker}",
         shape.date_time_sep

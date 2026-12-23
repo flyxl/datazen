@@ -69,6 +69,10 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
     state.sql.completion_close();
     state.sql.focused = false;
     tx.instant();
+    tx.scroll_to_y(
+        crate::data_grid::scrollbars::target_key("result-data-grid-scroll"),
+        0.0,
+    );
     tx.focus(INPUT, tx.by_keys());
 }
 
@@ -80,6 +84,10 @@ fn close(state: &mut AppState, tx: &mut Tx) {
     state.result_focused = false;
     state.sql.focus();
     tx.instant();
+    tx.scroll_to_y(
+        crate::data_grid::scrollbars::target_key("result-data-grid-scroll"),
+        0.0,
+    );
     tx.focus("sql-editor-scroll", tx.by_keys());
 }
 
@@ -137,7 +145,12 @@ pub(crate) fn toggle(state: &AppState, dark: bool) -> Option<El> {
     )
 }
 
-pub(crate) fn panel(state: &AppState, grid: &DataGrid, dark: bool) -> Option<El> {
+pub(crate) fn panel(
+    state: &AppState,
+    grid: &DataGrid,
+    dark: bool,
+    layer: &mut Vec<El>,
+) -> Option<El> {
     if !state.native_result_find_open() {
         return None;
     }
@@ -179,10 +192,11 @@ pub(crate) fn panel(state: &AppState, grid: &DataGrid, dark: bool) -> Option<El>
         &state.result_find,
         Some(&state.result_find_replace),
         close,
+        Some(layer),
     ))
 }
 
-fn action(state: &mut AppState, action: FindAction) {
+fn action(state: &mut AppState, action: FindAction, tx: &mut Tx) {
     if !state.native_result_find_open() {
         return;
     }
@@ -234,6 +248,10 @@ fn action(state: &mut AppState, action: FindAction) {
     if let Some(grid) = state.result_grid.as_mut() {
         grid.set_result_row_filter(&query);
     }
+    tx.scroll_to_y(
+        crate::data_grid::scrollbars::target_key("result-data-grid-scroll"),
+        0.0,
+    );
 }
 
 fn find_query(query: &result_find_bar::ResultFindQueryVm) -> FindQuery {
@@ -259,11 +277,7 @@ fn replace_plan(state: &AppState, grid: &DataGrid) -> Vec<PlanItemVm> {
         .map(|col| grid.column_name(col).unwrap_or_default().to_owned())
         .collect();
     let rows: Vec<_> = (0..grid.rows)
-        .map(|row| {
-            (0..grid.cols)
-                .map(|col| grid.cell(row, col))
-                .collect()
-        })
+        .map(|row| (0..grid.cols).map(|col| grid.cell(row, col)).collect())
         .collect();
     plan_replacements(&rows, &columns, &query, &state.result_find_replace.text)
         .into_iter()

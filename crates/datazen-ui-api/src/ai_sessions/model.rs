@@ -42,9 +42,8 @@
 use serde_json::Value;
 
 pub use crate::ai_types::{
-    AiChatMessage, AiChatSession, AiLoadedSkill, AiMessageRole, AiMessageStatus,
-    AiSessionDetail, AiSessionMessage, AiSessionMessageInput, AiSessionSummary,
-    AiSessionUpsertInput,
+    AiChatMessage, AiChatSession, AiLoadedSkill, AiMessageRole, AiMessageStatus, AiSessionDetail,
+    AiSessionMessage, AiSessionMessageInput, AiSessionSummary, AiSessionUpsertInput,
 };
 
 /// React `export type SessionKey = string` — the `(identity, database)`
@@ -74,7 +73,11 @@ impl SessionScope {
         db_session_id: Option<String>,
         database: Option<String>,
     ) -> Self {
-        Self { connection_id, db_session_id, database }
+        Self {
+            connection_id,
+            db_session_id,
+            database,
+        }
     }
 }
 
@@ -192,8 +195,11 @@ pub fn split_legacy_key(key: &str) -> SessionScope {
     let database = segments.next();
     // React: `connection === 'default' ? undefined : connection` — an empty
     // connection segment stays `''` (only the literal `default` is lifted).
-    let connection_id =
-        if connection == "default" { None } else { Some(connection.to_string()) };
+    let connection_id = if connection == "default" {
+        None
+    } else {
+        Some(connection.to_string())
+    };
     // React: `database || undefined`.
     let database = database.filter(|db| !db.is_empty()).map(str::to_string);
     SessionScope {
@@ -303,7 +309,10 @@ pub fn normalize_loaded_skills(value: Option<&Value>, now_iso: &str) -> Vec<AiLo
         skills.push(AiLoadedSkill {
             id: record.get("id").and_then(Value::as_str).map(str::to_string),
             name: name.to_string(),
-            source: record.get("source").and_then(Value::as_str).map(str::to_string),
+            source: record
+                .get("source")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             loaded_at: record
                 .get("loadedAt")
                 .and_then(Value::as_str)
@@ -329,26 +338,44 @@ mod tests {
 
     #[test]
     fn compute_session_key_falls_back_to_the_db_session_id() {
-        assert_eq!(compute_session_key(None, Some("sess-1"), Some("mydb")), "sess-1::mydb");
+        assert_eq!(
+            compute_session_key(None, Some("sess-1"), Some("mydb")),
+            "sess-1::mydb"
+        );
     }
 
     #[test]
     fn compute_session_key_defaults_the_identity() {
-        assert_eq!(compute_session_key(None, None, Some("mydb")), "default::mydb");
+        assert_eq!(
+            compute_session_key(None, None, Some("mydb")),
+            "default::mydb"
+        );
     }
 
     #[test]
     fn compute_session_key_handles_missing_and_empty_database() {
-        assert_eq!(compute_session_key(Some("conn-1"), Some("sess-1"), None), "conn-1::");
-        assert_eq!(compute_session_key(Some("conn-1"), Some("sess-1"), Some("")), "conn-1::");
+        assert_eq!(
+            compute_session_key(Some("conn-1"), Some("sess-1"), None),
+            "conn-1::"
+        );
+        assert_eq!(
+            compute_session_key(Some("conn-1"), Some("sess-1"), Some("")),
+            "conn-1::"
+        );
     }
 
     #[test]
     fn compute_session_key_uses_js_or_semantics_for_empty_ids() {
         // React's `connectionId || dbSessionId || 'default'` — an empty
         // connectionId falls through (||, not ??).
-        assert_eq!(compute_session_key(Some(""), Some("sess-1"), Some("db")), "sess-1::db");
-        assert_eq!(compute_session_key(Some(""), None, Some("db")), "default::db");
+        assert_eq!(
+            compute_session_key(Some(""), Some("sess-1"), Some("db")),
+            "sess-1::db"
+        );
+        assert_eq!(
+            compute_session_key(Some(""), None, Some("db")),
+            "default::db"
+        );
     }
 
     #[test]
@@ -435,8 +462,14 @@ mod tests {
 
     #[test]
     fn iso_from_epoch_ms_formats_the_epoch_and_known_dates() {
-        assert_eq!(iso_from_epoch_ms(0.0).as_deref(), Some("1970-01-01T00:00:00.000Z"));
-        assert_eq!(iso_from_epoch_ms(1000.0).as_deref(), Some("1970-01-01T00:00:01.000Z"));
+        assert_eq!(
+            iso_from_epoch_ms(0.0).as_deref(),
+            Some("1970-01-01T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso_from_epoch_ms(1000.0).as_deref(),
+            Some("1970-01-01T00:00:01.000Z")
+        );
         // 2026-01-01T00:00:00Z.
         assert_eq!(
             iso_from_epoch_ms(1_767_225_600_000.0).as_deref(),
@@ -446,15 +479,27 @@ mod tests {
 
     #[test]
     fn iso_from_epoch_ms_floors_negative_epochs_before_1970() {
-        assert_eq!(iso_from_epoch_ms(-1.0).as_deref(), Some("1969-12-31T23:59:59.999Z"));
-        assert_eq!(iso_from_epoch_ms(-1.5).as_deref(), Some("1969-12-31T23:59:59.999Z"));
+        assert_eq!(
+            iso_from_epoch_ms(-1.0).as_deref(),
+            Some("1969-12-31T23:59:59.999Z")
+        );
+        assert_eq!(
+            iso_from_epoch_ms(-1.5).as_deref(),
+            Some("1969-12-31T23:59:59.999Z")
+        );
     }
 
     #[test]
     fn iso_from_epoch_ms_truncates_fractional_milliseconds() {
         // TimeClip truncates toward zero.
-        assert_eq!(iso_from_epoch_ms(1000.7).as_deref(), Some("1970-01-01T00:00:01.000Z"));
-        assert_eq!(iso_from_epoch_ms(-1000.7).as_deref(), Some("1969-12-31T23:59:59.000Z"));
+        assert_eq!(
+            iso_from_epoch_ms(1000.7).as_deref(),
+            Some("1970-01-01T00:00:01.000Z")
+        );
+        assert_eq!(
+            iso_from_epoch_ms(-1000.7).as_deref(),
+            Some("1969-12-31T23:59:59.000Z")
+        );
     }
 
     #[test]
@@ -464,7 +509,10 @@ mod tests {
         // Beyond Date's ±8.64e15 ms range → Invalid Date → toISOString throws.
         assert_eq!(iso_from_epoch_ms(8.64e15 + 1.0), None);
         assert_eq!(iso_from_epoch_ms(-8.64e15 - 1.0), None);
-        assert_eq!(iso_from_epoch_ms(8.64e15).as_deref(), Some("+275760-09-13T00:00:00.000Z"));
+        assert_eq!(
+            iso_from_epoch_ms(8.64e15).as_deref(),
+            Some("+275760-09-13T00:00:00.000Z")
+        );
     }
 
     #[test]

@@ -64,8 +64,7 @@ pub struct TransferCommandError {
 }
 
 /// `STALE_PLAN_ERROR_CODES` (`lib/migrationJobHydration.ts`).
-pub const STALE_PLAN_ERROR_CODES: [&str; 3] =
-    ["PlanStale", "SourceChanged", "PermissionDenied"];
+pub const STALE_PLAN_ERROR_CODES: [&str; 3] = ["PlanStale", "SourceChanged", "PermissionDenied"];
 
 /// `isStalePlanError`: the code membership (an `ApiError`'s code, an
 /// `Error`'s `.code`, or the message's own spelling of one).
@@ -75,7 +74,9 @@ pub fn is_stale_plan_error(error: &TransferCommandError) -> bool {
             return true;
         }
     }
-    STALE_PLAN_ERROR_CODES.iter().any(|c| error.message.contains(c))
+    STALE_PLAN_ERROR_CODES
+        .iter()
+        .any(|c| error.message.contains(c))
 }
 
 /// `isPipelineBudgetInterception`.
@@ -87,9 +88,11 @@ pub fn is_pipeline_budget_interception(message: &str) -> bool {
 
 /// `isPlanConsumedRejection`: planId single-consumption.
 pub fn is_plan_consumed_rejection(message: &str) -> bool {
-    regex::Regex::new(r"(?i)already\s*consumed|PlanAlreadyConsumed|re-review the migration to mint a new plan")
-        .expect("the consumed pattern compiles")
-        .is_match(message)
+    regex::Regex::new(
+        r"(?i)already\s*consumed|PlanAlreadyConsumed|re-review the migration to mint a new plan",
+    )
+    .expect("the consumed pattern compiles")
+    .is_match(message)
 }
 
 /// `isBackendScopeRejection`.
@@ -132,23 +135,36 @@ pub fn read_job_counter(value: &Value) -> Option<u64> {
 
 /// `classifyTransferRunFailure` — the hook file's own export: the
 /// four specific refusals in their order, then `other`.
-pub fn classify_transfer_run_failure(
-    error: &TransferCommandError,
-) -> TransferRunFailure {
+pub fn classify_transfer_run_failure(error: &TransferCommandError) -> TransferRunFailure {
     let message = error.message.clone();
     if is_backend_scope_rejection(&message) {
-        return TransferRunFailure { kind: TransferRunFailureKind::BackendScope, message };
+        return TransferRunFailure {
+            kind: TransferRunFailureKind::BackendScope,
+            message,
+        };
     }
     if is_pipeline_budget_interception(&message) {
-        return TransferRunFailure { kind: TransferRunFailureKind::PipelineBudget, message };
+        return TransferRunFailure {
+            kind: TransferRunFailureKind::PipelineBudget,
+            message,
+        };
     }
     if is_plan_consumed_rejection(&message) {
-        return TransferRunFailure { kind: TransferRunFailureKind::PlanConsumed, message };
+        return TransferRunFailure {
+            kind: TransferRunFailureKind::PlanConsumed,
+            message,
+        };
     }
     if is_stale_plan_error(error) {
-        return TransferRunFailure { kind: TransferRunFailureKind::StalePlan, message };
+        return TransferRunFailure {
+            kind: TransferRunFailureKind::StalePlan,
+            message,
+        };
     }
-    TransferRunFailure { kind: TransferRunFailureKind::Other, message }
+    TransferRunFailure {
+        kind: TransferRunFailureKind::Other,
+        message,
+    }
 }
 
 /// `isAmbiguousApplySubmissionError`: the apply may have been
@@ -156,7 +172,10 @@ pub fn classify_transfer_run_failure(
 /// transport phrasing).
 pub fn is_ambiguous_apply_submission_error(error: &TransferCommandError) -> bool {
     if let Some(code) = &error.code {
-        if matches!(code.as_str(), "OutcomeUnknown" | "ServiceUnavailable" | "Timeout") {
+        if matches!(
+            code.as_str(),
+            "OutcomeUnknown" | "ServiceUnavailable" | "Timeout"
+        ) {
             return true;
         }
     }
@@ -181,7 +200,9 @@ pub fn effect_outcome_as_str(outcome: Option<EffectOutcome>) -> Option<&'static 
 }
 
 /// The `JobState` wire spelling.
-pub fn job_state_as_str(state: &crate::hooks::migration_job_hydration_helpers::JobState) -> &'static str {
+pub fn job_state_as_str(
+    state: &crate::hooks::migration_job_hydration_helpers::JobState,
+) -> &'static str {
     use crate::hooks::migration_job_hydration_helpers::JobState;
     match state {
         JobState::Queued => "queued",
@@ -240,8 +261,8 @@ pub fn project_apply_job_view(
     };
     next.progress = serde_json::to_value(&latest.progress).unwrap_or_default();
     next.artifact_ids = latest.artifact_ids.clone();
-    next.cancelled = latest.state
-        == crate::hooks::migration_job_hydration_helpers::JobState::Cancelled;
+    next.cancelled =
+        latest.state == crate::hooks::migration_job_hydration_helpers::JobState::Cancelled;
     next.partial = matches!(
         latest.effect_outcome,
         Some(EffectOutcome::PartiallyApplied) | Some(EffectOutcome::Unknown)
@@ -264,7 +285,10 @@ pub fn project_apply_job_details(
         .unwrap_or("unknown")
         .to_owned();
     next.progress = serde_json::to_value(&job.progress).unwrap_or_default();
-    next.plan_id = details.plan_id.clone().unwrap_or_else(|| current.plan_id.clone());
+    next.plan_id = details
+        .plan_id
+        .clone()
+        .unwrap_or_else(|| current.plan_id.clone());
     next.plan_digest = details
         .plan_digest
         .clone()
@@ -274,16 +298,18 @@ pub fn project_apply_job_details(
         .unwrap_or(current.selection_revision);
     next.commit_boundaries = details.commit_boundaries.clone();
     next.artifact_ids = job.artifact_ids.clone();
-    next.cancelled = job.state
-        == crate::hooks::migration_job_hydration_helpers::JobState::Cancelled;
+    next.cancelled =
+        job.state == crate::hooks::migration_job_hydration_helpers::JobState::Cancelled;
     next.partial = matches!(
         job.effect_outcome,
         Some(EffectOutcome::PartiallyApplied) | Some(EffectOutcome::Unknown)
     );
     next.error = job.error.clone();
     next.recovery_verdict = details.recovery.as_ref().and_then(|r| r.verdict.clone());
-    next.recovery_resume_through =
-        details.recovery.as_ref().and_then(|r| r.resume_through);
-    next.recovery_reason = details.recovery.as_ref().and_then(|r| r.reason_code.clone());
+    next.recovery_resume_through = details.recovery.as_ref().and_then(|r| r.resume_through);
+    next.recovery_reason = details
+        .recovery
+        .as_ref()
+        .and_then(|r| r.reason_code.clone());
     next
 }

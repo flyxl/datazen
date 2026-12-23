@@ -219,8 +219,16 @@ impl WappBridge {
         host: &dyn WappBridgeHost,
         request: &WappRequestEnvelope,
     ) -> WappResponseEnvelope {
-        let connections = host
-            .load_connections()
+        let connections = match host.load_connections() {
+            Ok(connections) => connections,
+            Err(_) => {
+                return self.fail(
+                    request,
+                    BridgeApiError::internal("Connection list is unavailable"),
+                );
+            }
+        };
+        let connections = connections
             .iter()
             .map(to_public_connection)
             .map(|summary| serde_json::to_value(summary).unwrap_or(Value::Null))
@@ -233,8 +241,17 @@ impl WappBridge {
         host: &dyn WappBridgeHost,
         request: &WappRequestEnvelope,
     ) -> WappResponseEnvelope {
+        let connections = match host.load_connections() {
+            Ok(connections) => connections,
+            Err(_) => {
+                return self.fail(
+                    request,
+                    BridgeApiError::internal("Connection list is unavailable"),
+                );
+            }
+        };
         let connection = host.active_connection_id().and_then(|id| {
-            host.load_connections()
+            connections
                 .into_iter()
                 .find(|config| config.id == id)
                 .map(|config| to_public_connection(&config))
@@ -300,18 +317,30 @@ impl WappBridge {
         };
         let wapp_id = self.options.wapp_id.as_str();
         match request.kind.as_str() {
-            "storage.get" => {
-                let value = host.storage_get(wapp_id, &input.key).unwrap_or(Value::Null);
-                self.ok(request, serde_json::json!({ "value": value }))
-            }
-            "storage.set" => {
-                host.storage_set(wapp_id, &input.key, input.value);
-                self.ok(request, serde_json::json!({}))
-            }
-            _ => {
-                host.storage_remove(wapp_id, &input.key);
-                self.ok(request, serde_json::json!({}))
-            }
+            "storage.get" => match host.storage_get(wapp_id, &input.key) {
+                Ok(value) => self.ok(
+                    request,
+                    serde_json::json!({ "value": value.unwrap_or(Value::Null) }),
+                ),
+                Err(_) => self.fail(
+                    request,
+                    BridgeApiError::internal("Workspace App storage operation failed"),
+                ),
+            },
+            "storage.set" => match host.storage_set(wapp_id, &input.key, input.value) {
+                Ok(()) => self.ok(request, serde_json::json!({})),
+                Err(_) => self.fail(
+                    request,
+                    BridgeApiError::internal("Workspace App storage operation failed"),
+                ),
+            },
+            _ => match host.storage_remove(wapp_id, &input.key) {
+                Ok(()) => self.ok(request, serde_json::json!({})),
+                Err(_) => self.fail(
+                    request,
+                    BridgeApiError::internal("Workspace App storage operation failed"),
+                ),
+            },
         }
     }
 

@@ -354,6 +354,7 @@ export function PubSubPanel({ dbSessionId, connectionId }: PubSubPanelProps) {
                       type="button"
                       className="shrink-0 rounded p-1 text-fg-muted hover:bg-surface-raised hover:text-fg"
                       title={t('redis.pubsubUnsubscribe')}
+                      data-testid="redis-pubsub-unsubscribe"
                       onClick={() => void handleUnsubscribe(sub.id)}
                     >
                       <X className="h-3.5 w-3.5" />

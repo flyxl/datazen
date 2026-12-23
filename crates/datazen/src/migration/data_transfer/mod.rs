@@ -25,6 +25,7 @@ pub mod transfer;
 pub(crate) mod writer;
 
 pub use error::TransferError;
+pub use execute::execute_transfer_data_with_progress;
 pub use execute::execute_transfer_data_with_resume_checkpoint;
 pub use execute::execute_transfer_data_with_write_observer;
 pub use execute::{execute_transfer_data, DropCreateContext, ValueFormatter};

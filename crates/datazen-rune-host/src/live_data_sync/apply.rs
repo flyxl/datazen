@@ -4,8 +4,8 @@ use std::{
     fs::OpenOptions,
     path::Path,
     sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -14,30 +14,30 @@ use datazen::{
     application::ConnectionUseCases,
     connection::application::ConnectionService,
     execution::{
-        EffectOutcome, IdempotentOperation, SessionHandle,
         application::{
-            LivePurpose,
             orchestration::RuntimeConnectionUseCases,
             requests::{CloseMode, CloseSessionRequest, OpenSessionRequest},
+            LivePurpose,
         },
         runtime::budget::{BudgetConfig, BudgetLedger},
         target::{ExecutionTarget, NamespaceTarget},
+        EffectOutcome, IdempotentOperation, SessionHandle,
     },
     history::{HistoryService, MigrationRunRecord},
     jobs::{
-        EndpointRef, EndpointRole, JobClock, JobHost, SystemJobClock,
         job::{JobDefinition, JobDetails, JobRecoveryTarget, JobState, RecoveryFilter},
+        EndpointRef, EndpointRole, JobClock, JobHost, SystemJobClock,
     },
     migration::{
         data_sync::{
-            DataSyncError, Endpoint, SyncOptions,
             job::{
+                artifact::{artifact_digest, ChangeBlock, ChangeSetArtifact},
+                body::{APPLY_KIND, HANDLER_VERSION, PREPARE_KIND},
+                host::ArtifactRepositoryGuard,
                 ApplySpec, DataSyncHandler, FailureSink, HostConnectionConfigs,
                 RecordingDataSyncHost, RuntimeDataSyncHost, SyncArtifactStore,
-                artifact::{ChangeBlock, ChangeSetArtifact, artifact_digest},
-                body::{APPLY_KIND, HANDLER_VERSION},
-                host::ArtifactRepositoryGuard,
             },
+            DataSyncError, Endpoint, SyncOptions,
         },
         data_transfer::transfer::adapter_registry::SyncAdapterRegistry,
     },
@@ -49,13 +49,23 @@ use datazen::{
 };
 use datazen_driver_api::ConnectionConfig;
 use datazen_ui_api::{
-    DataSyncExecutionOutcome, native_data_sync::ApplyResult, native_transfer::TransferEndpoint,
+    native_data_sync::{ApplyJobReceipt, ApplyResult},
+    native_transfer::TransferEndpoint,
+    DataSyncExecutionOutcome,
 };
 use fd_lock::RwLock;
 use sha2::{Digest, Sha256};
 
 const JOBS_UNAVAILABLE: &str = "The local Data Sync job store is unavailable.";
 const SCOPE_CHANGED: &str = "The saved Data Sync connection or schema changed. Compare again.";
+const APPLY_PURPOSE: &str = "native-data-sync-apply";
+
+pub(super) fn job_owner(ctx: &RequestContext) -> OwnerRef {
+    OwnerRef::ClientSession {
+        client_instance_id: ctx.client_instance_id.clone(),
+        purpose: APPLY_PURPOSE.into(),
+    }
+}
 
 pub(in super::super) fn jobs_lock(directory: &Path) -> Option<RwLock<std::fs::File>> {
     let path = directory.join("rune-data-sync-jobs.lock");
@@ -82,7 +92,11 @@ pub(in super::super) async fn jobs_host(directory: &Path) -> Result<JobHost, Str
     host.mark_restart_candidates_for_verification(
         crate::host_request_context(),
         RecoveryFilter {
-            kinds: vec![APPLY_KIND.into()],
+            kinds: vec![
+                APPLY_KIND.into(),
+                PREPARE_KIND.into(),
+                "dataTransferApply".into(),
+            ],
             ..Default::default()
         },
     )
@@ -108,6 +122,7 @@ pub(super) async fn run(
     history: &HistoryService,
     request: ReviewedApply,
     cancelled: &AtomicBool,
+    progress: &(dyn Fn(ApplyJobReceipt) + Sync),
 ) -> Result<ApplyResult, String> {
     let source = open(
         service,
@@ -126,7 +141,7 @@ pub(super) async fn run(
     {
         Ok(target) => {
             let result = dispatch(
-                service, runtime, jobs, history, request, &source, &target, cancelled,
+                service, runtime, jobs, history, request, &source, &target, cancelled, progress,
             )
             .await;
             close(runtime, target.handle).await;
@@ -158,8 +173,9 @@ async fn open(
         .ok_or("SQLite Data Sync is read-only.")?;
     let config =
         super::super::live_transfer::read_profile(service, &reviewed.connection_id).await?;
+    crate::live_tunnels::require_direct_native_connection(&config)?;
     if config.database_type != scope.engine
-        || config.database.as_deref() != Some(scope.database.as_str())
+        || (!reviewed.explicit_scope && config.database.as_deref() != Some(scope.database.as_str()))
     {
         return Err(SCOPE_CHANGED.into());
     }
@@ -214,7 +230,7 @@ async fn open(
             .flatten()
             .ok_or(SCOPE_CHANGED)?;
         if live_identity != reviewed.identity
-            || super::compare::server_scope(driver.as_ref(), &config)
+            || super::compare::reviewed_server_scope(driver.as_ref(), &config, reviewed)
                 .as_ref()
                 .ok()
                 != Some(scope)
@@ -319,16 +335,33 @@ impl SyncArtifactStore for Artifact {
 }
 
 #[derive(Default)]
-struct Failure(Mutex<Option<&'static str>>);
+struct Failure(Mutex<Option<FailureReason>>);
+
+#[derive(Clone, Copy)]
+enum FailureReason {
+    StaleStructure,
+    RowConflict,
+    ApplyFailed,
+}
+
+impl FailureReason {
+    fn message(self) -> &'static str {
+        match self {
+            Self::StaleStructure => "The table structure changed after review. Compare again.",
+            Self::RowConflict => "The target row changed after review. Compare again.",
+            Self::ApplyFailed => "Data Sync could not finish applying the reviewed changes.",
+        }
+    }
+}
 
 impl FailureSink for Failure {
     fn record(&self, _: &str, message: String) {
         let safe = if message.contains("PlanStale") || message.contains("fingerprint changed") {
-            "The table structure changed after review. Compare again."
-        } else if message.to_ascii_lowercase().contains("conflict") {
-            "The target row changed after review. Compare again."
+            FailureReason::StaleStructure
+        } else if message.contains("TargetConflictRows:") {
+            FailureReason::RowConflict
         } else {
-            "Data Sync could not finish applying the reviewed changes."
+            FailureReason::ApplyFailed
         };
         if let Ok(mut state) = self.0.lock() {
             *state = Some(safe);
@@ -346,6 +379,7 @@ async fn dispatch(
     source: &Opened,
     target: &Opened,
     cancelled: &AtomicBool,
+    progress: &(dyn Fn(ApplyJobReceipt) + Sync),
 ) -> Result<ApplyResult, String> {
     let ctx = crate::host_request_context();
     request.artifact.digest = artifact_digest(
@@ -365,10 +399,7 @@ async fn dispatch(
     let definition = JobDefinition {
         job_id: requested_job_id.clone(),
         organization_id: ctx.organization_id.clone(),
-        owner: OwnerRef::ClientSession {
-            client_instance_id: ctx.client_instance_id.clone(),
-            purpose: "native-data-sync-apply".into(),
-        },
+        owner: job_owner(ctx),
         kind: APPLY_KIND.into(),
         payload: serde_json::json!({
             "planVersion": HANDLER_VERSION,
@@ -389,6 +420,10 @@ async fn dispatch(
         .accept(ctx, definition, &idempotency_key)
         .await
         .map_err(|_| JOBS_UNAVAILABLE)?;
+    let mut latest = job_receipt(&receipt.view);
+    if !receipt.view.state.is_terminal() {
+        progress(latest.clone());
+    }
     let id = receipt.view.job_id;
     let failure = Arc::new(Failure::default());
     if receipt.view.state == JobState::Queued && id == requested_job_id {
@@ -431,9 +466,26 @@ async fn dispatch(
                 }
             };
             tokio::pin!(run);
-            let outcome = tokio::select! {
-                result = &mut run => result,
-                _ = watch => run.await,
+            let mut refresh = tokio::time::interval(Duration::from_millis(200));
+            refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            tokio::pin!(watch);
+            let mut cancellation_sent = false;
+            let outcome = loop {
+                tokio::select! {
+                    result = &mut run => break result,
+                    _ = &mut watch, if !cancellation_sent => cancellation_sent = true,
+                    _ = refresh.tick() => {
+                        if let Ok(record) = jobs.get(ctx, id.clone()).await {
+                            if !record.view.state.is_terminal() {
+                                let current = job_receipt(&record.view);
+                                if current != latest {
+                                    progress(current.clone());
+                                    latest = current;
+                                }
+                            }
+                        }
+                    }
+                }
             };
             if outcome.is_err() {
                 let repo = jobs.repository();
@@ -463,13 +515,13 @@ async fn dispatch(
             }
         }
     }
-    let details = jobs.details(ctx, id).await.map_err(
-        |_| "Data Sync status is unavailable. Review the target before starting another sync.",
-    )?;
+    let details = jobs.details(ctx, id).await.map_err(|_| {
+        "Data Sync status is unavailable. Review the target before starting another sync."
+    })?;
     let reason = failure.0.lock().ok().and_then(|state| *state);
     let result = project_result(&details, reason);
     if details.job.state.is_terminal() {
-        let record = history_record(&details, &result, source, target, selected_count);
+        let record = history_record(&details, &result, source, target, selected_count, reason);
         if history.save_migration_run(&record).await.is_err() {
             tracing::warn!(
                 "The durable Data Sync job completed but its migration history could not be updated"
@@ -479,7 +531,7 @@ async fn dispatch(
     Ok(result)
 }
 
-fn project_result(details: &JobDetails, reason: Option<&'static str>) -> ApplyResult {
+fn project_result(details: &JobDetails, reason: Option<FailureReason>) -> ApplyResult {
     let outcome = match details.job.effect_outcome {
         Some(EffectOutcome::Completed) => DataSyncExecutionOutcome::Committed,
         Some(EffectOutcome::PartiallyApplied) => DataSyncExecutionOutcome::PartiallyApplied,
@@ -509,10 +561,13 @@ fn project_result(details: &JobDetails, reason: Option<&'static str>) -> ApplyRe
     };
     let message = match (outcome, details.job.state) {
         (DataSyncExecutionOutcome::Committed, JobState::Succeeded) => None,
+        (DataSyncExecutionOutcome::RolledBack, JobState::Failed) => {
+            Some("Execution was rolled back; no rows were committed.")
+        }
         (DataSyncExecutionOutcome::Unknown, _) => Some("The commit outcome is unknown. Review the target before starting another sync."),
         (DataSyncExecutionOutcome::PartiallyApplied, _) => Some("Only the confirmed batches were applied. Review the target before starting another sync."),
         (_, JobState::Cancelled) => Some("Data Sync Apply cancelled."),
-        _ => Some(reason.unwrap_or("Data Sync could not finish applying the reviewed changes.")),
+        _ => Some(reason.unwrap_or(FailureReason::ApplyFailed).message()),
     }.map(str::to_owned);
     ApplyResult {
         outcome,
@@ -520,7 +575,87 @@ fn project_result(details: &JobDetails, reason: Option<&'static str>) -> ApplyRe
         inserted: rows("insert"),
         updated: rows("update"),
         deleted: rows("delete"),
+        job: terminal_receipt(details),
+        remaining: None,
     }
+}
+
+fn terminal_receipt(details: &JobDetails) -> Option<ApplyJobReceipt> {
+    if !details.job.state.is_terminal() {
+        return None;
+    }
+    let mut receipt = job_receipt(&details.job);
+    if let Some(counter) = details
+        .domain_results
+        .iter()
+        .flat_map(|result| &result.counters)
+        .find(|counter| counter.code == "committed")
+    {
+        receipt.committed = counter.value.0;
+    }
+    Some(receipt)
+}
+
+pub(super) fn job_receipt(job: &datazen::jobs::domain::job::JobView) -> ApplyJobReceipt {
+    use datazen_ui_api::JobState as UiJobState;
+    let state = match job.state {
+        JobState::Succeeded => UiJobState::Succeeded,
+        JobState::Failed => UiJobState::Failed,
+        JobState::Cancelled => UiJobState::Cancelled,
+        JobState::Queued => UiJobState::Queued,
+        JobState::Running => UiJobState::Running,
+    };
+    ApplyJobReceipt {
+        id: job.job_id.as_str().to_owned(),
+        kind: job.kind.clone(),
+        state,
+        committed: job.progress.committed.0,
+        cancel_requested: job.cancel_requested,
+    }
+}
+
+pub(in super::super) async fn recent_apply_jobs(
+    jobs: Option<&JobHost>,
+) -> Result<Vec<ApplyJobReceipt>, String> {
+    use datazen::jobs::domain::job::JobFilter;
+    let jobs = jobs.ok_or(JOBS_UNAVAILABLE)?;
+    let ctx = crate::host_request_context();
+    let mut latest = std::collections::VecDeque::with_capacity(5);
+    let mut offset = 0;
+    loop {
+        let page = jobs
+            .list(
+                ctx,
+                JobFilter {
+                    organization_id: ctx.organization_id.clone(),
+                    states: vec![JobState::Succeeded, JobState::Failed, JobState::Cancelled],
+                    owner: Some(job_owner(ctx)),
+                    after: Some(datazen::shared::id::Counter::new(offset)),
+                    limit: Some(100),
+                },
+            )
+            .await
+            .map_err(|_| JOBS_UNAVAILABLE)?;
+        if page.is_empty() {
+            break;
+        }
+        offset += page.len() as u64;
+        for record in page
+            .into_iter()
+            .filter(|record| matches!(record.view.kind.as_str(), APPLY_KIND | PREPARE_KIND))
+        {
+            if latest.len() == 5 {
+                latest.pop_front();
+            }
+            latest.push_back(record.view.job_id);
+        }
+    }
+    let mut receipts = Vec::with_capacity(latest.len());
+    for id in latest.into_iter().rev() {
+        let details = jobs.details(ctx, id).await.map_err(|_| JOBS_UNAVAILABLE)?;
+        receipts.extend(terminal_receipt(&details));
+    }
+    Ok(receipts)
 }
 
 fn history_record(
@@ -529,10 +664,13 @@ fn history_record(
     source: &Opened,
     target: &Opened,
     selected_count: u64,
+    reason: Option<FailureReason>,
 ) -> MigrationRunRecord {
     let completed = details.job.state == JobState::Succeeded;
     let cancelled = details.job.state == JobState::Cancelled;
     let committed = result.inserted + result.updated + result.deleted;
+    let conflicts =
+        u64::from(!completed && !cancelled && matches!(reason, Some(FailureReason::RowConflict)));
     let outcome = result.outcome;
     let rollback = match outcome {
         DataSyncExecutionOutcome::Committed => "notRequired",
@@ -564,11 +702,14 @@ fn history_record(
         failed_count: if completed || cancelled || outcome == DataSyncExecutionOutcome::Unknown {
             0
         } else {
-            selected_count.saturating_sub(committed)
+            selected_count.saturating_sub(committed + conflicts)
         },
-        conflict_count: 0,
+        conflict_count: conflicts,
         cancelled,
         rollback_outcome: rollback.into(),
         error_summary: result.message.clone(),
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     }
 }

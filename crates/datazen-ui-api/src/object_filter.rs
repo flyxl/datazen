@@ -37,7 +37,9 @@ pub fn get_object_filter(conn: &ConnectionConfig) -> ObjectFilterPrefs {
     object_filter_from_options(conn.options.as_ref())
 }
 
-pub fn object_filter_from_options(options: Option<&serde_json::Map<String, Value>>) -> ObjectFilterPrefs {
+pub fn object_filter_from_options(
+    options: Option<&serde_json::Map<String, Value>>,
+) -> ObjectFilterPrefs {
     let Some(raw) = options.and_then(|options| options.get("objectFilter")) else {
         return ObjectFilterPrefs::default();
     };
@@ -47,8 +49,14 @@ pub fn object_filter_from_options(options: Option<&serde_json::Map<String, Value
     let flag = record.get("hideSystemSchemas").and_then(Value::as_bool);
     ObjectFilterPrefs {
         hide_system_schemas: flag,
-        table_name_include: record.get("tableNameInclude").and_then(Value::as_str).map(str::to_owned),
-        table_name_exclude: record.get("tableNameExclude").and_then(Value::as_str).map(str::to_owned),
+        table_name_include: record
+            .get("tableNameInclude")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        table_name_exclude: record
+            .get("tableNameExclude")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     }
 }
 
@@ -83,7 +91,9 @@ fn glob_match(text: &str, pattern: &str) -> bool {
         } else if pattern.get(pattern_index) == Some(&text[text_index]) {
             text_index += 1;
             pattern_index += 1;
-        } else if let Some(star_index) = star.filter(|_| text.get(retry).copied().is_some_and(dot_matches)) {
+        } else if let Some(star_index) =
+            star.filter(|_| text.get(retry).copied().is_some_and(dot_matches))
+        {
             pattern_index = star_index + 1;
             retry += 1;
             text_index = retry;
@@ -112,8 +122,16 @@ pub fn match_name_pattern(name: &str, pattern: &str) -> bool {
 }
 
 pub fn matches_table_name_filter(name: &str, filter: &ObjectFilterPrefs) -> bool {
-    let include = filter.table_name_include.as_deref().map(str::trim).filter(|value| !value.is_empty());
-    let exclude = filter.table_name_exclude.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let include = filter
+        .table_name_include
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let exclude = filter
+        .table_name_exclude
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     if let Some(include) = include {
         if !match_name_pattern(name, include) {
             return false;
@@ -152,7 +170,10 @@ pub fn filter_table_items(items: &[TableInfo], filter: &ObjectFilterPrefs) -> Ve
         .collect()
 }
 
-pub fn with_object_filter_options(conn: &ConnectionConfig, filter: &ObjectFilterPrefs) -> ConnectionConfig {
+pub fn with_object_filter_options(
+    conn: &ConnectionConfig,
+    filter: &ObjectFilterPrefs,
+) -> ConnectionConfig {
     let mut out = conn.clone();
     let options = out.options.get_or_insert_with(serde_json::Map::new);
     if let Ok(value) = serde_json::to_value(filter) {
@@ -212,11 +233,14 @@ mod tests {
             "tableNameInclude": "user*",
             "tableNameExclude": 42
         }})));
-        assert_eq!(get_object_filter(&conn), ObjectFilterPrefs {
-            hide_system_schemas: Some(true),
-            table_name_include: Some("user*".to_owned()),
-            table_name_exclude: None,
-        });
+        assert_eq!(
+            get_object_filter(&conn),
+            ObjectFilterPrefs {
+                hide_system_schemas: Some(true),
+                table_name_include: Some("user*".to_owned()),
+                table_name_exclude: None,
+            }
+        );
 
         let conn = conn_with_options(Some(json!({"objectFilter": []})));
         assert_eq!(get_object_filter(&conn), ObjectFilterPrefs::default());
@@ -226,7 +250,13 @@ mod tests {
 
     #[test]
     fn system_names_are_recognized() {
-        for name in ["information_schema", "PG_CATALOG", "pg_toast", "pg_extra", "sys"] {
+        for name in [
+            "information_schema",
+            "PG_CATALOG",
+            "pg_toast",
+            "pg_extra",
+            "sys",
+        ] {
             assert!(is_system_schema_name(name), "{name}");
         }
         assert!(!is_system_schema_name("public"));
@@ -274,9 +304,15 @@ mod tests {
             assert!(!match_name_pattern(&name, "app*users"));
             assert!(!match_name_pattern(&name, "*"));
             assert!(match_name_pattern(&name, &format!("app*{line_break}users")));
-            assert!(match_name_pattern(&name, &format!("p{line_break}u")), "substring stays literal");
+            assert!(
+                match_name_pattern(&name, &format!("p{line_break}u")),
+                "substring stays literal"
+            );
         }
-        assert!(match_name_pattern("app\tusers", "app*users"), "tab is not a line terminator");
+        assert!(
+            match_name_pattern("app\tusers", "app*users"),
+            "tab is not a line terminator"
+        );
     }
 
     #[test]
@@ -295,7 +331,10 @@ mod tests {
 
     #[test]
     fn schema_database_and_table_visibility_follow_hide_flag() {
-        let hidden = ObjectFilterPrefs { hide_system_schemas: Some(true), ..Default::default() };
+        let hidden = ObjectFilterPrefs {
+            hide_system_schemas: Some(true),
+            ..Default::default()
+        };
         assert!(!should_show_schema("pg_catalog", &hidden));
         assert!(!should_show_database("postgres", &hidden));
         assert!(should_show_schema("public", &hidden));
@@ -318,18 +357,32 @@ mod tests {
             ..Default::default()
         };
         let kept = filter_table_items(&items, &filter);
-        assert_eq!(kept.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), vec!["users"]);
+        assert_eq!(
+            kept.iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["users"]
+        );
     }
 
     #[test]
     fn writing_prefs_preserves_other_options_and_drops_absent_fields() {
         let conn = conn_with_options(Some(json!({"other": 1})));
-        let filter = ObjectFilterPrefs { hide_system_schemas: Some(false), ..Default::default() };
+        let filter = ObjectFilterPrefs {
+            hide_system_schemas: Some(false),
+            ..Default::default()
+        };
         let updated = with_object_filter_options(&conn, &filter);
         let options = updated.options.expect("options");
         assert_eq!(options.get("other"), Some(&json!(1)));
-        assert_eq!(options.get("objectFilter"), Some(&json!({"hideSystemSchemas": false})));
-        assert_eq!(conn.options.as_ref().and_then(|o| o.get("objectFilter")), None);
+        assert_eq!(
+            options.get("objectFilter"),
+            Some(&json!({"hideSystemSchemas": false}))
+        );
+        assert_eq!(
+            conn.options.as_ref().and_then(|o| o.get("objectFilter")),
+            None
+        );
     }
 
     #[test]

@@ -178,7 +178,11 @@ impl WizardState {
     /// React `connectionSummary(state)` (`wizardState.ts:186`): how the
     /// done screen's connection row is filled in.
     pub fn connection_summary(&self) -> ConnectionSummary {
-        connection_summary(self.entry, self.import_result.as_ref(), self.connection_name.as_deref())
+        connection_summary(
+            self.entry,
+            self.import_result.as_ref(),
+            self.connection_name.as_deref(),
+        )
     }
 }
 
@@ -272,7 +276,10 @@ pub fn wizard_reducer(state: &WizardState, action: &WizardAction) -> WizardState
             next.entry = Entry::Import;
             next.import_result = Some(result.clone());
         }
-        WizardAction::SampleReady { path, connection_name } => {
+        WizardAction::SampleReady {
+            path,
+            connection_name,
+        } => {
             // Idempotent: the sample step may report the same result more
             // than once (StrictMode remount). React returns the SAME
             // object so the shell cannot re-render in a loop; the port
@@ -406,24 +413,34 @@ pub fn connection_summary(
         };
     }
     if let Some(name) = connection_name {
-        return ConnectionSummary::Connection { name: name.to_owned() };
+        return ConnectionSummary::Connection {
+            name: name.to_owned(),
+        };
     }
     ConnectionSummary::None
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
     use super::*;
 
     /// React's `atStepOne` helper (`__tests__/wizardState.test.ts:13`):
     /// INITIAL_STATE at S1 with the entry set.
     fn at_step_one(entry: Entry) -> WizardState {
-        WizardState { step: Step::S1, entry, ..WizardState::initial() }
+        WizardState {
+            step: Step::S1,
+            entry,
+            ..WizardState::initial()
+        }
     }
 
     /// A one-line `ImportSummary`.
     fn summary(imported: u32, overwritten: u32, source: &str) -> ImportSummary {
-        ImportSummary { imported, overwritten, source: source.to_owned() }
+        ImportSummary {
+            imported,
+            overwritten,
+            source: source.to_owned(),
+        }
     }
 
     // --- wizardReducer — entry selection (wizardState.test.ts:17) ------------
@@ -459,11 +476,15 @@ pub mod tests {
             state = match entry {
                 Entry::Manual => wizard_reducer(
                     &state,
-                    &WizardAction::SaveSuccess { connection_name: "Prod".to_owned() },
+                    &WizardAction::SaveSuccess {
+                        connection_name: "Prod".to_owned(),
+                    },
                 ),
                 Entry::Import => wizard_reducer(
                     &state,
-                    &WizardAction::ImportSuccess { result: summary(3, 0, "DBeaver") },
+                    &WizardAction::ImportSuccess {
+                        result: summary(3, 0, "DBeaver"),
+                    },
                 ),
                 Entry::Sample => wizard_reducer(
                     &state,
@@ -483,7 +504,9 @@ pub mod tests {
 
             state = wizard_reducer(
                 &state,
-                &WizardAction::Finish { ai_label: Some("OpenAI".to_owned()) },
+                &WizardAction::Finish {
+                    ai_label: Some("OpenAI".to_owned()),
+                },
             );
             assert_eq!(state.step, Step::S3);
             assert!(state.ai_configured);
@@ -494,10 +517,18 @@ pub mod tests {
     fn manual_entry_advances_to_s2_only_through_save_success() {
         let state = at_step_one(Entry::Manual);
         assert!(!state.can_continue_from_step_one());
-        assert_eq!(wizard_reducer(&state, &WizardAction::Continue).step, Step::S1);
         assert_eq!(
-            wizard_reducer(&state, &WizardAction::SaveSuccess { connection_name: "Prod".to_owned() })
-                .step,
+            wizard_reducer(&state, &WizardAction::Continue).step,
+            Step::S1
+        );
+        assert_eq!(
+            wizard_reducer(
+                &state,
+                &WizardAction::SaveSuccess {
+                    connection_name: "Prod".to_owned()
+                }
+            )
+            .step,
             Step::S2
         );
     }
@@ -506,23 +537,32 @@ pub mod tests {
 
     #[test]
     fn manual_is_complete_once_the_connection_is_saved() {
-        let state = WizardState { entry: Entry::Manual, ..WizardState::initial() };
+        let state = WizardState {
+            entry: Entry::Manual,
+            ..WizardState::initial()
+        };
         assert!(state.can_leave_step_one());
     }
 
     #[test]
     fn import_needs_at_least_one_written_connection() {
         assert!(!at_step_one(Entry::Import).can_leave_step_one());
-        let empty =
-            WizardState { import_result: Some(summary(0, 0, "DBeaver")), ..at_step_one(Entry::Import) };
+        let empty = WizardState {
+            import_result: Some(summary(0, 0, "DBeaver")),
+            ..at_step_one(Entry::Import)
+        };
         assert!(!empty.can_leave_step_one());
-        let fresh =
-            WizardState { import_result: Some(summary(2, 0, "DBeaver")), ..at_step_one(Entry::Import) };
+        let fresh = WizardState {
+            import_result: Some(summary(2, 0, "DBeaver")),
+            ..at_step_one(Entry::Import)
+        };
         assert!(fresh.can_leave_step_one());
         // Re-importing an export of this very machine only overwrites —
         // still done.
-        let reimport =
-            WizardState { import_result: Some(summary(0, 3, "DataZen")), ..at_step_one(Entry::Import) };
+        let reimport = WizardState {
+            import_result: Some(summary(0, 3, "DataZen")),
+            ..at_step_one(Entry::Import)
+        };
         assert!(reimport.can_leave_step_one());
     }
 
@@ -539,16 +579,26 @@ pub mod tests {
     #[test]
     fn continue_is_a_no_op_while_step_one_is_incomplete() {
         let state = at_step_one(Entry::Import);
-        assert_eq!(wizard_reducer(&state, &WizardAction::Continue).step, Step::S1);
+        assert_eq!(
+            wizard_reducer(&state, &WizardAction::Continue).step,
+            Step::S1
+        );
     }
 
     // --- navigation and skip (wizardState.test.ts:117) -------------------------
 
     #[test]
     fn back_from_s1_lands_on_s0_and_back_from_s2_on_s1_for_any_entry() {
-        assert_eq!(wizard_reducer(&at_step_one(Entry::Manual), &WizardAction::Back).step, Step::S0);
+        assert_eq!(
+            wizard_reducer(&at_step_one(Entry::Manual), &WizardAction::Back).step,
+            Step::S0
+        );
         for entry in [Entry::Manual, Entry::Import, Entry::Sample] {
-            let s2 = WizardState { step: Step::S2, entry, ..WizardState::initial() };
+            let s2 = WizardState {
+                step: Step::S2,
+                entry,
+                ..WizardState::initial()
+            };
             assert_eq!(wizard_reducer(&s2, &WizardAction::Back).step, Step::S1);
         }
     }
@@ -556,8 +606,13 @@ pub mod tests {
     #[test]
     fn skip_from_any_step_lands_on_s3_with_ai_unconfigured() {
         for step in [Step::S0, Step::S1, Step::S2] {
-            let next =
-                wizard_reducer(&WizardState { step, ..WizardState::initial() }, &WizardAction::Skip);
+            let next = wizard_reducer(
+                &WizardState {
+                    step,
+                    ..WizardState::initial()
+                },
+                &WizardAction::Skip,
+            );
             assert_eq!(next.step, Step::S3);
             assert!(!next.ai_configured);
             assert_eq!(next.ai_label, None);
@@ -566,8 +621,15 @@ pub mod tests {
 
     #[test]
     fn back_is_a_no_op_on_s0_and_s3() {
-        assert_eq!(wizard_reducer(&WizardState::initial(), &WizardAction::Back).step, Step::S0);
-        let s3 = WizardState { step: Step::S3, entry: Entry::Sample, ..WizardState::initial() };
+        assert_eq!(
+            wizard_reducer(&WizardState::initial(), &WizardAction::Back).step,
+            Step::S0
+        );
+        let s3 = WizardState {
+            step: Step::S3,
+            entry: Entry::Sample,
+            ..WizardState::initial()
+        };
         assert_eq!(wizard_reducer(&s3, &WizardAction::Back).step, Step::S3);
     }
 
@@ -594,15 +656,27 @@ pub mod tests {
         };
         assert_eq!(
             imported.connection_summary(),
-            ConnectionSummary::Imported { imported: 4, overwritten: 1, source: "DBeaver JSON".to_owned() }
+            ConnectionSummary::Imported {
+                imported: 4,
+                overwritten: 1,
+                source: "DBeaver JSON".to_owned()
+            }
         );
         let manual = WizardState {
             entry: Entry::Manual,
             connection_name: Some("Prod".to_owned()),
             ..WizardState::initial()
         };
-        assert_eq!(manual.connection_summary(), ConnectionSummary::Connection { name: "Prod".to_owned() });
-        let bare = WizardState { entry: Entry::Sample, ..WizardState::initial() };
+        assert_eq!(
+            manual.connection_summary(),
+            ConnectionSummary::Connection {
+                name: "Prod".to_owned()
+            }
+        );
+        let bare = WizardState {
+            entry: Entry::Sample,
+            ..WizardState::initial()
+        };
         assert_eq!(bare.connection_summary(), ConnectionSummary::None);
     }
 
@@ -620,7 +694,9 @@ pub mod tests {
         // round-trip.
         state = wizard_reducer(
             &state,
-            &WizardAction::ImportSuccess { result: summary(6, 0, "TablePlus") },
+            &WizardAction::ImportSuccess {
+                result: summary(6, 0, "TablePlus"),
+            },
         );
         assert_eq!(state.step, Step::S1);
         assert!(state.can_leave_step_one());
@@ -628,11 +704,20 @@ pub mod tests {
         state = wizard_reducer(&state, &WizardAction::Continue);
         assert_eq!(state.step, Step::S2);
 
-        state = wizard_reducer(&state, &WizardAction::Finish { ai_label: Some("DeepSeek".to_owned()) });
+        state = wizard_reducer(
+            &state,
+            &WizardAction::Finish {
+                ai_label: Some("DeepSeek".to_owned()),
+            },
+        );
         assert_eq!(state.step, Step::S3);
         assert_eq!(
             state.connection_summary(),
-            ConnectionSummary::Imported { imported: 6, overwritten: 0, source: "TablePlus".to_owned() }
+            ConnectionSummary::Imported {
+                imported: 6,
+                overwritten: 0,
+                source: "TablePlus".to_owned()
+            }
         );
     }
 
@@ -662,7 +747,9 @@ pub mod tests {
         assert_eq!(state.step, Step::S3);
         assert_eq!(
             state.connection_summary(),
-            ConnectionSummary::Connection { name: "Sample Playground".to_owned() }
+            ConnectionSummary::Connection {
+                name: "Sample Playground".to_owned()
+            }
         );
     }
 
@@ -701,7 +788,10 @@ pub mod tests {
         );
         assert!(state.can_leave_step_one());
         state = wizard_reducer(&state, &WizardAction::SampleFailed);
-        assert_eq!(state.sample_path, None, "the path is cleared — step 1 locks again");
+        assert_eq!(
+            state.sample_path, None,
+            "the path is cleared — step 1 locks again"
+        );
         assert!(!state.can_leave_step_one());
         assert_eq!(state.connection_name.as_deref(), Some("Sample Playground"));
     }
@@ -710,7 +800,10 @@ pub mod tests {
     fn finish_without_a_label_leaves_ai_unconfigured() {
         // The journey never forces a key.
         let state = wizard_reducer(
-            &WizardState { step: Step::S2, ..WizardState::initial() },
+            &WizardState {
+                step: Step::S2,
+                ..WizardState::initial()
+            },
             &WizardAction::Finish { ai_label: None },
         );
         assert_eq!(state.step, Step::S3);

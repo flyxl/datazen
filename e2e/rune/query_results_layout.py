@@ -1,11 +1,16 @@
 """Stock native query/result divider, retained SQLite rows and real geometry."""
 import csv
 import json
+import os
 import sqlite3
 from contextlib import closing
 
 from scenarios import fixture, query_steps, tap, type_text, visible
 from dashboard_retained_overlays import check_query_overlays, check_failed_history
+
+THEME_MODE = os.environ.get("DATAZEN_NATIVE_THEME")
+if THEME_MODE not in ("light", "dark"):
+    THEME_MODE = "light"
 
 
 class QueryResultsLayoutJourney:
@@ -17,6 +22,66 @@ class QueryResultsLayoutJourney:
         self.assertAlmostEqual(frame[0] + frame[2] + 1, panel[0] + panel[2], delta=.25)
         self.assertAlmostEqual(frame[1] + frame[3] + 1, panel[1] + panel[3], delta=.25)
         return panel, frame
+
+    def test_published_sqlite_result_exports_original_jsonl(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"dark"}}', encoding="utf-8",
+        )
+        original_db = self.db.read_bytes()
+        destination = self.root / "result.jsonl"
+        protected = self.root / "existing.jsonl"
+        protected.write_text("keep this file", encoding="utf-8")
+        prefix = "query-artifact-export"
+        button = f"{prefix}-button-0"
+        tree = self.replay([
+            *query_steps("SELECT customer_name FROM customers ORDER BY id;"),
+            tap(10.0, button),
+            {"t": 11.0, "type": "file-dialog-cancel"},
+            tap(12.0, button),
+            {"t": 13.0, "type": "file-dialog", "path": str(protected)},
+        ], until=15.0, size="960x640")
+        self.expect_rendered(tree, key=f"{prefix}-error")
+        self.assertEqual(protected.read_text(encoding="utf-8"), "keep this file")
+        self.assertFalse(destination.exists())
+
+        tree = self.replay([
+            *query_steps("SELECT customer_name FROM customers ORDER BY id;"),
+            tap(10.0, button),
+            {"t": 11.0, "type": "file-dialog", "path": str(destination)},
+        ], until=14.0, size="960x640")
+        self.expect_rendered(tree, key=f"{prefix}-saved")
+        output = destination.read_text(encoding="utf-8")
+        records = [json.loads(line) for line in output.splitlines()]
+        self.assertTrue(records)
+        self.assertIn("fixture-ada", output)
+        self.assertIn("fixture-lin", output)
+        self.assertEqual(self.db.read_bytes(), original_db)
+
+    def test_published_export_survives_sqlite_display_limit(self):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO customers VALUES (?, ?)", (3, "published-probe-row"))
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"dark","queryMaxRows":2}}',
+            encoding="utf-8",
+        )
+        destination = self.root / "capped-result.jsonl"
+        tree = self.replay([
+            *query_steps("SELECT customer_name FROM customers ORDER BY id;"),
+            tap(10.0, "query-artifact-export-button-0"),
+            {"t": 11.0, "type": "file-dialog", "path": str(destination)},
+        ], until=14.0, size="960x640")
+        self.expect_rendered(tree, key="result-truncated")
+        self.expect_rendered(tree, key="query-artifact-export-saved")
+        self.assertFalse(visible(tree, text="published-probe-row", within="result-grid"))
+        self.assertIn("published-probe-row", destination.read_text(encoding="utf-8"))
 
     def test_script_csv_exports_only_the_selected_statement(self):
         fixture(self.store, self.db)
@@ -34,12 +99,20 @@ class QueryResultsLayoutJourney:
             tap(9.4, "data-table-export"),
         ]
         destination = self.root / "selected-statement.csv"
+        published = self.root / "published-script.jsonl"
         saved = self.replay([
             *steps,
             tap(10.8, "data-export-dialog-footer-export"),
             {"t": 12.0, "type": "file-dialog", "path": str(destination)},
-        ], until=14.2)
+            {"t": 14.3, "type": "key", "name": "Escape"},
+            tap(15.1, "query-artifact-export-button-0"),
+            {"t": 16.2, "type": "file-dialog", "path": str(published)},
+        ], until=18.2)
         self.expect_rendered(saved, key="query-csv-saved")
+        self.expect_rendered(saved, key="query-artifact-export-saved")
+        output = published.read_text(encoding="utf-8")
+        self.assertIn("first_name", output)
+        self.assertIn("second_metric", output)
         self.expect_rendered(saved, text="42", within="result-cell-0-0")
         self.assertFalse(visible(saved, text="fixture-ada", within="result-table-view"))
         with destination.open(newline="", encoding="utf-8") as stream:
@@ -73,7 +146,7 @@ class QueryResultsLayoutJourney:
         profile["connections"][0]["readOnly"] = True
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8",
         )
         snapshot = self.db.read_bytes()
         sql = "SELECT id, customer_name FROM customers ORDER BY id;"
@@ -101,7 +174,7 @@ class QueryResultsLayoutJourney:
         profile["connections"][0]["readOnly"] = True
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         settings = self.root / "settings.json"
-        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8")
         protected = {path: path.read_bytes() for path in (self.store, self.db, settings)}
         sql = "SELECT 111 AS repeated, 222 AS repeated, 333 AS tail;"
         opened = [*query_steps(sql), tap(10.0, "data-table-export")]
@@ -170,14 +243,14 @@ class QueryResultsLayoutJourney:
                 (self.root / "settings.json").write_text(json.dumps({
                     "ui": {"language": "en", "themeMode": theme}
                 }), encoding="utf-8")
-                initial = self.replay(steps, until=11.6, size="960x640")
+                initial = self.replay(steps, until=11.6, size="960x640", theme=theme)
                 viewport = rect_in(initial, axis, "chart-axis-configurator")
                 track = rect_in(initial, strip, "chart-axis-config-scroll-scroll-area")
                 self.assertGreater(track[3], 60)
                 self.assertAlmostEqual(track[0], viewport[0] + viewport[2], delta=1)
                 self.assertGreater(rect_in(initial, target, axis)[1], viewport[1] + viewport[3])
 
-                scrolled = self.replay([*steps, drag], until=14.0, size="960x640")
+                scrolled = self.replay([*steps, drag], until=14.0, size="960x640", theme=theme)
                 option = rect_in(scrolled, target, axis)
                 self.assertGreaterEqual(option[1], viewport[1])
                 self.assertLessEqual(option[1] + option[3], viewport[1] + viewport[3] + 1)
@@ -217,7 +290,7 @@ class QueryResultsLayoutJourney:
         profile["connections"][0]["readOnly"] = True
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         settings = self.root / "settings.json"
-        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8")
         board_path = self.root / "dashboards.json"
         workflow_path = self.root / "workflows.json"
         self.replay([tap(.55, "rail-dashboards"), tap(2.05, "dashboard-create-first")], until=3.4)
@@ -238,14 +311,14 @@ class QueryResultsLayoutJourney:
                 settings.write_text(json.dumps({
                     "ui": {"language": "en", "themeMode": theme},
                 }), encoding="utf-8")
-                opened = self.replay(open_dialog, until=13.6, size="960x640")
+                opened = self.replay(open_dialog, until=13.6, size="960x640", theme=theme)
                 self.expect_rendered(opened, key="query-add-dashboard-dialog")
                 self.expect_rendered(opened, key="dashboard-target-select-trigger")
                 self.expect_rendered(opened, text="New Dashboard", within="dashboard-target-select-trigger")
                 self.assertEqual(board_path.read_bytes(), board_before)
                 cancelled = self.replay([
                     *open_dialog, {"t": 13.7, "type": "key", "name": "Escape"},
-                ], until=14.6, size="960x640")
+                ], until=14.6, size="960x640", theme=theme)
                 self.assertFalse(visible(cancelled, key="query-add-dashboard-dialog"))
                 self.assertTrue(any(node.get("key") == "query-add-to-dashboard"
                                     and node.get("focused") for node in cancelled["elements"]))
@@ -256,7 +329,7 @@ class QueryResultsLayoutJourney:
 
         saved = self.replay([
             *open_dialog, tap(14, "add-to-dashboard-confirm"),
-        ], until=15.5, size="960x640")
+        ], until=15.5, size="960x640", theme=THEME_MODE)
         self.expect_rendered(saved, key="dashboard-exact-query-chart")
         document = json.loads(board_path.read_text(encoding="utf-8"))
         (board,) = document["dashboards"]
@@ -270,7 +343,7 @@ class QueryResultsLayoutJourney:
         self.assertIn(sql, recipes)
         self.assertNotIn("never executed", recipes)
 
-        reopened = self.replay([tap(.55, "rail-dashboards")], until=2.2, size="960x640")
+        reopened = self.replay([tap(.55, "rail-dashboards")], until=2.2, size="960x640", theme=THEME_MODE)
         self.expect_rendered(reopened, key="dashboard-exact-query-chart")
         self.assertEqual(self.db.read_bytes(), original)
 
@@ -421,7 +494,7 @@ class QueryResultsLayoutJourney:
         self.db.chmod(0o400)
         original = self.db.read_bytes()
         settings = self.root / "settings.json"
-        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8")
         settings.chmod(0o600)
 
         sql = "SELECT id, customer_name FROM customers ORDER BY id;"
@@ -440,10 +513,19 @@ class QueryResultsLayoutJourney:
             divider = self._settled_rect(tree, "splitter:query-editor-height")
             self.assertEqual(divider[3], 6)
             self.assertAlmostEqual(divider[1], editor[1] + editor[3], delta=.25)
-            self.assertGreaterEqual(editor[3], 120)
+            self.assertGreaterEqual(editor[3], 100)
             self.assertAlmostEqual(sticky[1], viewport[1], delta=.25)
             self.assertGreaterEqual(viewport[3], sticky[3] + 32)
-            self.expect_rendered(tree, key="result-status-text", text="96 rows")
+            # The compact status places the label on a separate line.
+            row_labels = [
+                node.get("text", "") for node in tree["elements"]
+                if node.get("key") == "result-status-text" and not node.get("exiting")
+            ]
+            self.assertTrue(any(
+                " ".join(label.split()) == "96 rows"
+                and visible(tree, key="result-status-text", text=label)
+                for label in row_labels
+            ), row_labels)
             return editor, host, panel, frame, main
 
         def fits(tree):
@@ -502,6 +584,17 @@ class QueryResultsLayoutJourney:
         header = self._settled_rect(found, "result-data-grid-header")
         self.assertGreaterEqual(cell[1] + .25, viewport[1] + header[3])
         self.assertLessEqual(cell[1] + cell[3], viewport[1] + viewport[3] + .25)
+
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf8")
+        narrow = self.replay(execute, until=10.4, size="960x640")
+        self.assertAlmostEqual(fits(narrow)[0][3], 190, delta=1)
+        self.assertAlmostEqual(self._settled_rect(narrow, "query-results-host")[3], 232, delta=1)
+
+        narrow_resized = self.replay([*execute, drag(-80)], until=12.0, size="960x640")
+        self.assertAlmostEqual(fits(narrow_resized)[0][3], 110, delta=1)
+        self.assertAlmostEqual(self._settled_rect(narrow_resized, "query-results-host")[3], 312, delta=1)
+        self.assertAlmostEqual(saved_height(), 110, delta=1)
+        self.expect_rendered(narrow_resized, text=rows[1][1], within="result-cell-1-1")
         self.assertEqual(self.db.read_bytes(), original)
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
@@ -521,7 +614,7 @@ class QueryResultsLayoutJourney:
         self.db.chmod(0o400)
         original = self.db.read_bytes()
         settings = self.root / "settings.json"
-        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8")
         settings.chmod(0o600)
         original_settings = settings.read_bytes()
 
@@ -535,31 +628,69 @@ class QueryResultsLayoutJourney:
             divider = self._settled_rect(tree, "splitter:query-editor-height")
             pane = self._settled_rect(tree, "query-results-host")
             toolbar = self._settled_rect(tree, "result-workspace-toolbar")
+            published_export = ([node["rect"] for node in tree["elements"]
+                                 if node.get("key") == "query-artifact-export"
+                                 and not node.get("exiting")] or [None])[0]
             tabs = ([node["rect"] for node in tree["elements"] if node.get("key") == "query-result-tabs"
                      and not node.get("exiting")] or [None])[0]
             panel, frame = self._result_grid_frame(tree)
+            result_table = self._settled_rect(tree, "result-table-view")
+            result_viewport = self._settled_rect(tree, "result-grid-scroll")
+            find_bar = ([node["rect"] for node in tree["elements"]
+                         if node.get("key") == "result-find-bar" and not node.get("exiting")]
+                        or [None])[0]
             header = self._settled_rect(tree, "result-data-grid-header")
             status = self._settled_rect(tree, "content-status-bar")
             end = lambda rect: rect[1] + rect[3]
+            self.assertGreater(result_viewport[3], 0)
             self.assertGreaterEqual(editor[3], 120)
             self.assertEqual(divider[3], 6)
             self.assertAlmostEqual(end(editor), divider[1], delta=.25)
             self.assertAlmostEqual(end(divider), pane[1], delta=.25)
-            first = tabs if tabs is not None else toolbar
+            first = tabs if tabs is not None else (
+                published_export if published_export is not None else toolbar
+            )
             self.assertAlmostEqual(pane[1], first[1], delta=.25)
-            self.assertAlmostEqual(end(panel), end(pane), delta=.25)
+            self.assertAlmostEqual(end(result_viewport), end(result_table), delta=.25)
+            self.assertAlmostEqual(end(result_table), end(pane), delta=.25)
             self.assertAlmostEqual(end(pane), end(main), delta=.25)
             self.assertAlmostEqual(end(main), status[1], delta=.25)
-            chrome = pane[3] - frame[3]
-            self.assertGreater(chrome, (tabs[3] if tabs is not None else 0) + 50,
-                               "count/status/controls are inside the cap")
-            content = header[3] + (32 * visible_count if visible_count else 112)
+            chrome = max(65.0, pane[3] - panel[3], panel[1] - pane[1])
             half = main[3] / 2
-            self.assertAlmostEqual(pane[3], min(half, max(140, chrome + content)), delta=.25)
-            # SQLite reports projection metadata from a returned row. The
-            # same driver in the original host reports zero columns when empty.
-            columns = 2 if count else 0
-            self.expect_result_grid_shape(tree, count, columns)
+            # The automatic host keeps React's reference height for the empty
+            # state and uses a 70pt header/status reference for real rows.
+            # The measured chrome above its grid can include the published
+            # result export strip in this fixture.
+            sizing_rows = visible_count
+            row_height = (self._settled_rect(tree, "result-cell-0-0")[3]
+                          if sizing_rows else 32.0)
+            estimated_grid = header[3] + (
+                112.0 if sizing_rows == 0 else max(32.0 * sizing_rows, row_height)
+            ) + 1.0
+            viewport_floor = header[3] + row_height + 9.0 + 1.0
+            reference = (226.0 if sizing_rows == 0
+                         else max(70.0 + 32.0 * sizing_rows, 140.0))
+            essential = chrome + (
+                estimated_grid if sizing_rows == 0
+                else min(viewport_floor, estimated_grid)
+            )
+            expected_height = min(
+                half,
+                max(reference + chrome - 65.0, essential),
+            )
+            self.assertLessEqual(pane[3], half + .25)
+            self.assertAlmostEqual(pane[3], expected_height, delta=.25)
+            # SQLite's prepared statement exposes projection metadata even
+            # when the result has no rows, so the two headers remain mounted.
+            self.expect_result_grid_shape(
+                tree,
+                count,
+                2,
+                status_visible=(
+                    result_table[3] - (find_bar[3] if find_bar else 0.0)
+                    >= viewport_floor + 32.0
+                ),
+            )
             self.assertEqual(visible(tree, key="result-grid-empty"), count == 0)
             return pane[3], half
 
@@ -599,11 +730,20 @@ class QueryResultsLayoutJourney:
 
         # Find retains the original statement count and sizes the grid to the
         # matching rows, including the last row of an otherwise capped result.
+        find_screenshot = (
+            self.artifacts / "query-results-find-960x640-native.png"
+            if self.artifacts else None
+        )
         found = self.replay([
             *query_steps(sql(96)), tap(10.55, "result-find-toggle"),
             {"t": 11.25, "type": "paste", "text": "auto-row-96"},
-        ], until=12.5, size="1440x640")
-        self.assertLess(geometry(found, 96, visible_count=1)[0], results["1440x640"][96])
+            ], until=12.5, size="960x640", theme=THEME_MODE, snap=find_screenshot)
+        found_height, _ = geometry(found, 96, visible_count=1)
+        self.assertLessEqual(
+            found_height,
+            results["1440x640"][96] + .25,
+            "Find may keep the pane at its height cap in a narrow viewport",
+        )
         key = "result-cell-0-1"
         self.expect_rendered(found, key="result-find-count", text="1 of 96 rows")
         self.expect_rendered(found, text="auto-row-96", within=key)

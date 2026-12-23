@@ -322,7 +322,10 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         self.on_export_tx(move |state, request, _| f(state, request))
     }
 
-    pub(crate) fn on_export_tx(mut self, f: impl Fn(&mut S, ExportRequest, &mut Tx) + 'static) -> Self {
+    pub(crate) fn on_export_tx(
+        mut self,
+        f: impl Fn(&mut S, ExportRequest, &mut Tx) + 'static,
+    ) -> Self {
         self.export = Some(Rc::new(f));
         self
     }
@@ -358,7 +361,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         );
 
         let body_limit = rune::memo::window_layout(&format!("{key}-layer"))
-            .map_or(448.0, |[_, _, _, height]| (height * 0.7).min((height - 136.0).max(0.0)));
+            .map_or(448.0, |[_, _, _, height]| {
+                (height * 0.7).min((height - 136.0).max(0.0))
+            });
         let mut dialog = Dialog::new(key, t("batchExport.title"))
             .open(true)
             .open_epoch(vm.open_epoch)
@@ -410,7 +415,11 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             return vec![match self.close.clone() {
                 Some(cb) => {
                     let press = cb.clone();
-                    focused_enter(close.on_press_tx(move |s, tx| press(s, tx)), button_key, move |s, tx| cb(s, tx))
+                    focused_enter(
+                        close.on_press_tx(move |s, tx| press(s, tx)),
+                        button_key,
+                        move |s, tx| cb(s, tx),
+                    )
                 }
                 None => close,
             }];
@@ -439,11 +448,16 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Regular)
             .disabled(exporting)
-            .build(k).key(cancel_key.clone());
+            .build(k)
+            .key(cancel_key.clone());
         buttons.push(match self.close.clone().filter(|_| !exporting) {
             Some(cb) => {
                 let press = cb.clone();
-                focused_enter(cancel.on_press_tx(move |s, tx| press(s, tx)), cancel_key, move |s, tx| cb(s, tx))
+                focused_enter(
+                    cancel.on_press_tx(move |s, tx| press(s, tx)),
+                    cancel_key,
+                    move |s, tx| cb(s, tx),
+                )
             }
             None => cancel,
         });
@@ -459,26 +473,32 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             .variant(ButtonVariant::Contrast)
             .control_size(ControlSize::Regular)
             .disabled(disabled)
-            .build(k).key(export_key.clone());
-        buttons.push(if let Some(cb) = self.export.clone().filter(|_| !disabled) {
-            let request = ExportRequest {
-                selected_tables: vm
-                    .tables
-                    .iter()
-                    .filter(|name| vm.selected.iter().any(|s| s == *name))
-                    .cloned()
-                    .collect(),
-                mode: vm.mode,
-                data_format: vm.data_format,
-                output_mode: vm.output_mode,
-            };
-            let press = cb.clone();
-            let click_request = request.clone();
-            focused_enter(export.on_press_tx(move |s, tx| press(s, click_request.clone(), tx)),
-                export_key, move |s, tx| cb(s, request.clone(), tx))
-        } else {
-            export
-        });
+            .build(k)
+            .key(export_key.clone());
+        buttons.push(
+            if let Some(cb) = self.export.clone().filter(|_| !disabled) {
+                let request = ExportRequest {
+                    selected_tables: vm
+                        .tables
+                        .iter()
+                        .filter(|name| vm.selected.iter().any(|s| s == *name))
+                        .cloned()
+                        .collect(),
+                    mode: vm.mode,
+                    data_format: vm.data_format,
+                    output_mode: vm.output_mode,
+                };
+                let press = cb.clone();
+                let click_request = request.clone();
+                focused_enter(
+                    export.on_press_tx(move |s, tx| press(s, click_request.clone(), tx)),
+                    export_key,
+                    move |s, tx| cb(s, request.clone(), tx),
+                )
+            } else {
+                export
+            },
+        );
         buttons
     }
 
@@ -498,57 +518,48 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         let key = self.key;
         let vm = self.vm;
         match vm.status {
-            BatchExportStatus::Success => vec![
-                col()
-                    .key(format!("{key}-success"))
-                    .w_full()
-                    .py(24.0)
-                    .items_center()
-                    .gap(8.0)
-                    .child(
-                        el()
-                            .key(format!("{key}-success-icon"))
-                            .size(48.0, 48.0)
-                            .radius(24.0)
-                            .center()
-                            .fill(k.alpha(k.c.success.fg, 0.15))
-                            .child(
-                                icon(&ICON_CHECK, 24.0)
-                                    .color(k.c.success.fg)
-                                    .a11y_hidden(),
-                            ),
-                    )
-                    .child(
-                        text(t("batchExport.success"))
-                            .key(format!("{key}-success-text"))
-                            .font(k.ty.text_small)
-                            .color(k.c.text_base),
-                    ),
-            ],
+            BatchExportStatus::Success => vec![col()
+                .key(format!("{key}-success"))
+                .w_full()
+                .py(24.0)
+                .items_center()
+                .gap(8.0)
+                .child(
+                    el().key(format!("{key}-success-icon"))
+                        .size(48.0, 48.0)
+                        .radius(24.0)
+                        .center()
+                        .fill(k.alpha(k.c.success.fg, 0.15))
+                        .child(icon(&ICON_CHECK, 24.0).color(k.c.success.fg).a11y_hidden()),
+                )
+                .child(
+                    text(t("batchExport.success"))
+                        .key(format!("{key}-success-text"))
+                        .font(k.ty.text_small)
+                        .color(k.c.text_base),
+                )],
             BatchExportStatus::Aborted => {
                 let message = if vm.partial_deleted {
                     t("export.cancelledPartialDeleted")
                 } else {
                     t("export.cancelledPartialKept")
                 };
-                vec![
-                    row()
-                        .key(format!("{key}-aborted"))
-                        .w_full()
-                        .radius(k.radius.md)
-                        .border(1.0, k.c.border_base)
-                        .fill(k.c.surface_base)
-                        .px(12.0)
-                        .py(8.0)
-                        .child(
-                            text(message)
-                                .key(format!("{key}-aborted-text"))
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_muted)
-                                .min_w(0.0)
-                                .wrap(),
-                        ),
-                ]
+                vec![row()
+                    .key(format!("{key}-aborted"))
+                    .w_full()
+                    .radius(k.radius.md)
+                    .border(1.0, k.c.border_base)
+                    .fill(k.c.surface_base)
+                    .px(12.0)
+                    .py(8.0)
+                    .child(
+                        text(message)
+                            .key(format!("{key}-aborted-text"))
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_muted)
+                            .min_w(0.0)
+                            .wrap(),
+                    )]
             }
             BatchExportStatus::Exporting => {
                 let mut status = text(t("batchExport.exporting"));
@@ -574,8 +585,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                             .radius(3.0)
                             .fill(k.c.surface_raised)
                             .child(
-                                el()
-                                    .key(format!("{key}-progress-fill"))
+                                el().key(format!("{key}-progress-fill"))
                                     .h(6.0)
                                     .w(224.0 * ratio)
                                     .radius(3.0)
@@ -616,7 +626,11 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
     fn form(&self, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
-        let mut form = col().key(format!("{key}-form")).w_full().min_w(0.0).gap(16.0);
+        let mut form = col()
+            .key(format!("{key}-form"))
+            .w_full()
+            .min_w(0.0)
+            .gap(16.0);
 
         if vm.locked() {
             form = form.child(

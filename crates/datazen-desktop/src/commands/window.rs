@@ -131,6 +131,19 @@ pub async fn create_sub_window(
 ) -> Result<(), CommandError> {
     tracing::info!(label = %options.label, url = %options.url, "create_sub_window requested");
 
+    // The opt-in failure path exists only in debug WebDriver builds so the
+    // real desktop WindowRouter can exercise its AppKit error alert without
+    // changing release behavior or relying on an invalid window request.
+    #[cfg(all(debug_assertions, feature = "webdriver"))]
+    {
+        let injected_label = std::env::var("DATAZEN_E2E_FAIL_CREATE_SUB_WINDOW_LABEL").ok();
+        if injected_label.as_deref() == Some(options.label.as_str()) {
+            return Err(CommandError::Internal(
+                "E2E injected create_sub_window failure".to_owned(),
+            ));
+        }
+    }
+
     // Singleton windows are requested repeatedly. Reuse here (not only in
     // JS) so a window that exists but stayed hidden can still be shown.
     if focus_existing_window(&app, &options.label, &options.url) {

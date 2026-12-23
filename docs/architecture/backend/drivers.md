@@ -38,6 +38,8 @@ Driver 基础能力包括：
 - EXPLAIN
 - Driver Commands
 
+MySQL EXPLAIN normalization accepts both the legacy JSON `query_block` shape and the newer JSON `query_plan` shape. The accompanying tabular plan explicitly requests `FORMAT=TRADITIONAL` so server default-format changes do not remove table and access columns.
+
 查询流支持 opaque `QueryExecutionId` 生命周期：
 
 ```text

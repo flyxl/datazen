@@ -3,8 +3,11 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 import { createBackendClient, setBackendClient } from '@datazen/backend-client';
 import { AiSettingsSection } from '../AiSettingsSection';
 import { useAiStore } from '../../../stores/aiStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
 import { getDefaultSafetyGate } from '../../../lib/aiSafetyPresets';
 import { LOCAL_CLI_PROVIDER_TYPES, PROVIDER_PRESETS } from '../../../lib/aiProviders';
+
+const confirmRelaxedEgress = vi.hoisted(() => vi.fn());
 
 // Form-split R6/F6-prep: the context commands ride the legacy invoke rail,
 // which resolves the bound backend facade — the section's dir effect fires on
@@ -31,11 +34,12 @@ vi.mock('../../../hooks/useI18n', () => ({
 }));
 
 vi.mock('../../../hooks/useConfirmDialog', () => ({
-  useConfirmDialog: () => [vi.fn().mockResolvedValue(true), null],
+  useConfirmDialog: () => [confirmRelaxedEgress, null],
 }));
 
 describe('AiSettingsSection', () => {
   beforeEach(() => {
+    confirmRelaxedEgress.mockReset().mockResolvedValue(true);
     useAiStore.setState({
       settingsConfig: {
         activeProfileId: 'profile-1',
@@ -95,6 +99,34 @@ describe('AiSettingsSection', () => {
       expect(screen.getByText(/settings\.ai\.maxToolResultBytes/)).toBeDefined();
       expect(screen.getByText(/settings\.ai\.maxToolDurationSecs/)).toBeDefined();
     });
+  });
+
+  it('keeps strict egress enabled on cancel and persists only after confirmation', async () => {
+    const updateSettings = vi.fn().mockResolvedValue(undefined);
+    useSettingsStore.setState((state) => ({
+      settings: { ...state.settings, aiStrictEgress: true },
+      updateSettings,
+    }));
+    confirmRelaxedEgress.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<AiSettingsSection />);
+
+    const toggle = screen.getByRole('switch', { name: 'settings.ai.strictEgress' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(confirmRelaxedEgress).toHaveBeenCalledTimes(1));
+    expect(confirmRelaxedEgress).toHaveBeenCalledWith({
+      title: 'settings.ai.strictEgressDisableTitle',
+      message: 'settings.ai.strictEgressDisableMessage',
+      kind: 'warning',
+    });
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+    expect(confirmRelaxedEgress).toHaveBeenCalledTimes(2);
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ aiStrictEgress: false }));
   });
 
   it('renders global instructions with a byte counter and blocks over-limit saves', () => {

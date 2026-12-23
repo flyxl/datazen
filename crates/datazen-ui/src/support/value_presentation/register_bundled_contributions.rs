@@ -16,14 +16,12 @@
 
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::support::value_presentation::timestamp_contribution::{
-    TIMESTAMP_CONTRIBUTION_ID, timestamp_contribution,
+    timestamp_contribution, TIMESTAMP_CONTRIBUTION_ID,
 };
 
 /// Register every core built-in presentation contribution (currently
 /// only `datazen.timestamp`). Idempotent and never unregistered.
-pub fn register_bundled_value_presentation_contributions(
-    registry: &mut ValuePresentationRegistry,
-) {
+pub fn register_bundled_value_presentation_contributions(registry: &mut ValuePresentationRegistry) {
     if registry.get(TIMESTAMP_CONTRIBUTION_ID).is_some() {
         return;
     }

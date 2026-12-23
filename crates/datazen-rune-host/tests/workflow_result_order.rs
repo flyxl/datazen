@@ -37,7 +37,9 @@ fn settled(rt: &mut Runtime<AppState>) {
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     settled(rt);
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}: missing live hit"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key}: missing live hit"));
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x, y);
@@ -63,9 +65,12 @@ fn has_choice(rt: &Runtime<AppState>, label: &str) {
     assert_eq!(trigger.role, "combobox");
     assert_eq!(trigger.label.as_deref(), Some("Workflow step result order"));
     assert!(trigger.focusable);
-    assert!(rt.elements().iter().any(|e| !e.exiting
-        && e.path.starts_with(&format!("{}/", trigger.path))
-        && e.text.as_deref() == Some(label)), "choice does not display {label:?}");
+    assert!(
+        rt.elements().iter().any(|e| !e.exiting
+            && e.path.starts_with(&format!("{}/", trigger.path))
+            && e.text.as_deref() == Some(label)),
+        "choice does not display {label:?}"
+    );
 }
 
 fn choose(rt: &mut Runtime<AppState>, label: &str) {
@@ -73,9 +78,16 @@ fn choose(rt: &mut Runtime<AppState>, label: &str) {
     let trigger = element(rt, SELECT);
     assert_eq!(trigger.expanded, Some(true));
     let prefix = format!("{}/", element(rt, MENU).path);
-    let option = rt.elements().into_iter().find(|e| !e.exiting
-        && e.role == "option" && e.path.starts_with(&prefix)
-        && e.label.as_deref() == Some(label)).expect("real option");
+    let option = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            !e.exiting
+                && e.role == "option"
+                && e.path.starts_with(&prefix)
+                && e.label.as_deref() == Some(label)
+        })
+        .expect("real option");
     press(rt, &option.path);
     assert!(rt.find(MENU).is_none());
 }
@@ -94,9 +106,18 @@ fn check_report(rt: &Runtime<AppState>, order: WorkflowStepResultOrder, selected
         Asc => assert!(first < second, "{first:?} should precede {second:?}"),
         Desc => assert!(second < first, "{second:?} should precede {first:?}"),
     }
-    assert_eq!(element(rt, "workflow-step-detail-id").text.as_deref(), Some(selected));
+    assert_eq!(
+        element(rt, "workflow-step-detail-id").text.as_deref(),
+        Some(selected)
+    );
     let label = element(rt, "workflow-step-order-toggle-label");
-    assert_eq!(label.text.as_deref(), Some(match order { Asc => "Oldest first", Desc => "Latest first" }));
+    assert_eq!(
+        label.text.as_deref(),
+        Some(match order {
+            Asc => "Oldest first",
+            Desc => "Latest first",
+        })
+    );
 }
 
 #[test]
@@ -137,19 +158,29 @@ fn mounted_settings_and_report_share_one_persisted_order_without_reordering_hist
         settings(&mut rt);
         has_choice(&rt, DESC_LABEL);
         press(&mut rt, SELECT);
-        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
         settled(&mut rt);
         assert!(rt.find(MENU).is_none());
         assert_eq!(fs::read(&path).unwrap(), legacy, "no default migration");
         choose(&mut rt, DESC_LABEL);
-        assert_eq!(fs::read(&path).unwrap(), legacy, "saying no change does not write");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            legacy,
+            "saying no change does not write"
+        );
 
         choose(&mut rt, ASC_LABEL);
         has_choice(&rt, ASC_LABEL);
         let mut expected = before;
         expected["workflowStepResultOrder"] = json!("asc");
         let ascending = fs::read(&path).unwrap();
-        assert_eq!(serde_json::from_slice::<Value>(&ascending).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&ascending).unwrap(),
+            expected
+        );
         press(&mut rt, "settings-back");
         check_report(&rt, Asc, "read_first");
 
@@ -176,15 +207,21 @@ fn mounted_settings_and_report_share_one_persisted_order_without_reordering_hist
         check_report(&reopened, Desc, "read_second");
         expected["workflowStepResultOrder"] = json!("desc");
         let descending = fs::read(&path).unwrap();
-        assert_eq!(serde_json::from_slice::<Value>(&descending).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&descending).unwrap(),
+            expected
+        );
         drop(reopened);
 
         let mut reopened = runtime(profile.path(), dark);
         settings(&mut reopened);
         has_choice(&reopened, DESC_LABEL);
         assert_eq!(fs::read(&path).unwrap(), descending);
-        assert_eq!(fs::read(&history).unwrap(), report,
-            "presentation changes never rewrite the saved execution order or report");
+        assert_eq!(
+            fs::read(&history).unwrap(),
+            report,
+            "presentation changes never rewrite the saved execution order or report"
+        );
     }
 }
 
@@ -194,7 +231,8 @@ fn no_read_or_failed_write_changes_legacy_or_corrupt_documents() {
 
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("settings.json");
-    let repository = Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+    let repository =
+        Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
     let mut adapter = LiveAdapter::with_data_dir(repository.clone(), profile.path());
     assert_eq!(adapter.read_workflow_step_result_order().unwrap(), Desc);
     assert!(!path.exists(), "first read is not a write");
@@ -209,7 +247,8 @@ fn no_read_or_failed_write_changes_legacy_or_corrupt_documents() {
     assert_eq!(adapter.read_workflow_step_result_order().unwrap(), Asc);
     assert_eq!(fs::read(&path).unwrap(), b"{ this is corrupt");
     drop(adapter);
-    let unknown = br#"{"workflowStepResultOrder":"sideways","ui":{"workflowStepResultOrder":"asc"}}"#;
+    let unknown =
+        br#"{"workflowStepResultOrder":"sideways","ui":{"workflowStepResultOrder":"asc"}}"#;
     fs::write(&path, unknown).unwrap();
     let adapter = LiveAdapter::with_data_dir(repository, profile.path());
     assert_eq!(adapter.read_workflow_step_result_order().unwrap(), Desc);
@@ -241,13 +280,28 @@ fn workflow_order_has_separate_wrapping_label_hint_and_select_in_the_live_host()
         let prior = element(&rt, "settings-auto-chart-row").rect;
         assert_eq!(slot[2], 160.0);
         assert_eq!([mark[2], mark[3]], [16.0, 16.0]);
-        assert!(label[0] + label[2] + 7.9 <= mark[0], "hint overlaps the label: {label:?}, {mark:?}");
-        assert!(mark[0] + mark[2] <= slot[0] + slot[2] + 0.1, "hint left its label column");
-        assert!((target[0] - slot[0] - slot[2] - 16.0).abs() < 0.1, "Select gutter changed");
-        assert!((target[1] - prior[1] - prior[3] - 20.0).abs() < 0.1, "Select row y moved");
+        assert!(
+            label[0] + label[2] + 7.9 <= mark[0],
+            "hint overlaps the label: {label:?}, {mark:?}"
+        );
+        assert!(
+            mark[0] + mark[2] <= slot[0] + slot[2] + 0.1,
+            "hint left its label column"
+        );
+        assert!(
+            (target[0] - slot[0] - slot[2] - 16.0).abs() < 0.1,
+            "Select gutter changed"
+        );
+        assert!(
+            (target[1] - prior[1] - prior[3] - 20.0).abs() < 0.1,
+            "Select row y moved"
+        );
         assert_eq!([target[2], target[3]], [496.0, 36.0]);
         if locale == "en" {
-            assert!(label[3] >= 39.5, "the long English label did not wrap: {label:?}");
+            assert!(
+                label[3] >= 39.5,
+                "the long English label did not wrap: {label:?}"
+            );
         }
 
         // Move to the actual independent 16px hit target. Before the fix
@@ -260,9 +314,16 @@ fn workflow_order_has_separate_wrapping_label_hint_and_select_in_the_live_host()
         }
         let (tooltip, bounds) = rt.help_tooltip().expect("hover opens the real native help");
         assert_eq!(tooltip, help);
-        assert!(bounds[1] + bounds[3] < mark[1], "native help is above the mark");
+        assert!(
+            bounds[1] + bounds[3] < mark[1],
+            "native help is above the mark"
+        );
         assert!(rt.find(MENU).is_none(), "hover did not open the Select");
-        assert_eq!(fs::read(&path).unwrap(), before_bytes, "hover did not write preferences");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            before_bytes,
+            "hover did not write preferences"
+        );
 
         rt.pointer_move(1120.0, target[1] + target[3] / 2.0);
         settled(&mut rt);
@@ -271,6 +332,9 @@ fn workflow_order_has_separate_wrapping_label_hint_and_select_in_the_live_host()
         assert_eq!(rt.state.workflow_step_order(), Asc);
         let mut expected = before;
         expected["workflowStepResultOrder"] = json!("asc");
-        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+            expected
+        );
     }
 }

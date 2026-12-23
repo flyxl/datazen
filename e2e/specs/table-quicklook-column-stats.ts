@@ -96,6 +96,10 @@ describe('Data Browsing：Quick Look、列统计与设为当前时间', () => {
     await connectSeededPgInWorkspace();
     await waitForNewQueryButton(20000);
     await browser.pause(1500);
+    const expectedDark = process.env.E2E_THEME_MODE !== 'light';
+    expect(await browser.execute(() => document.documentElement.classList.contains('dark'))).toBe(
+      expectedDark,
+    );
 
     await openQueryTab();
     await executeSQLChecked(`DROP TABLE IF EXISTS ${TEST_TABLE}`);
@@ -183,34 +187,79 @@ describe('Data Browsing：Quick Look、列统计与设为当前时间', () => {
         | HTMLButtonElement
         | undefined;
       if (!btn) return false;
+      btn.focus();
       btn.click();
       return true;
     }, quickLookTitle);
+    expect(clicked).toBe(true);
 
-    if (!clicked) {
-      console.warn('Quick Look button not found; skipping dialog assertion');
-      return;
+    const editor = await $('[role="dialog"] textarea');
+    await editor.waitForDisplayed({ timeout: 10000 });
+    const jsonText = await editor.getValue();
+    expect(jsonText).toContain('alice');
+    expect(jsonText).toContain('admin');
+    if (process.env.DATAZEN_E2E_R39_DETAIL_SCREENSHOT) {
+      await browser.saveScreenshot(process.env.DATAZEN_E2E_R39_DETAIL_SCREENSHOT);
     }
-
-    await browser.waitUntil(
-      async () => {
-        const body = await $('body').getText();
-        const hasJsonContent =
-          body.includes('alice') || body.includes('admin') || body.includes('user');
-        const hasDialog =
-          (await $('[role="dialog"]')
-            .isExisting()
-            .catch(() => false)) ||
-          (await $('dialog')
-            .isExisting()
-            .catch(() => false));
-        return hasJsonContent || hasDialog;
-      },
-      { timeout: 10000, timeoutMsg: 'Quick Look did not open or show content' },
-    );
+    await editor.setValue('{"user":"detail-draft-only"}');
 
     await browser.keys('Escape');
-    await browser.pause(300);
+    await browser.waitUntil(async () => !(await $('[role="dialog"] textarea').isExisting()), {
+      timeout: 8000,
+      timeoutMsg: 'Escape did not close the detail Quick Look',
+    });
+    const detailFocusRestored = await browser.execute((title: string) => {
+      return document.activeElement?.getAttribute('title') === title;
+    }, quickLookTitle);
+    expect(detailFocusRestored).toBe(true);
+    const detailCell = '[data-dt-row="0"][data-dt-col="data_json"]';
+    expect(await $(detailCell).getText()).toContain('alice');
+    expect(await $(`${detailCell}[data-dt-dirty="true"]`).isExisting()).toBe(false);
+  });
+
+  it('表格网格中键可打开 JSON Quick Look，Escape 关闭并回焦（DBR-05）', async () => {
+    const opened = await browser.execute(() => {
+      const grid = document.querySelector<HTMLElement>('[role="grid"]');
+      const cell = document.querySelector<HTMLElement>(
+        '[data-dt-row="0"][data-dt-col="data_json"]',
+      );
+      if (!grid || !cell) return false;
+      grid.focus();
+      cell.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          cancelable: true,
+          button: 1,
+          buttons: 4,
+          view: window,
+        }),
+      );
+      return document.activeElement === grid;
+    });
+    expect(opened).toBe(true);
+
+    const editor = await $('[role="dialog"] textarea');
+    await editor.waitForDisplayed({ timeout: 10000 });
+    const jsonText = await editor.getValue();
+    expect(jsonText).toContain('alice');
+    expect(jsonText).toContain('admin');
+    if (process.env.DATAZEN_E2E_R39_GRID_SCREENSHOT) {
+      await browser.saveScreenshot(process.env.DATAZEN_E2E_R39_GRID_SCREENSHOT);
+    }
+    await editor.setValue('{"user":"grid-draft-only"}');
+
+    await browser.keys('Escape');
+    await browser.waitUntil(async () => !(await $('[role="dialog"] textarea').isExisting()), {
+      timeout: 8000,
+      timeoutMsg: 'Escape did not close the grid Quick Look',
+    });
+    const gridFocusRestored = await browser.execute(() => {
+      return document.activeElement === document.querySelector('[role="grid"]');
+    });
+    expect(gridFocusRestored).toBe(true);
+    const gridCell = '[data-dt-row="0"][data-dt-col="data_json"]';
+    expect(await $(gridCell).getText()).toContain('alice');
+    expect(await $(`${gridCell}[data-dt-dirty="true"]`).isExisting()).toBe(false);
   });
 
   it('列头 Web 上下文菜单可打开列统计对话框并显示聚合结果', async () => {

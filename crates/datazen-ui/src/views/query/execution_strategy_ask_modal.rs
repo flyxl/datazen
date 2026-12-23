@@ -93,7 +93,8 @@ pub enum ExecutionStrategyAction {
 }
 
 #[allow(dead_code)] // host port; remove when the execution host wires the modal.
-pub type ExecutionStrategyActionFn<S> = Rc<dyn Fn(&mut S, &mut Tx, ExecutionStrategyAction) + 'static>;
+pub type ExecutionStrategyActionFn<S> =
+    Rc<dyn Fn(&mut S, &mut Tx, ExecutionStrategyAction) + 'static>;
 
 fn emit<S: 'static>(
     on_action: &Option<ExecutionStrategyActionFn<S>>,
@@ -150,12 +151,16 @@ fn option_card<S: 'static>(
         let key = key.to_owned();
         card = card.on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
             let space = matches!(&event.key, Key::Text(value) if value.as_str() == " ");
-            if (event.key != Key::Enter && !space) || event.mods != rune::Mods::default()
-                || !tx.by_keys() || tx.focused() != Some(key.as_str())
+            if (event.key != Key::Enter && !space)
+                || event.mods != rune::Mods::default()
+                || !tx.by_keys()
+                || tx.focused() != Some(key.as_str())
             {
                 return false;
             }
-            if !tx.key_repeat() { on_action(s, tx, action); }
+            if !tx.key_repeat() {
+                on_action(s, tx, action);
+            }
             true
         });
     }
@@ -213,7 +218,9 @@ pub fn build<S: 'static>(
         .key(CANCEL_KEY)
         .on_press_tx(emit(on_action, ExecutionStrategyAction::Cancel));
     let cancel = crate::ui::dialog::focused_enter(
-        cancel, CANCEL_KEY.to_owned(), emit(on_action, ExecutionStrategyAction::Cancel),
+        cancel,
+        CANCEL_KEY.to_owned(),
+        emit(on_action, ExecutionStrategyAction::Cancel),
     );
     body = body.child(
         row()
@@ -224,15 +231,12 @@ pub fn build<S: 'static>(
             .child(cancel),
     );
 
-    Dialog::new(
-        DIALOG_KEY,
-        t("query.executionStrategy.askTitle"),
-    )
-    .open(true)
-    .width(448.0)
-    .body_max_height(360.0)
-    .body_pad((16.0, 16.0))
-    .child(body)
-    .on_close_tx_with_focused_enter(emit(on_action, ExecutionStrategyAction::Cancel))
-    .build(k, layer);
+    Dialog::new(DIALOG_KEY, t("query.executionStrategy.askTitle"))
+        .open(true)
+        .width(448.0)
+        .body_max_height(360.0)
+        .body_pad((16.0, 16.0))
+        .child(body)
+        .on_close_tx_with_focused_enter(emit(on_action, ExecutionStrategyAction::Cancel))
+        .build(k, layer);
 }

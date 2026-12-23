@@ -1,10 +1,13 @@
 //! Bind Rune's native query field to the SQL command model. Each tab owns its
 //! TextEdit and SQL undo stack, including changes delivered by the input method.
-use rune::{Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col};
+use rune::{col, Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx};
 use rune_kit::CodeEditor;
 
 use super::{Sel, Selection, SqlEditor};
 use crate::AppState;
+
+const QUERY_EDITOR_MIN_ROWS: usize = 8;
+const QUERY_EDITOR_LINE_HEIGHT_SCALE: f32 = 1.4;
 
 pub(crate) fn query_canvas_focused(tx: &Tx) -> bool {
     tx.focused() == Some("sql-editor-scroll") || tx.focus_within(super::QUERY_EDITOR)
@@ -150,8 +153,9 @@ fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El {
     let editor = &state.sql;
     let size = state.editor_font_size() as f32;
-    let style =
-        TextStyle::new(size, 400.0).family(super::query_font_family(state.editor_font_family()));
+    let style = TextStyle::new(size, 400.0)
+        .family(super::query_font_family(state.editor_font_family()))
+        .lh(size * QUERY_EDITOR_LINE_HEIGHT_SCALE);
     let theme = state.sql_syntax_theme();
     let palette = super::SyntaxPalette::live(theme, dark);
     let mut display = editor.document.clone();
@@ -180,6 +184,10 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .highlight_spans(move |sql| super::highlight_with_palette(sql, palette))
         .highlight_key((theme.id(), dark))
         .wrap(wrap)
+        .rows(QUERY_EDITOR_MIN_ROWS)
+        .line_number_min_digits(1)
+        .line_number_padding_x(7.0)
+        .fill_available_height(query_editor_fills_viewport(editor.doc(), style, wrap))
         .auto_indent(false)
         .indent_with_tab(false)
         .reveal_caret_on_focus(true)
@@ -262,6 +270,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .child(field);
     let body = col()
         .key("sql-editor-scroll")
+        .on_drop_files(crate::app::dropped_sql::drop_files)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -271,12 +280,11 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             tx.focus(super::QUERY_EDITOR, false);
         })
         .child(scroller);
-    let mut panel = col()
-        .key("sql-editor")
-        .w_full()
-        .h_full()
-        .min_h(120.0)
-        .child(body);
+    let mut panel = col().key("sql-editor").w_full().h_full().min_h(120.0);
+    if let Some(bind_params) = super::bind_params::panel(state, dark) {
+        panel = panel.child(bind_params);
+    }
+    panel = panel.child(body);
     if let Some(probe) = probe {
         panel = panel.child(probe);
     }
@@ -296,6 +304,28 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     } else {
         panel
     }
+}
+
+fn query_editor_fills_viewport(doc: &str, style: TextStyle, wrap: bool) -> bool {
+    let logical_rows = doc.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    let Some(viewport_height) = rune::memo::window_layout_with("sql-editor-scroll", |rect| rect[3])
+    else {
+        return logical_rows <= QUERY_EDITOR_MIN_ROWS;
+    };
+    let rows = if wrap {
+        rune::memo::window_layout_with("code-pane/input", |rect| rect[2])
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .map(|width| {
+                rune::text::measure_lines(doc, style, Some(width))
+                    .len()
+                    .max(1)
+            })
+            .unwrap_or(logical_rows)
+    } else {
+        logical_rows
+    };
+    let natural_height = rows.max(QUERY_EDITOR_MIN_ROWS) as f32 * style.line_px() + 16.0;
+    natural_height <= viewport_height
 }
 
 /// Anchor completion to the actual shaped caret, including soft wraps and scrolling.

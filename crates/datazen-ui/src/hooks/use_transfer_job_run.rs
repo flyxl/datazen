@@ -62,15 +62,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::transfer::TransferJob;
 use crate::commands::transfer_jobs::{
-    TransferApplyJobRequest, TransferApplyJobView, TransferPrepareJobRequest,
-    TransferPrepareJobView, local_backend_scope,
+    local_backend_scope, TransferApplyJobRequest, TransferApplyJobView, TransferPrepareJobRequest,
+    TransferPrepareJobView,
 };
 use crate::hooks::migration_job_hydration_helpers::MigrationJobViewVm;
 use crate::hooks::transfer_job_run_helpers::{
-    JobDetailsVm, TransferCommandError, TransferRunFailure, TransferRunFailureKind,
     classify_transfer_run_failure, is_active_job_state, is_ambiguous_apply_submission_error,
     is_migration_job_in_flight, job_state_as_str, project_apply_job_details,
-    project_apply_job_view, read_job_counter,
+    project_apply_job_view, read_job_counter, JobDetailsVm, TransferCommandError,
+    TransferRunFailure, TransferRunFailureKind,
 };
 
 /// `TransferRunPhase`.
@@ -124,11 +124,15 @@ pub struct TransferVerdictInput {
 /// `transferJobs` commands; the error is the classified shape).
 pub trait TransferJobRunCenter {
     /// `prepare_data_transfer_job`.
-    fn prepare(&self, request: &TransferPrepareJobRequest)
-        -> Result<TransferPrepareJobView, TransferCommandError>;
+    fn prepare(
+        &self,
+        request: &TransferPrepareJobRequest,
+    ) -> Result<TransferPrepareJobView, TransferCommandError>;
     /// `apply_data_transfer_job`.
-    fn apply(&self, request: &TransferApplyJobRequest)
-        -> Result<TransferApplyJobView, TransferCommandError>;
+    fn apply(
+        &self,
+        request: &TransferApplyJobRequest,
+    ) -> Result<TransferApplyJobView, TransferCommandError>;
     /// `get_job`.
     fn get_job(&self, job_id: &str) -> Result<MigrationJobViewVm, TransferCommandError>;
     /// `get_transfer_job_details`.
@@ -258,10 +262,7 @@ impl UseTransferJobRunState {
             return Err(failure);
         };
         if self.phase == TransferRunPhase::Settled
-            && self
-                .apply_view
-                .as_ref()
-                .is_some_and(|view| !view.replayed)
+            && self.apply_view.as_ref().is_some_and(|view| !view.replayed)
         {
             let failure = TransferRunFailure {
                 kind: TransferRunFailureKind::PlanConsumed,
@@ -322,7 +323,11 @@ impl UseTransferJobRunState {
         } else {
             TransferRunPhase::Settled
         };
-        self.watch_job_id = if active { Some(view.job_id.clone()) } else { None };
+        self.watch_job_id = if active {
+            Some(view.job_id.clone())
+        } else {
+            None
+        };
         self.terminal_details_job_id = if active { None } else { Some(view.job_id) };
     }
 
@@ -667,7 +672,11 @@ mod tests {
             selection_revision: 7,
             expires_at: "2026-01-01T00:00:00Z".to_owned(),
             can_execute,
-            block_reason: if can_execute { None } else { Some("destructive".to_owned()) },
+            block_reason: if can_execute {
+                None
+            } else {
+                Some("destructive".to_owned())
+            },
             review: crate::commands::transfer::TransferPreview {
                 plan_id: "plan-1".to_owned(),
                 pairing_path: "postgres::postgres".to_owned(),
@@ -720,7 +729,11 @@ mod tests {
             cancel_requested,
             pending_verification_reason: None,
             error: None,
-            progress: JobProgress { committed: 5, unknown: 0, ..JobProgress::default() },
+            progress: JobProgress {
+                committed: 5,
+                unknown: 0,
+                ..JobProgress::default()
+            },
         }
     }
 
@@ -740,7 +753,10 @@ mod tests {
     }
 
     fn error(message: &str) -> TransferCommandError {
-        TransferCommandError { code: None, message: message.to_owned() }
+        TransferCommandError {
+            code: None,
+            message: message.to_owned(),
+        }
     }
 
     /// The classifier's four specific arms, in order, then other.
@@ -798,9 +814,14 @@ mod tests {
             "acknowledgement lost",
             "outcome unknown",
         ] {
-            assert!(is_ambiguous_apply_submission_error(&error(message)), "{message}");
+            assert!(
+                is_ambiguous_apply_submission_error(&error(message)),
+                "{message}"
+            );
         }
-        assert!(!is_ambiguous_apply_submission_error(&error("planId already consumed")));
+        assert!(!is_ambiguous_apply_submission_error(&error(
+            "planId already consumed"
+        )));
     }
 
     /// The prepare lifecycle: admission vs the prepare-time block.
@@ -820,7 +841,10 @@ mod tests {
         state.prepare_begin();
         state.note_prepare_err(&error("backend scope mismatch"));
         assert_eq!(state.phase, TransferRunPhase::Blocked);
-        assert_eq!(state.failure.as_ref().unwrap().kind, TransferRunFailureKind::BackendScope);
+        assert_eq!(
+            state.failure.as_ref().unwrap().kind,
+            TransferRunFailureKind::BackendScope
+        );
     }
 
     /// The apply gate: no plan refuses; a spent plan refuses as
@@ -830,7 +854,10 @@ mod tests {
         let mut state = UseTransferJobRunState::new();
         // No admitted plan.
         assert!(state.apply_request(&TransferApplyInput::default()).is_err());
-        assert_eq!(state.failure.as_ref().unwrap().message, "apply requires an admitted plan");
+        assert_eq!(
+            state.failure.as_ref().unwrap().message,
+            "apply requires an admitted plan"
+        );
         // Admit a plan.
         state.note_prepare_ok(prepare_view(true));
         let request = state
@@ -859,13 +886,18 @@ mod tests {
             })
             .expect("the gate passes");
         assert_eq!(request.idempotency_key.as_deref(), Some("caller-key"));
-        assert_eq!(request.selection.source_tables, None, "absent list stays absent");
+        assert_eq!(
+            request.selection.source_tables, None,
+            "absent list stays absent"
+        );
         // Settle a fresh (non-replayed) apply, then re-apply: refused
         // as planConsumed.
         state.apply_begin();
         state.note_apply_ok(apply_view("succeeded"));
         assert_eq!(state.phase, TransferRunPhase::Settled);
-        let refusal = state.apply_request(&TransferApplyInput::default()).unwrap_err();
+        let refusal = state
+            .apply_request(&TransferApplyInput::default())
+            .unwrap_err();
         assert_eq!(refusal.kind, TransferRunFailureKind::PlanConsumed);
         // A replayed receipt may re-apply (the backend replays it).
         let mut replayed = apply_view("succeeded");
@@ -898,7 +930,10 @@ mod tests {
         assert_eq!(state.terminal_details_due(), Some("apply-1"));
         let view = state.apply_view.as_ref().unwrap();
         assert_eq!(view.effect_outcome, "unknown");
-        assert_eq!(view.recovery_verdict.as_deref(), Some("pendingVerification"));
+        assert_eq!(
+            view.recovery_verdict.as_deref(),
+            Some("pendingVerification")
+        );
         assert_eq!(view.recovery_reason.as_deref(), Some("jobDetailsPending"));
         assert!(!state.is_in_flight());
     }
@@ -917,7 +952,10 @@ mod tests {
         // The retry's refusal settles.
         state.note_apply_err(&error("pipeline budget exceeded"));
         assert_eq!(state.phase, TransferRunPhase::Blocked);
-        assert_eq!(state.failure.as_ref().unwrap().kind, TransferRunFailureKind::PipelineBudget);
+        assert_eq!(
+            state.failure.as_ref().unwrap().kind,
+            TransferRunFailureKind::PipelineBudget
+        );
         // A non-ambiguous refusal never retries.
         assert!(!state.apply_submission_ambiguous(&error("planId already consumed")));
     }
@@ -930,14 +968,22 @@ mod tests {
         state.note_prepare_ok(prepare_view(true));
         state.apply_begin();
         state.note_apply_ok(apply_view("succeeded"));
-        let due = state.terminal_details_due().expect("the read is due").to_owned();
+        let due = state
+            .terminal_details_due()
+            .expect("the read is due")
+            .to_owned();
         // An identity mismatch lands in the failure arm.
         let mut wrong = details(JobState::Succeeded);
         wrong.job.kind = "dataSyncApply".to_owned();
         let _ = due;
         assert!(state.note_terminal_details(&wrong));
         assert_eq!(
-            state.apply_view.as_ref().unwrap().recovery_reason.as_deref(),
+            state
+                .apply_view
+                .as_ref()
+                .unwrap()
+                .recovery_reason
+                .as_deref(),
             Some("jobDetailsUnavailable"),
             "the mismatch degrades to pending verification"
         );
@@ -992,11 +1038,15 @@ mod tests {
             PollAnswer::Stop
         );
         assert_eq!(
-            state.apply_view.as_ref().unwrap().effect_outcome, "unknown",
+            state.apply_view.as_ref().unwrap().effect_outcome,
+            "unknown",
             "a terminal summary cannot state an outcome"
         );
         // The details settle the run.
-        assert_eq!(state.note_watch_details(&details(JobState::Succeeded)), PollAnswer::Stop);
+        assert_eq!(
+            state.note_watch_details(&details(JobState::Succeeded)),
+            PollAnswer::Stop
+        );
         assert_eq!(state.phase, TransferRunPhase::Settled);
         assert_eq!(state.watch_due(), None);
         // A failed poll re-arms; a failed details read still settles.
@@ -1005,11 +1055,19 @@ mod tests {
         state.apply_begin();
         state.note_apply_ok(apply_view("running"));
         assert_eq!(state.note_watch_poll_failed(), PollAnswer::ReArmIn1500ms);
-        assert_eq!(state.note_watch_job(&job_view(JobState::Failed, false)), PollAnswer::Stop);
+        assert_eq!(
+            state.note_watch_job(&job_view(JobState::Failed, false)),
+            PollAnswer::Stop
+        );
         assert_eq!(state.note_watch_details_failed(), PollAnswer::Stop);
         assert_eq!(state.phase, TransferRunPhase::Settled);
         assert_eq!(
-            state.apply_view.as_ref().unwrap().recovery_reason.as_deref(),
+            state
+                .apply_view
+                .as_ref()
+                .unwrap()
+                .recovery_reason
+                .as_deref(),
             Some("jobDetailsUnavailable")
         );
     }
@@ -1112,6 +1170,10 @@ mod tests {
         // The first run's terminal details arrive late.
         assert!(!state.note_terminal_details(&details(JobState::Succeeded)));
         assert_eq!(state.apply_view.as_ref().unwrap().job_id, "apply-2");
-        assert_eq!(state.phase, TransferRunPhase::Applying, "the late read changed nothing");
+        assert_eq!(
+            state.phase,
+            TransferRunPhase::Applying,
+            "the late read changed nothing"
+        );
     }
 }

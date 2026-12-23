@@ -8,7 +8,10 @@ pub struct CellCoord {
 
 impl CellCoord {
     pub fn new(row_index: usize, column_name: &str) -> Self {
-        Self { row_index, column_name: column_name.to_owned() }
+        Self {
+            row_index,
+            column_name: column_name.to_owned(),
+        }
     }
 }
 
@@ -137,10 +140,18 @@ pub struct GridKeyboardContext {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GridKeyCommand {
-    SetSelection { selection: GridSelection },
-    RowSelect { row_index: usize, multi: bool, range: bool },
+    SetSelection {
+        selection: GridSelection,
+    },
+    RowSelect {
+        row_index: usize,
+        multi: bool,
+        range: bool,
+    },
     SelectAllRows,
-    BeginEdit { coord: CellCoord },
+    BeginEdit {
+        coord: CellCoord,
+    },
     Consume,
     Ignored,
     Pass,

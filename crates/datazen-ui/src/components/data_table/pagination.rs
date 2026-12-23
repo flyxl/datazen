@@ -323,10 +323,7 @@ impl<S: 'static> Pagination<S> {
         self
     }
 
-    pub fn on_page_size_change(
-        mut self,
-        f: impl Fn(&mut S, usize) + 'static,
-    ) -> Pagination<S> {
+    pub fn on_page_size_change(mut self, f: impl Fn(&mut S, usize) + 'static) -> Pagination<S> {
         self.on_page_size_change = Some(Rc::new(f));
         self
     }

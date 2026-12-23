@@ -61,7 +61,9 @@ pub fn resolve_panel_count_strategy(
 ) -> Option<CountStrategy> {
     resolve_count_strategy(
         settings.mode.unwrap_or(DEFAULT_ROW_COUNT_MODE),
-        settings.threshold.unwrap_or(DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD),
+        settings
+            .threshold
+            .unwrap_or(DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD),
         catalog_row_count(context, tables),
     )
 }

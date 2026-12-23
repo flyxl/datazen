@@ -18,13 +18,22 @@ fn dialect() -> ImportSqlDialect {
 }
 
 fn row(id: i64, name: &str) -> Map<String, Value> {
-    Map::from_iter([("source_id".to_owned(), json!(id)), ("source_name".to_owned(), json!(name))])
+    Map::from_iter([
+        ("source_id".to_owned(), json!(id)),
+        ("source_name".to_owned(), json!(name)),
+    ])
 }
 
 fn pairs() -> Vec<ImportColumnPair> {
     vec![
-        ImportColumnPair { source: "source_id".to_owned(), target: "id".to_owned() },
-        ImportColumnPair { source: "source_name".to_owned(), target: "name".to_owned() },
+        ImportColumnPair {
+            source: "source_id".to_owned(),
+            target: "id".to_owned(),
+        },
+        ImportColumnPair {
+            source: "source_name".to_owned(),
+            target: "name".to_owned(),
+        },
     ]
 }
 
@@ -42,7 +51,9 @@ fn opts(rows: Vec<Map<String, Value>>, commit_mode: ImportCommitMode) -> PlanImp
     }
 }
 
-fn transport_with(results: Vec<Result<u64, String>>) -> (ImportTransport, Rc<RefCell<Vec<String>>>) {
+fn transport_with(
+    results: Vec<Result<u64, String>>,
+) -> (ImportTransport, Rc<RefCell<Vec<String>>>) {
     let calls = Rc::new(RefCell::new(Vec::new()));
     let sink = calls.clone();
     let mut remaining = results.into_iter();
@@ -70,8 +81,14 @@ fn defaults_and_gap_are_pinned() {
 #[test]
 fn build_single_multi_row_insert_is_exact() {
     let rows = vec![
-        Map::from_iter([("id".to_owned(), json!(1)), ("name".to_owned(), json!("alice"))]),
-        Map::from_iter([("id".to_owned(), json!(2)), ("name".to_owned(), json!("o'brien"))]),
+        Map::from_iter([
+            ("id".to_owned(), json!(1)),
+            ("name".to_owned(), json!("alice")),
+        ]),
+        Map::from_iter([
+            ("id".to_owned(), json!(2)),
+            ("name".to_owned(), json!("o'brien")),
+        ]),
     ];
     let sql = build_multi_row_insert_sql(
         "users",
@@ -95,7 +112,13 @@ fn planning_projects_columns_and_respects_the_row_cap() {
     options.max_rows_per_batch = 2;
     let chunks = plan_import_chunks(&options, &dialect());
     assert_eq!(chunks.len(), 3);
-    assert_eq!(chunks.iter().map(|chunk| chunk.row_count).collect::<Vec<_>>(), vec![2, 2, 1]);
+    assert_eq!(
+        chunks
+            .iter()
+            .map(|chunk| chunk.row_count)
+            .collect::<Vec<_>>(),
+        vec![2, 2, 1]
+    );
     assert_eq!(chunks[0].row_start, 0);
     assert_eq!(chunks[1].row_start, 2);
     assert!(chunks[0].sql.contains("'n'"));
@@ -149,7 +172,12 @@ fn a_full_run_reports_ordered_progress_and_exact_commits() {
     let (mut transport, calls) = transport_with(vec![Ok(2), Ok(2)]);
     let seen = RefCell::new(Vec::new());
     let mut progress = |event: &ImportProgress| {
-        seen.borrow_mut().push((event.status, event.processed_rows, event.committed_rows, event.failed_rows));
+        seen.borrow_mut().push((
+            event.status,
+            event.processed_rows,
+            event.committed_rows,
+            event.failed_rows,
+        ));
     };
     let result = execute_import(
         &options,
@@ -226,7 +254,10 @@ fn skip_strategy_retries_a_failed_chunk_row_by_row() {
     assert_eq!(result.failed_rows[0].source_line, Some(8));
     assert_eq!(result.failed_rows[0].message, "row failed");
     assert_eq!(calls.borrow().len(), 4);
-    assert!(!calls.borrow()[1].contains("BEGIN"), "the retry is a single-row INSERT");
+    assert!(
+        !calls.borrow()[1].contains("BEGIN"),
+        "the retry is a single-row INSERT"
+    );
 }
 
 #[test]
@@ -273,7 +304,11 @@ fn a_rejection_after_abort_is_reported_as_cancellation() {
         None,
     );
     assert_eq!(result.status, ImportFinalStatus::Cancelled);
-    assert_eq!(result.failed_rows.len(), 0, "a cancellation is not a row failure");
+    assert_eq!(
+        result.failed_rows.len(),
+        0,
+        "a cancellation is not a row failure"
+    );
 }
 
 #[test]
@@ -303,7 +338,11 @@ fn abort_during_skip_retries_stops_the_world() {
         None,
     );
     assert_eq!(result.status, ImportFinalStatus::Cancelled);
-    assert_eq!(calls.borrow().len(), 1, "no row retry starts after the abort");
+    assert_eq!(
+        calls.borrow().len(),
+        1,
+        "no row retry starts after the abort"
+    );
 }
 
 #[test]
@@ -326,14 +365,18 @@ fn failures_only_carry_error_text_not_row_data_or_credentials() {
     assert_eq!(result.status, ImportFinalStatus::Completed);
     assert_eq!(result.failed_rows.len(), 1);
     assert_eq!(result.failed_rows[0].message, "db: permission denied");
-    assert!(!result.failed_rows[0].message.contains("secret-password-value"));
+    assert!(!result.failed_rows[0]
+        .message
+        .contains("secret-password-value"));
 }
 
 #[test]
 fn stream_event_fold_tracks_execution_id_and_affected_rows() {
     let mut progress = ImportStreamProgress::default();
     progress.on_event(&ImportStreamEvent::StatementEnd { rows_affected: 2 });
-    progress.on_event(&ImportStreamEvent::ExecutionStarted { execution_id: "e1".to_owned() });
+    progress.on_event(&ImportStreamEvent::ExecutionStarted {
+        execution_id: "e1".to_owned(),
+    });
     progress.on_event(&ImportStreamEvent::StatementEnd { rows_affected: 3 });
     progress.on_event(&ImportStreamEvent::Other);
     assert_eq!(progress.execution_id(), Some("e1"));

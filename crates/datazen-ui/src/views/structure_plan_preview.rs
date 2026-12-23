@@ -57,7 +57,10 @@ impl Default for StructurePlanPreviewVm {
 impl StructurePlanPreviewVm {
     /// React's warnings block gate.
     pub fn has_warnings(&self) -> bool {
-        self.plan.warnings.as_ref().is_some_and(|warnings| !warnings.is_empty())
+        self.plan
+            .warnings
+            .as_ref()
+            .is_some_and(|warnings| !warnings.is_empty())
     }
 
     /// React's statement-count line: `"{count} {t('structEditor.statements')}"`.
@@ -94,11 +97,7 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = col()
-        .key(ROOT_KEY)
-        .w_full()
-        .min_w(0.0)
-        .fill(k.c.layer_02);
+    let mut root = col().key(ROOT_KEY).w_full().min_w(0.0).fill(k.c.layer_02);
     if vm.loading {
         root = root.child(
             row()
@@ -108,7 +107,11 @@ pub fn build<S: 'static>(
                 .center_y()
                 .px(16.0)
                 .py(8.0)
-                .child(Spinner::new("struct-plan-spinner").size(SpinnerSize::Md).build(dark))
+                .child(
+                    Spinner::new("struct-plan-spinner")
+                        .size(SpinnerSize::Md)
+                        .build(dark),
+                )
                 .child(
                     text(t("common.loading"))
                         .key("struct-plan-loading-text")
@@ -192,7 +195,13 @@ pub fn build<S: 'static>(
             ),
     );
 
-    let mut list = col().key("struct-plan-statements").w_full().min_w(0.0).gap(8.0).px(16.0).pb(12.0);
+    let mut list = col()
+        .key("struct-plan-statements")
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .px(16.0)
+        .pb(12.0);
     if vm.plan.statements.is_empty() {
         list = list.child(
             text(t("structEditor.emptyPlan"))

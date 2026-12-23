@@ -1,9 +1,17 @@
 """SQLite migration of the native query-history journey."""
 import json
+import os
 import sqlite3
+import sys
+from datetime import datetime, timedelta, timezone
 
 from offline import fill, key
+from query_editor_assertions import sql_document, sql_selection
 from scenarios import fixture, query_steps, tap, visible
+
+THEME_MODE = os.environ.get("DATAZEN_NATIVE_THEME")
+if THEME_MODE not in ("light", "dark"):
+    THEME_MODE = "light"
 
 
 class QueryHistoryJourney:
@@ -17,19 +25,22 @@ class QueryHistoryJourney:
         tab = lambda at, shift=False: {**key(at, "Tab"), "shift": shift}
         opened = [*start, tab(5.6)]
         first = self.replay(opened, until=6.2)
-        self.expect_rendered(first, text="table_name")
-        self.expect_rendered(first, key="sql-selected-1-5", text="table_name")
+        self.assertEqual(sql_document(first), "SELECT *\nFROM table_name\nWHERE condition;")
+        self.assertEqual(sql_selection(first), [(1, "table_name")])
 
         edited = [*opened, {"t": 6.4, "type": "type", "text": "orders", "every": .06},
                   tab(7.1)]
         second = self.replay(edited, until=7.6)
-        self.expect_rendered(second, key="sql-selected-2-6", text="condition")
+        self.assertEqual(sql_document(second), "SELECT *\nFROM orders\nWHERE condition;")
+        self.assertEqual(sql_selection(second), [(2, "condition")])
 
         back = [*edited, tab(7.9, shift=True)]
-        self.expect_rendered(self.replay(back, until=8.6), key="sql-selected-1-5", text="orders")
+        returned = self.replay(back, until=8.6)
+        self.assertEqual(sql_document(returned), "SELECT *\nFROM orders\nWHERE condition;")
+        self.assertEqual(sql_selection(returned), [(1, "orders")])
 
         reverted = [*opened, key(6.6, "z", cmd=True)]
-        self.expect_rendered(self.replay(reverted, until=7.3), text="sel*")
+        self.assertEqual(sql_document(self.replay(reverted, until=7.3)), "sel*")
 
     def test_connections_home_global_history_is_read_only_and_searches_saved_rows(self):
         """Follow the real Connections Home entry without opening or running SQL."""
@@ -67,8 +78,13 @@ class QueryHistoryJourney:
         )
         expect_card(view, "global-one", a)
         expect_card(view, "global-two", b)
-        for control in ("global-query-history-clear", "global-query-history-export",
-                        "global-query-history-select-all", "history-entry-card-global-two-select"):
+        controls = ["global-query-history-export", "global-query-history-select-all",
+                    "history-entry-card-global-two-select"]
+        if sys.platform in ("linux", "darwin"):
+            controls.append("global-query-history-clear")
+        else:
+            self.assertFalse(visible(view, key="global-query-history-clear"))
+        for control in controls:
             self.expect_rendered(view, key=control)
         for action in ("copy", "favorite", "open", "delete"):
             self.expect_rendered(view, key=f"history-entry-card-global-one-action-{action}")
@@ -89,6 +105,46 @@ class QueryHistoryJourney:
         for database in (self.db, other):
             for suffix in ("-journal", "-wal", "-shm"):
                 self.assertFalse(database.with_name(database.name + suffix).exists())
+
+    def test_global_history_clear_requires_confirmation_and_cancel_is_read_only(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        seed = {"connectionId": "e2e-sqlite", "database": "main", "schema": None,
+                "executionTimeMs": 5, "rowsAffected": 1, "success": True,
+                "errorMessage": None}
+        history.write_text(json.dumps([
+            {**seed, "id": "clear-one", "sql": "SELECT 'keep before confirm';",
+             "executedAt": "2026-01-02T00:00:00Z"},
+            {**seed, "id": "clear-two", "sql": "SELECT 'second row';",
+             "executedAt": "2026-01-01T00:00:00Z"},
+        ]), encoding="utf-8")
+        before = history.read_bytes()
+        database_before = self.db.read_bytes()
+        opening = [tap(.6, "connections-recent-view-all")]
+        clear = tap(3.0, "global-query-history-clear")
+        review = self.replay([*opening, clear], until=4.5)
+        self.expect_rendered(review, key="global-query-history-clear-confirm")
+        self.expect_rendered(review, key="global-query-history-clear-confirm-text")
+        self.assertEqual(history.read_bytes(), before, "review must not mutate history")
+
+        cancelled = self.replay([
+            *opening, clear, tap(4.8, "global-query-history-clear-cancel"),
+        ], until=6.2)
+        self.expect_rendered(cancelled, key="global-query-history")
+        self.expect_rendered(cancelled, key="history-entry-card-clear-one")
+        self.assertEqual(history.read_bytes(), before, "cancel must preserve exact history bytes")
+
+        confirmed = self.replay([
+            *opening, clear, tap(4.8, "global-query-history-clear-confirm"),
+        ], until=6.5)
+        self.expect_rendered(confirmed, key="global-query-history")
+        self.assertFalse(visible(confirmed, key="history-entry-card-clear-one"))
+        self.assertFalse(visible(confirmed, key="history-entry-card-clear-two"))
+        self.assertEqual(json.loads(history.read_text(encoding="utf-8")), [])
+        self.assertEqual(self.db.read_bytes(), database_before)
 
     def test_history_exports_only_visible_checked_rows_and_rejects_stale_picker(self):
         fixture(self.store, self.db)
@@ -130,7 +186,7 @@ class QueryHistoryJourney:
     def test_connections_home_history_row_actions_use_current_owner(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8"
         )
         history = self.root / "query-history.json"
         sql = "  SELECT '行操作' AS synthetic_marker;  "
@@ -194,7 +250,7 @@ class QueryHistoryJourney:
     def test_history_open_rejects_unavailable_targets_before_leaving_history(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8"
         )
         history = self.root / "query-history.json"
         seed = {"connectionId": "e2e-sqlite", "database": "main", "executionTimeMs": 5,
@@ -251,7 +307,7 @@ class QueryHistoryJourney:
         fixture(self.store, self.db)
         # The Copy feedback below is the English localization of the action.
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8"
         )
         history = self.root / "query-history.json"
         seed = {"connectionId": "e2e-sqlite", "schema": None, "executionTimeMs": 5,
@@ -263,6 +319,7 @@ class QueryHistoryJourney:
         focused = lambda tree: [n.get("key") for n in tree["elements"] if n.get("focused")]
         dismissed = self.replay([*prefix, key(3, "Escape")], until=3.6)
         self.assertEqual(focused(dismissed), ["connections-recent-view-all"])
+        # The row selection checkbox is keyboard focusable before the row actions.
         for action, count in (("copy", 9), ("favorite", 10), ("open", 11), ("delete", 12)):
             action_key = f"history-entry-card-keyboard-action-{action}"
             route = [*prefix, *[key(2.9 + i * .17, "Tab") for i in range(count)]]
@@ -280,6 +337,215 @@ class QueryHistoryJourney:
         restarted = self.replay(prefix, until=3)
         self.assertFalse(visible(restarted, key="history-entry-card-keyboard"))
         self.assertEqual(len(list((self.root / "favorites").glob("*.sql"))), 1)
+
+    def test_native_toolbar_history_clear_is_scoped_confirmed_and_returns_focus(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8"
+        )
+        history = self.root / "query-history.json"
+        other = {
+            "id": "other-connection-keep",
+            "connectionId": "other-connection",
+            "database": "main",
+            "schema": None,
+            "sql": "SELECT 'preserve other connection';",
+            "executedAt": "2026-01-01T00:00:00Z",
+            "executionTimeMs": 1,
+            "rowsAffected": 1,
+            "success": True,
+            "errorMessage": None,
+        }
+        history.write_text(json.dumps([other]), encoding="utf-8")
+
+        first_sql = "SELECT 111 AS clear_history_seed;"
+        second_sql = "SELECT 222 AS clear_history_seed;"
+        seeded = self.replay([
+            *query_steps(first_sql),
+            *fill(10.2, "sql-editor-scroll", second_sql),
+            tap(13.7, "sql-run"),
+        ], until=16)
+        self.expect_rendered(seeded, text="222", within="result-cell-0-0")
+        rows = json.loads(history.read_text(encoding="utf-8"))
+        self.assertEqual(sum(row["connectionId"] == "e2e-sqlite" for row in rows), 2)
+        self.assertEqual([row for row in rows if row["id"] == other["id"]], [other])
+
+        def open_history_without_query():
+            return [
+                tap(.5, "conn-open-e2e-sqlite"),
+                tap(3, "home-quick-new-query"),
+                tap(4.3, "query-library-history-toggle"),
+                tap(5, "history-scope-all"),
+                tap(5.8, "toolbar-history-clear"),
+            ]
+
+        def focused(tree):
+            return [node.get("key") for node in tree["elements"] if node.get("focused")]
+
+        review = self.replay([
+            *query_steps("SELECT 999 AS fav_test;"),
+            tap(10.2, "query-library-history-toggle"),
+            tap(10.8, "history-scope-all"),
+            tap(11.6, "toolbar-history-clear"),
+        ], until=13.6, size="1280x900", theme=THEME_MODE)
+        self.expect_rendered(review, key="toolbar-history-clear-dialog")
+        rows_before_cancel = json.loads(history.read_text(encoding="utf-8"))
+        scoped_count = sum(row["connectionId"] == "e2e-sqlite" for row in rows_before_cancel)
+        self.assertEqual(scoped_count, 3)
+        self.expect_rendered(
+            review,
+            text=f"Delete {scoped_count} history entries across all databases on this connection?",
+            within="toolbar-history-clear-dialog",
+        )
+        self.assertEqual(focused(review), ["toolbar-history-clear-cancel"])
+        before_cancel = history.read_bytes()
+
+        cancelled = self.replay([
+            *open_history_without_query(),
+            tap(6.5, "toolbar-history-clear-cancel"),
+        ], until=7.5, size="1280x900", theme=THEME_MODE)
+        self.assertFalse(visible(cancelled, key="toolbar-history-clear-dialog"))
+        self.assertEqual(focused(cancelled), ["toolbar-history-clear"])
+        self.assertEqual(history.read_bytes(), before_cancel)
+
+        escaped = self.replay([
+            *open_history_without_query(),
+            key(6.5, "Escape"),
+        ], until=7.5, size="1280x900", theme=THEME_MODE)
+        self.assertFalse(visible(escaped, key="toolbar-history-clear-dialog"))
+        self.assertEqual(focused(escaped), ["toolbar-history-clear"])
+        self.assertEqual(history.read_bytes(), before_cancel)
+
+        confirmed = self.replay([
+            *query_steps("SELECT 888 AS fav_test;"),
+            tap(10.2, "query-library-history-toggle"),
+            tap(10.8, "history-scope-all"),
+            tap(11.6, "toolbar-history-clear"),
+            tap(14, "toolbar-history-clear-accept"),
+        ], until=15.5, size="1280x900", theme=THEME_MODE)
+        self.assertFalse(visible(confirmed, key="toolbar-history-clear-dialog"))
+        self.expect_rendered(confirmed, text="888", within="result-cell-0-0")
+        self.expect_rendered(
+            confirmed, key="toolbar-history-clear-notice", text="Deleted 4 history entries."
+        )
+        self.assertEqual(focused(confirmed), ["toolbar-history-clear"])
+        kept = json.loads(history.read_text(encoding="utf-8"))
+        self.assertEqual(kept, [other], "confirmation only clears this connection's history")
+
+    def test_query_library_history_long_list_scrolls_in_light_viewports(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "zh-CN", "themeMode": THEME_MODE}}),
+            encoding="utf-8",
+        )
+        history = self.root / "query-history.json"
+        rows = []
+        newest = datetime.now(timezone.utc)
+        for index in range(40):
+            rows.append({
+                "id": f"scroll-{index:02d}",
+                "connectionId": "e2e-sqlite",
+                "database": "main",
+                "schema": None,
+                "sql": f"SELECT {index} AS qh_scroll_marker;",
+                "executedAt": (
+                    newest - timedelta(seconds=39 - index)
+                ).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "executionTimeMs": 1,
+                "rowsAffected": 1,
+                "success": True,
+                "errorMessage": None,
+            })
+        history.write_text(json.dumps(rows), encoding="utf-8")
+        before = history.read_bytes()
+        open_history = [
+            tap(.5, "conn-open-e2e-sqlite"),
+            tap(3, "home-quick-new-query"),
+            {"t": 4.3, "type": "wheel", "key": "query-toolbar-scroll", "dx": -1200},
+            tap(4.5, "query-library-history-toggle"),
+        ]
+
+        def rect(tree, key):
+            matches = [
+                node["rect"] for node in tree["elements"]
+                if node.get("key") == key and not node.get("exiting")
+                and node.get("opacity", 0) > .95 and min(node["rect"][2:]) > 0
+            ]
+            self.assertEqual(len(matches), 1, key)
+            return matches[0]
+
+        for size in ("960x640", "760x640"):
+            with self.subTest(viewport=size):
+                base = self.replay(
+                    open_history, until=6, size=size, theme=THEME_MODE,
+                    snap=(self.artifacts / f"history-long-list-top-{size}.png")
+                    if self.artifacts else None,
+                )
+                self.expect_rendered(base, key="query-history-panel")
+                self.expect_rendered(base, key="query-history-list")
+                entry_keys = {
+                    node.get("key") for node in base["elements"]
+                    if node.get("key", "").startswith("query-history-entry-")
+                    and not node.get("exiting")
+                }
+                self.assertEqual(len(entry_keys), 40)
+                list_rect = rect(base, "query-history-list")
+                sidebar_rect = rect(base, "query-sidebar")
+                search_rect = rect(base, "query-history-search-row")
+                scope_rect = rect(base, "query-history-scope-row")
+                first_rect = rect(base, "query-history-entry-0")
+                last_rect = rect(base, "query-history-entry-39")
+                self.assertAlmostEqual(list_rect[0], sidebar_rect[0], delta=1)
+                self.assertAlmostEqual(list_rect[2], 246, delta=1)
+                self.assertAlmostEqual(search_rect[2], 246, delta=1)
+                self.assertAlmostEqual(scope_rect[2], 246, delta=1)
+                self.assertAlmostEqual(search_rect[1], 173, delta=1)
+                self.assertAlmostEqual(search_rect[3], 42, delta=1)
+                self.assertAlmostEqual(scope_rect[1], 215, delta=1)
+                self.assertAlmostEqual(scope_rect[3], 35, delta=1)
+                self.assertAlmostEqual(first_rect[1], 279, delta=1)
+                self.assertAlmostEqual(first_rect[3], 53, delta=1)
+                self.assertGreater(last_rect[1], sidebar_rect[1] + sidebar_rect[3])
+
+                bottom = self.replay(
+                    [*open_history, {
+                        "t": 6.2,
+                        "type": "wheel",
+                        "key": "query-sidebar",
+                        "dy": -4000,
+                    }],
+                    until=7.5,
+                    size=size,
+                    theme=THEME_MODE,
+                    snap=(self.artifacts / f"history-long-list-bottom-{size}.png")
+                    if self.artifacts else None,
+                )
+                scrolled_sidebar = rect(bottom, "query-sidebar")
+                scrolled_first = rect(bottom, "query-history-entry-0")
+                scrolled_last = rect(bottom, "query-history-entry-39")
+                self.assertLess(scrolled_first[1], scrolled_sidebar[1])
+                self.assertGreaterEqual(scrolled_last[1], scrolled_sidebar[1])
+                self.assertLessEqual(
+                    scrolled_last[1] + scrolled_last[3],
+                    scrolled_sidebar[1] + scrolled_sidebar[3],
+                )
+                self.assertLess(rect(bottom, "query-history-search-row")[1], search_rect[1])
+                self.assertLess(rect(bottom, "query-history-scope-row")[1], scope_rect[1])
+                self.assertLess(rect(bottom, "query-history-search-row")[1], sidebar_rect[1])
+                self.assertLess(rect(bottom, "query-history-scope-row")[1], sidebar_rect[1])
+                self.assertEqual(history.read_bytes(), before)
+                print(f"QH Native {THEME_MODE.title()} long-list geometry", json.dumps({
+                    "viewport": size,
+                    "panelWidth": list_rect[2],
+                    "sidebar": sidebar_rect,
+                    "list": list_rect,
+                    "rowHeight": first_rect[3],
+                    "topRow": first_rect,
+                    "bottomRowAtTop": last_rect,
+                    "bottomRowAfterScroll": scrolled_last,
+                    "search": search_rect,
+                    "scope": scope_rect,
+                }))
 
     def test_sql_history_tracks_success_failure_and_connection_across_restart(self):
         fixture(self.store, self.db)
@@ -304,10 +570,9 @@ class QueryHistoryJourney:
         first = self.replay(run_twice, until=15.5)
         self.expect_rendered(first, key="query-history-list")
         self.expect_rendered(first, text=failing.rstrip(";"), within="query-history-entry-0")
-        self.expect_rendered(first, key="query-history-failure", within="query-history-entry-0")
-        self.expect_rendered(first, key="query-history-entry-error", within="query-history-entry-0")
+        self.expect_rendered(first, key="history-status-0-0", within="query-history-entry-0")
         self.expect_rendered(first, text=successful.rstrip(";"), within="query-history-entry-1")
-        self.expect_rendered(first, key="query-history-success", within="query-history-entry-1")
+        self.expect_rendered(first, key="history-status-1-1", within="query-history-entry-1")
 
         history_path = self.root / "query-history.json"
         saved_history = json.loads(history_path.read_text())
@@ -320,7 +585,7 @@ class QueryHistoryJourney:
         self.assertTrue(saved_history[1]["errorMessage"])
 
         inspect_history = [
-            tap(.5, "conn-open-e2e-sqlite"), tap(3, "conn-toolbar-new-query"),
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
             tap(4, "query-library-history-toggle"),
         ]
         reopened = self.replay(inspect_history, until=6)
@@ -336,7 +601,7 @@ class QueryHistoryJourney:
         self.assertEqual(len(json.loads(history_path.read_text())), 3)
 
         empty = self.replay([
-            tap(.5, "conn-open-e2e-other"), tap(3, "conn-toolbar-new-query"),
+            tap(.5, "conn-open-e2e-other"), tap(3, "home-quick-new-query"),
             tap(4, "query-library-history-toggle"),
         ], until=6)
         self.expect_rendered(empty, key="query-history-empty")
@@ -346,36 +611,43 @@ class QueryHistoryJourney:
     def test_legacy_query_history_collapses_consecutive_execution_only(self):
         """Migrate SQ-021 without confusing a collapsed card with a skipped execution."""
         fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": THEME_MODE},
+            "safeMode": False,
+            "confirmDangerousExecution": True,
+        }), encoding="utf-8")
         with sqlite3.connect(self.db) as db:
             db.executescript("CREATE TABLE counter (n INTEGER NOT NULL); INSERT INTO counter VALUES (0);")
         repeated = "UPDATE counter SET n = n + 1;"
         separator = "SELECT n FROM counter;"
         open_history = [
             tap(.5, "conn-open-e2e-sqlite"),
-            tap(3, "conn-toolbar-new-query"),
+            tap(3, "home-quick-new-query"),
             tap(4.5, "query-library-history-toggle"),
         ]
         history_file = self.root / "query-history.json"
 
         first = self.replay([
             *open_history, *fill(5.2, "sql-editor-scroll", repeated),
-            tap(8, "sql-run"), tap(10.5, "sql-run"), tap(13, "sql-run"),
+            tap(8, "sql-run"), tap(8.3, "query-dangerous-review-confirm"),
+            tap(10.5, "sql-run"), tap(10.8, "query-dangerous-review-confirm"),
+            tap(13, "sql-run"), tap(13.3, "query-dangerous-review-confirm"),
         ], until=15.5)
-        self.expect_rendered(first, text=repeated.rstrip(";"), within="query-history-entry-0")
-        self.expect_rendered(first, key="query-history-success", within="query-history-entry-0")
+        self.expect_rendered(first, text=repeated, within="query-history-entry-0")
+        self.expect_rendered(first, key="history-status-0-0", within="query-history-entry-0")
         self.assertFalse(visible(first, key="query-history-entry-1"))
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute(separator).fetchone(), (3,))
         saved = json.loads(history_file.read_text(encoding="utf-8"))
-        self.assertEqual([(r["sql"].rstrip(";"), r["success"]) for r in saved],
-                         [(repeated.rstrip(";"), True)])
+        self.assertEqual([(r["sql"], r["success"]) for r in saved], [(repeated, True)])
 
         second = self.replay([
             *open_history, *fill(5.2, "sql-editor-scroll", separator), tap(8, "sql-run"),
             *fill(10, "sql-editor-scroll", repeated), tap(13, "sql-run"),
+            tap(13.3, "query-dangerous-review-confirm"),
         ], until=15.5)
-        for index, sql in enumerate((repeated, separator, repeated)):
-            self.expect_rendered(second, text=sql.rstrip(";"), within=f"query-history-entry-{index}")
+        for index, sql in enumerate((repeated, separator.rstrip(";"), repeated)):
+            self.expect_rendered(second, text=sql, within=f"query-history-entry-{index}")
         self.assertFalse(visible(second, key="query-history-entry-3"))
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute(separator).fetchone(), (4,))
@@ -387,42 +659,138 @@ class QueryHistoryJourney:
     def test_legacy_query_library_switches_panels_without_losing_result(self):
         """Exercise SQ-005 and SQ-015/017/018 with Rune's query-library tabs."""
         fixture(self.store, self.db)
-        sql = "SELECT customer_name FROM customers WHERE id=2;"
-        with sqlite3.connect(self.db) as db:
-            expected = db.execute(sql).fetchone()[0]
-        execute = query_steps(sql)
-        to_history = tap(10.3, "query-library-history-toggle")
-        to_favorites = tap(12, "query-sidebar-tab-favorites")
-        to_snippets = tap(14, "query-sidebar-tab-snippets")
-        back_to_history = tap(16, "query-sidebar-tab-history")
+        favorites_dir = self.root / "favorites"
+        favorites_dir.mkdir()
+        (favorites_dir / "test-favorite.sql").write_text(
+            "-- title: 我的测试收藏\n-- connectionId: e2e-sqlite\nSELECT 999 AS fav_test",
+            encoding="utf-8",
+        )
+        favorite_sql = "SELECT 999 AS fav_test"
+        favorite_expected = "999"
+        favorite_run = query_steps(favorite_sql)
+        to_favorites = tap(10.3, "query-library-favorites-toggle")
+        to_snippets = tap(12, "query-sidebar-tab-snippets")
 
-        def check(tree, panel):
+        def check(tree, panels, expected):
             for kind in ("favorites", "history", "snippets"):
                 key = f"query-{kind}-panel"
-                if kind == panel:
+                if kind in panels:
                     self.expect_rendered(tree, key=key)
                 else:
                     self.assertFalse(visible(tree, key=key))
             self.expect_rendered(tree, text=expected, within="result-cell-0-0")
-            self.expect_rendered(tree, key="query-sidebar-tab-favorites")
+            self.expect_rendered(tree, key="query-library-favorites-toggle")
 
-        favorites = self.replay([*execute, to_history, to_favorites], until=13.2)
-        check(favorites, "favorites")
-        snippets = self.replay([*execute, to_history, to_favorites, to_snippets], until=15.3)
-        check(snippets, "snippets")
-        history = self.replay([
-            *execute, to_history, to_favorites, to_snippets, back_to_history,
-        ], until=18)
-        check(history, "history")
-        self.expect_rendered(history, text=sql.rstrip(";"), within="query-history-entry-0")
+        favorites_snap = (
+            self.artifacts / "query-library-favorites-1280x900-native.png"
+            if self.artifacts else None
+        )
+        favorites = self.replay(
+            [*favorite_run, to_favorites], until=11.7,
+            size="1280x900", theme=THEME_MODE, snap=favorites_snap,
+        )
+        check(favorites, {"favorites"}, favorite_expected)
+        self.expect_rendered(favorites, text="我的测试收藏", within="query-favorites-panel")
+        self.expect_rendered(
+            favorites,
+            key="query-favorites-root-path",
+            within="query-favorites-panel",
+        )
+        self.expect_rendered(
+            favorites,
+            key="favorite-sql-0",
+            text="SELECT 999 AS fav_test",
+            within="query-favorites-panel",
+        )
+        delete_button = next(
+            node for node in favorites["elements"] if node.get("key") == "favorite-delete-0"
+        )
+        self.assertEqual(delete_button["opacity"], 0.0)
+        hovered_favorite = self.replay(
+            [*favorite_run, to_favorites,
+             {"t": 10.8, "type": "move", "key": "query-favorite-test-favorite"}],
+            until=11.1,
+            size="1280x900",
+            theme=THEME_MODE,
+        )
+        self.expect_rendered(
+            hovered_favorite,
+            key="favorite-delete-0",
+            within="query-favorites-panel",
+        )
+        deleted_favorite = self.replay(
+            [*favorite_run, to_favorites,
+             {"t": 10.8, "type": "move", "key": "query-favorite-test-favorite"},
+             tap(11.1, "favorite-delete-0")],
+            until=12.3,
+            size="1280x900",
+            theme=THEME_MODE,
+        )
+        self.expect_rendered(deleted_favorite, text=favorite_expected, within="result-cell-0-0")
+        self.assertFalse(visible(deleted_favorite, key="favorite-title-0"))
+        trashed = list((favorites_dir / ".trash").glob("*__test-favorite.sql"))
+        self.assertEqual(len(trashed), 1)
+        self.assertEqual(trashed[0].read_text(encoding="utf-8"),
+                         "-- title: 我的测试收藏\n-- connectionId: e2e-sqlite\n"
+                         "SELECT 999 AS fav_test")
+        snippets_snap = (
+            self.artifacts / "query-library-snippets-1280x900-native.png"
+            if self.artifacts else None
+        )
+        snippets = self.replay(
+            [*favorite_run, to_favorites, to_snippets], until=13.5,
+            size="1280x900", theme=THEME_MODE, snap=snippets_snap,
+        )
+        check(snippets, {"snippets"}, favorite_expected)
+        self.expect_rendered(snippets, key="query-snippets-empty")
+        snippet_menu_snap = (
+            self.artifacts / "query-snippet-menu-1280x900-native.png"
+            if self.artifacts else None
+        )
+        snippet_menu = self.replay(
+            [*favorite_run, tap(10.3, "editor-snippets-button")], until=11.7,
+            size="1280x900", theme=THEME_MODE, snap=snippet_menu_snap,
+        )
+        self.expect_rendered(snippet_menu, key="snippet-menu")
+        self.expect_rendered(snippet_menu, key="snippet-select-all")
 
-        concealed = self.replay(execute, until=10)
+        history_sql = "SELECT 456 AS qh_marker_b;"
+        history_expected = "456"
+        history_steps = [
+            *query_steps("SELECT 'main' AS current_database;"),
+            *fill(10.2, "sql-editor-scroll", "SELECT 123 AS qh_marker_a;"),
+            tap(13.7, "sql-run"),
+            *fill(15.2, "sql-editor-scroll", history_sql),
+            tap(18.7, "sql-run"),
+            tap(21, "query-library-history-toggle"),
+        ]
+        history_snap = (
+            self.artifacts / "query-library-history-1280x900-native.png"
+            if self.artifacts else None
+        )
+        history = self.replay(
+            history_steps, until=22.4, size="1280x900", theme=THEME_MODE, snap=history_snap,
+        )
+        check(history, {"history"}, history_expected)
+        self.expect_rendered(history, key="query-history-list")
+        for sql in ("SELECT 456 AS qh_marker_b", "SELECT 123 AS qh_marker_a",
+                    "SELECT 'main' AS current_database"):
+            self.expect_rendered(history, text=sql, within="query-history-list")
+
+        concealed = self.replay(favorite_run, until=10)
         self.assertFalse(visible(concealed, key="query-sidebar-pane"))
         self.assertFalse(visible(concealed, key="splitter:query-sidebar-width"))
-        self.expect_rendered(concealed, text=expected, within="result-cell-0-0")
-        for kind in ("favorites", "history", "snippets"):
-            self.expect_rendered(concealed, key=f"query-library-{kind}-toggle")
-        closed = self.replay([*execute, to_history, tap(12, "query-library-history-toggle")], until=13.2)
+        self.expect_rendered(concealed, text=favorite_expected, within="result-cell-0-0")
+        for key in (
+            "query-library-favorites-toggle",
+            "query-library-history-toggle",
+            "editor-snippets-button",
+        ):
+            self.expect_rendered(concealed, key=key)
+        closed = self.replay([
+            *query_steps(history_sql), tap(10.3, "query-library-history-toggle"),
+            tap(12, "query-library-history-toggle"),
+        ], until=13.2)
         self.assertFalse(visible(closed, key="query-sidebar-pane"))
         self.assertFalse(visible(closed, key="query-history-panel"))
-        self.expect_rendered(closed, text=expected, within="result-cell-0-0")
+        self.expect_rendered(closed, text=history_expected, within="result-cell-0-0")

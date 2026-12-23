@@ -59,7 +59,7 @@ use std::collections::BTreeMap;
 
 use crate::support::value_presentation::column_presentation::ColumnSourceBase;
 use crate::support::value_presentation::column_presentation::{
-    ColumnPresentationOverrideValidation, validate_column_presentation_override,
+    validate_column_presentation_override, ColumnPresentationOverrideValidation,
 };
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
 use crate::support::value_presentation::contracts::ColumnPresentationOverride;
@@ -77,8 +77,7 @@ pub const MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES: usize = 200;
 /// source identity, and a misspelled key must never hit the wrong column
 /// after a restart.
 fn is_valid_column_override_key(key: &str) -> bool {
-    let Ok(serde_json::Value::Array(parts)) = serde_json::from_str::<serde_json::Value>(key)
-    else {
+    let Ok(serde_json::Value::Array(parts)) = serde_json::from_str::<serde_json::Value>(key) else {
         return false;
     };
     if parts.len() != 5 {
@@ -157,17 +156,14 @@ pub fn with_column_override(
         stored.column_overrides = Some(next);
         return stored;
     }
-    let validated = validate_column_presentation_override(&serde_json::to_value(override_value)
-        .unwrap_or(serde_json::Value::Null));
+    let validated = validate_column_presentation_override(
+        &serde_json::to_value(override_value).unwrap_or(serde_json::Value::Null),
+    );
     let ColumnPresentationOverrideValidation::Ok(validated) = validated else {
         return stored.clone();
     };
-    if let Some(existing) = current.get(&key) {
-        let existing_json = serde_json::to_value(existing).expect("serializable");
-        let validated_json = serde_json::to_value(&validated).expect("serializable");
-        if existing_json == validated_json {
-            return stored.clone();
-        }
+    if current.get(&key) == Some(&validated) {
+        return stored.clone();
     }
     if !current.contains_key(&key) && current.len() >= MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES {
         return stored.clone();
@@ -202,22 +198,19 @@ pub struct SaveColumnOverrideInput<'a> {
     pub column_name: &'a str,
     pub override_value: &'a ColumnPresentationOverride,
     pub session: &'a mut ColumnPresentationSession,
-    pub persist:
-        &'a mut dyn FnMut(ValuePresentationSettingsUpdate) -> Result<(), ()>,
+    pub persist: &'a mut dyn FnMut(ValuePresentationSettingsUpdate) -> Result<(), ()>,
 }
 
 /// Save one column's override: optimistic session write → persist via
 /// the updater → clear the session entry on success. Never panics; every
 /// failure path returns its reason (see the module header's road).
-pub fn save_column_override(
-    input: &mut SaveColumnOverrideInput<'_>,
-) -> SaveColumnOverrideResult {
+pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColumnOverrideResult {
     let Some(source) = input.source else {
         return Err(SaveColumnOverrideReason::NoSource);
     };
-    let validated =
-        validate_column_presentation_override(&serde_json::to_value(input.override_value)
-            .unwrap_or(serde_json::Value::Null));
+    let validated = validate_column_presentation_override(
+        &serde_json::to_value(input.override_value).unwrap_or(serde_json::Value::Null),
+    );
     let validated = match validated {
         ColumnPresentationOverrideValidation::Ok(validated) => validated,
         ColumnPresentationOverrideValidation::Err(_) => {
@@ -251,21 +244,17 @@ pub fn save_column_override(
         .session
         .set_column_override(source, input.column_name, &validated);
 
-    let next = with_column_override(
-        input.stored,
-        source,
-        input.column_name,
-        &validated,
-    );
-    let changed = serde_json::to_value(&next).expect("serializable")
-        != serde_json::to_value(input.stored).expect("serializable");
+    let next = with_column_override(input.stored, source, input.column_name, &validated);
+    let changed = next != *input.stored;
     if !changed {
         // No change (identical value, or deleting a missing entry): no
         // persistence write, but the optimistic session entry must still
         // be cleared — a residual entry equal to the stored value would
         // shadow the persisted value and inflate the merged snapshot's
         // revision (T10-BUG-001).
-        input.session.clear_column_override(source, input.column_name);
+        input
+            .session
+            .clear_column_override(source, input.column_name);
         return Ok(());
     }
     // T11: hand the store the "this column's override" path only; the
@@ -282,6 +271,8 @@ pub fn save_column_override(
     }
     // Success: clear the same key's session entry so the session value
     // cannot shadow the persisted one.
-    input.session.clear_column_override(source, input.column_name);
+    input
+        .session
+        .clear_column_override(source, input.column_name);
     Ok(())
 }

@@ -38,6 +38,8 @@ const pack = {
   'migration.verdict.requiresReconcile':
     'Verify the target against the recorded boundaries before applying anything else.',
   'migration.verdict.resumeThrough': 'Recovery may resume through boundary #',
+  'migration.prefillScopeUnavailable':
+    'The selected database or schema differs from the saved connection scope. Edit the connection settings or pick a source.',
   'migration.verdict.rereview': 'Review a new plan',
   // An unreconciled run must be verified read-only first. A fresh
   // review mints a new planId, so one click here would be a second write over a
@@ -49,8 +51,7 @@ const pack = {
   'migration.progress.counts': 'Read / converted / attempted / committed / unknown',
   // Intent is not outcome. Each disposition names where the run stopped.
   'migration.cancel.none': 'No cancel was requested.',
-  'migration.cancel.notStarted':
-    'Cancel was requested before the run started; nothing was written.',
+  'migration.cancel.notStarted': 'Cancel was recorded, but no committed boundary is confirmed.',
   'migration.cancel.requestedInFlight':
     'Cancel was requested while the run was in flight. The stopping point is not known yet — check the verdict below.',
   'migration.cancel.settledPartially':
@@ -349,7 +350,8 @@ const pack = {
   'transfer.job.attachedTitle': 'Data Transfer jobs already running',
   'transfer.job.restoredTitle': 'Previous Data Transfer result',
   'transfer.job.detailsLoading': 'Loading the saved transfer report…',
-  'transfer.job.detailsUnavailable': 'The saved report is unavailable; verify the target before retrying.',
+  'transfer.job.detailsUnavailable':
+    'The saved report is unavailable; verify the target before retrying.',
   'transfer.job.queued': 'Transfer queued',
   'transfer.job.running': 'Transfer running',
   'transfer.back': 'Back',

@@ -46,8 +46,8 @@
 //! and stops that job's hydration exactly like the `catch`.
 
 use crate::commands::schema_diff::wire::{
-    JobRecoveryVerdictVm, SchemaDiffJobAcceptedVm, SchemaDiffJobDetailsVm, SchemaDiffJobViewVm,
-    parse_job_views,
+    parse_job_views, JobRecoveryVerdictVm, SchemaDiffJobAcceptedVm, SchemaDiffJobDetailsVm,
+    SchemaDiffJobViewVm,
 };
 use crate::commands::schema_diff::SchemaDiffJobUpdateVm;
 use crate::views::data_transfer::data_transfer_attached_jobs::JobState;
@@ -119,9 +119,15 @@ enum HydratePhase {
     ListingJobs,
     /// Draining the ordered detail reads (hydration + poll share the
     /// read channel).
-    Reading { queue: Vec<String>, active_job: Option<String> },
+    Reading {
+        queue: Vec<String>,
+        active_job: Option<String>,
+    },
     /// Polling the active job until it leaves queued/running.
-    Polling { job_id: String, next_poll_at_ms: i64 },
+    Polling {
+        job_id: String,
+        next_poll_at_ms: i64,
+    },
 }
 
 /// React `wait`-free 1s poll cadence (the `setTimeout(…, 1000)`).
@@ -242,7 +248,11 @@ impl SchemaDiffJobLifecycle {
     /// A `getJobDetails` answer (hydration or poll): observe it, advance
     /// the read queue; when the queue drains, an active job arms the
     /// 1000ms poll, else the hydration finishes.
-    pub fn on_details(&mut self, now_ms: i64, details: SchemaDiffJobDetailsVm) -> Vec<LifecycleEffect> {
+    pub fn on_details(
+        &mut self,
+        now_ms: i64,
+        details: SchemaDiffJobDetailsVm,
+    ) -> Vec<LifecycleEffect> {
         self.observe(details);
         if let HydratePhase::Reading { queue, active_job } = &mut self.hydrate {
             if !queue.is_empty() {
@@ -251,7 +261,10 @@ impl SchemaDiffJobLifecycle {
             if queue.is_empty() {
                 if let Some(job_id) = active_job.take() {
                     let until = now_ms + SCHEMA_DIFF_JOB_POLL_MS;
-                    self.hydrate = HydratePhase::Polling { job_id, next_poll_at_ms: until };
+                    self.hydrate = HydratePhase::Polling {
+                        job_id,
+                        next_poll_at_ms: until,
+                    };
                     return vec![LifecycleEffect::Wait { until_ms: until }];
                 }
                 self.hydrate = HydratePhase::Idle;
@@ -270,7 +283,10 @@ impl SchemaDiffJobLifecycle {
             }
             if queue.is_empty() {
                 if let Some(job_id) = active_job.take() {
-                    self.hydrate = HydratePhase::Polling { job_id: job_id.clone(), next_poll_at_ms: 0 };
+                    self.hydrate = HydratePhase::Polling {
+                        job_id: job_id.clone(),
+                        next_poll_at_ms: 0,
+                    };
                     return vec![LifecycleEffect::GetJobDetails(job_id)];
                 }
                 self.hydrate = HydratePhase::Idle;
@@ -281,7 +297,11 @@ impl SchemaDiffJobLifecycle {
 
     /// The clock tick: a due poll re-fires the read.
     pub fn tick(&mut self, now_ms: i64) -> Vec<LifecycleEffect> {
-        if let HydratePhase::Polling { job_id, next_poll_at_ms } = &self.hydrate {
+        if let HydratePhase::Polling {
+            job_id,
+            next_poll_at_ms,
+        } = &self.hydrate
+        {
             if now_ms >= *next_poll_at_ms {
                 let job_id = job_id.clone();
                 return vec![LifecycleEffect::GetJobDetails(job_id)];
@@ -293,10 +313,18 @@ impl SchemaDiffJobLifecycle {
     /// A poll read's answer while polling: still active re-arms the 1000ms
     /// wait; terminal stops the loop. (`on_details` handles the observe +
     /// reading-queue side; this is the polling transition.)
-    pub fn on_poll_details(&mut self, now_ms: i64, details: &SchemaDiffJobDetailsVm) -> Vec<LifecycleEffect> {
+    pub fn on_poll_details(
+        &mut self,
+        now_ms: i64,
+        details: &SchemaDiffJobDetailsVm,
+    ) -> Vec<LifecycleEffect> {
         let view = &details.details;
         let active = matches!(view.state, JobState::Queued | JobState::Running);
-        if let HydratePhase::Polling { job_id, next_poll_at_ms } = &mut self.hydrate {
+        if let HydratePhase::Polling {
+            job_id,
+            next_poll_at_ms,
+        } = &mut self.hydrate
+        {
             if *job_id != view.job_id {
                 return Vec::new();
             }
@@ -314,10 +342,7 @@ impl SchemaDiffJobLifecycle {
     /// outcome starts `requested` and the host's answer lands in
     /// [`Self::on_cancel_acknowledged`] / [`Self::on_cancel_error`].
     pub fn request_cancel(&mut self) -> Option<LifecycleEffect> {
-        let active = self
-            .current_job
-            .as_ref()
-            .is_some_and(|job| job.is_active());
+        let active = self.current_job.as_ref().is_some_and(|job| job.is_active());
         if !active {
             return None;
         }

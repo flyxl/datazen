@@ -1,7 +1,10 @@
 use crate::html_sanitizer::types::{decode_entities, is_void_tag, HtmlNode};
 
 fn escape_text(value: &str) -> String {
-    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn escape_attr(value: &str) -> String {
@@ -35,7 +38,10 @@ fn parse_attributes(input: &str, mut index: usize) -> (Vec<(String, String)>, us
         }
         let name_start = index;
         while index < bytes.len()
-            && !matches!(bytes[index], b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'=' | b'/' | b'>')
+            && !matches!(
+                bytes[index],
+                b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'=' | b'/' | b'>'
+            )
         {
             index += 1;
         }
@@ -124,7 +130,10 @@ fn parse_nodes(input: &str, position: &mut usize, stop_tag: Option<&str>) -> Vec
             let start = *position + 1;
             let mut end = start;
             while end < bytes.len()
-                && !matches!(bytes[end], b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'/' | b'>')
+                && !matches!(
+                    bytes[end],
+                    b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'/' | b'>'
+                )
             {
                 end += 1;
             }
@@ -141,7 +150,11 @@ fn parse_nodes(input: &str, position: &mut usize, stop_tag: Option<&str>) -> Vec
             } else {
                 parse_nodes(input, position, Some(&tag))
             };
-            out.push(HtmlNode::Element { tag, attrs, children });
+            out.push(HtmlNode::Element {
+                tag,
+                attrs,
+                children,
+            });
             continue;
         }
         let character = input[*position..].chars().next().unwrap_or('\0');
@@ -170,7 +183,11 @@ pub fn serialize_html(nodes: &[HtmlNode]) -> String {
                 out.push_str(value);
                 out.push_str("-->");
             }
-            HtmlNode::Element { tag, attrs, children } => {
+            HtmlNode::Element {
+                tag,
+                attrs,
+                children,
+            } => {
                 out.push('<');
                 out.push_str(tag);
                 for (name, value) in attrs {
@@ -219,9 +236,13 @@ mod tests {
     fn void_and_self_closing_tags_have_no_children() {
         let nodes = parse_html("<br><img src='a'/><custom/>");
         assert_eq!(nodes.len(), 3);
-        assert!(matches!(&nodes[0], HtmlNode::Element { tag, children, .. } if tag == "br" && children.is_empty()));
+        assert!(
+            matches!(&nodes[0], HtmlNode::Element { tag, children, .. } if tag == "br" && children.is_empty())
+        );
         assert!(matches!(&nodes[1], HtmlNode::Element { tag, .. } if tag == "img"));
-        assert!(matches!(&nodes[2], HtmlNode::Element { tag, children, .. } if tag == "custom" && children.is_empty()));
+        assert!(
+            matches!(&nodes[2], HtmlNode::Element { tag, children, .. } if tag == "custom" && children.is_empty())
+        );
     }
 
     #[test]

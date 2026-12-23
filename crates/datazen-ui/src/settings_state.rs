@@ -126,39 +126,59 @@ impl AppState {
     /// `appearance` or `mcpServer`; invalid ids fall back to `general`.
     pub fn set_settings_section(&mut self, section: &str) {
         self.appearance_select = None;
+        self.native_driver_settings_error = None;
         self.settings_content.close_select();
         crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
         self.retire_native_startup_diagnostics();
         crate::views::native_time_display_live::retire(self);
+        if section == "editor" {
+            if let Some(keymap) = self.desktop.native_keymap_settings() {
+                self.settings_content.mirror.keymap_preset = keymap.preset.as_str().to_owned();
+                self.settings_content.mirror.custom_keymap = keymap.custom.into_iter().collect();
+                self.settings_content
+                    .sync_edits_from_mirror(cfg!(target_os = "macos"));
+            }
+        }
         if section == "dataBrowsing" {
             self.desktop.refresh_native_time_display_settings();
+            crate::views::native_data_browsing_settings::refresh(self);
         }
         if section == "logging" {
             let status = self.desktop.read_native_startup_diagnostics();
-            self.settings_content.native_startup_diagnostics.replace(status);
+            self.settings_content
+                .native_startup_diagnostics
+                .replace(status);
         }
         self.settings_content.native_logging_route = if section == "logging" {
             self.desktop.read_native_logging_level()
         } else {
             None
         };
-        self.settings_content.pool_default_route =
-            if section == "dataBrowsing" {
-                self.desktop.read_native_new_profile_pool_default()
-            } else {
-                Ok(None)
-            };
-
-        if section == "ai" {
-            self.refresh_native_ai_profiles();
+        self.settings_content.native_log_path_route = if section == "logging" {
+            self.desktop.read_native_log_path()
         } else {
-            self.retire_native_skill_inventory();
-            self.retire_native_ai_profile_dialog();
+            None
+        };
+        self.settings_content.native_log_path_error = None;
+        self.settings_content.native_log_directory_error = None;
+        if let Some(Ok(path)) = &self.settings_content.native_log_path_route {
+            self.settings_content.default_log_path = Some(path.default.clone());
+            self.settings_content.mirror.log_path = path.configured.clone();
+            self.settings_content.log_path_edit = rune::TextEdit::new(path.configured.clone());
         }
-        self.installed_language_packs = if section == "general" && self.active == crate::types::Section::Settings {
-            Some(self.desktop.read_native_installed_language_packs())
-        } else { None };
+        self.settings_content.pool_default_route = if section == "dataBrowsing" {
+            self.desktop.read_native_new_profile_pool_default()
+        } else {
+            Ok(None)
+        };
+
+        self.installed_language_packs =
+            if section == "general" && self.active == crate::types::Section::Settings {
+                Some(self.desktop.read_native_installed_language_packs())
+            } else {
+                None
+            };
         if section != "appearance" || self.active != crate::types::Section::Settings {
             self.appearance_error = None;
         }
@@ -182,13 +202,41 @@ impl AppState {
         if section == "mcpServer" {
             self.native_mcp_launch_permission = self.desktop.native_mcp_launch_permission();
         }
+        if section == "mcpServer"
+            && self.active == crate::types::Section::Settings
+            && self.desktop.supports_native_mcp_server_settings()
+        {
+            crate::views::settings::mcp_server_live::enter(self);
+        } else {
+            self.native_mcp_settings = Default::default();
+        }
         self.mcp_stdio_editor = Default::default();
         self.native_mcp_inventory = if section == "mcpClient" {
             Some(self.desktop.read_native_mcp_client_inventory())
         } else {
             None
         };
+        if section == "mcpClient" && self.active == crate::types::Section::Settings {
+            crate::views::settings::mcp_client_live::enter(self);
+        } else {
+            self.native_mcp_client = Default::default();
+        }
         self.settings_content.select_section(section);
+        if section == "appearance" && self.desktop.supports_native_theme_packs() {
+            if !self.wapps_loaded || self.desktop.wapp_listing_is_read_only() {
+                self.fetch_wapps();
+            }
+            self.sync_native_theme_pack();
+        }
+        if section == "ai" {
+            // The AI refresh checks settings_section() to establish ownership.
+            // Select the route first so the first mount reads memory entries,
+            // skills and bridge state instead of appearing empty until manual refresh.
+            self.refresh_native_ai_profiles();
+        } else {
+            self.retire_native_skill_inventory();
+            self.retire_native_ai_profile_dialog();
+        }
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         self.sync_general_locale_entry();
     }
@@ -207,7 +255,9 @@ impl AppState {
         if self.general_locale_entry.mounted.is_some() {
             return;
         }
-        let Some(generation) = self.general_locale_entry.next.checked_add(1) else { return; };
+        let Some(generation) = self.general_locale_entry.next.checked_add(1) else {
+            return;
+        };
         self.general_locale_entry.next = generation;
         self.general_locale_entry.mounted = Some(generation);
         if self.desktop.begin_native_general_locale_entry(generation) {
@@ -241,8 +291,11 @@ impl AppState {
             return false;
         }
         let (Some(generation), Some(deadline)) = (
-            self.general_locale_entry.mounted, self.general_locale_entry.deadline,
-        ) else { return false; };
+            self.general_locale_entry.mounted,
+            self.general_locale_entry.deadline,
+        ) else {
+            return false;
+        };
         let now = std::time::Instant::now();
         if now >= deadline {
             self.clear_general_locale_entry();
@@ -255,7 +308,11 @@ impl AppState {
                 return true;
             }
         }
-        tx.wake_after(deadline.saturating_duration_since(now).min(std::time::Duration::from_millis(35)));
+        tx.wake_after(
+            deadline
+                .saturating_duration_since(now)
+                .min(std::time::Duration::from_millis(35)),
+        );
         false
     }
 
@@ -301,16 +358,21 @@ impl AppState {
 
     /// The font size used by both the Settings slider and the mounted SQL editor.
     pub fn editor_font_size(&self) -> u32 {
-        self.ui_settings().into_iter().find_map(|setting| match setting {
-            Setting::EditorFontSize { points } if setting.validate().is_ok() => Some(points),
-            _ => None,
-        }).unwrap_or(datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE)
+        self.ui_settings()
+            .into_iter()
+            .find_map(|setting| match setting {
+                Setting::EditorFontSize { points } if setting.validate().is_ok() => Some(points),
+                _ => None,
+            })
+            .unwrap_or(datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE)
     }
 
     pub(crate) fn save_editor_font_size(&mut self, points: u32) {
         // A held drag can report the same step more than once.
         if points != self.editor_font_size() {
-            self.settings_error = self.write_ui_setting(Setting::EditorFontSize { points }).err();
+            self.settings_error = self
+                .write_ui_setting(Setting::EditorFontSize { points })
+                .err();
         }
     }
 
@@ -334,10 +396,13 @@ impl AppState {
     }
 
     pub(crate) fn editor_font_family(&self) -> datazen_ui_api::EditorFontFamily {
-        self.ui_settings().into_iter().find_map(|setting| match setting {
-            Setting::EditorFontFamily { family } => Some(family),
-            _ => None,
-        }).unwrap_or_default()
+        self.ui_settings()
+            .into_iter()
+            .find_map(|setting| match setting {
+                Setting::EditorFontFamily { family } => Some(family),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn save_editor_font_family(&mut self, family: datazen_ui_api::EditorFontFamily) {
@@ -347,34 +412,69 @@ impl AppState {
         self.settings_content.close_select();
         // An explicit choice replaces a previously unrecognized React CSS family;
         // simply opening Settings or reading the fallback never changes the file.
-        self.settings_error = self.write_ui_setting(Setting::EditorFontFamily { family }).err();
+        self.settings_error = self
+            .write_ui_setting(Setting::EditorFontFamily { family })
+            .err();
     }
 
-    pub(crate) fn editor_completion_quote_policy(&self) -> datazen_ui_api::NativeEditorCompletionQuotePolicy {
-        self.ui_settings().into_iter().find_map(|setting| match setting {
-            Setting::EditorCompletionQuotePolicy { policy } => Some(policy),
-            _ => None,
-        }).unwrap_or_default()
+    pub(crate) fn editor_completion_quote_policy(
+        &self,
+    ) -> datazen_ui_api::NativeEditorCompletionQuotePolicy {
+        self.ui_settings()
+            .into_iter()
+            .find_map(|setting| match setting {
+                Setting::EditorCompletionQuotePolicy { policy } => Some(policy),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn save_editor_completion_quote_policy(
-        &mut self, policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+        &mut self,
+        policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
     ) {
         if self.active != crate::types::Section::Settings || self.settings_section() != "editor" {
             return;
         }
         self.settings_content.close_select();
         if policy != self.editor_completion_quote_policy() {
-            self.settings_error = self.write_ui_setting(Setting::EditorCompletionQuotePolicy { policy }).err();
+            self.settings_error = self
+                .write_ui_setting(Setting::EditorCompletionQuotePolicy { policy })
+                .err();
+            self.sql.completion_close();
+        }
+    }
+
+    pub(crate) fn editor_completion_include_table_prefix(&self) -> bool {
+        self.ui_settings()
+            .into_iter()
+            .find_map(|setting| match setting {
+                Setting::EditorCompletionIncludeTablePrefix { enabled } => Some(enabled),
+                _ => None,
+            })
+            .unwrap_or(true)
+    }
+
+    pub(crate) fn save_editor_completion_include_table_prefix(&mut self, enabled: bool) {
+        if !self.on_editor_settings() {
+            return;
+        }
+        if enabled != self.editor_completion_include_table_prefix() {
+            self.settings_error = self
+                .write_ui_setting(Setting::EditorCompletionIncludeTablePrefix { enabled })
+                .err();
             self.sql.completion_close();
         }
     }
 
     pub(crate) fn sql_syntax_theme(&self) -> datazen_ui_api::SqlSyntaxTheme {
-        self.ui_settings().into_iter().find_map(|setting| match setting {
-            Setting::SqlSyntaxTheme { theme } => Some(theme),
-            _ => None,
-        }).unwrap_or_default()
+        self.ui_settings()
+            .into_iter()
+            .find_map(|setting| match setting {
+                Setting::SqlSyntaxTheme { theme } => Some(theme),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn save_sql_syntax_theme(&mut self, theme: datazen_ui_api::SqlSyntaxTheme) {
@@ -383,13 +483,24 @@ impl AppState {
         }
         self.settings_content.close_select();
         if theme != self.sql_syntax_theme() {
-            self.settings_error = self.write_ui_setting(Setting::SqlSyntaxTheme { theme }).err();
+            self.settings_error = self
+                .write_ui_setting(Setting::SqlSyntaxTheme { theme })
+                .err();
         }
     }
 
-    pub(crate) fn save_fk_prediction(&mut self, expected: datazen_ui_api::NativeFkPrediction, enabled: bool) -> Result<(), String> {
+    pub(crate) fn save_fk_prediction(
+        &mut self,
+        expected: datazen_ui_api::NativeFkPrediction,
+        enabled: bool,
+    ) -> Result<(), String> {
         self.desktop.save_native_fk_prediction(expected, enabled)?;
-        if expected.enabled != enabled && matches!(self.er_metadata, crate::views::er::metadata::State::Ready(..)) {
+        if expected.enabled != enabled
+            && matches!(
+                self.er_metadata,
+                crate::views::er::metadata::State::Ready(..)
+            )
+        {
             self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
         }
         Ok(())
@@ -442,6 +553,58 @@ impl AppState {
         }
     }
 
+    /// Persist one field that the admitted Native driver contribution declares.
+    /// Both this view boundary and the adapter validate the field before write.
+    pub(crate) fn write_native_driver_boolean_setting(
+        &mut self,
+        driver_id: &str,
+        setting_key: &str,
+        enabled: bool,
+    ) {
+        self.write_native_driver_setting_value(
+            driver_id,
+            setting_key,
+            serde_json::Value::Bool(enabled),
+        );
+    }
+
+    pub(crate) fn write_native_driver_setting_value(
+        &mut self,
+        driver_id: &str,
+        setting_key: &str,
+        value: serde_json::Value,
+    ) {
+        if self.active != crate::types::Section::Settings || self.settings_section() != "extensions"
+        {
+            return;
+        }
+        let declared = self
+            .desktop
+            .native_driver_settings_contributions()
+            .iter()
+            .any(|contribution| {
+                contribution.driver_id == driver_id
+                    && contribution.entries.iter().any(|entry| {
+                        entry.boolean_setting_key == Some(setting_key)
+                            || entry
+                                .choice
+                                .is_some_and(|choice| choice.setting_key == setting_key)
+                    })
+            });
+        if !declared {
+            self.native_driver_settings_error =
+                Some("This driver setting is not available in the current build.".into());
+            return;
+        }
+        match self
+            .desktop
+            .write_native_driver_setting(driver_id, setting_key, value)
+        {
+            Ok(()) => self.native_driver_settings_error = None,
+            Err(error) => self.native_driver_settings_error = Some(error),
+        }
+    }
+
     /// One persisted layout size in points (L1), read from the settings in
     /// force. `None` means the region has never been resized: the caller
     /// applies its default.
@@ -489,10 +652,8 @@ impl AppState {
 
     /// L4: navigator panel width in points, clamped to its resizable range.
     pub fn navigator_width(&self) -> u32 {
-        let w = self
-            .layout_size(NAVIGATOR_WIDTH_KEY)
-            .unwrap_or(NAVIGATOR_WIDTH_DEFAULT);
-        w.clamp(NAVIGATOR_WIDTH_MIN, NAVIGATOR_WIDTH_MAX)
+        crate::splitter::splitter_size(self, NAVIGATOR_WIDTH_KEY, NAVIGATOR_WIDTH_DEFAULT)
+            .clamp(NAVIGATOR_WIDTH_MIN, NAVIGATOR_WIDTH_MAX)
     }
 
     /// The table page size from the settings in force (fallback: the built-in 25).
@@ -526,10 +687,14 @@ impl AppState {
             }
             h
         }
-        let scoped_view = self.selected_bound_table().filter(|target|
-            target.table == table && self.selected_bound_view());
+        let scoped_view = self
+            .selected_bound_table()
+            .filter(|target| target.table == table && self.selected_bound_view());
         let identity = if let Some(target) = scoped_view {
-            format!("{}\0{}\0{}\0{}\0{}", target.connection, target.database, target.schema, table, column)
+            format!(
+                "{}\0{}\0{}\0{}\0{}",
+                target.connection, target.database, target.schema, table, column
+            )
         } else {
             format!("{}\0{}\0{}", self.colw_scope(), table, column)
         };
@@ -619,12 +784,20 @@ impl AppState {
     /// Persist the React theme mode. The host writes one scalar setting;
     /// System is the honest "no override" choice, not a forced dark/light.
     pub(crate) fn save_theme_mode(&mut self, mode: ThemeMode) {
-        let error = self.write_ui_setting(Setting::ThemeMode { mode: mode.as_str().to_owned() }).err();
+        let error = self
+            .write_ui_setting(Setting::ThemeMode {
+                mode: mode.as_str().to_owned(),
+            })
+            .err();
         #[cfg(target_os = "macos")]
         if error.is_none() {
             self.apply_macos_appearance(mode);
+            if let Some(handle) = self.native_app_handle.as_ref() {
+                crate::views::shell_menu::refresh_tools(handle, self.desktop.as_ref());
+            }
         }
-        if self.active == crate::types::Section::Settings && self.settings_section() == "appearance" {
+        if self.active == crate::types::Section::Settings && self.settings_section() == "appearance"
+        {
             self.appearance_error = error;
         } else {
             self.settings_error = error;

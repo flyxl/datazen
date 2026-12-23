@@ -116,11 +116,16 @@ impl UseMigrationJobHydration {
         self.watches = result
             .active_jobs
             .iter()
-            .map(|job| Watch { job_id: job.job_id.clone(), stopped: false })
+            .map(|job| Watch {
+                job_id: job.job_id.clone(),
+                stopped: false,
+            })
             .collect();
         self.watches
             .iter()
-            .map(|w| HydrationEffect::WatchJob { job_id: w.job_id.clone() })
+            .map(|w| HydrationEffect::WatchJob {
+                job_id: w.job_id.clone(),
+            })
             .collect()
     }
 
@@ -137,17 +142,18 @@ impl UseMigrationJobHydration {
     /// stop the watch when the job left queued/running. `None` when
     /// the loop was already cancelled — no state may change after
     /// unmount.
-    pub fn on_watch_update(
-        &mut self,
-        latest: MigrationJobViewVm,
-    ) -> Option<Vec<HydrationEffect>> {
+    pub fn on_watch_update(&mut self, latest: MigrationJobViewVm) -> Option<Vec<HydrationEffect>> {
         if self.cancelled {
             return None;
         }
         // `setHydration(current => current ? update… : current)`.
         if let Some(current) = self.hydration.take() {
-            self.hydration = Some(crate::hooks::migration_job_hydration_helpers::
-                update_migration_job_projection(&current, latest.clone()));
+            self.hydration = Some(
+                crate::hooks::migration_job_hydration_helpers::update_migration_job_projection(
+                    &current,
+                    latest.clone(),
+                ),
+            );
         }
         // The terminal stop: once, and only for a watched job.
         let mut effects = Vec::new();
@@ -155,7 +161,9 @@ impl UseMigrationJobHydration {
             if let Some(watch) = self.watches.iter_mut().find(|w| w.job_id == latest.job_id) {
                 if !watch.stopped {
                     watch.stopped = true;
-                    effects.push(HydrationEffect::StopWatch { job_id: latest.job_id.clone() });
+                    effects.push(HydrationEffect::StopWatch {
+                        job_id: latest.job_id.clone(),
+                    });
                 }
             }
         }
@@ -172,7 +180,9 @@ impl UseMigrationJobHydration {
             .filter(|w| !w.stopped)
             .map(|w| {
                 w.stopped = true;
-                HydrationEffect::StopWatch { job_id: w.job_id.clone() }
+                HydrationEffect::StopWatch {
+                    job_id: w.job_id.clone(),
+                }
             })
             .collect()
     }
@@ -250,7 +260,9 @@ mod tests {
         let effects = hook.on_hydrated(hydrated_with_active());
         assert_eq!(
             effects,
-            vec![HydrationEffect::WatchJob { job_id: "transfer-apply-1".to_owned() }]
+            vec![HydrationEffect::WatchJob {
+                job_id: "transfer-apply-1".to_owned()
+            }]
         );
         // The interval the watch must use (the React test's
         // `expect.objectContaining({ intervalMs: 2000 })`).
@@ -273,7 +285,9 @@ mod tests {
         let effects = hook.on_watch_update(terminal.clone()).expect("applied");
         assert_eq!(
             effects,
-            vec![HydrationEffect::StopWatch { job_id: "transfer-apply-1".to_owned() }]
+            vec![HydrationEffect::StopWatch {
+                job_id: "transfer-apply-1".to_owned()
+            }]
         );
         let hydration = hook.hydration().expect("projection");
         assert!(hydration.active_jobs.is_empty());
@@ -296,7 +310,8 @@ mod tests {
             job.state = JobState::Running;
             job.updated_at = 1;
         });
-        hook.on_watch_update(stale).expect("gate is on the fold, not the callback");
+        hook.on_watch_update(stale)
+            .expect("gate is on the fold, not the callback");
         assert_eq!(hook.hydration().unwrap(), &before);
     }
 
@@ -334,7 +349,9 @@ mod tests {
         let effects = hook.unmount();
         assert_eq!(
             effects,
-            vec![HydrationEffect::StopWatch { job_id: "transfer-apply-1".to_owned() }]
+            vec![HydrationEffect::StopWatch {
+                job_id: "transfer-apply-1".to_owned()
+            }]
         );
         assert!(hook.unmount().is_empty(), "idempotent");
     }

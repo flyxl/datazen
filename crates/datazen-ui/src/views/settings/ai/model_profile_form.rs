@@ -100,7 +100,6 @@
 //! - `transition-colors` / `transition-all` / `hover:` tints have no Rune
 //!   counterpart; the preset buttons' hover tint is dropped.
 
-
 // `ModelProfileDialog` (T065) and the first-run journey's AI step are the
 // production consumers; until they land this crate's tests are the only
 // callers.
@@ -240,7 +239,11 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     // The desktop onboarding window uses CSS pixels at 1x. Keep the compact
     // Settings dialog controls unchanged.
     pub(super) fn input_height(&self) -> f32 {
-        if self.variant == FormVariant::Inline { 34.0 } else { INPUT_H }
+        if self.variant == FormVariant::Inline {
+            34.0
+        } else {
+            INPUT_H
+        }
     }
 
     /// The form over the slots (React's default `variant: 'dialog'`).
@@ -294,10 +297,20 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     /// React's tab switcher: two icon+label buttons on a bottom border, the
     /// active one accent-inked with a 2pt underline.
     fn tab_strip(&self, s: &S, k: &Kit) -> El {
-        let basic =
-            self.tab_button(s, k, DraftTab::Basic, t("settings.ai.tabBasic"), &ICON_SETTINGS_2);
-        let safety =
-            self.tab_button(s, k, DraftTab::Safety, t("settings.ai.tabSafety"), &ICON_SHIELD);
+        let basic = self.tab_button(
+            s,
+            k,
+            DraftTab::Basic,
+            t("settings.ai.tabBasic"),
+            &ICON_SETTINGS_2,
+        );
+        let safety = self.tab_button(
+            s,
+            k,
+            DraftTab::Safety,
+            t("settings.ai.tabSafety"),
+            &ICON_SHIELD,
+        );
         // React's `border-b border-edge` sits on the STRIP CONTAINER: the
         // buttons row and a full-width hairline under it (a w_full border
         // CHILD of the row would push the row past its container — the
@@ -307,8 +320,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .w_full()
             .child(row().w_full().child(basic).child(safety))
             .child(
-                el()
-                    .key(format!("{}-tabs-border", self.key))
+                el().key(format!("{}-tabs-border", self.key))
                     .w_full()
                     .h(1.0)
                     .fill(k.c.border_base),
@@ -343,10 +355,13 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         // The active tab's 2pt accent underline (React's `border-b-2`).
         col()
             .key(format!("{}-tab-{name}-group", self.key))
-            .child(if self.variant == FormVariant::Inline { button.h(35.0) } else { button })
+            .child(if self.variant == FormVariant::Inline {
+                button.h(35.0)
+            } else {
+                button
+            })
             .child(
-                el()
-                    .key(format!("{}-tab-{name}-active", self.key))
+                el().key(format!("{}-tab-{name}-active", self.key))
                     .h(2.0)
                     .fill(if active {
                         accent
@@ -365,7 +380,13 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
 
         // React's four validate labels, in order.
         let validate_label = if self.catalog_connection_labels {
-            t(if validating { "settings.ai.nativeCatalogTesting" } else if validate_ok { "settings.ai.nativeCatalogReachable" } else { "settings.ai.nativeCatalogTest" })
+            t(if validating {
+                "settings.ai.nativeCatalogTesting"
+            } else if validate_ok {
+                "settings.ai.nativeCatalogReachable"
+            } else {
+                "settings.ai.nativeCatalogTest"
+            })
         } else if validating {
             t("settings.ai.validating")
         } else if validate_ok {
@@ -376,32 +397,33 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             t("settings.ai.validate")
         };
         let on_validate = self.slots.on_validate;
-        let validate_group = (on_validate.is_some() || self.show_disabled_catalog_actions).then(|| {
-            let mut validate = Button::new(validate_label)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Large)
-                .disabled(validating || on_validate.is_none());
-            if let Some(on_validate) = on_validate.filter(|_| !validating) {
-                validate = validate.on_press(move |state: &mut S| (on_validate)(state));
-            }
-            let validate = validate.build(k).key("ai-profile-validate");
-            // React's validated state prefixes the emerald check glyph (the
-            // glyph rides beside the button — see the deltas above).
-            if validate_ok && !validating {
-                row()
-                    .key("ai-profile-validate-group")
-                    .gap(4.0)
-                    .center_y()
-                    .child(
-                        rune::icon(&ICON_CIRCLE_CHECK, 14.0)
-                            .key("ai-profile-validate-check")
-                            .color(ai_shield_local_trust(k.dark)),
-                    )
-                    .child(validate)
-            } else {
-                row().key("ai-profile-validate-group").child(validate)
-            }
-        });
+        let validate_group =
+            (on_validate.is_some() || self.show_disabled_catalog_actions).then(|| {
+                let mut validate = Button::new(validate_label)
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Large)
+                    .disabled(validating || on_validate.is_none());
+                if let Some(on_validate) = on_validate.filter(|_| !validating) {
+                    validate = validate.on_press(move |state: &mut S| (on_validate)(state));
+                }
+                let validate = validate.build(k).key("ai-profile-validate");
+                // React's validated state prefixes the emerald check glyph (the
+                // glyph rides beside the button — see the deltas above).
+                if validate_ok && !validating {
+                    row()
+                        .key("ai-profile-validate-group")
+                        .gap(4.0)
+                        .center_y()
+                        .child(
+                            rune::icon(&ICON_CIRCLE_CHECK, 14.0)
+                                .key("ai-profile-validate-check")
+                                .color(ai_shield_local_trust(k.dark)),
+                        )
+                        .child(validate)
+                } else {
+                    row().key("ai-profile-validate-group").child(validate)
+                }
+            });
 
         let mut buttons = None;
         if self.variant == FormVariant::Dialog {
@@ -456,8 +478,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .gap(16.0)
             // The `border-t` divider (no single-side borders in Rune).
             .child(
-                el()
-                    .key(format!("{}-actions-border", self.key))
+                el().key(format!("{}-actions-border", self.key))
                     .w_full()
                     .h(1.0)
                     .fill(k.c.border_base),
@@ -483,23 +504,25 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .border(1.0, ai_amber_border(dark))
             .fill(ai_amber_fill(dark))
             .child(
-                rune::icon(&ICON_ALERT_TRIANGLE, 20.0)
-                    .color(ai_shield_enterprise_balanced(dark)),
+                rune::icon(&ICON_ALERT_TRIANGLE, 20.0).color(ai_shield_enterprise_balanced(dark)),
             )
             .child(
                 text(t("settings.ai.unrestrictedWarningMessage").to_owned())
                     .key("ai-profile-high-risk-message")
                     .font(k.ty.text_xsmall)
-                    .color(ai_shield_enterprise_balanced(dark)),
+                    .color(ai_shield_enterprise_balanced(dark))
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .wrap(),
             );
 
         let cancel = Button::new(t("common.cancel"))
             .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Large)
+            .control_size(ControlSize::Small)
             .on_press(move |state: &mut S| (on_cancel)(state));
         let confirm = Button::new(t("common.confirm"))
             .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Large)
+            .control_size(ControlSize::Small)
             .on_press(move |state: &mut S| (on_confirm)(state));
 
         let dialog = Dialog::new(
@@ -521,8 +544,22 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                         .w_full()
                         .gap(8.0)
                         .justify_end()
-                        .child(cancel.build(&k).key("ai-profile-high-risk-cancel"))
-                        .child(confirm.build(&k).key("ai-profile-confirm-risk")),
+                        .child(
+                            cancel
+                                .build(&k)
+                                .key("ai-profile-high-risk-cancel")
+                                .h(28.0)
+                                .px(8.0)
+                                .radius(9.0),
+                        )
+                        .child(
+                            confirm
+                                .build(&k)
+                                .key("ai-profile-confirm-risk")
+                                .h(28.0)
+                                .px(8.0)
+                                .radius(9.0),
+                        ),
                 ),
         )
         .on_close(move |state: &mut S| (on_cancel)(state));

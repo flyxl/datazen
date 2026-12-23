@@ -194,10 +194,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// the caller drives
     /// [`AiChatInputAreaState::resolve_conflict`] and acks the returned
     /// request id via `onDraftConsumed`.
-    pub fn on_resolve_conflict(
-        mut self,
-        f: impl Fn(&mut S, ConflictResolution) + 'static,
-    ) -> Self {
+    pub fn on_resolve_conflict(mut self, f: impl Fn(&mut S, ConflictResolution) + 'static) -> Self {
         self.on_resolve_conflict = Some(Rc::new(f));
         self
     }

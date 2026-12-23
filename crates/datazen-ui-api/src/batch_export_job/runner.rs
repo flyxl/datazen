@@ -34,7 +34,10 @@ struct CancelInner {
 impl CancelHandle {
     pub(crate) fn new(cancel: Box<dyn FnMut()>) -> Self {
         Self {
-            inner: Rc::new(RefCell::new(CancelInner { requested: false, cancel })),
+            inner: Rc::new(RefCell::new(CancelInner {
+                requested: false,
+                cancel,
+            })),
         }
     }
 
@@ -132,7 +135,9 @@ pub fn run_batch_export_job(
     let mut tables = Vec::with_capacity(total);
     for (index, table_name) in table_names.iter().enumerate() {
         if handle.is_requested() {
-            return Ok(RunBatchExportJobResult::Aborted { partial_deleted: true });
+            return Ok(RunBatchExportJobResult::Aborted {
+                partial_deleted: true,
+            });
         }
         if let Some(cb) = on_progress.as_mut() {
             cb(&BatchExportProgress {
@@ -147,7 +152,11 @@ pub fn run_batch_export_job(
             // the name falls back to the requested one. `Some("")` is kept.
             table_name: loaded.table_name.unwrap_or_else(|| table_name.clone()),
             schema: loaded.schema,
-            columns: loaded.columns.into_iter().map(|column| column.name).collect(),
+            columns: loaded
+                .columns
+                .into_iter()
+                .map(|column| column.name)
+                .collect(),
             ddl: loaded.ddl,
         });
     }
@@ -156,7 +165,9 @@ pub fn run_batch_export_job(
     // catch it — React checks again before calling the exporter so the batch
     // never starts after a cancel.
     if handle.is_requested() {
-        return Ok(RunBatchExportJobResult::Aborted { partial_deleted: true });
+        return Ok(RunBatchExportJobResult::Aborted {
+            partial_deleted: true,
+        });
     }
 
     let request = ExportTablesRequest {

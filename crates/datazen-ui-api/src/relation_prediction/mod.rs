@@ -51,19 +51,19 @@ mod related_tables;
 // `from_table_schema` imports those full facade shapes; the former prediction
 // slices and their re-exports are gone.
 pub use from_table_schema::{
-    DeclaredForeignKey, PredictionColumn, PredictionTable, to_prediction_table_from_schema,
-    to_prediction_tables_from_schemas,
+    to_prediction_table_from_schema, to_prediction_tables_from_schemas, DeclaredForeignKey,
+    PredictionColumn, PredictionTable,
 };
 pub use normalize::{
-    TypeFamily, is_generic_key_name, normalize_data_type, normalize_identifier, singularize,
-    split_identifier_words, type_family,
+    is_generic_key_name, normalize_data_type, normalize_identifier, singularize,
+    split_identifier_words, type_family, TypeFamily,
 };
 pub use predict_relations::{
-    ColumnPair, EvidenceWeights, PredictionEvidence, PredictionEvidenceCode, PredictionOptions,
-    PredictionTier, RelationCandidate, predict_relations, DEFAULT_AMBIGUITY_MARGIN,
+    predict_relations, ColumnPair, EvidenceWeights, PredictionEvidence, PredictionEvidenceCode,
+    PredictionOptions, PredictionTier, RelationCandidate, DEFAULT_AMBIGUITY_MARGIN,
     DEFAULT_HIGH_THRESHOLD, DEFAULT_MEDIUM_THRESHOLD, EVIDENCE_WEIGHTS,
 };
 pub use related_tables::{
-    RelatedTableHint, RelatedTableOrigin, related_table_boost_map, related_table_hints,
+    related_table_boost_map, related_table_hints, RelatedTableHint, RelatedTableOrigin,
     DECLARED_RELATION_BOOST, PREDICTED_RELATION_BOOST,
 };

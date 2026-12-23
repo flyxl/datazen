@@ -34,8 +34,9 @@ mod overview;
 mod tables;
 
 pub use format::{
-    AUTO_REFRESH_OPTIONS, DETAIL_ORDER, format_byte_rate, format_bytes, format_clock, format_rate,
-    format_uptime, format_value, label_for_key, latest_series_value, metric_label_key, number_from,
+    format_byte_rate, format_bytes, format_clock, format_rate, format_uptime, format_value,
+    label_for_key, latest_series_value, metric_label_key, number_from, AUTO_REFRESH_OPTIONS,
+    DETAIL_ORDER,
 };
 pub use overview::{
     chart_cards, chart_point_count, metric_cards, to_chart_point_count, ChartCardVm, MetricCardVm,
@@ -173,9 +174,14 @@ pub struct ServerStatusVm {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerStatusAction {
     /// Initial/session load and auto poll (`manual = false`).
-    Load { db_session_id: String, manual: bool },
+    Load {
+        db_session_id: String,
+        manual: bool,
+    },
     /// Manual refresh from the toolbar button.
-    Refresh { db_session_id: String },
+    Refresh {
+        db_session_id: String,
+    },
     SetAutoRefresh(u64),
     ToggleAutoRefreshOptions,
     CloseAutoRefreshOptions,
@@ -184,7 +190,10 @@ pub enum ServerStatusAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ServerStatusAction) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ServerStatusAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: ServerStatusAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -195,11 +204,7 @@ fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ServerStatusAction)
 
 /// Build the view into one `El`.
 #[allow(dead_code)] // view entry; remove when the connection host wires the panel.
-pub fn build<S: 'static>(
-    vm: &ServerStatusVm,
-    on_action: Option<ActionFn<S>>,
-    dark: bool,
-) -> El {
+pub fn build<S: 'static>(vm: &ServerStatusVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     build_with_charts(vm, on_action, &BTreeMap::new(), dark)
 }
 
@@ -235,28 +240,66 @@ pub(crate) fn build_with_charts<S: 'static>(
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(icon(&ICON_GAUGE, 16.0).color(k.c.success.fg).a11y_hidden())
-        .child(text(t("serverStatus.dashboardTitle")).font(k.ty.text_small).color(k.c.text_base));
+        .child(
+            text(t("serverStatus.dashboardTitle"))
+                .font(k.ty.text_small)
+                .color(k.c.text_base),
+        );
     if !vm.connection_name.is_empty() {
         header = header.child(
-            row().key("server-status-connection").max_w(180.0).shrink().px(6.0).py(2.0)
-                .fill(k.c.layer_02).radius(4.0).help(vm.connection_name.clone())
-                .child(text(vm.connection_name.clone()).font(k.ty.text_xsmall).color(k.c.text_base).shrink().truncate()),
+            row()
+                .key("server-status-connection")
+                .max_w(180.0)
+                .shrink()
+                .px(6.0)
+                .py(2.0)
+                .fill(k.c.layer_02)
+                .radius(4.0)
+                .help(vm.connection_name.clone())
+                .child(
+                    text(vm.connection_name.clone())
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_base)
+                        .shrink()
+                        .truncate(),
+                ),
         );
     }
     if let Some(version) = status.get("version").filter(|v| !v.is_absent()) {
         let version = version.display();
         header = header.child(
-            row().key("server-status-version").max_w(560.0).shrink().px(6.0).py(2.0)
-                .fill(k.c.layer_02).radius(4.0).help(version.clone())
-                .child(text(version).font(k.ty.text_xsmall).color(k.c.text_muted).shrink().truncate()),
+            row()
+                .key("server-status-version")
+                .max_w(560.0)
+                .shrink()
+                .px(6.0)
+                .py(2.0)
+                .fill(k.c.layer_02)
+                .radius(4.0)
+                .help(version.clone())
+                .child(
+                    text(version)
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted)
+                        .shrink()
+                        .truncate(),
+                ),
         );
     }
     header = header.child(row().grow(1.0));
     if let Some(updated) = vm.last_updated_at {
         header = header.child(
-            row().key(LAST_UPDATED_KEY).gap(4.0).center_y().help(t("serverStatus.lastUpdatedTitle"))
+            row()
+                .key(LAST_UPDATED_KEY)
+                .gap(4.0)
+                .center_y()
+                .help(t("serverStatus.lastUpdatedTitle"))
                 .child(icon(&ICON_CLOCK, 12.0).color(k.c.text_muted))
-                .child(text(format_clock(updated)).font(k.ty.text_xsmall).color(k.c.text_muted)),
+                .child(
+                    text(format_clock(updated))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                ),
         );
     }
     let mut layer = Vec::new();
@@ -279,7 +322,10 @@ pub(crate) fn build_with_charts<S: 'static>(
             }
         });
     }
-    root = root.child(tabs.build(dark).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base));
+    root = root.child(
+        tabs.build(dark)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base),
+    );
 
     // ── Active body ─────────────────────────────────────────────────────────
     let body = match vm.view_tab {
@@ -288,9 +334,18 @@ pub(crate) fn build_with_charts<S: 'static>(
         ViewTab::Details => details(vm, dark),
     };
     root.child(
-        col().key("server-status-body").w_full().grow(1.0).min_h(0.0).padding(14.0)
-            .scroll(ScrollSpec { stick_bottom: false }).child(body),
-    ).children(layer)
+        col()
+            .key("server-status-body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(14.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(body),
+    )
+    .children(layer)
 }
 
 fn auto_refresh_select<S: 'static>(
@@ -314,7 +369,10 @@ fn auto_refresh_select<S: 'static>(
         .width(80.0)
         .open(vm.auto_refresh_open)
         .disabled(on_action.is_none())
-        .on_toggle(emit(on_action, ServerStatusAction::ToggleAutoRefreshOptions))
+        .on_toggle(emit(
+            on_action,
+            ServerStatusAction::ToggleAutoRefreshOptions,
+        ))
         .on_close(emit(on_action, ServerStatusAction::CloseAutoRefreshOptions));
     if let Some(on_action) = on_action.clone() {
         select = select.on_choose(move |state: &mut S, value, _| {
@@ -326,7 +384,12 @@ fn auto_refresh_select<S: 'static>(
     row()
         .gap(6.0)
         .center_y()
-        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted).a11y_hidden())
+        .child(
+            text(label)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        )
         .child(select.build(k, layer))
 }
 
@@ -339,12 +402,21 @@ fn refresh_button<S: 'static>(
     let mut button = Button::new(t("serverStatus.refresh"))
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
-        .icon(if vm.button_loading { &ICON_LOADER2 } else { &ICON_REFRESH })
+        .icon(if vm.button_loading {
+            &ICON_LOADER2
+        } else {
+            &ICON_REFRESH
+        })
         .disabled(vm.button_loading);
     if let Some(on_action) = on_action.clone() {
         let session = vm.db_session_id.clone();
         button = button.on_press(move |s: &mut S| {
-            on_action(s, ServerStatusAction::Refresh { db_session_id: session.clone() })
+            on_action(
+                s,
+                ServerStatusAction::Refresh {
+                    db_session_id: session.clone(),
+                },
+            )
         });
     }
     button.build(k).key(REFRESH_KEY)
@@ -359,7 +431,11 @@ fn loading_body(dark: bool) -> El {
         .center()
         .gap(8.0)
         .child(icon(&ICON_LOADER2, 18.0).color(k.c.text_muted))
-        .child(text(t("serverStatus.loading")).font(k.ty.text_small).color(k.c.text_muted))
+        .child(
+            text(t("serverStatus.loading"))
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
 }
 
 fn error_body<S: 'static>(error: &str, dark: bool) -> El {
@@ -374,10 +450,9 @@ fn error_body<S: 'static>(error: &str, dark: bool) -> El {
 
 fn empty_body(dark: bool) -> El {
     let k = kit(dark);
-    col()
-        .key(EMPTY_KEY)
-        .w_full()
-        .h_full()
-        .center()
-        .child(text(t("serverStatus.empty")).font(k.ty.text_small).color(k.c.text_muted))
+    col().key(EMPTY_KEY).w_full().h_full().center().child(
+        text(t("serverStatus.empty"))
+            .font(k.ty.text_small)
+            .color(k.c.text_muted),
+    )
 }

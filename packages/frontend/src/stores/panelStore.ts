@@ -31,6 +31,8 @@ import { DEFAULT_PANE_ID, paneKey } from './paneKeys';
 import { resolveNextActive, resetPanelIdCounter, type Panel } from './panelTypes';
 import { createPanelCloseNotifier } from './panelCloseNotifier';
 import { syncPaneFocus } from './paneFocus';
+import type { SessionView } from '@datazen/backend-client';
+import { resultBindingMatchesSession } from '../lib/session/resultBindingSession';
 
 const resultWriteInflight = new Set<string>();
 
@@ -128,7 +130,7 @@ interface PanelActions {
    * pane is the panel's own (pre-split) editor.
    */
   addPanel: (panel: Panel, activate?: boolean, paneId?: string) => void;
-  removePanel: (panelId: string) => void;
+  removePanel: (panelId: string) => Promise<void>;
   removeAllForConnection: (connectionId: string) => void;
   /**
    * Close table/view tabs opened on a dropped relation. `database` is optional:
@@ -182,6 +184,12 @@ interface PanelActions {
   setActiveResult: (panelId: string, idx: number, paneId?: string) => void;
   togglePinResult: (panelId: string, idx: number, paneId?: string) => void;
   setResultDetailRow: (panelId: string, index: number | null, paneId?: string) => void;
+  /** Drop write bindings that no longer match the pane's live session. */
+  invalidateStaleResultBindings: (
+    panelId: string,
+    paneId: string | undefined,
+    session: SessionView | null,
+  ) => void;
   updateResultCell: (
     panelId: string,
     resultIdx: number,
@@ -601,6 +609,19 @@ export const usePanelStore = create<PanelState & PanelActions>((set, get) => ({
     }));
   },
 
+  invalidateStaleResultBindings: (panelId, paneId, session) => {
+    const key = paneKey(panelId, paneId);
+    const exec = get().queryExec.get(key);
+    if (!exec?.results.some((result) => result.runtimeBinding)) return;
+    const results = exec.results.map((result) =>
+      result.runtimeBinding && (!session || !resultBindingMatchesSession(result, session))
+        ? { ...result, runtimeBinding: null }
+        : result,
+    );
+    if (results.every((result, index) => result === exec.results[index])) return;
+    set((state) => ({ queryExec: patchExec(state.queryExec, key, { results }) }));
+  },
+
   /** The **narrow** channel's write path — see `panelResultEdit` for the channels. */
   updateResultCell: async (panelId, resultIdx, row, col, value, paneId) => {
     await get().updateResultCells(panelId, resultIdx, [{ row, col, value }], paneId);
@@ -775,7 +796,7 @@ export const { onPanelClosed } = createPanelCloseNotifier(usePanelStore);
  * this store's state, so the rules are testable without a store and the store
  * keeps no copy of them.
  */
-const askBeforeClosingRunningPanes = createRunningCloseGuard({
+export const askBeforeClosingRunningPanes = createRunningCloseGuard({
   queryExec: () => usePanelStore.getState().queryExec,
   hasSession: (panelId, paneId) =>
     getQueryPanelSessionRegistry().peek(paneKey(panelId, paneId)) != null,

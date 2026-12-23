@@ -83,9 +83,7 @@ pub enum NavigationEffect {
 pub fn is_busy(state: DataSyncSyncState) -> bool {
     matches!(
         state,
-        DataSyncSyncState::Inspecting
-            | DataSyncSyncState::Comparing
-            | DataSyncSyncState::Executing
+        DataSyncSyncState::Inspecting | DataSyncSyncState::Comparing | DataSyncSyncState::Executing
     )
 }
 

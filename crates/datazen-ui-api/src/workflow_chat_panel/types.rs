@@ -48,8 +48,12 @@ pub type ActiveSessionSnapshot = std::collections::HashMap<String, Option<String
 
 pub struct WorkflowChatPanelPorts {
     pub yaml_blocks: Box<dyn Fn(&str) -> Vec<String>>,
-    pub parse_and_validate:
-        Box<dyn Fn(&str, &[WorkflowValidationConnection]) -> Result<ParsedWorkflowDefinition, WorkflowSaveError>>,
+    pub parse_and_validate: Box<
+        dyn Fn(
+            &str,
+            &[WorkflowValidationConnection],
+        ) -> Result<ParsedWorkflowDefinition, WorkflowSaveError>,
+    >,
     pub save_workflow: Box<dyn Fn(&ParsedWorkflowDefinition) -> Result<(), String>>,
 }
 

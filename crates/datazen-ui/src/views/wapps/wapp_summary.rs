@@ -64,10 +64,19 @@ pub struct WappPageSummaryVm {
     pub icon: Option<String>,
 }
 
+/// One enabled or disabled Wapp theme contribution as read from its
+/// validated manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WappThemeSummaryVm {
+    pub id: String,
+    pub name: String,
+    pub modes: Vec<String>,
+}
+
 /// One installed workspace app — the honest projection of the host's
 /// `WappSummary` payload (`types/wapp.ts`) over the fields this page renders:
 /// the card's identity, badges and actions, and the page's filter counts.
-/// `themes` carries the theme ids (presence is all the page reads);
+/// `themes` keeps the declared modes and display name for Settings → Appearance;
 /// `ai_tools` never reaches this page and is not mirrored.
 #[derive(Clone, Debug)]
 pub struct WappSummaryVm {
@@ -87,7 +96,7 @@ pub struct WappSummaryVm {
     pub permissions: Vec<String>,
     pub pages: Vec<WappPageSummaryVm>,
     /// Theme contribution ids; non-empty means the theme badge/hint render.
-    pub themes: Vec<String>,
+    pub themes: Vec<WappThemeSummaryVm>,
 }
 
 /// React's `hasPages` (`p.pages.length > 0`).

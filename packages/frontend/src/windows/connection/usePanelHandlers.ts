@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react';
 import type { DatabaseType } from '../../types';
 import { useI18n } from '../../hooks/useI18n';
-import type { ConnectionOpenTarget } from '../../lib/connectionViews/types';
+import type {
+  ConnectionOpenTarget,
+  ConnectionViewActions,
+  CreateTableOpenTarget,
+} from '../../lib/connectionViews/types';
 import { useSchemaStore } from '../../stores/schemaStore';
 import { useTableDataStore } from '../../stores/tableDataStore';
 import { useActiveConnectionStore } from '../../stores/activeConnectionStore';
@@ -39,12 +43,13 @@ export interface PanelHandlers {
     database: string,
     subTab?: 'data' | 'structure' | 'ddl',
     targetColumn?: string,
+    kind?: 'view',
   ) => void;
-  handleCreateTable: () => void;
+  handleCreateTable: (target?: CreateTableOpenTarget) => void;
   handleEditTableStructure: (name: string) => void;
   handleOpenStructure: (name: string) => void;
   handleExitStructureEditing: (panelId: string) => void;
-  handleOpenErDiagram: (focus?: string, targetDatabase?: string) => void;
+  handleOpenErDiagram: ConnectionViewActions['openErDiagram'];
   handleOpenObjects: () => void;
   handleOpenDbObject: (
     kind: 'function' | 'procedure' | 'trigger' | 'sequence' | 'type',
@@ -68,7 +73,7 @@ export interface PanelHandlers {
     action: TableSqlActionKind | TableSqlActionSpec,
   ) => void;
   handleOpenQueryHistory: () => void;
-  handleClosePanel: (panelId: string) => void;
+  handleClosePanel: (panelId: string) => Promise<void>;
   handleCloseOtherPanels: (keepPanelId: string) => void;
   handleCloseAllPanels: () => void;
   handleClosePanelsToTheRight: (panelId: string) => void;
@@ -154,6 +159,7 @@ export function usePanelHandlers({
       database: string,
       subTab?: 'data' | 'structure' | 'ddl',
       targetColumn?: string,
+      kind?: 'view',
     ) => {
       // Use connCtxRef instead of the closure-captured sidebarConnCtx to avoid
       // a stale-null race: when handleSelectConnection triggers a tab switch,
@@ -169,9 +175,11 @@ export function usePanelHandlers({
         meta?.namespaceEnsure === 'path-hierarchy'
           ? null
           : relationSchemaFor(capabilitiesForDbSession(ctx.dbSessionId), schema);
-      const isView = schemaViews.some(
-        (v) => v.name === table && (normalizedSchema == null || v.schema === normalizedSchema),
-      );
+      const isView =
+        kind === 'view' ||
+        schemaViews.some(
+          (v) => v.name === table && (normalizedSchema == null || v.schema === normalizedSchema),
+        );
       if (isView) {
         const existing = currentPanels.find(
           (p) =>
@@ -238,30 +246,43 @@ export function usePanelHandlers({
     [sidebarConnCtx, schemaViews, addPanel, setActivePanel],
   );
 
-  const handleCreateTable = useCallback(() => {
-    if (!sidebarConnCtx) return;
-    const existing = connPanels.find((p) => p.type === 'create-table');
-    if (existing) {
-      setActivePanel(existing.id);
-      return;
-    }
-    const panel: CreateTablePanel = {
-      ...sidebarConnCtx,
-      type: 'create-table',
-      id: nextPanelId('new-tbl'),
-      database: currentDatabase ?? initialDatabase ?? '',
-      tableSchema: lastTableSchema ?? null,
-    };
-    addPanel(panel);
-  }, [
-    sidebarConnCtx,
-    connPanels,
-    addPanel,
-    setActivePanel,
-    currentDatabase,
-    initialDatabase,
-    lastTableSchema,
-  ]);
+  const handleCreateTable = useCallback(
+    (target?: CreateTableOpenTarget) => {
+      if (
+        target &&
+        useActiveConnectionStore.getState().connections[target.connectionId]?.dbSessionId !==
+          target.dbSessionId
+      ) {
+        return;
+      }
+      const connection = resolveOpenTarget(target, sidebarConnCtx);
+      if (!connection) return;
+      const database = target?.database ?? currentDatabase ?? initialDatabase ?? '';
+      const tableSchema = target ? target.schema : (lastTableSchema ?? null);
+      const existing = usePanelStore
+        .getState()
+        .panels.find(
+          (panel) =>
+            panel.type === 'create-table' &&
+            panel.dbSessionId === connection.dbSessionId &&
+            panel.database === database &&
+            panel.tableSchema === tableSchema,
+        );
+      if (existing) {
+        setActivePanel(existing.id);
+        return;
+      }
+      const panel: CreateTablePanel = {
+        ...connection,
+        type: 'create-table',
+        id: nextPanelId('new-tbl'),
+        database,
+        tableSchema,
+      };
+      addPanel(panel);
+    },
+    [sidebarConnCtx, addPanel, setActivePanel, currentDatabase, initialDatabase, lastTableSchema],
+  );
 
   const handleEditTableStructure = useCallback(
     (name: string) => {
@@ -330,8 +351,20 @@ export function usePanelHandlers({
   );
 
   const handleOpenErDiagram = useCallback(
-    (focus?: string, targetDatabase?: string) => {
-      if (!sidebarConnCtx) return;
+    (
+      focus?: string,
+      targetDatabase?: string,
+      target?: ConnectionOpenTarget & { schema: string },
+    ) => {
+      if (
+        target &&
+        useActiveConnectionStore.getState().connections[target.connectionId]?.dbSessionId !==
+          target.dbSessionId
+      ) {
+        return;
+      }
+      const connection = resolveOpenTarget(target, sidebarConnCtx);
+      if (!connection) return;
       // Target database: an explicit argument (tree context menu) wins; a bare
       // invocation (toolbar) follows the current selection.
       const erDatabase = targetDatabase ?? currentDatabase ?? initialDatabase ?? undefined;
@@ -342,15 +375,19 @@ export function usePanelHandlers({
       const focused = focus
         ? (resolveTableSchema?.(focus) ?? schemaViews.find((v) => v.name === focus)?.schema ?? null)
         : null;
-      const schema = focused ?? panelSchema(active);
-      const existing = connPanels.find((p) => p.type === 'er-diagram');
+      const schema = target?.schema ?? focused ?? panelSchema(active);
+      const existing = target
+        ? usePanelStore
+            .getState()
+            .panels.find((p) => p.type === 'er-diagram' && p.dbSessionId === connection.dbSessionId)
+        : connPanels.find((p) => p.type === 'er-diagram');
       if (existing) {
         // Reuse rule: an explicit target or a bare (focus-less) invocation
         // re-binds the tab; a focus-only call from inside the diagram keeps
         // the diagram's own database.
         const rebind = (targetDatabase !== undefined || !focus) && erDatabase !== undefined;
         storeUpdatePanel(existing.id, {
-          ...(focus ? { focusTable: focus } : {}),
+          ...(focus || target ? { focusTable: focus } : {}),
           ...(rebind ? { database: erDatabase } : {}),
           schema,
         });
@@ -358,7 +395,7 @@ export function usePanelHandlers({
         return;
       }
       const panel: ErDiagramPanel = {
-        ...sidebarConnCtx,
+        ...connection,
         type: 'er-diagram',
         id: nextPanelId('er'),
         // Bind the target database for the tab's lifetime, the same way query and
@@ -604,12 +641,7 @@ export function usePanelHandlers({
     });
   }, [sidebarConnCtx, handleNewQuery]);
 
-  const handleClosePanel = useCallback(
-    (panelId: string) => {
-      removePanel(panelId);
-    },
-    [removePanel],
-  );
+  const handleClosePanel = useCallback((panelId: string) => removePanel(panelId), [removePanel]);
 
   const handleCloseOtherPanels = useCallback((keepPanelId: string) => {
     usePanelStore.getState().closeOtherPanels(keepPanelId);

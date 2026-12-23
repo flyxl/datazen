@@ -76,15 +76,16 @@
 
 use std::rc::Rc;
 
-use rune::{
-    col, icon, row, text, tok, El, Key, Mods, PhysicalInput, TextEdit, TextStyle,
-};
+use rune::{col, icon, row, text, tok, El, Key, Mods, PhysicalInput, TextEdit, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 mod content_pane;
+#[cfg(test)]
+#[path = "settings_content/logging_audit.rs"]
+mod logging_audit;
 mod scrollbar;
-pub(super) use scrollbar::with_preview_scrollbar;
 use content_pane::settings_content_pane;
+pub(super) use scrollbar::with_preview_scrollbar;
 
 use super::settings_content_state::{
     available_sections, format_shortcut_for_display, get_action_shortcut,
@@ -162,7 +163,10 @@ pub(super) fn shortcut_card_heading(k: &Kit) -> El {
 }
 
 pub(super) fn shortcut_card_rows() -> El {
-    col().key("settings-keymap-customize-rows").w_full().gap(8.0)
+    col()
+        .key("settings-keymap-customize-rows")
+        .w_full()
+        .gap(8.0)
 }
 
 /// The nav rail's width (`w-[180px]`).
@@ -183,7 +187,10 @@ pub enum ContributionControl {
     /// `type: 'boolean'` — a `ToggleRow`.
     Boolean(bool),
     /// `type: 'select'` — the options and the current value.
-    Select { current: String, options: Vec<(String, String)> },
+    Select {
+        current: String,
+        options: Vec<(String, String)>,
+    },
     /// `type: 'number'` — the current value (`Number(currentValue)`).
     Number(f64),
     /// `type: 'string'` (the fallthrough arm).
@@ -234,7 +241,10 @@ pub struct SettingsContent<'a, S: 'static> {
     // The native host can supply its wired body while retaining the shared navigation.
     host_body: Option<El>,
     builtin_language: Option<datazen_ui_api::BuiltinLanguage>,
-    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+    #[cfg(any(
+        test,
+        all(target_os = "linux", feature = "native-settings-locale-render-witness")
+    ))]
     locale_witness: Option<super::view_locale::ViewLocale<'a>>,
     general_footer: Option<El>,
     // the child section slots
@@ -265,10 +275,14 @@ pub struct SettingsContent<'a, S: 'static> {
     on_contribution_close: Option<Rc<dyn Fn(&mut S)>>,
     /// Native console logging exposes just the capability it implements.
     native_log_level: Option<(datazen_ui_api::types::LogLevel, Option<El>)>,
+    native_log_path: bool,
+    native_log_path_error: Option<El>,
+    native_log_directory_error: Option<El>,
     native_logging_unavailable: bool,
     native_startup_diagnostics: Option<El>,
     on_open_log_dir: Option<Rc<dyn Fn(&mut S)>>,
     on_browse_log_path: Option<Rc<dyn Fn(&mut S)>>,
+    on_browse_log_path_tx: Option<Rc<dyn Fn(&mut S, &mut rune::Tx)>>,
     // the text input lenses (over the host's state)
     pool_size_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
     font_family_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
@@ -285,16 +299,15 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             dark,
             is_mac,
             capabilities: None,
-            language_options: merge_language_options(
-                &BUILTIN_LOCALE_OPTIONS,
-                &[],
-                &[],
-            ),
+            language_options: merge_language_options(&BUILTIN_LOCALE_OPTIONS, &[], &[]),
             syntax_presets: Vec::new(),
             contributions: Vec::new(),
             host_body: None,
             builtin_language: None,
-            #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+            #[cfg(any(
+                test,
+                all(target_os = "linux", feature = "native-settings-locale-render-witness")
+            ))]
             locale_witness: None,
             general_footer: None,
             language_packs_card: None,
@@ -320,10 +333,14 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             on_contribution_toggle: None,
             on_contribution_close: None,
             native_log_level: None,
+            native_log_path: false,
+            native_log_path_error: None,
+            native_log_directory_error: None,
             native_logging_unavailable: false,
             native_startup_diagnostics: None,
             on_open_log_dir: None,
             on_browse_log_path: None,
+            on_browse_log_path_tx: None,
             pool_size_edit: None,
             font_family_edit: None,
             log_path_edit: None,
@@ -332,8 +349,14 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         }
     }
 
-    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
-    pub(super) fn with_locale_witness(mut self, locale: super::view_locale::ViewLocale<'a>) -> Self {
+    #[cfg(any(
+        test,
+        all(target_os = "linux", feature = "native-settings-locale-render-witness")
+    ))]
+    pub(super) fn with_locale_witness(
+        mut self,
+        locale: super::view_locale::ViewLocale<'a>,
+    ) -> Self {
         self.locale_witness = Some(locale);
         self
     }
@@ -353,11 +376,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         installed_packs: &[(String, String)],
         extension_locales: &[(String, String)],
     ) -> Self {
-        self.language_options = merge_language_options(
-            &BUILTIN_LOCALE_OPTIONS,
-            installed_packs,
-            extension_locales,
-        );
+        self.language_options =
+            merge_language_options(&BUILTIN_LOCALE_OPTIONS, installed_packs, extension_locales);
         self
     }
 
@@ -444,10 +464,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     }
 
     /// The nav item press (`setActiveSection(sec.id)`).
-    pub fn on_select_section(
-        mut self,
-        f: impl Fn(&mut S, &'static str) + 'static,
-    ) -> Self {
+    pub fn on_select_section(mut self, f: impl Fn(&mut S, &'static str) + 'static) -> Self {
         self.on_select_section = Some(Rc::new(f));
         self
     }
@@ -455,10 +472,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// `updateField(key, value)` — the store write half (the host
     /// also applies the optimistic mirror via
     /// [`SettingsContentState::apply_field`]).
-    pub fn on_update_field(
-        mut self,
-        f: impl Fn(&mut S, SettingsField) + 'static,
-    ) -> Self {
+    pub fn on_update_field(mut self, f: impl Fn(&mut S, SettingsField) + 'static) -> Self {
         self.on_update_field = Some(Rc::new(f));
         self
     }
@@ -473,10 +487,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         self
     }
 
-    pub fn on_select_toggle(
-        mut self,
-        f: impl Fn(&mut S, SettingsSelect) + 'static,
-    ) -> Self {
+    pub fn on_select_toggle(mut self, f: impl Fn(&mut S, SettingsSelect) + 'static) -> Self {
         self.on_select_toggle = Some(Rc::new(f));
         self
     }
@@ -489,10 +500,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// The contribution selects' toggle — the id is
     /// `"{extensionId}/{key}"` (the state's
     /// `open_contribution_select` slot).
-    pub fn on_contribution_toggle(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_contribution_toggle(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_contribution_toggle = Some(Rc::new(f));
         self
     }
@@ -511,6 +519,14 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// `pickPath` — the log path input's browse button.
     pub fn on_browse_log_path(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_browse_log_path = Some(Rc::new(f));
+        self
+    }
+
+    pub(crate) fn on_browse_log_path_tx(
+        mut self,
+        f: impl Fn(&mut S, &mut rune::Tx) + 'static,
+    ) -> Self {
+        self.on_browse_log_path_tx = Some(Rc::new(f));
         self
     }
 
@@ -618,7 +634,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             .pr(9.0)
             .pb(12.0)
             .gap(2.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
             .fill(k.c.surface_weak) // bg-surface-alt
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base);
 
@@ -657,10 +675,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                             .color(k.c.text_faint), // text-fg-muted
                     ),
             );
-            for section in sections
-                .iter()
-                .filter(|section| section.group == *group_id)
-            {
+            for section in sections.iter().filter(|section| section.group == *group_id) {
                 let is_active = section.id == active;
                 let fill = if is_active {
                     // bg-accent/15 over the settings rail (bg-surface-alt).
@@ -689,7 +704,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 // SVG both inherit hover:text-fg, even over the row padding.
                 let nav_ink = |el: El| {
                     let el = el.color(label_color);
-                    if is_active { el } else { el.group_color(k.c.text_base) }
+                    if is_active {
+                        el
+                    } else {
+                        el.group_color(k.c.text_base)
+                    }
                 };
                 if let Some(icon_el) = settings_section_icon(section.id) {
                     item = item.child(nav_ink(icon(icon_el, 16.0)));
@@ -799,7 +818,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             "mcpServer" => self.delegated_section(k, "mcpServer", self.mcp_server_section.clone()),
             "mcpClient" => self.delegated_section(k, "mcpClient", self.mcp_client_section.clone()),
             "tunnels" => self.delegated_section(k, "tunnels", self.tunnel_section.clone()),
-            "extensions" => self.delegated_section(k, "extensions", self.extensions_section.clone()),
+            "extensions" => {
+                self.delegated_section(k, "extensions", self.extensions_section.clone())
+            }
             _ => self.delegated_section(k, active, None),
         };
         // The selects' open listboxes ride the overlay layer (the
@@ -824,14 +845,14 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         match slot {
             Some(el) => el,
             None => col().key(format!("settings-section-{id}")).w_full().child(
-                text(t(
-                    SETTINGS_SECTIONS
+                text(
+                    t(SETTINGS_SECTIONS
                         .iter()
                         .find(|section| section.id == id)
                         .map(|section| section.label_key)
-                        .unwrap_or("settings.title"),
+                        .unwrap_or("settings.title"))
+                    .to_owned(),
                 )
-                .to_owned())
                 .font(tok::type_::TITLE)
                 .color(k.c.text_base),
             ),
@@ -847,11 +868,19 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     ) -> El {
         let general_title = t("settings.general");
         let language_label = t("settings.language");
-        #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
-        let (general_title, language_label) = self.locale_witness.as_ref().map_or(
-            (general_title, language_label),
-            |locale| (locale.label("settings.general"), locale.label("settings.language")),
-        );
+        #[cfg(any(
+            test,
+            all(target_os = "linux", feature = "native-settings-locale-render-witness")
+        ))]
+        let (general_title, language_label) =
+            self.locale_witness
+                .as_ref()
+                .map_or((general_title, language_label), |locale| {
+                    (
+                        locale.label("settings.general"),
+                        locale.label("settings.language"),
+                    )
+                });
         let current = self
             .builtin_language
             .map(|locale| locale.code())
@@ -907,7 +936,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             if let Some(toggle) = &self.on_select_toggle {
                 let toggle = Rc::clone(toggle);
                 select_el = select_el.on_key(move |state: &mut S, event, tx| {
-                    if event.key != Key::Enter || event.mods != Mods::default()
+                    if event.key != Key::Enter
+                        || event.mods != Mods::default()
                         || tx.focused() != Some(LANGUAGE_TRIGGER)
                     {
                         return false;
@@ -940,7 +970,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         }
 
         // An empty optional contribution should not consume a 20pt flex gap.
-        if self.contributions.iter().any(|entry| entry.target == ContributionTarget::General) {
+        if self
+            .contributions
+            .iter()
+            .any(|entry| entry.target == ContributionTarget::General)
+        {
             body = body.child(self.contributions_block(k, layer, ContributionTarget::General));
         }
 
@@ -1031,10 +1065,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         // clamp commit).
         if let Some(lens) = &self.pool_size_edit {
             let lens = Rc::clone(lens);
-            let mut field = TextField::new("settings-connection-pool-size", &self.state.pool_size_edit)
-                .height(36.0)
-                .width(96.0)
-                .on_edit::<S>(move |s: &mut S| lens(s));
+            let mut field =
+                TextField::new("settings-connection-pool-size", &self.state.pool_size_edit)
+                    .height(36.0)
+                    .width(96.0)
+                    .on_edit::<S>(move |s: &mut S| lens(s));
             if let Some(f) = &self.on_update_field {
                 let f = Rc::clone(f);
                 let read = Rc::clone(&self.pool_size_edit.as_ref().unwrap());
@@ -1248,7 +1283,13 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             .w_full()
             .gap(12.0)
             .center_y()
-            .child(col().key("settings-font-size-track").grow(1.0).min_w(0.0).child(slider.build(self.dark)))
+            .child(
+                col()
+                    .key("settings-font-size-track")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(slider.build(self.dark)),
+            )
             .child(
                 text(format!("{}px", mirror.editor_font_size as i64))
                     .key("settings-font-size-value")
@@ -1290,7 +1331,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
 
         // The SQL syntax theme select + preview slot.
         let labels: Vec<String> = self.syntax_presets.iter().map(|(_, l)| l.clone()).collect();
-        let values: Vec<String> = self.syntax_presets.iter().map(|(id, _)| id.clone()).collect();
+        let values: Vec<String> = self
+            .syntax_presets
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect();
         let current = mirror.sql_syntax_theme.clone();
         let current_label = self
             .syntax_presets
@@ -1315,7 +1360,10 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 f(s, SettingsField::SqlSyntaxTheme(value.to_owned()));
             });
         }
-        let mut theme_content = col().key("settings-sql-syntax-theme-content").w_full().gap(8.0);
+        let mut theme_content = col()
+            .key("settings-sql-syntax-theme-content")
+            .w_full()
+            .gap(8.0);
         theme_content = theme_content.child(select.build(k, layer));
         if let Some(preview) = &self.sql_syntax_preview {
             theme_content = theme_content.child(preview.clone());
@@ -1513,8 +1561,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         // One row per action: the label, the input, the kbd chip.
         let mut rows = shortcut_card_rows();
         for (action, label_key) in KEYMAP_ACTIONS.iter() {
-            let current =
-                get_action_shortcut(action, &mirror.keymap_preset, &mirror.custom_keymap);
+            let current = get_action_shortcut(action, &mirror.keymap_preset, &mirror.custom_keymap);
             let display = format_shortcut_for_display(&current, self.is_mac);
             let mut row_el = row()
                 .key(format!("settings-keymap-row-{action}"))
@@ -1629,9 +1676,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 Some("settings.confirmDangerousExecutionHint"),
                 // `confirmDangerousExecution !== false`
                 mirror.confirm_dangerous_execution,
-                SettingsField::ConfirmDangerousExecution(
-                    mirror.confirm_dangerous_execution,
-                ),
+                SettingsField::ConfirmDangerousExecution(mirror.confirm_dangerous_execution),
             ),
         ];
         for (key, label_key, hint_key, checked, field) in toggles {
@@ -1650,9 +1695,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     Rc::new(move |s: &mut S, v: bool| {
                         // The same field with the NEXT value.
                         let next = match &field {
-                            SettingsField::ConfirmOnDelete(_) => {
-                                SettingsField::ConfirmOnDelete(v)
-                            }
+                            SettingsField::ConfirmOnDelete(_) => SettingsField::ConfirmOnDelete(v),
                             SettingsField::AutoCommit(_) => SettingsField::AutoCommit(v),
                             SettingsField::SafeMode(_) => SettingsField::SafeMode(v),
                             SettingsField::ConfirmDangerousExecution(_) => {
@@ -1699,6 +1742,17 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         self
     }
 
+    pub(crate) fn native_log_path(
+        mut self,
+        error: Option<El>,
+        directory_error: Option<El>,
+    ) -> Self {
+        self.native_log_path = true;
+        self.native_log_path_error = error;
+        self.native_log_directory_error = directory_error;
+        self
+    }
+
     pub(crate) fn native_logging_unavailable(mut self) -> Self {
         self.native_logging_unavailable = true;
         self
@@ -1731,11 +1785,17 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             ));
 
         if self.native_logging_unavailable {
-            body = body.child(text(t("settings.nativeLogSettingsUnavailable"))
-                .key("settings-logging-unavailable").role("status").wrap()
-                .color(k.c.text_muted));
+            body = body.child(
+                text(t("settings.nativeLogSettingsUnavailable"))
+                    .key("settings-logging-unavailable")
+                    .role("status")
+                    .wrap()
+                    .color(k.c.text_muted),
+            );
         }
-        if self.native_logging_unavailable || (self.native_log_level.is_none() && self.native_startup_diagnostics.is_some()) {
+        if self.native_logging_unavailable
+            || (self.native_log_level.is_none() && self.native_startup_diagnostics.is_some())
+        {
             return match &self.native_startup_diagnostics {
                 Some(panel) => body.child(panel.clone()),
                 None => body,
@@ -1755,7 +1815,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             })
             .collect();
         let values: Vec<String> = LOG_LEVEL_OPTIONS.iter().map(|v| v.to_string()).collect();
-        let current = self.native_log_level.as_ref()
+        let current = self
+            .native_log_level
+            .as_ref()
             .map(|(level, _)| level.as_str())
             .unwrap_or(mirror.log_level.as_str())
             .to_owned();
@@ -1790,8 +1852,13 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         field.ty.ui_compact = TextStyle::new(14.0, 400.0).lh(20.0);
         field.c.icon_muted = k.c.text_faint;
         let mut select_layer = Vec::new();
-        let mut select_el = select.build(&field, &mut select_layer)
-            .h(36.0).radius(9.0).border(1.0, k.c.border_base).pl(3.0).pr(8.0);
+        let mut select_el = select
+            .build(&field, &mut select_layer)
+            .h(36.0)
+            .radius(9.0)
+            .border(1.0, k.c.border_base)
+            .pl(3.0)
+            .pr(8.0);
         const TRIGGER: &str = "settings-log-level-trigger";
         let native = self.native_log_level.is_some();
         let open = self.state.open_select == Some(SettingsSelect::LogLevel);
@@ -1801,7 +1868,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 // The original button opens on Return. Rune already handles
                 // Space and Up/Down but leaves Return for app-owned controls.
                 select_el = select_el.on_key(move |state: &mut S, event, tx| {
-                    if event.key != Key::Enter || event.mods != Mods::default()
+                    if event.key != Key::Enter
+                        || event.mods != Mods::default()
                         || tx.focused() != Some(TRIGGER)
                     {
                         return false;
@@ -1823,7 +1891,12 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     Some(width) if width > 0.0 => popup.w(width).min_w(width).max_w(width),
                     _ => popup,
                 };
-                select_layer.push(popup.anchored_fit(TRIGGER, rune::Side::Bottom, rune::Align::Start, 4.0));
+                select_layer.push(popup.anchored_fit(
+                    TRIGGER,
+                    rune::Side::Bottom,
+                    rune::Align::Start,
+                    4.0,
+                ));
             }
         }
         layer.extend(select_layer);
@@ -1837,62 +1910,82 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         ));
 
         if let Some((_, error)) = &self.native_log_level {
-            // The optional startup recorder does not expose a path or an
-            // opener. Never fall through to the inherited path controls.
             if let Some(error) = error {
                 body = body.child(error.clone());
             }
-            return match &self.native_startup_diagnostics {
-                Some(panel) => body.child(panel.clone()),
-                None => body,
-            };
         }
 
         // The log path input: the placeholder is the default path
         // (the `getLogPath` read) with the translated fallback.
-        if let Some(lens) = &self.log_path_edit {
-            let lens = Rc::clone(lens);
-            let placeholder = self
-                .state
-                .default_log_path
-                .clone()
-                .unwrap_or_else(|| t("settings.logPathPlaceholder").to_owned());
-            // The build gate requires SOME browse handler: the slot
-            // when the host supplies one, a no-op otherwise (the
-            // input stays editable; `pickPath` is the host's picker).
-            let browse = self.on_browse_log_path.clone();
-            let mut path = match browse {
-                Some(f) => PathInput::new("settings-log-path", &self.state.log_path_edit)
-                    .placeholder(placeholder)
-                    .on_browse(move |s: &mut S| f(s)),
-                None => PathInput::new("settings-log-path", &self.state.log_path_edit)
-                    .placeholder(placeholder)
-                    .on_browse(|_s: &mut S| {}),
-            };
-            path = path.on_edit(move |s: &mut S| lens(s));
-            body = body.child(setting_row(
-                k,
-                layer,
-                "settings-log-path-row".to_owned(),
-                t("settings.logPath"),
-                None,
-                path.build(self.dark),
-            ));
+        let show_log_path = self.native_log_level.is_none() || self.native_log_path;
+        if show_log_path {
+            if let Some(lens) = &self.log_path_edit {
+                let lens = Rc::clone(lens);
+                let placeholder = self
+                    .state
+                    .default_log_path
+                    .clone()
+                    .unwrap_or_else(|| t("settings.logPathPlaceholder").to_owned());
+                // The build gate requires SOME browse handler: the slot
+                // when the host supplies one, a no-op otherwise (the
+                // input stays editable; `pickPath` is the host's picker).
+                let mut path = match self.on_browse_log_path_tx.clone() {
+                    Some(f) => PathInput::new("settings-log-path", &self.state.log_path_edit)
+                        .placeholder(placeholder)
+                        .on_browse_tx(move |s: &mut S, tx| f(s, tx)),
+                    None => match self.on_browse_log_path.clone() {
+                        Some(f) => PathInput::new("settings-log-path", &self.state.log_path_edit)
+                            .placeholder(placeholder)
+                            .on_browse(move |s: &mut S| f(s)),
+                        None => PathInput::new("settings-log-path", &self.state.log_path_edit)
+                            .placeholder(placeholder)
+                            .on_browse(|_s: &mut S| {}),
+                    },
+                };
+                path = path.on_edit(move |s: &mut S| lens(s));
+                if self.native_log_path {
+                    if let (Some(update), Some(read)) = (&self.on_update_field, &self.log_path_edit)
+                    {
+                        let update = Rc::clone(update);
+                        let read = Rc::clone(read);
+                        path = path.on_change(move |s: &mut S, _tx| {
+                            let value = read(s).text.clone();
+                            update(s, SettingsField::LogPath(value));
+                        });
+                    }
+                }
+                body = body.child(setting_row(
+                    k,
+                    layer,
+                    "settings-log-path-row".to_owned(),
+                    t("settings.logPath"),
+                    None,
+                    path.build(self.dark),
+                ));
+                if let Some(error) = &self.native_log_path_error {
+                    body = body.child(error.clone());
+                }
+            }
         }
 
-        // The View Logs button (`variant="secondary"` → Outline).
-        let mut view_logs = Button::new(t("common.viewLogs")).variant(ButtonVariant::Outline);
+        // The View Logs button (`variant="secondary"` → Outline) only
+        // renders when the host has a current directory it can reveal.
         if let Some(f) = &self.on_open_log_dir {
             let f = Rc::clone(f);
-            view_logs = view_logs.on_press(move |s: &mut S| f(s));
+            let view_logs = Button::new(t("common.viewLogs"))
+                .variant(ButtonVariant::Outline)
+                .on_press(move |s: &mut S| f(s));
+            body = body.child(
+                row()
+                    .key("settings-view-logs")
+                    .w_full()
+                    .gap(12.0)
+                    .child(view_logs.build(k).key("settings-view-logs-button")),
+            );
         }
-        body = body.child(
-            row()
-                .key("settings-view-logs")
-                .w_full()
-                .gap(12.0)
-                .child(view_logs.build(k).key("settings-view-logs-button")),
-        );
+        if let Some(error) = &self.native_log_directory_error {
+            body = body.child(error.clone());
+        }
 
         body
     }
@@ -1900,10 +1993,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// The appearance section: the child slot + the appearance
     /// contributions.
     fn appearance_section_body(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut body = col()
-            .key("settings-section-appearance")
-            .w_full()
-            .gap(20.0);
+        let mut body = col().key("settings-section-appearance").w_full().gap(20.0);
         if let Some(section) = &self.appearance_section {
             body = body.child(section.clone());
         }
@@ -1914,12 +2004,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// `renderSectionContributions(targetSection)`: the matched
     /// contributions below a divider, `None` (nothing rendered) when
     /// the list is empty.
-    fn contributions_block(
-        &self,
-        k: &Kit,
-        layer: &mut Vec<El>,
-        target: ContributionTarget,
-    ) -> El {
+    fn contributions_block(&self, k: &Kit, layer: &mut Vec<El>, target: ContributionTarget) -> El {
         let matched: Vec<&SettingsContribution> = self
             .contributions
             .iter()
@@ -1956,18 +2041,19 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     .group_title
                     .clone()
                     .unwrap_or_else(|| contribution.extension_id.clone());
-                let mut title_row = row().key(format!(
-                    "settings-contrib-{}-title",
-                    contribution.extension_id
-                ))
-                .w_full()
-                .gap(4.0)
-                .center_y()
-                .child(
-                    text(title.clone())
-                        .font(TEXT_SM_SEMIBOLD)
-                        .color(k.c.text_base),
-                );
+                let mut title_row = row()
+                    .key(format!(
+                        "settings-contrib-{}-title",
+                        contribution.extension_id
+                    ))
+                    .w_full()
+                    .gap(4.0)
+                    .center_y()
+                    .child(
+                        text(title.clone())
+                            .font(TEXT_SM_SEMIBOLD)
+                            .color(k.c.text_base),
+                    );
                 if let Some(description) = &contribution.group_description {
                     title_row = title_row.child(
                         crate::views::settings::setting_hint::SettingHint::new(
@@ -1982,7 +2068,10 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             }
 
             let mut items = col()
-                .key(format!("settings-contrib-{}-items", contribution.extension_id))
+                .key(format!(
+                    "settings-contrib-{}-items",
+                    contribution.extension_id
+                ))
                 .w_full()
                 .gap(12.0);
             for item in &contribution.items {
@@ -2098,7 +2187,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     let change_key = item.key.clone();
                     let field = TextField::new(
                         format!("{row_key}-number"),
-                        self.state.contribution_edit(&contribution.extension_id, &item.key),
+                        self.state
+                            .contribution_edit(&contribution.extension_id, &item.key),
                     )
                     .height(36.0)
                     .width(128.0)
@@ -2110,12 +2200,16 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                         // is 0, a non-number never parses (stays 0 in
                         // React too via NaN passthrough; the string
                         // seam keeps the last parseable value).
-                        let text =
-                            contribution_edit_at(s, &read, &change_ext, &change_key)
-                                .text
-                                .clone();
+                        let text = contribution_edit_at(s, &read, &change_ext, &change_key)
+                            .text
+                            .clone();
                         let number = text.trim().parse::<f64>().unwrap_or(0.0);
-                        f(s, change_ext.clone(), change_key.clone(), format_number(number));
+                        f(
+                            s,
+                            change_ext.clone(),
+                            change_key.clone(),
+                            format_number(number),
+                        );
                     });
                     return setting_row(
                         k,
@@ -2132,7 +2226,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     format!("{row_key}-row"),
                     &item.label,
                     item.hint.as_deref(),
-                    text(format_number(*value)).font(TEXT_SM).color(k.c.text_base),
+                    text(format_number(*value))
+                        .font(TEXT_SM)
+                        .color(k.c.text_base),
                 )
             }
             ContributionControl::Text(value) => {
@@ -2147,7 +2243,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     let change_key = item.key.clone();
                     let field = TextField::new(
                         format!("{row_key}-text"),
-                        self.state.contribution_edit(&contribution.extension_id, &item.key),
+                        self.state
+                            .contribution_edit(&contribution.extension_id, &item.key),
                     )
                     .height(36.0)
                     .grow()
@@ -2156,10 +2253,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                         contribution_edit_at(s, &lens, &edit_ext, &edit_key)
                     })
                     .on_change(move |s: &mut S, _tx| {
-                        let text =
-                            contribution_edit_at(s, &read, &change_ext, &change_key)
-                                .text
-                                .clone();
+                        let text = contribution_edit_at(s, &read, &change_ext, &change_key)
+                            .text
+                            .clone();
                         f(s, change_ext.clone(), change_key.clone(), text);
                     });
                     return setting_row(
@@ -2214,7 +2310,12 @@ fn language_select(select: Select, kit: &Kit, layer: &mut Vec<El>) -> El {
     // menu minimum (or a hardcoded desktop width); subscribe only to width.
     if let Some(surface) = overlays.pop() {
         let surface = surface
-            .anchored_fit(LANGUAGE_TRIGGER, rune::Side::Bottom, rune::Align::Start, 4.0)
+            .anchored_fit(
+                LANGUAGE_TRIGGER,
+                rune::Side::Bottom,
+                rune::Align::Start,
+                4.0,
+            )
             .radius(10.0)
             .fill(kit.c.layer_02)
             .border(1.0, kit.c.border_base);
@@ -2286,7 +2387,6 @@ fn wire_select<S: 'static>(
     select
 }
 
-
 #[cfg(test)]
 mod general_language_field_tests {
     use super::*;
@@ -2300,7 +2400,10 @@ mod general_language_field_tests {
             assert!(field.elevation.input().is_empty());
             assert!(!shared.elevation.input().is_empty());
             assert!(!shared.elevation.button_neutral.is_empty());
-            assert_eq!(field.elevation.floating.len(), shared.elevation.floating.len());
+            assert_eq!(
+                field.elevation.floating.len(),
+                shared.elevation.floating.len()
+            );
             assert_eq!(field.c.border_base, shared.c.border_base);
             assert_eq!(field.c.border_focus, shared.c.border_focus);
             assert_eq!(field.c.icon_muted, shared.c.text_faint);

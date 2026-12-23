@@ -74,13 +74,14 @@ impl EditableCellKind {
     pub fn of(value: &Value, data_type: &str) -> Self {
         let cell_type = resolve_cell_type(Some(data_type), None);
         let text = to_edit_string(value);
-        let kind = resolve_cell_editor_kind(crate::support::cell_editor_kind::CellEditorKindInput {
-            cell_type,
-            zoned: is_zoned_cell_type(data_type),
-            has_candidates: false,
-            value_code_points: count_code_points(&text),
-            has_line_break: text.contains('\n') || text.contains('\r'),
-        });
+        let kind =
+            resolve_cell_editor_kind(crate::support::cell_editor_kind::CellEditorKindInput {
+                cell_type,
+                zoned: is_zoned_cell_type(data_type),
+                has_candidates: false,
+                value_code_points: count_code_points(&text),
+                has_line_break: text.contains('\n') || text.contains('\r'),
+            });
         Self {
             cell_type,
             text,

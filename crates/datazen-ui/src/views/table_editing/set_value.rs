@@ -95,7 +95,9 @@ pub fn resolve_set_value_state(
         .columns
         .iter()
         .find(|entry| entry.name == column_name)?;
-    let info = build_panel_column_editor_info(context).get(column_name).copied();
+    let info = build_panel_column_editor_info(context)
+        .get(column_name)
+        .copied();
     let panel_writable = resolve_panel_read_only_reason(context).is_none();
     let column_reason = info.and_then(|info| info.read_only_reason);
     let cell_type = info.map(|info| info.cell_type);
@@ -126,10 +128,7 @@ pub fn resolve_set_value_state(
 /// The hook's `setValueState`: a panel without a dialog host must not offer
 /// entries nobody can finish.
 #[allow(dead_code)] // pure gate; drop when the host owns the menu.
-pub fn with_dialog_host_gate(
-    state: SetValueStateVm,
-    has_dialog_host: bool,
-) -> SetValueStateVm {
+pub fn with_dialog_host_gate(state: SetValueStateVm, has_dialog_host: bool) -> SetValueStateVm {
     if has_dialog_host {
         state
     } else {
@@ -223,10 +222,12 @@ pub struct SetValueActionVm {
 #[allow(dead_code)] // pure derivation; drop with the menu.
 pub fn resolve_set_value_actions(state: &SetValueStateVm) -> Vec<SetValueActionVm> {
     let mut actions = Vec::new();
-    let mut push = |id: SetValueActionId| actions.push(SetValueActionVm {
-        id,
-        label_key: id.label_key(),
-    });
+    let mut push = |id: SetValueActionId| {
+        actions.push(SetValueActionVm {
+            id,
+            label_key: id.label_key(),
+        })
+    };
     if state.can_null {
         push(SetValueActionId::SetNull);
     }

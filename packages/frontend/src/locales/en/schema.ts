@@ -95,6 +95,8 @@ const pack = {
   'erDiagram.declaredRelationCount': '{count} declared foreign keys',
   'erDiagram.declaredAndShown': '{declared} declared foreign keys · {drawn} shown',
   'erDiagram.relationCountUnavailable': 'Foreign key metadata is incomplete',
+  'erDiagram.ambiguousHintsHidden':
+    '{count} relationships · {hidden} ambiguous hints hidden to fit the diagram',
   'erDiagram.layoutUnavailable': 'Unable to arrange this ER diagram.',
   'erDiagram.legendTitle': 'Relationship lines',
   'erDiagram.legendDeclared': 'Declared foreign key',
@@ -152,6 +154,10 @@ const pack = {
   'privileges.userPlaceholder': 'Enter or select user...',
   'privileges.dbPlaceholder': 'Leave empty for current database',
   'privileges.selectPrivileges': 'Privileges',
+  'privileges.nativeDropRoleScope':
+    'Objects owned in the current database and shared objects such as databases and tablespaces are reassigned to the active role. The target role and its privileges are removed. This cannot be undone.',
+  'privileges.nativeGrantTableScope': 'Table privileges apply to all tables in the public schema.',
+  'privileges.nativeCurrentDatabaseOnly': 'Choose the connected database.',
   'privileges.grant': 'Grant',
   'privileges.revokeAll': 'Revoke All',
   'privileges.allPrivileges': 'all privileges',

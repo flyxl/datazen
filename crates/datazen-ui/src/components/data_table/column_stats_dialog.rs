@@ -290,7 +290,11 @@ impl<'a> ColumnStatsDialog<'a> {
                     .key(format!("{key}-cell-{index}-label"))
                     .role("term")
                     .font(
-                        TextStyle { size: 14.0, ..k.ty.text_small }.lh(20.0),
+                        TextStyle {
+                            size: 14.0,
+                            ..k.ty.text_small
+                        }
+                        .lh(20.0),
                     )
                     .color(k.c.text_faint),
             )
@@ -299,7 +303,11 @@ impl<'a> ColumnStatsDialog<'a> {
                     .key(format!("{key}-cell-{index}-value"))
                     .role("definition")
                     .font(
-                        TextStyle { size: 14.0, ..k.ty.mono }.lh(20.0),
+                        TextStyle {
+                            size: 14.0,
+                            ..k.ty.mono
+                        }
+                        .lh(20.0),
                     )
                     .color(k.c.text_base)
                     .align(Align::End)

@@ -26,11 +26,7 @@ import { useI18n } from '../../hooks/useI18n';
 import { buildErNodeContextMenuItems } from '../../lib/erNodeContextMenu';
 import { showNativeContextMenu } from '../../lib/nativeContextMenu';
 import { TableNode } from './er/TableNode';
-import {
-  buildErGraph,
-  defaultCollapsedTables,
-  dedupeSymmetricPredictions,
-} from './er/buildErGraph';
+import { buildErGraph, defaultCollapsedTables, limitErPredictions } from './er/buildErGraph';
 import { ErRelationLegend } from './er/ErRelationLegend';
 import {
   applyHoverToEdges,
@@ -169,17 +165,20 @@ function ErDiagramInner({
   // Inferred relationships, drawn alongside the declared ones. The ER diagram
   // already holds a full schema per table, so this needs no extra IPC — and it is
   // memoised on `schemas` because the engine walks every table in the database.
-  const predictedRelations = useMemo<ErPredictedRelation[]>(() => {
-    if (!fkPredictionEnabled || schemas.length < 2) return [];
-    return predictRelations(toPredictionTablesFromSchemas(schemas)).map((candidate) => ({
-      id: candidate.id,
-      fromTable: candidate.fromTable,
-      toTable: candidate.toTable,
-      columnPairs: candidate.columnPairs,
-      score: candidate.score,
-      ambiguous: candidate.ambiguous,
-    }));
-  }, [fkPredictionEnabled, schemas]);
+  const declaredCount = useMemo(
+    () => schemas.reduce((count, schema) => count + schema.foreignKeys.length, 0),
+    [schemas],
+  );
+  const prediction = useMemo(() => {
+    if (!fkPredictionEnabled || schemas.length < 2) {
+      return { shown: [] as ErPredictedRelation[], hiddenAmbiguous: 0 };
+    }
+    return limitErPredictions(
+      predictRelations(toPredictionTablesFromSchemas(schemas)),
+      declaredCount,
+    );
+  }, [fkPredictionEnabled, schemas, declaredCount]);
+  const predictedRelations = prediction.shown;
 
   /**
    * Search dims rather than filters — a hard filter would hide the very
@@ -246,19 +245,12 @@ function ErDiagramInner({
     return () => window.removeEventListener('er-toggle-collapse', handler);
   }, []);
 
-  const stats = useMemo(() => {
-    const tableCount = schemas.length;
-    const declaredCount = schemas.reduce((acc, s) => acc + s.foreignKeys.length, 0);
-    // Count what the diagram draws: the engine can guess the same link from both
-    // sides, and a total that promises more lines than appear is its own confusion.
-    const predictedCount = dedupeSymmetricPredictions(predictedRelations).length;
-    return {
-      tableCount,
-      declaredCount,
-      predictedCount,
-      relationCount: declaredCount + predictedCount,
-    };
-  }, [schemas, predictedRelations]);
+  const stats = {
+    tableCount: schemas.length,
+    declaredCount,
+    predictedCount: predictedRelations.length,
+    relationCount: declaredCount + predictedRelations.length,
+  };
 
   const handleNodeDragStop = useCallback((_: unknown, node: Node) => {
     setPinnedPositions((current) => new Map(current).set(node.id, { ...node.position }));
@@ -403,7 +395,7 @@ function ErDiagramInner({
   }
 
   return (
-    <div className="h-full w-full" data-testid="er-diagram-view">
+    <div className="@container h-full w-full" data-testid="er-diagram-view">
       <ReactFlow
         nodes={styledNodes}
         edges={styledEdges}
@@ -474,26 +466,26 @@ function ErDiagramInner({
             return 'var(--color-surface-alt, #111827)';
           }}
           maskColor="rgba(0,0,0,0.5)"
-          className="!bg-surface-alt !border-edge !shadow-lg"
+          className="!bg-surface-alt !border-edge !shadow-lg @max-[540px]:!h-[90px] @max-[540px]:!w-[120px]"
         />
         <Panel
           position="top-left"
-          className="flex items-center gap-2 rounded-lg bg-surface/80 px-2 py-1 backdrop-blur"
+          className="!pointer-events-none !right-0 flex min-w-0 flex-wrap items-start justify-between gap-2"
         >
-          <Search className="h-3.5 w-3.5 text-fg-muted" />
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('common.search')}
-            data-testid="er-diagram-search"
-            className="h-7 w-40 bg-transparent text-xs text-fg outline-none placeholder:text-fg-muted"
-          />
-        </Panel>
-        <Panel
-          position="top-right"
-          className="flex items-center gap-2 rounded-lg bg-surface/80 px-3 py-1.5 text-xs text-fg-muted backdrop-blur"
-        >
-          <div data-testid="er-diagram-stats" className="flex items-center gap-2">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-lg bg-surface/80 px-2 py-1 backdrop-blur">
+            <Search className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('common.search')}
+              data-testid="er-diagram-search"
+              className="h-7 w-40 min-w-0 bg-transparent text-xs text-fg outline-none placeholder:text-fg-muted"
+            />
+          </div>
+          <div
+            data-testid="er-diagram-stats"
+            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-surface/80 px-3 py-1.5 text-xs text-fg-muted backdrop-blur"
+          >
             <Button
               variant="ghost"
               className="h-7 gap-1 px-2 text-xs"
@@ -515,17 +507,27 @@ function ErDiagramInner({
               SVG
             </Button>
             <span className="text-edge">·</span>
-            <span>{t('erDiagram.tableCount').replace('{count}', String(stats.tableCount))}</span>
+            <span className="whitespace-nowrap">
+              {t('erDiagram.tableCount', { count: stats.tableCount })}
+            </span>
             <span className="text-edge">·</span>
             <span>
-              {t('erDiagram.relationCount').replace('{count}', String(stats.relationCount))}
+              {prediction.hiddenAmbiguous > 0
+                ? t('erDiagram.ambiguousHintsHidden', {
+                    count: stats.relationCount,
+                    hidden: prediction.hiddenAmbiguous,
+                  })
+                : t('erDiagram.relationCount', { count: stats.relationCount })}
             </span>
           </div>
         </Panel>
         {/* Bottom-centre: the corners are already taken by the search box, the
             stats, React Flow's zoom controls and the mini-map, and a legend that
             sat under one of them would be unreadable. */}
-        <Panel position="bottom-center">
+        <Panel
+          position="bottom-center"
+          className="@max-[700px]:!bottom-[158px] @max-[540px]:!bottom-[98px]"
+        >
           {/* The key to the canvas's own lines, next to the button that adds the
               inferred ones — so "what is this amber dashed line" is answered
               where the question is asked. */}

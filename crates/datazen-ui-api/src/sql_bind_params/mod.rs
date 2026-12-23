@@ -1,6 +1,6 @@
-mod types;
 #[cfg(test)]
 mod tests;
+mod types;
 
 pub use types::*;
 
@@ -31,8 +31,7 @@ impl<'a> ResolvedPolicy<'a> {
         Self {
             enable_at: at.unwrap_or(DEFAULT_ENABLE_AT),
             enable_question: question.unwrap_or(DEFAULT_ENABLE_QUESTION),
-            enable_dollar_positional: dollar_positional
-                .unwrap_or(DEFAULT_ENABLE_DOLLAR_POSITIONAL),
+            enable_dollar_positional: dollar_positional.unwrap_or(DEFAULT_ENABLE_DOLLAR_POSITIONAL),
             enable_dollar_named: dollar_named.unwrap_or(DEFAULT_ENABLE_DOLLAR_NAMED),
             enable_template: template.unwrap_or(DEFAULT_ENABLE_TEMPLATE),
             filter,
@@ -317,10 +316,8 @@ pub fn parse_sql_param_occurrences(
         return occurrences;
     };
     let accepted = filter(sql, &occurrences);
-    let keys: BTreeSet<(usize, usize, SqlParamStableId)> = accepted
-        .into_iter()
-        .map(|o| (o.from, o.to, o.id))
-        .collect();
+    let keys: BTreeSet<(usize, usize, SqlParamStableId)> =
+        accepted.into_iter().map(|o| (o.from, o.to, o.id)).collect();
     occurrences
         .into_iter()
         .filter(|o| keys.contains(&(o.from, o.to, o.id.clone())))
@@ -444,9 +441,21 @@ pub fn substitute_sql_params(
         let raw = lookup(raw_values, &occ.id)
             .or_else(|| lookup(raw_values, &occ.name))
             .or_else(|| occ.ordinal.and_then(|n| lookup(raw_values, &n.to_string())))
-            .or_else(|| occ.name.strip_prefix('$').and_then(|s| lookup(raw_values, s)))
-            .or_else(|| occ.name.strip_prefix('@').and_then(|s| lookup(raw_values, s)))
-            .or_else(|| occ.name.strip_prefix(':').and_then(|s| lookup(raw_values, s)));
+            .or_else(|| {
+                occ.name
+                    .strip_prefix('$')
+                    .and_then(|s| lookup(raw_values, s))
+            })
+            .or_else(|| {
+                occ.name
+                    .strip_prefix('@')
+                    .and_then(|s| lookup(raw_values, s))
+            })
+            .or_else(|| {
+                occ.name
+                    .strip_prefix(':')
+                    .and_then(|s| lookup(raw_values, s))
+            });
         let formatted = format_param_value(raw);
         result.replace_range(occ.from..occ.to, &formatted);
     }

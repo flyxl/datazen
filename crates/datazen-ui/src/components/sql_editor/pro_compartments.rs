@@ -156,7 +156,10 @@ impl ProCompartmentRegistry {
         if let Some(existing) = self.map.get(id) {
             return existing.clone();
         }
-        let created = ProCompartment { id: id.to_owned(), seq: self.next_seq };
+        let created = ProCompartment {
+            id: id.to_owned(),
+            seq: self.next_seq,
+        };
         self.next_seq += 1;
         self.order.push(id.to_owned());
         self.map.insert(id.to_owned(), created.clone());
@@ -179,7 +182,11 @@ impl ProCompartmentRegistry {
 
 impl Default for ProCompartmentRegistry {
     fn default() -> Self {
-        ProCompartmentRegistry { order: Vec::new(), map: HashMap::new(), next_seq: 0 }
+        ProCompartmentRegistry {
+            order: Vec::new(),
+            map: HashMap::new(),
+            next_seq: 0,
+        }
     }
 }
 
@@ -222,7 +229,10 @@ impl ProCompartmentPayload {
 
     /// `payload[id]` — `None` when the payload does not name the id.
     pub fn get(&self, id: &str) -> Option<&[ProExtension]> {
-        self.entries.iter().find(|(key, _)| key == id).map(|(_, slot)| slot.as_slice())
+        self.entries
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, slot)| slot.as_slice())
     }
 
     /// `Object.keys(payload)` in insertion order.
@@ -232,7 +242,9 @@ impl ProCompartmentPayload {
 
     /// Entry iteration in insertion order (id, extensions).
     pub fn iter(&self) -> impl Iterator<Item = (&str, &[ProExtension])> {
-        self.entries.iter().map(|(id, slot)| (id.as_str(), slot.as_slice()))
+        self.entries
+            .iter()
+            .map(|(id, slot)| (id.as_str(), slot.as_slice()))
     }
 }
 
@@ -287,7 +299,10 @@ impl ProCompartmentState {
     /// editor state's initial per-compartment contents).
     #[allow(dead_code)] // reusable port; the workspace view track wires it
     pub fn mount(&mut self, mounts: &[MountedProCompartment]) {
-        self.mounted = mounts.iter().map(|m| (m.id.clone(), m.extensions.clone())).collect();
+        self.mounted = mounts
+            .iter()
+            .map(|m| (m.id.clone(), m.extensions.clone()))
+            .collect();
     }
 
     /// `Compartment.get(state) !== undefined` — the only reliable
@@ -299,7 +314,10 @@ impl ProCompartmentState {
     /// The slot's current contents, or `None` when unmounted.
     #[allow(dead_code)] // reusable port; the workspace view track wires it
     pub fn contents(&self, id: &str) -> Option<&[ProExtension]> {
-        self.mounted.iter().find(|(key, _)| key == id).map(|(_, slot)| slot.as_slice())
+        self.mounted
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, slot)| slot.as_slice())
     }
 
     /// Apply a reconfigure's effects as the single transaction they were
@@ -315,7 +333,11 @@ impl ProCompartmentState {
     #[allow(dead_code)] // reusable port; the workspace view track wires it
     pub fn apply(&mut self, reconfigure: &ProReconfigure) -> Result<(), String> {
         for effect in &reconfigure.effects {
-            match self.mounted.iter_mut().find(|(id, _)| *id == effect.compartment_id) {
+            match self
+                .mounted
+                .iter_mut()
+                .find(|(id, _)| *id == effect.compartment_id)
+            {
                 Some((_, slot)) => *slot = effect.extensions.clone(),
                 None => {
                     return Err(format!(
@@ -410,9 +432,14 @@ pub fn reconfigure_pro_compartments(
     for id in &direct_ids {
         // The classification guarantees presence; the `??` never fires
         // for a direct id (it walked out of the payload's own keys).
-        let extensions =
-            payload.get(id).map(|slot| slot.to_vec()).unwrap_or_default();
-        direct.push(ProReconfigureEffect { compartment_id: id.clone(), extensions });
+        let extensions = payload
+            .get(id)
+            .map(|slot| slot.to_vec())
+            .unwrap_or_default();
+        direct.push(ProReconfigureEffect {
+            compartment_id: id.clone(),
+            extensions,
+        });
     }
 
     let mut folded_into_extra = Vec::new();
@@ -432,7 +459,12 @@ pub fn reconfigure_pro_compartments(
                 .map(|slot| slot.to_vec())
                 .unwrap_or_default();
             for id in &overflow {
-                merged.extend(payload.get(id).map(|slot| slot.to_vec()).unwrap_or_default());
+                merged.extend(
+                    payload
+                        .get(id)
+                        .map(|slot| slot.to_vec())
+                        .unwrap_or_default(),
+                );
             }
             direct.push(ProReconfigureEffect {
                 compartment_id: EXTRA_COMPARTMENT_ID.to_owned(),
@@ -465,8 +497,7 @@ pub type ProSettingsBag = serde_json::Value;
 /// Settings namespaces owned by the SQL editor privileged EP
 /// (`PRO_SETTINGS_EXTENSION_IDS`). Order matters: the first id whose
 /// value is a real object wins.
-pub const PRO_SETTINGS_EXTENSION_IDS: [&str; 2] =
-    ["sql-editor-enhanced", "sql-editor-pro"];
+pub const PRO_SETTINGS_EXTENSION_IDS: [&str; 2] = ["sql-editor-enhanced", "sql-editor-pro"];
 
 /// `readProSettingsBag`: read the privileged settings bag for the
 /// extension ids above — the first value that is a non-array object
@@ -480,9 +511,7 @@ pub const PRO_SETTINGS_EXTENSION_IDS: [&str; 2] =
 /// `useMemo`/selector sees a stable identity; the Rust port returns a
 /// structurally empty object (see the module header's known deltas).
 #[allow(dead_code)] // reusable port; the workspace view track wires it
-pub fn read_pro_settings_bag(
-    driver_settings: Option<&serde_json::Value>,
-) -> ProSettingsBag {
+pub fn read_pro_settings_bag(driver_settings: Option<&serde_json::Value>) -> ProSettingsBag {
     if let Some(serde_json::Value::Object(map)) = driver_settings {
         for id in PRO_SETTINGS_EXTENSION_IDS {
             if let Some(bag) = map.get(id) {
@@ -553,7 +582,10 @@ pub fn safe_compartment_wrapper<T>(
     fallback: T,
 ) -> SafeCompartment<T> {
     match answer {
-        EpHookAnswer::Value(value) => SafeCompartment { value, unregister: false },
+        EpHookAnswer::Value(value) => SafeCompartment {
+            value,
+            unregister: false,
+        },
         EpHookAnswer::Absent | EpHookAnswer::Threw => SafeCompartment {
             value: fallback,
             unregister: matches!(answer, EpHookAnswer::Threw),
@@ -626,10 +658,15 @@ pub struct ProKeymapExtension {
 pub fn create_pro_keymap_extension(
     answer: EpHookAnswer<Vec<ProKeyBinding>>,
 ) -> SafeCompartment<ProKeymapExtension> {
-    let SafeCompartment { value: bindings, unregister } =
-        safe_compartment_wrapper("createExtraKeymap", answer, Vec::new());
+    let SafeCompartment {
+        value: bindings,
+        unregister,
+    } = safe_compartment_wrapper("createExtraKeymap", answer, Vec::new());
     SafeCompartment {
-        value: ProKeymapExtension { bindings, precedence: ProKeymapPrecedence::Highest },
+        value: ProKeymapExtension {
+            bindings,
+            precedence: ProKeymapPrecedence::Highest,
+        },
         unregister,
     }
 }
@@ -677,7 +714,10 @@ mod tests {
     fn the_base_ids_are_pre_registered_in_order() {
         let registry = ProCompartmentRegistry::new();
         let registry_ids = registry.ids();
-        assert_eq!(registry_ids, BASE_PRO_COMPARTMENT_IDS.map(String::from).to_vec());
+        assert_eq!(
+            registry_ids,
+            BASE_PRO_COMPARTMENT_IDS.map(String::from).to_vec()
+        );
         // The named-slot consts are members of the base set.
         let ids: Vec<&str> = registry_ids.iter().map(String::as_str).collect();
         assert!(ids.contains(&KEYMAP_COMPARTMENT_ID));
@@ -685,7 +725,14 @@ mod tests {
         assert!(ids.contains(&FOLD_COMPARTMENT_ID));
         // Base order: fold, keymap, extra are the last three (mount
         // order = precedence order).
-        assert_eq!(&ids[6..], &[FOLD_COMPARTMENT_ID, KEYMAP_COMPARTMENT_ID, EXTRA_COMPARTMENT_ID]);
+        assert_eq!(
+            &ids[6..],
+            &[
+                FOLD_COMPARTMENT_ID,
+                KEYMAP_COMPARTMENT_ID,
+                EXTRA_COMPARTMENT_ID
+            ]
+        );
     }
 
     #[test]
@@ -697,7 +744,10 @@ mod tests {
         // out for repeat registrations.
         assert_eq!(first, again);
         assert_eq!(registry.ids().len(), BASE_PRO_COMPARTMENT_IDS.len() + 1);
-        assert_eq!(registry.ids().last().map(String::as_str), Some("diagnostics"));
+        assert_eq!(
+            registry.ids().last().map(String::as_str),
+            Some("diagnostics")
+        );
         // getProCompartment: known vs unknown.
         assert_eq!(registry.get("diagnostics"), Some(&first));
         assert_eq!(registry.get("never-registered"), None);
@@ -710,7 +760,11 @@ mod tests {
         let mut registry = ProCompartmentRegistry::new();
         let mounts = mount_pro_compartments(
             &mut registry,
-            &payload(&[("statement", &["s1"]), ("ext-owned", &["x1"]), ("extra", &[])]),
+            &payload(&[
+                ("statement", &["s1"]),
+                ("ext-owned", &["x1"]),
+                ("extra", &[]),
+            ]),
         );
         // The extension-owned id was registered BEFORE the mount list
         // was built, so both base and owned slots are covered.
@@ -743,7 +797,11 @@ mod tests {
         );
         // Payload order, not base order; a single dispatched transaction.
         assert!(plan.dispatched());
-        let ids: Vec<&str> = plan.effects.iter().map(|e| e.compartment_id.as_str()).collect();
+        let ids: Vec<&str> = plan
+            .effects
+            .iter()
+            .map(|e| e.compartment_id.as_str())
+            .collect();
         assert_eq!(ids, ["linter", "statement"]);
         assert_eq!(plan.effects[1].extensions, ["stmt2"]);
         // addToHistory.of(false) rides the same dispatch.
@@ -777,7 +835,11 @@ mod tests {
         assert_eq!(plan.folded_into_extra, ["late-slot"]);
         assert!(plan.skipped_unmounted.is_empty());
         // Direct first, then the merged extra effect.
-        let ids: Vec<&str> = plan.effects.iter().map(|e| e.compartment_id.as_str()).collect();
+        let ids: Vec<&str> = plan
+            .effects
+            .iter()
+            .map(|e| e.compartment_id.as_str())
+            .collect();
         assert_eq!(ids, ["statement", "extra"]);
         // merged = payload[extra] ?? [] + the overflow list — the
         // payload named no `extra`, so the merge starts empty.
@@ -804,14 +866,21 @@ mod tests {
             &state,
             &payload(&[("extra", &["ex2"]), ("late-slot", &["late1"])]),
         );
-        let ids: Vec<&str> = plan.effects.iter().map(|e| e.compartment_id.as_str()).collect();
+        let ids: Vec<&str> = plan
+            .effects
+            .iter()
+            .map(|e| e.compartment_id.as_str())
+            .collect();
         assert_eq!(ids, ["extra", "extra"]);
         // merged = payload[extra] ++ payload[late-slot].
         assert_eq!(plan.effects[0].extensions, ["ex2"]);
         assert_eq!(plan.effects[1].extensions, ["ex2", "late1"]);
 
         state.apply(&plan).unwrap();
-        assert_eq!(state.contents("extra"), Some(&["ex2".to_owned(), "late1".to_owned()][..]));
+        assert_eq!(
+            state.contents("extra"),
+            Some(&["ex2".to_owned(), "late1".to_owned()][..])
+        );
     }
 
     #[test]
@@ -824,7 +893,11 @@ mod tests {
         let plan = reconfigure_pro_compartments(
             &registry,
             &state,
-            &payload(&[("extra", &["ex0"]), ("late-b", &["b1"]), ("late-a", &["a1"])]),
+            &payload(&[
+                ("extra", &["ex0"]),
+                ("late-b", &["b1"]),
+                ("late-a", &["a1"]),
+            ]),
         );
         // merged starts from payload[extra], then each overflow id's
         // list in PAYLOAD order (late-b before late-a, as written).
@@ -842,8 +915,10 @@ mod tests {
             &payload(&[("statement", &["stmt"]), ("extra", &["ex"])]),
         );
         let mut partial = ProCompartmentState::default();
-        let mounts: Vec<MountedProCompartment> =
-            mounts.into_iter().filter(|m| m.id != EXTRA_COMPARTMENT_ID).collect();
+        let mounts: Vec<MountedProCompartment> = mounts
+            .into_iter()
+            .filter(|m| m.id != EXTRA_COMPARTMENT_ID)
+            .collect();
         partial.mount(&mounts);
         assert!(!partial.is_mounted(EXTRA_COMPARTMENT_ID));
 
@@ -858,11 +933,18 @@ mod tests {
         assert!(plan.dispatched());
         assert!(plan.folded_into_extra.is_empty());
         assert_eq!(plan.skipped_unmounted, ["late-slot"]);
-        let ids: Vec<&str> = plan.effects.iter().map(|e| e.compartment_id.as_str()).collect();
+        let ids: Vec<&str> = plan
+            .effects
+            .iter()
+            .map(|e| e.compartment_id.as_str())
+            .collect();
         assert_eq!(ids, ["statement"]);
 
         partial.apply(&plan).unwrap();
-        assert_eq!(partial.contents("statement"), Some(&["stmt2".to_owned()][..]));
+        assert_eq!(
+            partial.contents("statement"),
+            Some(&["stmt2".to_owned()][..])
+        );
     }
 
     #[test]
@@ -875,11 +957,8 @@ mod tests {
         // into... it DID (full_state mounts extra) — so use a payload
         // with nothing applicable at all: an unknown id with extra
         // unmounted needs the partial view instead.
-        let plan = reconfigure_pro_compartments(
-            &registry,
-            &state,
-            &payload(&[("late-slot", &["late1"])]),
-        );
+        let plan =
+            reconfigure_pro_compartments(&registry, &state, &payload(&[("late-slot", &["late1"])]));
         // Full state mounts extra: the late id folds (nothing to skip).
         assert!(plan.dispatched());
         assert_eq!(plan.folded_into_extra, ["late-slot"]);
@@ -894,11 +973,17 @@ mod tests {
             &minimal,
             &payload(&[("late-slot", &["late1"])]),
         );
-        assert!(!plan.dispatched(), "direct is empty — the React early return");
+        assert!(
+            !plan.dispatched(),
+            "direct is empty — the React early return"
+        );
         assert!(plan.effects.is_empty());
         assert_eq!(plan.skipped_unmounted, ["late-slot"]);
         minimal.apply(&plan).unwrap();
-        assert_eq!(minimal.contents("statement"), Some(&["stmt".to_owned()][..]));
+        assert_eq!(
+            minimal.contents("statement"),
+            Some(&["stmt".to_owned()][..])
+        );
     }
 
     #[test]
@@ -929,7 +1014,10 @@ mod tests {
             &payload(&[("statement", &["only-a"])]),
         );
         view_a.apply(&plan).unwrap();
-        assert_eq!(view_a.contents("statement"), Some(&["only-a".to_owned()][..]));
+        assert_eq!(
+            view_a.contents("statement"),
+            Some(&["only-a".to_owned()][..])
+        );
         assert_eq!(view_b.contents("statement"), Some(&["stmt".to_owned()][..]));
     }
 
@@ -948,7 +1036,10 @@ mod tests {
             skipped_unmounted: Vec::new(),
             add_to_history: false,
         };
-        assert_eq!(state.apply(&plan), Err("reconfigure of unmounted compartment `ghost`".to_owned()));
+        assert_eq!(
+            state.apply(&plan),
+            Err("reconfigure of unmounted compartment `ghost`".to_owned())
+        );
     }
 
     // ---- the settings bag (G3) --------------------------------------------------------
@@ -963,20 +1054,29 @@ mod tests {
             "sql-editor-enhanced": { "codeFolding": true },
             "sql-editor-pro": { "codeFolding": false },
         });
-        assert_eq!(read_pro_settings_bag(Some(&settings)), json!({ "codeFolding": true }));
+        assert_eq!(
+            read_pro_settings_bag(Some(&settings)),
+            json!({ "codeFolding": true })
+        );
         // A non-object first id falls through to the second.
         let settings = json!({
             "sql-editor-enhanced": ["not", "a", "bag"],
             "sql-editor-pro": { "proKey": 7 },
         });
-        assert_eq!(read_pro_settings_bag(Some(&settings)), json!({ "proKey": 7 }));
+        assert_eq!(
+            read_pro_settings_bag(Some(&settings)),
+            json!({ "proKey": 7 })
+        );
         // Strings, numbers, booleans and null are not bags either.
         for bad in [json!("x"), json!(3), json!(false)] {
             let settings = json!({ "sql-editor-enhanced": bad, "sql-editor-pro": bad });
             assert_eq!(read_pro_settings_bag(Some(&settings)), json!({}));
         }
         // Neither id present: empty, whatever else the settings hold.
-        assert_eq!(read_pro_settings_bag(Some(&json!({ "theme": "dark" }))), json!({}));
+        assert_eq!(
+            read_pro_settings_bag(Some(&json!({ "theme": "dark" }))),
+            json!({})
+        );
     }
 
     #[test]
@@ -1004,22 +1104,52 @@ mod tests {
     #[test]
     fn the_extra_and_fold_hooks_degrade_to_empty_and_never_throw() {
         // Absent EP / unimplemented hook: absent-means-empty, no unregister.
-        assert_eq!(create_pro_extra_extensions(EpHookAnswer::Absent),
-            SafeCompartment { value: Vec::new(), unregister: false });
-        assert_eq!(create_fold_extensions(EpHookAnswer::Absent),
-            SafeCompartment { value: Vec::new(), unregister: false });
+        assert_eq!(
+            create_pro_extra_extensions(EpHookAnswer::Absent),
+            SafeCompartment {
+                value: Vec::new(),
+                unregister: false
+            }
+        );
+        assert_eq!(
+            create_fold_extensions(EpHookAnswer::Absent),
+            SafeCompartment {
+                value: Vec::new(),
+                unregister: false
+            }
+        );
         // A live EP's contribution rides verbatim.
         let live = vec!["ep-ext".to_owned()];
-        assert_eq!(create_pro_extra_extensions(EpHookAnswer::Value(live.clone())),
-            SafeCompartment { value: live, unregister: false });
+        assert_eq!(
+            create_pro_extra_extensions(EpHookAnswer::Value(live.clone())),
+            SafeCompartment {
+                value: live,
+                unregister: false
+            }
+        );
         let fold_live = vec!["fold-ext".to_owned()];
-        assert_eq!(create_fold_extensions(EpHookAnswer::Value(fold_live.clone())),
-            SafeCompartment { value: fold_live, unregister: false });
+        assert_eq!(
+            create_fold_extensions(EpHookAnswer::Value(fold_live.clone())),
+            SafeCompartment {
+                value: fold_live,
+                unregister: false
+            }
+        );
         // A throwing factory: degrade to [] AND unregister the EP.
-        assert_eq!(create_pro_extra_extensions(EpHookAnswer::Threw),
-            SafeCompartment { value: Vec::new(), unregister: true });
-        assert_eq!(create_fold_extensions(EpHookAnswer::Threw),
-            SafeCompartment { value: Vec::new(), unregister: true });
+        assert_eq!(
+            create_pro_extra_extensions(EpHookAnswer::Threw),
+            SafeCompartment {
+                value: Vec::new(),
+                unregister: true
+            }
+        );
+        assert_eq!(
+            create_fold_extensions(EpHookAnswer::Threw),
+            SafeCompartment {
+                value: Vec::new(),
+                unregister: true
+            }
+        );
     }
 
     #[test]
@@ -1027,8 +1157,14 @@ mod tests {
         // Prec.highest is the load-bearing wrap (defaultKeymap's
         // always-true chords own everything at default precedence).
         let bindings = vec![
-            ProKeyBinding { key: "Mod-Enter".to_owned(), mac: Some("Cmd-Enter".to_owned()) },
-            ProKeyBinding { key: "Shift-Mod-f".to_owned(), mac: None },
+            ProKeyBinding {
+                key: "Mod-Enter".to_owned(),
+                mac: Some("Cmd-Enter".to_owned()),
+            },
+            ProKeyBinding {
+                key: "Shift-Mod-f".to_owned(),
+                mac: None,
+            },
         ];
         let wrapped = create_pro_keymap_extension(EpHookAnswer::Value(bindings.clone()));
         assert_eq!(
@@ -1058,15 +1194,24 @@ mod tests {
         // The generic ruling, independent of the three factories above.
         assert_eq!(
             safe_compartment_wrapper("anyFeature", EpHookAnswer::Value(42), 0),
-            SafeCompartment { value: 42, unregister: false }
+            SafeCompartment {
+                value: 42,
+                unregister: false
+            }
         );
         assert_eq!(
             safe_compartment_wrapper("anyFeature", EpHookAnswer::Absent, 0),
-            SafeCompartment { value: 0, unregister: false }
+            SafeCompartment {
+                value: 0,
+                unregister: false
+            }
         );
         assert_eq!(
             safe_compartment_wrapper("anyFeature", EpHookAnswer::<i32>::Threw, 0),
-            SafeCompartment { value: 0, unregister: true }
+            SafeCompartment {
+                value: 0,
+                unregister: true
+            }
         );
     }
 }

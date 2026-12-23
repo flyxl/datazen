@@ -122,7 +122,9 @@ use crate::ui::kit::kit;
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Switch;
 use crate::views::settings::setting_hint::SettingHint;
-use crate::views::settings::settings_ui::{section_title, setting_row, toggle_row, ToggleRow as ToggleRowSpec};
+use crate::views::settings::settings_ui::{
+    section_title, setting_row, toggle_row, ToggleRow as ToggleRowSpec,
+};
 
 // ---------------------------------------------------------------------------
 // The component builder
@@ -215,10 +217,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         self
     }
     /// `handleToggleEnabled(id, next)`.
-    pub fn on_toggle_enabled(
-        mut self,
-        f: impl Fn(&mut S, String, bool) + 'static,
-    ) -> Self {
+    pub fn on_toggle_enabled(mut self, f: impl Fn(&mut S, String, bool) + 'static) -> Self {
         self.on_toggle_enabled = Some(Rc::new(f));
         self
     }
@@ -317,11 +316,13 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         // The saved-configs heading (React wraps it in the
         // `mcp-saved-configs` testid div).
-        body = body.child(
-            col()
-                .key("mcp-saved-configs")
-                .child(section_title(&k, layer, "mcp-saved-configs-title".to_owned(), t("mcpClient.savedConfigs"), None)),
-        );
+        body = body.child(col().key("mcp-saved-configs").child(section_title(
+            &k,
+            layer,
+            "mcp-saved-configs-title".to_owned(),
+            t("mcpClient.savedConfigs"),
+            None,
+        )));
 
         if state.saved_configs.is_empty() && !state.show_form {
             body = body.child(
@@ -387,10 +388,21 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .fill(k.c.surface_base);
 
         // The head row: name (+ the connect-failed badge), id, actions.
-        let mut head = row().key(format!("mcp-saved-config-head-{}", config.id)).w_full().gap(8.0).center_y();
+        let mut head = row()
+            .key(format!("mcp-saved-config-head-{}", config.id))
+            .w_full()
+            .gap(8.0)
+            .center_y();
 
-        let mut meta = col().key(format!("mcp-saved-config-meta-{}", config.id)).min_w(0.0).grow(1.0).gap(2.0);
-        let mut name_row = row().key(format!("mcp-saved-config-name-{}", config.id)).gap(8.0).center_y();
+        let mut meta = col()
+            .key(format!("mcp-saved-config-meta-{}", config.id))
+            .min_w(0.0)
+            .grow(1.0)
+            .gap(2.0);
+        let mut name_row = row()
+            .key(format!("mcp-saved-config-name-{}", config.id))
+            .gap(8.0)
+            .center_y();
         name_row = name_row.child(
             text(config.name.clone())
                 .font(TextStyle::new(14.0, 400.0))
@@ -437,7 +449,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         // the error decides the label (`reconnect` vs `connect`).
         if !is_connected && config.enabled {
             let label = if server_error.is_some() {
-                if state.is_connecting(&config.id) { t("mcpClient.connecting") } else { t("mcpClient.reconnect") }
+                if state.is_connecting(&config.id) {
+                    t("mcpClient.connecting")
+                } else {
+                    t("mcpClient.reconnect")
+                }
             } else if state.is_connecting(&config.id) {
                 t("mcpClient.connecting")
             } else {
@@ -479,7 +495,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             let id = config.id.clone();
             delete = delete.on_press(move |s: &mut S| f(s, id.clone()));
         }
-        head = head.child(delete.build(k).key(format!("mcp-config-delete-{}", config.id)));
+        head = head.child(
+            delete
+                .build(k)
+                .key(format!("mcp-config-delete-{}", config.id)),
+        );
 
         card = card.child(head);
 
@@ -523,7 +543,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .w_full()
             .disabled(state.editing_id.is_some())
             .on_edit::<S>(move |s: &mut S| id_lens(s));
-        let id_col = col().key("mcp-server-id-wrap").w_full().gap(4.0).child(id_input.build(dark));
+        let id_col = col()
+            .key("mcp-server-id-wrap")
+            .w_full()
+            .gap(4.0)
+            .child(id_input.build(dark));
         let id_col = if state.id_invalid() {
             id_col.child(
                 text(t("mcpClient.invalidId"))
@@ -601,7 +625,12 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         ));
 
         // The env block.
-        let mut env_head = row().key("mcp-server-env-head").w_full().gap(8.0).center_y().justify_between();
+        let mut env_head = row()
+            .key("mcp-server-env-head")
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .justify_between();
         env_head = env_head.child(
             text(t("mcpClient.envVars"))
                 .font(TextStyle::new(14.0, 400.0))
@@ -616,7 +645,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         }
         env_head = env_head.child(add_env.build(k).key("mcp-add-env"));
 
-        let mut env = col().key("mcp-server-env").w_full().gap(8.0).child(env_head);
+        let mut env = col()
+            .key("mcp-server-env")
+            .w_full()
+            .gap(8.0)
+            .child(env_head);
         if state.env_rows.is_empty() {
             env = env.child(
                 text(t("mcpClient.noEnvVars"))
@@ -671,7 +704,9 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                 checked: state.draft.enabled,
                 disabled: false,
             },
-            self.on_draft_enabled.clone().unwrap_or_else(|| Rc::clone(&no_flip)),
+            self.on_draft_enabled
+                .clone()
+                .unwrap_or_else(|| Rc::clone(&no_flip)),
         ));
         form = form.child(toggle_row::<S>(
             k,
@@ -683,7 +718,9 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                 checked: state.draft.enabled_for_ai,
                 disabled: false,
             },
-            self.on_draft_enabled_for_ai.clone().unwrap_or_else(|| no_flip),
+            self.on_draft_enabled_for_ai
+                .clone()
+                .unwrap_or_else(|| no_flip),
         ));
 
         // The error line: saveError ?? duplicateId (the derived one).
@@ -702,9 +739,13 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         // Save / Cancel.
         let mut buttons = row().key("mcp-server-form-buttons").gap(8.0);
-        let mut save = Button::new(if state.saving { t("mcpClient.saving") } else { t("mcpClient.save") })
-            .variant(ButtonVariant::Submit) // React primary (T022)
-            .control_size(ControlSize::Regular);
+        let mut save = Button::new(if state.saving {
+            t("mcpClient.saving")
+        } else {
+            t("mcpClient.save")
+        })
+        .variant(ButtonVariant::Submit) // React primary (T022)
+        .control_size(ControlSize::Regular);
         if state.save_disabled() {
             save = save.state(State::Disabled).disabled(true);
         } else if let Some(f) = &self.on_save {
@@ -754,7 +795,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .border(1.0, k.c.border_base)
             .fill(k.c.surface_base);
 
-        let mut head = row().key(format!("mcp-runtime-head-{}", server.server_id)).w_full().gap(8.0).center_y();
+        let mut head = row()
+            .key(format!("mcp-runtime-head-{}", server.server_id))
+            .w_full()
+            .gap(8.0)
+            .center_y();
 
         // The expand trigger: chevron + name + the tool count.
         let mut trigger = row()
@@ -763,7 +808,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .grow(1.0)
             .gap(4.0)
             .center_y();
-        let chevron = if expanded { &ICON_CHEVRON_DOWN } else { &ICON_CHEVRON_RIGHT };
+        let chevron = if expanded {
+            &ICON_CHEVRON_DOWN
+        } else {
+            &ICON_CHEVRON_RIGHT
+        };
         trigger = trigger.child(icon(chevron, 14.0));
         trigger = trigger.child(
             text(server.server_name.clone())
@@ -790,7 +839,11 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             let id = server.server_id.clone();
             disconnect = disconnect.on_press(move |s: &mut S| f(s, id.clone()));
         }
-        head = head.child(disconnect.build(k).key(format!("mcp-server-disconnect-{}", server.server_id)));
+        head = head.child(
+            disconnect
+                .build(k)
+                .key(format!("mcp-server-disconnect-{}", server.server_id)),
+        );
         card = card.child(head);
 
         if expanded && !server_tools.is_empty() {

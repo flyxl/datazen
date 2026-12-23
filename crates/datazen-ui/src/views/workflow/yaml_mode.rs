@@ -103,23 +103,27 @@ pub fn highlight_yaml(src: &str, foreground: Color, dark: bool) -> Vec<Span> {
             let ch = bytes[i];
             // comment: skipToEnd
             if ch == b'#' {
-                spans.push(Span::new(line_start + i, line_start + line.len())
-                    .color(palette.comment)
-                    .italic());
+                spans.push(
+                    Span::new(line_start + i, line_start + line.len())
+                        .color(palette.comment)
+                        .italic(),
+                );
                 i = line.len();
                 continue;
             }
             // block scalar introducer (| or >): one operator byte, then the
             // rest of the line belongs to a literal/folded scalar's value.
             if ch == b'|' || ch == b'>' {
-                spans.push(Span::new(line_start + i, line_start + i + 1).color(palette.punctuation));
+                spans
+                    .push(Span::new(line_start + i, line_start + i + 1).color(palette.punctuation));
                 in_value = true;
                 i += 1;
                 continue;
             }
             // flow structure / list markers: one punctuation byte.
             if matches!(ch, b'[' | b']' | b'{' | b'}' | b',' | b'-') {
-                spans.push(Span::new(line_start + i, line_start + i + 1).color(palette.punctuation));
+                spans
+                    .push(Span::new(line_start + i, line_start + i + 1).color(palette.punctuation));
                 in_value = false;
                 i += 1;
                 continue;
@@ -133,7 +137,8 @@ pub fn highlight_yaml(src: &str, foreground: Color, dark: bool) -> Vec<Span> {
                 {
                     i += 1;
                 }
-                spans.push(Span::new(line_start + start, line_start + i).color(palette.punctuation));
+                spans
+                    .push(Span::new(line_start + start, line_start + i).color(palette.punctuation));
                 continue;
             }
             // quoted string (with the possible quoted key after it).
@@ -155,13 +160,10 @@ pub fn highlight_yaml(src: &str, foreground: Color, dark: bool) -> Vec<Span> {
                 if i < bytes.len() && bytes[i] == b':' {
                     i += 1;
                     in_value = true;
-                    spans.push(
-                        Span::new(line_start + start, line_start + i).color(palette.keyword),
-                    );
+                    spans
+                        .push(Span::new(line_start + start, line_start + i).color(palette.keyword));
                 } else {
-                    spans.push(
-                        Span::new(line_start + start, line_start + i).color(palette.string),
-                    );
+                    spans.push(Span::new(line_start + start, line_start + i).color(palette.string));
                 }
                 continue;
             }
@@ -177,7 +179,8 @@ pub fn highlight_yaml(src: &str, foreground: Color, dark: bool) -> Vec<Span> {
                         break;
                     }
                 }
-                spans.push(Span::new(line_start + start, line_start + i).color(palette.punctuation));
+                spans
+                    .push(Span::new(line_start + start, line_start + i).color(palette.punctuation));
                 continue;
             }
             // plain identifier: key or scalar.
@@ -189,9 +192,8 @@ pub fn highlight_yaml(src: &str, foreground: Color, dark: bool) -> Vec<Span> {
                 if i < bytes.len() && bytes[i] == b':' {
                     i += 1;
                     in_value = true;
-                    spans.push(
-                        Span::new(line_start + start, line_start + i).color(palette.keyword),
-                    );
+                    spans
+                        .push(Span::new(line_start + start, line_start + i).color(palette.keyword));
                     continue;
                 }
                 // trailing plain scalar on this line (stop at inline
@@ -237,7 +239,13 @@ mod tests {
         let foreground = rune::Color::WHITE;
         highlight_yaml(src, foreground, dark)
             .into_iter()
-            .map(|s| (s.start as usize, s.end as usize, s.color.unwrap_or(foreground)))
+            .map(|s| {
+                (
+                    s.start as usize,
+                    s.end as usize,
+                    s.color.unwrap_or(foreground),
+                )
+            })
             .collect()
     }
 
@@ -248,12 +256,16 @@ mod tests {
         let spans = colors(src);
         // `name:` (with its colon) is the propertyName tag → the keyword hue.
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 0 && *to == 5 && *c == palette.keyword),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 0 && *to == 5 && *c == palette.keyword),
             "the mapping key plus its colon is keyword-colored: {spans:?}"
         );
         // `audit` is a value on that line → the string hue.
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 6 && *to == 11 && *c == palette.string),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 6 && *to == 11 && *c == palette.string),
             "the trailing scalar after a key is string-colored: {spans:?}"
         );
         // `steps:` is a key again on its own line.
@@ -286,15 +298,21 @@ mod tests {
         let palette = yaml_palette(true, rune::Color::WHITE);
         let spans = colors(src);
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 0 && *to == 6 && *c == palette.comment),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 0 && *to == 6 && *c == palette.comment),
             "the comment is comment-colored: {spans:?}"
         );
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 16 && *to == 20 && *c == palette.atom),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 16 && *to == 20 && *c == palette.atom),
             "the true atom literal is atom-colored: {spans:?}"
         );
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 28 && *to == 30 && *c == palette.number),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 28 && *to == 30 && *c == palette.number),
             "the number scalar is number-colored: {spans:?}"
         );
         assert!(
@@ -344,7 +362,9 @@ mod tests {
         let palette = yaml_palette(true, rune::Color::WHITE);
         let spans = colors(src);
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 5 && *to == 24 && *c == palette.string),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 5 && *to == 24 && *c == palette.string),
             "the whole trailing SQL scalar (the ${{id}} included) is one string-colored span: {spans:?}"
         );
         assert!(
@@ -359,7 +379,9 @@ mod tests {
         let palette = yaml_palette(true, rune::Color::WHITE);
         let spans = colors(src);
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 7 && *to == 21 && *c == palette.string),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 7 && *to == 21 && *c == palette.string),
             "the double-quoted string is string-colored: {spans:?}"
         );
         assert!(
@@ -395,7 +417,9 @@ mod tests {
         let palette = yaml_palette(true, rune::Color::WHITE);
         let spans = colors(src);
         assert!(
-            spans.iter().any(|(from, to, c)| *from == 6 && *to == 12 && *c == palette.string),
+            spans
+                .iter()
+                .any(|(from, to, c)| *from == 6 && *to == 12 && *c == palette.string),
             "the value scalar stops before the '#' (its trailing space rides the span; trim only classifies): {spans:?}"
         );
         assert!(

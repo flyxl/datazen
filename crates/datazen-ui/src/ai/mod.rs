@@ -14,5 +14,6 @@ pub mod stream_registry;
 /// targetClaim.ts's wire contracts (T086's seam; segment 1's T162 owns the
 /// file formally — see the module doc). T162's version reuses the receipt and
 /// cancel types from the sibling state machines rather than duplicating them.
-#[allow(dead_code)] // T164/T162; consumer: AI chat panel claim wiring (not landed). Delete when it lands.
+#[allow(dead_code)]
+// T164/T162; consumer: AI chat panel claim wiring (not landed). Delete when it lands.
 pub mod target_claim;

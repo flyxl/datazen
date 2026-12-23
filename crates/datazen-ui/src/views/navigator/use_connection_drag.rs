@@ -25,9 +25,7 @@
 //! the DOM node lingered until the next drag replaced it, and the effect
 //! list here says the same.
 
-use crate::views::navigator::build_flat_rows::deps::locator::{
-    PINNED_GROUP_KEY, RECENT_GROUP_KEY,
-};
+use crate::views::navigator::build_flat_rows::deps::locator::{PINNED_GROUP_KEY, RECENT_GROUP_KEY};
 
 /// React `ConnectionDropTarget` — where a dragged connection row would land
 /// if it were dropped now.
@@ -86,14 +84,24 @@ pub enum DragEffect {
     /// — the fallback payload for drops this window did not start.
     SetDragPayload { conn_id: String },
     /// `setDragImage(createDragGhost(label), 16, 14)`.
-    ShowDragGhost { label: String, offset_x: f32, offset_y: f32 },
+    ShowDragGhost {
+        label: String,
+        offset_x: f32,
+        offset_y: f32,
+    },
     /// `removeDragGhost()`.
     HideDragGhost,
     /// Store `moveConnectionToGroup` (+ persist): a group drop.
-    MoveConnectionToGroup { conn_id: String, group: Option<String> },
+    MoveConnectionToGroup {
+        conn_id: String,
+        group: Option<String>,
+    },
     /// `saveConnection({ ...conn, group })` — a reorder that crosses groups
     /// must persist the new bucket or the reorder alone drops it back.
-    SaveConnectionGroup { conn_id: String, group: Option<String> },
+    SaveConnectionGroup {
+        conn_id: String,
+        group: Option<String>,
+    },
     /// `connectionCommands.reorderConnections(ordered)`.
     ReorderConnections { ordered_ids: Vec<String> },
     /// `useConnectionStore.getState().fetchConnections()`.
@@ -128,8 +136,14 @@ impl ConnectionDragMachine {
             .map(|c| c.name.clone())
             .unwrap_or_else(|| conn_id.to_owned());
         vec![
-            DragEffect::SetDragPayload { conn_id: conn_id.to_owned() },
-            DragEffect::ShowDragGhost { label, offset_x: 16.0, offset_y: 14.0 },
+            DragEffect::SetDragPayload {
+                conn_id: conn_id.to_owned(),
+            },
+            DragEffect::ShowDragGhost {
+                label,
+                offset_x: 16.0,
+                offset_y: 14.0,
+            },
         ]
     }
 
@@ -180,7 +194,10 @@ impl ConnectionDragMachine {
         target_top: f32,
         target_height: f32,
     ) -> DragFeedback {
-        let dragging = self.drag_conn_id.as_deref().is_some_and(|id| id != target_id);
+        let dragging = self
+            .drag_conn_id
+            .as_deref()
+            .is_some_and(|id| id != target_id);
         if !dragging {
             self.drop_target = None;
             return DragFeedback::Ignore;
@@ -230,11 +247,7 @@ impl ConnectionDragMachine {
     }
 
     /// React `handleGroupDragOver(e, groupName, target = 'header')`.
-    pub fn group_drag_over(
-        &mut self,
-        group_name: &str,
-        empty: bool,
-    ) -> DragFeedback {
+    pub fn group_drag_over(&mut self, group_name: &str, empty: bool) -> DragFeedback {
         if self.drag_conn_id.is_none() {
             return DragFeedback::Ignore;
         }
@@ -264,7 +277,11 @@ impl ConnectionDragMachine {
             return None;
         }
         // React `groupName || undefined`: an empty group name means ungrouped.
-        let group = if group_name.is_empty() { None } else { Some(group_name.to_owned()) };
+        let group = if group_name.is_empty() {
+            None
+        } else {
+            Some(group_name.to_owned())
+        };
         self.drag_conn_id = None;
         self.drop_target = None;
         self.group_drop_target = None;
@@ -334,7 +351,11 @@ impl ConnectionDragMachine {
             .iter()
             .position(|id| *id == target.id)
             .unwrap_or(0);
-        let insert_at = if target.before { target_pos } else { target_pos + 1 };
+        let insert_at = if target.before {
+            target_pos
+        } else {
+            target_pos + 1
+        };
         reordered.insert(insert_at, source_id.clone());
 
         let source_conn = connections.iter().find(|c| c.id == source_id);
@@ -353,7 +374,9 @@ impl ConnectionDragMachine {
                 });
             }
         }
-        effects.push(DragEffect::ReorderConnections { ordered_ids: reordered });
+        effects.push(DragEffect::ReorderConnections {
+            ordered_ids: reordered,
+        });
         effects.push(DragEffect::FetchConnections);
         effects.push(DragEffect::EmitConnectionsChanged);
 

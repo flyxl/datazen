@@ -337,13 +337,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     #[test]
@@ -371,9 +369,15 @@ mod tests {
             assert_eq!(encode(&value), serde_json::json!(literal));
         }
         let strategies = [
-            (SettingsSqlExecutionStrategy::CurrentStatement, "current_statement"),
+            (
+                SettingsSqlExecutionStrategy::CurrentStatement,
+                "current_statement",
+            ),
             (SettingsSqlExecutionStrategy::EntireScript, "entire_script"),
-            (SettingsSqlExecutionStrategy::LargestStatement, "largest_statement"),
+            (
+                SettingsSqlExecutionStrategy::LargestStatement,
+                "largest_statement",
+            ),
             (SettingsSqlExecutionStrategy::Ask, "ask"),
         ];
         for (value, literal) in strategies {

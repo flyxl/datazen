@@ -63,7 +63,7 @@
 //!   16pt, so the wiring task should pass `.gap(16.0)` to reproduce
 //!   that dialog's spacing.
 
-use rune::{El, TextEdit, col, text};
+use rune::{col, text, El, TextEdit};
 use rune_kit::Kit;
 use serde_json::Value;
 

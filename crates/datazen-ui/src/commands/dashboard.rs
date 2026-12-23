@@ -18,9 +18,9 @@
 //! Known deltas: none behavioural — every method name and payload key
 //! is the React source's verbatim.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use crate::commands::ai::workflow::{AiSubmissionTokenVm, with_submission_token};
+use crate::commands::ai::workflow::{with_submission_token, AiSubmissionTokenVm};
 
 /// The Dashboard `MethodMap` slice — one variant per domain method;
 /// `wire_name` is the transport call name.
@@ -148,9 +148,7 @@ pub fn set_dashboard_refresh_paused_request(
 }
 
 /// `findDashboardWorkflowRefs(workflowId)`.
-pub fn find_dashboard_workflow_refs_request(
-    workflow_id: &str,
-) -> (DashboardMethod, Value) {
+pub fn find_dashboard_workflow_refs_request(workflow_id: &str) -> (DashboardMethod, Value) {
     (
         DashboardMethod::FindDashboardWorkflowRefs,
         json!({ "workflowId": workflow_id }),
@@ -295,5 +293,8 @@ pub fn export_with_dialog_request(
 /// answered dashboard's enabled widgets run once
 /// ([`run_widgets_once_requests`]), a dismissed dialog answers null.
 pub fn import_with_dialog_request() -> DashboardLegacyRequest {
-    DashboardLegacyRequest { command: "import_dashboard_with_dialog", value: json!({}) }
+    DashboardLegacyRequest {
+        command: "import_dashboard_with_dialog",
+        value: json!({}),
+    }
 }

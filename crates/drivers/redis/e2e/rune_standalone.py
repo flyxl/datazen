@@ -30,6 +30,10 @@ def element(tree, key):
     return matches[0]
 
 
+def visible_text(tree):
+    return "\n".join(node.get("text", "") for node in tree["elements"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -132,9 +136,10 @@ def main():
                         (args.artifacts / f"{name}.tree.json").write_text(raw, encoding="utf-8")
                     return json.loads(raw)
 
-                launch = [tap(.5, "conn-open-redis-e2e"), tap(1.9, "native-kv-overview-db-0")]
+                launch = [tap(.5, "conn-open-redis-e2e"), tap(1.9, "native-kv-overview-browse")]
                 first = replay("first", launch, 3)
-                assert element(first, "native-kv-context")["text"] == "Redis · DB 0 · Read only"
+                assert element(first, "status-kv-database")["text"] == "db0"
+                assert "Read only" in element(first, "native-kv-db-picker")["label"]
                 assert not any(n.get("key") == "conn-toolbar-new-query" for n in first["elements"])
                 first_count = int(element(first, "native-kv-loaded")["text"].split()[0])
                 assert 0 < first_count < 120, first_count
@@ -170,9 +175,14 @@ def main():
                 assert element(selected, "native-kv-selected")["text"] == hash_key
                 assert element(selected, "native-kv-type")["text"] == cli("TYPE", hash_key)
                 assert element(selected, "native-kv-ttl")["text"] == "No expiry" and cli("TTL", hash_key) == "-1"
-                assert element(selected, "native-kv-value")["text"] == f'"sample": "{cli("HGET", hash_key, "sample")}"'
+                assert "sample" in visible_text(selected)
+                assert cli("HGET", hash_key, "sample") in visible_text(selected)
 
-                closed = replay("disconnect", [*launch, tap(3.4, "native-kv-disconnect")], 5)
+                closed = replay(
+                    "disconnect",
+                    [*launch, tap(3.4, "native-kv-db-picker"), tap(3.9, "native-kv-disconnect")],
+                    5.5,
+                )
                 element(closed, "conn-open-redis-e2e")
                 assert not any(n.get("key") == "native-redis-workbench" for n in closed["elements"])
                 assert cli("DBSIZE") == "120"
@@ -183,8 +193,17 @@ def main():
                 store.write_text(json.dumps(writable), encoding="utf-8")
                 string_open = [*launch, tap(3.4, string_button)]
                 draft = [*string_open, tap(4.5, "native-kv-edit-string"), *fill(5.2, "native-updated")]
-                guarded = replay("dirty", [*draft, tap(6.5, hash_button), tap(7.2, "rail-settings"),
-                                           tap(7.9, "native-kv-disconnect")], 9.2)
+                guarded = replay(
+                    "dirty",
+                    [
+                        *draft,
+                        tap(6.5, hash_button),
+                        tap(7.2, "rail-settings"),
+                        tap(7.9, "native-kv-db-picker"),
+                        tap(8.4, "native-kv-disconnect"),
+                    ],
+                    9.6,
+                )
                 assert element(guarded, "native-kv-selected")["text"] == string_key
                 assert "Unsaved changes" in element(guarded, "native-kv-edit-notice")["text"]
                 assert cli("GET", string_key) != "native-updated"
@@ -200,7 +219,7 @@ def main():
                 changed_hash = replay("write-hash", [*hash_open, tap(4.5, "native-kv-edit-hash-0"),
                                                     *fill(5.2, "native-hash"), tap(6.5, "native-kv-save")], 9)
                 assert cli("HGET", hash_key, "sample") == "native-hash"
-                assert element(changed_hash, "native-kv-value")["text"] == '"sample": "native-hash"'
+                assert "native-hash" in visible_text(changed_hash)
 
                 expiring = replay("set-ttl", [*hash_open, tap(4.5, "native-kv-edit-ttl"),
                                                *fill(5.2, "90"), tap(6.5, "native-kv-save")], 9)

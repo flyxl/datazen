@@ -214,6 +214,7 @@ impl AiCodeBlockState {
     /// React `toggleFullscreen`: flips `fullscreen`.
     pub fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
+        self.dialect_open = false;
     }
 
     /// React `handleDialectChange`: picks a dialect; the listbox closes

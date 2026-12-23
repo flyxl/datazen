@@ -12,19 +12,31 @@ use std::sync::Mutex;
 struct SnippetRow {
     name: String,
     sql: String,
-    #[serde(default, rename = "datazenSnippetSettingsV1", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "datazenSnippetSettingsV1",
+        skip_serializing_if = "Option::is_none"
+    )]
     metadata: Option<datazen_ui_api::SnippetMetadata>,
 }
 
 impl From<SnippetRow> for datazen_ui_api::Snippet {
     fn from(row: SnippetRow) -> Self {
-        Self { name: row.name, sql: row.sql, metadata: row.metadata }
+        Self {
+            name: row.name,
+            sql: row.sql,
+            metadata: row.metadata,
+        }
     }
 }
 
 impl From<&datazen_ui_api::Snippet> for SnippetRow {
     fn from(snippet: &datazen_ui_api::Snippet) -> Self {
-        Self { name: snippet.name.clone(), sql: snippet.sql.clone(), metadata: snippet.metadata.clone() }
+        Self {
+            name: snippet.name.clone(),
+            sql: snippet.sql.clone(),
+            metadata: snippet.metadata.clone(),
+        }
     }
 }
 
@@ -90,7 +102,11 @@ impl FileSnippets {
             if next.iter().any(|snippet| snippet.name == name) {
                 return Err(format!("a snippet named {name} already exists"));
             }
-            next.push(datazen_ui_api::Snippet { name: name.to_owned(), sql: sql.to_owned(), metadata: None, });
+            next.push(datazen_ui_api::Snippet {
+                name: name.to_owned(),
+                sql: sql.to_owned(),
+                metadata: None,
+            });
             Ok(())
         })
     }
@@ -99,7 +115,8 @@ impl FileSnippets {
     #[cfg(not(unix))]
     pub fn update(&self, name: &str, sql: &str) -> Result<(), String> {
         self.commit(|next| {
-            let snippet = next.iter_mut()
+            let snippet = next
+                .iter_mut()
                 .find(|snippet| snippet.name == name)
                 .ok_or_else(|| format!("no snippet named {name}"))?;
             snippet.sql = sql.to_owned();
@@ -126,7 +143,10 @@ mod tests {
     use super::*;
 
     fn temp_path(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("datazen-rune-snippets-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "datazen-rune-snippets-{tag}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("snippets.json")
@@ -136,11 +156,32 @@ mod tests {
     fn snippets_round_trip_through_the_file() {
         let path = temp_path("round-trip");
         let store = FileSnippets::open(&path).unwrap();
-        store.save("top customers", "SELECT * FROM customers ORDER BY spend DESC").unwrap();
-        assert!(store.save("top customers", "SELECT 1").is_err(), "a duplicate name is refused");
-        store.save("by city", "SELECT city, count(*) FROM customers GROUP BY city").unwrap();
-        store.update("by city", "SELECT city, count(*) AS n FROM customers GROUP BY city").unwrap();
-        assert!(store.update("no such", "SELECT 1").is_err(), "an unknown name is refused");
+        store
+            .save(
+                "top customers",
+                "SELECT * FROM customers ORDER BY spend DESC",
+            )
+            .unwrap();
+        assert!(
+            store.save("top customers", "SELECT 1").is_err(),
+            "a duplicate name is refused"
+        );
+        store
+            .save(
+                "by city",
+                "SELECT city, count(*) FROM customers GROUP BY city",
+            )
+            .unwrap();
+        store
+            .update(
+                "by city",
+                "SELECT city, count(*) AS n FROM customers GROUP BY city",
+            )
+            .unwrap();
+        assert!(
+            store.update("no such", "SELECT 1").is_err(),
+            "an unknown name is refused"
+        );
 
         // Through a fresh store over the same file: persistence.
         let store = FileSnippets::open(&path).unwrap();
@@ -148,13 +189,15 @@ mod tests {
         assert_eq!(snippets.len(), 2);
         assert_eq!(snippets[0].name, "top customers");
         assert_eq!(
-            snippets[1].sql,
-            "SELECT city, count(*) AS n FROM customers GROUP BY city",
+            snippets[1].sql, "SELECT city, count(*) AS n FROM customers GROUP BY city",
             "the update survived the reopen"
         );
 
         store.delete("top customers").unwrap();
-        assert!(store.delete("top customers").is_err(), "a second delete is refused");
+        assert!(
+            store.delete("top customers").is_err(),
+            "a second delete is refused"
+        );
         let store = FileSnippets::open(&path).unwrap();
         assert_eq!(store.list().len(), 1, "the delete survived the reopen");
     }
@@ -175,7 +218,11 @@ mod tests {
         std::fs::create_dir(&obstruction).unwrap();
         let assert_unchanged = || {
             assert_eq!(store.list(), original, "no phantom in-memory change");
-            assert_eq!(std::fs::read(&path).unwrap().as_slice(), &sentinel[..], "original bytes preserved");
+            assert_eq!(
+                std::fs::read(&path).unwrap().as_slice(),
+                &sentinel[..],
+                "original bytes preserved"
+            );
             assert_eq!(FileSnippets::open(&path).unwrap().list(), original);
         };
         assert!(store.save("New snippet", "SELECT 3;").is_err());
@@ -190,11 +237,17 @@ mod tests {
         store.update("Existing snippet", "SELECT 2;").unwrap();
         let updated = store.list();
         assert_eq!(updated[0].sql, "SELECT 2;");
-        assert_eq!(updated[1].name, "New snippet", "insertion order survives retry");
+        assert_eq!(
+            updated[1].name, "New snippet",
+            "insertion order survives retry"
+        );
         assert_eq!(FileSnippets::open(&path).unwrap().list(), updated);
         store.delete("Existing snippet").unwrap();
         assert_eq!(store.list().as_slice(), &updated[1..]);
-        assert_eq!(FileSnippets::open(&path).unwrap().list().as_slice(), &updated[1..]);
+        assert_eq!(
+            FileSnippets::open(&path).unwrap().list().as_slice(),
+            &updated[1..]
+        );
     }
 
     #[test]
@@ -214,7 +267,10 @@ mod tests {
 #[cfg(unix)]
 mod latest {
     use super::{FileSnippets, SnippetRow};
-    use datazen_ui_api::{Snippet, native_legacy_snippets::{Error, Outcome, Request}};
+    use datazen_ui_api::{
+        native_legacy_snippets::{Error, Outcome, Request},
+        Snippet,
+    };
     use rustix::{
         fs::{open, openat, renameat, unlinkat, AtFlags, Mode, OFlags},
         io::Errno,
@@ -249,7 +305,10 @@ mod latest {
     }
 
     #[derive(Debug, PartialEq, Eq)]
-    enum Admission { Busy, Unavailable }
+    enum Admission {
+        Busy,
+        Unavailable,
+    }
 
     impl Admission {
         fn message(self) -> String {
@@ -280,12 +339,21 @@ mod latest {
                 fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     f.write_str("JSON with unique object members")
                 }
-                fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> { Ok(StrictValue(Value::Null)) }
-                fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> { Ok(StrictValue(Value::Bool(v))) }
-                fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> { Ok(StrictValue(v.into())) }
-                fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> { Ok(StrictValue(v.into())) }
+                fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(StrictValue(Value::Null))
+                }
+                fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                    Ok(StrictValue(Value::Bool(v)))
+                }
+                fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                    Ok(StrictValue(v.into()))
+                }
+                fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                    Ok(StrictValue(v.into()))
+                }
                 fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
-                    serde_json::Number::from_f64(v).map(|v| StrictValue(Value::Number(v)))
+                    serde_json::Number::from_f64(v)
+                        .map(|v| StrictValue(Value::Number(v)))
                         .ok_or_else(|| E::custom("invalid JSON number"))
                 }
                 fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
@@ -293,7 +361,9 @@ mod latest {
                 }
                 fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
                     let mut items = Vec::new();
-                    while let Some(StrictValue(value)) = seq.next_element()? { items.push(value); }
+                    while let Some(StrictValue(value)) = seq.next_element()? {
+                        items.push(value);
+                    }
                     Ok(StrictValue(Value::Array(items)))
                 }
                 fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
@@ -327,11 +397,15 @@ mod latest {
 
     impl Spans<'_> {
         fn peek(&mut self) -> Option<u8> {
-            while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) { self.at += 1; }
+            while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
+                self.at += 1;
+            }
             self.bytes.get(self.at).copied()
         }
         fn take(&mut self, wanted: u8) -> Result<(), String> {
-            if self.peek() != Some(wanted) { return Err(INVALID.into()); }
+            if self.peek() != Some(wanted) {
+                return Err(INVALID.into());
+            }
             self.at += 1;
             Ok(())
         }
@@ -341,8 +415,11 @@ mod latest {
             self.take(b'"')?;
             while let Some(byte) = self.bytes.get(self.at).copied() {
                 self.at += 1;
-                if byte == b'"' { return Ok(start..self.at); }
-                if byte == 92 { // JSON escape introducer; syntax already validated.
+                if byte == b'"' {
+                    return Ok(start..self.at);
+                }
+                if byte == 92 {
+                    // JSON escape introducer; syntax already validated.
                     self.bytes.get(self.at).ok_or(INVALID)?;
                     self.at += 1;
                 }
@@ -352,16 +429,24 @@ mod latest {
         fn value(&mut self) -> Result<std::ops::Range<usize>, String> {
             let first = self.peek().ok_or(INVALID)?;
             let start = self.at;
-            if first == b'"' { return self.string(); }
+            if first == b'"' {
+                return self.string();
+            }
             if matches!(first, b'[' | b'{') {
                 let mut nesting = 0usize;
                 while let Some(byte) = self.bytes.get(self.at).copied() {
                     match byte {
-                        b'"' => { self.string()?; continue; }
+                        b'"' => {
+                            self.string()?;
+                            continue;
+                        }
                         b'[' | b'{' => nesting += 1,
                         b']' | b'}' => {
                             nesting = nesting.checked_sub(1).ok_or(INVALID)?;
-                            if nesting == 0 { self.at += 1; return Ok(start..self.at); }
+                            if nesting == 0 {
+                                self.at += 1;
+                                return Ok(start..self.at);
+                            }
                         }
                         _ => {}
                     }
@@ -369,12 +454,16 @@ mod latest {
                 }
                 return Err(INVALID.into());
             }
-            while self.bytes.get(self.at).is_some_and(|b|
-                !b.is_ascii_whitespace() && !matches!(*b, b',' | b']' | b'}'))
+            while self
+                .bytes
+                .get(self.at)
+                .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(*b, b',' | b']' | b'}'))
             {
                 self.at += 1;
             }
-            if self.at == start { return Err(INVALID.into()); }
+            if self.at == start {
+                return Err(INVALID.into());
+            }
             Ok(start..self.at)
         }
         fn row(&mut self) -> Result<StoredRow, String> {
@@ -394,11 +483,19 @@ mod latest {
                     "datazenSnippetSettingsV1" => metadata = Some(relative),
                     _ => {}
                 }
-                if self.peek() != Some(b',') { break; }
+                if self.peek() != Some(b',') {
+                    break;
+                }
                 self.take(b',')?;
             }
             self.take(b'}')?;
-            Ok(StoredRow { start, bytes: self.bytes[start..self.at].to_vec(), sql: sql.ok_or(INVALID)?, name: name.ok_or(INVALID)?, metadata })
+            Ok(StoredRow {
+                start,
+                bytes: self.bytes[start..self.at].to_vec(),
+                sql: sql.ok_or(INVALID)?,
+                name: name.ok_or(INVALID)?,
+                metadata,
+            })
         }
     }
 
@@ -408,7 +505,11 @@ mod latest {
     const STORE_LIMIT: usize = 8 * 1024 * 1024;
 
     #[derive(Debug, PartialEq, Eq)]
-    enum BoundedRead { TooLarge, Changed, Unavailable }
+    enum BoundedRead {
+        TooLarge,
+        Changed,
+        Unavailable,
+    }
 
     impl BoundedRead {
         fn message(self) -> String {
@@ -422,11 +523,17 @@ mod latest {
 
     fn bounded_raw(source: &File) -> Result<Vec<u8>, BoundedRead> {
         let before = source.metadata().map_err(|_| BoundedRead::Unavailable)?;
-        if before.len() > STORE_LIMIT as u64 { return Err(BoundedRead::TooLarge); }
+        if before.len() > STORE_LIMIT as u64 {
+            return Err(BoundedRead::TooLarge);
+        }
         let mut raw = Vec::new();
-        source.take(STORE_LIMIT as u64 + 1).read_to_end(&mut raw)
+        source
+            .take(STORE_LIMIT as u64 + 1)
+            .read_to_end(&mut raw)
             .map_err(|_| BoundedRead::Unavailable)?;
-        if raw.len() > STORE_LIMIT { return Err(BoundedRead::TooLarge); }
+        if raw.len() > STORE_LIMIT {
+            return Err(BoundedRead::TooLarge);
+        }
         let after = source.metadata().map_err(|_| BoundedRead::Unavailable)?;
         if identity(&before) != identity(&after) || after.len() != raw.len() as u64 {
             return Err(BoundedRead::Changed);
@@ -436,39 +543,76 @@ mod latest {
 
     fn strict_rows(source: &File) -> Result<(Vec<Snippet>, Vec<StoredRow>, Vec<u8>), String> {
         let raw = bounded_raw(source).map_err(BoundedRead::message)?;
-        if raw.iter().all(u8::is_ascii_whitespace) { return Ok((Vec::new(), Vec::new(), raw)); }
-        let StrictValue(Value::Array(values)) = serde_json::from_slice(&raw).map_err(|_| INVALID)?
-            else { return Err(INVALID.into()); };
+        if raw.iter().all(u8::is_ascii_whitespace) {
+            return Ok((Vec::new(), Vec::new(), raw));
+        }
+        let StrictValue(Value::Array(values)) =
+            serde_json::from_slice(&raw).map_err(|_| INVALID)?
+        else {
+            return Err(INVALID.into());
+        };
         let typed = rows(&values)?;
         let mut scanner = Spans { bytes: &raw, at: 0 };
         scanner.take(b'[')?;
         let mut stored = Vec::with_capacity(typed.len());
         for idx in 0..typed.len() {
-            if idx != 0 { scanner.take(b',')?; }
+            if idx != 0 {
+                scanner.take(b',')?;
+            }
             stored.push(scanner.row()?);
         }
         scanner.take(b']')?;
-        if scanner.peek().is_some() { return Err(INVALID.into()); }
+        if scanner.peek().is_some() {
+            return Err(INVALID.into());
+        }
         Ok((typed, stored, raw))
     }
 
     enum Mutation<'a> {
-        Add { name: &'a str, sql: &'a str },
-        Edit { expected: &'a Snippet, sql: &'a str },
-        Delete { expected: &'a Snippet },
-        SaveSettings { expected: Option<&'a Snippet>, prefix: &'a str, sql: &'a str, description: &'a str },
+        Add {
+            name: &'a str,
+            sql: &'a str,
+        },
+        Edit {
+            expected: &'a Snippet,
+            sql: &'a str,
+        },
+        Delete {
+            expected: &'a Snippet,
+        },
+        SaveSettings {
+            expected: Option<&'a Snippet>,
+            prefix: &'a str,
+            sql: &'a str,
+            description: &'a str,
+        },
     }
 
     fn identity(m: &Metadata) -> (u64, u64, i64, i64, i64, i64, u64) {
-        (m.dev(), m.ino(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(), m.len())
+        (
+            m.dev(),
+            m.ino(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+            m.len(),
+        )
     }
 
     fn child(dir: &File, path: &Path) -> Result<Option<File>, String> {
-        match openat(dir, path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()) {
+        match openat(
+            dir,
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
             Ok(fd) => {
                 let file = File::from(fd);
                 let m = file.metadata().map_err(|_| IO)?;
-                if !m.is_file() || m.nlink() != 1 { return Err(IO.into()); }
+                if !m.is_file() || m.nlink() != 1 {
+                    return Err(IO.into());
+                }
                 Ok(Some(file))
             }
             Err(Errno::NOENT) => Ok(None),
@@ -479,23 +623,28 @@ mod latest {
     fn rows(values: &[Value]) -> Result<Vec<Snippet>, String> {
         let mut names = std::collections::HashSet::new();
         let mut ids = std::collections::HashSet::new();
-        values.iter().map(|value| {
-            let row: SnippetRow = serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
-            if row.name.trim().is_empty() || !names.insert(row.name.clone()) {
-                return Err(INVALID.into());
-            }
-            if let Some(meta) = row.metadata.as_ref() {
-                if uuid::Uuid::parse_str(&meta.id).is_err() || !ids.insert(meta.id.clone()) {
+        values
+            .iter()
+            .map(|value| {
+                let row: SnippetRow = serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
+                if row.name.trim().is_empty() || !names.insert(row.name.clone()) {
                     return Err(INVALID.into());
                 }
-            }
-            Ok(row.into())
-        }).collect()
+                if let Some(meta) = row.metadata.as_ref() {
+                    if uuid::Uuid::parse_str(&meta.id).is_err() || !ids.insert(meta.id.clone()) {
+                        return Err(INVALID.into());
+                    }
+                }
+                Ok(row.into())
+            })
+            .collect()
     }
 
     impl FileSnippets {
         pub fn save(&self, name: &str, sql: &str) -> Result<(), String> {
-            if name.trim().is_empty() { return Err("snippet name is required".into()); }
+            if name.trim().is_empty() {
+                return Err("snippet name is required".into());
+            }
             self.mutate_latest(Mutation::Add { name, sql }).map(|_| ())
         }
 
@@ -513,27 +662,52 @@ mod latest {
             let current = self.state.lock().map_err(|_| IO)?;
             let mut found = current.iter().filter(|row| row.name == name);
             let expected = found.next().ok_or(STALE)?.clone();
-            if found.next().is_some() { return Err(INVALID.into()); }
+            if found.next().is_some() {
+                return Err(INVALID.into());
+            }
             Ok(expected)
         }
 
         pub(crate) fn edit_expected(&self, expected: &Snippet, sql: &str) -> Result<(), String> {
-            self.mutate_latest(Mutation::Edit { expected, sql }).map(|_| ())
+            self.mutate_latest(Mutation::Edit { expected, sql })
+                .map(|_| ())
         }
 
         pub(crate) fn delete_expected(&self, expected: &Snippet) -> Result<(), String> {
-            self.mutate_latest(Mutation::Delete { expected }).map(|_| ())
+            self.mutate_latest(Mutation::Delete { expected })
+                .map(|_| ())
         }
 
         fn owned_lock(&self) -> Result<(File, File), String> {
-            let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            let parent = self
+                .path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
             let name = Path::new(self.path.file_name().ok_or(IO)?);
             let lock_name = name.with_added_extension("lock");
-            let dir = File::from(open(parent, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty()).map_err(|_| IO)?);
+            let dir = File::from(
+                open(
+                    parent,
+                    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|_| IO)?,
+            );
             let private_mode = Mode::RUSR | Mode::WUSR;
-            let lock = File::from(openat(&dir, &lock_name,
-                OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                private_mode).map_err(|_| IO)?);
+            let lock = File::from(
+                openat(
+                    &dir,
+                    &lock_name,
+                    OFlags::RDWR
+                        | OFlags::CREATE
+                        | OFlags::NOFOLLOW
+                        | OFlags::NONBLOCK
+                        | OFlags::CLOEXEC,
+                    private_mode,
+                )
+                .map_err(|_| IO)?,
+            );
             let metadata = lock.metadata().map_err(|_| IO)?;
             if !metadata.is_file() || metadata.nlink() != 1 || metadata.mode() & 0o077 != 0 {
                 return Err(IO.into());
@@ -549,14 +723,19 @@ mod latest {
             let name = Path::new(self.path.file_name().ok_or(IO)?);
             let original = child(&dir, name)?;
             let (revision, current) = match original.as_ref() {
-                Some(source) => (Some(identity(&source.metadata().map_err(|_| IO)?)),
-                    strict_rows(source)?.0),
+                Some(source) => (
+                    Some(identity(&source.metadata().map_err(|_| IO)?)),
+                    strict_rows(source)?.0,
+                ),
                 None => (None, Vec::new()),
             };
-            let latest = child(&dir, name)?.as_ref().map(|file|
-                file.metadata().map(|m| identity(&m)).map_err(|_| IO)
-            ).transpose()?;
-            if latest != revision { return Err(STALE.into()); }
+            let latest = child(&dir, name)?
+                .as_ref()
+                .map(|file| file.metadata().map(|m| identity(&m)).map_err(|_| IO))
+                .transpose()?;
+            if latest != revision {
+                return Err(STALE.into());
+            }
             *self.state.lock().map_err(|_| IO)? = current.clone();
             Ok(current)
         }
@@ -564,15 +743,43 @@ mod latest {
         pub(crate) fn run_legacy_request(&self, request: Request) -> Result<Outcome, Error> {
             request.validate()?;
             let change = match &request {
-                Request::Refresh => return self.refresh_latest().map(Outcome::Refreshed).map_err(worker_error),
+                Request::Refresh => {
+                    return self
+                        .refresh_latest()
+                        .map(Outcome::Refreshed)
+                        .map_err(worker_error);
+                }
                 Request::Add { name, sql } => Mutation::Add { name, sql },
                 Request::Edit { expected, sql } => Mutation::Edit { expected, sql },
                 Request::Delete { expected } => Mutation::Delete { expected },
-                Request::AddSettings { prefix, sql, description } => Mutation::SaveSettings { expected: None, prefix, sql, description },
-                Request::EditSettings { expected, prefix, sql, description } => Mutation::SaveSettings { expected: Some(expected), prefix, sql, description },
+                Request::AddSettings {
+                    prefix,
+                    sql,
+                    description,
+                } => Mutation::SaveSettings {
+                    expected: None,
+                    prefix,
+                    sql,
+                    description,
+                },
+                Request::EditSettings {
+                    expected,
+                    prefix,
+                    sql,
+                    description,
+                } => Mutation::SaveSettings {
+                    expected: Some(expected),
+                    prefix,
+                    sql,
+                    description,
+                },
             };
             let (changed, rows) = self.mutate_latest(change).map_err(worker_error)?;
-            Ok(if changed { Outcome::Applied(rows) } else { Outcome::Unchanged(rows) })
+            Ok(if changed {
+                Outcome::Applied(rows)
+            } else {
+                Outcome::Unchanged(rows)
+            })
         }
 
         fn mutate_latest(&self, change: Mutation<'_>) -> Result<(bool, Vec<Snippet>), String> {
@@ -582,7 +789,9 @@ mod latest {
             let (before, (current, mut stored, mut raw)) = if let Some(source) = source.as_ref() {
                 let before = identity(&source.metadata().map_err(|_| IO)?);
                 (Some(before), strict_rows(source)?)
-            } else { (None, (Vec::new(), Vec::new(), Vec::new())) };
+            } else {
+                (None, (Vec::new(), Vec::new(), Vec::new()))
+            };
             let mut next = current.clone();
             let mut write_original = false;
             let changed = match change {
@@ -590,47 +799,86 @@ mod latest {
                     if current.iter().any(|row| row.name == name) {
                         return Err(DUPLICATE.into());
                     }
-                    let row = Snippet { name: name.into(), sql: sql.into(), metadata: None, };
+                    let row = Snippet {
+                        name: name.into(),
+                        sql: sql.into(),
+                        metadata: None,
+                    };
                     let bytes = serde_json::to_vec(&SnippetRow::from(&row)).map_err(|_| IO)?;
-                    stored.push(StoredRow { start: 0, bytes, sql: 0..0, name: 0..0, metadata: None });
+                    stored.push(StoredRow {
+                        start: 0,
+                        bytes,
+                        sql: 0..0,
+                        name: 0..0,
+                        metadata: None,
+                    });
                     next.push(row);
                     true
                 }
                 Mutation::Edit { expected, sql } => {
-                    let pos = current.iter().position(|row| row == expected).ok_or(STALE)?;
-                    if expected.sql == sql { false } else {
+                    let pos = current
+                        .iter()
+                        .position(|row| row == expected)
+                        .ok_or(STALE)?;
+                    if expected.sql == sql {
+                        false
+                    } else {
                         let replacement = serde_json::to_vec(sql).map_err(|_| IO)?;
                         let row = &stored[pos];
                         let start = row.start + row.sql.start;
                         let end = row.start + row.sql.end;
-                        if raw.get(start..end).is_none() { return Err(INVALID.into()); }
+                        if raw.get(start..end).is_none() {
+                            return Err(INVALID.into());
+                        }
                         raw.splice(start..end, replacement).for_each(drop);
                         write_original = true;
                         next[pos].sql = sql.into();
                         true
                     }
                 }
-                Mutation::SaveSettings { expected, prefix, sql, description } => {
+                Mutation::SaveSettings {
+                    expected,
+                    prefix,
+                    sql,
+                    description,
+                } => {
                     let pos = expected
                         .map(|expected| current.iter().position(|row| row == expected).ok_or(STALE))
                         .transpose()?;
-                    if expected.map(|r| r.name.as_str()) != Some(prefix) && current.iter().enumerate().any(|(i, row)| {
-                        Some(i) != pos && row.name.eq_ignore_ascii_case(prefix)
-                    }) {
+                    if expected.map(|r| r.name.as_str()) != Some(prefix)
+                        && current
+                            .iter()
+                            .enumerate()
+                            .any(|(i, row)| Some(i) != pos && row.name.eq_ignore_ascii_case(prefix))
+                    {
                         return Err(DUPLICATE.into());
                     }
-                    let description = if description.is_empty() { prefix } else { description };
+                    let description = if description.is_empty() {
+                        prefix
+                    } else {
+                        description
+                    };
                     let metadata = datazen_ui_api::SnippetMetadata {
-                        id: expected.and_then(|row| row.metadata.as_ref()).map(|m| m.id.clone())
+                        id: expected
+                            .and_then(|row| row.metadata.as_ref())
+                            .map(|m| m.id.clone())
                             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
                         description: description.to_owned(),
                     };
-                    let new = Snippet { name: prefix.into(), sql: sql.into(), metadata: Some(metadata) };
-                    if expected == Some(&new) { false }
-                    else if let Some(pos) = pos {
+                    let new = Snippet {
+                        name: prefix.into(),
+                        sql: sql.into(),
+                        metadata: Some(metadata),
+                    };
+                    if expected == Some(&new) {
+                        false
+                    } else if let Some(pos) = pos {
                         let row = &stored[pos];
                         let mut replacements = vec![
-                            (row.name.clone(), serde_json::to_vec(prefix).map_err(|_| IO)?),
+                            (
+                                row.name.clone(),
+                                serde_json::to_vec(prefix).map_err(|_| IO)?,
+                            ),
                             (row.sql.clone(), serde_json::to_vec(sql).map_err(|_| IO)?),
                         ];
                         let meta_bytes = serde_json::to_vec(&new.metadata).map_err(|_| IO)?;
@@ -645,7 +893,9 @@ mod latest {
                         replacements.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
                         for (range, replacement) in replacements {
                             let absolute = (row.start + range.start)..(row.start + range.end);
-                            if raw.get(absolute.clone()).is_none() { return Err(INVALID.into()); }
+                            if raw.get(absolute.clone()).is_none() {
+                                return Err(INVALID.into());
+                            }
                             raw.splice(absolute, replacement).for_each(drop);
                         }
                         write_original = true;
@@ -653,13 +903,22 @@ mod latest {
                         true
                     } else {
                         let bytes = serde_json::to_vec(&SnippetRow::from(&new)).map_err(|_| IO)?;
-                        stored.push(StoredRow { start: 0, bytes, sql: 0..0, name: 0..0, metadata: None });
+                        stored.push(StoredRow {
+                            start: 0,
+                            bytes,
+                            sql: 0..0,
+                            name: 0..0,
+                            metadata: None,
+                        });
                         next.push(new);
                         true
                     }
                 }
                 Mutation::Delete { expected } => {
-                    let pos = current.iter().position(|row| row == expected).ok_or(STALE)?;
+                    let pos = current
+                        .iter()
+                        .position(|row| row == expected)
+                        .ok_or(STALE)?;
                     stored.remove(pos);
                     next.remove(pos);
                     true
@@ -667,12 +926,15 @@ mod latest {
             };
 
             let latest_matches = || -> Result<bool, String> {
-                let now = child(&dir, name)?.as_ref().map(|file|
-                    file.metadata().map(|m| identity(&m)).map_err(|_| IO)
-                ).transpose()?;
+                let now = child(&dir, name)?
+                    .as_ref()
+                    .map(|file| file.metadata().map(|m| identity(&m)).map_err(|_| IO))
+                    .transpose()?;
                 Ok(now == before)
             };
-            if !latest_matches()? { return Err(STALE.into()); }
+            if !latest_matches()? {
+                return Err(STALE.into());
+            }
             if !changed {
                 *self.state.lock().map_err(|_| IO)? = current.clone();
                 return Ok((false, current));
@@ -680,36 +942,65 @@ mod latest {
             let output_len = if write_original {
                 raw.len()
             } else {
-                stored.iter().try_fold(2 + stored.len().saturating_sub(1), |len, row|
-                    len.checked_add(row.bytes.len())).ok_or_else(|| BoundedRead::TooLarge.message())?
+                stored
+                    .iter()
+                    .try_fold(2 + stored.len().saturating_sub(1), |len, row| {
+                        len.checked_add(row.bytes.len())
+                    })
+                    .ok_or_else(|| BoundedRead::TooLarge.message())?
             };
-            if output_len > STORE_LIMIT { return Err(BoundedRead::TooLarge.message()); }
+            if output_len > STORE_LIMIT {
+                return Err(BoundedRead::TooLarge.message());
+            }
 
             // A previous crashed writer's regular leaf is never opened or
             // reclaimed. Exclusive random leaves can't obstruct future writes.
             let stage_name = format!(".snippets-stage-{}", uuid::Uuid::new_v4());
             let temp_name = Path::new(&stage_name);
-            let mut staged = File::from(openat(&dir, temp_name, OFlags::WRONLY | OFlags::CREATE |
-                OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR).map_err(|_| IO)?);
+            let mut staged = File::from(
+                openat(
+                    &dir,
+                    temp_name,
+                    OFlags::WRONLY
+                        | OFlags::CREATE
+                        | OFlags::EXCL
+                        | OFlags::NOFOLLOW
+                        | OFlags::CLOEXEC,
+                    Mode::RUSR | Mode::WUSR,
+                )
+                .map_err(|_| IO)?,
+            );
             let staged_identity = staged.metadata().map_err(|_| IO)?;
-            let own_stage = || child(&dir, temp_name).ok().flatten()
-                .and_then(|f| f.metadata().ok())
-                .is_some_and(|m| (m.dev(), m.ino()) == (staged_identity.dev(), staged_identity.ino()));
+            let own_stage = || {
+                child(&dir, temp_name)
+                    .ok()
+                    .flatten()
+                    .and_then(|f| f.metadata().ok())
+                    .is_some_and(|m| {
+                        (m.dev(), m.ino()) == (staged_identity.dev(), staged_identity.ino())
+                    })
+            };
             let result = (|| -> Result<(), String> {
                 if write_original {
                     staged.write_all(&raw).map_err(|_| IO)?;
                 } else {
                     staged.write_all(b"[").map_err(|_| IO)?;
                     for (idx, row) in stored.iter().enumerate() {
-                        if idx != 0 { staged.write_all(b",").map_err(|_| IO)?; }
+                        if idx != 0 {
+                            staged.write_all(b",").map_err(|_| IO)?;
+                        }
                         staged.write_all(&row.bytes).map_err(|_| IO)?;
                     }
                     staged.write_all(b"]").map_err(|_| IO)?;
                 }
                 staged.flush().map_err(|_| IO)?;
                 staged.sync_all().map_err(|_| IO)?;
-                if !latest_matches()? { return Err(STALE.into()); }
-                if !own_stage() { return Err(IO.into()); }
+                if !latest_matches()? {
+                    return Err(STALE.into());
+                }
+                if !own_stage() {
+                    return Err(IO.into());
+                }
                 renameat(&dir, temp_name, &dir, name).map_err(|_| IO)?;
                 Ok(())
             })();
@@ -719,7 +1010,10 @@ mod latest {
             result?;
             // Commit succeeded; repair a poisoned local cache without
             // reporting a failed write after the durable replacement.
-            *self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
+            *self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
             Ok((true, next))
         }
     }
@@ -734,25 +1028,49 @@ mod latest {
         let store = FileSnippets::open(&path).unwrap();
         let legacy = store.list()[0].clone();
         let edit = |expected, prefix: &str, description: &str| Request::EditSettings {
-            expected, prefix: prefix.into(), sql: "SELECT 3;".into(), description: description.into(),
+            expected,
+            prefix: prefix.into(),
+            sql: "SELECT 3;".into(),
+            description: description.into(),
         };
-        assert_eq!(store.run_legacy_request(edit(legacy.clone(), "OTHER", "Collision")), Err(Error::Invalid));
+        assert_eq!(
+            store.run_legacy_request(edit(legacy.clone(), "OTHER", "Collision")),
+            Err(Error::Invalid)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), raw);
-        assert!(matches!(store.run_legacy_request(edit(legacy.clone(), "Renamed", "Genuine description")), Ok(Outcome::Applied(_))));
+        assert!(matches!(
+            store.run_legacy_request(edit(legacy.clone(), "Renamed", "Genuine description")),
+            Ok(Outcome::Applied(_))
+        ));
         let updated = std::fs::read_to_string(&path).unwrap();
         assert!(updated.contains(r#""future": {"number": 1.250}"#));
         assert!(updated.contains(r#"{"name":"Other","sql":"SELECT 2;","opaque":42}"#));
-        assert_eq!(store.run_legacy_request(edit(legacy, "Collision", "Stale")), Err(Error::Stale));
+        assert_eq!(
+            store.run_legacy_request(edit(legacy, "Collision", "Stale")),
+            Err(Error::Stale)
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), updated);
         let reopened = FileSnippets::open(&path).unwrap();
         let original = reopened.list()[0].clone();
         let stable_id = original.metadata.as_ref().unwrap().id.clone();
-        assert_eq!(original.metadata.as_ref().unwrap().description, "Genuine description");
-        assert!(matches!(reopened.run_legacy_request(edit(original, "RenamedAgain", "Updated description")), Ok(Outcome::Applied(_))));
+        assert_eq!(
+            original.metadata.as_ref().unwrap().description,
+            "Genuine description"
+        );
+        assert!(matches!(
+            reopened.run_legacy_request(edit(original, "RenamedAgain", "Updated description")),
+            Ok(Outcome::Applied(_))
+        ));
         let now = reopened.list()[0].clone();
         assert_eq!(now.metadata.as_ref().unwrap().id, stable_id);
-        assert_eq!(now.metadata.as_ref().unwrap().description, "Updated description");
-        assert!(matches!(reopened.run_legacy_request(Request::Delete { expected: now }), Ok(Outcome::Applied(_))));
+        assert_eq!(
+            now.metadata.as_ref().unwrap().description,
+            "Updated description"
+        );
+        assert!(matches!(
+            reopened.run_legacy_request(Request::Delete { expected: now }),
+            Ok(Outcome::Applied(_))
+        ));
         assert_eq!(reopened.list()[0].name, "Other");
     }
 
@@ -761,7 +1079,11 @@ mod latest {
     fn cooperating_stores_merge_peers_and_reject_stale_semantic_rows() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("snippets.json");
-        std::fs::write(&path, br#"[{"name":"old","sql":"SELECT '${1:keep}';","future":{"safe":7}}]"#).unwrap();
+        std::fs::write(
+            &path,
+            br#"[{"name":"old","sql":"SELECT '${1:keep}';","future":{"safe":7}}]"#,
+        )
+        .unwrap();
         let first = FileSnippets::open(&path).unwrap();
         let second = FileSnippets::open(&path).unwrap();
         let opening = first.list()[0].clone();
@@ -775,16 +1097,25 @@ mod latest {
         first.edit_expected(&opening, "SELECT 3;").unwrap();
         let saved = std::fs::read(&path).unwrap();
         let parsed: Value = serde_json::from_slice(&saved).unwrap();
-        assert_eq!(parsed, serde_json::json!([
-            {"name": "old", "sql": "SELECT 3;", "future": {"safe": 7}},
-            {"name": "peer", "sql": "SELECT 2;"},
-        ]));
-        assert_eq!(second.edit_expected(&opening, "SELECT 4;"), Err(STALE.into()));
+        assert_eq!(
+            parsed,
+            serde_json::json!([
+                {"name": "old", "sql": "SELECT 3;", "future": {"safe": 7}},
+                {"name": "peer", "sql": "SELECT 2;"},
+            ])
+        );
+        assert_eq!(
+            second.edit_expected(&opening, "SELECT 4;"),
+            Err(STALE.into())
+        );
         assert_eq!(second.delete_expected(&opening), Err(STALE.into()));
         assert_eq!(std::fs::read(&path).unwrap(), saved);
         assert_eq!(second.refresh_latest().unwrap(), first.list());
-        assert_eq!(second.delete_expected(&opening), Err(STALE.into()),
-                   "refresh cannot replace old review expectations");
+        assert_eq!(
+            second.delete_expected(&opening),
+            Err(STALE.into()),
+            "refresh cannot replace old review expectations"
+        );
         let restarted = FileSnippets::open(&path).unwrap();
         assert_eq!(restarted.list(), first.list());
 
@@ -805,12 +1136,16 @@ mod latest {
         std::fs::write(&orphan, b"must remain").unwrap();
         let store = FileSnippets::open(&path).unwrap();
         let held = store.owned_lock().unwrap();
-        assert_eq!(store.save("new", "SELECT 1;"), Err(Admission::Busy.message()));
+        assert_eq!(
+            store.save("new", "SELECT 1;"),
+            Err(Admission::Busy.message())
+        );
         assert_eq!(std::fs::read(&path).unwrap(), b"[]");
         drop(held);
         store.save("new", "SELECT 1;").unwrap();
         assert_eq!(std::fs::read(&orphan).unwrap(), b"must remain");
-        let duplicate = br#"[{"name":"old","sql":"SELECT 1;","unknown":{"nested":[{"n":1,"n":2}]}}]"#;
+        let duplicate =
+            br#"[{"name":"old","sql":"SELECT 1;","unknown":{"nested":[{"n":1,"n":2}]}}]"#;
         std::fs::write(&path, duplicate).unwrap();
         assert_eq!(store.save("other", "SELECT 2;"), Err(INVALID.into()));
         assert_eq!(std::fs::read(&path).unwrap(), duplicate.as_slice());
@@ -829,17 +1164,20 @@ mod latest {
         let old = store.list()[0].clone();
         store.edit_expected(&old, "new").unwrap();
         let edited = first.replace(r#""s\u0071l":"old""#, r#""s\u0071l":"new""#);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(),
-                   format!("[\r\n{edited},\r\n{sibling}\r\n]"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            format!("[\r\n{edited},\r\n{sibling}\r\n]")
+        );
         let witness = format!("[{edited},{sibling}]");
         store.save("new row", "new sql").unwrap();
-        assert!(std::fs::read_to_string(&path).unwrap().starts_with(&format!("[{edited},{sibling},")));
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .starts_with(&format!("[{edited},{sibling},")));
         let selected = store.list()[2].clone();
         store.delete_expected(&selected).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), witness);
         assert_eq!(FileSnippets::open(&path).unwrap().list()[1].sql, "original");
     }
-
 
     #[cfg(test)]
     #[test]
@@ -853,18 +1191,28 @@ mod latest {
         std::fs::write(&path, &limit).unwrap();
         assert_eq!(store.refresh_latest().unwrap()[0].name, "peer");
         let peer = store.list()[0].clone();
-        assert_eq!(store.edit_expected(&peer, "longer"), Err(BoundedRead::TooLarge.message()));
+        assert_eq!(
+            store.edit_expected(&peer, "longer"),
+            Err(BoundedRead::TooLarge.message())
+        );
         assert_eq!(std::fs::read(&path).unwrap(), limit);
         limit.push(b' ');
         std::fs::write(&path, &limit).unwrap();
         assert_eq!(store.refresh_latest(), Err(BoundedRead::TooLarge.message()));
-        assert_eq!(store.save("other", "cannot write"), Err(BoundedRead::TooLarge.message()));
+        assert_eq!(
+            store.save("other", "cannot write"),
+            Err(BoundedRead::TooLarge.message())
+        );
         assert_eq!(store.list(), [peer]);
         assert_eq!(std::fs::read(&path).unwrap(), limit);
-        assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry|
-            !entry.unwrap().file_name().to_string_lossy().starts_with(".snippets-stage-")));
+        assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".snippets-stage-")
+        }));
     }
-
 
     #[cfg(test)]
     #[test]
@@ -872,18 +1220,49 @@ mod latest {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("snippets.json");
         let store = FileSnippets::open(&path).unwrap();
-        let row = Snippet { name: "saved".into(), sql: "SELECT 1;".into(), metadata: None, };
-        assert_eq!(store.run_legacy_request(Request::Refresh), Ok(Outcome::Refreshed(vec![])));
-        assert_eq!(store.run_legacy_request(Request::Add { name: row.name.clone(), sql: row.sql.clone() }),
-                   Ok(Outcome::Applied(vec![row.clone()])));
+        let row = Snippet {
+            name: "saved".into(),
+            sql: "SELECT 1;".into(),
+            metadata: None,
+        };
+        assert_eq!(
+            store.run_legacy_request(Request::Refresh),
+            Ok(Outcome::Refreshed(vec![]))
+        );
+        assert_eq!(
+            store.run_legacy_request(Request::Add {
+                name: row.name.clone(),
+                sql: row.sql.clone()
+            }),
+            Ok(Outcome::Applied(vec![row.clone()]))
+        );
         let held = store.owned_lock().unwrap();
-        assert_eq!(store.run_legacy_request(Request::Delete { expected: row.clone() }), Err(Error::Busy));
+        assert_eq!(
+            store.run_legacy_request(Request::Delete {
+                expected: row.clone()
+            }),
+            Err(Error::Busy)
+        );
         drop(held);
-        assert_eq!(store.run_legacy_request(Request::Edit { expected: row.clone(), sql: row.sql.clone() }),
-                   Ok(Outcome::Unchanged(vec![row.clone()])));
-        let stale = Snippet { name: row.name.clone(), sql: "wrong revision".into(), metadata: None, };
-        assert_eq!(store.run_legacy_request(Request::Delete { expected: stale }), Err(Error::Stale));
-        assert_eq!(store.run_legacy_request(Request::Delete { expected: row }), Ok(Outcome::Applied(vec![])));
+        assert_eq!(
+            store.run_legacy_request(Request::Edit {
+                expected: row.clone(),
+                sql: row.sql.clone()
+            }),
+            Ok(Outcome::Unchanged(vec![row.clone()]))
+        );
+        let stale = Snippet {
+            name: row.name.clone(),
+            sql: "wrong revision".into(),
+            metadata: None,
+        };
+        assert_eq!(
+            store.run_legacy_request(Request::Delete { expected: stale }),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            store.run_legacy_request(Request::Delete { expected: row }),
+            Ok(Outcome::Applied(vec![]))
+        );
     }
-
 }

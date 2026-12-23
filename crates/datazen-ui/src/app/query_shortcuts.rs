@@ -7,7 +7,6 @@ use crate::{native_query_format::parse_format_chord, state_def::AppState, types:
 
 const NEW_QUERY: Chord = Chord::new(ChordKey::Char('n')).with(ChordMod::Primary);
 const CLOSE_WINDOW: Chord = CLOSE_TAB.with(ChordMod::Shift);
-pub(super) const SAVE_QUERY: Chord = Chord::new(ChordKey::Char('s')).with(ChordMod::Primary);
 const CLOSE_TAB: Chord = Chord::new(ChordKey::Char('w')).with(ChordMod::Primary);
 const SAVE_QUERY_BINDING: &str = "Mod-s";
 
@@ -22,7 +21,10 @@ impl AppState {
             return Some(NativeNewQueryShortcut::ModN);
         };
         if selected != NativeNewQueryShortcut::ModN
-            && self.desktop.native_format_shortcut().as_deref()
+            && self
+                .desktop
+                .native_format_shortcut()
+                .as_deref()
                 .and_then(parse_format_chord)
                 .is_some_and(|format| chord.same_keys(&format, KeyPlatform::current()))
         {
@@ -31,18 +33,60 @@ impl AppState {
         Some(selected)
     }
 
+    pub(crate) fn native_editor_binding(&self, action: KeymapAction) -> Option<String> {
+        if let Some(binding) = self.desktop.native_keymap_binding(action) {
+            return Some(binding);
+        }
+        match action {
+            KeymapAction::Execute => self
+                .desktop
+                .native_execute_shortcut()
+                .map(|binding| binding.wire().to_owned()),
+            KeymapAction::ExecuteAll if self.desktop.native_execute_shortcut().is_some() => {
+                Some("Mod-Shift-Enter".to_owned())
+            }
+            KeymapAction::NewQuery => self
+                .desktop
+                .native_new_query_shortcut()
+                .map(|binding| binding.wire().to_owned()),
+            KeymapAction::CloseTab if self.desktop.native_new_query_shortcut().is_some() => {
+                Some("Mod-w".to_owned())
+            }
+            KeymapAction::SaveQuery if self.desktop.native_new_query_shortcut().is_some() => {
+                Some(SAVE_QUERY_BINDING.to_owned())
+            }
+            KeymapAction::FormatSql => self.desktop.native_format_shortcut(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn native_editor_chord(&self, action: KeymapAction) -> Option<Chord> {
+        self.native_editor_binding(action)
+            .as_deref()
+            .and_then(parse_format_chord)
+    }
+
+    pub(crate) fn native_editor_shortcut_matches(
+        &self,
+        action: KeymapAction,
+        event: &KeyEvent,
+        tx: &Tx,
+    ) -> bool {
+        self.native_editor_chord(action)
+            .is_some_and(|chord| chord.matches_tx(event, tx))
+    }
+
     fn native_new_query_chord(&self) -> Chord {
-        self.effective_native_new_query_shortcut().and_then(|binding| parse_format_chord(binding.wire()))
+        self.native_editor_chord(KeymapAction::NewQuery)
             .unwrap_or(NEW_QUERY)
     }
 
     /// Editor shortcut hints shown on the landing page before a session opens.
     pub(crate) fn landing_query_binding(&self, action: KeymapAction) -> Option<String> {
         match action {
-            KeymapAction::NewQuery => self.effective_native_new_query_shortcut()
-                .map(|binding| binding.wire().into()),
-            KeymapAction::SaveQuery => self.desktop.native_new_query_shortcut()
-                .map(|_| SAVE_QUERY_BINDING.into()),
+            KeymapAction::NewQuery | KeymapAction::SaveQuery | KeymapAction::FormatSql => {
+                self.native_editor_binding(action)
+            }
             _ => self.native_home_query_binding(action),
         }
     }
@@ -50,13 +94,21 @@ impl AppState {
     /// Wire values available to the current worksheet.
     pub(crate) fn native_home_query_binding(&self, action: KeymapAction) -> Option<String> {
         match action {
-            KeymapAction::NewQuery if self.has_query_shortcut_context() => Some(self.effective_native_new_query_shortcut().unwrap_or_default().wire().into()),
-            KeymapAction::SaveQuery if self.has_query_favorite_shortcut_context() => Some(SAVE_QUERY_BINDING.into()),
-            KeymapAction::FormatSql => self.desktop.native_format_shortcut().filter(|value| {
+            KeymapAction::NewQuery if self.has_query_shortcut_context() => {
+                self.native_editor_binding(action)
+            }
+            KeymapAction::SaveQuery if self.has_query_favorite_shortcut_context() => {
+                self.native_editor_binding(action)
+            }
+            KeymapAction::FormatSql => self.native_editor_binding(action).filter(|value| {
                 parse_format_chord(value).is_some_and(|chord| {
                     let platform = KeyPlatform::current();
-                    !(self.has_query_shortcut_context() && chord.same_keys(&self.native_new_query_chord(), platform)
-                        || self.has_query_favorite_shortcut_context() && chord.same_keys(&SAVE_QUERY, platform))
+                    !(self.has_query_shortcut_context()
+                        && chord.same_keys(&self.native_new_query_chord(), platform)
+                        || self.has_query_favorite_shortcut_context()
+                            && self
+                                .native_editor_chord(KeymapAction::SaveQuery)
+                                .is_some_and(|save| chord.same_keys(&save, platform)))
                 })
             }),
             _ => None,
@@ -76,11 +128,18 @@ impl AppState {
             let mut current = context.current;
             if let Some(tab) = self.tabs.selected() {
                 if tab.kind == TabKind::Query {
-                    if let Some(active) = self.query_database_targets.get(&tab.id)
+                    if let Some(active) = self
+                        .query_database_targets
+                        .get(&tab.id)
                         .filter(|active| active.connection_id == current.connection_id)
                     {
                         current.database.clone_from(&active.database);
                     }
+                } else if let Some(bound) = self.selected_bound_table() {
+                    if !self.bound_structure_is_current(bound) {
+                        return false;
+                    }
+                    current.database.clone_from(&bound.database);
                 } else if let Some(database) = self.unique_table_database(&tab.title) {
                     current.database = database.to_owned();
                 }
@@ -90,7 +149,9 @@ impl AppState {
             }
             target = Some(current);
         }
-        let Some(tab) = self.open_query_tab("Query") else { return false };
+        let Some(tab) = self.open_query_tab("Query") else {
+            return false;
+        };
         if let Some(target) = target {
             self.query_database_targets.insert(tab, target);
         }
@@ -100,9 +161,20 @@ impl AppState {
     fn unique_table_database(&self, table: &str) -> Option<&str> {
         // The current Native table tab only carries a bare name. Use a unique
         // catalog match, never guess the database for an ambiguous name.
-        let mut databases = self.desktop_catalog.as_ref()?.databases.iter().filter(|db| {
-            db.schemas.iter().any(|schema| schema.tables.iter().chain(&schema.views).any(|name| name == table))
-        });
+        let mut databases = self
+            .desktop_catalog
+            .as_ref()?
+            .databases
+            .iter()
+            .filter(|db| {
+                db.schemas.iter().any(|schema| {
+                    schema
+                        .tables
+                        .iter()
+                        .chain(&schema.views)
+                        .any(|name| name == table)
+                })
+            });
         let database = databases.next()?;
         databases.next().is_none().then_some(database.name.as_str())
     }
@@ -117,7 +189,8 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
         _ => return false,
     };
     let chord = Chord::new(if down { ChordKey::Down } else { ChordKey::Up })
-        .with(ChordMod::Alt).with(ChordMod::Shift);
+        .with(ChordMod::Alt)
+        .with(ChordMod::Shift);
     if !chord.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
@@ -168,22 +241,52 @@ pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
     true
 }
 
+/// React maps Execute All to the same `onExecute` callback as Execute. Keep
+/// that action contract while resolving both bindings through the saved
+/// Native preset and custom overrides.
+pub(super) fn execute(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !state.has_query_shortcut_context()
+        || !state.owns_query_execution_shortcut(tx)
+        || !(state.native_editor_shortcut_matches(KeymapAction::Execute, ev, tx)
+            || state.native_editor_shortcut_matches(KeymapAction::ExecuteAll, ev, tx))
+    {
+        return false;
+    }
+    if !tx.key_repeat() {
+        state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor);
+    }
+    true
+}
+
 impl AppState {
     fn pristine_query_close_target(&self) -> Option<u32> {
         let tab = self.tabs.selected()?;
         let id = tab.id;
         if tab.kind != TabKind::Query
-            || !self.query_editor_viewport().is_some_and(|owner| owner.owns_current_query(self))
+            || !self
+                .query_editor_viewport()
+                .is_some_and(|owner| owner.owns_current_query(self))
             || !self.has_query_shortcut_context()
-            || self.connection_dialog_open || self.import_dialog_open
-            || self.running_close_request.is_some() || self.query_database_picker_tab.is_some()
-            || self.query_database_switch.busy() || self.query_review_pending()
-            || self.native_object_search_is_current() || self.navigator_value_search_is_current()
-            || self.active_cell_preview().is_some() || self.titlebar_menu.open_menu.is_some()
-            || self.theme_toggle_open || self.native_query.is_some() || self.query_loading.is_some()
-            || self.sql.has_completion() || !self.can_context_close_query_tab(id)
+            || self.connection_dialog_open
+            || self.import_dialog_open
+            || self.running_close_request.is_some()
+            || self.query_database_picker_tab.is_some()
+            || self.query_database_switch.busy()
+            || self.query_review_pending()
+            || self.native_object_search_is_current()
+            || self.navigator_value_search_is_current()
+            || self.active_cell_preview().is_some()
+            || self.titlebar_menu.open_menu.is_some()
+            || self.theme_toggle_open
+            || self.native_query.is_some()
+            || self.query_loading.is_some()
+            || self.sql.has_completion()
+            || !self.can_context_close_query_tab(id)
             || self.query_database_selection().is_some_and(|(tab, ctx)| {
-                tab != id || self.desktop.native_query_transaction_open(tab, &ctx.current)
+                tab != id
+                    || self
+                        .desktop
+                        .native_query_transaction_open(tab, &ctx.current)
             })
         {
             return None;
@@ -199,9 +302,10 @@ impl AppState {
             && !self.database_row_er_foreground()
             && self.sql.goto_lease.is_none()
             && !self.result_focused
-            && !self.desktop.native_format_shortcut().as_deref()
-                .and_then(parse_format_chord)
-                .is_some_and(|chord| chord.same_keys(&CLOSE_TAB, KeyPlatform::current()))
+            && !self
+                .native_editor_chord(KeymapAction::FormatSql)
+                .zip(self.native_editor_chord(KeymapAction::CloseTab))
+                .is_some_and(|(format, close)| format.same_keys(&close, KeyPlatform::current()))
             && self.pristine_query_close_target().is_some()
     }
 }
@@ -209,28 +313,37 @@ impl AppState {
 /// Close only the foreground, unmodified live Query. Never lend this command
 /// to another pane, a parked SQL document, or a database operation in flight.
 pub(super) fn close_pristine_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !CLOSE_TAB.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
+    if !state.native_editor_shortcut_matches(KeymapAction::CloseTab, ev, tx)
+        || !state.owns_query_document_shortcut(tx)
+    {
         return false;
     }
     if tx.key_repeat() || state.format_before_tab_close(ev, tx) {
         return true;
     }
-    if state.native_query_selected() && state.has_query_shortcut_context()
-        && !state.sql.has_completion() && !state.query_review_pending()
-        && !state.query_database_switch.busy() && state.query_database_picker_tab.is_none()
+    if state.native_query_selected()
+        && state.has_query_shortcut_context()
+        && !state.sql.has_completion()
+        && !state.query_review_pending()
+        && !state.query_database_switch.busy()
+        && state.query_database_picker_tab.is_none()
     {
         if let Some(id) = state.tabs.selected().map(|tab| tab.id) {
-            state.maybe_confirm_running_tab_close(id, Some("sql-editor-scroll".into()));
+            // The dialog restores the focused editor input, whose key is
+            // scoped inside the mounted editor.
+            state.maybe_confirm_running_tab_close(id, None);
         }
         return true;
     }
-    let Some(id) = state.pristine_query_close_target() else { return true };
+    let Some(id) = state.pristine_query_close_target() else {
+        return true;
+    };
     close_tab_and_refocus(state, id, "sql-editor-scroll", tx);
     true
 }
 
 pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !CLOSE_TAB.matches_tx(ev, tx) {
+    if !state.native_editor_shortcut_matches(KeymapAction::CloseTab, ev, tx) {
         return false;
     }
     // Honor the existing grid's ownership even when a modal or unfinished
@@ -240,9 +353,13 @@ pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx
     if target.is_none() && tx.focused() != Some("data-grid-scroll") {
         return false;
     }
-    if tx.key_repeat() || state.connection_dialog_open || state.import_dialog_open
-        || state.running_close_request.is_some() || state.titlebar_menu.open_menu.is_some()
-        || state.theme_toggle_open || state.native_object_search_is_current()
+    if tx.key_repeat()
+        || state.connection_dialog_open
+        || state.import_dialog_open
+        || state.running_close_request.is_some()
+        || state.titlebar_menu.open_menu.is_some()
+        || state.theme_toggle_open
+        || state.native_object_search_is_current()
         || state.navigator_value_search_is_current()
     {
         return true;

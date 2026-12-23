@@ -21,6 +21,17 @@ use rune::{
     FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
 };
 
+mod query_database_target;
+#[cfg(test)]
+mod query_delivery_tests;
+#[path = "workspace_state/query_error_chat.rs"]
+mod query_error_chat;
+#[path = "workspace_state/query_error_diagnosis.rs"]
+pub(crate) mod query_error_diagnosis;
+#[path = "workspace_state/query_error_display.rs"]
+mod query_error_display;
+#[path = "workspace_state/query_error_retry.rs"]
+pub(crate) mod query_error_retry;
 pub(crate) mod time_display;
 
 /// Tracks an explicit Next request from a visible nonexact offset page.
@@ -77,14 +88,51 @@ impl ConnectedFkActions {
     }
 }
 
-fn paired_fk_actions(keys: &[datazen_ui_api::ForeignKeySpec], actions: &[datazen_ui_api::NativeForeignKeyActions]) -> bool {
+fn paired_fk_actions(
+    keys: &[datazen_ui_api::ForeignKeySpec],
+    actions: &[datazen_ui_api::NativeForeignKeyActions],
+) -> bool {
     let mut unique = std::collections::HashSet::new();
-    keys.len() == actions.len() && keys.iter().zip(actions).all(|(key, action)|
-        key == &action.key && unique.insert((key.name.as_str(), key.columns.as_slice(),
-            key.target_table.as_str(), key.target_columns.as_slice())))
+    keys.len() == actions.len()
+        && keys.iter().zip(actions).all(|(key, action)| {
+            key == &action.key
+                && unique.insert((
+                    key.name.as_str(),
+                    key.columns.as_slice(),
+                    key.target_table.as_str(),
+                    key.target_columns.as_slice(),
+                ))
+        })
 }
 
 impl AppState {
+    pub(crate) fn live_native_table_page(&self) -> bool {
+        if self.active != crate::types::Section::Workspace
+            || !self.desktop.supports_native_table_transactions()
+            || self.selected_bound_table().is_some()
+            || self.native_kv.is_some()
+            || self.er_schema.is_some()
+            || self.ai_chat_open
+            || self.desktop_catalog.is_none()
+        {
+            return false;
+        }
+        let Some(tab) = self.tabs.selected() else {
+            return false;
+        };
+        if tab.kind != TabKind::Table
+            || (self.grid.has_page() && self.grid.table_label() != tab.title)
+            || (!self.grid.has_page() && self.table_read_error.is_none())
+        {
+            return false;
+        }
+        self.desktop_connection.as_ref().is_some_and(|id| {
+            self.desktop_connections
+                .as_ref()
+                .is_some_and(|profiles| profiles.iter().any(|profile| &profile.id == id))
+        })
+    }
+
     /// Resolve an ordinary table in the live catalog, not in retained grid rows.
     fn table_page_size_owner(&self, title: &str) -> Option<TablePageSizeOwner> {
         if self.connect_loading.is_some() || self.native_kv.is_some() {
@@ -95,16 +143,28 @@ impl AppState {
             return None;
         }
         if let Some(target) = self.selected_bound_table() {
-            return (self.selected_bound_view() && self.bound_structure_is_current(target)).then(|| TablePageSizeOwner {
-                tab: tab.id, connection: target.connection.clone(), session: target.session,
-                database: target.database.clone(), schema: target.schema.clone(), table: title.to_owned(),
-            });
+            return (self.selected_bound_view() && self.bound_structure_is_current(target)).then(
+                || TablePageSizeOwner {
+                    tab: tab.id,
+                    connection: target.connection.clone(),
+                    session: target.session,
+                    database: target.database.clone(),
+                    schema: target.schema.clone(),
+                    table: title.to_owned(),
+                },
+            );
         }
-        let mut matches = self.desktop_catalog.as_ref()?.databases.iter()
+        let mut matches = self
+            .desktop_catalog
+            .as_ref()?
+            .databases
+            .iter()
             .flat_map(|db| db.schemas.iter().map(move |schema| (db, schema)))
             .filter(|(_, schema)| schema.tables.iter().any(|name| name == title));
         let (db, schema) = matches.next()?;
-        if matches.next().is_some() { return None; }
+        if matches.next().is_some() {
+            return None;
+        }
         Some(TablePageSizeOwner {
             tab: tab.id,
             connection: self.desktop_connection.clone()?,
@@ -116,25 +176,29 @@ impl AppState {
     }
 
     fn table_page_size_override(&self, title: &str) -> Option<u32> {
-        self.table_page_size_owner(title)
-            .and_then(|owner| {
-                self.table_page_sizes.get(&owner.tab)
-                    .filter(|(stored, _)| *stored == owner)
-                    .map(|(_, size)| *size)
-            })
+        self.table_page_size_owner(title).and_then(|owner| {
+            self.table_page_sizes
+                .get(&owner.tab)
+                .filter(|(stored, _)| *stored == owner)
+                .map(|(_, size)| *size)
+        })
     }
 
     pub(crate) fn effective_table_page_size(&self, title: &str) -> u32 {
-        self.table_page_size_override(title).unwrap_or_else(|| self.table_page_size())
+        self.table_page_size_override(title)
+            .unwrap_or_else(|| self.table_page_size())
     }
 
     /// Offer the control only for a delivered page from the existing live
     /// ordinary read job, not demo/synchronous fallback or a driver allowlist.
     pub(crate) fn table_page_size_control_owner(&self) -> Option<(u32, u32, u32)> {
         let (owner, read) = self.table_page_size_offer.as_ref()?;
-        if self.active != Section::Workspace || self.table_view != TableView::Data
-            || self.read_generation != *read || self.table_read_error.is_some()
-            || !self.grid.has_page() || self.grid.table_label() != owner.table
+        if self.active != Section::Workspace
+            || self.table_view != TableView::Data
+            || self.read_generation != *read
+            || self.table_read_error.is_some()
+            || !self.grid.has_page()
+            || self.grid.table_label() != owner.table
             || self.table_page_size_owner(&owner.table).as_ref() != Some(owner)
         {
             return None;
@@ -144,16 +208,22 @@ impl AppState {
 
     pub(crate) fn choose_table_page_size(&mut self, tab: u32, session: u32, read: u32, size: u32) {
         if ![25, 50, 100, 200, 500].contains(&size)
-            || self.active != Section::Workspace || self.table_view != TableView::Data
-            || self.read_generation != read || self.table_loading.is_some()
-            || self.table_read_error.is_some() || self.commit_loading.is_some()
-            || self.grid.is_editing() || self.grid.dirty_cells() != 0
+            || self.active != Section::Workspace
+            || self.table_view != TableView::Data
+            || self.read_generation != read
+            || self.table_loading.is_some()
+            || self.table_read_error.is_some()
+            || self.commit_loading.is_some()
+            || self.grid.is_editing()
+            || self.grid.dirty_cells() != 0
             || !self.grid.has_page()
         {
             return;
         }
         let title = self.grid.table_label().to_owned();
-        let Some(owner) = self.table_page_size_owner(&title) else { return };
+        let Some(owner) = self.table_page_size_owner(&title) else {
+            return;
+        };
         if (owner.tab, owner.session) != (tab, session)
             || self.effective_table_page_size(&title) == size
         {
@@ -172,10 +242,14 @@ impl AppState {
 
     pub(crate) fn table_page_size_retry_owner(&self) -> Option<(TablePageSizeOwner, u32)> {
         let (owner, read) = self.table_page_size_retry.as_ref()?;
-        if self.active != Section::Workspace || self.table_view != TableView::Data
-            || self.read_generation != *read || self.table_loading.is_some()
-            || self.table_read_error.is_none() || self.commit_loading.is_some()
-            || self.grid.is_editing() || self.grid.dirty_cells() != 0
+        if self.active != Section::Workspace
+            || self.table_view != TableView::Data
+            || self.read_generation != *read
+            || self.table_loading.is_some()
+            || self.table_read_error.is_none()
+            || self.commit_loading.is_some()
+            || self.grid.is_editing()
+            || self.grid.dirty_cells() != 0
             || self.table_page_size_owner(&owner.table).as_ref() != Some(owner)
             || self.table_page_size_override(&owner.table).is_none()
         {
@@ -224,11 +298,14 @@ impl AppState {
         if self.desktop.begin_job(job) {
             self.table_read_error = None;
             if self.grid.table_label() != title {
+                self.table_commit_error = None;
                 self.grid = DataGrid::new();
                 self.grid.set_editable(false);
             }
             self.table_loading = Some(generation);
-            self.table_page_size_read = read_owner.clone().map(|owner| (owner, generation, page_size));
+            self.table_page_size_read = read_owner
+                .clone()
+                .map(|owner| (owner, generation, page_size));
             if has_override {
                 self.grid.set_editable(false);
             }
@@ -284,20 +361,34 @@ impl AppState {
     }
 
     fn install_table_page(
-        &mut self, generation: u32, page: Result<NativeTablePage, String>, capture_time_display_seed: bool,
+        &mut self,
+        generation: u32,
+        page: Result<NativeTablePage, String>,
+        capture_time_display_seed: bool,
     ) {
-        if self.table_page_size_read.as_ref().is_some_and(|(_, read, _)| *read == generation) {
+        if self
+            .table_page_size_read
+            .as_ref()
+            .is_some_and(|(_, read, _)| *read == generation)
+        {
             let (owner, read, size) = self.table_page_size_read.take().expect("matched read");
             if self.table_page_size_owner(&owner.table).as_ref() != Some(&owner) {
-                if self.table_loading == Some(read) { self.table_loading = None; }
+                if self.table_loading == Some(read) {
+                    self.table_loading = None;
+                }
                 return;
             }
-            if let Some(delivery) = page.as_ref().ok().filter(|_| generation == self.read_generation) {
-                if delivery.page.table != owner.table
-                    || delivery.page.page_size != size
-                {
-                    if self.table_loading == Some(read) { self.table_loading = None; }
-                    self.table_read_error = Some("The table page no longer matches this tab.".into());
+            if let Some(delivery) = page
+                .as_ref()
+                .ok()
+                .filter(|_| generation == self.read_generation)
+            {
+                if delivery.page.table != owner.table || delivery.page.page_size != size {
+                    if self.table_loading == Some(read) {
+                        self.table_loading = None;
+                    }
+                    self.table_read_error =
+                        Some("The table page no longer matches this tab.".into());
                     return;
                 }
                 self.table_page_size_offer = Some((owner, read));
@@ -336,13 +427,15 @@ impl AppState {
                     }
                 }
                 self.table_page = read.page.page;
-                if self.selected_bound_view() {
-                    self.grid.load_catalog_view_page(&read);
-                } else {
-                    self.grid.load_native_table_page(&read);
-                }
+                self.grid.load_table_page_with_column_sizing(&read);
                 crate::data_grid::filter_sql::bind_delivery(self);
                 self.grid.set_editable(read.page.read_only.is_none());
+                if read.page.read_only.is_none() {
+                    self.request_native_table_transaction(
+                        &read.page.table,
+                        datazen_ui_api::native_table_transaction::Operation::Refresh,
+                    );
+                }
                 self.apply_table_column_widths();
                 crate::data_grid::field_filter::restore_after_read(self);
                 self.invalidate_time_display_seed();
@@ -358,6 +451,17 @@ impl AppState {
                 }
                 self.grid.set_editable(false);
                 self.table_read_error = Some(error);
+                if let Some(table) = self
+                    .tabs
+                    .selected()
+                    .filter(|tab| tab.kind == TabKind::Table)
+                    .map(|tab| tab.title.clone())
+                {
+                    self.request_native_table_transaction(
+                        &table,
+                        datazen_ui_api::native_table_transaction::Operation::Refresh,
+                    );
+                }
             }
         }
     }
@@ -371,13 +475,18 @@ impl AppState {
         }
     }
     pub(crate) fn table_page_size_change_in_flight(&self) -> bool {
-        self.table_page_size_read.as_ref().is_some_and(|(owner, _, _)| {
-            self.table_page_sizes.get(&owner.tab).is_some_and(|(stored, _)| stored == owner)
-        })
+        self.table_page_size_read
+            .as_ref()
+            .is_some_and(|(owner, _, _)| {
+                self.table_page_sizes
+                    .get(&owner.tab)
+                    .is_some_and(|(stored, _)| stored == owner)
+            })
     }
 
     pub(crate) fn can_next_table_page(&self) -> bool {
-        !self.table_page_size_change_in_flight() && self.grid.can_next_page()
+        !self.table_page_size_change_in_flight()
+            && self.grid.can_next_page()
             && (matches!(self.grid.row_count(), NativeTableRowCount::Exact(_))
                 || (!self
                     .table_next_probe
@@ -386,7 +495,8 @@ impl AppState {
                     && self.table_loading.is_none()
                     && self.table_read_error.is_none()
                     && self.connect_loading.is_none()
-                    && self.effective_table_page_size(self.grid.table_label()) == self.grid.page_size()
+                    && self.effective_table_page_size(self.grid.table_label())
+                        == self.grid.page_size()
                     && self.tabs.selected().is_some_and(|tab| {
                         tab.kind == TabKind::Table && tab.title == self.grid.table_label()
                     })))
@@ -425,7 +535,8 @@ impl AppState {
         }
     }
     pub fn prev_table_page(&mut self) {
-        if self.table_page_size_change_in_flight() || !self.grid.has_page() || self.grid.page() == 0 {
+        if self.table_page_size_change_in_flight() || !self.grid.has_page() || self.grid.page() == 0
+        {
             return;
         }
         self.table_page = self.table_page.saturating_sub(1);
@@ -522,9 +633,14 @@ impl AppState {
 
     /// Commit every staged edit to the stored rows, then reload the page.
     pub fn commit_staged_edits(&mut self) {
-        if self.table_loading.is_some() || self.connect_loading.is_some()
-            || self.grid.read_only_reason().is_some() || self.try_commit_reviewed_cells()
+        if self.table_loading.is_some()
+            || self.connect_loading.is_some()
+            || self.grid.read_only_reason().is_some()
+            || self.try_commit_reviewed_cells()
         {
+            return;
+        }
+        if self.grid.has_any_staged_row_deletion() {
             return;
         }
         // N1/N6: a live host takes the batch as a job. The dirty marks stay
@@ -537,6 +653,7 @@ impl AppState {
                 .begin_job(AdapterJob::CommitCells { generation, batch })
             {
                 self.commit_loading = Some(generation);
+                self.table_commit_error = None;
                 return;
             }
         }
@@ -545,6 +662,9 @@ impl AppState {
         // the host has not wired the use case yet, and the port's own staged
         // edits answer instead; any other failure is real and keeps the
         // dirty marks (no reload, so the grid keeps its staged state).
+        if self.grid.has_nullable_edits() || self.grid.has_binary_edits() {
+            return;
+        }
         let table = self.grid.table_label().to_owned();
         let edits = self.grid.staged_edits();
         match self.desktop.commit_cells(&table, &edits) {
@@ -554,12 +674,13 @@ impl AppState {
                     self.reload_table_page();
                 }
             }
-            Err(_) => {}
+            Err(error) => self.table_commit_error = Some(error),
         }
     }
 
     /// Drop every staged edit and reload the page back to the stored values.
     pub fn rollback_staged_edits(&mut self) {
+        self.table_commit_error = None;
         self.workspace.rollback_staged();
         self.reload_table_page();
     }
@@ -611,10 +732,16 @@ impl AppState {
             generation,
             execution_stats: None,
             executed_sql: String::new(),
+            owner_editor_tab: None,
+            owner_target: None,
             result_edits: Default::default(),
             error_key: None,
+            error_message: None,
             error_copied_until: None,
             artifact: None,
+            published_export_review: None,
+            published_results: None,
+            published_export: Default::default(),
             export_status: None,
             auto_chart: false,
             chart: Default::default(),
@@ -728,10 +855,6 @@ impl AppState {
         }
     }
 
-    pub fn query_transaction(&mut self, action: &str) {
-        self.query_action_notice(format!("{action} is not available in this host"));
-    }
-
     pub fn insert_snippet_sql(&mut self, sql: &str) {
         if !sql.is_empty() {
             self.sql.insert(sql);
@@ -825,9 +948,10 @@ impl AppState {
         if generation != self.query_generation {
             return;
         }
-        // Surface a stable classified reason. Other driver/transport detail
-        // is deliberately not copied into the UI or system clipboard.
-        let key = match error {
+        let (classification, message) = query_error_display::split_safe_diagnostic(error);
+        // Keep the stable translation as fallback; driver detail reaches the
+        // panel only after the host has sanitized it.
+        let key = match classification {
             "the statement failed: Cancelled" => return,
             "the statement failed: SqlError" => "query.nativeStatementRejected",
             _ => "query.nativeStatementFailed",
@@ -838,6 +962,7 @@ impl AppState {
             .find(|tab| tab.generation == Some(generation))
         {
             tab.error_key = Some(key);
+            tab.error_message = message.map(str::to_owned);
             tab.error_copied_until = None;
         }
     }
@@ -943,12 +1068,19 @@ impl AppState {
 
     /// A stale scope may not render, accept a key, or consume a new completion.
     pub(crate) fn catalog_completion_current(&self) -> bool {
-        self.sql.alias_completion_serial().is_none_or(|serial| self.alias_completion_current(serial))
-            && self.sql.completion_scope().is_none_or(|old|
-                self.native_from_completion_scope().as_ref() == Some(old))
+        self.sql
+            .alias_completion_serial()
+            .is_none_or(|serial| self.alias_completion_current(serial))
+            && self
+                .sql
+                .completion_scope()
+                .is_none_or(|old| self.native_from_completion_scope().as_ref() == Some(old))
     }
 
-    pub(crate) fn native_completion_has_verified_sqlite_dialect(&self, scope: &crate::sql_editor::CompletionScope) -> bool {
+    pub(crate) fn native_completion_has_verified_sqlite_dialect(
+        &self,
+        scope: &crate::sql_editor::CompletionScope,
+    ) -> bool {
         use datazen_ui_api::native_sql_format::NativeSqlFormatLanguage;
         self.desktop
             .native_sql_format_context()
@@ -960,7 +1092,9 @@ impl AppState {
     }
 
     pub(crate) fn refresh_native_from_completion(&mut self) {
-        if self.request_alias_columns(false) { return; }
+        if self.request_alias_columns(false) {
+            return;
+        }
         if let Some(scope) = self.native_from_completion_scope() {
             if let Some(catalog) = self.desktop_catalog.as_ref() {
                 let dialect =
@@ -976,8 +1110,46 @@ impl AppState {
         }
     }
 
+    pub(crate) fn request_query_completion_refresh(&mut self) {
+        let Some(connection_id) = self.desktop_connection.clone().filter(|_| {
+            self.desktop_catalog
+                .as_ref()
+                .is_some_and(|catalog| !catalog.databases.is_empty())
+        }) else {
+            return;
+        };
+        if self.active != Section::Workspace
+            || !self.query_editor_matches_connection()
+            || self.connect_loading.is_some()
+            || self.query_loading.is_some()
+            || self.native_query.is_some()
+        {
+            return;
+        }
+        let Some(serial) = self.query_completion_refresh_serial.checked_add(1) else {
+            self.query_completion_refresh
+                .apply_refresh(Err("The metadata refresh could not be started.".into()));
+            return;
+        };
+        self.query_completion_refresh.db_session_id = connection_id.clone();
+        if !self.query_completion_refresh.begin_refresh() {
+            return;
+        }
+        self.query_completion_refresh_serial = serial;
+        self.query_notice = None;
+        if !self.desktop.begin_job(AdapterJob::RefreshQueryCompletion {
+            serial,
+            connection_id,
+        }) {
+            self.query_completion_refresh
+                .apply_refresh(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
+        }
+    }
+
     pub(crate) fn request_native_query_completion(&mut self) {
-        if self.request_alias_columns(true) { return; }
+        if self.request_alias_columns(true) {
+            return;
+        }
         let scope = self.native_from_completion_scope();
         let dialect =
             crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id(
@@ -992,19 +1164,7 @@ impl AppState {
     }
 
     pub(crate) fn query_database_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
-        let tab = self
-            .tabs
-            .selected()
-            .filter(|tab| tab.kind == TabKind::Query)?;
-        // Preserve a previous explicit choice until session replacement clears
-        // it. If it is stale the worker must reject, not choose a fallback.
-        self.query_database_targets
-            .get(&tab.id)
-            .cloned()
-            .or_else(|| {
-                self.query_database_selection()
-                    .map(|(_, context)| context.current)
-            })
+        query_database_target::resolve(self)
     }
 
     /// Run the entire document explicitly. Plain Run and its keyboard
@@ -1013,15 +1173,24 @@ impl AppState {
         self.run_query_script_with_owner(None);
     }
 
-    pub(crate) fn run_query_ask_script(&mut self, owner: crate::query_editor_tabs::execution_ask::AskOwner) {
+    pub(crate) fn run_query_ask_script(
+        &mut self,
+        owner: crate::query_editor_tabs::execution_ask::AskOwner,
+    ) {
         self.run_query_script_with_owner(Some(owner));
     }
 
-    fn run_query_script_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>) {
+    fn run_query_script_with_owner(
+        &mut self,
+        ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
+    ) {
         if self.connect_loading.is_some() || !self.desktop.supports_native_query_script() {
             return;
         }
-        if self.query_database_switch.busy() || self.native_query.is_some() || self.query_loading.is_some() {
+        if self.query_database_switch.busy()
+            || self.native_query.is_some()
+            || self.query_loading.is_some()
+        {
             self.query_action_notice("A query is still running.");
             return;
         }
@@ -1036,25 +1205,59 @@ impl AppState {
         if !self.bind_query_editor_for_execution() {
             return;
         }
-        let sql = self.sql.doc().to_owned();
+        let prepared =
+            match crate::sql_editor::bind_params::prepare_for_execution(self, self.sql.doc()) {
+                Ok(prepared) => prepared,
+                Err(missing) => {
+                    let notice = crate::i18n::t("query.editor.param.missingValue")
+                        .replace("{token}", &missing.label);
+                    self.show_result_message(crate::ui::result_message::MessageKind::Error, notice);
+                    return;
+                }
+            };
+        let sql = prepared.sql;
+        let history_sql = prepared.history_sql;
+        let history_values = prepared.history_values;
+        let display_sql = history_sql.clone().unwrap_or_else(|| sql.clone());
         let generation = self.next_query_generation();
         self.query_database_picker_tab = None;
         let started = if let Some(owner) = ask_owner {
-            self.desktop.begin_owned_native_query(tab_id, generation, sql.clone(), owner.target, Some(owner.attachment), true)
+            self.desktop.begin_owned_native_query_with_history(
+                tab_id,
+                generation,
+                sql.clone(),
+                owner.target,
+                Some(owner.attachment),
+                true,
+                history_sql.clone(),
+            )
         } else if let Some(target) = self.query_database_target() {
-            self.desktop
-                .begin_owned_native_query(tab_id, generation, sql.clone(), target, None, true)
+            self.desktop.begin_owned_native_query_with_history(
+                tab_id,
+                generation,
+                sql.clone(),
+                target,
+                None,
+                true,
+                history_sql.clone(),
+            )
         } else {
-            self.desktop
-                .begin_native_query_script(generation, sql.clone())
+            self.desktop.begin_native_query_script_with_history(
+                generation,
+                sql.clone(),
+                history_sql.clone(),
+            )
         };
         if started {
+            crate::sql_editor::bind_params::record_history(self, &history_values);
+            crate::app::dropped_sql::mark_run(self, generation, true);
             self.query_notice = None;
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
-            self.native_query = Some(crate::native_query_close::NativeQuery::new(
-                generation, tab_id, sql,
-            ));
+            self.native_query = Some(
+                crate::native_query_close::NativeQuery::new(generation, tab_id, sql)
+                    .with_display_sql(display_sql),
+            );
         } else {
             self.query_action_notice("The SELECT script could not start.");
         }
@@ -1070,7 +1273,7 @@ impl AppState {
             .as_ref()
             .filter(|query| query.generation == generation)
             .and_then(|query| {
-                let sql = query.sql();
+                let sql = query.display_sql();
                 self.desktop
                     .editor_statement_ranges(sql)?
                     .ok()
@@ -1093,7 +1296,15 @@ impl AppState {
         let pages = match pages {
             Ok(pages) => pages,
             Err(error) => {
-                self.query_action_notice(error);
+                if query_error_display::is_sql_error(&error) {
+                    self.park_selected_query_result_grid();
+                    self.selected_query_result =
+                        Some(self.ensure_query_result_tab_for_generation(generation));
+                    self.restore_selected_query_result_grid();
+                    self.deliver_query_failure(generation, &error);
+                } else {
+                    self.query_action_notice(error);
+                }
                 return;
             }
         };
@@ -1107,6 +1318,7 @@ impl AppState {
             .find(|tab| Some(tab.id) == first_id)
         {
             tab.artifact = first.artifact;
+            tab.published_results = first.published;
             tab.executed_sql = statements.next().unwrap_or_default();
         }
         for page in pages {
@@ -1115,6 +1327,7 @@ impl AppState {
             self.load_native_query_result(page.page);
             if let Some(tab) = self.query_result_tabs.last_mut() {
                 tab.artifact = page.artifact;
+                tab.published_results = page.published;
                 tab.executed_sql = statements.next().unwrap_or_default();
             }
         }
@@ -1129,14 +1342,18 @@ impl AppState {
         use crate::ui::result_message::MessageKind;
         use crate::views::query::query_execution_gate::suspicious_pg_double_quote;
 
-        let postgres = self.desktop_connection.as_ref()
+        let postgres = self
+            .desktop_connection
+            .as_ref()
             .zip(self.desktop_connections.as_ref())
             .and_then(|(id, profiles)| profiles.iter().find(|profile| &profile.id == id))
             .is_some_and(|profile| canonical_db_type(&profile.engine) == "postgresql");
         if !postgres || !suspicious_pg_double_quote(sql) {
             return false;
         }
-        let message = with_language(self.builtin_language(), || t("query.postgresDoubleQuoteHint"));
+        let message = with_language(self.builtin_language(), || {
+            t("query.postgresDoubleQuoteHint")
+        });
         self.show_result_message(MessageKind::Error, message);
         true
     }
@@ -1147,28 +1364,47 @@ impl AppState {
     /// remain; unpinned prior tabs are kept for switching). A synchronous
     /// failure restores the previously selected result so the UI stays as it was.
     pub fn run_query(&mut self) {
-        self.run_query_with_owner(None, crate::query_editor_tabs::execution_ask::Opener::Editor);
+        self.run_query_with_owner(
+            None,
+            crate::query_editor_tabs::execution_ask::Opener::Editor,
+        );
     }
 
-    pub(crate) fn run_query_from(&mut self, tx: &mut Tx, opener: crate::query_editor_tabs::execution_ask::Opener) {
+    pub(crate) fn run_query_from(
+        &mut self,
+        tx: &mut Tx,
+        opener: crate::query_editor_tabs::execution_ask::Opener,
+    ) {
         self.run_query_with_owner(None, opener);
         self.focus_new_query_review(tx);
     }
 
-    pub(crate) fn run_query_ask_canonical(&mut self, owner: crate::query_editor_tabs::execution_ask::AskOwner,
-        tx: &mut Tx, opener: crate::query_editor_tabs::execution_ask::Opener) {
+    pub(crate) fn run_query_ask_canonical(
+        &mut self,
+        owner: crate::query_editor_tabs::execution_ask::AskOwner,
+        tx: &mut Tx,
+        opener: crate::query_editor_tabs::execution_ask::Opener,
+    ) {
         self.run_query_with_owner(Some(owner), opener);
         self.focus_new_query_review(tx);
     }
 
-    fn run_query_with_owner(&mut self, ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
-        opener: crate::query_editor_tabs::execution_ask::Opener) {
+    fn run_query_with_owner(
+        &mut self,
+        ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
+        opener: crate::query_editor_tabs::execution_ask::Opener,
+    ) {
         use crate::query_editor_tabs::execution_review::Guard;
-        if self.query_review_pending() || self.query_database_switch.busy()
-            || self.connect_loading.is_some() || !self.bind_query_editor_for_execution() {
+        if self.query_review_pending()
+            || self.query_database_switch.busy()
+            || self.connect_loading.is_some()
+            || !self.bind_query_editor_for_execution()
+        {
             return;
         }
-        let Some(editor_tab) = self.tabs.selected().map(|tab| tab.id) else { return; };
+        let Some(editor_tab) = self.tabs.selected().map(|tab| tab.id) else {
+            return;
+        };
         let native = self.desktop.supports_native_query_stop();
         if native && self.native_query.is_some() {
             self.query_action_notice("A query is still running.");
@@ -1183,10 +1419,16 @@ impl AppState {
             Guard::Scoped(owner) => Some(owner),
         };
         let canonical_only = ask_owner.is_some() || review_owner.is_some();
+        // A retry can replace a prior transaction-control notice with a
+        // parser result (or a fresh result). Never leave the old notice on
+        // screen after the editor document has changed.
+        self.query_notice = None;
         let sql = match self.sql.query_execution_text(|doc| {
             let answer = self.desktop.editor_statement_ranges(doc);
             if canonical_only {
-                Some(crate::query_editor_tabs::execution_ask::canonical_ranges(doc, answer))
+                Some(crate::query_editor_tabs::execution_ask::canonical_ranges(
+                    doc, answer,
+                ))
             } else {
                 answer
             }
@@ -1198,6 +1440,11 @@ impl AppState {
                 return;
             }
         };
+        if review_owner.is_none()
+            && self.defer_unclosed_native_transaction(editor_tab, sql.clone(), ask_owner.clone())
+        {
+            return;
+        }
         if let Some(owner) = review_owner {
             // Native SQLite never dispatches a reconstructed/fallback statement.
             // Issue exactly these verified bytes or hold them for a one-use review.
@@ -1207,17 +1454,40 @@ impl AppState {
         }
     }
 
-    pub(crate) fn issue_prepared_query(&mut self, editor_tab: u32, sql: String,
+    pub(crate) fn issue_prepared_query(
+        &mut self,
+        editor_tab: u32,
+        sql: String,
         ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
         read_only_notice: Option<crate::query_editor_tabs::execution_review::ReadOnlyNoticeScope>,
     ) {
         let canonical_only = ask_owner.is_some();
         let native = self.desktop.supports_native_query_stop();
+        let prepared = match crate::sql_editor::bind_params::prepare_for_execution(self, &sql) {
+            Ok(prepared) => prepared,
+            Err(missing) => {
+                let notice = crate::i18n::t("query.editor.param.missingValue")
+                    .replace("{token}", &missing.label);
+                self.show_result_message(crate::ui::result_message::MessageKind::Error, notice);
+                return;
+            }
+        };
+        let sql = prepared.sql;
+        let history_sql = prepared.history_sql;
+        let history_values = prepared.history_values;
+        let display_sql = history_sql.clone().unwrap_or_else(|| sql.clone());
         if self.reject_postgres_quoted_literal(&sql) {
             return;
         }
         let previous_selected = self.selected_query_result;
         let generation = self.next_query_generation();
+        let target = ask_owner
+            .as_ref()
+            .map(|owner| owner.target.clone())
+            .or_else(|| self.query_database_target());
+        let owner_target = target
+            .clone()
+            .or_else(|| self.desktop.native_from_catalog_target());
         self.query_notice = None;
         self.park_selected_query_result_grid();
         let tab_id = self.ensure_query_result_tab_for_generation(generation);
@@ -1226,7 +1496,9 @@ impl AppState {
             .iter_mut()
             .find(|tab| tab.id == tab_id)
         {
-            tab.executed_sql.clone_from(&sql);
+            tab.executed_sql.clone_from(&display_sql);
+            tab.owner_editor_tab = Some(editor_tab);
+            tab.owner_target.clone_from(&owner_target);
         }
         self.selected_query_result = Some(tab_id);
         self.restore_selected_query_result_grid();
@@ -1235,13 +1507,27 @@ impl AppState {
         // document and the result area says the query is in flight until the
         // delivery lands (dropped when its generation went stale, as in Q5).
         self.query_database_picker_tab = None;
-        let target = self.query_database_target();
         let notice_owner = ask_owner.clone();
         let started = if let Some(owner) = ask_owner {
-            self.desktop.begin_owned_native_query(editor_tab, generation, sql.clone(), owner.target, Some(owner.attachment), false)
-        } else if let Some(target) = target.as_ref() {
-            self.desktop
-                .begin_owned_native_query(editor_tab, generation, sql.clone(), target.clone(), None, false)
+            self.desktop.begin_owned_native_query_with_history(
+                editor_tab,
+                generation,
+                sql.clone(),
+                owner.target,
+                Some(owner.attachment),
+                false,
+                history_sql.clone(),
+            )
+        } else if let Some(target) = owner_target.as_ref() {
+            self.desktop.begin_owned_native_query_with_history(
+                editor_tab,
+                generation,
+                sql.clone(),
+                target.clone(),
+                None,
+                false,
+                history_sql.clone(),
+            )
         } else {
             self.desktop.begin_job(AdapterJob::RunQuery {
                 generation,
@@ -1249,6 +1535,8 @@ impl AppState {
             })
         };
         if started {
+            crate::sql_editor::bind_params::record_history(self, &history_values);
+            crate::app::dropped_sql::mark_run(self, generation, false);
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
             if native {
@@ -1256,9 +1544,10 @@ impl AppState {
                     self.arm_query_read_only_flight(editor_tab, generation, owner, scope);
                 }
                 if let Some(tab) = self.tabs.selected() {
-                    self.native_query = Some(crate::native_query_close::NativeQuery::new(
-                        generation, tab.id, sql,
-                    ));
+                    self.native_query = Some(
+                        crate::native_query_close::NativeQuery::new(generation, tab.id, sql)
+                            .with_display_sql(display_sql),
+                    );
                 }
             }
             return;
@@ -1300,7 +1589,8 @@ impl AppState {
     /// a fresh open, a page turn, a reload — starts one, so a delivery from
     /// a read the state has moved past is dropped (N1, plan invariant 3).
     pub fn next_read_generation(&mut self) -> u32 {
-        let generation = self.next_available_table_read_generation()
+        let generation = self
+            .next_available_table_read_generation()
             .expect("Native table read generation exhausted");
         self.start_table_read_generation(generation);
         generation
@@ -1333,7 +1623,8 @@ impl AppState {
     }
 
     pub(crate) fn selected_bound_view(&self) -> bool {
-        self.selected_bound_table().zip(self.desktop_catalog.as_ref())
+        self.selected_bound_table()
+            .zip(self.desktop_catalog.as_ref())
             .is_some_and(|(target, catalog)| target.is_view_in(catalog))
     }
 
@@ -1385,7 +1676,7 @@ impl AppState {
             page_size,
             sort: self.manual_sort_for_table(&target.table).cloned(),
             filter: self.filter.clone(),
-            structured: if self.selected_bound_view() { self.effective_structured_filter() } else { Vec::new() },
+            structured: self.effective_structured_filter(),
             value_search: self.selected_bound_value_filter().cloned(),
         }) {
             return false;
@@ -1410,50 +1701,96 @@ impl AppState {
             generation,
             target: target.clone(),
         }) {
-            self.bound_structure = Some((generation, target, Some(Err(crate::i18n::t("common.loadTableStructureFailed").into()))));
+            self.bound_structure = Some((
+                generation,
+                target,
+                Some(Err(crate::i18n::t("common.loadTableStructureFailed").into())),
+            ));
             return false;
         }
         self.bound_structure = Some((generation, target, None));
         true
     }
 
-    fn connected_fk_request(&self, generation: u32, title: &str)
-        -> Option<(datazen_ui_api::NativeForeignKeyActionsRequest, u32)>
-    {
-        if self.active != Section::Workspace || self.table_view != crate::types::TableView::ForeignKeys
-            || self.connect_loading.is_some() || self.selected_bound_table().is_some()
-            || self.table_read_error.is_some() || !self.grid.has_page() || self.grid.table_label() != title
+    fn connected_fk_request(
+        &self,
+        generation: u32,
+        title: &str,
+    ) -> Option<(datazen_ui_api::NativeForeignKeyActionsRequest, u32)> {
+        if self.active != Section::Workspace
+            || self.table_view != crate::types::TableView::ForeignKeys
+            || self.connect_loading.is_some()
+            || self.selected_bound_table().is_some()
+            || self.table_read_error.is_some()
+            || !self.grid.has_page()
+            || self.grid.table_label() != title
         {
             return None;
         }
-        let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Table && tab.title == title)?;
+        let tab = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Table && tab.title == title)?;
         let attachment = self.desktop.native_navigator_objects_attachment()?;
         if self.desktop_connection.as_deref() != Some(attachment.connection.as_str())
             || self.navigator_value_search_session_generation != Some(attachment.generation)
         {
             return None;
         }
-        let mut relations = self.desktop_catalog.as_ref()?.databases.iter()
-            .flat_map(|db| db.schemas.iter().flat_map(move |schema| {
-                schema.tables.iter().map(move |name| (db, schema, name, true))
-                    .chain(schema.views.iter().map(move |name| (db, schema, name, false)))
-            })).filter(|(_, _, name, _)| name.as_str() == title);
+        let mut relations = self
+            .desktop_catalog
+            .as_ref()?
+            .databases
+            .iter()
+            .flat_map(|db| {
+                db.schemas.iter().flat_map(move |schema| {
+                    schema
+                        .tables
+                        .iter()
+                        .map(move |name| (db, schema, name, true))
+                        .chain(
+                            schema
+                                .views
+                                .iter()
+                                .map(move |name| (db, schema, name, false)),
+                        )
+                })
+            })
+            .filter(|(_, _, name, _)| name.as_str() == title);
         let (database, schema, _, is_table) = relations.next()?;
         if !is_table || relations.next().is_some() {
             return None;
         }
         let target = datazen_ui_api::NativeStructureTarget {
-            connection: attachment.connection.clone(), session: attachment.generation,
-            database: database.name.clone(), schema: schema.name.clone(), table: title.to_owned(),
+            connection: attachment.connection.clone(),
+            session: attachment.generation,
+            database: database.name.clone(),
+            schema: schema.name.clone(),
+            table: title.to_owned(),
         };
-        Some((datazen_ui_api::NativeForeignKeyActionsRequest { generation, attachment, target }, tab.id))
+        Some((
+            datazen_ui_api::NativeForeignKeyActionsRequest {
+                generation,
+                attachment,
+                target,
+            },
+            tab.id,
+        ))
     }
 
-    pub(crate) fn connected_fk_actions_for(&self, title: &str) -> Option<&[datazen_ui_api::NativeForeignKeyActions]> {
+    pub(crate) fn connected_fk_actions_for(
+        &self,
+        title: &str,
+    ) -> Option<&[datazen_ui_api::NativeForeignKeyActions]> {
         let entry = self.structures.get(title)?;
-        if entry.loading || entry.error.is_some() { return None; }
+        if entry.loading || entry.error.is_some() {
+            return None;
+        }
         let (current, tab) = self.connected_fk_request(entry.generation, title)?;
-        let accepted = self.connected_fk_actions.as_ref().filter(|recent| recent.matches(&current, tab))?;
+        let accepted = self
+            .connected_fk_actions
+            .as_ref()
+            .filter(|recent| recent.matches(&current, tab))?;
         let actions = accepted.rows.as_deref()?;
         paired_fk_actions(&entry.data.as_ref()?.foreign_keys, actions).then_some(actions)
     }
@@ -1481,7 +1818,9 @@ impl AppState {
         let fk_request = self.connected_fk_request(generation, table);
         if self.desktop.begin_job(job) {
             self.connected_fk_actions = fk_request.map(|(request, tab)| ConnectedFkActions {
-                request, tab, rows: None,
+                request,
+                tab,
+                rows: None,
             });
             self.structures.insert(
                 table.to_owned(),
@@ -1555,8 +1894,19 @@ impl AppState {
 
     pub(crate) fn refresh_saved_dashboard_sql(&mut self, id: u64) {
         let generation = self.next_widget_bars_generation();
-        if self.desktop.begin_job(AdapterJob::RefreshNativeDashboardSql { generation, id }) {
-            self.widget_bars.insert(id, WidgetBarsState { generation, loading: true, error: None, bars: None });
+        if self
+            .desktop
+            .begin_job(AdapterJob::RefreshNativeDashboardSql { generation, id })
+        {
+            self.widget_bars.insert(
+                id,
+                WidgetBarsState {
+                    generation,
+                    loading: true,
+                    error: None,
+                    bars: None,
+                },
+            );
         } else {
             self.begin_widget_bars_read(id);
         }
@@ -1621,15 +1971,47 @@ impl AppState {
     /// when the delivery's generation is still the current one.
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
+            AdapterDelivery::NativeMcpClient {
+                epoch,
+                action,
+                result,
+            } => {
+                crate::views::settings::mcp_client_live::deliver(self, epoch, action, result);
+            }
             AdapterDelivery::NativeDashboardScheduleUpdated => {}
-            AdapterDelivery::NativeDashboardNotification { title, body } =>
-                self.shell_feedback.dashboard_notification(title, body),
+            AdapterDelivery::NativeDashboardNotification { title, body } => {
+                self.shell_feedback.dashboard_notification(title, body)
+            }
             AdapterDelivery::ColumnStats { revision, result } => {
                 crate::data_grid::native_column_stats::deliver(self, revision, result);
             }
             AdapterDelivery::QueryCompletionColumns {
-                serial, target, result,
+                serial,
+                target,
+                result,
             } => self.finish_alias_columns(serial, target, result),
+            AdapterDelivery::QueryCompletionRefreshed {
+                serial,
+                connection_id,
+                result,
+            } => {
+                if serial != self.query_completion_refresh_serial
+                    || self.desktop_connection.as_deref() != Some(connection_id.as_str())
+                {
+                    return;
+                }
+                match result {
+                    Ok(catalog) => {
+                        self.desktop_catalog = Some(catalog);
+                        self.query_completion_refresh.apply_refresh(Ok(()));
+                        self.refresh_native_from_completion();
+                        if let Some(message) = self.query_completion_refresh.done_message.clone() {
+                            self.query_notice = Some(message);
+                        }
+                    }
+                    Err(error) => self.query_completion_refresh.apply_refresh(Err(error)),
+                }
+            }
             AdapterDelivery::NativePrompts { epoch, result } => {
                 self.receive_native_prompts(epoch, result)
             }
@@ -1648,7 +2030,9 @@ impl AppState {
                 side,
                 result,
             } => {
-                self.native_transfer.read_completed(epoch, side, result);
+                crate::i18n::with_language(self.builtin_language(), || {
+                    self.native_transfer.read_completed(epoch, side, result);
+                });
                 self.refresh_database_mapping();
                 if side == datazen_ui_api::native_transfer::TransferSide::Source {
                     let transfer = &mut self.native_transfer;
@@ -1684,7 +2068,11 @@ impl AppState {
             AdapterDelivery::NativeTransferSqlFileFinished { epoch, result } => {
                 self.finish_transfer_sql_file(epoch, result);
             }
-            AdapterDelivery::NativeMigrationProfiles { epoch, kind, result } => {
+            AdapterDelivery::NativeMigrationProfiles {
+                epoch,
+                kind,
+                result,
+            } => {
                 self.migration_profile_reply(epoch, kind, result);
             }
             AdapterDelivery::NativeCsvReviewed { epoch, result } => {
@@ -1704,8 +2092,29 @@ impl AppState {
             AdapterDelivery::NativeSyncPreviewed { epoch, result } => {
                 self.native_transfer.sync_completed(epoch, result);
             }
-            AdapterDelivery::NativeDataSync { epoch, result } => self.finish_formal_sync(epoch, result),
-            AdapterDelivery::NativeDataSyncExplained { epoch, result } => self.finish_data_sync_explanation(epoch, result),
+            AdapterDelivery::NativeDataSync { epoch, result } => {
+                self.finish_formal_sync(epoch, result)
+            }
+            AdapterDelivery::NativeDataSyncJobProgress { epoch, job } => {
+                self.update_formal_sync_job(epoch, job)
+            }
+            AdapterDelivery::NativeDataSyncJobsRead(result) => {
+                let native = &mut self.native_transfer;
+                match result {
+                    Ok(jobs) => {
+                        for job in jobs {
+                            if !native.sync_jobs.iter().any(|known| known.id == job.id) {
+                                native.sync_jobs.push(job);
+                            }
+                        }
+                        native.sync_jobs.truncate(5);
+                    }
+                    Err(error) => native.sync_jobs_error = Some(error),
+                }
+            }
+            AdapterDelivery::NativeDataSyncExplained { epoch, result } => {
+                self.finish_data_sync_explanation(epoch, result)
+            }
             AdapterDelivery::NativeSchemaConfigSaved { epoch, result } => {
                 self.schema_config_saved(epoch, result);
             }
@@ -1749,14 +2158,18 @@ impl AppState {
             } => {
                 if self.connect_loading == Some(generation) {
                     self.connect_loading = None;
+                    self.connecting_connection_id = None;
                 }
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
-                let onboarding_connection = crate::app::native_onboarding::take_sample_open(self, generation, &id);
+                let onboarding_connection =
+                    crate::app::native_onboarding::take_sample_open(self, generation, &id);
                 if generation != self.read_generation {
                     return;
                 }
                 match catalog {
                     Ok(catalog) => {
+                        self.record_recent_connection(&id);
+                        self.failed_connection_open = None;
                         self.close_navigator_value_search();
                         // The session opened: the live catalog is the truth, the
                         // workspace starts fresh and the first table opens
@@ -1779,7 +2192,8 @@ impl AppState {
                         self.manual_table_sorts.clear();
                         self.table_freeze.clear_session();
                         self.table_field_filter.clear_session();
-                        self.filter = None; self.clear_structured_filters();
+                        self.filter = None;
+                        self.clear_structured_filters();
                         self.filter_column = 0;
                         self.filter_editor = TextEdit::new(String::new());
                         let kv = self
@@ -1796,6 +2210,9 @@ impl AppState {
                         self.cancel_query_editor_input();
                         self.rebind_scoped_table_tabs(&id, generation, &catalog);
                         self.query_tool_reset_session();
+                        self.query_completion_refresh_serial =
+                            self.query_completion_refresh_serial.saturating_add(1);
+                        self.query_completion_refresh = Default::default();
                         self.desktop_catalog = Some(catalog.clone());
                         self.desktop_connection = Some(id.clone());
                         self.navigator_value_search_session_generation = Some(session_generation);
@@ -1812,16 +2229,30 @@ impl AppState {
                             self.reset_query_editor_tabs();
                             self.query_database_targets.clear();
                             self.desktop_error = None;
-                            if let Some(request) = kv_request { self.dispatch_kv(request); }
+                            if let Some(request) = kv_request {
+                                self.dispatch_kv(request);
+                            }
                             return;
                         }
                         #[cfg(any(target_os = "linux", target_os = "macos"))]
                         if let Some(prefill) = onboarding_connection.filter(|_| from_connections) {
-                            if prefill { crate::app::native_onboarding::prefill_sample(self, &id); }
+                            if prefill {
+                                crate::app::native_onboarding::prefill_sample(self, &id);
+                            }
                             // Do not automatically preview any table or run a query.
                             return;
                         }
-                        if self.finish_history_row_open(generation, &id, from_connections) { return; }
+                        if self
+                            .navigator_objects
+                            .current(self)
+                            .is_some_and(|owner| owner.document_reads)
+                        {
+                            // A document catalog belongs to its collection pane, not the SQL table preview.
+                            return;
+                        }
+                        if self.finish_history_row_open(generation, &id, from_connections) {
+                            return;
+                        }
                         let first = catalog
                             .databases
                             .first()
@@ -1836,6 +2267,9 @@ impl AppState {
                     Err(sentence) => {
                         self.finish_history_row_open(generation, &id, false);
                         self.reconcile_failed_kv_open(&id);
+                        self.failed_connection_open = (self.active == Section::Connections
+                            && self.desktop_connection.is_none())
+                        .then(|| (id, sentence.clone()));
                         self.desktop_error = Some(sentence);
                     }
                 }
@@ -1870,18 +2304,30 @@ impl AppState {
                     page,
                     bounded_offset: false,
                 });
-                if self.reject_untyped_time_display(generation) { return; }
-                if self.ignore_duplicate_time_display_read(generation) { return; }
+                if self.reject_untyped_time_display(generation) {
+                    return;
+                }
+                if self.ignore_duplicate_time_display_read(generation) {
+                    return;
+                }
                 self.deliver_table_page(generation, page);
             }
             AdapterDelivery::NativeTablePage { generation, page } => {
-                if self.reject_untyped_time_display(generation) { return; }
-                if self.ignore_duplicate_time_display_read(generation) { return; }
+                if self.reject_untyped_time_display(generation) {
+                    return;
+                }
+                if self.ignore_duplicate_time_display_read(generation) {
+                    return;
+                }
                 // Only a newly accepted native raw page can seed the
                 // dedicated button; stale/empty-probe outcomes are not seeds.
                 self.install_table_page(generation, page, true);
             }
-            AdapterDelivery::NativeTableTimeDisplay { generation, page, proof } => {
+            AdapterDelivery::NativeTableTimeDisplay {
+                generation,
+                page,
+                proof,
+            } => {
                 self.deliver_table_time_display(generation, page, proof);
             }
             AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed } => {
@@ -1930,16 +2376,24 @@ impl AppState {
                 // this generation — a newer read (a view switch, a reopen,
                 // the DDL drafts' apply) replaced the entry and the late
                 // answer drops on the floor.
-                if !self.structures.get(&table).is_some_and(|entry| entry.generation == generation) {
+                if !self
+                    .structures
+                    .get(&table)
+                    .is_some_and(|entry| entry.generation == generation)
+                {
                     return;
                 }
                 // Do not disturb the pending sidecar for a newer or other table.
-                if self.connected_fk_actions.as_ref().is_some_and(|pending|
-                    pending.request.generation == generation && pending.request.target.table == table)
-                {
+                if self.connected_fk_actions.as_ref().is_some_and(|pending| {
+                    pending.request.generation == generation
+                        && pending.request.target.table == table
+                }) {
                     let mut pending = self.connected_fk_actions.take().expect("matched above");
-                    let actions = self.desktop.take_native_foreign_key_actions(&pending.request);
-                    if self.connected_fk_request(generation, &table)
+                    let actions = self
+                        .desktop
+                        .take_native_foreign_key_actions(&pending.request);
+                    if self
+                        .connected_fk_request(generation, &table)
                         .is_some_and(|(request, tab)| pending.matches(&request, tab))
                     {
                         if let (Ok(data), Some(actions)) = (&structure, actions) {
@@ -2025,12 +2479,40 @@ impl AppState {
             AdapterDelivery::CellPreviewRead { nonce, result } => {
                 self.deliver_cell_preview(nonce, result);
             }
+            AdapterDelivery::NativeTableTransaction {
+                generation,
+                snapshot,
+            } => {
+                self.deliver_native_table_transaction(generation, snapshot);
+            }
             AdapterDelivery::CommitCount { generation, count } => {
                 self.finish_reviewed_commit(generation, &count);
                 if self.commit_loading == Some(generation) {
                     self.commit_loading = None;
                 }
+                if generation == self.read_generation {
+                    self.table_commit_error = count.as_ref().err().cloned();
+                }
                 if generation != self.read_generation || count.is_err() {
+                    if count.is_err()
+                        && matches!(
+                            self.native_table_transactions.state,
+                            datazen_ui_api::native_table_transaction::State::Active
+                                | datazen_ui_api::native_table_transaction::State::Aborted
+                        )
+                    {
+                        if let Some(table) = self
+                            .tabs
+                            .selected()
+                            .filter(|tab| tab.kind == TabKind::Table)
+                            .map(|tab| tab.title.clone())
+                        {
+                            self.request_native_table_transaction(
+                                &table,
+                                datazen_ui_api::native_table_transaction::Operation::Refresh,
+                            );
+                        }
+                    }
                     return;
                 }
                 self.reload_table_page();
@@ -2076,7 +2558,9 @@ impl AppState {
                 });
                 self.refresh_query_history_if_open();
             }
-            AdapterDelivery::HistoryRowDeleted { request, result } => self.finish_history_row_delete(request, result),
+            AdapterDelivery::HistoryRowDeleted { request, result } => {
+                self.finish_history_row_delete(request, result)
+            }
             AdapterDelivery::HistorySqlSaved { export_id, result } => {
                 self.finish_global_history_export(export_id, result);
             }
@@ -2086,8 +2570,19 @@ impl AppState {
             AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome } => {
                 crate::views::result_workspace::live_write::delivered(self, result_id, outcome);
             }
-            AdapterDelivery::NativeChartSaved { result_id, result } => {
-                crate::views::result_workspace::live_chart::finish_export(self, result_id, result);
+            AdapterDelivery::NativeTunnelProbeFinished { epoch, result } => {
+                self.finish_native_tunnel_probe(epoch, result);
+            }
+            AdapterDelivery::NativeChartSaved { owner, result } => match owner {
+                datazen_ui_api::NativeChartExportOwner::Query(id) => {
+                    crate::views::result_workspace::live_chart::finish_export(self, id, result)
+                }
+                datazen_ui_api::NativeChartExportOwner::Workflow(id) => {
+                    crate::views::result_chart::finish_export(self, id, result)
+                }
+            },
+            AdapterDelivery::PublishedQueryArtifactSaved { result_id, result } => {
+                crate::views::workspace::published_query_export::finish(self, result_id, result);
             }
             AdapterDelivery::NativeQueryExportSaved { result_id, result } => {
                 crate::views::workspace::native_query_export::finish(self, result_id, result);
@@ -2097,14 +2592,47 @@ impl AppState {
                 page,
                 execution_stats,
                 artifact,
+                published,
                 native_block_reason,
             } => {
+                let aborted_transaction = page.as_ref().err().and_then(|error| {
+                    let aborted_error =
+                        datazen_ui_api::is_aborted_transaction_error(Some(error.as_str()));
+                    let query = self
+                        .native_query
+                        .as_ref()
+                        .filter(|query| query.generation == generation)?;
+                    let editor_tab = query.editor_tab();
+                    let target = self
+                        .query_database_targets
+                        .get(&editor_tab)
+                        .cloned()
+                        .or_else(|| {
+                            self.desktop
+                                .native_query_database_context()
+                                .map(|context| context.current)
+                        })?;
+                    let transaction_open = self
+                        .desktop
+                        .native_query_transaction_open(editor_tab, &target);
+                    if !aborted_error && !transaction_open {
+                        return None;
+                    }
+                    Some((editor_tab, target, error.clone()))
+                });
                 self.finish_running_query(generation, false);
                 if self.query_loading == Some(generation) {
                     self.query_loading = None;
                 }
                 // Never stage the modal inside generic parked-result dispatch.
-                self.stage_query_read_only_receipt(generation, if page.is_err() { native_block_reason } else { None });
+                self.stage_query_read_only_receipt(
+                    generation,
+                    if page.is_err() {
+                        native_block_reason
+                    } else {
+                        None
+                    },
+                );
                 self.deliver_to_query_editor(generation, |state| match page {
                     Ok(page) => {
                         state.deliver_query_result_with_stats(generation, page, execution_stats);
@@ -2115,12 +2643,30 @@ impl AppState {
                                 .find(|tab| tab.generation == Some(generation))
                             {
                                 tab.artifact = artifact;
+                                tab.published_results = published;
                             }
                         }
                     }
-                    Err(error) => state.deliver_query_failure(generation, &error),
+                    Err(error) => {
+                        state.deliver_query_failure(generation, &error);
+                        if state.query_generation == generation {
+                            if let Some(tab) = state
+                                .query_result_tabs
+                                .iter_mut()
+                                .find(|tab| tab.generation == Some(generation))
+                            {
+                                tab.published_results = published;
+                            }
+                        }
+                    }
                 });
                 self.refresh_query_history_if_open();
+                if self.query_generation == generation {
+                    if let Some((editor_tab, target, detail)) = aborted_transaction {
+                        let detail = query_error_display::detail_for_display(&detail).to_owned();
+                        self.stage_native_aborted_transaction(editor_tab, target, detail);
+                    }
+                }
             }
             AdapterDelivery::NativeWorkflowRun {
                 generation,
@@ -2170,14 +2716,18 @@ impl AppState {
             if self.tabs.selected().map(|selected| selected.id) != Some(owner.tab) {
                 let read = *read;
                 self.next_read_generation();
-                if self.table_loading == Some(read) { self.table_loading = None; }
+                if self.table_loading == Some(read) {
+                    self.table_loading = None;
+                }
             }
         }
         self.connected_fk_actions = None;
         self.bound_structure = None;
         self.bound_table = None;
         if self.selected_bound_table().is_some()
-            && !self.table_view.supported_by_bound_table(self.selected_bound_view())
+            && !self
+                .table_view
+                .supported_by_bound_table(self.selected_bound_view())
         {
             self.table_view = crate::types::TableView::Data;
         }
@@ -2200,7 +2750,8 @@ impl AppState {
         self.active = Section::Workspace;
         self.sync_er_to_selected_tab();
         self.table_page = 0;
-        self.filter = None; self.clear_structured_filters();
+        self.filter = None;
+        self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         let selected = self
@@ -2235,9 +2786,16 @@ impl AppState {
             return self.close_database_er_tab(id);
         }
         let previous = self.tabs.selected().map(|tab| tab.id);
-        let was_query = self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query);
+        let was_query = self
+            .tabs
+            .tabs()
+            .iter()
+            .any(|tab| tab.id == id && tab.kind == TabKind::Query);
         if !self.tabs.close(id) {
             return false;
+        }
+        if self.create_table.tab == Some(id) {
+            self.create_table = Default::default();
         }
         crate::views::navigator::native_objects::close_tab(self, id);
         crate::views::navigator::native_monitor::close_tab(self, id);
@@ -2422,7 +2980,7 @@ mod bound_structure_tests {
                 }],
             }],
         });
-        state.tabs.open(TabKind::Table, "shared").unwrap();
+        let tab = state.tabs.open(TabKind::Table, "shared").unwrap();
         let target = NativeStructureTarget {
             connection: "second".into(),
             session: 2,
@@ -2435,6 +2993,7 @@ mod bound_structure_tests {
             session: 1,
             ..target.clone()
         };
+        state.bound_table_tabs.insert(tab, target.clone());
         state.bound_structure = Some((8, target.clone(), None));
         let delivery = |generation, target, sql: &str| AdapterDelivery::BoundStructure {
             generation,
@@ -2467,10 +3026,24 @@ mod ordinary_data_page_size_tests {
     fn owns_only_exact_tab_session_and_drops_old_a_delivery_when_b_opens() {
         struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
         impl DesktopAdapter for Capture {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
-            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
-                _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("expected queued read") }
-            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+                Ok(vec![])
+            }
+            fn read_table_page(
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>,
+            ) -> Result<TablePage, String> {
+                panic!("expected queued read")
+            }
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
                 panic!("no mutations")
             }
             fn begin_job(&mut self, job: AdapterJob) -> bool {
@@ -2484,21 +3057,37 @@ mod ordinary_data_page_size_tests {
         state.active = Section::Workspace;
         state.desktop_connection = Some("test".into());
         state.navigator_value_search_session_generation = Some(7);
-        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
-            name: "main".into(), schemas: vec![SchemaNode {
-                name: "main".into(), tables: vec!["a".into(), "b".into()], views: vec![],
+        state.desktop_catalog = Some(Catalog {
+            databases: vec![DatabaseNode {
+                name: "main".into(),
+                schemas: vec![SchemaNode {
+                    name: "main".into(),
+                    tables: vec!["a".into(), "b".into()],
+                    views: vec![],
+                }],
             }],
-        }] });
+        });
         let a = state.tabs.open(TabKind::Table, "a").unwrap();
         state.table_view = TableView::Data;
         let default = state.table_page_size();
         let size = if default == 50 { 100 } else { 50 };
         state.table_page = 1;
-        state.grid.load_page(&TablePage { table: "a".into(), columns: vec!["id".into()],
-            rows: vec![vec!["42".into()]], page: 1, page_size: default, total_rows: 200,
-            sort: None, filter: None, primary_key: vec![], read_only: Some("fixture".into()),
+        state.grid.load_page(&TablePage {
+            table: "a".into(),
+            columns: vec!["id".into()],
+            rows: vec![vec!["42".into()]],
+            page: 1,
+            page_size: default,
+            total_rows: 200,
+            sort: None,
+            filter: None,
+            primary_key: vec![],
+            read_only: Some("fixture".into()),
         });
-        state.filter = Some(ColumnFilter { column: "id".into(), contains: "4".into() });
+        state.filter = Some(ColumnFilter {
+            column: "id".into(),
+            contains: "4".into(),
+        });
         let read = state.read_generation;
         state.choose_table_page_size(a, 6, read, size);
         assert!(jobs.borrow().is_empty());
@@ -2506,16 +3095,20 @@ mod ordinary_data_page_size_tests {
         let old = state.read_generation;
         assert_eq!(state.table_page, 0);
         assert_eq!(state.table_page_size(), default);
-        assert!(matches!(&jobs.borrow()[0], AdapterJob::ReadTable { table, page: 0, page_size,
-            filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4"));
+        assert!(
+            matches!(&jobs.borrow()[0], AdapterJob::ReadTable { table, page: 0, page_size,
+            filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4")
+        );
         assert!(!state.grid.is_editable());
         assert!(state.table_page_size_retry_owner().is_none());
         state.deliver_table_page(old, Err("temporary fixture read failure".into()));
         let (retry, retry_read) = state.table_page_size_retry_owner().unwrap();
         state.retry_table_page_size(&retry, retry_read);
         let retry_in_flight = state.read_generation;
-        assert!(matches!(&jobs.borrow()[1], AdapterJob::ReadTable { table, page: 0, page_size,
-            filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4"));
+        assert!(
+            matches!(&jobs.borrow()[1], AdapterJob::ReadTable { table, page: 0, page_size,
+            filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4")
+        );
         state.tabs.open(TabKind::Table, "b").unwrap();
         state.sync_grid_to_selected_tab();
         assert!(matches!(&jobs.borrow()[2],
@@ -2538,19 +3131,33 @@ mod connected_fk_actions_tests {
     use super::*;
     use datazen_ui_api::{
         native_navigator_objects::Attachment, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
-        DatabaseNode, DesktopAdapter, ForeignKeySpec, NativeForeignKeyActions, NativeForeignKeyActionsRequest,
-        SchemaNode, TablePage, TableStructure,
+        DatabaseNode, DesktopAdapter, ForeignKeySpec, NativeForeignKeyActions,
+        NativeForeignKeyActionsRequest, SchemaNode, TablePage, TableStructure,
     };
     use std::{cell::RefCell, rc::Rc};
 
-    type Receipt = Rc<RefCell<Option<(NativeForeignKeyActionsRequest, Vec<NativeForeignKeyActions>)>>>;
+    type Receipt =
+        Rc<RefCell<Option<(NativeForeignKeyActionsRequest, Vec<NativeForeignKeyActions>)>>>;
 
-    struct Port { attachment: Rc<RefCell<Attachment>>, receipt: Receipt }
+    struct Port {
+        attachment: Rc<RefCell<Attachment>>,
+        receipt: Receipt,
+    }
 
     impl DesktopAdapter for Port {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
-        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("unexpected read") }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("unexpected read")
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("FK actions are read only")
         }
@@ -2561,9 +3168,10 @@ mod connected_fk_actions_tests {
         fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
             Some(self.attachment.borrow().clone())
         }
-        fn take_native_foreign_key_actions(&mut self, expected: &NativeForeignKeyActionsRequest)
-            -> Option<Vec<NativeForeignKeyActions>>
-        {
+        fn take_native_foreign_key_actions(
+            &mut self,
+            expected: &NativeForeignKeyActionsRequest,
+        ) -> Option<Vec<NativeForeignKeyActions>> {
             let (scope, actions) = self.receipt.borrow_mut().take()?;
             (scope == *expected).then_some(actions)
         }
@@ -2572,40 +3180,82 @@ mod connected_fk_actions_tests {
     #[test]
     fn ordinary_generation_delivery_pairs_only_real_same_attachment_fk_actions() {
         let attachment = Rc::new(RefCell::new(Attachment {
-            connection: "fixture".into(), generation: 4, attachment_token: "old".into(),
-            engine: "sqlite".into(), quote_char: '"', default_database: Some("main".into()),
-            object_kinds: vec![], object_databases: vec![], database_counts: false,
-            relation_reads: true, batch_export: false, sqlite_csv_import: false,
-            server_status: false, process_list: false, terminate_process: false,
+            connection: "fixture".into(),
+            generation: 4,
+            attachment_token: "old".into(),
+            engine: "sqlite".into(),
+            quote_char: '"',
+            default_database: Some("main".into()),
+            object_kinds: vec![],
+            object_databases: vec![],
+            database_counts: false,
+            relation_reads: true,
+            batch_export: false,
+            sqlite_csv_import: false,
+            server_status: false,
+            process_list: false,
+            terminate_process: false,
+            privileges: false,
+            grant_options: Vec::new(),
+            revoke_table_privilege: false,
+            drop_privilege_role: false,
+            document_reads: false,
+            document_writes: false,
         }));
         let receipt = Receipt::default();
         let mut state = AppState::default();
-        state.desktop = Box::new(Port { attachment: attachment.clone(), receipt: receipt.clone() });
+        state.desktop = Box::new(Port {
+            attachment: attachment.clone(),
+            receipt: receipt.clone(),
+        });
         state.active = Section::Workspace;
         state.table_view = crate::types::TableView::ForeignKeys;
         state.desktop_connection = Some("fixture".into());
         state.navigator_value_search_session_generation = Some(4);
-        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
-            name: "main".into(), schemas: vec![SchemaNode {
-                name: "main".into(), tables: vec!["child".into()], views: vec![],
+        state.desktop_catalog = Some(Catalog {
+            databases: vec![DatabaseNode {
+                name: "main".into(),
+                schemas: vec![SchemaNode {
+                    name: "main".into(),
+                    tables: vec!["child".into()],
+                    views: vec![],
+                }],
             }],
-        }] });
+        });
         state.tabs.open(TabKind::Table, "child").unwrap();
         state.grid.load_page(&TablePage {
-            table: "child".into(), columns: vec!["foo".into()], rows: vec![], page: 0, page_size: 25,
-            total_rows: 0, sort: None, filter: None, primary_key: vec![], read_only: None,
+            table: "child".into(),
+            columns: vec!["foo".into()],
+            rows: vec![],
+            page: 0,
+            page_size: 25,
+            total_rows: 0,
+            sort: None,
+            filter: None,
+            primary_key: vec![],
+            read_only: None,
         });
         let key = ForeignKeySpec {
-            name: "relation".into(), columns: vec!["z".into(), "a".into()],
-            target_table: "parent".into(), target_columns: vec!["b".into(), "c".into()],
+            name: "relation".into(),
+            columns: vec!["z".into(), "a".into()],
+            target_table: "parent".into(),
+            target_columns: vec!["b".into(), "c".into()],
         };
         let action = NativeForeignKeyActions {
-            key: key.clone(), on_update: Some("CASCADE".into()), on_delete: Some("SET NULL".into()),
+            key: key.clone(),
+            on_update: Some("CASCADE".into()),
+            on_delete: Some("SET NULL".into()),
         };
-        let deliver = |state: &mut AppState, generation| state.deliver_host_job(AdapterDelivery::StructureRead {
-            generation, table: "child".into(),
-            structure: Ok(TableStructure { foreign_keys: vec![key.clone()], ..Default::default() }),
-        });
+        let deliver = |state: &mut AppState, generation| {
+            state.deliver_host_job(AdapterDelivery::StructureRead {
+                generation,
+                table: "child".into(),
+                structure: Ok(TableStructure {
+                    foreign_keys: vec![key.clone()],
+                    ..Default::default()
+                }),
+            })
+        };
         state.begin_structure_read("child");
         let old = state.connected_fk_actions.as_ref().unwrap().request.clone();
         state.begin_structure_read("child");
@@ -2614,9 +3264,17 @@ mod connected_fk_actions_tests {
         *receipt.borrow_mut() = Some((current.clone(), vec![action.clone()]));
         deliver(&mut state, current.generation);
         deliver(&mut state, old.generation);
-        assert_eq!(state.connected_fk_actions_for("child").unwrap(), [action.clone()]);
+        assert_eq!(
+            state.connected_fk_actions_for("child").unwrap(),
+            [action.clone()]
+        );
         state.begin_structure_read("child");
-        let missing = state.connected_fk_actions.as_ref().unwrap().request.generation;
+        let missing = state
+            .connected_fk_actions
+            .as_ref()
+            .unwrap()
+            .request
+            .generation;
         deliver(&mut state, missing);
         assert!(state.connected_fk_actions_for("child").is_none());
         state.begin_structure_read("child");
@@ -2628,10 +3286,17 @@ mod connected_fk_actions_tests {
         let mut wrong = action.clone();
         wrong.key.target_columns.reverse();
         assert!(!paired_fk_actions(std::slice::from_ref(&key), &[wrong]));
-        assert!(!paired_fk_actions(&[key.clone(), key], &[action.clone(), action]));
-        state.desktop_catalog.as_mut().unwrap().databases[0].schemas.push(SchemaNode {
-            name: "conflicting".into(), tables: vec!["child".into()], views: vec![],
-        });
+        assert!(!paired_fk_actions(
+            &[key.clone(), key],
+            &[action.clone(), action]
+        ));
+        state.desktop_catalog.as_mut().unwrap().databases[0]
+            .schemas
+            .push(SchemaNode {
+                name: "conflicting".into(),
+                tables: vec!["child".into()],
+                views: vec![],
+            });
         state.begin_structure_read("child");
         assert!(state.connected_fk_actions.is_none());
     }

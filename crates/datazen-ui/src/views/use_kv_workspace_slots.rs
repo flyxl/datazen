@@ -85,7 +85,9 @@ pub struct KvSlotRegistry {
 impl KvSlotRegistry {
     #[allow(dead_code)] // pure lookup; consumed by the slot resolver and tests.
     pub fn has(&self, database_type: &str, slot: KvSlotName) -> bool {
-        self.contributed.iter().any(|(kind, name)| kind == database_type && *name == slot)
+        self.contributed
+            .iter()
+            .any(|(kind, name)| kind == database_type && *name == slot)
     }
 }
 
@@ -191,11 +193,20 @@ pub fn resolve_kv_database_index(
     if database.is_empty() {
         return None;
     }
-    let digits = database.chars().rev().take_while(|ch| ch.is_ascii_digit()).collect::<String>();
+    let digits = database
+        .chars()
+        .rev()
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect::<String>();
     if digits.is_empty() {
         return None;
     }
-    let parsed = digits.chars().rev().collect::<String>().parse::<u64>().ok()?;
+    let parsed = digits
+        .chars()
+        .rev()
+        .collect::<String>()
+        .parse::<u64>()
+        .ok()?;
     if parsed <= 9_007_199_254_740_991 {
         Some(parsed)
     } else {
@@ -224,7 +235,9 @@ pub fn has_slot_component(
     database_type: Option<&str>,
     slot: KvSlotName,
 ) -> bool {
-    let Some(database_type) = database_type else { return false };
+    let Some(database_type) = database_type else {
+        return false;
+    };
     has_slot_capability(meta, slot) && registry.has(database_type, slot)
 }
 
@@ -242,7 +255,10 @@ pub fn panel_state_key(input: &KvSlotsInput) -> Option<String> {
 /// React `panelSlotProps`: a panel atom and a resolved driver type are both
 /// required before a driver component may render against the panel.
 #[allow(dead_code)] // pure helper; consumed by the resolver and tests.
-pub fn shared_panel_props(input: &KvSlotsInput, state_key: Option<&str>) -> Option<KvPanelSlotProps> {
+pub fn shared_panel_props(
+    input: &KvSlotsInput,
+    state_key: Option<&str>,
+) -> Option<KvPanelSlotProps> {
     let state_key = state_key?;
     let database_type = input.database_type.as_ref()?;
     Some(KvPanelSlotProps {
@@ -267,22 +283,43 @@ pub fn in_panel_context(input: &KvSlotsInput, props: Option<&KvPanelSlotProps>) 
 pub fn resolve_slots(input: &KvSlotsInput) -> KvWorkspaceSlots {
     let key = panel_state_key(input);
     let props = shared_panel_props(input, key.as_deref());
-    let mut slots = KvWorkspaceSlots { panel_state_key: key, ..KvWorkspaceSlots::default() };
+    let mut slots = KvWorkspaceSlots {
+        panel_state_key: key,
+        ..KvWorkspaceSlots::default()
+    };
 
-    if let Some(props) = props.as_ref().filter(|_| in_panel_context(input, props.as_ref())) {
+    if let Some(props) = props
+        .as_ref()
+        .filter(|_| in_panel_context(input, props.as_ref()))
+    {
         let database_type = input.database_type.as_deref();
         for (slot, has_component) in [
             (
                 KvSlotName::ContextBar,
-                has_slot_component(input.meta.as_ref(), &input.registry, database_type, KvSlotName::ContextBar),
+                has_slot_component(
+                    input.meta.as_ref(),
+                    &input.registry,
+                    database_type,
+                    KvSlotName::ContextBar,
+                ),
             ),
             (
                 KvSlotName::StatusBar,
-                has_slot_component(input.meta.as_ref(), &input.registry, database_type, KvSlotName::StatusBar),
+                has_slot_component(
+                    input.meta.as_ref(),
+                    &input.registry,
+                    database_type,
+                    KvSlotName::StatusBar,
+                ),
             ),
             (
                 KvSlotName::KeyPropsSidebar,
-                has_slot_component(input.meta.as_ref(), &input.registry, database_type, KvSlotName::KeyPropsSidebar),
+                has_slot_component(
+                    input.meta.as_ref(),
+                    &input.registry,
+                    database_type,
+                    KvSlotName::KeyPropsSidebar,
+                ),
             ),
         ] {
             if !has_component {
@@ -304,10 +341,19 @@ pub fn resolve_slots(input: &KvSlotsInput) -> KvWorkspaceSlots {
 
     // The landing screen has no panel, hence no selection/dirty atom and no
     // in-panel clusters. Its component is resolved against the context's type.
-    let home_context = if input.active_panel.is_some() { None } else { input.connection_context.as_ref() };
+    let home_context = if input.active_panel.is_some() {
+        None
+    } else {
+        input.connection_context.as_ref()
+    };
     if let Some(context) = home_context {
         let home_type = context.database_type.as_str();
-        if has_slot_component(input.meta.as_ref(), &input.registry, Some(home_type), KvSlotName::ConnectionHome) {
+        if has_slot_component(
+            input.meta.as_ref(),
+            &input.registry,
+            Some(home_type),
+            KvSlotName::ConnectionHome,
+        ) {
             slots.connection_home = Some(KvHomeBinding {
                 connection_id: context.connection_id.clone(),
                 db_session_id: context.db_session_id.clone(),
@@ -368,7 +414,10 @@ pub struct KvPendingAction {
 #[allow(dead_code)] // decision; remove when the KV home host wires the bridge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvJumpAction {
-    Open { database: String, pending: Option<KvPendingAction> },
+    Open {
+        database: String,
+        pending: Option<KvPendingAction>,
+    },
     /// Unhandled kinds are a host diagnostic; no panel is opened.
     Unhandled,
 }
@@ -378,10 +427,7 @@ pub enum KvJumpAction {
 /// a monitor section is the cast string forwarded verbatim, defaulting to
 /// `info` only when absent.
 #[allow(dead_code)] // decision; remove when the KV home host wires the bridge.
-pub fn plan_overview_jump(
-    target: &KvJumpTarget,
-    initial_database: Option<&str>,
-) -> KvJumpAction {
+pub fn plan_overview_jump(target: &KvJumpTarget, initial_database: Option<&str>) -> KvJumpAction {
     let db_num = target.db_index.unwrap_or(0);
     let database = format!("db{db_num}");
     let fallback = initial_database.unwrap_or("db0");
@@ -390,10 +436,17 @@ pub fn plan_overview_jump(
         pending: Some(pending),
     };
     match &target.kind {
-        KvJumpKind::Database => KvJumpAction::Open { database, pending: None },
-        KvJumpKind::NewKey => {
-            open(database, KvPendingAction { open_new_key: true, ..KvPendingAction::default() })
-        }
+        KvJumpKind::Database => KvJumpAction::Open {
+            database,
+            pending: None,
+        },
+        KvJumpKind::NewKey => open(
+            database,
+            KvPendingAction {
+                open_new_key: true,
+                ..KvPendingAction::default()
+            },
+        ),
         KvJumpKind::Key => open(
             database,
             KvPendingAction {
@@ -402,12 +455,20 @@ pub fn plan_overview_jump(
                 ..KvPendingAction::default()
             },
         ),
-        KvJumpKind::Console => {
-            open(fallback.to_owned(), KvPendingAction { tab: Some("console".to_owned()), ..KvPendingAction::default() })
-        }
-        KvJumpKind::Pubsub => {
-            open(fallback.to_owned(), KvPendingAction { tab: Some("pubsub".to_owned()), ..KvPendingAction::default() })
-        }
+        KvJumpKind::Console => open(
+            fallback.to_owned(),
+            KvPendingAction {
+                tab: Some("console".to_owned()),
+                ..KvPendingAction::default()
+            },
+        ),
+        KvJumpKind::Pubsub => open(
+            fallback.to_owned(),
+            KvPendingAction {
+                tab: Some("pubsub".to_owned()),
+                ..KvPendingAction::default()
+            },
+        ),
         KvJumpKind::Monitor => {
             let sub = target.section.as_deref().unwrap_or("info");
             open(
@@ -419,9 +480,13 @@ pub fn plan_overview_jump(
                 },
             )
         }
-        KvJumpKind::ImportExport => {
-            open(fallback.to_owned(), KvPendingAction { open_import_export: true, ..KvPendingAction::default() })
-        }
+        KvJumpKind::ImportExport => open(
+            fallback.to_owned(),
+            KvPendingAction {
+                open_import_export: true,
+                ..KvPendingAction::default()
+            },
+        ),
         KvJumpKind::Unknown(_) => KvJumpAction::Unhandled,
     }
 }
@@ -448,7 +513,10 @@ pub struct KvSlotSnapshot {
 impl KvSlotSnapshot {
     #[allow(dead_code)] // VM mirror; the fresh-panel snapshot.
     pub fn empty() -> Self {
-        Self { scan_cursor: "0".to_owned(), ..Self::default() }
+        Self {
+            scan_cursor: "0".to_owned(),
+            ..Self::default()
+        }
     }
 }
 
@@ -478,23 +546,33 @@ fn same_f64(left: Option<f64>, right: Option<f64>) -> bool {
 /// `None` for a silent no-op and the new snapshot otherwise (object identity
 /// changes exactly once per real patch, so consumers never render-storm).
 #[allow(dead_code)] // pure decision; remove when the KV host wires the relay.
-pub fn commit_slot_patch(
-    current: &KvSlotSnapshot,
-    patch: &KvSlotPatch,
-) -> Option<KvSlotSnapshot> {
-    let changed = patch.selected_key.as_ref().is_some_and(|v| *v != current.selected_key)
+pub fn commit_slot_patch(current: &KvSlotSnapshot, patch: &KvSlotPatch) -> Option<KvSlotSnapshot> {
+    let changed = patch
+        .selected_key
+        .as_ref()
+        .is_some_and(|v| *v != current.selected_key)
         || patch.dirty.is_some_and(|v| v != current.dirty)
-        || patch.loaded_count.is_some_and(|v| v != current.loaded_count)
-        || patch.scan_cursor.as_ref().is_some_and(|v| *v != current.scan_cursor)
+        || patch
+            .loaded_count
+            .is_some_and(|v| v != current.loaded_count)
+        || patch
+            .scan_cursor
+            .as_ref()
+            .is_some_and(|v| *v != current.scan_cursor)
         || patch.scanning.is_some_and(|v| v != current.scanning)
         || patch.scan_budget.is_some_and(|(used, total)| {
             used != current.scan_budget_used || total != current.scan_budget_total
         })
-        || patch.selection_count.is_some_and(|v| v != current.selection_count)
-        || patch.last_write.as_ref().is_some_and(|(command, duration)| {
-            *command != current.last_write_command
-                || !same_f64(*duration, current.last_write_duration_ms)
-        });
+        || patch
+            .selection_count
+            .is_some_and(|v| v != current.selection_count)
+        || patch
+            .last_write
+            .as_ref()
+            .is_some_and(|(command, duration)| {
+                *command != current.last_write_command
+                    || !same_f64(*duration, current.last_write_duration_ms)
+            });
     if !changed {
         return None;
     }
@@ -536,5 +614,9 @@ pub fn prune_slot_states<V>(
     atoms: &BTreeMap<String, V>,
     live_panel_ids: &BTreeSet<String>,
 ) -> Vec<String> {
-    atoms.keys().filter(|id| !live_panel_ids.contains(*id)).cloned().collect()
+    atoms
+        .keys()
+        .filter(|id| !live_panel_ids.contains(*id))
+        .cloned()
+        .collect()
 }

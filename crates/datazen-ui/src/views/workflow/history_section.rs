@@ -256,16 +256,11 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
                 .shrink()
                 .child(back_link(&self.slots, &ctx))
                 .child(
-                    WorkflowExecutionResultPanel::<S>::new(detail, self.slots.panel)
-                        .build(s, dark),
+                    WorkflowExecutionResultPanel::<S>::new(detail, self.slots.panel).build(s, dark),
                 );
         }
         // React's `space-y-2` root.
-        let mut tab = col()
-            .key("workflow-history-tab")
-            .w_full()
-            .shrink()
-            .gap(8.0);
+        let mut tab = col().key("workflow-history-tab").w_full().shrink().gap(8.0);
         if self.show_clear && !self.items.is_empty() {
             tab = tab.child(clear_link(
                 "workflow-history-tab-clear",

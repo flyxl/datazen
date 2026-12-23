@@ -35,6 +35,9 @@ impl AppState {
 
     pub fn select(&mut self, section: Section) {
         if section == Section::Settings {
+            if self.active == Section::Workspace {
+                self.query_detail_open = false;
+            }
             self.navigator_connection_menu = None;
             self.close_add_to_dashboard();
             self.open_settings(None);
@@ -70,6 +73,7 @@ impl AppState {
             self.retire_query_read_only_flight();
             self.retire_kv_database_picker();
             self.cancel_query_editor_input();
+            self.query_detail_open = false;
         }
         if self.active == Section::Settings {
             self.retire_native_startup_diagnostics();
@@ -90,7 +94,8 @@ impl AppState {
             self.sync_desktop_connections();
         }
         if section == Section::Dashboards {
-            if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add() {
+            if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add()
+            {
                 self.refresh_visible_dashboard_reports(true);
             } else if !self.desktop.supports_native_legacy_dashboard_report() {
                 self.refresh_widget_bars();
@@ -207,16 +212,30 @@ impl AppState {
     pub(crate) fn apply_connection_list(&mut self, result: Result<Vec<ConnectionProfile>, String>) {
         match result {
             Ok(connections) => {
-                let removed: Vec<_> = self.parked_redis.keys().chain(
-                    self.desktop_connection.iter().filter(|_| self.native_kv.is_some())
-                ).filter(|id| {
-                    !connections.iter().any(|row| &row.id == *id &&
-                        datazen_ui_api::native_kv::native_kv_driver(&row.engine).is_some())
-                }).cloned().collect();
-                for id in removed { self.forget_parked_redis(&id); }
+                let removed: Vec<_> = self
+                    .parked_redis
+                    .keys()
+                    .chain(
+                        self.desktop_connection
+                            .iter()
+                            .filter(|_| self.native_kv.is_some()),
+                    )
+                    .filter(|id| {
+                        !connections.iter().any(|row| {
+                            &row.id == *id
+                                && datazen_ui_api::native_kv::native_kv_driver(&row.engine)
+                                    .is_some()
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                for id in removed {
+                    self.forget_parked_redis(&id);
+                }
                 self.desktop_connections = Some(connections);
                 self.navigator_saved_delete.inventory_reloaded();
                 self.desktop_error = None;
+                self.failed_connection_open = None;
                 self.connections_load_error = None;
             }
             Err(message) => {
@@ -285,6 +304,7 @@ impl AppState {
                 .begin_job(AdapterJob::OpenConnection { generation, id })
             {
                 self.connect_loading = Some(generation);
+                self.connecting_connection_id = self.desktop_connection.clone();
                 self.sync_query_tool_target();
             }
             return;
@@ -292,7 +312,9 @@ impl AppState {
         let _ = self.workspace.catalog();
     }
     pub(crate) fn set_mounted_table_view(
-        &mut self, tab: Option<u32>, owner: Option<&datazen_ui_api::NativeStructureTarget>,
+        &mut self,
+        tab: Option<u32>,
+        owner: Option<&datazen_ui_api::NativeStructureTarget>,
         view: TableView,
     ) {
         if let Some(owner) = owner {
@@ -311,7 +333,9 @@ impl AppState {
     }
 
     pub fn set_table_view(&mut self, view: TableView) {
-        if self.selected_bound_table().is_some() && !view.supported_by_bound_table(self.selected_bound_view()) {
+        if self.selected_bound_table().is_some()
+            && !view.supported_by_bound_table(self.selected_bound_view())
+        {
             return;
         }
         if self.table_view != view {
@@ -321,7 +345,10 @@ impl AppState {
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
         self.table_view = view;
-        let bound = self.tabs.selected().zip(self.selected_bound_table())
+        let bound = self
+            .tabs
+            .selected()
+            .zip(self.selected_bound_table())
             .map(|(tab, owner)| (tab.id, owner.clone()));
         if let Some((id, owner)) = bound {
             self.er_open_menu.remember_view(id, owner, view);
@@ -349,6 +376,8 @@ impl AppState {
         }
         crate::views::navigator_saved_object_filter::retire(self);
         self.cancel_connection_rename();
+        self.failed_connection_open = None;
+        self.desktop_error = None;
         // N3: a live host opens the connection as a job — real driver IO off
         // the frame loop. Until the catalog (or the failure sentence) lands
         // the page stays put and says the connect is in flight; the memory
@@ -356,19 +385,20 @@ impl AppState {
         self.close_navigator_value_search();
         self.close_native_object_search();
         self.navigator_saved_delete.retire_focus_origin();
-        self.record_recent_connection(id);
         let generation = self.next_read_generation();
         if self.desktop.begin_job(AdapterJob::OpenConnection {
             generation,
             id: id.to_owned(),
         }) {
             self.connect_loading = Some(generation);
+            self.connecting_connection_id = Some(id.to_owned());
             self.sync_query_tool_target();
             return;
         }
         if self.workspace.connect(id).is_err() {
             return;
         }
+        self.record_recent_connection(id);
         self.collapsed.clear();
         self.table_page = 0;
         self.manual_table_sorts.clear();
@@ -383,7 +413,7 @@ impl AppState {
         self.show_table("customers");
     }
 
-    /// Record a connection as recently opened in session UI state (A1). Not
+    /// Record a successfully opened connection in session UI state (A1). Not
     /// persisted and no contract change; keeps the most recent entries first.
     pub fn record_recent_connection(&mut self, id: &str) {
         self.recent_connection_ids.retain(|existing| existing != id);
@@ -530,7 +560,9 @@ impl AppState {
 
     pub fn disconnect(&mut self) {
         if self.native_query.is_some() {
-            self.sql_close_notice = Some("Finish running work and save or close your drafts before disconnecting.".into());
+            self.sql_close_notice = Some(
+                "Finish running work and save or close your drafts before disconnecting.".into(),
+            );
             return;
         }
         if !self.kv_can_leave() {
@@ -552,6 +584,7 @@ impl AppState {
         crate::views::navigator::native_objects::clear(self);
         self.query_tool_reset_session();
         self.tabs = Tabs::new();
+        self.create_table = Default::default();
         self.bound_table_tabs.clear();
         self.er_open_menu.clear_table_views();
         self.bound_value_filters.clear();
@@ -587,6 +620,11 @@ impl AppState {
         self.native_query = None;
         self.running_close_request = None;
         self.connect_loading = None;
+        self.connecting_connection_id = None;
+        self.failed_connection_open = None;
+        self.query_completion_refresh_serial =
+            self.query_completion_refresh_serial.saturating_add(1);
+        self.query_completion_refresh = Default::default();
         self.desktop_catalog = None;
         self.desktop_connection = None;
         self.navigator_value_search_session_generation = None;

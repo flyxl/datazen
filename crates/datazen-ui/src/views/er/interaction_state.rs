@@ -58,10 +58,7 @@ pub fn apply_pinned_positions(
 /// Returns `None` when nothing is hovered, so callers can skip the styling
 /// work entirely rather than dimming everything.
 #[allow(dead_code)] // canvas model; consumer: the ER canvas host (not wired).
-pub fn hovered_neighbourhood(
-    edges: &[ErEdge],
-    hovered: Option<&str>,
-) -> Option<HashSet<String>> {
+pub fn hovered_neighbourhood(edges: &[ErEdge], hovered: Option<&str>) -> Option<HashSet<String>> {
     let hovered = hovered?;
     let mut related = HashSet::new();
     related.insert(hovered.to_owned());

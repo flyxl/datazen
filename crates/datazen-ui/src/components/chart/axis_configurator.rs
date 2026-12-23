@@ -47,32 +47,49 @@ const PANEL_WIDTH: f32 = 208.0;
 pub const COLOR_PALETTES: [(&str, &[&str]); 8] = [
     (
         "default",
-        &["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6"],
+        &[
+            "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6",
+        ],
     ),
     (
         "workspace",
-        &["#2563eb", "#60a5fa", "#93c5fd", "#34d399", "#5eead4", "#fbbf24", "#f87171", "#a78bfa"],
+        &[
+            "#2563eb", "#60a5fa", "#93c5fd", "#34d399", "#5eead4", "#fbbf24", "#f87171", "#a78bfa",
+        ],
     ),
     (
         "navy",
-        &["#0b1220", "#111827", "#182231", "#202b3a", "#374151", "#6b7280", "#9ca3af", "#d1d5db"],
+        &[
+            "#0b1220", "#111827", "#182231", "#202b3a", "#374151", "#6b7280", "#9ca3af", "#d1d5db",
+        ],
     ),
-    ("status", &["#34d399", "#fbbf24", "#f87171", "#60a5fa", "#9ca3af"]),
+    (
+        "status",
+        &["#34d399", "#fbbf24", "#f87171", "#60a5fa", "#9ca3af"],
+    ),
     (
         "ocean",
-        &["#0ea5e9", "#0284c7", "#0369a1", "#075985", "#0c4a6e", "#164e63", "#155e75", "#0e7490"],
+        &[
+            "#0ea5e9", "#0284c7", "#0369a1", "#075985", "#0c4a6e", "#164e63", "#155e75", "#0e7490",
+        ],
     ),
     (
         "forest",
-        &["#22c55e", "#16a34a", "#15803d", "#166534", "#14532d", "#365314", "#3f6212", "#4d7c0f"],
+        &[
+            "#22c55e", "#16a34a", "#15803d", "#166534", "#14532d", "#365314", "#3f6212", "#4d7c0f",
+        ],
     ),
     (
         "warm",
-        &["#f97316", "#ef4444", "#f59e0b", "#ec4899", "#e11d48", "#be123c", "#9f1239", "#881337"],
+        &[
+            "#f97316", "#ef4444", "#f59e0b", "#ec4899", "#e11d48", "#be123c", "#9f1239", "#881337",
+        ],
     ),
     (
         "mono",
-        &["#6b7280", "#4b5563", "#374151", "#1f2937", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6"],
+        &[
+            "#6b7280", "#4b5563", "#374151", "#1f2937", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6",
+        ],
     ),
 ];
 
@@ -126,18 +143,24 @@ fn find_field<'a>(fields: &'a [ChartField], name: &str) -> Option<&'a ChartField
 fn x_current(config: &ChartConfig, fields: &[ChartField]) -> String {
     match config.x_axis.as_deref() {
         None => t("chart.autoIndex").to_owned(),
-        Some(name) => find_field(fields, name).map(field_option).unwrap_or_else(|| name.to_owned()),
+        Some(name) => find_field(fields, name)
+            .map(field_option)
+            .unwrap_or_else(|| name.to_owned()),
     }
 }
 
 fn y_current(fields: &[ChartField], name: &str) -> String {
-    find_field(fields, name).map(|f| f.name.clone()).unwrap_or_else(|| name.to_owned())
+    find_field(fields, name)
+        .map(|f| f.name.clone())
+        .unwrap_or_else(|| name.to_owned())
 }
 
 fn group_current(config: &ChartConfig, fields: &[ChartField]) -> String {
     match config.group_by.as_deref() {
         None => t("chart.noGroupBy").to_owned(),
-        Some(name) => find_field(fields, name).map(|f| f.name.clone()).unwrap_or_else(|| name.to_owned()),
+        Some(name) => find_field(fields, name)
+            .map(|f| f.name.clone())
+            .unwrap_or_else(|| name.to_owned()),
     }
 }
 
@@ -223,7 +246,9 @@ fn select_el<S: 'static>(
         let owned_key = key.to_owned();
         let a = accessor.clone();
         let key = owned_key.clone();
-        select = select.open(is_open).on_toggle(move |s: &mut S| a(s, &key, true));
+        select = select
+            .open(is_open)
+            .on_toggle(move |s: &mut S| a(s, &key, true));
         let a = accessor.clone();
         let key = owned_key.clone();
         select = select.on_close(move |s: &mut S| a(s, &key, false));
@@ -238,21 +263,32 @@ fn select_el<S: 'static>(
         select = select.on_choose(move |s: &mut S, chosen: &str, _tx: &mut Tx| pick(s, chosen));
     }
     let trigger = select.build(&k, layer);
-    if !embedded { return trigger; }
+    if !embedded {
+        return trigger;
+    }
     let anchor = format!("{key}-trigger");
     let field_key = key.to_owned();
     let is_open = open_values.get(key).copied().unwrap_or(false);
     let accessor = open.clone();
-    trigger.w_full().min_w(0.0).on_key(move |s: &mut S, event, tx| {
-        if !tx.by_keys() || tx.focused() != Some(anchor.as_str()) || event.mods != rune::Mods::default()
-            || !(event.key == rune::Key::Enter || matches!(&event.key, rune::Key::Text(v) if v == " ")) {
-            return false;
-        }
-        if !tx.key_repeat() {
-            if let Some(accessor) = &accessor { accessor(s, &field_key, !is_open); }
-        }
-        true
-    })
+    trigger
+        .w_full()
+        .min_w(0.0)
+        .on_key(move |s: &mut S, event, tx| {
+            if !tx.by_keys()
+                || tx.focused() != Some(anchor.as_str())
+                || event.mods != rune::Mods::default()
+                || !(event.key == rune::Key::Enter
+                    || matches!(&event.key, rune::Key::Text(v) if v == " "))
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                if let Some(accessor) = &accessor {
+                    accessor(s, &field_key, !is_open);
+                }
+            }
+            true
+        })
 }
 
 fn icon_button<S: 'static>(
@@ -367,10 +403,13 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         let toggle = |key: &'static str, glyph: &'static Icon| {
             let cb = cb.clone();
             let press = move |s: &mut S, tx: &mut Tx| {
-                if let Some(cb) = &cb { cb(s, !collapsed, tx); }
+                if let Some(cb) = &cb {
+                    cb(s, !collapsed, tx);
+                }
             };
             let el = icon_button::<S>(key, glyph, t("chart.configPanel").to_owned(), dark, None)
-                .expanded(!collapsed).on_press_tx(press.clone());
+                .expanded(!collapsed)
+                .on_press_tx(press.clone());
             crate::ui::dialog::focused_enter(el, key.to_owned(), press)
         };
         if collapsed {
@@ -394,13 +433,20 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     .grow(1.0)
                     .truncate(),
             )
-            .children((!self.embedded).then(|| toggle("chart-axis-config-collapse", &ICON_CHEVRON_DOWN)));
+            .children(
+                (!self.embedded).then(|| toggle("chart-axis-config-collapse", &ICON_CHEVRON_DOWN)),
+            );
 
-        let mut body = col().key("chart-axis-config-body").w_full().gap(12.0).padding(12.0);
+        let mut body = col()
+            .key("chart-axis-config-body")
+            .w_full()
+            .gap(12.0)
+            .padding(12.0);
 
         // X axis — every field plus the "auto (row index)" empty option.
         let numeric: Vec<&ChartField> = self.fields.iter().filter(|f| is_numeric(f)).collect();
-        let categorical: Vec<&ChartField> = self.fields.iter().filter(|f| is_categorical(f)).collect();
+        let categorical: Vec<&ChartField> =
+            self.fields.iter().filter(|f| is_categorical(f)).collect();
         let unused_y: Vec<&ChartField> = numeric
             .iter()
             .copied()
@@ -452,16 +498,12 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         // when more than one series is selected (React's `length > 1`).
         let num_labels: Vec<String> = numeric.iter().map(|f| f.name.clone()).collect();
         let num_values: Vec<&str> = numeric.iter().map(|f| f.name.as_str()).collect();
-        let mut y_block = col()
-            .key("chart-axis-y-block")
-            .w_full()
-            .gap(4.0)
-            .child(
-                text(t("chart.yAxis"))
-                    .key("chart-axis-y-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+        let mut y_block = col().key("chart-axis-y-block").w_full().gap(4.0).child(
+            text(t("chart.yAxis"))
+                .key("chart-axis-y-label")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
         for (idx, y_key) in self.config.y_axes.iter().enumerate() {
             let cb = self.on_change.clone();
             let base = self.config.clone();
@@ -616,7 +658,10 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     "chart-axis-agg-select",
                     &agg_labels,
                     &agg_values,
-                    t(&format!("chart.agg.{}", aggregation_value(self.config.aggregation))),
+                    t(&format!(
+                        "chart.agg.{}",
+                        aggregation_value(self.config.aggregation)
+                    )),
                     t("chart.aggregation"),
                     &self.select_open,
                     &self.open_values,
@@ -676,17 +721,17 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         );
 
         // Color scheme — one pressable swatch group per palette.
-        let mut palettes = col()
-            .key("chart-axis-color-block")
+        let mut palettes = col().key("chart-axis-color-block").w_full().gap(4.0).child(
+            text(t("chart.colorScheme"))
+                .key("chart-axis-color-label")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
+        let mut swatches = row()
+            .key("chart-axis-color-options")
             .w_full()
-            .gap(4.0)
-            .child(
-                text(t("chart.colorScheme"))
-                    .key("chart-axis-color-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
-        let mut swatches = row().key("chart-axis-color-options").w_full().gap(6.0).flex_wrap();
+            .gap(6.0)
+            .flex_wrap();
         for (name, colors) in COLOR_PALETTES {
             let selected = self.config.color_scheme == *name;
             let cb = self.on_change.clone();
@@ -702,7 +747,14 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 .gap(2.0)
                 .padding(4.0)
                 .radius(4.0)
-                .border(1.0, if selected { k.c.text_accent } else { k.c.border_base })
+                .border(
+                    1.0,
+                    if selected {
+                        k.c.text_accent
+                    } else {
+                        k.c.border_base
+                    },
+                )
                 .focusable(true)
                 .on_press(move |s: &mut S| choose(s));
             for (i, color) in colors.iter().take(4).enumerate() {
@@ -747,15 +799,32 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         }
 
         if self.embedded {
-            return col().key("chart-axis-configurator").w_full().shrink().min_w(0.0)
-                .child(header).child(body);
+            return col()
+                .key("chart-axis-configurator")
+                .w_full()
+                .shrink()
+                .min_w(0.0)
+                .child(header)
+                .child(body);
         }
-        let viewport = col().key(VIEWPORT).w_full().h_full().min_h(0.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
+        let viewport = col()
+            .key(VIEWPORT)
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
             .child(col().key(CONTENT).w_full().child(header).child(body));
-        col().key("chart-axis-configurator").w(PANEL_WIDTH).h_full().min_h(0.0)
+        col()
+            .key("chart-axis-configurator")
+            .w(PANEL_WIDTH)
+            .h_full()
+            .min_h(0.0)
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .child(crate::data_grid::scrollbars::vertical_panel::<S>(viewport, VIEWPORT, CONTENT, k))
+            .child(crate::data_grid::scrollbars::vertical_panel::<S>(
+                viewport, VIEWPORT, CONTENT, k,
+            ))
     }
 }
 

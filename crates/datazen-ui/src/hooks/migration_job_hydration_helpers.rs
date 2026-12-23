@@ -157,14 +157,27 @@ pub trait MigrationJobCenter {
 /// Recompute the three derived buckets over `jobs` (the order the
 /// React filters leave).
 fn rebucket(jobs: Vec<MigrationJobViewVm>) -> MigrationJobHydration {
-    let active_jobs = jobs.iter().filter(|j| j.state.is_active()).cloned().collect();
-    let terminal_jobs = jobs.iter().filter(|j| !j.state.is_active()).cloned().collect();
+    let active_jobs = jobs
+        .iter()
+        .filter(|j| j.state.is_active())
+        .cloned()
+        .collect();
+    let terminal_jobs = jobs
+        .iter()
+        .filter(|j| !j.state.is_active())
+        .cloned()
+        .collect();
     let verification_jobs = jobs
         .iter()
         .filter(|j| j.pending_verification_reason.is_some())
         .cloned()
         .collect();
-    MigrationJobHydration { jobs, active_jobs, terminal_jobs, verification_jobs }
+    MigrationJobHydration {
+        jobs,
+        active_jobs,
+        terminal_jobs,
+        verification_jobs,
+    }
 }
 
 /// `hydrateMigrationJobs(client, window)`: query the job center
@@ -186,16 +199,18 @@ pub fn hydrate_migration_jobs(
             refreshed_active.push(job);
         }
     }
-    let summaries: Vec<MigrationJobViewVm> =
-        center.list_jobs(None)?.into_iter().filter(|job| window.owns(job)).collect();
+    let summaries: Vec<MigrationJobViewVm> = center
+        .list_jobs(None)?
+        .into_iter()
+        .filter(|job| window.owns(job))
+        .collect();
     // The `Map` fold: summaries in insertion order, a fresher active
     // read replacing its summary in place, a job the second listing
     // no longer knows appended at the end.
     let mut merged: Vec<MigrationJobViewVm> = Vec::with_capacity(summaries.len());
     for summary in summaries {
         let replaced = refreshed_active.iter().find_map(|job| {
-            (job.job_id == summary.job_id
-                && job.updated_at > summary.updated_at)
+            (job.job_id == summary.job_id && job.updated_at > summary.updated_at)
                 .then(|| job.clone())
         });
         merged.push(replaced.unwrap_or(summary));
@@ -216,7 +231,11 @@ pub fn update_migration_job_projection(
     current: &MigrationJobHydration,
     updated: MigrationJobViewVm,
 ) -> MigrationJobHydration {
-    let Some(index) = current.jobs.iter().position(|job| job.job_id == updated.job_id) else {
+    let Some(index) = current
+        .jobs
+        .iter()
+        .position(|job| job.job_id == updated.job_id)
+    else {
         let mut jobs = current.jobs.clone();
         jobs.push(updated);
         return rebucket(jobs);
@@ -237,7 +256,10 @@ mod tests {
     use super::*;
 
     /// The React suite's `jobView` fixture shape.
-    fn job_view(job_id: &str, overrides: impl FnOnce(&mut MigrationJobViewVm)) -> MigrationJobViewVm {
+    fn job_view(
+        job_id: &str,
+        overrides: impl FnOnce(&mut MigrationJobViewVm),
+    ) -> MigrationJobViewVm {
         let mut job = MigrationJobViewVm {
             job_id: job_id.to_owned(),
             kind: "dataSyncApply".to_owned(),
@@ -267,9 +289,18 @@ mod tests {
             assert!(kinds.iter().any(|k| k.ends_with("Prepare")));
             assert!(kinds.iter().any(|k| k.ends_with("Apply")));
         }
-        assert_eq!(MigrationWindow::SchemaDiff.kinds(), &["schemaDiffPrepare", "schemaDiffApply"]);
-        assert_eq!(MigrationWindow::DataSync.kinds(), &["dataSyncPrepare", "dataSyncApply"]);
-        assert_eq!(MigrationWindow::DataTransfer.kinds(), &["dataTransferPrepare", "dataTransferApply"]);
+        assert_eq!(
+            MigrationWindow::SchemaDiff.kinds(),
+            &["schemaDiffPrepare", "schemaDiffApply"]
+        );
+        assert_eq!(
+            MigrationWindow::DataSync.kinds(),
+            &["dataSyncPrepare", "dataSyncApply"]
+        );
+        assert_eq!(
+            MigrationWindow::DataTransfer.kinds(),
+            &["dataTransferPrepare", "dataTransferApply"]
+        );
     }
 
     /// The recording client: the call order and answers the React
@@ -279,7 +310,10 @@ mod tests {
     }
 
     impl MigrationJobCenter for RecordingCenter {
-        fn list_jobs(&self, states: Option<&[JobState]>) -> Result<Vec<MigrationJobViewVm>, String> {
+        fn list_jobs(
+            &self,
+            states: Option<&[JobState]>,
+        ) -> Result<Vec<MigrationJobViewVm>, String> {
             self.order.borrow_mut().push("listJobs".to_owned());
             if states.is_some() {
                 return Ok(vec![job_view("j1", |job| {
@@ -312,26 +346,43 @@ mod tests {
 
     #[test]
     fn hydrate_queries_the_center_first_and_filters_by_window() {
-        let center = RecordingCenter { order: std::cell::RefCell::new(Vec::new()) };
+        let center = RecordingCenter {
+            order: std::cell::RefCell::new(Vec::new()),
+        };
         let result = hydrate_migration_jobs(&center, MigrationWindow::DataSync).expect("hydrates");
         assert_eq!(
             *center.order.borrow(),
-            vec!["listJobs".to_owned(), "getJob:j1".to_owned(), "listJobs".to_owned()]
+            vec![
+                "listJobs".to_owned(),
+                "getJob:j1".to_owned(),
+                "listJobs".to_owned()
+            ]
         );
         assert!(result.active_jobs.is_empty());
         assert_eq!(result.verification_jobs.len(), 1);
         assert_eq!(result.verification_jobs[0].kind, "dataSyncApply");
-        let terminal_ids: Vec<&str> = result.terminal_jobs.iter().map(|j| j.job_id.as_str()).collect();
+        let terminal_ids: Vec<&str> = result
+            .terminal_jobs
+            .iter()
+            .map(|j| j.job_id.as_str())
+            .collect();
         assert_eq!(terminal_ids, ["j1", "j3"]);
         let ids: Vec<&str> = result.jobs.iter().map(|j| j.job_id.as_str()).collect();
-        assert_eq!(ids, ["j1", "j3"], "the workflow-kind j2 is not this window's");
+        assert_eq!(
+            ids,
+            ["j1", "j3"],
+            "the workflow-kind j2 is not this window's"
+        );
     }
 
     #[test]
     fn a_vanished_get_job_is_simply_not_reported() {
         struct VanishingCenter;
         impl MigrationJobCenter for VanishingCenter {
-            fn list_jobs(&self, states: Option<&[JobState]>) -> Result<Vec<MigrationJobViewVm>, String> {
+            fn list_jobs(
+                &self,
+                states: Option<&[JobState]>,
+            ) -> Result<Vec<MigrationJobViewVm>, String> {
                 if states.is_some() {
                     Ok(vec![job_view("j1", |job| job.state = JobState::Running)])
                 } else {
@@ -344,7 +395,8 @@ mod tests {
                 Err("job vanished".to_owned())
             }
         }
-        let result = hydrate_migration_jobs(&VanishingCenter, MigrationWindow::DataSync).expect("hydrates");
+        let result =
+            hydrate_migration_jobs(&VanishingCenter, MigrationWindow::DataSync).expect("hydrates");
         assert!(result.jobs.is_empty());
         assert!(result.active_jobs.is_empty());
     }
@@ -353,7 +405,10 @@ mod tests {
     fn a_fresher_active_read_replaces_its_summary_in_place() {
         struct FresherCenter;
         impl MigrationJobCenter for FresherCenter {
-            fn list_jobs(&self, states: Option<&[JobState]>) -> Result<Vec<MigrationJobViewVm>, String> {
+            fn list_jobs(
+                &self,
+                states: Option<&[JobState]>,
+            ) -> Result<Vec<MigrationJobViewVm>, String> {
                 if states.is_some() {
                     Ok(vec![job_view("j1", |job| job.state = JobState::Running)])
                 } else {
@@ -377,7 +432,8 @@ mod tests {
                 }))
             }
         }
-        let result = hydrate_migration_jobs(&FresherCenter, MigrationWindow::DataSync).expect("hydrates");
+        let result =
+            hydrate_migration_jobs(&FresherCenter, MigrationWindow::DataSync).expect("hydrates");
         // Order preserved (j0 first, j1 in place), and the fresh read won.
         let ids: Vec<&str> = result.jobs.iter().map(|j| j.job_id.as_str()).collect();
         assert_eq!(ids, ["j0", "j1"]);
@@ -391,7 +447,11 @@ mod tests {
         let active = job_view("j1", |job| {
             job.kind = "dataTransferApply".to_owned();
         });
-        let terminal = MigrationJobViewVm { state: JobState::Cancelled, cancel_requested: true, ..active.clone() };
+        let terminal = MigrationJobViewVm {
+            state: JobState::Cancelled,
+            cancel_requested: true,
+            ..active.clone()
+        };
         let initial = MigrationJobHydration {
             jobs: vec![active.clone()],
             active_jobs: vec![active],

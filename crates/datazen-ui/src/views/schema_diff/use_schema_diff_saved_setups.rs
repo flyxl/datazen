@@ -45,11 +45,11 @@ use serde_json::Value;
 
 use crate::commands::schema_diff::wire::SchemaDiffProfileVm;
 use crate::views::schema_diff::schema_diff_object_identity::{
-    SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm, schema_diff_object_identity_key,
+    schema_diff_object_identity_key, SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm,
 };
 use crate::views::schema_diff::schema_diff_table_names::{
-    SchemaDiffTablePickVm, TablePickOriginVm, enabled_source_table_names,
-    enabled_target_only_table_names,
+    enabled_source_table_names, enabled_target_only_table_names, SchemaDiffTablePickVm,
+    TablePickOriginVm,
 };
 
 /// The kinds an object selection may carry (the source's set).
@@ -68,7 +68,9 @@ pub fn parse_object_selections(
     value: Option<&Value>,
     invalid_config_message: &str,
 ) -> Result<Vec<SchemaDiffObjectIdentityVm>, String> {
-    let Some(value) = value else { return Ok(Vec::new()) };
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
     let Some(candidates) = value.as_array() else {
         return Err(invalid_config_message.to_owned());
     };
@@ -81,11 +83,14 @@ pub fn parse_object_selections(
         let name = object.get("name").and_then(Value::as_str);
         let (kind, name) = match (kind, name) {
             (Some(kind), Some(name))
-                if SchemaDiffObjectKindVm::from_wire_str(kind).is_some_and(|k| {
-                    SCHEMA_DIFF_OBJECT_KINDS.contains(&k)
-                }) && !name.trim().is_empty() =>
+                if SchemaDiffObjectKindVm::from_wire_str(kind)
+                    .is_some_and(|k| SCHEMA_DIFF_OBJECT_KINDS.contains(&k))
+                    && !name.trim().is_empty() =>
             {
-                (SchemaDiffObjectKindVm::from_wire_str(kind).expect("checked"), name)
+                (
+                    SchemaDiffObjectKindVm::from_wire_str(kind).expect("checked"),
+                    name,
+                )
             }
             _ => return Err(invalid_config_message.to_owned()),
         };
@@ -115,12 +120,14 @@ pub fn parse_object_selections(
         };
         // A function/procedure needs a signature (empty allowed once
         // present — the length>0 && !trim() arm refuses a blank).
-        if matches!(identity.kind, SchemaDiffObjectKindVm::Function | SchemaDiffObjectKindVm::Procedure)
-            && (identity.signature.is_none()
-                || identity
-                    .signature
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty() && s.trim().is_empty()))
+        if matches!(
+            identity.kind,
+            SchemaDiffObjectKindVm::Function | SchemaDiffObjectKindVm::Procedure
+        ) && (identity.signature.is_none()
+            || identity
+                .signature
+                .as_deref()
+                .is_some_and(|s| !s.is_empty() && s.trim().is_empty()))
         {
             return Err(invalid_config_message.to_owned());
         }
@@ -130,7 +137,10 @@ pub fn parse_object_selections(
         identities.push(identity);
     }
     // The dedup: no two entries share an identity key.
-    let mut keys: Vec<String> = identities.iter().map(schema_diff_object_identity_key).collect();
+    let mut keys: Vec<String> = identities
+        .iter()
+        .map(schema_diff_object_identity_key)
+        .collect();
     let total = keys.len();
     keys.sort_unstable();
     keys.dedup();
@@ -193,7 +203,11 @@ pub fn should_preserve_endpoint_change(
         current.source_id != config.source_connection_id
             || current.target_id != config.target_connection_id
     });
-    if pending_profile.is_some() || pending_config_connection_change || profile_matches || config_matches {
+    if pending_profile.is_some()
+        || pending_config_connection_change
+        || profile_matches
+        || config_matches
+    {
         if profile_matches {
             *profile_ref = None;
         }
@@ -235,10 +249,14 @@ pub fn apply_imported_config(
     invalid_config_message: &str,
 ) -> Result<ImportPlan, String> {
     let cfg: Value = serde_json::from_str(text).map_err(|_| invalid_config_message.to_owned())?;
-    let source_connection_id =
-        cfg.get("sourceConnectionId").and_then(Value::as_str).unwrap_or_default();
-    let target_connection_id =
-        cfg.get("targetConnectionId").and_then(Value::as_str).unwrap_or_default();
+    let source_connection_id = cfg
+        .get("sourceConnectionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let target_connection_id = cfg
+        .get("targetConnectionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if cfg.get("version").and_then(Value::as_i64) != Some(2)
         || source_connection_id.is_empty()
         || target_connection_id.is_empty()
@@ -251,13 +269,21 @@ pub fn apply_imported_config(
         .get("targetOnlyTables")
         .and_then(Value::as_array)
         .map(|rows| {
-            rows.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+            rows.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
         })
         .unwrap_or_default();
     let tables: Vec<String> = cfg
         .get("tables")
         .and_then(Value::as_array)
-        .map(|rows| rows.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
     let picks = tables
         .iter()
@@ -285,9 +311,18 @@ pub fn apply_imported_config(
         source_connection_id: source_connection_id.to_owned(),
         target_connection_id: target_connection_id.to_owned(),
         table_picks: picks,
-        allow_destructive: cfg.get("allowDestructive").and_then(Value::as_bool).unwrap_or(false),
-        include_indexes: cfg.get("includeIndexes").and_then(Value::as_bool).unwrap_or(true),
-        require_rollback: cfg.get("requireRollback").and_then(Value::as_bool).unwrap_or(false),
+        allow_destructive: cfg
+            .get("allowDestructive")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        include_indexes: cfg
+            .get("includeIndexes")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        require_rollback: cfg
+            .get("requireRollback")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         config_identity: SchemaDiffConfigEndpointIdentity {
             source_connection_id: source_connection_id.to_owned(),
             target_connection_id: target_connection_id.to_owned(),
@@ -368,10 +403,7 @@ fn target_only_fixup(profile: &SchemaDiffProfileVm) -> Vec<SchemaDiffTablePickVm
 
 /// The settle effect for a pending profile: it applies once the
 /// endpoints match all six fields (`sourceSchema ?? ''`).
-pub fn profile_applies_when(
-    endpoints: &EndpointSnapshot,
-    profile: &SchemaDiffProfileVm,
-) -> bool {
+pub fn profile_applies_when(endpoints: &EndpointSnapshot, profile: &SchemaDiffProfileVm) -> bool {
     endpoints.source_id == profile.source_connection_id
         && endpoints.target_id == profile.target_connection_id
         && endpoints.source_database == profile.source_database
@@ -450,7 +482,10 @@ pub fn build_profile(
     {
         return Err(SaveProfileRefusal::ProfileSetupRequired);
     }
-    let existing = input.profiles.iter().find(|item| item.id == input.selected_profile_id);
+    let existing = input
+        .profiles
+        .iter()
+        .find(|item| item.id == input.selected_profile_id);
     Ok(SchemaDiffProfileVm {
         version: 1,
         id: existing
@@ -471,7 +506,9 @@ pub fn build_profile(
         include_indexes: input.include_indexes,
         require_rollback: input.require_rollback,
         type_overrides: Some(input.type_overrides.clone()),
-        created_at: existing.map(|item| item.created_at.clone()).unwrap_or_else(|| input.now.to_owned()),
+        created_at: existing
+            .map(|item| item.created_at.clone())
+            .unwrap_or_else(|| input.now.to_owned()),
         updated_at: input.now.to_owned(),
     })
 }
@@ -489,10 +526,12 @@ pub fn build_config_json(
     let serialize = |objects: &[SchemaDiffObjectIdentityVm]| -> Value {
         serde_json::to_value(objects).unwrap_or_default()
     };
-    let source_objects = parse_object_selections(Some(&serialize(selected_source_objects)), "incomplete")
-        .map_err(|_| SaveProfileRefusal::ObjectIdentityIncomplete)?;
-    let target_objects = parse_object_selections(Some(&serialize(selected_target_objects)), "incomplete")
-        .map_err(|_| SaveProfileRefusal::ObjectIdentityIncomplete)?;
+    let source_objects =
+        parse_object_selections(Some(&serialize(selected_source_objects)), "incomplete")
+            .map_err(|_| SaveProfileRefusal::ObjectIdentityIncomplete)?;
+    let target_objects =
+        parse_object_selections(Some(&serialize(selected_target_objects)), "incomplete")
+            .map_err(|_| SaveProfileRefusal::ObjectIdentityIncomplete)?;
     Ok(serde_json::json!({
         "version": 2,
         "tables": selected_tables,
@@ -517,11 +556,9 @@ mod tests {
     #[test]
     fn object_selections_validate_the_full_shape() {
         // A view with a schema.
-        let parsed = parse_object_selections(
-            Some(&json!([identity_value("view", "v1")])),
-            "invalid",
-        )
-        .expect("parses");
+        let parsed =
+            parse_object_selections(Some(&json!([identity_value("view", "v1")])), "invalid")
+                .expect("parses");
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].name, "v1");
         // Absent is the empty selection.
@@ -530,10 +567,12 @@ mod tests {
         assert!(parse_object_selections(Some(&json!("x")), "invalid").is_err());
         assert!(parse_object_selections(Some(&json!([1])), "invalid").is_err());
         assert!(
-            parse_object_selections(Some(&json!([identity_value("table", "t")])), "invalid").is_err()
+            parse_object_selections(Some(&json!([identity_value("table", "t")])), "invalid")
+                .is_err()
         );
         assert!(
-            parse_object_selections(Some(&json!([identity_value("view", "  ")])), "invalid").is_err()
+            parse_object_selections(Some(&json!([identity_value("view", "  ")])), "invalid")
+                .is_err()
         );
         // A non-string or blank optional part (signature may be blank).
         assert!(parse_object_selections(
@@ -586,7 +625,10 @@ mod tests {
     fn duplicate_identities_are_refused() {
         // The same view twice: one identity key.
         assert!(parse_object_selections(
-            Some(&json!([identity_value("view", "v"), identity_value("view", "v")])),
+            Some(&json!([
+                identity_value("view", "v"),
+                identity_value("view", "v")
+            ])),
             "invalid"
         )
         .is_err());
@@ -709,13 +751,17 @@ mod tests {
         let endpoints = EndpointSnapshot::default();
         assert!(apply_imported_config("not json", &endpoints, "invalid").is_err());
         assert!(apply_imported_config(
-            json!({ "version": 1, "sourceConnectionId": "a", "targetConnectionId": "b" }).to_string().as_str(),
+            json!({ "version": 1, "sourceConnectionId": "a", "targetConnectionId": "b" })
+                .to_string()
+                .as_str(),
             &endpoints,
             "invalid"
         )
         .is_err());
         assert!(apply_imported_config(
-            json!({ "version": 2, "sourceConnectionId": "", "targetConnectionId": "b" }).to_string().as_str(),
+            json!({ "version": 2, "sourceConnectionId": "", "targetConnectionId": "b" })
+                .to_string()
+                .as_str(),
             &endpoints,
             "invalid"
         )
@@ -842,21 +888,16 @@ mod tests {
         let built = build_profile(&input).expect("builds");
         assert_eq!(built.id, "p1");
         assert_eq!(built.created_at, existing.created_at);
-        assert_eq!(built.updated_at, "2026-02-02T00:00:00Z", "the update stamps now");
+        assert_eq!(
+            built.updated_at, "2026-02-02T00:00:00Z",
+            "the update stamps now"
+        );
     }
 
     #[test]
     fn the_export_config_is_the_v2_shape() {
-        let config = build_config_json(
-            &["users".to_owned()],
-            &[],
-            &[],
-            &[],
-            true,
-            false,
-            true,
-        )
-        .expect("builds");
+        let config = build_config_json(&["users".to_owned()], &[], &[], &[], true, false, true)
+            .expect("builds");
         assert_eq!(config["version"], json!(2));
         assert_eq!(config["tables"], json!(["users"]));
         assert_eq!(config["allowDestructive"], json!(true));

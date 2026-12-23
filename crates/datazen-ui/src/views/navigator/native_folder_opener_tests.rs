@@ -16,21 +16,38 @@ impl DesktopAdapter for Fixture {
         Ok(Vec::new())
     }
     fn read_table_page(
-        &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> { Err("not used".into()) }
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err("not used".into())
+    }
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("not used".into())
     }
-    fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> { Some(self) }
+    fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> {
+        Some(self)
+    }
 }
 impl NativeConnectionFolders for Fixture {
     fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
-        Ok(NativeFolderView { deletable_names: Vec::new(), names: Vec::new(), memberships: Vec::new(), navigator: None })
+        Ok(NativeFolderView {
+            deletable_names: Vec::new(),
+            names: Vec::new(),
+            memberships: Vec::new(),
+            navigator: None,
+        })
     }
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
         assert_eq!(intent, NativeFolderIntent::Create);
         self.0.opens.set(self.0.opens.get() + 1);
-        Ok(NativeFolderDraft { token: format!("draft-{}", self.0.opens.get()), view: self.snapshot()? })
+        Ok(NativeFolderDraft {
+            token: format!("draft-{}", self.0.opens.get()),
+            view: self.snapshot()?,
+        })
     }
     fn cancel(&self, token: &str) {
         assert_eq!(token, format!("draft-{}", self.0.opens.get()));
@@ -43,11 +60,16 @@ impl NativeConnectionFolders for Fixture {
 }
 
 fn settle(rt: &mut Runtime<AppState>) {
-    for _ in 0..20 { rt.frame(1.0 / 60.0); }
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 fn key(rt: &mut Runtime<AppState>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
     settle(rt);
 }
 
@@ -65,8 +87,15 @@ fn real_new_group_toolbar_pointer_enter_space_and_dismiss_restore_focus() {
     state.active = Section::Connections;
     state.desktop = Box::new(Fixture(calls.clone()));
     refresh(&mut state);
-    let mut rt = Runtime::new(state, crate::app::view, (1440.0, 900.0),
-        Env { system_dark: false, scale: 1.0 });
+    let mut rt = Runtime::new(
+        state,
+        crate::app::view,
+        (1440.0, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
     settle(&mut rt);
 
     const OPENER: &str = "navigator-new-group";
@@ -78,24 +107,44 @@ fn real_new_group_toolbar_pointer_enter_space_and_dismiss_restore_focus() {
             1 => key(&mut rt, Key::Enter),
             _ => key(&mut rt, Key::Text(" ".into())),
         }
-        assert_eq!(calls.opens.get(), attempt + 1, "one actual folder draft per activation");
+        assert_eq!(
+            calls.opens.get(),
+            attempt + 1,
+            "one actual folder draft per activation"
+        );
         let items = rt.elements();
-        let shell = items.iter().find(|n| n.key.as_deref() == Some(FIELD) && !n.exiting)
+        let shell = items
+            .iter()
+            .find(|n| n.key.as_deref() == Some(FIELD) && !n.exiting)
             .expect("live folder dialog field");
-        assert!(items.iter().any(|n| n.path == format!("{}/value/input", shell.path)
-            && n.focusable && n.focused && !n.exiting));
+        assert!(items
+            .iter()
+            .any(|n| n.path == format!("{}/value/input", shell.path)
+                && n.focusable
+                && n.focused
+                && !n.exiting));
         rt.paste("uncommitted");
         settle(&mut rt);
-        assert_eq!(rt.state.native_folders.vm.new_group_name.text, "uncommitted");
+        assert_eq!(
+            rt.state.native_folders.vm.new_group_name.text,
+            "uncommitted"
+        );
         if attempt == 1 {
             click(&mut rt, "navigator-new-group-dialog-cancel");
         } else {
             key(&mut rt, Key::Escape);
         }
         let items = rt.elements();
-        assert!(!items.iter().any(|n| n.key.as_deref() == Some(DIALOG) && !n.exiting));
-        assert!(items.iter().any(|n| n.key.as_deref() == Some(OPENER)
-            && n.focusable && n.focused && !n.exiting), "real toolbar opener must regain focus");
+        assert!(!items
+            .iter()
+            .any(|n| n.key.as_deref() == Some(DIALOG) && !n.exiting));
+        assert!(
+            items.iter().any(|n| n.key.as_deref() == Some(OPENER)
+                && n.focusable
+                && n.focused
+                && !n.exiting),
+            "real toolbar opener must regain focus"
+        );
         assert_eq!(calls.cancels.get(), attempt + 1);
         assert_eq!(calls.submits.get(), 0);
     }

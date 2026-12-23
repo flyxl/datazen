@@ -30,6 +30,11 @@ export interface ConnectionOpenTarget {
   databaseType: DatabaseType;
 }
 
+export interface CreateTableOpenTarget extends ConnectionOpenTarget {
+  database: string;
+  schema: string | null;
+}
+
 export interface ConnectionViewActions {
   newQuery: (
     initialSql?: string,
@@ -38,11 +43,15 @@ export interface ConnectionViewActions {
   ) => boolean | void;
   openTableAction?: (context: TableContextInput, action: TableSqlActionKind) => void;
   openSqlFile?: () => void;
-  createTable?: () => void;
+  createTable?: (target?: CreateTableOpenTarget) => void;
   openCreateDatabase?: () => void;
   openCreateSchema?: () => void;
   openCreateUser?: () => void;
-  openErDiagram: (focusTable?: string, database?: string) => void;
+  openErDiagram: (
+    focusTable?: string,
+    database?: string,
+    target?: ConnectionOpenTarget & { schema: string },
+  ) => void;
   /**
    * Open a table's structure. The navigator's table context menu needs this to
    * offer 打开结构 — `buildSchemaTreeContextMenuItems` drops the item unless
@@ -107,6 +116,7 @@ export interface ConnectionViewProps {
   connectionName: string;
   databaseType: DatabaseType;
   initialDatabase?: string;
+  initialCollection?: string;
   /** When true, the view hides its own schema sidebar (used when an outer navigator tree is present). */
   hideSidebar?: boolean;
   /** Whether this view is the currently active (visible) tab. Shared refs are only wired when true. */

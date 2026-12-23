@@ -106,10 +106,22 @@ impl NativeMenuItemDef {
 /// text-focused surfaces, in declaration order.
 pub fn native_edit_menu_items() -> Vec<NativeMenuItemDef> {
     vec![
-        NativeMenuItemDef::Predefined { item: NativeMenuPredefined::Cut, text: None },
-        NativeMenuItemDef::Predefined { item: NativeMenuPredefined::Copy, text: None },
-        NativeMenuItemDef::Predefined { item: NativeMenuPredefined::Paste, text: None },
-        NativeMenuItemDef::Predefined { item: NativeMenuPredefined::SelectAll, text: None },
+        NativeMenuItemDef::Predefined {
+            item: NativeMenuPredefined::Cut,
+            text: None,
+        },
+        NativeMenuItemDef::Predefined {
+            item: NativeMenuPredefined::Copy,
+            text: None,
+        },
+        NativeMenuItemDef::Predefined {
+            item: NativeMenuPredefined::Paste,
+            text: None,
+        },
+        NativeMenuItemDef::Predefined {
+            item: NativeMenuPredefined::SelectAll,
+            text: None,
+        },
     ]
 }
 
@@ -152,7 +164,11 @@ pub struct BuildSqlEditorContextMenuArgs<'a> {
 /// prefix instead.
 pub fn toggle_sql_line_comments(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
-    let non_empty: Vec<&str> = lines.iter().copied().filter(|l| !l.trim().is_empty()).collect();
+    let non_empty: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
     let all_commented =
         !non_empty.is_empty() && non_empty.iter().all(|l| l.trim_start().starts_with("--"));
     if all_commented {
@@ -162,7 +178,9 @@ pub fn toggle_sql_line_comments(text: &str) -> String {
                 // `l.replace(/^(\s*)-- ?/, '$1')`: keep the indent, drop
                 // the marker and at most one following space.
                 let indent_end = l.len() - l.trim_start().len();
-                let rest = l[indent_end..].strip_prefix("--").unwrap_or(&l[indent_end..]);
+                let rest = l[indent_end..]
+                    .strip_prefix("--")
+                    .unwrap_or(&l[indent_end..]);
                 let rest = rest.strip_prefix(' ').unwrap_or(rest);
                 format!("{}{}", &l[..indent_end], rest)
             })
@@ -185,50 +203,91 @@ pub fn toggle_sql_line_comments(text: &str) -> String {
 /// Shared SQL portion of the menu. The callback port has no mutable Rune state;
 /// the native canvas dispatches these same actions against the still-owned draft.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SqlAction { Run, RunSelection, Format, Comment, AddFavorite }
+pub(crate) enum SqlAction {
+    Run,
+    RunSelection,
+    Format,
+    Comment,
+    AddFavorite,
+}
 
 impl SqlAction {
-    pub(crate) const ORDER: [Self; 5] =
-        [Self::Run, Self::RunSelection, Self::Format, Self::Comment, Self::AddFavorite];
+    pub(crate) const ORDER: [Self; 5] = [
+        Self::Run,
+        Self::RunSelection,
+        Self::Format,
+        Self::Comment,
+        Self::AddFavorite,
+    ];
 
-    pub(crate) fn spec(self, has_sql: bool, selection: bool, modifier: &str)
-        -> (&'static str, bool, Option<String>)
-    {
+    pub(crate) fn spec(
+        self,
+        has_sql: bool,
+        selection: bool,
+        modifier: &str,
+    ) -> (&'static str, bool, Option<String>) {
         match self {
             Self::Run => ("run", has_sql, Some(format!("{modifier}+Enter"))),
-            Self::RunSelection => ("run-selection", selection, Some(format!("{modifier}+Enter"))),
+            Self::RunSelection => (
+                "run-selection",
+                selection,
+                Some(format!("{modifier}+Enter")),
+            ),
             Self::Format => ("format", has_sql, None),
-            Self::Comment => ("comment", has_sql || selection, Some(format!("{modifier}+/"))),
+            Self::Comment => (
+                "comment",
+                has_sql || selection,
+                Some(format!("{modifier}+/")),
+            ),
             Self::AddFavorite => ("add-favorite", has_sql, Some(format!("{modifier}+S"))),
         }
     }
 }
 
-pub fn build_sql_editor_context_menu_items(args: &BuildSqlEditorContextMenuArgs<'_>) -> Vec<NativeMenuItemDef> {
+pub fn build_sql_editor_context_menu_items(
+    args: &BuildSqlEditorContextMenuArgs<'_>,
+) -> Vec<NativeMenuItemDef> {
     let trimmed = args.sql_text.trim();
     let mut items = native_edit_menu_items();
     items.push(NativeMenuItemDef::Separator);
     for cmd in SqlAction::ORDER {
         let (label, action) = match cmd {
             SqlAction::Run => (&args.labels.run, args.handlers.on_run.clone()),
-            SqlAction::RunSelection => (&args.labels.run_selection, args.handlers.on_run_selection.clone()),
+            SqlAction::RunSelection => (
+                &args.labels.run_selection,
+                args.handlers.on_run_selection.clone(),
+            ),
             SqlAction::Format => (&args.labels.format, args.handlers.on_format.clone()),
             SqlAction::Comment => (&args.labels.comment, args.handlers.on_comment.clone()),
             SqlAction::AddFavorite => {
-                let (Some(label), Some(on_favorite)) =
-                    (&args.labels.add_favorite, args.handlers.on_add_favorite.clone()) else { continue };
+                let (Some(label), Some(on_favorite)) = (
+                    &args.labels.add_favorite,
+                    args.handlers.on_add_favorite.clone(),
+                ) else {
+                    continue;
+                };
                 items.push(NativeMenuItemDef::Separator);
                 let sql = trimmed.to_owned();
                 let action: Rc<dyn Fn()> = Rc::new(move || {
-                    if !sql.is_empty() { on_favorite(&sql) }
+                    if !sql.is_empty() {
+                        on_favorite(&sql)
+                    }
                 });
                 (label, Some(action))
             }
         };
         let Some(action) = action else { continue };
-        let (id, enabled, shortcut) = cmd.spec(!trimmed.is_empty(), args.has_selection, format_mod_key(args.platform));
+        let (id, enabled, shortcut) = cmd.spec(
+            !trimmed.is_empty(),
+            args.has_selection,
+            format_mod_key(args.platform),
+        );
         items.push(NativeMenuItemDef::Item {
-            id: id.into(), label: label.clone(), shortcut, enabled: Some(enabled), action,
+            id: id.into(),
+            label: label.clone(),
+            shortcut,
+            enabled: Some(enabled),
+            action,
         });
     }
     items

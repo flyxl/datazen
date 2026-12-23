@@ -86,17 +86,24 @@ impl AppState {
     }
 
     pub(crate) fn current_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
-        if self.connect_loading.is_some() || self.active != Section::Tools || !self.native_tools_backup_open {
+        if self.connect_loading.is_some()
+            || self.active != Section::Tools
+            || !self.native_tools_backup_open
+        {
             return None;
         }
         let source = self.desktop.native_backup_source()?;
-        (self.desktop_connection.as_deref() == Some(source.connection_id.as_str())).then_some(source)
+        (self.desktop_connection.as_deref() == Some(source.connection_id.as_str()))
+            .then_some(source)
     }
 
     pub(crate) fn backup_start_available(&self) -> bool {
         !self.backup_picker_open
-            && self.backup_job.is_none_or(|job| self.desktop.host_job_progress(job)
-                .is_some_and(|progress| matches!(progress.status.as_str(), "completed" | "failed" | "stopped")))
+            && self.backup_job.is_none_or(|job| {
+                self.desktop.host_job_progress(job).is_some_and(|progress| {
+                    matches!(progress.status.as_str(), "completed" | "failed" | "stopped")
+                })
+            })
             && self.current_backup_source().is_some()
     }
 
@@ -106,7 +113,9 @@ impl AppState {
         if !self.backup_start_available() {
             return;
         }
-        let Some(source) = self.current_backup_source() else { return };
+        let Some(source) = self.current_backup_source() else {
+            return;
+        };
         self.backup_picker_open = true;
         self.backup_error = None;
         let options = FileDialogOptions {
@@ -120,7 +129,11 @@ impl AppState {
         });
     }
 
-    fn backup_answered(&mut self, source: &datazen_ui_api::NativeBackupSource, result: FileDialogResult) {
+    fn backup_answered(
+        &mut self,
+        source: &datazen_ui_api::NativeBackupSource,
+        result: FileDialogResult,
+    ) {
         if !std::mem::take(&mut self.backup_picker_open) {
             return;
         }
@@ -131,12 +144,14 @@ impl AppState {
                 return;
             }
             Err(_) => {
-                self.backup_error = Some("The save dialog is unavailable; nothing was written.".into());
+                self.backup_error =
+                    Some("The save dialog is unavailable; nothing was written.".into());
                 return;
             }
         };
         if self.current_backup_source().as_ref() != Some(source) {
-            self.backup_error = Some("The source connection changed. Choose the backup output again.".into());
+            self.backup_error =
+                Some("The source connection changed. Choose the backup output again.".into());
             return;
         }
         match self.desktop.start_native_backup(source, &path) {

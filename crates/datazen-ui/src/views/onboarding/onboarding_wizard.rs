@@ -453,10 +453,12 @@ impl<S: 'static> OnboardingWizard<S> {
         if self.entry != Entry::Sample {
             return None;
         }
-        self.connection_name.as_ref().map(|name| PostOnboardingSampleVm {
-            connection_name: name.clone(),
-            sql: SAMPLE_PRESET_SQL.to_owned(),
-        })
+        self.connection_name
+            .as_ref()
+            .map(|name| PostOnboardingSampleVm {
+                connection_name: name.clone(),
+                sql: SAMPLE_PRESET_SQL.to_owned(),
+            })
     }
 
     /// The done step's `onOpen` action for the host's `DoneStep` slot build
@@ -542,7 +544,9 @@ impl<S: 'static> OnboardingWizard<S> {
             .pt(40.0)
             .px(48.0)
             .pb(32.0)
-            .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }) // overflow-y-auto
             .child(step_seat);
 
         let mut body = col()

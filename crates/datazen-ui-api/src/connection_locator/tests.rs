@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
+use crate::build_editor_schema::SqlNamespace;
 use crate::connection_types::{
     ConnectionConfig, DatabaseObject, DatabaseObjectKind, SslMode, TableInfo, TableType,
 };
-use crate::build_editor_schema::SqlNamespace;
 
 use super::*;
 
@@ -70,7 +70,10 @@ fn connected(session: &str) -> ConnectionLocatorUsageState {
 }
 
 fn ids(results: &[ConnectionLocatorResult]) -> Vec<&str> {
-    results.iter().map(|result| result.connection.id.as_str()).collect()
+    results
+        .iter()
+        .map(|result| result.connection.id.as_str())
+        .collect()
 }
 
 #[test]
@@ -78,19 +81,31 @@ fn expand_key_roundtrip_and_first_separator() {
     assert_eq!(connection_expand_key("nav", "c1"), "nav::c1");
     assert_eq!(
         parse_connection_expand_key("nav::c1"),
-        ExpandKey { section_group: "nav".to_owned(), connection_id: "c1".to_owned() }
+        ExpandKey {
+            section_group: "nav".to_owned(),
+            connection_id: "c1".to_owned()
+        }
     );
     assert_eq!(
         parse_connection_expand_key("plain"),
-        ExpandKey { section_group: String::new(), connection_id: "plain".to_owned() }
+        ExpandKey {
+            section_group: String::new(),
+            connection_id: "plain".to_owned()
+        }
     );
     assert_eq!(
         parse_connection_expand_key("a::b::c"),
-        ExpandKey { section_group: "a".to_owned(), connection_id: "b::c".to_owned() }
+        ExpandKey {
+            section_group: "a".to_owned(),
+            connection_id: "b::c".to_owned()
+        }
     );
     assert_eq!(
         parse_connection_expand_key("::c1"),
-        ExpandKey { section_group: String::new(), connection_id: "c1".to_owned() }
+        ExpandKey {
+            section_group: String::new(),
+            connection_id: "c1".to_owned()
+        }
     );
 }
 
@@ -111,7 +126,12 @@ fn empty_query_returns_all_connections_with_null_match_in_stable_order() {
     c.group = Some("alpha".to_owned());
     let connections = vec![a, b, c];
 
-    let results = rank_connections(&connections, "   ", &ConnectionLocatorUsageState::default(), &|_| None);
+    let results = rank_connections(
+        &connections,
+        "   ",
+        &ConnectionLocatorUsageState::default(),
+        &|_| None,
+    );
     assert_eq!(ids(&results), vec!["c1", "c2", "c3"]);
     assert!(results.iter().all(|result| result.match_value.is_none()));
 }
@@ -123,7 +143,12 @@ fn duplicate_ids_keep_the_first_connection() {
     let mut second = conn("c1", "Second");
     second.host = Some("second-host".to_owned());
 
-    let results = rank_connections(&[first, second], "", &ConnectionLocatorUsageState::default(), &|_| None);
+    let results = rank_connections(
+        &[first, second],
+        "",
+        &ConnectionLocatorUsageState::default(),
+        &|_| None,
+    );
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].connection.name, "First");
 }
@@ -134,23 +159,52 @@ fn scalar_fields_rank_exact_prefix_and_contains() {
     connection.host = Some("db.example.com".to_owned());
     connection.database = Some("analytics".to_owned());
 
-    let label = |value: &str| if value == "postgres" { Some("PostgreSQL".to_owned()) } else { None };
+    let label = |value: &str| {
+        if value == "postgres" {
+            Some("PostgreSQL".to_owned())
+        } else {
+            None
+        }
+    };
 
-    let exact = rank_connections(&[connection.clone()], "my database", &ConnectionLocatorUsageState::default(), &label);
+    let exact = rank_connections(
+        &[connection.clone()],
+        "my database",
+        &ConnectionLocatorUsageState::default(),
+        &label,
+    );
     assert_eq!(exact[0].match_value.as_ref().expect("match").rank, 0);
-    assert_eq!(exact[0].match_value.as_ref().expect("match").reason, ConnectionMatchReason::Name);
+    assert_eq!(
+        exact[0].match_value.as_ref().expect("match").reason,
+        ConnectionMatchReason::Name
+    );
 
-    let prefix = rank_connections(&[connection.clone()], "db", &ConnectionLocatorUsageState::default(), &label);
+    let prefix = rank_connections(
+        &[connection.clone()],
+        "db",
+        &ConnectionLocatorUsageState::default(),
+        &label,
+    );
     let match_value = prefix[0].match_value.as_ref().expect("match");
     assert_eq!(match_value.rank, 11);
     assert_eq!(match_value.reason, ConnectionMatchReason::Host);
 
-    let contains = rank_connections(&[connection.clone()], "example", &ConnectionLocatorUsageState::default(), &label);
+    let contains = rank_connections(
+        &[connection.clone()],
+        "example",
+        &ConnectionLocatorUsageState::default(),
+        &label,
+    );
     let match_value = contains[0].match_value.as_ref().expect("match");
     assert_eq!(match_value.rank, 12);
     assert_eq!(match_value.reason, ConnectionMatchReason::Host);
 
-    let by_label = rank_connections(&[connection], "postgresql", &ConnectionLocatorUsageState::default(), &label);
+    let by_label = rank_connections(
+        &[connection],
+        "postgresql",
+        &ConnectionLocatorUsageState::default(),
+        &label,
+    );
     let match_value = by_label[0].match_value.as_ref().expect("match");
     assert_eq!(match_value.rank, 30);
     assert_eq!(match_value.reason, ConnectionMatchReason::DatabaseType);
@@ -160,7 +214,12 @@ fn scalar_fields_rank_exact_prefix_and_contains() {
 #[test]
 fn non_matching_connections_are_filtered_out() {
     let connection = conn("c1", "Alpha");
-    let results = rank_connections(&[connection], "zzz", &ConnectionLocatorUsageState::default(), &|_| None);
+    let results = rank_connections(
+        &[connection],
+        "zzz",
+        &ConnectionLocatorUsageState::default(),
+        &|_| None,
+    );
     assert!(results.is_empty());
 }
 
@@ -178,12 +237,18 @@ fn runtime_candidates_require_a_connected_session() {
 
     usage.active_connections[0].1.status = ActiveStatus::Connecting;
     let results = rank_connections(&[connection.clone()], "secret_schema", &usage, &|_| None);
-    assert!(results.is_empty(), "a connecting session exposes no runtime data");
+    assert!(
+        results.is_empty(),
+        "a connecting session exposes no runtime data"
+    );
 
     usage.active_connections[0].1.status = ActiveStatus::Connected;
     usage.active_connections[0].1.db_session_id.clear();
     let results = rank_connections(&[connection], "secret_schema", &usage, &|_| None);
-    assert!(results.is_empty(), "an empty session id exposes no runtime data");
+    assert!(
+        results.is_empty(),
+        "an empty session id exposes no runtime data"
+    );
 }
 
 #[test]
@@ -192,7 +257,10 @@ fn schema_tables_views_namespaces_and_paths_contribute_candidates() {
     let mut namespace = BTreeMap::new();
     namespace.insert(
         "sales".to_owned(),
-        SqlNamespace::Branch(BTreeMap::from([("orders".to_owned(), SqlNamespace::table(&["id"]))])),
+        SqlNamespace::Branch(BTreeMap::from([(
+            "orders".to_owned(),
+            SqlNamespace::table(&["id"]),
+        )])),
     );
     let mut schema = SchemaSlice {
         databases: vec!["main_db".to_owned()],
@@ -200,9 +268,16 @@ fn schema_tables_views_namespaces_and_paths_contribute_candidates() {
         namespace_tree: SqlNamespace::Branch(namespace),
         ..Default::default()
     };
-    schema.tables.push(table("users", Some("public"), TableType::Table));
-    schema.views.push(table("active_users", Some("public"), TableType::View));
-    schema.path_items.push(("root".to_owned(), vec![table("path_file", None, TableType::Table)]));
+    schema
+        .tables
+        .push(table("users", Some("public"), TableType::Table));
+    schema
+        .views
+        .push(table("active_users", Some("public"), TableType::View));
+    schema.path_items.push((
+        "root".to_owned(),
+        vec![table("path_file", None, TableType::Table)],
+    ));
     let usage = connected_with_schema("s1", schema);
 
     let by_database = rank_connections(&[connection.clone()], "main_db", &usage, &|_| None);
@@ -219,7 +294,10 @@ fn schema_tables_views_namespaces_and_paths_contribute_candidates() {
     assert_eq!(match_value.context, "public.users");
 
     let by_view = rank_connections(&[connection.clone()], "active_users", &usage, &|_| None);
-    assert_eq!(by_view[0].match_value.as_ref().expect("match").reason, ConnectionMatchReason::View);
+    assert_eq!(
+        by_view[0].match_value.as_ref().expect("match").reason,
+        ConnectionMatchReason::View
+    );
 
     let by_materialized = rank_connections(&[connection.clone()], "sales", &usage, &|_| None);
     let match_value = by_materialized[0].match_value.as_ref().expect("match");
@@ -260,7 +338,10 @@ fn db_tables_map_is_session_scoped_and_contributes_database_and_tables() {
     ));
 
     let by_database = rank_connections(&[connection.clone()], "analytics", &usage, &|_| None);
-    assert_eq!(by_database[0].match_value.as_ref().expect("match").reason, ConnectionMatchReason::Database);
+    assert_eq!(
+        by_database[0].match_value.as_ref().expect("match").reason,
+        ConnectionMatchReason::Database
+    );
 
     let by_table = rank_connections(&[connection.clone()], "events", &usage, &|_| None);
     let match_value = by_table[0].match_value.as_ref().expect("match");
@@ -280,10 +361,9 @@ fn db_objects_map_is_connection_scoped_and_strips_the_kind_suffix() {
         "c1::myschema::functions".to_owned(),
         vec![object("compute", Some("myschema"))],
     ));
-    usage.db_objects_map.push((
-        "c2::other".to_owned(),
-        vec![object("foreign_fn", None)],
-    ));
+    usage
+        .db_objects_map
+        .push(("c2::other".to_owned(), vec![object("foreign_fn", None)]));
 
     let results = rank_connections(&[connection.clone()], "compute", &usage, &|_| None);
     let match_value = results[0].match_value.as_ref().expect("match");
@@ -292,7 +372,10 @@ fn db_objects_map_is_connection_scoped_and_strips_the_kind_suffix() {
     assert_eq!(match_value.rank, 50);
 
     let foreign = rank_connections(&[connection], "foreign_fn", &usage, &|_| None);
-    assert!(foreign.is_empty(), "another connection's objects are ignored");
+    assert!(
+        foreign.is_empty(),
+        "another connection's objects are ignored"
+    );
 }
 
 #[test]
@@ -301,11 +384,16 @@ fn best_candidate_breaks_ties_by_reason_then_context() {
     let mut usage = ConnectionLocatorUsageState::default();
     usage.active_connections = vec![(
         "c1".to_owned(),
-        ActiveConnectionSlice { db_session_id: "s1".to_owned(), status: ActiveStatus::Connected },
+        ActiveConnectionSlice {
+            db_session_id: "s1".to_owned(),
+            status: ActiveStatus::Connected,
+        },
     )];
     let mut schema = SchemaSlice::default();
     schema.schema_names.push("zeta".to_owned());
-    schema.tables.push(table("zeta", Some("public"), TableType::Table));
+    schema
+        .tables
+        .push(table("zeta", Some("public"), TableType::Table));
     usage.schemas.push(("s1".to_owned(), schema));
 
     let results = rank_connections(&[connection], "zeta", &usage, &|_| None);
@@ -361,7 +449,10 @@ fn order_for_display_keeps_pinned_first_and_preserves_the_rest() {
     third.pinned = Some(true);
     let connections = vec![second.clone(), first.clone(), third.clone()];
     assert_eq!(
-        order_connections_for_display(&connections).iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+        order_connections_for_display(&connections)
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
         vec!["c1", "c3", "c2"]
     );
     let plain = vec![second, conn("c4", "Fourth")];
@@ -379,7 +470,13 @@ fn grouping_without_promotions_keeps_group_order_and_empty_groups() {
     let groups = vec!["home".to_owned(), "work".to_owned(), "empty".to_owned()];
 
     let sections = group_connections_with_recent_sections(&[work, home, other], &groups);
-    assert_eq!(sections.iter().map(|section| section.group.as_str()).collect::<Vec<_>>(), vec!["home", "work", "empty", "misc"]);
+    assert_eq!(
+        sections
+            .iter()
+            .map(|section| section.group.as_str())
+            .collect::<Vec<_>>(),
+        vec!["home", "work", "empty", "misc"]
+    );
     assert_eq!(sections[0].connections[0].id, "c2");
     assert_eq!(sections[1].connections[0].id, "c1");
     assert!(sections[2].connections.is_empty());
@@ -400,13 +497,20 @@ fn grouping_promotes_pinned_and_recent_and_keeps_them_in_their_groups() {
 
     let sections = group_connections_with_recent_sections(&[pinned, recent, other], &groups);
     assert_eq!(
-        sections.iter().map(|section| section.group.as_str()).collect::<Vec<_>>(),
+        sections
+            .iter()
+            .map(|section| section.group.as_str())
+            .collect::<Vec<_>>(),
         vec![PINNED_GROUP_KEY, RECENT_GROUP_KEY, "home", "work"]
     );
     assert_eq!(sections[0].connections[0].id, "c1");
     assert_eq!(sections[1].connections[0].id, "c2");
     assert_eq!(sections[2].connections[0].id, "c3");
-    assert_eq!(sections[3].connections.len(), 2, "pinned and recent stay in their persisted group");
+    assert_eq!(
+        sections[3].connections.len(),
+        2,
+        "pinned and recent stay in their persisted group"
+    );
 }
 
 #[test]
@@ -419,7 +523,10 @@ fn recent_section_is_capped_and_sorted_by_time_name_id() {
         connections.push(connection);
     }
     let sections = group_connections_with_recent_sections(&connections, &["g".to_owned()]);
-    let recent = sections.iter().find(|section| section.group == RECENT_GROUP_KEY).expect("recent section");
+    let recent = sections
+        .iter()
+        .find(|section| section.group == RECENT_GROUP_KEY)
+        .expect("recent section");
     assert_eq!(recent.connections.len(), RECENT_CONNECTION_LIMIT);
     assert_eq!(recent.connections[0].id, "c6");
     assert_eq!(recent.connections[4].id, "c2");
@@ -434,8 +541,14 @@ fn recent_ties_fall_back_to_name_then_id() {
     b.group = Some("g".to_owned());
     b.last_connected_at = Some("2026-01-01".to_owned());
     let sections = group_connections_with_recent_sections(&[a, b], &["g".to_owned()]);
-    let recent = sections.iter().find(|section| section.group == RECENT_GROUP_KEY).expect("recent section");
-    assert_eq!(recent.connections[0].id, "c1", "case-insensitive name tie, then id");
+    let recent = sections
+        .iter()
+        .find(|section| section.group == RECENT_GROUP_KEY)
+        .expect("recent section");
+    assert_eq!(
+        recent.connections[0].id, "c1",
+        "case-insensitive name tie, then id"
+    );
 }
 
 #[test]

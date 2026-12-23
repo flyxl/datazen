@@ -43,7 +43,7 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
-mod dialogs;
+pub(super) mod dialogs;
 
 pub const ROOT_KEY: &str = "indexes-view";
 pub const LOADING_KEY: &str = "idx-loading";
@@ -115,6 +115,7 @@ pub struct IndexesViewState {
     pub name_touched: bool,
     pub is_unique: bool,
     pub index_type: IndexMethod,
+    pub method_open: bool,
 }
 
 /// Every interaction the view asks the host to apply to `S`. Local UI edits
@@ -130,12 +131,18 @@ pub enum IndexesAction {
     ToggleColumn(String),
     SetUnique(bool),
     SetMethod(IndexMethod),
+    ToggleMethodOptions,
+    CloseMethodOptions,
     RequestDelete(String),
     CancelDelete,
     /// The host executes this SQL, invalidates the schema cache and reloads.
-    CreateIndex { sql: String },
+    CreateIndex {
+        sql: String,
+    },
     /// The host executes this SQL, invalidates the schema cache and reloads.
-    DropIndex { sql: String },
+    DropIndex {
+        sql: String,
+    },
 }
 
 #[allow(dead_code)] // host port; remove when the host wires the view.
@@ -161,7 +168,10 @@ impl<S> Default for IndexesHostPort<S> {
     }
 }
 
-fn emit<S: 'static>(on_action: &Option<IndexesActionFn<S>>, action: IndexesAction) -> Option<PressFn<S>> {
+fn emit<S: 'static>(
+    on_action: &Option<IndexesActionFn<S>>,
+    action: IndexesAction,
+) -> Option<PressFn<S>> {
     let callback = on_action.clone();
     Some(Rc::new(move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -275,11 +285,7 @@ pub fn build_create_index_sql(
 /// Reproduces `getDropIndexSql`; the generic fallback matches React's
 /// `DROP INDEX "name"` when no dialect is available.
 #[allow(dead_code)] // pure helper; remove when the dialect port owns it.
-pub fn build_drop_index_sql(
-    database_type: &str,
-    index_name: &str,
-    table_name: &str,
-) -> String {
+pub fn build_drop_index_sql(database_type: &str, index_name: &str, table_name: &str) -> String {
     let q = quote_char(database_type);
     let index = quote_ident(index_name, q);
     if matches!(
@@ -336,6 +342,7 @@ impl IndexesViewState {
                 self.name_touched = false;
                 self.is_unique = false;
                 self.index_type = IndexMethod::BTree;
+                self.method_open = false;
             }
             IndexesAction::CloseCreate => self.show_create = false,
             IndexesAction::ToggleColumn(column) => {
@@ -350,7 +357,12 @@ impl IndexesViewState {
                 }
             }
             IndexesAction::SetUnique(value) => self.is_unique = *value,
-            IndexesAction::SetMethod(method) => self.index_type = *method,
+            IndexesAction::SetMethod(method) => {
+                self.index_type = *method;
+                self.method_open = false;
+            }
+            IndexesAction::ToggleMethodOptions => self.method_open = !self.method_open,
+            IndexesAction::CloseMethodOptions => self.method_open = false,
             IndexesAction::RequestDelete(name) => self.delete_target = Some(name.clone()),
             IndexesAction::CancelDelete => self.delete_target = None,
             IndexesAction::CreateIndex { .. } | IndexesAction::DropIndex { .. } => {
@@ -370,10 +382,19 @@ impl IndexesViewState {
     }
 }
 
-fn pressed<S: 'static>(element: El, press: Option<PressFn<S>>) -> El {
+fn index_control<S: 'static>(element: El, key: String, press: Option<PressFn<S>>) -> El {
     match press {
-        Some(press) => element.on_press(move |s: &mut S| press(s)),
-        None => element,
+        Some(press) => {
+            let pointer = press.clone();
+            crate::ui::dialog::focused_enter(
+                element
+                    .focusable(true)
+                    .on_press(move |s: &mut S| pointer(s)),
+                key,
+                move |s: &mut S, _| press(s),
+            )
+        }
+        None => element.disabled(true),
     }
 }
 
@@ -390,6 +411,8 @@ fn button<S: 'static>(
     let fg = if danger { k.c.danger.fg } else { k.c.text_base };
     let mut element = row()
         .key(key.to_owned())
+        .role("button")
+        .label(label.clone())
         .h(28.0)
         .px(8.0)
         .gap(4.0)
@@ -406,7 +429,73 @@ fn button<S: 'static>(
     if let Some(icon) = icon {
         element = element.child(rune_icon(icon, 14.0).color(fg));
     }
-    pressed(element, press)
+    index_control(element, key.to_owned(), press)
+}
+
+pub(super) fn load_status<S: 'static>(
+    loading: bool,
+    error: Option<&str>,
+    retry: Rc<dyn Fn(&mut S)>,
+    dark: bool,
+) -> Option<El> {
+    let k = kit(dark);
+    if loading {
+        return Some(
+            col()
+                .key(LOADING_KEY)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .center()
+                .gap(8.0)
+                .child(
+                    Spinner::new("idx-loading-spinner")
+                        .size(SpinnerSize::Lg)
+                        .build(dark),
+                )
+                .child(
+                    text(t("indexes.loading"))
+                        .key("idx-loading-text")
+                        .font(k.ty.text_small)
+                        .color(k.c.text_muted),
+                ),
+        );
+    }
+    if let Some(error) = error {
+        let pointer = retry.clone();
+        let retry_button = rune_kit::Button::new(t("common.retry"))
+            .variant(rune_kit::ButtonVariant::Outline)
+            .on_press(move |state: &mut S| pointer(state))
+            .build(k)
+            .key("idx-retry")
+            .min_w(70.0)
+            .h(28.0);
+        let retry = crate::ui::dialog::focused_enter(
+            retry_button,
+            "idx-retry".to_owned(),
+            move |state, _| retry(state),
+        );
+        return Some(
+            col()
+                .key(ERROR_KEY)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .center()
+                .gap(8.0)
+                .padding(16.0)
+                .child(
+                    CopyableError::new("idx-error-text", error)
+                        .text_style(rune::TextStyle::new(14.0, 400.0).lh(20.0))
+                        .build::<S>(k)
+                        .max_w(512.0)
+                        .items_center(),
+                )
+                .child(retry),
+        );
+    }
+
+    None
 }
 
 /// Render the view into `layer`. Dialogs are appended as absolute layers so
@@ -420,49 +509,17 @@ pub fn build<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
+    let retry = emit(&host.on_action, IndexesAction::Retry).unwrap_or_else(|| Rc::new(|_| {}));
+    if let Some(status) = load_status(
+        state.loading,
+        (!state.error.is_empty()).then_some(state.error.as_str()),
+        retry,
+        dark,
+    ) {
+        layer.push(status);
+        return;
+    }
     let k = kit(dark);
-    if state.loading {
-        layer.push(
-            col()
-                .key(LOADING_KEY)
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .center()
-                .gap(8.0)
-                .child(Spinner::new("idx-loading-spinner").size(SpinnerSize::Lg).build(dark))
-                .child(
-                    text(t("indexes.loading"))
-                        .key("idx-loading-text")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
-        );
-        return;
-    }
-    if !state.error.is_empty() {
-        let retry = button::<S>(
-            "idx-retry",
-            t("common.retry").to_owned(),
-            None,
-            emit(&host.on_action, IndexesAction::Retry),
-            false,
-            dark,
-        );
-        layer.push(
-            col()
-                .key(ERROR_KEY)
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .center()
-                .gap(8.0)
-                .padding(16.0)
-                .child(CopyableError::new("idx-error-text", state.error.clone()).build::<S>(k))
-                .child(retry),
-        );
-        return;
-    }
 
     let count = t("common.indexCount").replace("{count}", &state.indexes.len().to_string());
     let mut header = row()
@@ -489,27 +546,23 @@ pub fn build<S: 'static>(
     if let Some(on_edit) = &host.on_edit_structure {
         let table = identity.table_name.clone();
         let on_edit = on_edit.clone();
-        header = header.child(
-            button::<S>(
-                "idx-edit-in-structure",
-                t("indexes.editInStructure").to_owned(),
-                Some(&ICON_TABLE),
-                Some(Rc::new(move |s: &mut S| on_edit(s, &table))),
-                false,
-                dark,
-            ),
-        );
-    }
-    header = header.child(
-        button::<S>(
-            "idx-new-index",
-            t("common.newIndex").to_owned(),
-            Some(&ICON_PLUS),
-            emit(&host.on_action, IndexesAction::OpenCreate),
+        header = header.child(button::<S>(
+            "idx-edit-in-structure",
+            t("indexes.editInStructure").to_owned(),
+            Some(&ICON_TABLE),
+            Some(Rc::new(move |s: &mut S| on_edit(s, &table))),
             false,
             dark,
-        ),
-    );
+        ));
+    }
+    header = header.child(button::<S>(
+        "idx-new-index",
+        t("common.newIndex").to_owned(),
+        Some(&ICON_PLUS),
+        emit(&host.on_action, IndexesAction::OpenCreate),
+        false,
+        dark,
+    ));
 
     let body = if state.indexes.is_empty() {
         empty_state(identity, host, dark)
@@ -558,27 +611,23 @@ fn empty_state<S: 'static>(
     if let Some(on_edit) = &host.on_edit_structure {
         let table = identity.table_name.clone();
         let on_edit = on_edit.clone();
-        empty = empty.child(
-            button::<S>(
-                "idx-edit-in-structure-empty",
-                t("indexes.editInStructure").to_owned(),
-                Some(&ICON_TABLE),
-                Some(Rc::new(move |s: &mut S| on_edit(s, &table))),
-                false,
-                dark,
-            ),
-        );
-    }
-    empty.child(
-        button::<S>(
-            "idx-create-first",
-            t("indexes.createFirst").to_owned(),
-            Some(&ICON_PLUS),
-            emit(&host.on_action, IndexesAction::OpenCreate),
+        empty = empty.child(button::<S>(
+            "idx-edit-in-structure-empty",
+            t("indexes.editInStructure").to_owned(),
+            Some(&ICON_TABLE),
+            Some(Rc::new(move |s: &mut S| on_edit(s, &table))),
             false,
             dark,
-        ),
-    )
+        ));
+    }
+    empty.child(button::<S>(
+        "idx-create-first",
+        t("indexes.createFirst").to_owned(),
+        Some(&ICON_PLUS),
+        emit(&host.on_action, IndexesAction::OpenCreate),
+        false,
+        dark,
+    ))
 }
 
 fn table<S: 'static>(
@@ -594,7 +643,9 @@ fn table<S: 'static>(
         .min_h(0.0)
         .min_w(0.0)
         .clip_soft(0.0)
-        .scroll(rune::ScrollSpec { stick_bottom: false })
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
         .child(head_row(dark));
     for index in &state.indexes {
         body = body.child(index_row(index, identity, host, dark));
@@ -640,7 +691,11 @@ fn head_row(dark: bool) -> El {
 fn flag_cell(yes: bool, accent: bool, key: &str, dark: bool) -> El {
     let k = kit(dark);
     let color = if yes {
-        if accent { k.c.text_accent } else { k.c.success.fg }
+        if accent {
+            k.c.text_accent
+        } else {
+            k.c.success.fg
+        }
     } else {
         k.c.text_muted
     };
@@ -737,10 +792,15 @@ fn index_row<S: 'static>(
                 .grow(1.0)
                 .min_w(0.0)
                 .child(
-                    text(index.index_type.clone().unwrap_or_else(|| "btree".to_owned()))
-                        .key(format!("idx-type-text-{}", index.name))
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted),
+                    text(
+                        index
+                            .index_type
+                            .clone()
+                            .unwrap_or_else(|| "btree".to_owned()),
+                    )
+                    .key(format!("idx-type-text-{}", index.name))
+                    .font(k.ty.mono)
+                    .color(k.c.text_muted),
                 ),
         )
         .child(flag_cell(

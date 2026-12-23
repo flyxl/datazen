@@ -1,7 +1,17 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuBar } from '../MenuBar';
 import { enCopy } from '../../test/enCopy';
+
+const { toggleFullscreen, openDocsWindow, openBackupWindow, openPath, openLogDir } = vi.hoisted(
+  () => ({
+    toggleFullscreen: vi.fn(async () => undefined),
+    openDocsWindow: vi.fn(),
+    openBackupWindow: vi.fn(),
+    openPath: vi.fn(async () => undefined),
+    openLogDir: vi.fn(async () => undefined),
+  }),
+);
 
 vi.mock('../../hooks/usePlatform', () => ({
   usePlatform: () => 'windows',
@@ -13,7 +23,18 @@ vi.mock('../../stores/settingsStore', () => ({
     selector({ settings: { language: 'en', theme: { mode: 'dark' } } }),
 }));
 
+vi.mock('../../commands/settings', () => ({
+  settingsCommands: { openPath, openLogDir },
+}));
+
+vi.mock('../../lib/windowManager', () => ({ openDocsWindow, openBackupWindow }));
+
+vi.mock('@datazen/backend-client', () => ({
+  requirePlatformServices: () => ({ toggleFullscreen }),
+}));
+
 afterEach(cleanup);
+beforeEach(() => vi.clearAllMocks());
 
 // Menu titles are i18n copy (`menu.*`), so the accessible names asserted below
 // are read from the dictionary rather than hard-coded: what this suite locks
@@ -23,6 +44,8 @@ afterEach(cleanup);
 const APP_NAME = enCopy('menu.appName');
 const FILE = enCopy('menu.file');
 const IMPORT_CONNECTIONS = enCopy('common.importConnections');
+const VIEW = enCopy('menu.view');
+const HELP = enCopy('menu.help');
 
 describe('MenuBar accessibility and keyboard navigation', () => {
   it('exposes an application menubar and menu item state', () => {
@@ -67,5 +90,39 @@ describe('MenuBar accessibility and keyboard navigation', () => {
     expect(screen.getAllByRole('menu')).toHaveLength(2);
     const submenu = screen.getAllByRole('menu')[1];
     expect(document.activeElement).toBe(submenu.querySelector('button'));
+  });
+
+  it('routes fullscreen through the platform window service', async () => {
+    render(<MenuBar />);
+    fireEvent.click(screen.getByRole('menuitem', { name: VIEW }));
+    fireEvent.click(screen.getByRole('menuitem', { name: enCopy('menu.fullscreen') }));
+
+    await waitFor(() => expect(toggleFullscreen).toHaveBeenCalledOnce());
+  });
+
+  it('routes Restore and View Logs through their desktop actions', async () => {
+    render(<MenuBar />);
+    const tools = screen.getByRole('menuitem', { name: enCopy('menu.tools') });
+
+    fireEvent.click(tools);
+    fireEvent.click(screen.getByRole('menuitem', { name: enCopy('common.restoreDatabase') }));
+    await waitFor(() => expect(openBackupWindow).toHaveBeenCalledWith('restore'));
+
+    fireEvent.click(tools);
+    fireEvent.click(screen.getByRole('menuitem', { name: enCopy('common.viewLogs') }));
+    await waitFor(() => expect(openLogDir).toHaveBeenCalledOnce());
+  });
+
+  it('routes Help items to documentation and the fixed issue URL', async () => {
+    render(<MenuBar />);
+    fireEvent.click(screen.getByRole('menuitem', { name: HELP }));
+    fireEvent.click(screen.getByRole('menuitem', { name: enCopy('menu.documentation') }));
+    await waitFor(() => expect(openDocsWindow).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole('menuitem', { name: HELP }));
+    fireEvent.click(screen.getByRole('menuitem', { name: enCopy('menu.reportIssue') }));
+    await waitFor(() =>
+      expect(openPath).toHaveBeenCalledWith('https://github.com/flyxl/datazen/issues/new'),
+    );
   });
 });

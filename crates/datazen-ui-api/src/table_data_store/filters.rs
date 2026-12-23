@@ -18,9 +18,7 @@ pub fn is_complete_filter(filter: &FilterCondition) -> bool {
     };
     match filter.operator {
         FilterOperator::Between | FilterOperator::NotBetween => match value {
-            Value::Array(bounds) => {
-                bounds.len() == 2 && bounds.iter().all(|bound| filled(bound))
-            }
+            Value::Array(bounds) => bounds.len() == 2 && bounds.iter().all(|bound| filled(bound)),
             _ => false,
         },
         FilterOperator::In | FilterOperator::NotIn => match value {
@@ -47,5 +45,8 @@ pub fn apply_filters_decision(state: &TableState) -> bool {
     if filter_draft_equals_applied(state) {
         return false;
     }
-    !state.draft_filters.iter().any(|filter| !is_complete_filter(filter))
+    !state
+        .draft_filters
+        .iter()
+        .any(|filter| !is_complete_filter(filter))
 }

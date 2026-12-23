@@ -138,7 +138,9 @@ const META: &[(&str, DatabaseTypeMeta)] = &[
 
 /// `DB_REGISTRY[id]` stand-in. Unknown types are absent, matching React.
 pub fn db_meta(id: &str) -> Option<&'static DatabaseTypeMeta> {
-    META.iter().find(|(key, _)| *key == id).map(|(_, meta)| meta)
+    META.iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, meta)| meta)
 }
 
 /// `coerceConnectionGroup`: only a plain string survives; a mistaken DOM event
@@ -157,9 +159,7 @@ pub fn coerce_group(value: GroupInput) -> String {
 }
 
 /// `sanitizeConnectionOptions` — scalar JSON-compatible options only.
-pub fn sanitize_options(
-    value: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
+pub fn sanitize_options(value: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     value
         .iter()
         .filter(|(key, entry)| !key.is_empty() && !entry.is_empty())
@@ -169,16 +169,14 @@ pub fn sanitize_options(
 
 /// `hasEnabledTlsOption` from `connectionFormModel.ts`.
 pub fn has_enabled_tls_option(options: &BTreeMap<String, String>) -> bool {
-    options
-        .iter()
-        .any(|(key, value)| {
-            let key = key.to_ascii_lowercase();
-            let value = value.to_ascii_lowercase();
-            (key == "sslmode" || key == "ssl" || key == "tls")
-                && value != "disable"
-                && value != "false"
-                && value != "0"
-        })
+    options.iter().any(|(key, value)| {
+        let key = key.to_ascii_lowercase();
+        let value = value.to_ascii_lowercase();
+        (key == "sslmode" || key == "ssl" || key == "tls")
+            && value != "disable"
+            && value != "false"
+            && value != "0"
+    })
 }
 
 // ---- Existing connection (stand-in for `ConnectionConfig`) ------------------

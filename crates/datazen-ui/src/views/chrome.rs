@@ -6,7 +6,9 @@ use crate::i18n::t;
 
 use crate::components::theme_toggle::{theme_icon_resolver, ThemeToggle};
 use crate::constants::*;
-use crate::icons::{self, section_icon, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN};
+use crate::icons::{
+    self, section_icon, ICON_ARROW_LEFT, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN,
+};
 use crate::state_def::{AppState, StructureState, WidgetBarsState};
 use crate::types::{Section, TableView, Tool};
 use crate::{splitter, sql_editor};
@@ -47,7 +49,11 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
     let selected = state.active == section
         || (section == Section::Connections && state.active == Section::Workspace);
     let label = section.label();
-    let fg = if selected { colors.accent } else { colors.fg_secondary };
+    let fg = if selected {
+        colors.accent
+    } else {
+        colors.fg_secondary
+    };
     let key = format!("rail-{}", section.key());
     let item = row()
         .key(key.clone())
@@ -60,9 +66,11 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .role("tab")
         .focus_selected(selected)
         .label(label)
-        .help(label)
         .focus_ring(2.0, -2.0, crate::ui::kit::kit(dark).c.border_focus)
-        .on_hover_change(move |state: &mut AppState, inside, _| state.shell_feedback.rail_hover(&key, inside));
+        .on_hover_change(move |state: &mut AppState, inside, _| {
+            state.shell_feedback.rail_hover(&key, inside)
+        });
+    let item = if expanded { item.help(label) } else { item };
     let mut item = rail_control(item, move |state| {
         if section == Section::Connections {
             state.select_databases();
@@ -104,14 +112,13 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
     }
 }
 
-pub fn rail_view(state: &AppState, dark: bool) -> El {
+pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     let colors = crate::ui::theme::colors(dark);
     let expanded = state.sidebar_expanded();
     let width = state.sidebar_rail_width() as f32;
     // React WorkspaceModeSidebar top group: Databases, Workflow, Dashboard,
     // Workspace, Extensions.
     let mut items = col().w_full();
-    let mut hints = Vec::new();
     let mut entry = |section| {
         crate::shell_feedback::rail_hint(
             state,
@@ -119,7 +126,7 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
             Section::label(section),
             rail_item(state, section, expanded, dark),
             dark,
-            &mut hints,
+            hints,
         )
     };
     for section in [
@@ -146,14 +153,24 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         .hover_group()
         .role("button")
         .label(toggle_label)
-        .help(toggle_label)
         .focusable(true)
         .focus_ring(2.0, -2.0, crate::ui::kit::kit(dark).c.border_focus)
-        .on_hover_change(|state: &mut AppState, inside, _| state.shell_feedback.rail_hover("rail-toggle", inside))
+        .on_hover_change(|state: &mut AppState, inside, _| {
+            state.shell_feedback.rail_hover("rail-toggle", inside)
+        })
         .on_press(AppState::toggle_sidebar_expanded);
-    let toggle = crate::ui::dialog::focused_enter(toggle, "rail-toggle".to_owned(), |state: &mut AppState, _| {
-        state.toggle_sidebar_expanded();
-    });
+    let toggle = if expanded {
+        toggle.help(toggle_label)
+    } else {
+        toggle
+    };
+    let toggle = crate::ui::dialog::focused_enter(
+        toggle,
+        "rail-toggle".to_owned(),
+        |state: &mut AppState, _| {
+            state.toggle_sidebar_expanded();
+        },
+    );
     let glyph = rune::icon(toggle_icon, 16.0)
         .color(colors.fg_secondary)
         .group_color(colors.fg)
@@ -173,7 +190,8 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         toggle.justify_center().child(glyph)
     };
     let settings = entry(Section::Settings);
-    let toggle = crate::shell_feedback::rail_hint(state, "rail-toggle", toggle_label, toggle, dark, &mut hints);
+    let toggle =
+        crate::shell_feedback::rail_hint(state, "rail-toggle", toggle_label, toggle, dark, hints);
     let bottom = col()
         .key("rail-bottom")
         .w_full()
@@ -189,16 +207,18 @@ pub fn rail_view(state: &AppState, dark: bool) -> El {
         .child(items)
         .child(col().w_full().grow(1.0))
         .child(bottom)
-        .children(hints)
 }
-pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
+pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     // The two lookups stay here because the T0-03 i18n sweep pins this key's
     // call count in views/chrome.rs; the controlled builder consumes them.
     let new_query_label = t("common.newQuery").to_owned();
     let new_query_aria = t("common.newQuery").to_owned();
     let show_new_query = state.active == Section::Workspace;
     let vm = ContentToolbarVm {
+        catalog_view_dark: state.selected_bound_view().then_some(dark),
         show_new_query,
+        show_objects: show_new_query && super::navigator::native_objects::browser::available(state),
+        show_new_table: show_new_query && crate::native_create_table::available(state),
         show_batch_export: super::navigator::native_batch_export::toolbar_available(state),
         show_er_diagram: state.session_open() && state.native_kv.is_none(),
         // T009-S7's workspace AI toggle: React's `ContentToolbar` shows it on
@@ -209,8 +229,13 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         // defaults, which silently dropped the toggle the AI panel tests pin.
         show_ai: show_new_query,
         ai_chat_open: state.ai_chat_open,
-        detail_panel_applicable: crate::data_grid::detail::available(state),
-        detail_open: crate::data_grid::detail::is_open(state),
+        detail_panel_applicable: crate::data_grid::detail::available(state)
+            || crate::views::content_view::query_detail_applicable(state),
+        detail_open: if crate::data_grid::detail::available(state) {
+            crate::data_grid::detail::is_open(state)
+        } else {
+            crate::views::content_view::query_detail_applicable(state) && state.query_detail_open
+        },
         new_query_label,
         new_query_aria,
         title: if show_new_query {
@@ -237,10 +262,19 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
         toolbar = toolbar.on_ai_chat(|state: &mut AppState| state.toggle_ai_chat());
     }
     toolbar = toolbar
+        .on_create_table(crate::native_create_table::open)
+        .on_objects(super::navigator::native_objects::browser::open)
         .on_er_diagram(AppState::open_er)
         .on_batch_export_tx(super::navigator::native_batch_export::open_toolbar);
+    if show_new_query && super::navigator::native_objects::privileges::available(state) {
+        toolbar = toolbar.on_privileges(super::navigator::native_objects::privileges::open);
+    }
     if let Some(toggle) = crate::data_grid::detail::toggle_for(state) {
         toolbar = toolbar.on_detail_tx(toggle);
+    } else if crate::views::content_view::query_detail_applicable(state) {
+        toolbar = toolbar.on_detail(|state: &mut AppState| {
+            state.query_detail_open = !state.query_detail_open;
+        });
     }
     toolbar
         .build(theme)
@@ -262,7 +296,7 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme) -> El {
 /// control per tab. Keys `tab-strip` / `tab-{id}` / `tab-close-{id}` are
 /// kept for existing interactions and tests.
 pub fn tab_strip(state: &AppState, theme: tok::Theme) -> El {
-    tab_strip_internal(state, theme, false)
+    tab_strip_internal(state, theme, false, None)
 }
 
 pub(super) fn tab_strip_with_context(
@@ -272,16 +306,21 @@ pub(super) fn tab_strip_with_context(
     layer: &mut Vec<El>,
 ) -> El {
     tab_context::mount(state, dark, layer);
-    tab_strip_internal(state, theme, true)
+    tab_strip_internal(state, theme, true, Some(dark))
 }
 
 mod tab_context;
 
 const TAB_STRIP: &str = "tab-strip";
 
-fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El {
-    use std::{cell::Cell, rc::Rc};
+fn tab_strip_internal(
+    state: &AppState,
+    theme: tok::Theme,
+    context: bool,
+    dark: Option<bool>,
+) -> El {
     use rune::{Key, KeyEvent, Mods, ScrollPos};
+    use std::{cell::Cell, rc::Rc};
 
     let position = Rc::new(Cell::new(ScrollPos::default()));
     let watch = position.clone();
@@ -310,11 +349,36 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
     let er = er_id.and_then(|id| state.database_er_tab_lease(id).map(|lease| (id, lease)));
     for tab in state.tabs.tabs() {
         let id = tab.id;
-        let er_lease = er.as_ref().filter(|(er, _)| *er == id).map(|(_, lease)| lease.clone());
+        let er_lease = er
+            .as_ref()
+            .filter(|(er, _)| *er == id)
+            .map(|(_, lease)| lease.clone());
         if er_id == Some(id) && er_lease.is_none() {
             continue;
         }
         let selected = state.tabs.selected().is_some_and(|open| open.id == id);
+        let view = state
+            .bound_table_tabs
+            .get(&id)
+            .zip(state.desktop_catalog.as_ref())
+            .filter(|(target, catalog)| target.is_view_in(catalog))
+            .map(|(target, _)| target);
+        let title = view
+            .and_then(|target| {
+                let profile = state
+                    .desktop_connections
+                    .as_ref()?
+                    .iter()
+                    .find(|profile| profile.id == target.connection)?;
+                Some(format!(
+                    "{} · {} · {}",
+                    profile.name, target.database, target.table
+                ))
+            })
+            .unwrap_or_else(|| tab.title.clone());
+        let view_palette = dark
+            .filter(|_| view.is_some())
+            .map(crate::ui::theme::colors);
         let underline = if selected {
             crate::ui::theme::accent(true)
         } else {
@@ -337,7 +401,7 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
             .h(20.0)
             .center()
             .radius(4.0)
-            .label(t("panel.closeTab").replace("{title}", &tab.title))
+            .label(t("panel.closeTab").replace("{title}", &title))
             .role("button")
             .focusable(true)
             .child(text("×").font(type_::LABEL).color(theme.text_secondary))
@@ -349,19 +413,19 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
         let tab_item = row()
             .key(tab_key.clone())
             .role("tab")
-            .label(tab.title.clone())
+            .label(title.clone())
             .focusable(true)
             .tab_index(if selected { 0 } else { -1 })
             .focus_selected(selected)
-            .help(tab.title.clone())
+            .help(title.clone())
             .h(48.0)
             .px(12.0)
             .gap(8.0)
             .center_y()
             .fill(if selected {
-                theme.control_off
+                view_palette.map_or(theme.control_off, |p| p.surface)
             } else {
-                theme.bg
+                view_palette.map_or(theme.bg, |p| p.surface_alt)
             })
             .on_press_tx(move |state: &mut AppState, tx| {
                 activate_tab(state, id, press_er.as_ref(), tx);
@@ -391,12 +455,18 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                 activate_tab(state, next_id, key_er.as_ref(), tx);
                 true
             })
+            .children(view.map(|_| {
+                rune::icon(&icons::ICON_EYE, 14.0)
+                    .key(format!("tab-view-icon-{id}"))
+                    .color(rune::color::hex("#c084fc").unwrap_or(theme.text_secondary))
+                    .a11y_hidden()
+            }))
             .children(super::navigator::native_monitor::tab_icon(state, id))
             .child(
-                text(tab.title.clone())
+                text(title)
                     .font(type_::LABEL)
                     .color(theme.text)
-                    .max_w(240.0)
+                    .max_w(if view.is_some() { 200.0 } else { 240.0 })
                     .truncate(),
             )
             .child(close_button)
@@ -408,13 +478,76 @@ fn tab_strip_internal(state: &AppState, theme: tok::Theme, context: bool) -> El 
                     .h(2.0)
                     .fill(underline),
             );
+        let tab_item = if let Some(palette) = view_palette {
+            tab_item
+                .w(266.0)
+                .min_w(266.0)
+                .border_sides([0.0, 1.0, 0.0, 0.0], palette.edge)
+        } else {
+            tab_item
+        };
         strip = strip.child(if context && er_id != Some(id) {
             tab_context::trigger(tab_item, state, id)
         } else {
             tab_item
         });
     }
-    strip
+    if !context
+        || state.tabs.tabs().is_empty()
+        || !super::connection_workspace_home::connected_sql_home_available(state)
+    {
+        return strip;
+    }
+
+    let home_label = t("connWin.home.backToHome");
+    let home_active = state.tabs.selected().is_none();
+    let press = |state: &mut AppState| {
+        state.show_connected_home();
+    };
+    let key_press = press;
+    let home_button = row()
+        .key("connected-home-button")
+        .w(36.0)
+        .h(36.0)
+        .mx(6.0)
+        .center()
+        .radius(6.0)
+        .role("button")
+        .label(home_label)
+        .help(home_label)
+        .focusable(true)
+        .focus_selected(home_active)
+        .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark.unwrap_or(false)))
+        .fill(if home_active {
+            theme.control_off
+        } else {
+            theme.bg
+        })
+        .hover(theme.control_off)
+        .on_press(move |state: &mut AppState| press(state))
+        .on_key(move |state: &mut AppState, event: &KeyEvent, tx: &mut Tx| {
+            let activates =
+                event.key == Key::Enter || matches!(&event.key, Key::Text(value) if value == " ");
+            if !activates || event.mods != Mods::default() {
+                return false;
+            }
+            if !tx.key_repeat() {
+                key_press(state);
+            }
+            true
+        })
+        .child(rune::icon(&ICON_ARROW_LEFT, 16.0).color(theme.text_secondary));
+
+    row()
+        .key("tab-strip-shell")
+        .w_full()
+        .min_w(0.0)
+        .h(48.0)
+        .shrink()
+        .center_y()
+        .fill(theme.bg)
+        .child(home_button)
+        .child(strip)
 }
 
 fn activate_tab(state: &mut AppState, id: u32, er: Option<&(u32, std::rc::Rc<()>)>, tx: &mut Tx) {
@@ -564,16 +697,28 @@ pub(super) fn content_status_bar_with_live_table_paint(
     let new_query = state.native_home_query_binding(datazen_ui_api::KeymapAction::NewQuery);
     let close = state.can_hint_pristine_query_close_when_focused()
         || crate::data_grid::can_hint_table_close_when_focused(state);
-    let details = crate::data_grid::detail::can_hint_space_when_focused(state);
+    let details = crate::data_grid::detail::can_hint_space_when_focused(state)
+        || crate::views::content_view::query_detail_applicable(state);
     let canonical = vm.shortcuts_text_for_capabilities(new_query.as_deref(), true, true);
-    vm.shortcuts_override = Some(vm.shortcuts_text_for_capabilities(new_query.as_deref(), close, details));
+    vm.shortcuts_override =
+        Some(vm.shortcuts_text_for_capabilities(new_query.as_deref(), close, details));
     if let Some(status) = super::native_kv::workbench_status(state) {
         let database_label = status.database_label();
         let projection = status.projection(&database_label);
         crate::views::content_status_bar::build_with_shortcut_lane(
-            &vm, dark, live_table_data, Some(&projection), Some(&canonical),
+            &vm,
+            dark,
+            live_table_data,
+            Some(&projection),
+            Some(&canonical),
         )
     } else {
-        crate::views::content_status_bar::build_with_shortcut_lane(&vm, dark, live_table_data, None, Some(&canonical))
+        crate::views::content_status_bar::build_with_shortcut_lane(
+            &vm,
+            dark,
+            live_table_data,
+            None,
+            Some(&canonical),
+        )
     }
 }

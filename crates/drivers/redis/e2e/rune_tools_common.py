@@ -96,14 +96,19 @@ class Lab:
             json.dumps({"connections": [profile]}), encoding="utf-8"
         )
 
-    def replay(self, name, actions, at):
+    def replay(self, name, actions, at, *, size="1440x900", snap=None):
         self.counter += 1
         script = self.root / f"script-{self.counter}.json"
         tree = self.root / f"tree-{self.counter}.json"
         script.write_text(json.dumps(actions), encoding="utf-8")
+        command = [str(self.args.binary), "--script", str(script), "--tree", str(tree), "--realtime",
+                   "--size", size, "--scale", "1", "--at", str(at)]
+        if snap is not None:
+            command.extend(("--snap", str(snap)))
+        if getattr(self.args, "theme", None):
+            command.extend(("--theme", self.args.theme))
         result = subprocess.run(
-            [str(self.args.binary), "--script", str(script), "--tree", str(tree), "--realtime",
-             "--size", "1440x900", "--scale", "1", "--at", str(at)],
+            command,
             cwd=self.root, env=self.env, text=True, capture_output=True, timeout=90,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -114,8 +119,12 @@ class Lab:
 
 
 OPEN_CONNECTION = [tap(.5, "conn-open-tools")]
-OPEN_DB = [*OPEN_CONNECTION, tap(1.9, "native-kv-overview-db-0")]
-TOOLS = [*OPEN_DB, tap(3.2, "native-kv-tool-toggle")]
+OPEN_DB = [*OPEN_CONNECTION, tap(1.9, "native-kv-overview-browse")]
+def redis_tools(at):
+    return [tap(at - .4, "native-kv-db-picker"), tap(at, "native-kv-tool-toggle")]
+
+
+TOOLS = [*OPEN_DB, *redis_tools(3.2)]
 
 
 def output(tree):

@@ -16,7 +16,12 @@ import { KeyWorkbenchDialogs } from './KeyWorkbenchDialogs';
 import { mergeDatabases, dbIndexOfName } from './workbenchDatabases';
 import { DbSidebar } from './DbSidebar';
 import { BatchSummaryBanner } from './WorkbenchToolbar';
-import { useWorkbenchSplit } from './useWorkbenchSplit';
+import {
+  MIN_RIGHT_PANEL_WIDTH,
+  MIN_TREE_WIDTH,
+  SPLIT_HANDLE_WIDTH,
+  useWorkbenchSplit,
+} from './useWorkbenchSplit';
 import { useKeySelection } from './useKeySelection';
 import { useKeyDetailState } from './useKeyDetailState';
 import { useKeyRowActions } from './useKeyRowActions';
@@ -268,10 +273,12 @@ export const RedisWorkbench = forwardRef<RedisWorkbenchHandle, RedisWorkbenchPro
                 onDismiss={() => overlays.setBatchSummary(null)}
               />
 
-              <div className="flex min-h-0 flex-1">
+              <div className="@container flex min-h-0 flex-1">
                 <div
                   className="flex min-w-0 shrink-0 flex-col"
-                  style={{ width: treeWidth }}
+                  style={{
+                    width: `min(${treeWidth}px, max(${MIN_TREE_WIDTH}px, calc(100cqi - ${MIN_RIGHT_PANEL_WIDTH + SPLIT_HANDLE_WIDTH}px)))`,
+                  }}
                   data-testid="redis-tree-pane"
                   data-tree-width={treeWidth}
                 >

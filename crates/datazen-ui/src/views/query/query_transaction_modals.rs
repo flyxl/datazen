@@ -15,16 +15,13 @@
 //! handles for the two transaction dialogs and their controls. The dialog base
 //! adds its documented `<key>-title/-body/-footer/-close/-scrim/-layer` keys.
 //!
-//! ## Leftover L1 (removal stage)
-//!
-//! Mount these from the query-panel host, feed the transaction state and busy
-//! flag from its session controller, bind the host port to the real
-//! confirm/cancel/rollback/save callbacks, and drop the per-item allows and
-//! Rune-only observation keys.
+//! The query-panel host mounts the two transaction decisions and binds them
+//! to the editor's real pinned runtime session. Favorite save remains owned by
+//! its existing host.
 
 use std::rc::Rc;
 
-use rune::TextEdit;
+use rune::{TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -34,11 +31,11 @@ mod favorite;
 mod unclosed;
 
 pub use aborted::{ABORTED_KEY, DETAIL_KEY, ROLLBACK_KEY, SKIP_KEY};
+pub(crate) use favorite::build_live_favorite;
 pub use favorite::{
     CANCEL_KEY as FAVORITE_CANCEL_KEY, FAVORITE_KEY, SAVE_KEY, SQL_KEY, TITLE_INPUT_KEY,
 };
 pub use unclosed::{BODY_KEY, CANCEL_KEY, CONFIRM_KEY, UNCLOSED_KEY};
-pub(crate) use favorite::build_live_favorite;
 
 /// React `QueryTransactionModalsProps` as a cloneable VM.
 #[allow(dead_code)] // VM mirror; remove when the query-panel host wires the modals.
@@ -80,6 +77,8 @@ pub enum QueryTransactionModalAction {
     FavoriteSave,
     FavoriteCancel,
 }
+
+pub(crate) type LiveAction<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction, &mut Tx)>;
 
 #[allow(dead_code)] // host port; remove when the query-panel host wires the modals.
 pub type ModalActionFn<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction) + 'static>;
@@ -133,14 +132,29 @@ fn footer_button<S: 'static>(
     host: &QueryTransactionHostPort<S>,
     action: QueryTransactionModalAction,
     k: &Kit,
+    live_action: Option<LiveAction<S>>,
 ) -> rune::El {
-    Button::new(t(label))
+    let label_text = t(label).to_owned();
+    let visual_label = label_text.clone();
+    let button = Button::new(label_text)
         .variant(variant)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::ExtraLarge)
         .disabled(disabled)
         .on_press(emit(host, action))
-        .build(k)
-        .key(key)
+        .label_with(move |_, ink| {
+            rune::text(visual_label)
+                .key("label")
+                .font(rune::TextStyle::new(13.0, 600.0).lh(18.0))
+                .color(ink)
+        })
+        .build(k);
+    if let Some(live_action) = live_action {
+        button
+            .on_press_tx(move |state: &mut S, tx| live_action(state, action, tx))
+            .key(key)
+    } else {
+        button.key(key)
+    }
 }
 
 /// Push the open dialogs into `layer`, in React's render order.
@@ -152,11 +166,24 @@ pub fn build<S: 'static>(
     dark: bool,
     layer: &mut Vec<rune::El>,
 ) {
+    build_live(vm, favorite, host, dark, layer, None);
+}
+
+/// Mount transaction dialogs with stateful host callbacks that also need the
+/// active Rune transaction (for example restoring editor focus after close).
+pub(crate) fn build_live<S: 'static>(
+    vm: &QueryTransactionModalsVm,
+    favorite: Option<&FavoriteNameDialogVm>,
+    host: &QueryTransactionHostPort<S>,
+    dark: bool,
+    layer: &mut Vec<rune::El>,
+    live_action: Option<LiveAction<S>>,
+) {
     if vm.tx_unclosed_open {
-        unclosed::build(host, dark, layer);
+        unclosed::build(host, dark, layer, live_action.clone());
     }
     if vm.tx_aborted_open {
-        aborted::build(vm, host, dark, layer);
+        aborted::build(vm, host, dark, layer, live_action.clone());
     }
     if let Some(favorite) = favorite {
         if favorite.open {

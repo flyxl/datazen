@@ -80,6 +80,7 @@ pub struct Dialog {
     width: f32,
     fit: bool,
     fill: bool,
+    viewport_height: Option<f32>,
     height: Option<f32>,
     max_height: Option<f32>,
     body_max_height: Option<f32>,
@@ -111,6 +112,7 @@ impl Dialog {
             width: 576.0,
             fit: false,
             fill: false,
+            viewport_height: None,
             height: None,
             max_height: None,
             body_max_height: None,
@@ -176,6 +178,12 @@ impl Dialog {
     /// leave, and scrolls, so a tall form never pushes the actions out.
     pub fn fill_height(mut self) -> Self {
         self.fill = true;
+        self
+    }
+
+    /// Sets the panel height as a fraction of the window, before its fixed cap.
+    pub fn viewport_height(mut self, fraction: f32) -> Self {
+        self.viewport_height = Some(fraction);
         self
     }
 
@@ -254,14 +262,20 @@ impl Dialog {
         let viewport_key = format!("{}-body", self.key);
         let content_key = content_key.to_owned();
         self.body_scrollbar = Some(Box::new(move |viewport, kit| {
-            crate::data_grid::scrollbars::vertical_panel::<S>(viewport, &viewport_key, &content_key, kit)
+            crate::data_grid::scrollbars::vertical_panel::<S>(
+                viewport,
+                &viewport_key,
+                &content_key,
+                kit,
+            )
         }));
         self
     }
 
     pub(crate) fn body_keyboard_scroll<S: 'static>(mut self, label: &'static str) -> Self {
         let key = format!("{}-body", self.key);
-        self.body_keyboard_scroll = Some(Box::new(move |body| keyboard_scroll::<S>(body, key, label)));
+        self.body_keyboard_scroll =
+            Some(Box::new(move |body| keyboard_scroll::<S>(body, key, label)));
         self
     }
 
@@ -295,19 +309,24 @@ impl Dialog {
     /// Opt into HTML-style Enter only on this dialog's focused header Close.
     /// Does not install a default button or change any other dialog's keys.
     pub(crate) fn on_close_tx_with_focused_enter<S: 'static>(
-        self, f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+        self,
+        f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
     ) -> Self {
         self.bind_close_tx(true, f)
     }
 
     fn bind_close_tx<S: 'static>(
-        mut self, keyboard_close: bool, f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+        mut self,
+        keyboard_close: bool,
+        f: impl Fn(&mut S, &mut Tx) + Clone + 'static,
     ) -> Self {
         let button = f.clone();
         self.dismiss = if keyboard_close {
             let close_key = format!("{}-close", self.key);
             let activated = f.clone();
-            Some(Box::new(move |e| focused_enter(e.on_press_tx(button), close_key, activated)))
+            Some(Box::new(move |e| {
+                focused_enter(e.on_press_tx(button), close_key, activated)
+            }))
         } else {
             Some(Box::new(move |e| e.on_press_tx(button)))
         };
@@ -342,19 +361,15 @@ impl Dialog {
             .lh(20.0),
             None => k.ty.ui_medium.lh(20.0),
         };
-        let mut title = col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(2.0)
-            .child(
-                text(self.title.clone())
-                    .key(format!("{}-title", self.key))
-                    .font(title_font)
-                    .color(k.c.text_base)
-                    // React's `truncate`: one line with an ellipsis instead of
-                    // a hard cut at the panel's edge.
-                    .truncate(),
-            );
+        let mut title = col().grow(1.0).min_w(0.0).gap(2.0).child(
+            text(self.title.clone())
+                .key(format!("{}-title", self.key))
+                .font(title_font)
+                .color(k.c.text_base)
+                // React's `truncate`: one line with an ellipsis instead of
+                // a hard cut at the panel's edge.
+                .truncate(),
+        );
         if let Some(description) = self.description.clone() {
             title = title.child(
                 text(description)
@@ -371,6 +386,7 @@ impl Dialog {
             .w_full()
             .px(self.header_pad.0)
             .py(self.header_pad.1)
+            .gap(12.0)
             .child(title)
             .children(dismiss);
         let header = if self.dividers {
@@ -378,7 +394,11 @@ impl Dialog {
         } else {
             header
         };
-        let header = if self.description.is_some() { header.items_start() } else { header.items_center() };
+        let header = if self.description.is_some() {
+            header.items_start()
+        } else {
+            header.items_center()
+        };
 
         // A panel with a height of its own bounds the body, which grows into
         // the leftover and scrolls. A fitted panel is as tall as its content,
@@ -457,11 +477,12 @@ impl Dialog {
             ),
             None => panel.child(content),
         };
-        panel = match (self.fit, self.height) {
-            (true, _) => panel,
-            (false, Some(height)) => panel.h(height),
-            (false, None) if self.fill => panel.h_full(),
-            (false, None) => panel.h(PANEL_HEIGHT),
+        panel = match (self.fit, self.height, self.viewport_height) {
+            (true, _, _) => panel,
+            (false, Some(height), _) => panel.h(height),
+            (false, None, Some(fraction)) => panel.h_frac(fraction),
+            (false, None, None) if self.fill => panel.h_full(),
+            (false, None, None) => panel.h(PANEL_HEIGHT),
         };
         if let Some(max) = self.max_height {
             panel = panel.max_h(max);
@@ -487,7 +508,12 @@ impl Dialog {
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .padding(LAYER_PAD)
+                .px(LAYER_PAD)
+                .py(if self.viewport_height.is_some() {
+                    0.0
+                } else {
+                    LAYER_PAD
+                })
                 .center()
                 .child(panel),
         );
@@ -496,7 +522,9 @@ impl Dialog {
 
 /// Give a focused dialog or toolbar button HTML-style Return activation.
 pub(crate) fn focused_enter<S: 'static>(
-    el: El, key: String, action: impl Fn(&mut S, &mut Tx) + 'static,
+    el: El,
+    key: String,
+    action: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     el.on_key(move |state: &mut S, event, tx| {
         if event.key != rune::Key::Enter
@@ -517,8 +545,11 @@ pub(crate) fn focused_enter<S: 'static>(
 pub(crate) fn keyboard_scroll<S: 'static>(viewport: El, key: String, label: &'static str) -> El {
     use rune::Key::{End, Home, PageDown, PageUp};
 
-    viewport.role("region").label(label).focusable(true).on_key(
-        move |_state: &mut S, event, tx| {
+    viewport
+        .role("region")
+        .label(label)
+        .focusable(true)
+        .on_key(move |_state: &mut S, event, tx| {
             if event.mods != rune::Mods::default() || tx.focused() != Some(key.as_str()) {
                 return false;
             }
@@ -530,6 +561,5 @@ pub(crate) fn keyboard_scroll<S: 'static>(viewport: El, key: String, label: &'st
                 _ => return false,
             }
             true
-        },
-    )
+        })
 }

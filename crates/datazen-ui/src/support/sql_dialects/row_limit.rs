@@ -11,10 +11,9 @@
 use super::strategy::{RowLimitPlacement, SqlDialectStrategy};
 
 /// The standard cap: `LIMIT n` at the end of the statement.
-pub const LIMIT_ROW_LIMIT: super::strategy::RowLimitShape =
-    super::strategy::RowLimitShape {
-        placement: RowLimitPlacement::Trailing,
-        clause: limit_clause,
+pub const LIMIT_ROW_LIMIT: super::strategy::RowLimitShape = super::strategy::RowLimitShape {
+    placement: RowLimitPlacement::Trailing,
+    clause: limit_clause,
 };
 
 /// `LIMIT_ROW_LIMIT.clause`.
@@ -46,11 +45,27 @@ pub fn build_row_limited_select(
     let shape = strategy
         .map(|s| s.row_limit_shape())
         .unwrap_or(LIMIT_ROW_LIMIT);
-    let head = if parts.distinct { "SELECT DISTINCT" } else { "SELECT" };
+    let head = if parts.distinct {
+        "SELECT DISTINCT"
+    } else {
+        "SELECT"
+    };
     let columns = parts.columns.join(", ");
     if shape.placement == RowLimitPlacement::SelectList {
-        format!("{} {} {} FROM {}", head, (shape.clause)(parts.limit), columns, parts.table)
+        format!(
+            "{} {} {} FROM {}",
+            head,
+            (shape.clause)(parts.limit),
+            columns,
+            parts.table
+        )
     } else {
-        format!("{} {} FROM {} {}", head, columns, parts.table, (shape.clause)(parts.limit))
+        format!(
+            "{} {} FROM {} {}",
+            head,
+            columns,
+            parts.table,
+            (shape.clause)(parts.limit)
+        )
     }
 }

@@ -61,26 +61,47 @@ fn current(state: &AppState) -> Option<(Owner, &StepExecutionResult)> {
     if state.workflow_step_chart.contains(&step.step_id) {
         return None;
     }
-    Some((Owner { panel: panel.id().to_owned(), step_index, step_id: step.step_id.clone() }, step))
+    Some((
+        Owner {
+            panel: panel.id().to_owned(),
+            step_index,
+            step_id: step.step_id.clone(),
+        },
+        step,
+    ))
 }
 
 fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, Feedback> {
     struct Budget(usize);
     impl std::io::Write for Budget {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 = self.0.checked_sub(bytes.len())
+            self.0 = self
+                .0
+                .checked_sub(bytes.len())
                 .ok_or_else(|| std::io::Error::other("Workflow export size"))?;
             Ok(bytes.len())
         }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     serde_json::to_writer(Budget(INPUT_LIMIT), &step.result).map_err(|_| Feedback::TooLarge)?;
     let raw = step.result.as_ref().ok_or(Feedback::Unavailable)?;
-    let view = raw.get("rows").filter(|slot| slot.is_object()).unwrap_or(raw);
-    let raw_rows = view.get("rows").and_then(serde_json::Value::as_array).ok_or(Feedback::Unavailable)?;
+    let view = raw
+        .get("rows")
+        .filter(|slot| slot.is_object())
+        .unwrap_or(raw);
+    let raw_rows = view
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .ok_or(Feedback::Unavailable)?;
     let fields = extract_step_column_names(view);
-    if raw_rows.len().checked_mul(fields.len()).is_none_or(|cells| cells > 262_144) {
+    if raw_rows
+        .len()
+        .checked_mul(fields.len())
+        .is_none_or(|cells| cells > 262_144)
+    {
         return Err(Feedback::TooLarge);
     }
     if raw_rows.first().is_some_and(serde_json::Value::is_object) {
@@ -97,18 +118,23 @@ fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, Feedback> {
         .filter(|statement| !statement.columns.is_empty() && !statement.rows.is_empty())
         .ok_or(Feedback::Unavailable)?;
     let columns: Vec<_> = statement.columns.into_iter().map(|c| c.name).collect();
-    let rows = statement.rows.into_iter().map(|mut row| {
-        // Same column count as the rendered table: absent cells are blank
-        // and any values beyond the displayed columns are not exported.
-        row.resize_with(columns.len(), || None);
-        row.into_iter().map(Option::unwrap_or_default).collect()
-    }).collect();
+    let rows = statement
+        .rows
+        .into_iter()
+        .map(|mut row| {
+            // Same column count as the rendered table: absent cells are blank
+            // and any values beyond the displayed columns are not exported.
+            row.resize_with(columns.len(), || None);
+            row.into_iter().map(Option::unwrap_or_default).collect()
+        })
+        .collect();
     Ok(WorkflowCsvTable { columns, rows })
 }
 
 pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
     let busy = state.workflow_csv.picking.is_some() || state.workflow_csv.saving.is_some();
-    current(state).map(|(owner, _)| owner)
+    current(state)
+        .map(|(owner, _)| owner)
         .filter(|_| state.desktop.supports_workflow_csv())
         .map(|owner| {
             let button = Button::new(format!("{} CSV", t("export.export")))
@@ -118,7 +144,9 @@ pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
                 .help("Choose a new .csv file. Existing files are not overwritten.")
                 .build(k)
                 .key("workflow-result-export-csv");
-            if busy { button } else {
+            if busy {
+                button
+            } else {
                 button.on_press_tx(move |s: &mut AppState, tx| begin(s, tx, &owner))
             }
         })
@@ -126,19 +154,27 @@ pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
 
 pub(super) fn status(state: &AppState, k: &Kit) -> Option<El> {
     state.workflow_csv.feedback.as_ref().map(|status| {
-        text(status.message().to_owned()).role("status").key("workflow-result-export-csv-status")
-            .font(k.ty.text_xsmall).color(k.c.text_muted)
+        text(status.message().to_owned())
+            .role("status")
+            .key("workflow-result-export-csv-status")
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted)
     })
 }
 
 fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
-    if state.workflow_csv.picking.is_some() || state.workflow_csv.saving.is_some()
+    if state.workflow_csv.picking.is_some()
+        || state.workflow_csv.saving.is_some()
         || !state.desktop.supports_workflow_csv()
     {
         return;
     }
-    let Some((current_owner, step)) = current(state) else { return };
-    if &current_owner != owner { return; }
+    let Some((current_owner, step)) = current(state) else {
+        return;
+    };
+    if &current_owner != owner {
+        return;
+    }
     let table = match snapshot(step) {
         Ok(table) => table,
         Err(error) => {
@@ -146,7 +182,9 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
             return;
         }
     };
-    let Some(id) = state.workflow_csv.sequence.checked_add(1) else { return };
+    let Some(id) = state.workflow_csv.sequence.checked_add(1) else {
+        return;
+    };
     state.workflow_csv.sequence = id;
     state.workflow_csv.picking = Some(id);
     state.workflow_csv.feedback = None;
@@ -154,18 +192,29 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
         title: "Save loaded Workflow rows as a new CSV file".into(),
         file_name: Some("workflow_result.csv".into()),
         ..Default::default()
-    }.filter("CSV", &["csv"]);
+    }
+    .filter("CSV", &["csv"]);
     tx.save_file(options, move |state: &mut AppState, answer, _| {
-        if state.workflow_csv.picking != Some(id) { return; }
+        if state.workflow_csv.picking != Some(id) {
+            return;
+        }
         state.workflow_csv.picking = None;
-        let Some((owner, step)) = current(state) else { return };
-        if owner != current_owner { return; }
+        let Some((owner, step)) = current(state) else {
+            return;
+        };
+        if owner != current_owner {
+            return;
+        }
 
         match answer {
             Ok(Some(destination)) => {
-                if !snapshot(step).is_ok_and(|now| now == table) { return; }
+                if !snapshot(step).is_ok_and(|now| now == table) {
+                    return;
+                }
                 if state.desktop.begin_job(AdapterJob::SaveWorkflowCsv {
-                    export_id: id, table, destination,
+                    export_id: id,
+                    table,
+                    destination,
                 }) {
                     // The user-confirmed picker answer is the commit point.
                     state.workflow_csv.saving = Some(id);
@@ -197,7 +246,9 @@ impl AppState {
     }
 
     pub(crate) fn finish_workflow_csv(&mut self, export_id: u64, result: Result<(), String>) {
-        if self.workflow_csv.saving != Some(export_id) { return; }
+        if self.workflow_csv.saving != Some(export_id) {
+            return;
+        }
         self.workflow_csv.saving = None;
         if self.workflow_csv.feedback.is_some() && current(self).is_some() {
             self.workflow_csv.feedback = Some(match result {
@@ -217,10 +268,14 @@ mod localization_tests {
     #[test]
     fn retained_workflow_csv_status_resolves_in_the_view_language() {
         let delivered = Feedback::Saved;
-        assert_eq!(with_language(BuiltinLanguage::English, || delivered.message()),
-                   "Export completed successfully");
-        assert_eq!(with_language(BuiltinLanguage::SimplifiedChinese, || delivered.message()),
-                   "导出成功");
+        assert_eq!(
+            with_language(BuiltinLanguage::English, || delivered.message()),
+            "Export completed successfully"
+        );
+        assert_eq!(
+            with_language(BuiltinLanguage::SimplifiedChinese, || delivered.message()),
+            "导出成功"
+        );
         let worker_unavailable = Feedback::WorkerUnavailable;
         let errors = [
             "Choose a new .csv file.",
@@ -229,19 +284,25 @@ mod localization_tests {
             "The result export worker did not start.",
         ];
         for language in [BuiltinLanguage::English, BuiltinLanguage::SimplifiedChinese] {
-            assert_eq!(with_language(language, || worker_unavailable.message()),
-                       "The workflow export worker did not start.");
+            assert_eq!(
+                with_language(language, || worker_unavailable.message()),
+                "The workflow export worker did not start."
+            );
             for error in errors {
                 let status = Feedback::HostError(error.to_owned());
                 assert_eq!(with_language(language, || status.message()), error);
             }
         }
         let failures = [
-            Feedback::TooLarge, Feedback::Unavailable, Feedback::PickerUnavailable,
+            Feedback::TooLarge,
+            Feedback::Unavailable,
+            Feedback::PickerUnavailable,
         ];
         for status in failures {
-            assert_ne!(with_language(BuiltinLanguage::English, || status.message()),
-                       with_language(BuiltinLanguage::SimplifiedChinese, || status.message()));
+            assert_ne!(
+                with_language(BuiltinLanguage::English, || status.message()),
+                with_language(BuiltinLanguage::SimplifiedChinese, || status.message())
+            );
         }
     }
 }

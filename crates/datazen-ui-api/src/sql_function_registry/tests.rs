@@ -33,9 +33,7 @@ fn common_ansi_functions_are_exact() {
     assert_eq!(functions.len(), 9);
     assert_eq!(
         names(functions),
-        [
-            "COUNT", "SUM", "AVG", "MIN", "MAX", "COALESCE", "NULLIF", "CAST", "CONCAT"
-        ]
+        ["COUNT", "SUM", "AVG", "MIN", "MAX", "COALESCE", "NULLIF", "CAST", "CONCAT"]
     );
     assert_eq!(COMMON_FUNCTION_NAMES.len(), 9);
     assert_eq!(functions[0].description, "Count rows or non-null values");
@@ -93,14 +91,17 @@ fn absent_dialect_collects_all_driver_functions_deduped_by_name_and_arity() {
 #[test]
 fn direct_canonical_and_normalized_lookups_win() {
     let registry: DriverFunctionRegistry = vec![
-        (
-            "postgresql".to_owned(),
-            meta(None, vec![f("PG_FN", 0)]),
-        ),
+        ("postgresql".to_owned(), meta(None, vec![f("PG_FN", 0)])),
         ("cockroach".to_owned(), meta(None, vec![f("AliasFn", 0)])),
     ];
-    assert_eq!(names(&get_driver_functions(Some("postgres"), &registry)), ["PG_FN"]);
-    assert_eq!(names(&get_driver_functions(Some("Cockroach"), &registry)), ["PG_FN"]);
+    assert_eq!(
+        names(&get_driver_functions(Some("postgres"), &registry)),
+        ["PG_FN"]
+    );
+    assert_eq!(
+        names(&get_driver_functions(Some("Cockroach"), &registry)),
+        ["PG_FN"]
+    );
 
     let normalized_only: DriverFunctionRegistry =
         vec![("cockroach".to_owned(), meta(None, vec![f("AliasFn", 0)]))];
@@ -116,7 +117,10 @@ fn sql_dialect_family_match_is_the_second_resolution_step() {
         "duckdb".to_owned(),
         meta(Some("PostgreSQL"), vec![f("DuckFn", 0)]),
     )];
-    assert_eq!(names(&get_driver_functions(Some("pg"), &registry)), ["DuckFn"]);
+    assert_eq!(
+        names(&get_driver_functions(Some("pg"), &registry)),
+        ["DuckFn"]
+    );
 }
 
 #[test]
@@ -187,5 +191,8 @@ fn crate_root_reexports_the_function_registry_surface() {
     assert_eq!(crate::common_functions().len(), 9);
     assert_eq!(crate::resolve_dialect_family("mssql"), "sqlserver");
     assert_eq!(crate::get_function_entries(None, &Vec::new()).len(), 9);
-    assert_eq!(crate::build_function_completions(None, &Vec::new()).len(), 9);
+    assert_eq!(
+        crate::build_function_completions(None, &Vec::new()).len(),
+        9
+    );
 }

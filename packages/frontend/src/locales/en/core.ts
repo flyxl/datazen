@@ -178,6 +178,11 @@ const pack = {
   'extensions.page.groupTheme': 'Themes',
   'extensions.install.confirm': 'Install',
   'extensions.install.installing': 'Installing…',
+  'extensions.sessionApproval.title': 'Allow extension database session?',
+  'extensions.sessionApproval.defaultSchema': 'default',
+  'extensions.sessionApproval.message':
+    '{wapp} requests a dedicated session on {connection} / {database} / schema {schema}. It can run SQL and retain session state until closed or expired. Allow this session?',
+  'extensions.sessionApproval.allow': 'Allow',
   'common.dataSync': 'Data Sync',
   'action.workflow': 'Workflow',
   'action.dashboard': 'Dashboards',
@@ -189,11 +194,14 @@ const pack = {
   'appData.importConfirmMessage':
     'This will overwrite all application data. Existing log files will be preserved. Backups do not include the encryption key — passwords remain usable only when restoring on this machine (or one with the same key). Continue?',
   'common.importFailed': 'Import failed',
-  'appData.nativeImportConfirm': 'Importing replaces saved connections, preferences, and other application settings with those in the ZIP. Local databases, logs, and encryption keys stay in place. Saved credentials require the matching keys. DataZen will restart to apply the import.',
+  'appData.nativeImportConfirm':
+    'Importing replaces saved connections, preferences, and other application settings with those in the ZIP. Local databases, logs, and encryption keys stay in place. Saved credentials require the matching keys. DataZen will restart to apply the import.',
   'appData.nativeRestored': 'App data imported successfully.',
   'appData.nativeRestarting': 'Restarting DataZen…',
-  'appData.nativeInvalidArchive': 'The ZIP does not contain supported DataZen Native app data or is damaged.',
-  'appData.nativeKeyUnavailable': 'DataZen could not decrypt saved credentials with the current encryption keys.',
+  'appData.nativeInvalidArchive':
+    'The ZIP does not contain supported DataZen Native app data or is damaged.',
+  'appData.nativeKeyUnavailable':
+    'DataZen could not decrypt saved credentials with the current encryption keys.',
   'appData.nativeInsideProfile': 'Choose a ZIP destination outside the application data folder.',
   'appData.backupKeyTitle': 'Back Up Encryption Key',
   'appData.backupKeyMessage':

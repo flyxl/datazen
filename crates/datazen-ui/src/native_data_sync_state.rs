@@ -2,27 +2,33 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{
     native_data_sync::{
-        ApplyResult, Comparison, Operation, Page, Preview, Request, Response, TableEditorMetadata,
-        TablePair, PAGE_SIZE,
+        ApplyJobReceipt, ApplyResult, Comparison, MappingInspection, Operation, Page, Preview,
+        Request, Response, TableEditorMetadata, TablePair, PAGE_SIZE,
     },
     native_transfer_scope::SourceSelection,
     AdapterJob, DataSyncExecutionOutcome,
 };
 
-use crate::{i18n::t, native_transfer_state::MigrationStep, state_def::AppState};
+use crate::{
+    i18n::t, native_transfer_state::MigrationStep, state_def::AppState,
+    views::data_sync::TableDiffFilter,
+};
 use rune::Tx;
 
 #[derive(Default)]
 pub(crate) struct FormalSync {
     pub comparison: Option<Comparison>,
+    pub mapping_inspections: Option<Vec<MappingInspection>>,
     pub page: Option<Page>,
     pub preview: Option<Preview>,
     pub result: Option<ApplyResult>,
+    pub active_job: Option<ApplyJobReceipt>,
     pub selected: BTreeSet<usize>,
     pub table: Option<String>,
     pub filter: Option<Operation>,
     pub sql_filter: Option<Operation>,
     pub table_search: rune::TextEdit,
+    pub table_filter: TableDiffFilter,
     pub operation_error: Option<OperationError>,
     pub scope_table: Option<TablePair>,
     pub scope_metadata: Option<TableEditorMetadata>,
@@ -42,6 +48,7 @@ pub(crate) struct OperationError {
 }
 
 enum RequestKind {
+    InspectMappings,
     Inspect(TablePair),
     Compare,
     Page {
@@ -54,12 +61,28 @@ enum RequestKind {
 }
 
 impl FormalSync {
+    pub fn comparing(&self) -> bool {
+        matches!(self.pending, Some(RequestKind::Compare))
+    }
+
+    pub fn inspecting_mappings(&self) -> bool {
+        matches!(self.pending, Some(RequestKind::InspectMappings))
+    }
+
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
 
     pub fn applying(&self) -> bool {
         matches!(self.pending, Some(RequestKind::Apply))
+    }
+
+    pub fn recomparing(&self) -> bool {
+        self.applying()
+            && self
+                .active_job
+                .as_ref()
+                .is_some_and(|job| job.kind == "dataSyncPrepare" || !job.state.is_active())
     }
 
     pub fn awaiting_delete_approval(&self) -> bool {
@@ -94,37 +117,73 @@ impl FormalSync {
 }
 
 impl AppState {
-    pub(crate) fn using_formal_sync(&self) -> bool {
-        self.desktop.supports_native_data_sync()
-            && self
-                .native_transfer
-                .source
-                .catalog
+    pub(crate) fn native_sync_target_supported(&self, target_id: &str) -> bool {
+        let Some(source) = self.native_transfer.source.active.as_ref() else {
+            return true;
+        };
+        let profiles = self.visible_connections();
+        let Some(source) = profiles
+            .iter()
+            .find(|profile| profile.id == source.connection_id)
+        else {
+            return true;
+        };
+        profiles
+            .iter()
+            .find(|profile| profile.id == target_id)
+            .is_some_and(|target| {
+                self.desktop
+                    .supports_native_data_sync_pair(&source.engine, &target.engine)
+            })
+    }
+
+    fn native_sync_catalogs(
+        &self,
+    ) -> Option<(
+        &datazen_ui_api::native_transfer::TransferCatalog,
+        &datazen_ui_api::native_transfer::TransferCatalog,
+    )> {
+        fn engine(catalog: &datazen_ui_api::native_transfer::TransferCatalog) -> &str {
+            catalog
+                .sql_scope
                 .as_ref()
-                .zip(self.native_transfer.target.catalog.as_ref())
-                .is_some_and(|(source, target)| {
-                    source.sql_scope.is_some() == target.sql_scope.is_some()
-                })
+                .map_or("sqlite", |scope| scope.engine.as_str())
+        }
+        let native = &self.native_transfer;
+        native
+            .source
+            .catalog
+            .as_ref()
+            .zip(native.target.catalog.as_ref())
+            .filter(|(source, target)| {
+                self.desktop
+                    .supports_native_data_sync_pair(engine(source), engine(target))
+            })
+    }
+
+    pub(crate) fn using_formal_sync(&self) -> bool {
+        self.desktop.supports_native_data_sync() && self.native_sync_catalogs().is_some()
+    }
+
+    pub(crate) fn native_sync_endpoints_ready(&self) -> bool {
+        self.native_sync_catalogs().is_some_and(|(source, target)| {
+            source.identity != target.identity
+                || source
+                    .sql_scope
+                    .as_ref()
+                    .and_then(|scope| scope.schema.as_deref())
+                    != target
+                        .sql_scope
+                        .as_ref()
+                        .and_then(|scope| scope.schema.as_deref())
+        })
     }
 
     pub(crate) fn formal_sync_ready(&self) -> bool {
-        self.using_formal_sync()
-            && self
-                .native_transfer
-                .source
-                .endpoint()
-                .zip(self.native_transfer.target.endpoint())
-                .is_some_and(|(source, target)| {
-                    source.identity != target.identity
-                        || source
-                            .sql_scope
-                            .as_ref()
-                            .and_then(|scope| scope.schema.as_deref())
-                            != target
-                                .sql_scope
-                                .as_ref()
-                                .and_then(|scope| scope.schema.as_deref())
-                })
+        self.desktop.supports_native_data_sync()
+            && self.native_sync_endpoints_ready()
+            && self.native_transfer.source.endpoint().is_some()
+            && self.native_transfer.target.endpoint().is_some()
     }
 
     pub(crate) fn reset_formal_sync(&mut self) {
@@ -134,6 +193,39 @@ impl AppState {
             ..FormalSync::default()
         };
         self.desktop.cancel_native_data_sync();
+    }
+
+    pub(crate) fn inspect_formal_sync_mappings(&mut self, tables: Vec<TablePair>) {
+        if !self.using_formal_sync()
+            || self.native_transfer.sync_recovery_scope.is_some()
+            || self.native_transfer.formal_sync.busy()
+        {
+            return;
+        }
+        let form = &self.native_transfer.formal_sync;
+        if form.mapping_inspections.as_ref().is_some_and(|mappings| {
+            mappings
+                .iter()
+                .map(|mapping| mapping.table.clone())
+                .collect::<Vec<_>>()
+                == tables
+        }) {
+            return;
+        }
+        let Some((source, target)) = self
+            .native_transfer
+            .source
+            .endpoint()
+            .zip(self.native_transfer.target.endpoint())
+        else {
+            return;
+        };
+        self.native_transfer.formal_sync.mapping_inspections = None;
+        self.request_formal_sync(Request::InspectMappings {
+            source,
+            target,
+            tables,
+        });
     }
 
     pub(crate) fn toggle_formal_sync_scope(&mut self, table: TablePair) {
@@ -191,6 +283,7 @@ impl AppState {
         else {
             return;
         };
+        let mapping_inspections = native.formal_sync.mapping_inspections.clone();
         let options = native.profiles.sync_options.clone();
         let scopes = tables
             .iter()
@@ -201,6 +294,7 @@ impl AppState {
             })
             .collect::<Result<BTreeMap<_, _>, _>>();
         self.reset_formal_sync();
+        self.native_transfer.formal_sync.mapping_inspections = mapping_inspections;
         let scopes = match scopes {
             Ok(scopes) => scopes,
             Err(error) => {
@@ -231,6 +325,15 @@ impl AppState {
             return;
         };
         if form.busy() {
+            return;
+        }
+        if comparison
+            .incompatible
+            .iter()
+            .any(|pair| pair.source_table == table)
+        {
+            form.table = Some(table);
+            form.page = None;
             return;
         }
         let plan = comparison.plan.clone();
@@ -427,6 +530,15 @@ impl AppState {
         }
     }
 
+    pub(crate) fn cancel_formal_sync_comparison(&mut self, tx: &mut Tx) {
+        if self.native_transfer.formal_sync.comparing() {
+            self.reset_formal_sync();
+            self.native_transfer.step = MigrationStep::Objects;
+            self.desktop.begin_job(AdapterJob::ReadNativeDataSyncJobs);
+            tx.focus("native-sync-compare", true);
+        }
+    }
+
     fn request_formal_sync(&mut self, request: Request) {
         let form = &mut self.native_transfer.formal_sync;
         if form.busy() {
@@ -437,6 +549,7 @@ impl AppState {
         form.cancel_requested = false;
         form.operation_error = None;
         form.pending = Some(match &request {
+            Request::InspectMappings { .. } => RequestKind::InspectMappings,
             Request::InspectTable { table, .. } => RequestKind::Inspect(table.clone()),
             Request::Compare { .. } => RequestKind::Compare,
             Request::Page { table, filter, .. } => RequestKind::Page {
@@ -458,6 +571,22 @@ impl AppState {
         }
     }
 
+    pub(crate) fn update_formal_sync_job(&mut self, epoch: u64, job: ApplyJobReceipt) {
+        let native = &mut self.native_transfer;
+        let form = &mut native.formal_sync;
+        if form.epoch != epoch || !(form.applying() || form.comparing()) {
+            return;
+        }
+        if !job.state.is_active() {
+            record_terminal_job(&mut native.sync_jobs, &job);
+        }
+        if form.comparing() && !job.state.is_active() {
+            form.active_job = None;
+        } else {
+            form.active_job = Some(job);
+        }
+    }
+
     pub(crate) fn finish_formal_sync(&mut self, epoch: u64, result: Result<Response, String>) {
         let native = &mut self.native_transfer;
         let form = &mut native.formal_sync;
@@ -468,14 +597,30 @@ impl AppState {
             return;
         };
         form.cancel_requested = false;
+        form.active_job = None;
         match result {
+            Ok(Response::InspectedMappings(mappings)) => {
+                form.mapping_inspections = Some(mappings);
+            }
             Ok(Response::Inspected(metadata)) => {
                 if form.scope_table.as_ref() == Some(&metadata.table) {
                     form.scope_metadata = Some(metadata);
                 }
             }
             Ok(Response::Compared(comparison)) => {
+                form.table_filter = TableDiffFilter::All;
                 form.selected = comparison.default_rows.iter().copied().collect();
+                let mut comparison = comparison;
+                if let Some(inspections) = &form.mapping_inspections {
+                    for inspection in inspections
+                        .iter()
+                        .filter(|row| row.incompatible_reason.is_some())
+                    {
+                        if !comparison.incompatible.contains(&inspection.table) {
+                            comparison.incompatible.push(inspection.table.clone());
+                        }
+                    }
+                }
                 let table = comparison
                     .tables
                     .first()
@@ -494,6 +639,9 @@ impl AppState {
             }
             Ok(Response::Preview(preview)) => form.preview = Some(preview),
             Ok(Response::Applied(result)) => {
+                if let Some(job) = &result.job {
+                    record_terminal_job(&mut native.sync_jobs, job);
+                }
                 match result.outcome {
                     DataSyncExecutionOutcome::NotStarted => {
                         native.step = MigrationStep::Objects;
@@ -525,6 +673,10 @@ impl AppState {
             Ok(Response::Discarded) => {}
             Err(error) => {
                 let focus = match request {
+                    RequestKind::InspectMappings => {
+                        native.step = MigrationStep::Setup;
+                        "data-sync-next".to_owned()
+                    }
                     RequestKind::Inspect(table) => {
                         form.scope_table = None;
                         format!(
@@ -551,5 +703,14 @@ impl AppState {
                 form.show_error(error, focus);
             }
         }
+    }
+}
+
+fn record_terminal_job(jobs: &mut Vec<ApplyJobReceipt>, job: &ApplyJobReceipt) {
+    if let Some(existing) = jobs.iter_mut().find(|known| known.id == job.id) {
+        *existing = job.clone();
+    } else {
+        jobs.insert(0, job.clone());
+        jobs.truncate(5);
     }
 }

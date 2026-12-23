@@ -40,9 +40,10 @@ use datazen_ui_api::native_kv::{native_kv_driver, KvRead, KvReply, NativeKvDrive
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionDraft,
     ConnectionProbeError, ConnectionProfile, DashboardWidget, DatabaseNode, DesktopAdapter,
-    NativeQueryArtifact, NativeQueryPage, NativeQueryScriptPage, NativeTablePage,
-    NativeTableRowCount, ProgressSnapshot, QueryExecutionStats, SchemaNode, Snippet, TablePage,
-    TableStructure, ValueSearchHit, Workflow, WorkflowStepResult, DESKTOP_NOT_IMPLEMENTED,
+    KeymapAction, KeymapPreset, NativeKeymapSettings, NativeQueryArtifact, NativeQueryPage,
+    NativeQueryScriptPage, NativeTablePage, NativeTableRowCount, ProgressSnapshot,
+    QueryExecutionStats, SchemaNode, Snippet, TablePage, TableStructure, ValueSearchHit, Workflow,
+    WorkflowStepResult, DESKTOP_NOT_IMPLEMENTED,
 };
 use datazen_ui_api::{
     FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef, QueryHistorySnapshot,
@@ -61,56 +62,102 @@ use std::thread;
 /// eleven factory ids, the same set `scripts/resolve-drivers.mjs` names
 /// the basic preset.
 pub(crate) fn host_registry() -> DriverRegistry {
-    DriverRegistry::with_factories(
-        datazen_driver_sqlite::factories()
-            .into_iter()
-            .chain(datazen_driver_postgres::factories())
-            .chain(datazen_driver_mysql::factories())
-            .chain(datazen_driver_redis::factories()),
-    )
-    .expect("the basic driver factories admit at construction")
+    let factories = datazen_driver_sqlite::factories()
+        .into_iter()
+        .chain(datazen_driver_postgres::factories())
+        .chain(datazen_driver_mysql::factories())
+        .chain(datazen_driver_redis::factories());
+    #[cfg(feature = "driver-mongodb")]
+    let factories = factories.chain(datazen_driver_mongodb::factories());
+    DriverRegistry::with_factories(factories)
+        .expect("the basic driver factories admit at construction")
 }
 
+#[path = "live/ai_egress_settings.rs"]
+mod ai_egress_settings;
+#[path = "live/binary_cell_file.rs"]
+mod binary_cell_file;
+#[path = "live/grid_export.rs"]
+mod grid_export;
 #[path = "live_table_targets.rs"]
 mod live_table_targets;
+#[path = "live_table_transaction.rs"]
+mod live_table_transaction;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "live/logging_settings_tests.rs"]
+mod logging_settings_tests;
+#[path = "live/native_ai_workflow_tool_settings.rs"]
+mod native_ai_workflow_tool_settings;
 #[path = "native_kv.rs"]
 mod native_kv;
 #[path = "native_kv_string_search.rs"]
 mod native_kv_string_search;
+#[path = "live/native_mcp_admin.rs"]
+mod native_mcp_admin;
 #[path = "live/navigator_batch_export.rs"]
 mod navigator_batch_export;
-#[path = "live/grid_export.rs"]
-mod grid_export;
+#[path = "live/query_catalog_refresh.rs"]
+mod query_catalog_refresh;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
 #[path = "live/retained_table_time_display.rs"]
 mod retained_table_time_display;
+#[path = "live/value_presentation_settings.rs"]
+mod value_presentation_settings;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-use retained_table_time_display::{port as retained_time_display, Refusal as TimeDisplayReadRefusal};
-#[cfg(all(test, target_os = "linux", feature = "native-retained-table-time-display"))]
+use retained_table_time_display::{
+    port as retained_time_display, Refusal as TimeDisplayReadRefusal,
+};
+#[cfg(all(
+    test,
+    target_os = "linux",
+    feature = "native-retained-table-time-display"
+))]
 #[path = "live/retained_table_time_display_fifo_tests.rs"]
 mod retained_table_time_display_fifo_tests;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
 use datazen_ui_api::native_table_time_display as time_display_dto;
+#[path = "live/native_admin_create.rs"]
+mod native_admin_create;
+#[path = "live/native_close_database.rs"]
+mod native_close_database;
+#[path = "live/native_drop_database.rs"]
+mod native_drop_database;
+#[path = "live/native_drop_relation.rs"]
+mod native_drop_relation;
+#[path = "live/native_drop_schema.rs"]
+mod native_drop_schema;
+#[path = "live/native_truncate_table.rs"]
+mod native_truncate_table;
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
-mod toolbar_clear;
 mod navigator_values;
+mod toolbar_clear;
 use live_table_targets::LiveTableTargets;
+#[cfg(test)]
+#[path = "live/data_browsing_settings_tests.rs"]
+mod data_browsing_settings_tests;
+mod editor_transactions;
+mod fk_prediction;
+#[path = "live_backup_window_port.rs"]
+mod live_backup_window_port;
 #[path = "live_chart_export.rs"]
 mod live_chart_export;
 #[path = "live_csv_import.rs"]
 mod live_csv_import;
+#[path = "live_data_sync.rs"]
+mod live_data_sync;
+#[path = "live_database_transfer.rs"]
+mod live_database_transfer;
+#[path = "live_migration_profiles.rs"]
+mod live_migration_profiles;
 #[path = "live_prompts.rs"]
 mod live_prompts;
 #[path = "live_query_command.rs"]
 mod live_query_command;
-mod fk_prediction;
-mod editor_transactions;
-#[path = "native_ai_chat.rs"]
-mod native_ai_chat;
-mod table_toolbar;
 #[path = "live_query_export.rs"]
 mod live_query_export;
+#[path = "live_reference_preview.rs"]
+mod live_reference_preview;
 #[cfg(all(
     feature = "native-query-regex",
     target_os = "linux",
@@ -119,6 +166,8 @@ mod live_query_export;
 ))]
 #[path = "live_regex.rs"]
 mod live_regex;
+#[path = "live_restore.rs"]
+mod live_restore;
 #[path = "live_result_write.rs"]
 mod live_result_write;
 #[cfg(feature = "native-sql-formatter")]
@@ -126,43 +175,37 @@ mod live_result_write;
 mod live_sql_format;
 #[path = "live_sql_transfer.rs"]
 mod live_sql_transfer;
-#[path = "live_transfer_sql_file.rs"]
-mod live_transfer_sql_file;
-#[path = "live_database_transfer.rs"]
-mod live_database_transfer;
 #[path = "live_sqlite_script.rs"]
 mod live_sqlite_script;
-#[path = "live_data_sync.rs"]
-mod live_data_sync;
 #[path = "live_sync.rs"]
 mod live_sync;
 #[path = "live_sync_child.rs"]
 mod live_sync_child;
-#[path = "live_backup_window_port.rs"]
-mod live_backup_window_port;
-#[path = "live_migration_profiles.rs"]
-mod live_migration_profiles;
-#[path = "live_reference_preview.rs"]
-mod live_reference_preview;
 #[path = "live_sync_recovery.rs"]
 mod live_sync_recovery;
 #[path = "live_transfer.rs"]
 mod live_transfer;
 #[path = "live_transfer_scope.rs"]
 mod live_transfer_scope;
+#[path = "live_transfer_sql_file.rs"]
+mod live_transfer_sql_file;
+#[path = "native_ai_chat.rs"]
+mod native_ai_chat;
 #[path = "live/query_dashboard.rs"]
 mod query_dashboard;
-pub(crate) mod report_monitor;
 #[cfg(test)]
 #[path = "live/query_dashboard_tests.rs"]
 mod query_dashboard_tests;
-use datazen_ui_api::native_migration_profiles as migration_profiles;
+pub(crate) mod report_monitor;
+mod table_toolbar;
 use datazen_ui_api::native_csv_import::{CsvImportChoice, CsvImportReview, ImportWrite};
+use datazen_ui_api::native_migration_profiles as migration_profiles;
 #[path = "live_query_tool_metadata.rs"]
 mod live_query_tool_metadata;
-use datazen_ui_api::native_query_tool_metadata::{ReadError as QueryToolReadError,
-    ReadReceiver as QueryToolReadReceiver, ReadReply as QueryToolReadReply,
-    ReadRequest as QueryToolReadRequest};
+use datazen_ui_api::native_query_tool_metadata::{
+    ReadError as QueryToolReadError, ReadReceiver as QueryToolReadReceiver,
+    ReadReply as QueryToolReadReply, ReadRequest as QueryToolReadRequest,
+};
 use datazen_ui_api::native_transfer::{
     NativeSchemaDiff, NativeSyncPreview, NativeTransferRequest, SqliteReadComparison,
     TransferCatalog, TransferChoice, TransferSide,
@@ -189,6 +232,10 @@ enum NativeWorkflowWidgetJob {
 
 /// A job on the worker's channel, with the generation the UI expects back.
 enum HostJob {
+    NativeMcpClient {
+        epoch: u64,
+        action: datazen_ui_api::NativeMcpClientAction,
+    },
     ReadQueryTool {
         request: QueryToolReadRequest,
         reply: std::sync::mpsc::SyncSender<QueryToolReadReply>,
@@ -208,9 +255,12 @@ enum HostJob {
         page_size: u32,
         default_order: NativeTableDefaultOrder,
         count_strategy: Option<datazen_driver_api::CountStrategy>,
-        sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>,
-        raw_preview: Option<String> },
-    #[cfg(target_os = "linux")]
+        sort: Option<ColumnSort>,
+        filter: Option<ColumnFilter>,
+        structured: Vec<datazen_ui_api::FilterCondition>,
+        raw_preview: Option<String>,
+    },
+    #[cfg(unix)]
     QueryRetention(
         datazen_ui_api::native_query_retention::Owner,
         datazen_ui_api::native_query_retention::Request,
@@ -252,6 +302,51 @@ enum HostJob {
         datazen_ui_api::native_navigator_objects::Request,
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_navigator_objects::Reply, String>>,
     ),
+    DescribeAdminCreate {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        command: String,
+        reply: std::sync::mpsc::Sender<
+            Result<datazen_ui_api::native_admin_create::Definition, String>,
+        >,
+    },
+    SubmitAdminCreate {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        command: String,
+        input: Vec<(String, String)>,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    DropDatabase {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        database: String,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    CloseDatabase {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        database: String,
+        reply: std::sync::mpsc::Sender<Result<bool, String>>,
+    },
+    DropSchema {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        database: String,
+        schema: String,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    DropRelation {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+        kind: datazen_ui_api::NativeRelationKind,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    TruncateTable {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
     DetachedSync(live_sync_child::Envelope),
     NativePrompts {
         epoch: u64,
@@ -313,6 +408,9 @@ enum HostJob {
         review: CsvImportReview,
         write: Option<ImportWrite>,
     },
+    RetireEditedConnection {
+        id: String,
+    },
     ProbeConnection {
         request_id: u64,
         config: datazen_driver_api::ConnectionConfig,
@@ -346,6 +444,11 @@ enum HostJob {
         generation: u32,
         id: String,
     },
+    RefreshQueryCompletion {
+        serial: u64,
+        connection_id: String,
+        session: QueuedSqlAdmission,
+    },
     ValueSearch {
         generation: u32,
         session: QueuedSqlAdmission,
@@ -370,6 +473,12 @@ enum HostJob {
         filter: Option<ColumnFilter>,
         structured: Vec<datazen_ui_api::FilterCondition>,
     },
+    TableTransaction {
+        generation: u32,
+        table: String,
+        session: QueuedSqlAdmission,
+        operation: datazen_ui_api::native_table_transaction::Operation,
+    },
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     ReadRetainedTableTimeDisplay(time_display_dto::Candidate),
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -377,10 +486,33 @@ enum HostJob {
     /// One table's structure, four reads in one job (E1): the schema
     /// (columns, indexes, foreign keys) and the DDL, over the live session
     /// the worker owns.
-    ReadBoundTable { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, page: u32, page_size: u32, sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>, value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate> },
-    ReadBoundStructure { generation: u32, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
-    ReadQueryCompletionColumns { serial: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget },
-    ReadColumnStats { revision: u64, session: QueuedSqlAdmission, target: datazen_ui_api::NativeStructureTarget, column: String },
+    ReadBoundTable {
+        generation: u32,
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+        page: u32,
+        page_size: u32,
+        sort: Option<ColumnSort>,
+        filter: Option<ColumnFilter>,
+        structured: Vec<datazen_ui_api::FilterCondition>,
+        value_search: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
+    },
+    ReadBoundStructure {
+        generation: u32,
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+    },
+    ReadQueryCompletionColumns {
+        serial: u64,
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+    },
+    ReadColumnStats {
+        revision: u64,
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+        column: String,
+    },
     ReadErCatalog {
         request: datazen_ui_api::native_er_catalog::Request,
         reply: std::sync::mpsc::Sender<datazen_ui_api::native_er_catalog::Reply>,
@@ -391,12 +523,44 @@ enum HostJob {
         session: QueuedSqlAdmission,
         table: String,
     },
+    DescribeCreateTable {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        reply: std::sync::mpsc::Sender<Result<datazen_ui_api::native_create_table::Setup, String>>,
+    },
+    SubmitCreateTable {
+        session: QueuedSqlAdmission,
+        request: datazen_ui_api::native_create_table::Request,
+        reviewed: datazen_ui_api::native_create_table::Preview,
+        revision: u64,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    PreviewCreateTable {
+        session: QueuedSqlAdmission,
+        request: datazen_ui_api::native_create_table::Request,
+        reply:
+            std::sync::mpsc::Sender<Result<datazen_ui_api::native_create_table::Preview, String>>,
+    },
+    ChangeStructure {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+        revision: u64,
+        change: column_change::Change,
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     RunNativeLegacyDashboardReport(legacy_dashboard_report::Job),
-    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
     RunNativeIntegerTable(legacy_dashboard_report::stock::Packet),
     RefreshNativeDashboardQuery(datazen_ui_api::NativeDashboardQueryRefresh),
-    RefreshNativeDashboardSql { generation: u32, id: u64 },
+    RefreshNativeDashboardSql {
+        generation: u32,
+        id: u64,
+    },
     /// One widget's chart bars (E2): the widget's query runs over the live
     /// session the worker owns.
     WidgetBars {
@@ -417,9 +581,20 @@ enum HostJob {
         batch: datazen_ui_api::CellEditBatch,
         review: Option<datazen_ui_api::CellEditReview>,
     },
-    PreviewCells { nonce: u32, session: QueuedSqlAdmission, batch: datazen_ui_api::CellEditBatch },
-    DeleteHistoryRow { request: u64, id: String },
-    SaveHistorySql { export_id: u64, body: String, destination: std::path::PathBuf },
+    PreviewCells {
+        nonce: u32,
+        session: QueuedSqlAdmission,
+        batch: datazen_ui_api::CellEditBatch,
+    },
+    DeleteHistoryRow {
+        request: u64,
+        id: String,
+    },
+    SaveHistorySql {
+        export_id: u64,
+        body: String,
+        destination: std::path::PathBuf,
+    },
     SaveWorkflowCsv {
         export_id: u64,
         table: datazen_ui_api::WorkflowCsvTable,
@@ -429,10 +604,23 @@ enum HostJob {
     ReleaseNativeQueryResult {
         execution_id: String,
     },
+    #[cfg(unix)]
+    ProbeNativeTunnel {
+        epoch: u64,
+        selection: crate::live_tunnels::probe::Selection,
+        host: String,
+        port: u16,
+    },
     SaveNativeChart {
-        result_id: u32,
+        owner: datazen_ui_api::NativeChartExportOwner,
         png: bool,
         svg: String,
+        destination: PathBuf,
+    },
+    SavePublishedQueryArtifact {
+        partial_confirmed: bool,
+        result_id: u32,
+        artifact_id: String,
         destination: PathBuf,
     },
     SaveNativeQueryExport {
@@ -467,10 +655,16 @@ enum HostJob {
         tab: u32,
         confirmation: Option<editor_transactions::Confirmation>,
     },
+    RollbackEditorTransaction {
+        tab: u32,
+        pin: editor_transactions::Pin,
+        reply: std::sync::mpsc::Sender<bool>,
+    },
     RunQuery {
         generation: u32,
         session: QueuedSqlAdmission,
         sql: String,
+        history_sql: Option<String>,
         stop: Arc<std::sync::atomic::AtomicBool>,
         script: bool,
         target: Option<datazen_ui_api::NativeQueryDatabase>,
@@ -495,8 +689,16 @@ type StructureFkSidecar = (
 
 /// A finished job on the answer channel.
 enum HostAnswer {
+    NativeMcpClient {
+        epoch: u64,
+        action: datazen_ui_api::NativeMcpClientAction,
+        result: Result<datazen_ui_api::NativeMcpClientSnapshot, String>,
+    },
     DashboardScheduleUpdated,
-    DashboardNotification { title: String, body: String },
+    DashboardNotification {
+        title: String,
+        body: String,
+    },
 
     TableReadPreview {
         epoch: u64,
@@ -575,6 +777,11 @@ enum HostAnswer {
         id: String,
         catalog: Result<Catalog, String>,
     },
+    QueryCompletionRefreshed {
+        serial: u64,
+        connection_id: String,
+        result: Result<Catalog, String>,
+    },
     ValueSearched {
         generation: u32,
         hits: Result<Vec<ValueSearchHit>, String>,
@@ -587,6 +794,10 @@ enum HostAnswer {
         generation: u32,
         page: Result<NativeTablePage, String>,
     },
+    TableTransaction {
+        generation: u32,
+        snapshot: datazen_ui_api::native_table_transaction::Snapshot,
+    },
     /// One table's four-part structure (or its failure sentence) (E1).
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     RetainedTableTimeDisplay {
@@ -594,11 +805,29 @@ enum HostAnswer {
         result: Result<retained_time_display::Offer, TimeDisplayReadRefusal>,
     },
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    RetainedTableTimeDisplayCommitted { ack: time_display_dto::Ack, committed: bool },
-    BoundTable { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<NativeTablePage, String> },
-    BoundStructure { generation: u32, target: datazen_ui_api::NativeStructureTarget, result: Result<TableStructure, String> },
-    QueryCompletionColumns { serial: u64, target: datazen_ui_api::NativeStructureTarget, result: Result<Vec<String>, String> },
-    ColumnStats { revision: u64, result: Result<datazen_ui_api::native_column_stats::NativeColumnStats, String> },
+    RetainedTableTimeDisplayCommitted {
+        ack: time_display_dto::Ack,
+        committed: bool,
+    },
+    BoundTable {
+        generation: u32,
+        target: datazen_ui_api::NativeStructureTarget,
+        result: Result<NativeTablePage, String>,
+    },
+    BoundStructure {
+        generation: u32,
+        target: datazen_ui_api::NativeStructureTarget,
+        result: Result<TableStructure, String>,
+    },
+    QueryCompletionColumns {
+        serial: u64,
+        target: datazen_ui_api::NativeStructureTarget,
+        result: Result<Vec<String>, String>,
+    },
+    ColumnStats {
+        revision: u64,
+        result: Result<datazen_ui_api::native_column_stats::NativeColumnStats, String>,
+    },
     Structure {
         generation: u32,
         table: String,
@@ -607,7 +836,11 @@ enum HostAnswer {
     },
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     NativeLegacyDashboardReportRan(legacy_dashboard_report::Answer),
-    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
     NativeIntegerTableRan(legacy_dashboard_report::stock::Answer),
     NativeDashboardQueryRefreshed {
         request: datazen_ui_api::NativeDashboardQueryRefresh,
@@ -640,16 +873,22 @@ enum HostAnswer {
     },
     ToolbarQueryHistorySearched {
         generation: u32,
-        result: Result<datazen_ui_api::ToolbarQueryHistorySearchPage, datazen_ui_api::ToolbarQueryHistorySearchError>,
+        result: Result<
+            datazen_ui_api::ToolbarQueryHistorySearchPage,
+            datazen_ui_api::ToolbarQueryHistorySearchError,
+        >,
     },
     ToolbarFavoritesRead {
         generation: u64,
-        result: Result<datazen_ui_api::ToolbarFavoritesSnapshot, datazen_ui_api::ToolbarFavoritesError>,
+        result:
+            Result<datazen_ui_api::ToolbarFavoritesSnapshot, datazen_ui_api::ToolbarFavoritesError>,
     },
     ToolbarHistoryClear {
         epoch: u64,
-        result: Result<datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearOutcome,
-            datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError>,
+        result: Result<
+            datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearOutcome,
+            datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError,
+        >,
     },
     GlobalQueryHistoryRead {
         epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
@@ -666,10 +905,17 @@ enum HostAnswer {
         page: Result<NativeQueryPage, String>,
         execution_stats: Option<QueryExecutionStats>,
         artifact: Option<NativeQueryArtifact>,
+        published: Option<datazen_ui_api::NativePublishedQueryResults>,
         native_block_reason: Option<datazen_ui_api::NativeQueryBlockReason>,
     },
-    HistoryRowDeleted { request: u64, result: Result<u64, String> },
-    HistorySqlSaved { export_id: u64, result: Result<(), String> },
+    HistoryRowDeleted {
+        request: u64,
+        result: Result<u64, String>,
+    },
+    HistorySqlSaved {
+        export_id: u64,
+        result: Result<(), String>,
+    },
     WorkflowCsvSaved {
         export_id: u64,
         result: Result<(), String>,
@@ -678,9 +924,18 @@ enum HostAnswer {
         result_id: u32,
         outcome: datazen_ui_api::NativeQueryEditsOutcome,
     },
+    #[cfg(unix)]
+    NativeTunnelProbeFinished {
+        epoch: u64,
+        result: Result<u64, datazen_ui_api::NativeTunnelProbeError>,
+    },
     NativeChartSaved {
-        result_id: u32,
+        owner: datazen_ui_api::NativeChartExportOwner,
         result: Result<(), String>,
+    },
+    PublishedQueryArtifactSaved {
+        result_id: u32,
+        result: Result<(String, u64), String>,
     },
     NativeQueryExportSaved {
         result_id: u32,
@@ -700,6 +955,7 @@ enum HostAnswer {
 /// reads and N6's commits run over the same session.
 #[derive(Default)]
 struct LiveSession {
+    _tunnel: Option<crate::live_tunnels::route::Lease>,
     redis_config: Option<[u8; 32]>,
     generation: u32,
     kv: Option<(NativeKvDriver, u32)>,
@@ -710,6 +966,7 @@ struct LiveSession {
     /// The configured database passed the live catalog check, or the catalog
     /// offered exactly one namespace; a multi-database fallback is not a choice.
     dashboard_save_database_verified: bool,
+    workspace_sql_file_services: std::collections::HashMap<String, String>,
     dashboard_databases: Vec<String>,
     sqlite_backup_identity: Option<String>,
     // Immutable provenance for this open. Never refresh from the current
@@ -717,9 +974,12 @@ struct LiveSession {
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     opened_report_profile: Option<Arc<crate::store::saved_delete::SavedDeleteTicket>>,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-    retained_report_source: Option<Arc<dyn datazen_driver_api::retained_report::RetainedReportSource>>,
+    retained_report_source:
+        Option<Arc<dyn datazen_driver_api::retained_report::RetainedReportSource>>,
     query_databases: Option<datazen_ui_api::QueryDatabaseContext>,
     table_targets: LiveTableTargets,
+    /// Runtime session shared by the table transaction toolbar and its reads/writes.
+    table_transaction_session: Option<live_table_transaction::ManualSession>,
     /// The connection id the session was opened for (N4's read context).
     connection: Option<String>,
     /// The connection's read-only flag, as opened (N6's commit facts).
@@ -786,11 +1046,17 @@ struct BasicDashboardSqlPreflight {
 }
 
 fn same_basic_dashboard_sql_source(
-    original: &QueuedSqlOwner, original_namespace: &str, original_revision: u64,
-    current: Option<&QueuedSqlOwner>, namespace: Option<&str>, profile_revision: u64,
+    original: &QueuedSqlOwner,
+    original_namespace: &str,
+    original_revision: u64,
+    current: Option<&QueuedSqlOwner>,
+    namespace: Option<&str>,
+    profile_revision: u64,
 ) -> bool {
-    !original_namespace.trim().is_empty() && current == Some(original)
-        && namespace == Some(original_namespace) && profile_revision == original_revision
+    !original_namespace.trim().is_empty()
+        && current == Some(original)
+        && namespace == Some(original_namespace)
+        && profile_revision == original_revision
 }
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -799,33 +1065,36 @@ struct NativeManualReportDraft {
     lease: crate::dashboards::native_widget_edit::ReportLease,
     owner: QueuedSqlOwner,
     main: String,
-    profile: [u8;32],
-    revisions: std::collections::HashMap<String,[u8;32]>,
+    profile: [u8; 32],
+    revisions: std::collections::HashMap<String, [u8; 32]>,
 }
 
-#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 struct NativeCapturedReportDraft {
-    id:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    lease:crate::dashboards::native_widget_edit::ReportLease,
-    owner:QueuedSqlOwner,
-    main:String,
-    profile:[u8;32],
-    sources:std::collections::HashMap<String,(crate::dashboards::CapturedAddSource,[u8;32])>,
+    id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    lease: crate::dashboards::native_widget_edit::ReportLease,
+    owner: QueuedSqlOwner,
+    main: String,
+    profile: [u8; 32],
+    sources: std::collections::HashMap<String, (crate::dashboards::CapturedAddSource, [u8; 32])>,
 }
 
-#[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 struct NativePendingQueryDraft {
-    id:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    lease:crate::dashboards::pending_query_report::PendingLease,
-    owner:QueuedSqlOwner,
-    main:String,
-    profile:[u8;32],
+    id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    lease: crate::dashboards::pending_query_report::PendingLease,
+    owner: QueuedSqlOwner,
+    main: String,
+    profile: [u8; 32],
 }
 
 enum QueuedSqlAdmission {
     Legacy,
     ExactSql(Option<QueuedSqlOwner>),
-    ExactAsk { owner: QueuedSqlOwner, default_database: String },
+    ExactAsk {
+        owner: QueuedSqlOwner,
+        default_database: String,
+    },
     Unavailable,
 }
 
@@ -883,7 +1152,10 @@ impl QueuedSqlAdmission {
             Self::ExactSql(expected) => live
                 .lock()
                 .is_ok_and(|session| &Self::snapshot(&session) == expected),
-            Self::ExactAsk { owner, default_database } => live.lock().is_ok_and(|session| {
+            Self::ExactAsk {
+                owner,
+                default_database,
+            } => live.lock().is_ok_and(|session| {
                 Self::snapshot(&session).as_ref() == Some(owner)
                     && session.database.as_ref() == Some(default_database)
             }),
@@ -898,7 +1170,8 @@ fn toolbar_history_session_database(
     owner: Option<&QueuedSqlOwner>,
 ) -> Result<Option<String>, datazen_ui_api::ToolbarQueryHistorySearchError> {
     use datazen_ui_api::ToolbarQueryHistorySearchError::SessionChanged;
-    let owner = owner.filter(|scope| scope.connection == requested_connection)
+    let owner = owner
+        .filter(|scope| scope.connection == requested_connection)
         .ok_or(SessionChanged)?;
     let session = live.lock().map_err(|_| SessionChanged)?;
     if QueuedSqlAdmission::snapshot(&session).as_ref() != Some(owner) {
@@ -908,10 +1181,14 @@ fn toolbar_history_session_database(
 }
 
 #[cfg(target_os = "linux")]
-fn toolbar_favorites_owner(live: &Mutex<LiveSession>) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
+fn toolbar_favorites_owner(
+    live: &Mutex<LiveSession>,
+) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
     let admission = QueuedSqlAdmission::capture(live);
     let token = admission.attachment_digest(b"datazen-native-toolbar-favorites-owner-v1")?;
-    let QueuedSqlAdmission::ExactSql(Some(owner)) = admission else { return None; };
+    let QueuedSqlAdmission::ExactSql(Some(owner)) = admission else {
+        return None;
+    };
     Some(datazen_ui_api::ToolbarFavoritesOwner {
         connection_id: owner.connection,
         session_generation: owner.generation,
@@ -929,7 +1206,8 @@ struct ScopedQueryOwner {
 
 impl ScopedQueryOwner {
     fn allows(&self, session: &LiveSession, target: &datazen_ui_api::NativeQueryDatabase) -> bool {
-        self.session_generation == session.generation && session.allows_query_database(target)
+        self.session_generation == session.generation
+            && session.allows_editor_query_database(target)
     }
 }
 
@@ -939,9 +1217,11 @@ fn query_block_owner_matches(
     live: &LiveSession,
     reason: &datazen_ui_api::NativeQueryBlockReason,
 ) -> bool {
-    let datazen_ui_api::NativeQueryBlockReason::ReadOnly { target, attachment, .. } = reason;
+    let datazen_ui_api::NativeQueryBlockReason::ReadOnly {
+        target, attachment, ..
+    } = reason;
     navigator_objects::attachment(live).as_ref() == Some(attachment)
-        && (live.allows_query_database(target)
+        && (live.allows_editor_query_database(target)
             || (live.query_databases.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())))
@@ -955,6 +1235,20 @@ impl LiveSession {
                     && target.connection_id == context.current.connection_id
                     && context.choices.contains(&target.database)
             })
+    }
+
+    fn allows_editor_query_database(&self, target: &datazen_ui_api::NativeQueryDatabase) -> bool {
+        self.allows_query_database(target)
+            || (self.is_open()
+                && self.query_databases.is_none()
+                && self.connection.as_deref() == Some(target.connection_id.as_str())
+                && (self.database.as_deref() == Some(target.database.as_str())
+                    || (self.database.is_none()
+                        && target.database == "main"
+                        && self
+                            .driver
+                            .as_ref()
+                            .is_some_and(|driver| driver.driver_type() == "sqlite"))))
     }
 
     fn supports_query_explain(&self) -> bool {
@@ -987,40 +1281,19 @@ impl LiveSession {
     }
 }
 
-mod retained_redis;
+mod inline_tunnel;
+mod native_driver_settings;
 mod redis_recent;
-mod er_catalog;
-mod dashboard_sql_add;
+mod retained_redis;
+mod saved_delete;
+#[cfg(unix)]
+use saved_delete::close_saved_delete_owner;
+use saved_delete::saved_delete_owner;
 mod connection_share_export;
 mod connection_share_import;
+mod dashboard_sql_add;
+mod er_catalog;
 mod folder_port;
-
-// Explicit Native mirror of the Settings contributions, not the engine list.
-// The React artifact is generated by scripts/resolve-drivers.mjs from the
-// RedisSettingsSection/redisSettingsSchema declaration (the only Basic
-// Settings contribution). Keep unsupported Native policies as status text.
-fn driver_settings_contribution(engine: &str) -> Option<datazen_ui_api::NativeDriverSettingsContribution> {
-    use datazen_ui_api::{NativeDriverSettingsCapability, NativeDriverSettingsContribution};
-
-    const REDIS_ENTRIES: &[NativeDriverSettingsCapability] = &[
-        NativeDriverSettingsCapability {
-            label_key: "settings.extensions.native.flush",
-            status_key: "settings.extensions.native.flushUnavailable",
-        },
-        NativeDriverSettingsCapability {
-            label_key: "settings.extensions.native.clusterRouting",
-            status_key: "settings.extensions.native.clusterRoutingUnavailable",
-        },
-    ];
-    match engine {
-        "redis" => Some(NativeDriverSettingsContribution {
-            driver_id: "redis",
-            label: "Redis",
-            entries: REDIS_ENTRIES,
-        }),
-        _ => None,
-    }
-}
 
 #[cfg(target_os = "linux")]
 struct StartupDiagnosticsPort {
@@ -1144,11 +1417,13 @@ pub struct LiveAdapter {
     general_locale_worker: Option<native_locale_refresh::worker::GeneralLocaleWorker>,
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     general_locale_request: Option<(
-        u64, native_locale_refresh::worker::GeneralOwner, native_locale_refresh::worker::GeneralRequest,
+        u64,
+        native_locale_refresh::worker::GeneralOwner,
+        native_locale_refresh::worker::GeneralRequest,
     )>,
     mcp_listener: Option<crate::native_mcp::Listener>,
     pub(crate) approvals: crate::native_approval_bridge::ApprovalBridge,
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     query_retention_reply: Option<(
         datazen_ui_api::native_query_retention::Owner,
         bool,
@@ -1167,6 +1442,7 @@ pub struct LiveAdapter {
     rename_repository: Option<Arc<crate::FileConnectionRepository>>,
     dashboard_sql_add_draft: Option<dashboard_sql_add::Draft>,
     basic_dashboard_sql_preflight: Option<BasicDashboardSqlPreflight>,
+    edit_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     rename_review: Option<(String, String, crate::store::connection_rename::Stamp)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
@@ -1175,6 +1451,7 @@ pub struct LiveAdapter {
     connection_ports: std::collections::BTreeMap<String, u16>,
     driver_settings_contributions: Vec<datazen_ui_api::NativeDriverSettingsContribution>,
     file_connection_engines: std::collections::BTreeSet<String>,
+    ssh_connection_engines: std::collections::BTreeSet<String>,
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
     /// Jobs to the worker.
     jobs: Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
@@ -1212,8 +1489,16 @@ pub struct LiveAdapter {
     legacy_report_generation: u64,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     legacy_report_pending: bool,
-    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
-    integer_table_reply: (bool, Option<legacy_dashboard_report::stock::Answer>, Option<legacy_dashboard_report::stock::DisplayGuard>),
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    integer_table_reply: (
+        bool,
+        Option<legacy_dashboard_report::stock::Answer>,
+        Option<legacy_dashboard_report::stock::DisplayGuard>,
+    ),
     structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
     /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
@@ -1269,11 +1554,14 @@ pub struct LiveAdapter {
     data_dir: PathBuf,
     wapp_review: Mutex<crate::wapp_review::ReviewWorker>,
     wapp_listing: Mutex<crate::wapp_listing::WappListing>,
+    wapp_action: Mutex<crate::wapp_action::WappActionWorker>,
     tunnels: crate::live_tunnels::NativeTunnelFile,
     /// The workflow registry use case over the workflow file (N13).
     workflows: Arc<WorkflowRegistry>,
     workflow_edit_store: Arc<crate::dashboards::FileWorkflowStore>,
     ai_profiles: crate::ai_profiles::NativeAiProfileStore,
+    ai_memories: crate::ai_memory::NativeAiMemoryStore,
+    native_mcp_clients: Arc<crate::native_mcp_client::NativeMcpClientManager>,
     native_ai_chat: Option<native_ai_chat::NativeAiChat>,
     workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     /// The snippets' file store (T3): reads answer from the loaded file,
@@ -1292,21 +1580,34 @@ pub struct LiveAdapter {
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     dashboard_manual_report: Option<NativeManualReportDraft>,
-    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
-    dashboard_captured_report:Option<NativeCapturedReportDraft>,
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
-    dashboard_pending_query:Option<NativePendingQueryDraft>,
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    dashboard_captured_report: Option<NativeCapturedReportDraft>,
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    dashboard_pending_query: Option<NativePendingQueryDraft>,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     legacy_title_generation: u64,
-    dashboard_widget_title: Option<(datazen_ui_api::native_dashboard_widget_edit::LeaseId, DashboardTitleLease)>,
+    dashboard_widget_title: Option<(
+        datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        DashboardTitleLease,
+    )>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    workflow_widget_ui_pending: Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation,
-        workflow_widget_ui::Ticket, tokio::sync::oneshot::Receiver<workflow_widget_ui::Outcome>)>,
+    workflow_widget_ui_pending: Option<(
+        workflow_widget_ui::Target,
+        workflow_widget_ui::Operation,
+        workflow_widget_ui::Ticket,
+        tokio::sync::oneshot::Receiver<workflow_widget_ui::Outcome>,
+    )>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     workflow_widget_ui_qualified: Option<workflow_widget_ui::Ticket>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    workflow_widget_physical: Arc<Mutex<Option<(workflow_widget_ui::Ticket,
-        Arc<datazen_driver_sqlite::ProjectionMainProof>)>>>,
+    workflow_widget_physical: Arc<
+        Mutex<
+            Option<(
+                workflow_widget_ui::Ticket,
+                Arc<datazen_driver_sqlite::ProjectionMainProof>,
+            )>,
+        >,
+    >,
     query_dashboard: Arc<query_dashboard::QueryDashboard>,
     /// The profiles handle the runtime was assembled with (N13): the
     /// workflow and widget query paths carry the same config revision the
@@ -1323,36 +1624,93 @@ pub struct LiveAdapter {
 mod legacy_dashboard_report;
 
 impl LiveAdapter {
+    #[cfg(target_os = "macos")]
+    pub fn wapp_bridge_dependencies(
+        &self,
+    ) -> crate::wapp_bridge_runtime::NativeWappBridgeDependencies {
+        crate::wapp_bridge_runtime::NativeWappBridgeDependencies {
+            runtime: Arc::clone(&self.runtime),
+            profiles: Arc::clone(&self.profiles),
+            backend: Arc::clone(&self.backend),
+            registry: Arc::clone(&self.registry),
+            settings_document: Arc::clone(&self.settings_document),
+        }
+    }
+
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn request_native_workflow_widget_run(
-        &self, board: &str, widget: &str, workflow: &str,
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
     ) -> Option<tokio::sync::oneshot::Receiver<Option<uuid::Uuid>>> {
         let (reply, subscription) = tokio::sync::oneshot::channel();
-        self.queue_native_workflow_widget(board, widget, workflow, NativeWorkflowWidgetJob::Run(reply))?;
+        self.queue_native_workflow_widget(
+            board,
+            widget,
+            workflow,
+            NativeWorkflowWidgetJob::Run(reply),
+        )?;
         Some(subscription)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn request_native_workflow_widget_capability(
-        &self, board: &str, widget: &str, workflow: &str,
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
     ) -> Option<tokio::sync::oneshot::Receiver<bool>> {
         let (reply, subscription) = tokio::sync::oneshot::channel();
-        self.queue_native_workflow_widget(board, widget, workflow, NativeWorkflowWidgetJob::Check(reply))?;
+        self.queue_native_workflow_widget(
+            board,
+            widget,
+            workflow,
+            NativeWorkflowWidgetJob::Check(reply),
+        )?;
         Some(subscription)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn queue_native_workflow_widget(
-        &self, board: &str, widget: &str, workflow: &str, operation: NativeWorkflowWidgetJob,
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
+        operation: NativeWorkflowWidgetJob,
     ) -> Option<()> {
-        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()?
+            .profile
+            .try_clone_current()?;
         let (owner, main_id) = self.native_workflow_widget_owner()?;
         let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
-            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
-            board, widget, workflow, &main_id,
+            anchor,
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            board,
+            widget,
+            workflow,
+            &main_id,
         )?;
-        intent.admits_recipe(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store, &owner.connection)?;
-        self.jobs.lock().ok()?.send(HostJob::RunNativeWorkflowWidget { intent, owner, main_id, operation }).ok()?;
+        intent.admits_recipe(
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            &owner.connection,
+        )?;
+        self.jobs
+            .lock()
+            .ok()?
+            .send(HostJob::RunNativeWorkflowWidget {
+                intent,
+                owner,
+                main_id,
+                operation,
+            })
+            .ok()?;
         Some(())
     }
 
@@ -1360,44 +1718,90 @@ impl LiveAdapter {
     fn native_workflow_widget_owner(&self) -> Option<(QueuedSqlOwner, String)> {
         let live = self.session.lock().ok()?;
         let sqlite = datazen_driver_sqlite::factory().create();
-        if !live.read_only || live.database.as_deref() != Some("main")
+        if !live.read_only
+            || live.database.as_deref() != Some("main")
             || !Arc::ptr_eq(live.driver.as_ref()?, &sqlite)
         {
             return None;
         }
-        Some((QueuedSqlAdmission::snapshot(&live)?, live.sqlite_backup_identity.clone()?))
+        Some((
+            QueuedSqlAdmission::snapshot(&live)?,
+            live.sqlite_backup_identity.clone()?,
+        ))
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn read_native_workflow_widget_terminal(
-        &self, board: &str, widget: &str, workflow: &str, execution: uuid::Uuid,
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
+        execution: uuid::Uuid,
     ) -> Option<Vec<i64>> {
         let (owner, main_id) = self.native_workflow_widget_owner()?;
-        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()?
+            .profile
+            .try_clone_current()?;
         let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
-            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
-            board, widget, workflow, &main_id,
+            anchor,
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            board,
+            widget,
+            workflow,
+            &main_id,
         )?;
-        intent.read(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
-            &owner.connection, execution, || {
-                self.native_workflow_widget_owner().is_some_and(|(live, id)| live == owner && id == main_id)
-            }).map(|table| table.rows)
+        intent
+            .read(
+                &self.data_dir,
+                &self.dashboard_store,
+                &self.workflow_edit_store,
+                &owner.connection,
+                execution,
+                || {
+                    self.native_workflow_widget_owner()
+                        .is_some_and(|(live, id)| live == owner && id == main_id)
+                },
+            )
+            .map(|table| table.rows)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn list_native_workflow_widget_terminals(
-        &self, board: &str, widget: &str, workflow: &str,
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
     ) -> Option<Vec<crate::dashboards::workflow_widget_history::RunSummary>> {
         let (owner, main_id) = self.native_workflow_widget_owner()?;
-        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()?
+            .profile
+            .try_clone_current()?;
         let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
-            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
-            board, widget, workflow, &main_id,
+            anchor,
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            board,
+            widget,
+            workflow,
+            &main_id,
         )?;
-        intent.list(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
-            &owner.connection, || {
-                self.native_workflow_widget_owner().is_some_and(|(live, id)| live == owner && id == main_id)
-            })
+        intent.list(
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            &owner.connection,
+            || {
+                self.native_workflow_widget_owner()
+                    .is_some_and(|(live, id)| live == owner && id == main_id)
+            },
+        )
     }
 
     /// Start the optional loopback listener against this window's approval port.
@@ -1409,7 +1813,9 @@ impl LiveAdapter {
             self.approvals.clone(),
         ) {
             Ok(listener) => self.mcp_listener = listener,
-            Err(message) => tracing::warn!(target: "datazen_native_host", message, "Native MCP HTTP listener could not start"),
+            Err(message) => {
+                tracing::warn!(target: "datazen_native_host", message, "Native MCP HTTP listener could not start")
+            }
         }
         self
     }
@@ -1514,32 +1920,48 @@ impl LiveAdapter {
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<HostAnswer>();
         let registry = Arc::new(host_registry());
         // Resolve the admitted driver metadata at startup, not on a form press.
-        let (connection_ports, file_connection_engines, driver_settings_contributions) = futures_executor::block_on(async {
+        let (
+            connection_ports,
+            file_connection_engines,
+            ssh_connection_engines,
+            driver_settings_contributions,
+        ) = futures_executor::block_on(async {
             let mut ports = std::collections::BTreeMap::new();
             let mut file_engines = std::collections::BTreeSet::new();
+            let mut ssh_engines = std::collections::BTreeSet::new();
             let mut settings_contributions = Vec::new();
             for engine in registry.available_types() {
                 if let Some(driver) = registry.get(&engine).await {
-                    settings_contributions.extend(driver_settings_contribution(&engine));
+                    settings_contributions
+                        .extend(native_driver_settings::admitted_contribution(&engine));
                     if let Some(port) = driver.default_port() {
                         ports.insert(engine.clone(), port);
+                        if driver.driver_category() == datazen_driver_api::DriverCategory::Sql {
+                            ssh_engines.insert(engine.clone());
+                        }
                     }
                     if driver.database_names_location() {
                         file_engines.insert(engine);
                     }
                 }
             }
-            (ports, file_engines, settings_contributions)
+            (ports, file_engines, ssh_engines, settings_contributions)
         });
         // N5: the execution runtime over the three host parts, sharing the
         // one repository with the adapter's connection use case.
         let monitor_policy = Arc::new(std::sync::OnceLock::new());
         let (runtime, backend, profiles) = crate::backend::assemble_runtime_with_monitor(
-            Arc::clone(&registry), Arc::clone(&repository), data_dir, monitor_policy.clone(),
+            Arc::clone(&registry),
+            Arc::clone(&repository),
+            data_dir,
+            monitor_policy.clone(),
         );
         let adapter_registry = Arc::clone(&registry);
         let jobs = Arc::new(crate::jobs::HostJobs::new());
         let adapter_data_dir = data_dir.to_path_buf();
+        let worker_native_mcp_clients =
+            Arc::new(crate::native_mcp_client::NativeMcpClientManager::new());
+        let native_mcp_clients = Arc::clone(&worker_native_mcp_clients);
         // The use case is stateless over the repository: the adapter and the
         // worker each hold their own service over the one store.
         let service = Arc::new(ConnectionService::new(repository.clone()));
@@ -1548,7 +1970,10 @@ impl LiveAdapter {
         let settings_repository = Arc::new(crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(data_dir),
         ));
-        let fk_prediction = settings_repository.strict_document().ok().and_then(|doc| fk_prediction::snapshot(&doc));
+        let fk_prediction = settings_repository
+            .strict_document()
+            .ok()
+            .and_then(|doc| fk_prediction::snapshot(&doc));
         let settings = datazen::settings::application::SettingsService::new(settings_repository);
         let loaded_settings = futures_executor::block_on(settings.read_app_settings());
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1576,6 +2001,7 @@ impl LiveAdapter {
         let settings_document = Arc::new(Mutex::new(
             loaded_settings.unwrap_or_else(|_| serde_json::json!({})),
         ));
+        native_driver_settings::sync_redis_flush_gate(&settings_document);
         #[cfg(feature = "native-sql-formatter")]
         let workflow_format = file_repository
             .clone()
@@ -1591,7 +2017,7 @@ impl LiveAdapter {
         let query_history = Arc::new(crate::history::FileQueryHistory::open_for_native_startup(
             &data_dir.join("query-history.json"),
         ));
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         let worker_query_history = Arc::clone(&query_history);
         let history = datazen::history::HistoryService::new(
             query_history,
@@ -1616,14 +2042,24 @@ impl LiveAdapter {
             crate::dashboards::FileDashboardStore::open(&data_dir.join("dashboards.json"))
                 .expect("the dashboard store opens"),
         );
-        let report_monitor = report_monitor::Authority::open(&data_dir.join("dashboard-monitor.sqlite3"),
-            dashboard_store.clone(), workflow_store.clone(), service.clone(), profiles.clone());
+        let report_monitor = report_monitor::Authority::open(
+            &data_dir.join("dashboard-monitor.sqlite3"),
+            dashboard_store.clone(),
+            workflow_store.clone(),
+            service.clone(),
+            profiles.clone(),
+        );
         if let Some(authority) = report_monitor.as_ref() {
             let _ = monitor_policy.set(authority.clone());
         }
-        let monitor_host = report_monitor.as_ref().map(|authority| report_monitor::execution::Host::new(
-            authority.clone(), runtime.clone(), settings_document.clone(), answer_tx.clone(),
-        ));
+        let monitor_host = report_monitor.as_ref().map(|authority| {
+            report_monitor::execution::Host::new(
+                authority.clone(),
+                runtime.clone(),
+                settings_document.clone(),
+                answer_tx.clone(),
+            )
+        });
         // T3: the snippets' file store.
         let snippets = Arc::new(
             crate::snippets::FileSnippets::open(&data_dir.join("snippets.json"))
@@ -1672,7 +2108,9 @@ impl LiveAdapter {
         let saved_delete_supported = cfg!(unix) && file_repository.is_some();
         let connected_delete_owner = Arc::new(Mutex::new(None));
         #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-        let time_display = Arc::new(retained_time_display::Port::new(Arc::clone(&connected_delete_owner)));
+        let time_display = Arc::new(retained_time_display::Port::new(Arc::clone(
+            &connected_delete_owner,
+        )));
         #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
         let worker_time_display = Arc::clone(&time_display);
         #[cfg(unix)]
@@ -1708,7 +2146,7 @@ impl LiveAdapter {
                                     }
                                     continue;
                                 }
-                                #[cfg(target_os = "linux")]
+                                #[cfg(unix)]
                                 HostJob::QueryRetention(_, _, reply) => {
                                     let _ = reply.send(Err(datazen_ui_api::native_query_retention::Error::Unavailable));
                                     continue;
@@ -1745,10 +2183,43 @@ impl LiveAdapter {
                                     let _ = reply.send(Err(navigator_objects::UNAVAILABLE.into()));
                                     continue;
                                 }
+                                HostJob::DescribeAdminCreate { reply, .. } => {
+                                    let _ = reply.send(Err(native_admin_create::UNAVAILABLE.into()));
+                                    continue;
+                                }
+                                HostJob::SubmitAdminCreate { reply, .. } => {
+                                    let _ = reply.send(Err(native_admin_create::UNAVAILABLE.into()));
+                                    continue;
+                                }
+                                HostJob::DropDatabase { reply, .. } => {
+                                    let _ = reply.send(Err(native_drop_database::UNAVAILABLE.into()));
+                                    continue;
+                                }
+                                HostJob::CloseDatabase { reply, .. } => {
+                                    let _ = reply.send(Err(native_close_database::UNAVAILABLE.into()));
+                                    continue;
+                                }
+                                HostJob::DropSchema { reply, .. } => {
+                                    let _ = reply.send(Err(native_drop_schema::UNAVAILABLE.into()));
+                                    continue;
+                                }
+                                HostJob::DropRelation { reply, .. } => {
+                                    let _ = reply.send(Err(native_drop_relation::UNAVAILABLE.into()));
+                                    continue;
+                                }
+                                HostJob::TruncateTable { reply, .. } => {
+                                    let _ = reply.send(Err(native_truncate_table::UNAVAILABLE.into()));
+                                    continue;
+                                }
                                 HostJob::DetachedSync(job) => {
                                     job.unavailable();
                                     continue;
                                 }
+                                HostJob::NativeMcpClient { epoch, action } => HostAnswer::NativeMcpClient {
+                                    epoch,
+                                    action,
+                                    result: Err("The MCP client worker could not start.".into()),
+                                },
                                 HostJob::NativePrompts { epoch, .. } => HostAnswer::NativePrompts {
                                     epoch, result: Err(live_prompts::UNAVAILABLE.into()),
                                 },
@@ -1795,7 +2266,7 @@ impl LiveAdapter {
                                     let _ = reply.send(datazen_ui_api::native_sql_close::Outcome::Unavailable);
                                     continue;
                                 }
-                                HostJob::CloseKv { .. } => continue,
+                                HostJob::CloseKv { .. } | HostJob::RetireEditedConnection { .. } => continue,
                                 HostJob::ProbeConnection { request_id, .. } => HostAnswer::ConnectionProbed {
                                     request_id, result: Err(ConnectionProbeError::Unavailable),
                                 },
@@ -1823,12 +2294,25 @@ impl LiveAdapter {
                                     id,
                                     catalog: Err(format!("the job runtime did not start: {error}")),
                                 },
+                                HostJob::RefreshQueryCompletion { serial, connection_id, .. } => HostAnswer::QueryCompletionRefreshed {
+                                    serial,
+                                    connection_id,
+                                    result: Err(format!("the job runtime did not start: {error}")),
+                                },
                                 HostJob::PreviewTableRead { epoch, .. } => HostAnswer::TableReadPreview {
                                     epoch, result: Err(format!("the job runtime did not start: {error}")),
                                 },
                                 HostJob::ReadTable { generation, .. } => HostAnswer::TablePage {
                                     generation,
                                     page: Err(format!("the job runtime did not start: {error}")),
+                                },
+                                HostJob::TableTransaction { generation, .. } => HostAnswer::TableTransaction {
+                                    generation,
+                                    snapshot: datazen_ui_api::native_table_transaction::Snapshot {
+                                        state: datazen_ui_api::native_table_transaction::State::Unknown,
+                                        lost: false,
+                                        error: Some("The table transaction worker did not start.".into()),
+                                    },
                                 },
                                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                                 HostJob::ReadRetainedTableTimeDisplay(request) => HostAnswer::RetainedTableTimeDisplay {
@@ -1854,6 +2338,22 @@ impl LiveAdapter {
                                 HostJob::ReadErCatalog { request, reply, .. } => {
                                     use datazen_ui_api::native_er_catalog::{Error, Reply};
                                     let _ = reply.send(Reply { request, result: Err(Error::Unavailable) });
+                                    continue;
+                                }
+                                HostJob::DescribeCreateTable { reply, .. } => {
+                                    let _ = reply.send(Err("The structure worker could not start.".into()));
+                                    continue;
+                                }
+                                HostJob::SubmitCreateTable { reply, .. } => {
+                                    let _ = reply.send(Err("The structure worker could not start.".into()));
+                                    continue;
+                                }
+                                HostJob::PreviewCreateTable { reply, .. } => {
+                                    let _ = reply.send(Err("The structure worker could not start.".into()));
+                                    continue;
+                                }
+                                HostJob::ChangeStructure { reply, .. } => {
+                                    let _ = reply.send(Err("The structure worker could not start.".into()));
                                     continue;
                                 }
                                 HostJob::ReadStructure { generation, table, .. } => HostAnswer::Structure {
@@ -1911,10 +2411,19 @@ impl LiveAdapter {
                                         ..Default::default()
                                     },
                                 },
-                                HostJob::SaveNativeChart { result_id, .. } =>
+                                #[cfg(unix)]
+                                HostJob::ProbeNativeTunnel { epoch, .. } => HostAnswer::NativeTunnelProbeFinished {
+                                    epoch, result: Err(datazen_ui_api::NativeTunnelProbeError::Unavailable),
+                                },
+                                HostJob::SaveNativeChart { owner, .. } =>
                                     HostAnswer::NativeChartSaved {
-                                        result_id,
+                                        owner,
                                         result: Err("The chart export worker did not start.".into()),
+                                    },
+                                HostJob::SavePublishedQueryArtifact { result_id, .. } =>
+                                    HostAnswer::PublishedQueryArtifactSaved {
+                                        result_id,
+                                        result: Err("The result export worker did not start.".into()),
                                     },
                                 HostJob::SaveNativeQueryExport { result_id, .. } =>
                                     HostAnswer::NativeQueryExportSaved {
@@ -1954,6 +2463,10 @@ impl LiveAdapter {
                                     if let Some(request) = confirmation { let _ = request.reply.send(false); }
                                     continue;
                                 }
+                                HostJob::RollbackEditorTransaction { reply, .. } => {
+                                    let _ = reply.send(false);
+                                    continue;
+                                }
                                 HostJob::RunQuery { generation, script: true, .. } => HostAnswer::QueryScriptPages {
                                     generation,
                                     pages: Err("the query worker did not start".into()),
@@ -1963,6 +2476,7 @@ impl LiveAdapter {
                                     page: Err(format!("the job runtime did not start: {error}")),
                                     execution_stats: None,
                                     artifact: None,
+                                    published: None,
                                     native_block_reason: None,
                                 },
                                 HostJob::ValueSearch { generation, .. } => {
@@ -1989,14 +2503,17 @@ impl LiveAdapter {
                         return;
                     }
                 };
+                let mut index_attachment_revision = None;
                 #[cfg(unix)]
                 let mut opened_profile: Option<(datazen_ui_api::native_sql_close::Owner,
                     Arc<crate::store::saved_delete::SavedDeleteTicket>)> = None;
                 #[cfg(unix)]
+                let mut opened_other_delete_profile = None;
+                #[cfg(unix)]
                 let mut object_filter = crate::saved_object_filter_controller::Controller::default();
-                #[cfg(target_os = "linux")]
+                #[cfg(unix)]
                 let mut query_retention = crate::history::query_retention_worker::Controller::default();
-                #[cfg(target_os = "linux")]
+                #[cfg(unix)]
                 let mut toolbar_history_clear = toolbar_clear::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
@@ -2040,6 +2557,14 @@ impl LiveAdapter {
                     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                     retained_time_read.prune(&worker_time_display, &worker_session);
                     let answer = match job {
+                        HostJob::NativeMcpClient { epoch, action } => {
+                            let result = runtime.block_on(crate::native_mcp_client::perform_action(
+                                &worker_native_mcp_clients,
+                                &worker_data_dir,
+                                &action,
+                            ));
+                            HostAnswer::NativeMcpClient { epoch, action, result }
+                        }
                         HostJob::ReadQueryTool { request, reply } => {
                             let result = runtime.block_on(live_query_tool_metadata::read(&worker_session, &request));
                             let _ = reply.send(QueryToolReadReply { request, result });
@@ -2147,12 +2672,25 @@ impl LiveAdapter {
                             }
                             continue;
                         }
+                        HostJob::RollbackEditorTransaction { tab, pin, reply } => {
+                            let current = worker_session.lock().is_ok_and(|live| {
+                                live.generation == pin.generation
+                                    && live.allows_editor_query_database(&pin.target)
+                            });
+                            let rolled_back = current && runtime.block_on(worker_transactions.rollback(
+                                &worker_runtime,
+                                tab,
+                                pin,
+                            ));
+                            let _ = reply.send(rolled_back);
+                            continue;
+                        }
                         HostJob::EndEditorTransaction { tab, confirmation } => {
                             if let Some(request) = confirmation {
                                 let current = worker_session.lock().is_ok_and(|live| {
                                     live.generation == request.pin.generation
-                                        && live.allows_query_database(&request.pin.target)
-                                        && live.allows_query_database(&request.target)
+                                        && live.allows_editor_query_database(&request.pin.target)
+                                        && live.allows_editor_query_database(&request.target)
                                 });
                                 let switched = current && runtime.block_on(worker_transactions.switch(
                                     &worker_runtime, tab, request.pin, request.target,
@@ -2163,7 +2701,7 @@ impl LiveAdapter {
                             }
                             continue;
                         }
-                        #[cfg(target_os = "linux")]
+                        #[cfg(unix)]
                         HostJob::QueryRetention(owner, request, reply) => {
                             let _ = reply.send(query_retention.handle(&worker_query_history, owner, request));
                             continue;
@@ -2182,19 +2720,34 @@ impl LiveAdapter {
                                 use datazen_ui_api::native_saved_delete::Request;
                                 match request {
                                     Request::PrepareConnected { owner, id, expected_name, live } => {
-                                        if !worker_session.lock().is_ok_and(|session| sqlite_close_owner(&session).as_ref()==Some(&live)) {
+                                        if !worker_session.lock().is_ok_and(|session| saved_delete_owner(&session).as_ref()==Some(&live)) {
                                             Outcome::Stale
-                                        } else if let Some((bound, opened)) = &opened_profile {
+                                        } else if let Some((bound, opened)) = opened_profile.as_ref().or(opened_other_delete_profile.as_ref()) {
                                             if bound != &live { Outcome::Stale }
-                                            else { controller.prepare_connected(owner, id, expected_name, live, opened) }
+                                            else {
+                                                let updated = recent.delete_ticket();
+                                                controller.prepare_connected(owner, id, expected_name, live, updated.as_ref().unwrap_or(opened))
+                                            }
                                         } else {
                                             Outcome::Stale
                                         }
                                     }
                                     Request::ConfirmConnected { owner, id, live } => {
                                         let exact = live.clone();
-                                        runtime.block_on(controller.confirm_connected(owner, id, live,
-                                            || close_owned_sqlite(&worker_session, &worker_schemas, &exact)))
+                                        let profile_id = id.clone();
+                                        let outcome = runtime.block_on(controller.confirm_connected(owner, id, live,
+                                            || close_saved_delete_owner(&worker_session, &worker_schemas, &exact)));
+                                        if matches!(&outcome, Outcome::ConnectedFinished {
+                                            close: datazen_ui_api::native_sql_close::Outcome::Closed
+                                                | datazen_ui_api::native_sql_close::Outcome::DetachedCleanupUnconfirmed,
+                                            ..
+                                        }) {
+                                            runtime.block_on(worker_runtime.close_sessions_for_connection(
+                                                crate::host_request_context(),
+                                                &datazen::shared::id::ConnectionId::new(profile_id),
+                                            ));
+                                        }
+                                        outcome
                                     }
                                     disconnected => controller.run(disconnected, |id| worker_session.lock().is_ok_and(|session| {
                                         session.connection.as_deref() != Some(id)
@@ -2203,6 +2756,15 @@ impl LiveAdapter {
                             });
                             #[cfg(not(unix))]
                             let outcome = { drop(request); Outcome::Unavailable };
+                            if let Outcome::Removed { id } = &outcome {
+                                if runtime.block_on(retained.invalidate(&worker_session, id)).is_err() {
+                                    tracing::warn!("Could not retire the removed Redis connection");
+                                }
+                                runtime.block_on(worker_runtime.close_sessions_for_connection(
+                                    crate::host_request_context(),
+                                    &datazen::shared::id::ConnectionId::new(id.clone()),
+                                ));
+                            }
                             let _ = reply.send(outcome);
                             continue;
                         }
@@ -2264,6 +2826,55 @@ impl LiveAdapter {
                             let _ = reply.send(runtime.block_on(navigator_objects::read(&worker_session, request)));
                             continue;
                         }
+                        HostJob::DescribeAdminCreate { session, target, command, reply } => {
+                            let result = runtime.block_on(native_admin_create::describe(
+                                &worker_session, &session, &target, &command,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::SubmitAdminCreate { session, target, command, input, reply } => {
+                            let result = runtime.block_on(native_admin_create::execute(
+                                &worker_session, &session, &target, &command, input,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::DropDatabase { session, target, database, reply } => {
+                            let result = runtime.block_on(native_drop_database::execute(
+                                &worker_session, &session, &target, &database,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::CloseDatabase { session, target, database, reply } => {
+                            let result = runtime.block_on(native_close_database::execute(
+                                &worker_session, &session, &target, &database,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::DropSchema { session, target, database, schema, reply } => {
+                            let result = runtime.block_on(native_drop_schema::execute(
+                                &worker_session, &session, &target, &database, &schema,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::DropRelation { session, target, kind, reply } => {
+                            let result = runtime.block_on(native_drop_relation::execute(
+                                &worker_session, &session, &target, kind,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::TruncateTable { session, target, reply } => {
+                            let result = runtime.block_on(native_truncate_table::execute(
+                                &worker_session, &session, &target,
+                            ));
+                            let _ = reply.send(result);
+                            continue;
+                        }
                         HostJob::DetachedSync(job) => {
                             runtime.block_on(job.run(&worker_service, &worker_registry, &worker_history, &worker_data_dir, Some(&migration_ports)));
                             continue;
@@ -2275,7 +2886,17 @@ impl LiveAdapter {
                         HostJob::CloseSql { request, reply } => {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             retained_time_read.clear();
-                            let outcome = runtime.block_on(close_owned_sqlite(
+                            let owns_attachment = worker_session.lock().is_ok_and(|session| {
+                                saved_sql_close_owner(&session).as_ref() == Some(&request.owner)
+                            });
+                            if owns_attachment {
+                                runtime.block_on(live_table_transaction::retire_connection(
+                                    &worker_runtime,
+                                    &worker_session,
+                                    &request.owner.connection_id,
+                                ));
+                            }
+                            let outcome = runtime.block_on(close_owned_sql(
                                 &worker_session, &worker_schemas, &request.owner,
                             ));
                             let _ = reply.send(outcome);
@@ -2287,8 +2908,28 @@ impl LiveAdapter {
                             ));
                             continue;
                         }
+                        HostJob::RetireEditedConnection { id } => {
+                            runtime.block_on(live_table_transaction::retire_connection(
+                                &worker_runtime,
+                                &worker_session,
+                                &id,
+                            ));
+                            let detached = runtime.block_on(retire_edited_connection(
+                                &worker_session, &worker_schemas, &mut retained, &id,
+                            ));
+                            if detached {
+                                index_attachment_revision = None;
+                                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                retained_time_read.clear();
+                            }
+                            runtime.block_on(worker_runtime.close_sessions_for_connection(
+                                crate::host_request_context(),
+                                &datazen::shared::id::ConnectionId::new(id),
+                            ));
+                            continue;
+                        }
                         HostJob::ProbeConnection { request_id, config } => {
-                            let result = runtime.block_on(probe_connection(&registry, config));
+                            let result = runtime.block_on(probe_connection(&worker_data_dir, &registry, config));
                             HostAnswer::ConnectionProbed { request_id, result }
                         }
                         HostJob::ProbeRedis { epoch, config } => {
@@ -2343,14 +2984,35 @@ impl LiveAdapter {
                             };
                             HostAnswer::KvRead { request, result }
                         }
+                        HostJob::RefreshQueryCompletion { serial, connection_id, session } => {
+                            let result = runtime.block_on(query_catalog_refresh::refresh(
+                                &worker_session,
+                                &worker_schemas,
+                                &session,
+                                &connection_id,
+                            ));
+                            HostAnswer::QueryCompletionRefreshed {
+                                serial,
+                                connection_id,
+                                result,
+                            }
+                        }
                         HostJob::OpenConnection { generation, id } => {
+                            index_attachment_revision = None;
+                            let index_revision = worker_profiles.revision_of(&id);
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             retained_time_read.clear();
                             let id_for_answer = id.clone();
                             #[cfg(unix)]
-                            let bound_config = worker_delete_repository.as_ref().and_then(|repo| repo
-                                .sqlite_open_with_saved_revision(&crate::host_connection_scope(), &id)
-                                .ok().flatten());
+                            let bound_config = worker_delete_repository.as_ref().and_then(|repo| {
+                                let (ticket, config) = repo.open_with_saved_revision(
+                                    &crate::host_connection_scope(), &id,
+                                ).ok().flatten()?;
+                                let driver = runtime.block_on(registry.get(&config.database_type))?;
+                                (driver.driver_category() == datazen_driver_api::DriverCategory::Sql
+                                    || (driver.driver_type() == "redis" && !repo.redis_recent_default_eligible()))
+                                    .then_some((ticket, config))
+                            });
                             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                             let bound_config = worker_delete_repository.as_ref().and_then(|repo| {
                                 let (ticket, config) = repo.report_open_with_saved_revision(
@@ -2362,28 +3024,31 @@ impl LiveAdapter {
                             let (catalog, opened, recent_storage) = match bound_config {
                                 Some((ticket, config)) => (
                                     runtime.block_on(open_connection_config(
-                                        &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
+                                        Some(&worker_runtime),
+                                        &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
                                     )),
-                                    Some(ticket),
+                                    Some(Arc::new(ticket)),
                                     redis_recent::Storage::SessionOnly,
                                 ),
                                 None => {
                                     let eligible = worker_delete_repository.as_ref()
                                         .filter(|repo| repo.redis_recent_default_eligible());
                                     match eligible.and_then(|repo| repo.read_redis_recent_profile(&id).ok()
-                                        .map(|(config, revision)| (Arc::clone(repo), config, revision))) {
-                                        Some((repo, config, revision)) => (
+                                        .map(|(config, revision, ticket)| (Arc::clone(repo), config, revision, ticket))) {
+                                        Some((repo, config, revision, ticket)) => (
                                             runtime.block_on(open_connection_config(
-                                                &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
+                                                Some(&worker_runtime),
+                                                &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
                                             )),
-                                            None,
+                                            Some(ticket),
                                             redis_recent::Storage::Opened {
                                                 repo, revision,
                                             },
                                         ),
                                         None => (
                                             runtime.block_on(open_connection(
-                                                &worker_service, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
+                                                Some(&worker_runtime),
+                                                &worker_service, &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
                                             )),
                                             None,
                                             if eligible.is_some() { redis_recent::Storage::Unavailable } else { redis_recent::Storage::SessionOnly },
@@ -2393,16 +3058,25 @@ impl LiveAdapter {
                             };
                             #[cfg(not(unix))]
                             let catalog = runtime.block_on(open_connection(
-                                &worker_service, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
+                                Some(&worker_runtime),
+                                &worker_service, &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
                             ));
+                            if catalog.is_ok() && index_revision == worker_profiles.revision_of(&id_for_answer) {
+                                index_attachment_revision = Some((id_for_answer.clone(), generation, index_revision));
+                            }
                             #[cfg(unix)]
                             if catalog.is_ok() {
                                 recent.activated(recent_storage);
                                 // The handle was connected with the config read from
                                 // this very ticket. A post-open check only detects
                                 // invalidation; it does not infer provenance by path.
-                                let attachment = worker_session.lock().ok().and_then(|session| sqlite_close_owner(&session));
-                                let opened = opened.map(Arc::new);
+                                let attachment = worker_session.lock().ok().and_then(|session| {
+                                    if session.generation != generation {
+                                        return None;
+                                    }
+                                    let owner = saved_delete_owner(&session)?;
+                                    Some((owner, sqlite_close_owner(&session).is_some()))
+                                });
                                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                                 if let Ok(mut session) = worker_session.lock() {
                                     session.opened_report_profile = opened.as_ref().filter(|ticket| {
@@ -2414,15 +3088,23 @@ impl LiveAdapter {
                                                     .unwrap_or(false))
                                     }).cloned();
                                 }
-                                // Deletion retains its independent SQLite-specific gate.
-                                opened_profile = opened.zip(attachment).and_then(|(ticket, owner)| {
+                                let bound = opened.zip(attachment).and_then(|(ticket, (owner, sqlite))| {
                                     let repo = worker_delete_repository.as_ref()?;
                                     let identical = repo.saved_delete_ticket_current(&crate::host_connection_scope(), &ticket).ok()?;
-                                    (identical && owner.session_generation == generation
-                                        && owner.connection_id == id_for_answer).then_some((owner, ticket))
+                                    (identical && owner.connection_id == id_for_answer).then_some((owner, ticket, sqlite))
                                 });
+                                opened_profile = None;
+                                opened_other_delete_profile = None;
+                                if let Some((owner, ticket, sqlite)) = bound {
+                                    if sqlite {
+                                        opened_profile = Some((owner, ticket));
+                                    } else {
+                                        opened_other_delete_profile = Some((owner, ticket));
+                                    }
+                                }
                                 if let Ok(mut advertised) = worker_delete_owner.lock() {
-                                    *advertised = opened_profile.as_ref().map(|(owner, _)| owner.clone());
+                                    *advertised = opened_profile.as_ref().or(opened_other_delete_profile.as_ref())
+                                        .map(|(owner, _)| owner.clone());
                                 }
                             }
                             #[cfg(unix)]
@@ -2481,6 +3163,7 @@ impl LiveAdapter {
                                 && opened_profile.is_some() && worker_time_display.authority().is_some();
                             let page_result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(
+                                    &worker_runtime,
                                     &worker_session,
                                     &worker_schemas,
                                     &mut grid_export_receipt, generation, session,
@@ -2507,6 +3190,21 @@ impl LiveAdapter {
                             );
                             HostAnswer::TablePage { generation, page: page_result }
                         }
+                        HostJob::TableTransaction {
+                            generation,
+                            table,
+                            session,
+                            operation,
+                        } => HostAnswer::TableTransaction {
+                            generation,
+                            snapshot: runtime.block_on(live_table_transaction::run(
+                                &worker_runtime,
+                                &worker_session,
+                                &session,
+                                &table,
+                                operation,
+                            )),
+                        },
                         #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                         HostJob::ReadRetainedTableTimeDisplay(request) => {
                             let result = runtime.block_on(retained_time_read.read(
@@ -2527,7 +3225,7 @@ impl LiveAdapter {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             retained_time_read.clear();
                             let result = if session.allows(&worker_session) {
-                                runtime.block_on(read_table(&worker_session, &worker_schemas,
+                                runtime.block_on(read_table(&worker_runtime, &worker_session, &worker_schemas,
                                     &mut grid_export_receipt, generation, session, &target.table,
                                     Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, structured, value_search,
                                     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -2558,6 +3256,62 @@ impl LiveAdapter {
                             use datazen_ui_api::native_er_catalog::Reply;
                             let result = runtime.block_on(er_catalog::read(&worker_session, &request, queued_at));
                             let _ = reply.send(Reply { request, result });
+                            continue;
+                        }
+                        HostJob::DescribeCreateTable { session, target, reply } => {
+                            let result = runtime.block_on(create_table::describe(&worker_session, &session, target));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::SubmitCreateTable { session, request, reviewed, revision, reply } => {
+                            let target = &request.target;
+                            let result = if index_attachment_revision.as_ref()
+                                == Some(&(target.current.connection_id.clone(), target.live_generation, revision))
+                            {
+                                runtime.block_on(create_table::submit(
+                                    &worker_session, &session, &worker_runtime, request, reviewed, revision,
+                                ))
+                            } else {
+                                Err("The connection profile changed. Review the table again.".into())
+                            };
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::PreviewCreateTable { session, request, reply } => {
+                            let result = runtime.block_on(create_table::preview(&worker_session, &session, request));
+                            let _ = reply.send(result);
+                            continue;
+                        }
+                        HostJob::ChangeStructure { session, target, revision, change, reply } => {
+                            let safe = worker_settings.lock().map_or(true, |settings| native_safe_mode(&settings));
+                            let attached = index_attachment_revision.as_ref()
+                                == Some(&(target.connection.clone(), target.session, revision));
+                            let refresh_index_metadata = attached
+                                && matches!(&change, column_change::Change::Index(_))
+                                && session.allows(&worker_session);
+                            let result = if attached {
+                                match change {
+                                    column_change::Change::Index(change) => runtime.block_on(index_change::apply(
+                                        &worker_session, &session, &worker_runtime, &target, revision, change, safe,
+                                    )),
+                                    column_change::Change::Column(change) => runtime.block_on(column_change::apply(
+                                        &worker_session, &session, &worker_runtime, &target, revision, change, safe,
+                                    )),
+                                }
+                            } else {
+                                Err("The connection profile changed. Reopen the table and review the action.".into())
+                            };
+                            // A failed index operation can reveal external DDL. Retry must
+                            // read the current catalog instead of reusing the page's schema.
+                            if result.is_ok() || refresh_index_metadata {
+                                if let Ok(mut schemas) = worker_schemas.lock() {
+                                    schemas.remove(&target.table);
+                                }
+                            }
+                            if result.is_ok() {
+                                grid_export_receipt = None;
+                            }
+                            let _ = reply.send(result);
                             continue;
                         }
                         HostJob::ReadStructure { generation, session, table } => {
@@ -2687,9 +3441,30 @@ impl LiveAdapter {
                             };
                             HostAnswer::NativeQueryEditsCommitted { result_id, outcome }
                         }
-                        HostJob::SaveNativeChart { result_id, png, svg, destination } => {
+                        #[cfg(unix)]
+                        HostJob::ProbeNativeTunnel { epoch, selection, host, port } => {
+                            let data_dir = worker_data_dir.clone();
+                            let answer_tx = answer_tx.clone();
+                            runtime.spawn(async move {
+                                let result = crate::live_tunnels::probe::run(&data_dir, selection, host, port).await;
+                                let _ = answer_tx.send(HostAnswer::NativeTunnelProbeFinished { epoch, result });
+                            });
+                            continue;
+                        }
+                        HostJob::SaveNativeChart { owner, png, svg, destination } => {
                             let result = live_chart_export::save(&svg, png, &destination);
-                            HostAnswer::NativeChartSaved { result_id, result }
+                            HostAnswer::NativeChartSaved { owner, result }
+                        }
+                        HostJob::SavePublishedQueryArtifact { partial_confirmed, result_id, artifact_id, destination } => {
+                            let result = runtime.block_on(worker_runtime.save_published_artifact(
+                                crate::host_request_context(),
+                                datazen::shared::id::ArtifactId::new(artifact_id),
+                                destination,
+                                partial_confirmed,
+                            ))
+                            .map(|receipt| (receipt.artifact_id.as_str().to_owned(), receipt.byte_length))
+                            .map_err(|_| "The published result could not be exported.".to_owned());
+                            HostAnswer::PublishedQueryArtifactSaved { result_id, result }
                         }
                         HostJob::SaveNativeQueryExport { result_id, request, destination } => {
                             let edits = result_leases.edits(&request.source.execution_id);
@@ -2790,11 +3565,11 @@ impl LiveAdapter {
                         }
                         HostJob::ToolbarHistoryClear { owner, action } => {
                             let epoch = owner.epoch;
-                            #[cfg(target_os = "linux")]
+                            #[cfg(unix)]
                             let result = toolbar_history_clear.handle(
                                 &worker_query_history, &worker_session, owner, action,
                             );
-                            #[cfg(not(target_os = "linux"))]
+                            #[cfg(not(unix))]
                             let result = {
                                 let _ = (owner, action);
                                 Err(datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError::Unavailable)
@@ -2820,7 +3595,7 @@ impl LiveAdapter {
                             HostAnswer::NativeTransferRead { epoch, side, result }
                         }
                         HostJob::ReadNativeTransfer { epoch, side, choice, allow_sql } => {
-                            let result = runtime.block_on(live_transfer::catalog(&worker_service, &worker_registry, choice, allow_sql));
+                            let result = runtime.block_on(live_transfer::catalog(&worker_service, &worker_registry, choice, allow_sql, side, live_sql_transfer::TargetScope::Database));
                             HostAnswer::NativeTransferRead { epoch, side, result }
                         }
                         HostJob::ReviewNativeCsv { epoch, choice } => {
@@ -2886,8 +3661,11 @@ impl LiveAdapter {
                             };
                             HostAnswer::QueryExplained { generation, result }
                         }
-                        HostJob::RunQuery { generation, session, sql, stop, script, target, owner, default_query_block, configured_limit } => {
+                        HostJob::RunQuery { generation, session, sql, history_sql, stop, script, target, owner, default_query_block, configured_limit } => {
                             use std::sync::atomic::Ordering;
+                            let auto_commit = worker_settings.lock().ok()
+                                .and_then(|settings| settings.get("autoCommit").and_then(serde_json::Value::as_bool))
+                                .unwrap_or(true);
                             let error = if stop.load(Ordering::Acquire) {
                                 Some("The query was cancelled before execution.")
                             } else if !session.allows(&worker_session) || owner.as_ref().is_some_and(|owner| {
@@ -2910,7 +3688,7 @@ impl LiveAdapter {
                                     HostAnswer::QueryScriptPages { generation, pages: Err(error.into()) }
                                 } else {
                                     HostAnswer::QueryPage {
-                                        generation, page: Err(error.into()), execution_stats: None, artifact: None, native_block_reason: None,
+                                        generation, page: Err(error.into()), execution_stats: None, artifact: None, published: None, native_block_reason: None,
                                     }
                                 };
                                 if answer_tx.send(answer).is_err() { break; }
@@ -2919,6 +3697,7 @@ impl LiveAdapter {
                             }
                             let started = std::time::Instant::now();
                             let mut host_read_only_refused = false;
+                            let mut published = None;
                             let block_owner = (!script).then(|| {
                                 owner.as_ref().and_then(|owner| {
                                     Some(datazen_ui_api::NativeQueryBlockReason::ReadOnly {
@@ -2943,7 +3722,9 @@ impl LiveAdapter {
                                     Some((owner.editor_tab?, owner.session_generation, target.as_ref()?))
                                 });
                                 let pin = if let Some((tab, generation, target)) = editor {
-                                    worker_transactions.for_query(&worker_runtime, tab, generation, target, &sql).await?
+                                    worker_transactions.for_query(
+                                        &worker_runtime, tab, generation, target, &sql, auto_commit,
+                                    ).await?
                                 } else {
                                     None
                                 };
@@ -2963,6 +3744,7 @@ impl LiveAdapter {
                                         owned: block_owner.is_some(),
                                         refused: &mut host_read_only_refused,
                                     }),
+                                    Some(&mut published),
                                     |terminal| {
                                         let answer = if terminal {
                                             HostAnswer::QueryTerminal { generation }
@@ -2973,7 +3755,9 @@ impl LiveAdapter {
                                     },
                                 ).await;
                                 if let Some(((tab, _, _), pin)) = editor.zip(pin.as_ref()) {
-                                    worker_transactions.after_query(&worker_runtime, tab, pin).await;
+                                    worker_transactions
+                                        .after_query(&worker_runtime, tab, pin, &sql, output.is_ok())
+                                        .await;
                                 }
                                 output
                             });
@@ -3029,7 +3813,7 @@ impl LiveAdapter {
                                     connection_id: connection,
                                     database,
                                     schema: None,
-                                    sql: sql.clone(),
+                                    sql: history_sql.unwrap_or_else(|| sql.clone()),
                                     executed_at: chrono::Utc::now(),
                                     execution_time_ms: elapsed_ms,
                                     rows_affected: execution_stats.and_then(|stats| stats.affected_rows),
@@ -3054,7 +3838,7 @@ impl LiveAdapter {
                                         if let Some((source, sql)) = artifact.as_ref().zip(result.observed_sql.as_deref()) {
                                             worker_query_dashboard.remember(source, sql);
                                         }
-                                        NativeQueryScriptPage { page: result.page, artifact }
+                                        NativeQueryScriptPage { page: result.page, artifact, published: published.clone() }
                                     }).collect()),
                                 }
                             } else {
@@ -3085,7 +3869,7 @@ impl LiveAdapter {
                                             query_block_owner_matches(&live, reason)
                                         })
                                 });
-                                HostAnswer::QueryPage { generation, page, execution_stats, artifact, native_block_reason }
+                                HostAnswer::QueryPage { generation, page, execution_stats, artifact, published, native_block_reason }
                             }
                         }
                     };
@@ -3098,6 +3882,7 @@ impl LiveAdapter {
                 }
                 runtime.block_on(retained.shutdown(&worker_session));
                 runtime.block_on(worker_transactions.prune(&worker_runtime, None));
+                runtime.block_on(worker_native_mcp_clients.disconnect_all());
                 if let Some(engine) = monitor_engine { engine.stop(); }
             })
             .expect("the live job worker starts");
@@ -3118,6 +3903,7 @@ impl LiveAdapter {
             rename_repository: file_repository,
             dashboard_sql_add_draft: None,
             basic_dashboard_sql_preflight: None,
+            edit_review: None,
             rename_review: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             language_pack_install: Default::default(),
@@ -3126,9 +3912,10 @@ impl LiveAdapter {
             connection_ports,
             driver_settings_contributions,
             file_connection_engines,
+            ssh_connection_engines,
             query_stops: Default::default(),
             jobs: Mutex::new(job_tx),
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             query_retention_reply: None,
             #[cfg(target_os = "linux")]
             combined_retention_reply: None,
@@ -3146,7 +3933,11 @@ impl LiveAdapter {
             legacy_report_generation: 0,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             legacy_report_pending: false,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+            #[cfg(all(
+                target_os = "linux",
+                feature = "native-legacy-dashboard-report",
+                feature = "native-workflow-widget-run"
+            ))]
             integer_table_reply: (false, None, None),
             structure_fk_sidecars: std::collections::HashMap::new(),
             service,
@@ -3183,10 +3974,13 @@ impl LiveAdapter {
             data_dir: adapter_data_dir,
             wapp_review: Default::default(),
             wapp_listing: Default::default(),
+            wapp_action: Default::default(),
             tunnels: crate::live_tunnels::NativeTunnelFile::new(data_dir),
             workflows,
             workflow_edit_store: workflow_store,
             ai_profiles: crate::ai_profiles::NativeAiProfileStore::new(data_dir),
+            ai_memories: crate::ai_memory::NativeAiMemoryStore::new(data_dir),
+            native_mcp_clients,
             native_ai_chat: None,
             workflow_history,
             snippets,
@@ -3197,10 +3991,10 @@ impl LiveAdapter {
             dashboard_store,
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             dashboard_manual_report: None,
-            #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
-            dashboard_captured_report:None,
-            #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
-            dashboard_pending_query:None,
+            #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+            dashboard_captured_report: None,
+            #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+            dashboard_pending_query: None,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             legacy_title_generation: 0,
             dashboard_widget_title: None,
@@ -3247,6 +4041,7 @@ impl LiveAdapter {
 
         // The source read: one session, the read use case over it.
         let source_session = Arc::new(Mutex::new(LiveSession {
+            _tunnel: None,
             generation: 0,
             redis_config: None,
             kv: None,
@@ -3260,6 +4055,7 @@ impl LiveAdapter {
             ),
             database: source_config.database.clone(),
             dashboard_save_database_verified: false,
+            workspace_sql_file_services: Default::default(),
             dashboard_databases: Vec::new(),
             sqlite_backup_identity: None,
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
@@ -3268,6 +4064,7 @@ impl LiveAdapter {
             retained_report_source: None,
             query_databases: None,
             table_targets: Default::default(),
+            table_transaction_session: None,
             connection: Some(source_connection.to_owned()),
             read_only: source_config.read_only,
             object_filter: None,
@@ -3507,7 +4304,9 @@ impl LiveAdapter {
 /// when it has them, else one node named for the database — sqlite has no
 /// schema level, so its tables sit under one.
 async fn open_connection(
+    table_runtime: Option<&Arc<RuntimeConnectionUseCases>>,
     service: &ConnectionService,
+    data_dir: &Path,
     registry: &DriverRegistry,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
@@ -3516,20 +4315,59 @@ async fn open_connection(
     generation: u32,
 ) -> Result<Catalog, String> {
     let scope = crate::host_connection_scope();
-    let loaded = service
-        .get(&scope, id)
-        .await;
-    let config = match loaded {
+    let loaded = service.get(&scope, id).await;
+    let mut config = match loaded {
         Ok(Some(config)) => config,
         other => {
             retained.invalidate(session, id).await?;
-            return Err(other.err().map(|e| e.to_string()).unwrap_or_else(|| format!("no connection '{id}' in the store")));
+            return Err(other
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| format!("no connection '{id}' in the store")));
         }
     };
-    open_connection_config(registry, session, schemas, retained, id, generation, config).await
+    // The saved profile can still name the database that was just dropped.
+    // Reopen this same live connection on its verified in-session fallback so
+    // the catalog refresh does not reconnect to a database that no longer exists.
+    let fallback = session.lock().ok().and_then(|live| {
+        let configured = config.database.as_deref()?;
+        if live.connection.as_deref() != Some(id)
+            || !live.is_open()
+            || live
+                .dashboard_databases
+                .iter()
+                .any(|database| database == configured)
+        {
+            return None;
+        }
+        let current = live.database.as_ref()?;
+        (current != configured
+            && live
+                .dashboard_databases
+                .iter()
+                .any(|database| database == current))
+        .then(|| current.clone())
+    });
+    if let Some(fallback) = fallback {
+        config.database = Some(fallback);
+    }
+    open_connection_config(
+        table_runtime,
+        data_dir,
+        registry,
+        session,
+        schemas,
+        retained,
+        id,
+        generation,
+        config,
+    )
+    .await
 }
 
 async fn open_connection_config(
+    table_runtime: Option<&Arc<RuntimeConnectionUseCases>>,
+    data_dir: &Path,
     registry: &DriverRegistry,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
@@ -3539,11 +4377,18 @@ async fn open_connection_config(
     config: datazen_driver_api::ConnectionConfig,
 ) -> Result<Catalog, String> {
     let redis_config = retained_redis::fingerprint(&config)?;
-    if retained.prepare(session, id, generation, redis_config).await? {
-        schemas.lock().map_err(|_| "the schema cache is unavailable")?.clear();
-        return Ok(Catalog { databases: Vec::new() });
+    if retained
+        .prepare(session, id, generation, redis_config)
+        .await?
+    {
+        schemas
+            .lock()
+            .map_err(|_| "the schema cache is unavailable")?
+            .clear();
+        return Ok(Catalog {
+            databases: Vec::new(),
+        });
     }
-    crate::live_tunnels::require_direct_native_connection(&config)?;
     let object_filter = datazen_ui_api::native_saved_object_filter::BoundedPrefs::new(
         datazen_ui_api::object_filter_from_options(config.options.as_ref()),
     );
@@ -3555,10 +4400,15 @@ async fn open_connection_config(
     let kv_route = kv
         .map(|_| native_kv::configured_route(&config))
         .transpose()?;
-    let handle = driver
-        .connect(&config)
-        .await
-        .map_err(|error| error.to_string())?;
+    let (effective, tunnel) =
+        crate::live_tunnels::route::open(data_dir, config.clone(), driver.as_ref()).await?;
+    let handle = driver.connect(&effective).await.map_err(|error| {
+        if tunnel.is_some() {
+            "The database connection through the tunnel failed.".into()
+        } else {
+            error.to_string()
+        }
+    })?;
     if let Some((kind, (cluster, db))) = kv.zip(kv_route) {
         let databases = if cluster {
             vec![0]
@@ -3577,37 +4427,50 @@ async fn open_connection_config(
             indexes
         };
         let mut kv_state = native_kv::KvSessionState::new(db, databases, cluster);
-        kv_state.typed_create_standalone = config.database_type == "redis" && config.options.as_ref()
-            .and_then(|options| options.get("topology"))
-            .is_none_or(|topology| topology.as_str() == Some("standalone"));
-        kv_state.string_search_standalone = !cluster && config.options.as_ref()
-            .and_then(|options| options.get("topology"))
-            .is_none_or(|topology| topology.as_str() == Some("standalone"));
-        retained.install(
-            session,
-            LiveSession {
-                redis_config,
-                generation,
-                kv: Some((kind, generation)),
-                kv_state,
-                driver: Some(driver),
-                handle: Some(handle),
-                database: Some(format!("db{db}")),
-                dashboard_save_database_verified: false,
-                dashboard_databases: Vec::new(),
-                sqlite_backup_identity: None,
-                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                opened_report_profile: None,
-                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                retained_report_source: None,
-                query_databases: None,
-                table_targets: Default::default(),
-                connection: Some(id.to_owned()),
-                read_only: config.read_only,
-                object_filter,
-            },
-        )
-        .await?;
+        kv_state.typed_create_standalone = config.database_type == "redis"
+            && config
+                .options
+                .as_ref()
+                .and_then(|options| options.get("topology"))
+                .is_none_or(|topology| topology.as_str() == Some("standalone"));
+        kv_state.string_search_standalone = !cluster
+            && config
+                .options
+                .as_ref()
+                .and_then(|options| options.get("topology"))
+                .is_none_or(|topology| topology.as_str() == Some("standalone"));
+        if let Some(runtime) = table_runtime {
+            live_table_transaction::retire(runtime, session).await;
+        }
+        retained
+            .install(
+                session,
+                LiveSession {
+                    _tunnel: tunnel,
+                    redis_config,
+                    generation,
+                    kv: Some((kind, generation)),
+                    kv_state,
+                    driver: Some(driver),
+                    handle: Some(handle),
+                    database: Some(format!("db{db}")),
+                    dashboard_save_database_verified: false,
+                    workspace_sql_file_services: Default::default(),
+                    dashboard_databases: Vec::new(),
+                    sqlite_backup_identity: None,
+                    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                    opened_report_profile: None,
+                    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                    retained_report_source: None,
+                    query_databases: None,
+                    table_targets: Default::default(),
+                    table_transaction_session: None,
+                    connection: Some(id.to_owned()),
+                    read_only: config.read_only,
+                    object_filter,
+                },
+            )
+            .await?;
         schemas
             .lock()
             .map_err(|_| "the schema cache is unavailable")?
@@ -3617,18 +4480,31 @@ async fn open_connection_config(
             databases: Vec::new(),
         });
     }
-    let databases = driver
-        .get_databases(&handle)
-        .await
-        .map_err(|error| error.to_string())?;
+    let catalog_error = |error: datazen_driver_api::DriverError| {
+        if tunnel.is_some() {
+            "The database catalog could not be loaded through the tunnel.".into()
+        } else {
+            error.to_string()
+        }
+    };
+    let databases = match driver.get_databases(&handle).await {
+        Ok(databases) => databases,
+        Err(error) => {
+            let _ = driver.disconnect(handle).await;
+            return Err(catalog_error(error));
+        }
+    };
 
     let mut nodes = Vec::new();
     let mut table_targets = LiveTableTargets::default();
     for database in &databases {
-        let tables = driver
-            .get_tables(&handle, database, None)
-            .await
-            .map_err(|error| error.to_string())?;
+        let tables = match driver.get_tables(&handle, database, None).await {
+            Ok(tables) => tables,
+            Err(error) => {
+                let _ = driver.disconnect(handle).await;
+                return Err(catalog_error(error));
+            }
+        };
         for table in &tables {
             table_targets.remember(database, table);
         }
@@ -3691,12 +4567,45 @@ async fn open_connection_config(
         .filter(|name| databases.contains(name))
         .cloned()
         .or_else(|| databases.first().cloned());
-    let dashboard_save_database_verified =
-        dashboard_save_namespace_is_verified(config.database.as_deref(), database.as_deref(), &databases);
+    let dashboard_save_database_verified = dashboard_save_namespace_is_verified(
+        config.database.as_deref(),
+        database.as_deref(),
+        &databases,
+    );
+    let workspace_sql_file_services = if !config.read_only
+        && live_restore::restore_capability(registry, &config.database_type)
+            .await
+            .is_some()
+    {
+        databases
+            .iter()
+            .filter_map(|database| {
+                let mut target = config.clone();
+                target.database = Some(database.clone());
+                target.schema = datazen::services::schema_scope::metadata_schema(
+                    driver.as_ref(),
+                    None,
+                    None,
+                    target.schema.as_deref(),
+                );
+                let identity = datazen::services::migration_endpoint::checked_identify(
+                    &target,
+                    driver.as_ref(),
+                )
+                .ok()?;
+                Some((database.clone(), identity.service_key))
+            })
+            .collect()
+    } else {
+        Default::default()
+    };
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     let retained_report_source = match database.as_deref() {
-        Some(namespace) if config.read_only && driver.supports_retained_report() =>
-            driver.retain_report_source(&handle, namespace).await.ok().map(Arc::from),
+        Some(namespace) if config.read_only && driver.supports_retained_report() => driver
+            .retain_report_source(&handle, namespace)
+            .await
+            .ok()
+            .map(Arc::from),
         _ => None,
     };
     let sqlite_backup_identity = if config.database_type == "sqlite" {
@@ -3708,7 +4617,10 @@ async fn open_connection_config(
     } else {
         None
     };
-    let query_databases = if config.database.as_deref().is_none_or(|name| name.trim().is_empty())
+    let query_databases = if config
+        .database
+        .as_deref()
+        .is_none_or(|name| name.trim().is_empty())
         && databases.len() > 1
         && driver
             .schema_object_sql()
@@ -3728,36 +4640,45 @@ async fn open_connection_config(
     } else {
         None
     };
-    retained.install(
-        session,
-        LiveSession {
-            generation,
-            redis_config: None,
-            kv: None,
-            kv_state: Default::default(),
-            driver: Some(driver),
-            handle: Some(handle),
-            database,
-            dashboard_save_database_verified,
-            dashboard_databases: databases,
-            sqlite_backup_identity,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            opened_report_profile: None,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            retained_report_source,
-            query_databases,
-            table_targets,
-            connection: Some(id.to_owned()),
-            read_only: config.read_only,
-            object_filter,
-        },
-    )
-    .await?;
+    if let Some(runtime) = table_runtime {
+        live_table_transaction::retire(runtime, session).await;
+    }
+    retained
+        .install(
+            session,
+            LiveSession {
+                _tunnel: tunnel,
+                generation,
+                redis_config: None,
+                kv: None,
+                kv_state: Default::default(),
+                driver: Some(driver),
+                handle: Some(handle),
+                database,
+                dashboard_save_database_verified,
+                workspace_sql_file_services,
+                dashboard_databases: databases,
+                sqlite_backup_identity,
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                opened_report_profile: None,
+                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+                retained_report_source,
+                query_databases,
+                table_targets,
+                table_transaction_session: None,
+                connection: Some(id.to_owned()),
+                read_only: config.read_only,
+                object_filter,
+            },
+        )
+        .await?;
     Ok(Catalog { databases: nodes })
 }
 
 #[cfg(unix)]
-fn object_filter_session(live: &LiveSession) -> Option<datazen_ui_api::native_saved_object_filter::Session> {
+fn object_filter_session(
+    live: &LiveSession,
+) -> Option<datazen_ui_api::native_saved_object_filter::Session> {
     Some(datazen_ui_api::native_saved_object_filter::Session {
         connection_id: live.connection.clone()?,
         generation: live.generation,
@@ -3768,6 +4689,10 @@ fn sqlite_close_owner(live: &LiveSession) -> Option<datazen_ui_api::native_sql_c
     if live.driver.as_ref()?.driver_type() != "sqlite" {
         return None;
     }
+    saved_sql_close_owner(live)
+}
+
+fn saved_sql_close_owner(live: &LiveSession) -> Option<datazen_ui_api::native_sql_close::Owner> {
     let owner = QueuedSqlAdmission::snapshot(live)?;
     let connection_id = owner.connection.clone();
     let session_generation = owner.generation;
@@ -3782,25 +4707,25 @@ fn sqlite_close_owner(live: &LiveSession) -> Option<datazen_ui_api::native_sql_c
 
 /// This runs on the owning worker's FIFO, after earlier admitted work and
 /// before any later job can obtain the main attachment.
-async fn close_owned_sqlite(
+async fn close_owned_sql(
     live: &Mutex<LiveSession>,
     schemas: &Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>,
     owner: &datazen_ui_api::native_sql_close::Owner,
 ) -> datazen_ui_api::native_sql_close::Outcome {
     use datazen_ui_api::native_sql_close::Outcome;
 
-    let (driver, handle) = {
+    let (driver, handle, _tunnel) = {
         let Ok(mut session) = live.lock() else {
             return Outcome::Unavailable;
         };
-        if sqlite_close_owner(&session).as_ref() != Some(owner) {
+        if saved_sql_close_owner(&session).as_ref() != Some(owner) {
             return Outcome::Stale;
         }
         let previous = std::mem::take(&mut *session);
         let (Some(driver), Some(handle)) = (previous.driver, previous.handle) else {
             return Outcome::DetachedCleanupUnconfirmed;
         };
-        (driver, handle)
+        (driver, handle, previous._tunnel)
     };
     let cleared = schemas.lock().is_ok_and(|mut cache| {
         cache.clear();
@@ -3811,6 +4736,37 @@ async fn close_owned_sqlite(
     } else {
         Outcome::DetachedCleanupUnconfirmed
     }
+}
+
+/// Runs after the profile write, on the same FIFO as opens and live requests.
+async fn retire_edited_connection(
+    live: &Arc<Mutex<LiveSession>>,
+    schemas: &Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>,
+    retained: &mut retained_redis::Sessions,
+    id: &str,
+) -> bool {
+    let was_foreground = live
+        .lock()
+        .is_ok_and(|session| session.connection.as_deref() == Some(id));
+    if retained.invalidate(live, id).await.is_err() {
+        tracing::warn!("Could not retire the saved Redis connection");
+    }
+    let previous = live.lock().ok().and_then(|mut session| {
+        (session.connection.as_deref() == Some(id)).then(|| std::mem::take(&mut *session))
+    });
+    if let Some(previous) = previous {
+        if let (Some(driver), Some(handle)) = (previous.driver, previous.handle) {
+            if driver.disconnect(handle).await.is_err() {
+                tracing::warn!("Could not close a retired connection");
+            }
+        }
+    }
+    if was_foreground {
+        if let Ok(mut schemas) = schemas.lock() {
+            schemas.clear();
+        }
+    }
+    was_foreground
 }
 
 /// The schema-diff adapter host in its raw form (N12): no cross-dialect
@@ -3939,24 +4895,40 @@ fn session_closed() -> ApiError {
 }
 
 fn structured_conditions(
-    quick: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>,
+    quick: Option<ColumnFilter>,
+    structured: Vec<datazen_ui_api::FilterCondition>,
 ) -> Result<Option<Vec<FilterCondition>>, String> {
     if !structured.is_empty() {
         // Both typed DTOs use the same camel-case operator/connector names and
         // scalar JSON values. Neither path accepts or assembles raw SQL.
         let wire = serde_json::to_value(structured).map_err(|e| e.to_string())?;
-        return serde_json::from_value(wire).map(Some).map_err(|e| e.to_string());
+        return serde_json::from_value(wire)
+            .map(Some)
+            .map_err(|e| e.to_string());
     }
-    Ok(quick.map(|f| vec![FilterCondition { column: f.column, operator: FilterOperator::Contains,
-        value: Cell::String(f.contains), connector: None }]))
+    Ok(quick.map(|f| {
+        vec![FilterCondition {
+            column: f.column,
+            operator: FilterOperator::Contains,
+            value: Cell::String(f.contains),
+            connector: None,
+        }]
+    }))
 }
 
 /// Fresh preview only for the current ordinary SQLite table.
 #[allow(clippy::too_many_arguments)]
 async fn preview_live_table(
-    session: &Arc<Mutex<LiveSession>>, table: &str, page: u32, page_size: u32,
-    default_order: NativeTableDefaultOrder, count_strategy: Option<datazen_driver_api::CountStrategy>,
-    sort: Option<ColumnSort>, filter: Option<ColumnFilter>, structured: Vec<datazen_ui_api::FilterCondition>, raw_preview: Option<String>,
+    session: &Arc<Mutex<LiveSession>>,
+    table: &str,
+    page: u32,
+    page_size: u32,
+    default_order: NativeTableDefaultOrder,
+    count_strategy: Option<datazen_driver_api::CountStrategy>,
+    sort: Option<ColumnSort>,
+    filter: Option<ColumnFilter>,
+    structured: Vec<datazen_ui_api::FilterCondition>,
+    raw_preview: Option<String>,
 ) -> Result<datazen_ui_api::NativeAppliedTablePlan, String> {
     let (driver, handle, target, connection) = {
         let s = session
@@ -3980,18 +4952,41 @@ async fn preview_live_table(
     };
     if let Some(fragment) = raw_preview.as_deref() {
         if !driver.supports_raw_where_filter() || filter.is_some() || !structured.is_empty() {
-            return Err("The raw preview is unavailable for this table or filter combination.".into());
+            return Err(
+                "The raw preview is unavailable for this table or filter combination.".into(),
+            );
         }
-        datazen::table_browsing::executor::raw_where::validate_native_sqlite_preview_predicate(fragment)?;
+        datazen::table_browsing::executor::raw_where::validate_native_sqlite_preview_predicate(
+            fragment,
+        )?;
     }
     let request = datazen::table_browsing::api::TableReadPreviewRequest {
-        manual_handle: None, context: RowChangeTableContext { connection_id: connection,
-            db_session_id: "datazen-native".into(), driver_type: driver.driver_type(),
-            database: Some(target.database.clone()), schema: target.schema.clone(), table: table.into() },
-        page, page_size, sorts: sort.map(|s| vec![SortCondition { column: s.column, descending: s.descending }]),
+        manual_handle: None,
+        context: RowChangeTableContext {
+            connection_id: connection,
+            db_session_id: "datazen-native".into(),
+            driver_type: driver.driver_type(),
+            database: Some(target.database.clone()),
+            schema: target.schema.clone(),
+            table: table.into(),
+        },
+        page,
+        page_size,
+        sorts: sort.map(|s| {
+            vec![SortCondition {
+                column: s.column,
+                descending: s.descending,
+            }]
+        }),
         filters: structured_conditions(filter, structured)?,
-        filter_logic: None, raw_where: raw_preview, count_strategy, default_order_columns: None,
-        after_key: None, require_keyset: None, cursor_depth: None, unbounded: None,
+        filter_logic: None,
+        raw_where: raw_preview,
+        count_strategy,
+        default_order_columns: None,
+        after_key: None,
+        require_keyset: None,
+        cursor_depth: None,
+        unbounded: None,
     };
     let plan = datazen::table_browsing::api::preview_table_read_with_order(
         driver.as_ref(),
@@ -4031,6 +5026,7 @@ async fn preview_live_table(
 /// use case's own conditions.
 #[allow(clippy::too_many_arguments)]
 async fn read_table(
+    runtime: &Arc<RuntimeConnectionUseCases>,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
     export_receipt: &mut Option<grid_export::Receipt>,
@@ -4068,11 +5064,28 @@ async fn read_table(
         )
     };
     let driver_type = driver.driver_type();
-    let runner = SessionRunner {
+    let manual = bound
+        .is_none()
+        .then(|| {
+            live_table_transaction::manual_for_read(
+                session,
+                table,
+                &target.database,
+                target.schema.as_deref(),
+            )
+        })
+        .flatten();
+    let session_runner = SessionRunner {
         pinned: bound.map(|_| (Arc::clone(&driver), handle.clone())),
         session: Arc::clone(session),
         verified_sqlite_nulls: bound.is_none() && driver_type == "sqlite",
     };
+    let runtime_runner = manual.as_ref().map(|manual| {
+        live_table_transaction::RuntimeRunner::new(Arc::clone(runtime), manual.clone())
+    });
+    let runner: &dyn TargetCommandRunner = runtime_runner
+        .as_ref()
+        .map_or(&session_runner, |runner| runner);
     let context = crate::host_request_context().clone();
     let binding = TargetBinding {
         target: ExecutionTarget::new(
@@ -4087,7 +5100,7 @@ async fn read_table(
         // The host opened the session itself and holds it; no second writer
         // can race the revision, so one stable value serves every read.
         revision: Counter::new(1),
-        manual_handle: None,
+        manual_handle: manual.as_ref().map(|manual| manual.handle.clone()),
     };
     let sorts = sort.clone().map(|sort| {
         vec![SortCondition {
@@ -4100,13 +5113,23 @@ async fn read_table(
     let retain_applied_plan = bound.is_none() && value_search.is_none() && driver_type == "sqlite";
     // Retain original binary bytes for ordinary SQLite table reads, without
     // crossing into bound tables or a Navigator value-search read.
-    let allow_binary_preview =
-        bound.is_none() && value_search.is_none() && driver_type == "sqlite";
+    let allow_binary_preview = bound.is_none() && value_search.is_none() && driver_type == "sqlite";
+    let keep_cell_types = bound.is_none() || matches!(driver_type.as_str(), "postgresql" | "mysql");
     let filters = if let Some(search) = value_search {
         Some(navigator_values::filters(search))
     } else {
         if !structured.is_empty() {
-            let allowed = if let Some(owner) = bound {
+            let exact_key = matches!(driver_type.as_str(), "postgresql" | "mysql")
+                && structured.iter().all(|condition| {
+                    condition.operator == datazen_ui_api::FilterOperator::Eq
+                        && condition.connector != Some(datazen_ui_api::FilterConnector::Or)
+                        && condition.value.as_ref().is_some_and(|value| {
+                            value.is_string() || value.is_number() || value.is_boolean()
+                        })
+                });
+            let allowed = if exact_key {
+                true
+            } else if let Some(owner) = bound {
                 let current = session.lock().map_err(|_| bound_structure::STALE)?;
                 bound_structure::is_view(owner, &current)
             } else {
@@ -4119,7 +5142,7 @@ async fn read_table(
         structured_conditions(filter.clone(), structured)?
     };
     let request = TableReadRequest {
-        manual_handle: None,
+        manual_handle: manual.as_ref().map(|manual| manual.handle.clone()),
         context: RowChangeTableContext {
             connection_id: binding.target.connection_id.to_string(),
             db_session_id: "datazen-native".into(),
@@ -4149,7 +5172,7 @@ async fn read_table(
         request,
         binding.revision,
         context,
-        &runner,
+        runner,
         default_order,
         retain_applied_plan,
     )
@@ -4200,18 +5223,27 @@ async fn read_table(
         .map(|column| (column.name, column.data_type))
         .unzip();
     // Keep source type provenance before the existing UI text conversion.
-    let cell_copy_kinds = if bound.is_none() {
+    let cell_copy_kinds = if keep_cell_types {
         native_cell_presentation(&read.rows, allow_binary_preview)
     } else {
         Vec::new()
     };
     *export_receipt = Some(grid_export::Receipt {
         owner: datazen_ui_api::native_grid_export::Page {
-            connection: export_context.connection_id.clone(), session: session_generation, generation,
-            table: table.to_owned(), bound: bound.cloned(),
+            connection: export_context.connection_id.clone(),
+            session: session_generation,
+            generation,
+            table: table.to_owned(),
+            bound: bound.cloned(),
         },
-        admission, context: export_context, filters: export_filters, sorts: export_sorts,
-        order: default_order, headers: columns.clone(), primary_key: primary_key.first().cloned(), rows: read.rows.clone(),
+        admission,
+        context: export_context,
+        filters: export_filters,
+        sorts: export_sorts,
+        order: default_order,
+        headers: columns.clone(),
+        primary_key: primary_key.first().cloned(),
+        rows: read.rows.clone(),
     });
     Ok(NativeTablePage {
         applied_plan: applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
@@ -4296,18 +5328,29 @@ async fn read_structure(
             return Err("the live session is not open".into());
         }
         let target = session.table_targets.resolve(table)?;
-        let scope = session.table_targets.ordinary_structure_schema(table, &target)
+        let scope = session
+            .table_targets
+            .ordinary_structure_schema(table, &target)
             .zip(navigator_objects::attachment(&session))
-            .map(|(schema, attachment)| datazen_ui_api::NativeForeignKeyActionsRequest {
-                generation,
-                target: datazen_ui_api::NativeStructureTarget {
-                    connection: attachment.connection.clone(), session: attachment.generation,
-                    database: target.database.clone(), schema, table: table.to_owned(),
+            .map(
+                |(schema, attachment)| datazen_ui_api::NativeForeignKeyActionsRequest {
+                    generation,
+                    target: datazen_ui_api::NativeStructureTarget {
+                        connection: attachment.connection.clone(),
+                        session: attachment.generation,
+                        database: target.database.clone(),
+                        schema,
+                        table: table.to_owned(),
+                    },
+                    attachment,
                 },
-                attachment,
-            });
-        (session.driver.clone().expect("checked"),
-         session.handle.clone().expect("checked"), target, scope)
+            );
+        (
+            session.driver.clone().expect("checked"),
+            session.handle.clone().expect("checked"),
+            target,
+            scope,
+        )
     };
     // The schema: the shared cache first, the driver on a miss — the same
     // miss path `read_table` warms beside every page read. The guard drops
@@ -4333,19 +5376,29 @@ async fn read_structure(
         }
     };
     let fk_actions = scope.map(|scope| {
-        let actions = schema.foreign_keys.iter().map(|key| datazen_ui_api::NativeForeignKeyActions {
-            key: foreign_key_spec(key),
-            on_update: known_fk_action(&key.on_update),
-            on_delete: known_fk_action(&key.on_delete),
-        }).collect();
+        let actions = schema
+            .foreign_keys
+            .iter()
+            .map(|key| datazen_ui_api::NativeForeignKeyActions {
+                key: foreign_key_spec(key),
+                on_update: known_fk_action(&key.on_update),
+                on_delete: known_fk_action(&key.on_delete),
+            })
+            .collect();
         (scope, actions)
     });
-    let structure = structure_with_ddl(driver, handle, table, target.clone(), schema, "table").await;
+    let structure =
+        structure_with_ddl(driver, handle, table, target.clone(), schema, "table").await;
     let fk_actions = fk_actions.filter(|(scope, _)| {
-        let Ok(current) = session.lock() else { return false; };
+        let Ok(current) = session.lock() else {
+            return false;
+        };
         navigator_objects::attachment(&current).as_ref() == Some(&scope.attachment)
             && current.table_targets.resolve(table).ok().as_ref() == Some(&target)
-            && current.table_targets.ordinary_structure_schema(table, &target).as_deref()
+            && current
+                .table_targets
+                .ordinary_structure_schema(table, &target)
+                .as_deref()
                 == Some(scope.target.schema.as_str())
     });
     Ok((structure, fk_actions))
@@ -4353,8 +5406,16 @@ async fn read_structure(
 
 fn known_fk_action(raw: &str) -> Option<String> {
     let rule = raw.trim();
-    ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"]
-        .iter().any(|action| rule.eq_ignore_ascii_case(action)).then(|| rule.to_owned())
+    [
+        "NO ACTION",
+        "RESTRICT",
+        "CASCADE",
+        "SET NULL",
+        "SET DEFAULT",
+    ]
+    .iter()
+    .any(|action| rule.eq_ignore_ascii_case(action))
+    .then(|| rule.to_owned())
 }
 
 #[cfg(test)]
@@ -4366,6 +5427,16 @@ fn structure_fk_actions_leave_missing_and_unrecognized_rules_unknown() {
     assert_eq!(known_fk_action("CASCADE").as_deref(), Some("CASCADE"));
     assert_eq!(known_fk_action("NO ACTION").as_deref(), Some("NO ACTION"));
     assert_eq!(known_fk_action("SET NULL").as_deref(), Some("SET NULL"));
+}
+
+fn index_spec(index: &datazen_driver_api::IndexInfo) -> datazen_ui_api::IndexSpec {
+    datazen_ui_api::IndexSpec {
+        name: index.name.clone(),
+        columns: index.columns.clone(),
+        unique: index.is_unique,
+        index_type: (!index.index_type.trim().is_empty()).then(|| index.index_type.clone()),
+        primary: Some(index.is_primary),
+    }
 }
 
 fn foreign_key_spec(key: &datazen_driver_api::ForeignKeyInfo) -> datazen_ui_api::ForeignKeySpec {
@@ -4397,30 +5468,26 @@ async fn structure_with_ddl(
                 nullable: column.nullable,
             })
             .collect(),
-        column_details: schema.columns.iter().map(|column| datazen_ui_api::StructureColumnDetail {
-            name: column.name.clone(),
-            default_value: column.default_value.clone(),
-            comment: column.comment.clone(),
-            auto_increment: column.is_auto_increment,
-        }).collect(),
-        column_error: None,
-        primary_keys: schema.effective_primary_keys(),
-        indexes: schema
-            .indexes
+        column_details: schema
+            .columns
             .iter()
-            .map(|index| datazen_ui_api::IndexSpec {
-                name: index.name.clone(),
-                columns: index.columns.clone(),
-                unique: index.is_unique,
+            .map(|column| datazen_ui_api::StructureColumnDetail {
+                name: column.name.clone(),
+                default_value: column.default_value.clone(),
+                comment: column.comment.clone(),
+                auto_increment: column.is_auto_increment,
             })
             .collect(),
-        primary_index_names: schema.indexes.iter().filter(|index| index.is_primary)
-            .map(|index| index.name.clone()).collect(),
-        foreign_keys: schema
-            .foreign_keys
+        column_error: None,
+        primary_keys: schema.effective_primary_keys(),
+        indexes: schema.indexes.iter().map(index_spec).collect(),
+        primary_index_names: schema
+            .indexes
             .iter()
-            .map(foreign_key_spec)
+            .filter(|index| index.is_primary)
+            .map(|index| index.name.clone())
             .collect(),
+        foreign_keys: schema.foreign_keys.iter().map(foreign_key_spec).collect(),
     }
 }
 
@@ -4437,8 +5504,11 @@ async fn read_relation_ddl(
     if kind == "view" {
         input["fullDefinition"] = serde_json::Value::Bool(true);
     }
-    driver.execute_command(handle, "get_object_ddl", input)
-        .await.ok().and_then(|result| result.data["ddl"].as_str().map(str::to_owned))
+    driver
+        .execute_command(handle, "get_object_ddl", input)
+        .await
+        .ok()
+        .and_then(|result| result.data["ddl"].as_str().map(str::to_owned))
         .unwrap_or_default()
 }
 
@@ -4465,26 +5535,41 @@ impl LegacyWidgetSource<'_> {
         let QueuedSqlAdmission::ExactSql(Some(queued)) = self.queued else {
             return Err("Open the report's saved SQL connection before running it.".into());
         };
-        if QueuedSqlAdmission::snapshot(live).as_ref()!=Some(queued) {
+        if QueuedSqlAdmission::snapshot(live).as_ref() != Some(queued) {
             return Err("The SQL connection changed before the widget could run.".into());
         }
-        let Some(saved)=self.connection.filter(|id|!id.trim().is_empty()) else {
+        let Some(saved) = self.connection.filter(|id| !id.trim().is_empty()) else {
             return Err("This report has no saved SQL connection. Choose a connection and save the report again.".into());
         };
-        if saved!=queued.connection || self.query_connection.is_some_and(|id|id!=saved) {
+        if saved != queued.connection || self.query_connection.is_some_and(|id| id != saved) {
             return Err("Open the report's saved SQL connection before running it.".into());
         }
-        let available = |name: &str| !name.trim().is_empty()
-            && (live.database.as_deref() == Some(name)
-                || live.dashboard_databases.iter().any(|database| database == name));
-        if self.database.zip(self.query_database).is_some_and(|(workflow, step)| workflow != step)
-            || [self.database, self.query_database].into_iter().flatten().any(|name| !available(name))
+        let available = |name: &str| {
+            !name.trim().is_empty()
+                && (live.database.as_deref() == Some(name)
+                    || live
+                        .dashboard_databases
+                        .iter()
+                        .any(|database| database == name))
+        };
+        if self
+            .database
+            .zip(self.query_database)
+            .is_some_and(|(workflow, step)| workflow != step)
+            || [self.database, self.query_database]
+                .into_iter()
+                .flatten()
+                .any(|name| !available(name))
         {
             return Err("Select the report's saved SQL database before running it.".into());
         }
         // Older reports without a database keep the current namespace of
         // their confirmed profile. Explicitly saved reports keep their own.
-        Ok(self.query_database.or(self.database).map(str::to_owned).or_else(|| live.database.clone()))
+        Ok(self
+            .query_database
+            .or(self.database)
+            .map(str::to_owned)
+            .or_else(|| live.database.clone()))
     }
 }
 
@@ -4502,24 +5587,48 @@ async fn widget_bars(
     let board_id = dashboard_store.legacy_chart_board(id)?;
     let dashboard = dashboard_rules::get_dashboard(&scope, dashboard_store.as_ref(), &board_id)
         .map_err(|error| error.to_string())?;
-    let mut widgets=dashboard.widgets.iter().filter(|widget|crate::dashboards::widget_ui_id(&widget.id)==id);
-    let widget=widgets.next().ok_or_else(||format!("no widget {id}"))?;
-    if widgets.next().is_some(){return Err("The dashboard report identity is ambiguous.".into());}
+    let mut widgets = dashboard
+        .widgets
+        .iter()
+        .filter(|widget| crate::dashboards::widget_ui_id(&widget.id) == id);
+    let widget = widgets.next().ok_or_else(|| format!("no widget {id}"))?;
+    if widgets.next().is_some() {
+        return Err("The dashboard report identity is ambiguous.".into());
+    }
     // The Basic legacy entry path can queue every report, including
     // disabled cards. Only the trusted native catalog authorizes execution.
-    if !widget.enabled { return Err("This dashboard report is disabled.".into()); }
-    let definition=workflows.get(&scope,&widget.workflow_id).await.ok_or("the widget's workflow is missing")?;
+    if !widget.enabled {
+        return Err("This dashboard report is disabled.".into());
+    }
+    let definition = workflows
+        .get(&scope, &widget.workflow_id)
+        .await
+        .ok_or("the widget's workflow is missing")?;
     if board_id != crate::dashboards::DEFAULT_DASHBOARD_ID
         && !crate::dashboards::stock_sql_add::is_generated_sql_definition(&definition)
     {
         return Err("This dashboard report has no runnable SQL recipe.".into());
     }
-    let (sql,query_connection,query_database)=definition.steps.iter().find_map(|step|match step{
-        WorkflowStep::Query{sql,connection,database,..}=>Some((sql,connection.as_deref(),database.as_deref())),
-        _=>None,
-    }).ok_or("the widget's workflow has no query step")?;
-    let source=LegacyWidgetSource{queued,connection:definition.connection.as_deref(),database:definition.database.as_deref(),
-        query_connection,query_database};
+    let (sql, query_connection, query_database) = definition
+        .steps
+        .iter()
+        .find_map(|step| match step {
+            WorkflowStep::Query {
+                sql,
+                connection,
+                database,
+                ..
+            } => Some((sql, connection.as_deref(), database.as_deref())),
+            _ => None,
+        })
+        .ok_or("the widget's workflow has no query step")?;
+    let source = LegacyWidgetSource {
+        queued,
+        connection: definition.connection.as_deref(),
+        database: definition.database.as_deref(),
+        query_connection,
+        query_database,
+    };
     let page = run_query(runtime, backend, profiles, session, sql, Some(&source)).await?;
     if page.columns.len() < 2 {
         return Err("the widget's query needs two columns: label and value".into());
@@ -4855,6 +5964,26 @@ async fn build_edit_plan(
     let columns = SessionColumns {
         session: Arc::clone(session),
     };
+    if batch.rows.iter().any(|row| {
+        row.delete_originals.as_ref().is_some_and(|originals| {
+            originals.is_empty() || !row.changes.is_empty() || !row.binary_changes.is_empty()
+        })
+    }) {
+        return Err(
+            "A staged deletion requires original values and cannot include column writes.".into(),
+        );
+    }
+    if batch.rows.iter().any(|row| {
+        row.binary_changes.iter().any(|change| {
+            change.replacement.len() > datazen_ui_api::NATIVE_BINARY_CELL_FILE_BYTES
+                || row
+                    .changes
+                    .iter()
+                    .any(|(column, _, _)| column == &change.column)
+        })
+    }) {
+        return Err("Invalid staged binary replacement.".into());
+    }
     let changes: Vec<PendingRowChange> = batch
         .rows
         .iter()
@@ -4864,22 +5993,51 @@ async fn build_edit_plan(
                 .iter()
                 .map(|(column, value)| (column.clone(), Some(Cell::String(value.clone()))))
                 .collect(),
-            original_values: row
-                .changes
-                .iter()
-                .map(|(column, original, _)| (column.clone(), Some(Cell::String(original.clone()))))
-                .collect(),
+            original_values: match &row.delete_originals {
+                Some(originals) => originals
+                    .iter()
+                    .map(|(column, value)| (column.clone(), value.clone().map(Cell::String)))
+                    .collect(),
+                None => row
+                    .changes
+                    .iter()
+                    .map(|(column, original, _)| {
+                        (column.clone(), original.clone().map(Cell::String))
+                    })
+                    .chain(row.binary_changes.iter().filter_map(|change| {
+                        let value = match &change.original {
+                            datazen_ui_api::BinaryCellOriginal::Null => None,
+                            datazen_ui_api::BinaryCellOriginal::Bytes(bytes) => {
+                                Some(Cell::Bytes(bytes.to_vec()))
+                            }
+                            datazen_ui_api::BinaryCellOriginal::Unavailable => return None,
+                        };
+                        Some((change.column.clone(), value))
+                    }))
+                    .collect(),
+            },
             current_values: row
                 .changes
                 .iter()
-                .map(|(column, _, value)| (column.clone(), Some(Cell::String(value.clone()))))
+                .map(|(column, _, value)| (column.clone(), value.clone().map(Cell::String)))
+                .chain(row.binary_changes.iter().map(|change| {
+                    (
+                        change.column.clone(),
+                        Some(Cell::Bytes(change.replacement.to_vec())),
+                    )
+                }))
                 .collect(),
             changed_columns: row
                 .changes
                 .iter()
                 .map(|(column, _, _)| column.clone())
+                .chain(
+                    row.binary_changes
+                        .iter()
+                        .map(|change| change.column.clone()),
+                )
                 .collect(),
-            delete_marked: false,
+            delete_marked: row.delete_originals.is_some(),
             insert_marked: false,
             expression_values: Default::default(),
         })
@@ -4915,6 +6073,11 @@ async fn preview_edit_batch(
             .into_iter()
             .map(|entry| (entry.sql_template, entry.parameter_summary))
             .collect(),
+        deletes: plan
+            .deletes
+            .into_iter()
+            .map(|entry| (entry.sql_template, entry.parameter_summary))
+            .collect(),
         warnings: plan
             .warnings
             .into_iter()
@@ -4931,6 +6094,9 @@ async fn commit_edits(
     batch: datazen_ui_api::CellEditBatch,
     review: Option<datazen_ui_api::CellEditReview>,
 ) -> Result<u32, String> {
+    if review.is_none() && batch.rows.iter().any(|row| row.delete_originals.is_some()) {
+        return Err("Review the staged deletion before committing.".into());
+    }
     // A planner can inspect the driver/catalog, so reject another review
     // owner before resolving either. A new plan is not an old approval.
     let checked = match review.as_ref() {
@@ -4950,6 +6116,8 @@ async fn commit_edits(
     }) {
         return Err("The reviewed changes or connection changed. Preview again.".into());
     }
+    let manual_handle =
+        live_table_transaction::manual_for_commit(runtime, session, &batch.table).await?;
     let request = CommitPendingChangesRequest {
         db_session_id: "datazen-native".into(),
         fingerprint: plan.fingerprint.clone(),
@@ -4966,7 +6134,7 @@ async fn commit_edits(
         request,
         &facts,
         &columns,
-        None,
+        manual_handle,
         use_cases,
         artifacts,
         ctx,
@@ -5381,6 +6549,7 @@ async fn run_query(
                 owned: false,
                 refused: &mut unused_refusal,
             }),
+            None,
             |_| {},
         )
         .await
@@ -5411,6 +6580,7 @@ async fn run_query_observed(
     legacy_widget_source: Option<&LegacyWidgetSource<'_>>,
     stop: &std::sync::atomic::AtomicBool,
     read_only: Option<live_query_command::QueryReadOnlyObservation<'_>>,
+    published: Option<&mut Option<datazen_ui_api::NativePublishedQueryResults>>,
     note_execution: impl Fn(bool),
 ) -> Result<
     (
@@ -5423,7 +6593,9 @@ async fn run_query_observed(
         let session = session.lock().expect("the live session lock");
         // Check binding inside the same snapshot that supplies the actual
         // executor target; there is no check/re-read target gap.
-        let report_database = legacy_widget_source.map(|source| source.target_database(&session)).transpose()?;
+        let report_database = legacy_widget_source
+            .map(|source| source.target_database(&session))
+            .transpose()?;
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
@@ -5436,7 +6608,7 @@ async fn run_query_observed(
         let database = if let Some(database) = report_database {
             database
         } else if let Some(target) = target {
-            if !session.allows_query_database(target) {
+            if !session.allows_editor_query_database(target) {
                 return Err("The selected query database is no longer available.".into());
             }
             Some(target.database.clone())
@@ -5491,6 +6663,7 @@ async fn run_query_observed(
         editor_handle,
         stop,
         read_only,
+        published,
         note_execution,
         |output| pages.push(output),
     )
@@ -5588,6 +6761,9 @@ fn ui_write(setting: &datazen_ui_api::Setting) -> UiWrite {
         datazen_ui_api::Setting::ThemeMode { mode } => {
             UiWrite::Scalar("themeMode", serde_json::json!(mode))
         }
+        datazen_ui_api::Setting::ThemePack { pack_id } => {
+            UiWrite::Scalar("themePackId", serde_json::json!(pack_id))
+        }
         datazen_ui_api::Setting::BuiltinLanguage { locale } => {
             UiWrite::Scalar("language", serde_json::json!(locale.code()))
         }
@@ -5602,6 +6778,15 @@ fn ui_write(setting: &datazen_ui_api::Setting) -> UiWrite {
             "editorCompletionQuotePolicy",
             serde_json::json!(policy.as_wire()),
         ),
+        datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { enabled } => {
+            UiWrite::AppPreference(
+                "editorCompletionIncludeTablePrefix",
+                serde_json::json!(enabled),
+            )
+        }
+        datazen_ui_api::Setting::ContextDir { path } => {
+            UiWrite::AppPreference("contextDir", serde_json::json!(path))
+        }
         datazen_ui_api::Setting::SqlSyntaxTheme { theme } => {
             UiWrite::AppPreference("sqlSyntaxTheme", serde_json::json!(theme.id()))
         }
@@ -5630,6 +6815,7 @@ fn native_new_query_conflicts_with_format(
 }
 
 async fn probe_connection(
+    data_dir: &Path,
     registry: &DriverRegistry,
     config: datazen_driver_api::ConnectionConfig,
 ) -> Result<(), ConnectionProbeError> {
@@ -5640,6 +6826,9 @@ async fn probe_connection(
         .get(&config.database_type)
         .await
         .ok_or(Error::Unavailable)?;
+    let (config, _tunnel) = crate::live_tunnels::route::open(data_dir, config, driver.as_ref())
+        .await
+        .map_err(|_| Error::TunnelUnavailable)?;
     match tokio::time::timeout(
         std::time::Duration::from_secs(6),
         driver.test_connection(&config),
@@ -5653,15 +6842,34 @@ async fn probe_connection(
     }
 }
 
+fn probe_draft(
+    draft: &ConnectionDraft,
+    id: String,
+    supported_tcp: bool,
+) -> Result<datazen_driver_api::ConnectionConfig, ConnectionProbeError> {
+    let engine = draft.engine.trim();
+    // Only linked TCP engines. A file-driver test could create a database,
+    // and Redis has its own topology/TLS-safe draft conversion.
+    if engine == "redis" || !supported_tcp {
+        return Err(ConnectionProbeError::Unavailable);
+    }
+    if draft.address.trim().is_empty() {
+        return Err(ConnectionProbeError::MissingAddress);
+    }
+    let config = connection_draft_record(draft, id, 4, false)
+        .map_err(|_| ConnectionProbeError::InvalidAddress)?;
+    if config.host.as_deref().is_none_or(str::is_empty) || config.port == Some(0) {
+        return Err(ConnectionProbeError::InvalidAddress);
+    }
+    Ok(config)
+}
+
 fn connection_draft_record(
     draft: &ConnectionDraft,
     id: String,
     timeout: u32,
     uses_file_path: bool,
 ) -> Result<datazen_driver_api::ConnectionConfig, String> {
-    let name = draft.name.trim();
-    let name = if name.is_empty() { "Untitled" } else { name };
-    let engine = draft.engine.trim();
     let (host, port) = if uses_file_path {
         if draft.database.trim().is_empty() {
             return Err("a database file path is required".into());
@@ -5682,7 +6890,66 @@ fn connection_draft_record(
             None => (Some(address.to_owned()), None),
         }
     };
-    Ok(datazen_driver_api::ConnectionConfig {
+    Ok(connection_record_with_endpoint(
+        draft,
+        id,
+        timeout,
+        uses_file_path,
+        host,
+        port,
+    ))
+}
+
+fn saved_connection_draft_record(
+    draft: &ConnectionDraft,
+    id: String,
+    port: &str,
+    timeout: u32,
+    uses_file_path: bool,
+) -> Result<datazen_driver_api::ConnectionConfig, ConnectionProbeError> {
+    if uses_file_path {
+        if draft.database.trim().is_empty() {
+            return Err(ConnectionProbeError::MissingAddress);
+        }
+        return Ok(connection_record_with_endpoint(
+            draft, id, timeout, true, None, None,
+        ));
+    }
+    let host = draft.address.trim();
+    if host.is_empty() {
+        return Err(ConnectionProbeError::MissingAddress);
+    }
+    let port = match port.trim() {
+        "" => None,
+        value => Some(
+            value
+                .parse::<std::num::NonZeroU16>()
+                .map_err(|_| ConnectionProbeError::InvalidAddress)?
+                .get(),
+        ),
+    };
+    Ok(connection_record_with_endpoint(
+        draft,
+        id,
+        timeout,
+        false,
+        Some(host.to_owned()),
+        port,
+    ))
+}
+
+fn connection_record_with_endpoint(
+    draft: &ConnectionDraft,
+    id: String,
+    timeout: u32,
+    uses_file_path: bool,
+    host: Option<String>,
+    port: Option<u16>,
+) -> datazen_driver_api::ConnectionConfig {
+    let name = draft.name.trim();
+    let name = if name.is_empty() { "Untitled" } else { name };
+    let engine = draft.engine.trim();
+    datazen_driver_api::ConnectionConfig {
         id,
         name: name.to_owned(),
         database_type: engine.to_owned(),
@@ -5707,7 +6974,7 @@ fn connection_draft_record(
         options: None,
         read_only: false,
         pinned: false,
-    })
+    }
 }
 
 /// Default for the ordinary New Connection form, which has no explicit pool
@@ -5722,11 +6989,15 @@ fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Optio
     stored_pool_default(settings).ok().flatten()
 }
 
-fn seed_new_profile_pool_default(config: &mut datazen_driver_api::ConnectionConfig, data_dir: &Path) {
+fn seed_new_profile_pool_default(
+    config: &mut datazen_driver_api::ConnectionConfig,
+    data_dir: &Path,
+) {
     if !matches!(config.database_type.as_str(), "postgresql" | "mysql") {
         return;
     }
-    let file = crate::settings::FileSettingsRepository::open(&crate::settings::settings_path(data_dir));
+    let file =
+        crate::settings::FileSettingsRepository::open(&crate::settings::settings_path(data_dir));
     if let Ok(document) = file.strict_document() {
         if let Some(size) = new_profile_pool_default(&config.database_type, &document) {
             config.max_pool_size = size;
@@ -5743,18 +7014,23 @@ fn stored_pool_default_from_map(
     document: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<u32>, &'static str> {
     let nested = match document.get("execution") {
-        Some(execution) => execution.as_object().ok_or("Invalid execution settings.")?
+        Some(execution) => execution
+            .as_object()
+            .ok_or("Invalid execution settings.")?
             .get("connectionPoolSize"),
         None => None,
     };
-    Ok(nested.or_else(|| document.get("connectionPoolSize"))
+    Ok(nested
+        .or_else(|| document.get("connectionPoolSize"))
         .and_then(serde_json::Value::as_u64)
         .filter(|size| (1..=100).contains(size))
         .map(|size| size as u32))
 }
 
 fn update_pool_default(
-    document: &mut serde_json::Map<String, serde_json::Value>, expected: u32, size: u32,
+    document: &mut serde_json::Map<String, serde_json::Value>,
+    expected: u32,
+    size: u32,
 ) -> Result<(), &'static str> {
     if !(1..=100).contains(&size) {
         return Err("Enter a whole number from 1 to 100.");
@@ -5763,7 +7039,9 @@ fn update_pool_default(
         return Err("The connection pool default changed. Close this editor and reopen it.");
     }
     let target = if document.contains_key("execution") {
-        document.get_mut("execution").and_then(serde_json::Value::as_object_mut)
+        document
+            .get_mut("execution")
+            .and_then(serde_json::Value::as_object_mut)
             .ok_or("Invalid execution settings.")?
     } else {
         document
@@ -5774,7 +7052,10 @@ fn update_pool_default(
 
 #[cfg(test)]
 mod new_profile_pool_default_tests {
-    use super::{connection_draft_record, new_profile_pool_default, seed_new_profile_pool_default, stored_pool_default, update_pool_default};
+    use super::{
+        connection_draft_record, new_profile_pool_default, seed_new_profile_pool_default,
+        stored_pool_default, update_pool_default,
+    };
     use datazen_ui_api::ConnectionDraft;
     use serde_json::json;
 
@@ -5782,24 +7063,50 @@ mod new_profile_pool_default_tests {
     fn canonical_pool_drivers_only_and_complete_integer_range() {
         for engine in ["postgresql", "mysql"] {
             for n in [1, 7, 10, 100] {
-                assert_eq!(new_profile_pool_default(engine, &json!({"connectionPoolSize": n})), Some(n));
+                assert_eq!(
+                    new_profile_pool_default(engine, &json!({"connectionPoolSize": n})),
+                    Some(n)
+                );
             }
         }
         for other in ["sqlite", "redis", "mariadb", "cloudberry", "unknown"] {
-            assert_eq!(new_profile_pool_default(other, &json!({"connectionPoolSize": 7})), None);
+            assert_eq!(
+                new_profile_pool_default(other, &json!({"connectionPoolSize": 7})),
+                None
+            );
         }
-        for value in [json!(0), json!(101), json!(1.5), json!(-1), json!("7"), json!(true), json!(null)] {
-            assert_eq!(new_profile_pool_default("postgresql", &json!({"connectionPoolSize": value})), None);
+        for value in [
+            json!(0),
+            json!(101),
+            json!(1.5),
+            json!(-1),
+            json!("7"),
+            json!(true),
+            json!(null),
+        ] {
+            assert_eq!(
+                new_profile_pool_default("postgresql", &json!({"connectionPoolSize": value})),
+                None
+            );
         }
     }
 
     #[test]
     fn malformed_execution_never_becomes_an_editable_flat_default() {
-        for raw in [json!({"execution": false}), json!({"execution": null, "connectionPoolSize": 7})] {
-            assert_eq!(stored_pool_default(&raw), Err("Invalid execution settings."));
+        for raw in [
+            json!({"execution": false}),
+            json!({"execution": null, "connectionPoolSize": 7}),
+        ] {
+            assert_eq!(
+                stored_pool_default(&raw),
+                Err("Invalid execution settings.")
+            );
             assert_eq!(new_profile_pool_default("mysql", &raw), None);
             let mut doc = raw.as_object().unwrap().clone();
-            assert_eq!(update_pool_default(&mut doc, 10, 8), Err("Invalid execution settings."));
+            assert_eq!(
+                update_pool_default(&mut doc, 10, 8),
+                Err("Invalid execution settings.")
+            );
             assert_eq!(&doc, raw.as_object().unwrap());
         }
     }
@@ -5807,14 +7114,20 @@ mod new_profile_pool_default_tests {
     #[test]
     fn latest_document_blocks_stale_saves_and_preserves_unowned_values() {
         let mut doc = json!({"execution": {"connectionPoolSize": 8, "unrelated": true},
-                            "connectionPoolSize": 19, "other": "keep"}).as_object().unwrap().clone();
+                            "connectionPoolSize": 19, "other": "keep"})
+        .as_object()
+        .unwrap()
+        .clone();
         let before = doc.clone();
         assert!(update_pool_default(&mut doc, 10, 12).is_err());
         assert_eq!(doc, before);
         assert!(update_pool_default(&mut doc, 8, 101).is_err());
         assert_eq!(doc, before);
         update_pool_default(&mut doc, 8, 12).unwrap();
-        assert_eq!(stored_pool_default(&serde_json::Value::Object(doc.clone())).unwrap(), Some(12));
+        assert_eq!(
+            stored_pool_default(&serde_json::Value::Object(doc.clone())).unwrap(),
+            Some(12)
+        );
         assert_eq!(doc["connectionPoolSize"], json!(19));
         assert_eq!(doc["execution"]["unrelated"], json!(true));
         assert_eq!(doc["other"], json!("keep"));
@@ -5825,7 +7138,8 @@ mod new_profile_pool_default_tests {
         let root = tempfile::tempdir().unwrap();
         let path = crate::settings::settings_path(root.path());
         let draft = ConnectionDraft {
-            engine: "postgresql".into(), address: "unreachable.invalid:5432".into(),
+            engine: "postgresql".into(),
+            address: "unreachable.invalid:5432".into(),
             ..ConnectionDraft::default()
         };
         let make = || connection_draft_record(&draft, "new-config".into(), 30, false).unwrap();
@@ -5850,16 +7164,29 @@ mod new_profile_pool_default_tests {
     #[test]
     fn canonical_document_precedence_and_unchanged_base_configs() {
         assert_eq!(new_profile_pool_default("mysql", &json!({})), None);
-        assert_eq!(new_profile_pool_default("mysql", &json!({
-            "execution": {"connectionPoolSize": 8}, "connectionPoolSize": 19
-        })), Some(8));
-        assert_eq!(new_profile_pool_default("mysql", &json!({
-            "execution": {"connectionPoolSize": 0}, "connectionPoolSize": 19
-        })), None);
+        assert_eq!(
+            new_profile_pool_default(
+                "mysql",
+                &json!({
+                "execution": {"connectionPoolSize": 8}, "connectionPoolSize": 19
+                    })
+            ),
+            Some(8)
+        );
+        assert_eq!(
+            new_profile_pool_default(
+                "mysql",
+                &json!({
+                "execution": {"connectionPoolSize": 0}, "connectionPoolSize": 19
+                    })
+            ),
+            None
+        );
         // Probes and any caller of the general constructor still use 10;
         // only the ordinary New Connection save applies the preference.
         let draft = ConnectionDraft {
-            engine: "mysql".into(), address: "fixture.invalid:3306".into(),
+            engine: "mysql".into(),
+            address: "fixture.invalid:3306".into(),
             ..ConnectionDraft::default()
         };
         let config = connection_draft_record(&draft, "not-opened".into(), 30, false).unwrap();
@@ -5919,74 +7246,138 @@ impl LiveAdapter {
     // Linux only: other platforms do not yet have a verified real gate.
     #[cfg(target_os = "linux")]
     fn commit_basic_dashboard_sql_draft(
-        &mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        title: &str, query: &str,
+        &mut self,
+        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str,
+        query: &str,
     ) -> Result<u64, String> {
-        if title.trim().is_empty() { return Err("a widget needs a title".into()); }
-        if query.trim().is_empty() { return Err("a widget needs SQL".into()); }
+        if title.trim().is_empty() {
+            return Err("a widget needs a title".into());
+        }
+        if query.trim().is_empty() {
+            return Err("a widget needs SQL".into());
+        }
         let live = self.session.lock().map_err(|_| "SQL session unavailable")?;
-        let draft = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| &draft.lease == lease)
+        let draft = self
+            .basic_dashboard_sql_preflight
+            .as_mut()
+            .filter(|draft| &draft.lease == lease)
             .ok_or("report draft is no longer current")?;
         let owner = QueuedSqlAdmission::snapshot(&live);
-        let namespace = draft.databases.default.as_ref().ok_or("Select a database for this report.")?;
-        let current_namespace = live.dashboard_databases.contains(namespace).then_some(namespace.as_str());
-        if !same_basic_dashboard_sql_source(&draft.session, namespace, draft.profile_revision,
-            owner.as_ref(), current_namespace, self.profiles.revision_of(&draft.session.connection))
-        {
+        let namespace = draft
+            .databases
+            .default
+            .as_ref()
+            .ok_or("Select a database for this report.")?;
+        let current_namespace = live
+            .dashboard_databases
+            .contains(namespace)
+            .then_some(namespace.as_str());
+        if !same_basic_dashboard_sql_source(
+            &draft.session,
+            namespace,
+            draft.profile_revision,
+            owner.as_ref(),
+            current_namespace,
+            self.profiles.revision_of(&draft.session.connection),
+        ) {
             return Err("report draft source changed".into());
         }
         // No recipe writes until the exact board is revalidated with the gate held.
         // Busy/stale preflight retains the draft. After entering the two-file
         // write, consume it even on error: retry could create another orphan.
-        self.dashboard_store.stock_add_hold_writer(&mut draft.board)
+        self.dashboard_store
+            .stock_add_hold_writer(&mut draft.board)
             .map_err(|e| format!("dashboard save preflight failed: {e}"))?;
-        let draft = self.basic_dashboard_sql_preflight.take().ok_or("report draft is no longer current")?;
+        let draft = self
+            .basic_dashboard_sql_preflight
+            .take()
+            .ok_or("report draft is no longer current")?;
         let board_id = draft.board.board_id().to_owned();
-        let host = crate::dashboards::HostWidgets::new(Arc::clone(&self.workflows), Arc::clone(&self.dashboard_store))
-            .with_report_database(draft.databases.default).with_stock_add(draft.board);
+        let host = crate::dashboards::HostWidgets::new(
+            Arc::clone(&self.workflows),
+            Arc::clone(&self.dashboard_store),
+        )
+        .with_report_database(draft.databases.default)
+        .with_stock_add(draft.board);
         let result = futures_executor::block_on(create_widget_from_sql(
-            &crate::dashboards::host_scope(), &host, &board_id,
-            &draft.session.connection, query, Some(title.trim().to_owned()),
+            &crate::dashboards::host_scope(),
+            &host,
+            &board_id,
+            &draft.session.connection,
+            query,
+            Some(title.trim().to_owned()),
             if board_id == crate::dashboards::DEFAULT_DASHBOARD_ID {
                 crate::dashboards::form_view_mode()
-            } else { ViewMode::Table }, None,
-        )).map_err(|error| error.to_string());
+            } else {
+                ViewMode::Table
+            },
+            None,
+        ))
+        .map_err(|error| error.to_string());
         drop(host);
         drop(live);
         result.map(|saved| crate::dashboards::widget_ui_id(&saved.widget.id))
     }
 
     #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
-    fn prepare_selected_basic_dashboard_sql_draft(&mut self, board_id: &str)
-        -> Result<datazen_ui_api::native_dashboard_widget_edit::LeaseId, datazen_ui_api::native_dashboard_widget_edit::Error>
-    {
+    fn prepare_selected_basic_dashboard_sql_draft(
+        &mut self,
+        board_id: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::Error;
-        let board = self.dashboard_store.selected_basic_add_lease(board_id).map_err(|_| Error::Unavailable)?;
+        let board = self
+            .dashboard_store
+            .selected_basic_add_lease(board_id)
+            .map_err(|_| Error::Unavailable)?;
         self.prepare_basic_dashboard_sql_draft_for_lease(board)
     }
 
-    fn prepare_basic_dashboard_sql_draft_for_lease(&mut self, board: crate::dashboards::stock_sql_add::BoardLease)
-        -> Result<datazen_ui_api::native_dashboard_widget_edit::LeaseId, datazen_ui_api::native_dashboard_widget_edit::Error>
-    {
+    fn prepare_basic_dashboard_sql_draft_for_lease(
+        &mut self,
+        board: crate::dashboards::stock_sql_add::BoardLease,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::{Error, LeaseId};
-        if self.basic_dashboard_sql_preflight.is_some() { return Err(Error::Refused); }
+        if self.basic_dashboard_sql_preflight.is_some() {
+            return Err(Error::Refused);
+        }
         let live = self.session.lock().map_err(|_| Error::Unavailable)?;
         let session = QueuedSqlAdmission::snapshot(&live)
-            .filter(|owner| !owner.connection.trim().is_empty()).ok_or(Error::Unavailable)?;
+            .filter(|owner| !owner.connection.trim().is_empty())
+            .ok_or(Error::Unavailable)?;
         let databases = live.report_database_options();
-        if databases.names.is_empty() { return Err(Error::Unavailable); }
+        if databases.names.is_empty() {
+            return Err(Error::Unavailable);
+        }
         let profile_revision = self.profiles.revision_of(&session.connection);
         let lease = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
         self.basic_dashboard_sql_preflight = Some(BasicDashboardSqlPreflight {
-            lease: lease.clone(), board, session, databases, profile_revision,
+            lease: lease.clone(),
+            board,
+            session,
+            databases,
+            profile_revision,
         });
         Ok(lease)
     }
 
     fn read_editor_soft_wrap(&self) -> Result<EditorSoftWrap, String> {
-        let cache = self.settings_document.lock().map_err(|_| "Could not read the editor soft-wrap preference.")?;
-        Ok(EditorSoftWrap(cache.get(EDITOR_SOFT_WRAP_KEY)
-            .and_then(serde_json::Value::as_bool).unwrap_or(true)))
+        let cache = self
+            .settings_document
+            .lock()
+            .map_err(|_| "Could not read the editor soft-wrap preference.")?;
+        Ok(EditorSoftWrap(
+            cache
+                .get(EDITOR_SOFT_WRAP_KEY)
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true),
+        ))
     }
 
     fn write_editor_soft_wrap(&mut self, wrap: EditorSoftWrap) -> Result<(), String> {
@@ -5994,11 +7385,16 @@ impl LiveAdapter {
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
-        let mut cache = self.settings_document.lock().map_err(|_| FAILURE.to_owned())?;
-        let saved = repository.update_strict(|document| {
-            document.insert(EDITOR_SOFT_WRAP_KEY.into(), serde_json::Value::Bool(wrap.0));
-            Ok(())
-        }).map_err(|_| FAILURE.to_owned())?;
+        let mut cache = self
+            .settings_document
+            .lock()
+            .map_err(|_| FAILURE.to_owned())?;
+        let saved = repository
+            .update_strict(|document| {
+                document.insert(EDITOR_SOFT_WRAP_KEY.into(), serde_json::Value::Bool(wrap.0));
+                Ok(())
+            })
+            .map_err(|_| FAILURE.to_owned())?;
         *cache = saved;
         Ok(())
     }
@@ -6135,6 +7531,29 @@ impl LiveAdapter {
         session: QueuedSqlAdmission,
         default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
     ) -> bool {
+        self.enqueue_query_with_history(
+            generation,
+            sql,
+            None,
+            script,
+            target,
+            owner,
+            session,
+            default_query_block,
+        )
+    }
+
+    fn enqueue_query_with_history(
+        &mut self,
+        generation: u32,
+        sql: String,
+        history_sql: Option<String>,
+        script: bool,
+        target: Option<datazen_ui_api::NativeQueryDatabase>,
+        owner: Option<ScopedQueryOwner>,
+        session: QueuedSqlAdmission,
+        default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
+    ) -> bool {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let configured_limit = self
             .settings_document
@@ -6145,6 +7564,7 @@ impl LiveAdapter {
             generation,
             session,
             sql,
+            history_sql,
             stop: Arc::clone(&stop),
             script,
             target,
@@ -6159,10 +7579,78 @@ impl LiveAdapter {
         sent
     }
 
+    fn lock_connection_tunnel_preset(
+        &self,
+        preset: &str,
+        config: &datazen_driver_api::ConnectionConfig,
+    ) -> Result<(std::fs::File, datazen_driver_api::TunnelKind), String> {
+        if !self.supports_native_ssh_connection(&config.database_type) {
+            return Err("This database driver does not support Native tunnel forwarding.".into());
+        }
+        self.tunnels.lock_preset(preset, config)
+    }
+
+    fn save_saved_connection_form(
+        &mut self,
+        id: &str,
+        token: &str,
+        draft: &ConnectionDraft,
+        options: &datazen_ui_api::SavedConnectionOptions,
+        inline: Option<datazen_ui_api::NativeInlineTunnel>,
+    ) -> Result<(), String> {
+        let (_, _, stamp) = self
+            .edit_review
+            .as_ref()
+            .filter(|(owner, current, _)| owner == id && current == token)
+            .ok_or_else(|| "The connection edit is no longer current.".to_owned())?;
+        if draft.name.trim().is_empty() || draft.name.chars().any(char::is_control) {
+            return Err("Enter a valid connection name.".into());
+        }
+        let uses_file_path = self.connection_uses_file_path(&draft.engine);
+        let mut fields =
+            saved_connection_draft_record(draft, id.to_owned(), &options.port, 30, uses_file_path)
+                .map_err(|error| match error {
+                    ConnectionProbeError::MissingAddress if uses_file_path => {
+                        "a database file path is required"
+                    }
+                    ConnectionProbeError::MissingAddress => "host is required",
+                    _ => "the port must be between 1 and 65535",
+                })?;
+        let _catalog_lock = options
+            .tunnel_preset
+            .as_deref()
+            .map(|preset| self.lock_connection_tunnel_preset(preset, &fields))
+            .transpose()?;
+        crate::store::connection_edit::apply_saved_options(&mut fields, options);
+        fields.tunnel_kind = _catalog_lock.as_ref().map(|(_, kind)| *kind);
+        if let Some(tunnel) = inline {
+            if !self.supports_native_ssh_connection(draft.engine.trim()) {
+                return Err("This database engine cannot use the tunnel.".into());
+            }
+            inline_tunnel::apply(&mut fields, tunnel);
+        }
+        self.rename_repository
+            .as_ref()
+            .ok_or_else(|| "Connection editing is unavailable.".to_owned())?
+            .edit_connection(*stamp, fields, options.clear_saved_password)
+            .map_err(|error| error.to_string())?;
+        let queued = self.jobs.lock().is_ok_and(|jobs| {
+            jobs.send(HostJob::RetireEditedConnection { id: id.to_owned() })
+                .is_ok()
+        });
+        if !queued {
+            tracing::warn!("The saved connection could not be queued for retirement");
+        }
+        self.cancel_saved_connection_edit(id, token);
+        Ok(())
+    }
+
     fn save_connection_with_options(
         &mut self,
         draft: &ConnectionDraft,
         redis: Option<&datazen_ui_api::native_kv::RedisConnectionOptions>,
+        tunnel_preset: Option<&str>,
+        inline: Option<datazen_ui_api::NativeInlineTunnel>,
     ) -> Result<(), String> {
         // E5: the form's six fields land as one config through the
         // connection use case. The store's save seals the password (T10)
@@ -6215,6 +7703,19 @@ impl LiveAdapter {
         }
         let mut config =
             connection_draft_record(draft, id, 30, self.connection_uses_file_path(engine))?;
+        let _catalog_lock = tunnel_preset
+            .map(|preset| self.lock_connection_tunnel_preset(preset, &config))
+            .transpose()?;
+        if let Some((preset, (_, kind))) = tunnel_preset.zip(_catalog_lock.as_ref()) {
+            config.tunnel_id = Some(preset.to_owned());
+            config.tunnel_kind = Some(*kind);
+        }
+        if let Some(tunnel) = inline {
+            if !self.supports_native_ssh_connection(engine) {
+                return Err("This database engine cannot use the tunnel.".into());
+            }
+            inline_tunnel::apply(&mut config, tunnel);
+        }
         seed_new_profile_pool_default(&mut config, &self.data_dir);
         if let Some(redis) = redis {
             native_kv::apply_connection_options(&mut config, redis)?;
@@ -6225,6 +7726,18 @@ impl LiveAdapter {
 }
 
 impl LiveAdapter {
+    fn enqueue_connection_probe(
+        &self,
+        request_id: u64,
+        config: datazen_driver_api::ConnectionConfig,
+    ) -> Result<(), ConnectionProbeError> {
+        self.jobs
+            .lock()
+            .map_err(|_| ConnectionProbeError::Unavailable)?
+            .send(HostJob::ProbeConnection { request_id, config })
+            .map_err(|_| ConnectionProbeError::Unavailable)
+    }
+
     fn open_migration_window_port(
         &self,
         tool: live_sync_child::Tool,
@@ -6246,7 +7759,11 @@ impl LiveAdapter {
                 })
                 .collect();
         let mut port = live_sync_child::Port::new(
-            worker, profiles, self.read_ui_settings().unwrap_or_default(), self.data_dir.clone(), tool,
+            worker,
+            profiles,
+            self.read_ui_settings().unwrap_or_default(),
+            self.data_dir.clone(),
+            tool,
         );
         if tool == live_sync_child::Tool::Transfer {
             port = port.with_sql_file_dialects(futures_executor::block_on(
@@ -6260,7 +7777,7 @@ impl LiveAdapter {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn enqueue_query_retention(
     jobs: &Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
     owner: datazen_ui_api::native_query_retention::Owner,
@@ -6296,7 +7813,7 @@ fn enqueue_combined_retention(
         .map_err(|_| Error::Unavailable)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 #[test]
 fn query_retention_transport_busy_does_not_queue_and_same_owner_can_retry() {
     use datazen_ui_api::native_query_retention::{Error, Nonce, Owner, Request};
@@ -6351,52 +7868,437 @@ enum DashboardTitleLease {
 
 impl LiveAdapter {
     fn edit_retained_dashboard_presentation(
-        &mut self, lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        title: &str, config: &datazen_ui_api::ChartConfig,
+        &mut self,
+        lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str,
+        config: &datazen_ui_api::ChartConfig,
         display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay,
-    ) -> Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
-        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError>
-    {
-        use datazen_ui_api::{NativeDashboardQueryChartConfigOutcome as Outcome,
-            NativeDashboardQueryChartConfigUpdateError as Error};
+    ) -> Result<
+        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
+        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::Source;
-        if !self.dashboard_widget_title.as_ref().is_some_and(|(id, l)|
-            *id == lease_id && matches!(l, DashboardTitleLease::Existing(l)
-                if matches!(&l.target.source, Source::QueryChart { .. }))) {
+        use datazen_ui_api::{
+            NativeDashboardQueryChartConfigOutcome as Outcome,
+            NativeDashboardQueryChartConfigUpdateError as Error,
+        };
+        if !self.dashboard_widget_title.as_ref().is_some_and(|(id, l)| {
+            *id == lease_id
+                && matches!(l, DashboardTitleLease::Existing(l)
+                if matches!(&l.target.source, Source::QueryChart { .. }))
+        }) {
             return Err(Error::Stale);
         }
         let Some((_, DashboardTitleLease::Existing(lease))) = self.dashboard_widget_title.take()
-            else { return Err(Error::Stale); };
+        else {
+            return Err(Error::Stale);
+        };
         let widget = lease.target.widget_id.clone();
-        let result = self.dashboard_store.edit_retained_presentation(lease, title, config, display,
-            |source| self.verify_retained_dashboard_view_artifact(source).is_some())?;
-        if matches!(result, Outcome::Updated { .. }) { self.query_dashboard.forget_chart(&widget); }
+        let result = self.dashboard_store.edit_retained_presentation(
+            lease,
+            title,
+            config,
+            display,
+            |source| {
+                self.verify_retained_dashboard_view_artifact(source)
+                    .is_some()
+            },
+        )?;
+        if matches!(result, Outcome::Updated { .. }) {
+            self.query_dashboard.forget_chart(&widget);
+        }
         Ok(result)
     }
 }
 
 impl DesktopAdapter for LiveAdapter {
-    fn supports_retained_dashboard_presentation_edit(&self) -> bool { true }
+    fn workflow_driver_command_definitions(
+        &self,
+        driver_type: &str,
+    ) -> Result<Vec<datazen_ui_api::DriverCommandDefinition>, String> {
+        let driver_type = driver_type.to_owned();
+        let driver = self
+            .sync_runtime
+            .block_on(self.registry.get(&driver_type))
+            .ok_or_else(|| format!("Driver '{driver_type}' is unavailable."))?;
+        let definitions =
+            datazen::execution::application::command_policy::discovery_definitions(driver.as_ref());
+        let wire = serde_json::to_value(definitions)
+            .map_err(|_| "Driver command definitions are unavailable.".to_owned())?;
+        serde_json::from_value(wire)
+            .map_err(|_| "Driver command definitions use an unsupported contract.".to_owned())
+    }
+
+    fn supports_native_admin_create(
+        &self,
+        target: &datazen_ui_api::NativeQueryToolTarget,
+        command: &str,
+    ) -> bool {
+        native_admin_create::available(&self.session, target, command)
+    }
+
+    fn begin_native_admin_create(
+        &mut self,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        command: String,
+    ) -> Result<datazen_ui_api::native_admin_create::DefinitionReply, String> {
+        if !self.supports_native_admin_create(&target, &command) {
+            return Err(native_admin_create::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_admin_create::UNAVAILABLE)?
+            .send(HostJob::DescribeAdminCreate {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                command,
+                reply,
+            })
+            .map_err(|_| native_admin_create::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn submit_native_admin_create(
+        &mut self,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        command: String,
+        input: Vec<(String, String)>,
+    ) -> Result<datazen_ui_api::native_admin_create::ExecuteReply, String> {
+        if !self.supports_native_admin_create(&target, &command) {
+            return Err(native_admin_create::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_admin_create::UNAVAILABLE)?
+            .send(HostJob::SubmitAdminCreate {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                command,
+                input,
+                reply,
+            })
+            .map_err(|_| native_admin_create::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn supports_native_drop_database(
+        &self,
+        target: &datazen_ui_api::NativeQueryToolTarget,
+        database: &str,
+    ) -> bool {
+        native_drop_database::available(&self.session, target, database)
+    }
+
+    fn submit_native_drop_database(
+        &mut self,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        database: String,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        if !self.supports_native_drop_database(&target, &database) {
+            return Err(native_drop_database::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_drop_database::UNAVAILABLE)?
+            .send(HostJob::DropDatabase {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                database,
+                reply,
+            })
+            .map_err(|_| native_drop_database::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn supports_native_close_database(
+        &self,
+        target: &datazen_ui_api::NativeQueryToolTarget,
+        database: &str,
+    ) -> bool {
+        native_close_database::available(&self.session, target, database)
+    }
+
+    fn submit_native_close_database(
+        &mut self,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        database: String,
+    ) -> Result<std::sync::mpsc::Receiver<Result<bool, String>>, String> {
+        if !self.supports_native_close_database(&target, &database) {
+            return Err(native_close_database::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_close_database::UNAVAILABLE)?
+            .send(HostJob::CloseDatabase {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                database,
+                reply,
+            })
+            .map_err(|_| native_close_database::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn supports_native_drop_schema(
+        &self,
+        target: &datazen_ui_api::NativeQueryToolTarget,
+        database: &str,
+        schema: &str,
+    ) -> bool {
+        native_drop_schema::available(&self.session, target, database, schema)
+    }
+
+    fn submit_native_drop_schema(
+        &mut self,
+        target: datazen_ui_api::NativeQueryToolTarget,
+        database: String,
+        schema: String,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        if !self.supports_native_drop_schema(&target, &database, &schema) {
+            return Err(native_drop_schema::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_drop_schema::UNAVAILABLE)?
+            .send(HostJob::DropSchema {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                database,
+                schema,
+                reply,
+            })
+            .map_err(|_| native_drop_schema::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn native_drop_relation_kind(
+        &self,
+        target: &datazen_ui_api::NativeStructureTarget,
+    ) -> Option<datazen_ui_api::NativeRelationKind> {
+        use datazen_ui_api::NativeRelationKind as Kind;
+        let kind = {
+            let session = self.session.lock().ok()?;
+            let relation = session.table_targets.export_relation(
+                &target.database,
+                &datazen_ui_api::native_batch_export::Relation {
+                    schema: target.schema.clone(),
+                    name: target.table.clone(),
+                },
+            )?;
+            if relation.is_system_table {
+                return None;
+            } else if relation.is_materialized_view {
+                Kind::MaterializedView
+            } else if relation.is_view {
+                Kind::View
+            } else {
+                Kind::Table
+            }
+        };
+        native_drop_relation::available(&self.session, target, kind).then_some(kind)
+    }
+
+    fn submit_native_drop_relation(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        kind: datazen_ui_api::NativeRelationKind,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        if self.native_drop_relation_kind(&target) != Some(kind) {
+            return Err(native_drop_relation::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_drop_relation::UNAVAILABLE)?
+            .send(HostJob::DropRelation {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                kind,
+                reply,
+            })
+            .map_err(|_| native_drop_relation::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn native_truncate_table_available(
+        &self,
+        target: &datazen_ui_api::NativeStructureTarget,
+    ) -> bool {
+        native_truncate_table::available(&self.session, target)
+    }
+
+    fn submit_native_truncate_table(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        if !self.native_truncate_table_available(&target) {
+            return Err(native_truncate_table::UNAVAILABLE.into());
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| native_truncate_table::UNAVAILABLE)?
+            .send(HostJob::TruncateTable {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                reply,
+            })
+            .map_err(|_| native_truncate_table::UNAVAILABLE)?;
+        Ok(receiver)
+    }
+
+    fn begin_native_create_table(
+        &mut self,
+        target: datazen_ui_api::NativeQueryToolTarget,
+    ) -> Result<datazen_ui_api::native_create_table::SetupReply, String> {
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| "The structure worker is unavailable.")?
+            .send(HostJob::DescribeCreateTable {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                reply,
+            })
+            .map_err(|_| "The structure worker is unavailable.")?;
+        Ok(receiver)
+    }
+
+    fn submit_native_create_table(
+        &mut self,
+        request: datazen_ui_api::native_create_table::Request,
+        reviewed: datazen_ui_api::native_create_table::Preview,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        let revision = self
+            .profiles
+            .revision_of(&request.target.current.connection_id);
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| "The structure worker is unavailable.")?
+            .send(HostJob::SubmitCreateTable {
+                session: QueuedSqlAdmission::capture(&self.session),
+                request,
+                reviewed,
+                revision,
+                reply,
+            })
+            .map_err(|_| "The structure worker is unavailable.")?;
+        Ok(receiver)
+    }
+
+    fn preview_native_create_table(
+        &mut self,
+        request: datazen_ui_api::native_create_table::Request,
+    ) -> Result<datazen_ui_api::native_create_table::Reply, String> {
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| "The structure worker is unavailable.")?
+            .send(HostJob::PreviewCreateTable {
+                session: QueuedSqlAdmission::capture(&self.session),
+                request,
+                reply,
+            })
+            .map_err(|_| "The structure worker is unavailable.")?;
+        Ok(receiver)
+    }
+
+    fn supports_native_index_change(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
+        self.session.lock().is_ok_and(|session| {
+            !session.read_only
+                && bound_structure::resolve(target, &session).is_some()
+                && !bound_structure::is_view(target, &session)
+                && session.driver.as_ref().is_some_and(|driver| {
+                    matches!(
+                        driver.driver_type().as_str(),
+                        "sqlite" | "postgresql" | "mysql" | "mariadb"
+                    )
+                })
+        })
+    }
+
+    fn start_native_index_change(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        change: datazen_ui_api::NativeIndexChange,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        let revision = self.profiles.revision_of(&target.connection);
+        let (reply, result) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| "The index worker is unavailable.")?
+            .send(HostJob::ChangeStructure {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                revision,
+                change: column_change::Change::Index(change),
+                reply,
+            })
+            .map_err(|_| "The index worker is unavailable.")?;
+        Ok(result)
+    }
+    fn start_native_column_change(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        changes: Vec<datazen_ui_api::ColumnDraft>,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        let revision = self.profiles.revision_of(&target.connection);
+        let (reply, result) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .map_err(|_| "The structure worker is unavailable.")?
+            .send(HostJob::ChangeStructure {
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                revision,
+                change: column_change::Change::Column(changes),
+                reply,
+            })
+            .map_err(|_| "The structure worker is unavailable.")?;
+        Ok(result)
+    }
+
+    fn supports_retained_dashboard_presentation_edit(&self) -> bool {
+        true
+    }
 
     fn commit_retained_dashboard_presentation(
-        &mut self, lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId, title: &str,
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str,
         config: &datazen_ui_api::ChartConfig,
         display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay,
-    ) -> Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome, datazen_ui_api::NativeDashboardQueryChartConfigUpdateError> {
+    ) -> Result<
+        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
+        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
+    > {
         self.edit_retained_dashboard_presentation(lease, title, config, display)
     }
 
-    fn supports_native_table_toolbar(&self) -> bool { true }
+    fn supports_native_table_toolbar(&self) -> bool {
+        true
+    }
 
     fn begin_native_table_ai_filter(
         &mut self,
         target: datazen_ui_api::NativeStructureTarget,
         prompt: String,
         language: datazen_ui_api::BuiltinLanguage,
-    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<datazen_ui_api::FilterCondition>, String>>> {
+    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<datazen_ui_api::FilterCondition>, String>>>
+    {
         table_toolbar::smart_filter(
-            self.session.clone(), self.data_dir.clone(), self.ai_profiles.clone(),
-            target, prompt, language,
+            self.session.clone(),
+            self.data_dir.clone(),
+            self.ai_profiles.clone(),
+            target,
+            prompt,
+            language,
         )
     }
 
@@ -6404,131 +8306,291 @@ impl DesktopAdapter for LiveAdapter {
         &mut self,
         target: datazen_ui_api::NativeStructureTarget,
         request: datazen_ui_api::native_table_toolbar::NamedViewRequest,
-    ) -> Option<std::sync::mpsc::Receiver<Result<datazen_ui_api::native_table_toolbar::NamedViewReply, String>>> {
+    ) -> Option<
+        std::sync::mpsc::Receiver<
+            Result<datazen_ui_api::native_table_toolbar::NamedViewReply, String>,
+        >,
+    > {
         table_toolbar::named_views(self.session.clone(), self.data_dir.clone(), target, request)
     }
 
-    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
     fn supports_native_dashboard_integer_table(&self, target: &workflow_widget_ui::Target) -> bool {
-        self.startup_diagnostics.is_some() && target.board == crate::dashboards::DEFAULT_DASHBOARD_ID
-            && self.session.lock().is_ok_and(|s| s.read_only && s.dashboard_save_database_verified
-                && s.opened_report_profile.is_some() && s.retained_report_source.is_some())
+        self.startup_diagnostics.is_some()
+            && target.board == crate::dashboards::DEFAULT_DASHBOARD_ID
+            && self.session.lock().is_ok_and(|s| {
+                s.read_only
+                    && s.dashboard_save_database_verified
+                    && s.opened_report_profile.is_some()
+                    && s.retained_report_source.is_some()
+            })
     }
 
-    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
-    fn begin_native_dashboard_integer_table(&mut self, target: &workflow_widget_ui::Target,
-        action: datazen_ui_api::native_dashboard_integer_table::Action) -> bool {
-        let previous=self.integer_table_reply.2.take();
-        if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) { return false; }
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn begin_native_dashboard_integer_table(
+        &mut self,
+        target: &workflow_widget_ui::Target,
+        action: datazen_ui_api::native_dashboard_integer_table::Action,
+    ) -> bool {
+        let previous = self.integer_table_reply.2.take();
+        if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) {
+            return false;
+        }
         let request = datazen_ui_api::native_legacy_dashboard_report::RunRequest {
-            board_id: target.board.clone(), widget_id: target.widget.clone(), workflow_id: target.workflow.clone(),
+            board_id: target.board.clone(),
+            widget_id: target.widget.clone(),
+            workflow_id: target.workflow.clone(),
             generation: 1, // one non-cloneable job per explicit action; never reused
         };
-        let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else { return false; };
-        if let datazen_ui_api::native_dashboard_integer_table::Action::Detail(id)=&action {
-            if !previous.as_ref().is_some_and(|g|g.admits_detail(target,id,&job,self)) {return false;}
+        let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else {
+            return false;
+        };
+        if let datazen_ui_api::native_dashboard_integer_table::Action::Detail(id) = &action {
+            if !previous
+                .as_ref()
+                .is_some_and(|g| g.admits_detail(target, id, &job, self))
+            {
+                return false;
+            }
         }
-        let predecessor=if matches!(action,datazen_ui_api::native_dashboard_integer_table::Action::Detail(_)) {previous} else {None};
-        let packet = legacy_dashboard_report::stock::Packet { target: target.clone(), action, job, predecessor };
-        if !self.jobs.lock().is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok()) {
+        let predecessor = if matches!(
+            action,
+            datazen_ui_api::native_dashboard_integer_table::Action::Detail(_)
+        ) {
+            previous
+        } else {
+            None
+        };
+        let packet = legacy_dashboard_report::stock::Packet {
+            target: target.clone(),
+            action,
+            job,
+            predecessor,
+        };
+        if !self
+            .jobs
+            .lock()
+            .is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok())
+        {
             return false;
         }
         self.integer_table_reply.0 = true;
         true
     }
 
-    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
-    fn poll_native_dashboard_integer_table(&mut self) -> Option<(workflow_widget_ui::Target,
-        datazen_ui_api::native_dashboard_integer_table::Action, datazen_ui_api::native_dashboard_integer_table::Outcome)> {
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn poll_native_dashboard_integer_table(
+        &mut self,
+    ) -> Option<(
+        workflow_widget_ui::Target,
+        datazen_ui_api::native_dashboard_integer_table::Action,
+        datazen_ui_api::native_dashboard_integer_table::Outcome,
+    )> {
         let answer = self.integer_table_reply.1.take()?;
         self.integer_table_reply.0 = false;
-        let (target,action,outcome,guard)=answer.finish(self);
-        self.integer_table_reply.2=guard;
-        Some((target,action,outcome))
+        let (target, action, outcome, guard) = answer.finish(self);
+        self.integer_table_reply.2 = guard;
+        Some((target, action, outcome))
     }
 
-    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
-    fn native_dashboard_integer_chart_config(&self,target:&workflow_widget_ui::Target,
-        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease)->Option<datazen_ui_api::ChartConfig> {
-        self.integer_table_reply.2.as_ref().filter(|g|&g.target==target && &g.lease==lease && g.current(self))?.saved_chart()
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn native_dashboard_integer_chart_config(
+        &self,
+        target: &workflow_widget_ui::Target,
+        lease: &datazen_ui_api::native_dashboard_integer_table::DisplayLease,
+    ) -> Option<datazen_ui_api::ChartConfig> {
+        self.integer_table_reply
+            .2
+            .as_ref()
+            .filter(|g| &g.target == target && &g.lease == lease && g.current(self))?
+            .saved_chart()
     }
 
-    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
-    fn native_dashboard_integer_table_display_lease(&mut self,target:&workflow_widget_ui::Target)
-        ->Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
-        let guard = self.integer_table_reply.2.as_ref().filter(|g| &g.target == target)?;
-        if guard.current(self) { return Some(guard.lease.clone()); }
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn native_dashboard_integer_table_display_lease(
+        &mut self,
+        target: &workflow_widget_ui::Target,
+    ) -> Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
+        let guard = self
+            .integer_table_reply
+            .2
+            .as_ref()
+            .filter(|g| &g.target == target)?;
+        if guard.current(self) {
+            return Some(guard.lease.clone());
+        }
         self.integer_table_reply.2.take();
         None
     }
-    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
-    fn native_dashboard_integer_table_display_current(&self,target:&workflow_widget_ui::Target,
-        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease)->bool {
-        self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease && g.current(self))
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn native_dashboard_integer_table_display_current(
+        &self,
+        target: &workflow_widget_ui::Target,
+        lease: &datazen_ui_api::native_dashboard_integer_table::DisplayLease,
+    ) -> bool {
+        self.integer_table_reply
+            .2
+            .as_ref()
+            .is_some_and(|g| &g.target == target && &g.lease == lease && g.current(self))
     }
 
-    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report",feature="native-workflow-widget-run"))]
-    fn release_native_dashboard_integer_display(&mut self, target:&workflow_widget_ui::Target,
-        lease:&datazen_ui_api::native_dashboard_integer_table::DisplayLease) {
-        if self.integer_table_reply.2.as_ref().is_some_and(|g| &g.target==target && &g.lease==lease) {
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn release_native_dashboard_integer_display(
+        &mut self,
+        target: &workflow_widget_ui::Target,
+        lease: &datazen_ui_api::native_dashboard_integer_table::DisplayLease,
+    ) {
+        if self
+            .integer_table_reply
+            .2
+            .as_ref()
+            .is_some_and(|g| &g.target == target && &g.lease == lease)
+        {
             self.integer_table_reply.2.take();
         }
     }
 
-    fn native_connection_reference_preview(&self, connection_id: &str)
-        -> Option<datazen_ui_api::native_reference_preview::Preview> {
+    fn native_connection_reference_preview(
+        &self,
+        connection_id: &str,
+    ) -> Option<datazen_ui_api::native_reference_preview::Preview> {
         self.read_native_reference_preview(connection_id)
     }
 
-    fn supports_native_legacy_dashboard_report(&self)->bool {
-       #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-       { return legacy_dashboard_report::supported(self); }
-       #[allow(unreachable_code)]
-       false
+    fn supports_native_legacy_dashboard_report(&self) -> bool {
+        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+        {
+            return legacy_dashboard_report::supported(self);
+        }
+        #[allow(unreachable_code)]
+        false
     }
-    fn native_legacy_dashboard_report_available(&self,request:&datazen_ui_api::native_legacy_dashboard_report::RunRequest)->bool {
-       #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-       { return legacy_dashboard_report::offer(self,request); }
-       #[allow(unreachable_code)]
-       { let _=request; false }
+    fn native_legacy_dashboard_report_available(
+        &self,
+        request: &datazen_ui_api::native_legacy_dashboard_report::RunRequest,
+    ) -> bool {
+        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
+        {
+            return legacy_dashboard_report::offer(self, request);
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = request;
+            false
+        }
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn native_dashboard_workflow_widget_scope(&self, target: &workflow_widget_ui::Target)
-        -> Option<workflow_widget_ui::Ticket> {
+    fn native_dashboard_workflow_widget_scope(
+        &self,
+        target: &workflow_widget_ui::Target,
+    ) -> Option<workflow_widget_ui::Ticket> {
         let (owner, main_id) = self.native_workflow_widget_owner()?;
-        let anchor = self.startup_diagnostics.as_ref()?.profile.try_clone_current()?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()?
+            .profile
+            .try_clone_current()?;
         let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
-            anchor, &self.data_dir, &self.dashboard_store, &self.workflow_edit_store,
-            &target.board, &target.widget, &target.workflow, &main_id,
+            anchor,
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            &target.board,
+            &target.widget,
+            &target.workflow,
+            &main_id,
         )?;
-        intent.admits_recipe(&self.data_dir, &self.dashboard_store, &self.workflow_edit_store, &owner.connection)?;
+        intent.admits_recipe(
+            &self.data_dir,
+            &self.dashboard_store,
+            &self.workflow_edit_store,
+            &owner.connection,
+        )?;
         Some(intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id))
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn native_dashboard_workflow_widget_qualified(&self, ticket: workflow_widget_ui::Ticket) -> bool {
-        self.workflow_widget_physical.lock().ok().and_then(|physical|
-            physical.as_ref().filter(|(bound, _)| *bound == ticket).map(|(_, proof)| Arc::clone(proof))
-        ).is_some_and(|proof| proof.still_current())
+    fn native_dashboard_workflow_widget_qualified(
+        &self,
+        ticket: workflow_widget_ui::Ticket,
+    ) -> bool {
+        self.workflow_widget_physical
+            .lock()
+            .ok()
+            .and_then(|physical| {
+                physical
+                    .as_ref()
+                    .filter(|(bound, _)| *bound == ticket)
+                    .map(|(_, proof)| Arc::clone(proof))
+            })
+            .is_some_and(|proof| proof.still_current())
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn begin_native_dashboard_workflow_widget(&mut self, target: &workflow_widget_ui::Target,
-        operation: workflow_widget_ui::Operation) -> bool {
+    fn begin_native_dashboard_workflow_widget(
+        &mut self,
+        target: &workflow_widget_ui::Target,
+        operation: workflow_widget_ui::Operation,
+    ) -> bool {
         use workflow_widget_ui::Operation;
-        if self.workflow_widget_ui_pending.is_some() { return false; }
-        let Some(ticket) = self.native_dashboard_workflow_widget_scope(target) else { return false };
+        if self.workflow_widget_ui_pending.is_some() {
+            return false;
+        }
+        let Some(ticket) = self.native_dashboard_workflow_widget_scope(target) else {
+            return false;
+        };
         match &operation {
-            Operation::Check => { self.workflow_widget_ui_qualified = None; }
+            Operation::Check => {
+                self.workflow_widget_ui_qualified = None;
+            }
             Operation::Run(proof) | Operation::History(proof) | Operation::Detail(proof, _)
-                if *proof == ticket && self.workflow_widget_ui_qualified == Some(ticket)
+                if *proof == ticket
+                    && self.workflow_widget_ui_qualified == Some(ticket)
                     && self.native_dashboard_workflow_widget_qualified(ticket) => {}
             _ => return false,
         }
         let (reply, receive) = tokio::sync::oneshot::channel();
-        if self.queue_native_workflow_widget(&target.board, &target.widget, &target.workflow,
-            NativeWorkflowWidgetJob::Interactive { operation: operation.clone(), ticket, reply }).is_none()
+        if self
+            .queue_native_workflow_widget(
+                &target.board,
+                &target.widget,
+                &target.workflow,
+                NativeWorkflowWidgetJob::Interactive {
+                    operation: operation.clone(),
+                    ticket,
+                    reply,
+                },
+            )
+            .is_none()
         {
             return false;
         }
@@ -6537,8 +8599,13 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn poll_native_dashboard_workflow_widget(&mut self)
-        -> Option<(workflow_widget_ui::Target, workflow_widget_ui::Operation, workflow_widget_ui::Outcome)> {
+    fn poll_native_dashboard_workflow_widget(
+        &mut self,
+    ) -> Option<(
+        workflow_widget_ui::Target,
+        workflow_widget_ui::Operation,
+        workflow_widget_ui::Outcome,
+    )> {
         use workflow_widget_ui::Outcome;
         let (target, operation, ticket, mut receive) = self.workflow_widget_ui_pending.take()?;
         let mut result = match receive.try_recv() {
@@ -6551,8 +8618,11 @@ impl DesktopAdapter for LiveAdapter {
         };
         let scoped = self.native_dashboard_workflow_widget_scope(&target) == Some(ticket)
             && self.native_dashboard_workflow_widget_qualified(ticket);
-        if !scoped { result = Outcome::Unavailable; }
-        if matches!(&result, Outcome::Qualified(proof) | Outcome::QualifiedPending {ticket:proof,..} if *proof == ticket) {
+        if !scoped {
+            result = Outcome::Unavailable;
+        }
+        if matches!(&result, Outcome::Qualified(proof) | Outcome::QualifiedPending {ticket:proof,..} if *proof == ticket)
+        {
             self.workflow_widget_ui_qualified = Some(ticket);
         } else if !scoped {
             self.workflow_widget_ui_qualified = None;
@@ -6561,92 +8631,158 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn read_native_dashboard_projection_presentation(&self,target:&workflow_widget_ui::Target,
-        ticket:workflow_widget_ui::Ticket) -> Option<workflow_widget_ui::ProjectionPresentationSnapshot> {
-        use workflow_widget_ui::{ProjectionPresentationRevision,ProjectionPresentationSnapshot};
-        let current=|| self.workflow_widget_ui_qualified==Some(ticket)
-            && self.native_dashboard_workflow_widget_qualified(ticket)
-            && self.native_dashboard_workflow_widget_scope(target)==Some(ticket);
-        if !current() { return None; }
-        let (lease,choices)=self.dashboard_store.prepare_pending_presentation(&target.board,&target.widget,&target.workflow).ok()?;
+    fn read_native_dashboard_projection_presentation(
+        &self,
+        target: &workflow_widget_ui::Target,
+        ticket: workflow_widget_ui::Ticket,
+    ) -> Option<workflow_widget_ui::ProjectionPresentationSnapshot> {
+        use workflow_widget_ui::{ProjectionPresentationRevision, ProjectionPresentationSnapshot};
+        let current = || {
+            self.workflow_widget_ui_qualified == Some(ticket)
+                && self.native_dashboard_workflow_widget_qualified(ticket)
+                && self.native_dashboard_workflow_widget_scope(target) == Some(ticket)
+        };
+        if !current() {
+            return None;
+        }
+        let (lease, choices) = self
+            .dashboard_store
+            .prepare_pending_presentation(&target.board, &target.widget, &target.workflow)
+            .ok()?;
         current().then(|| ProjectionPresentationSnapshot {
-            revision:ProjectionPresentationRevision::from_host_id(lease.presentation_revision),choices,
+            revision: ProjectionPresentationRevision::from_host_id(lease.presentation_revision),
+            choices,
         })
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn save_native_dashboard_projection_presentation(&mut self,target:&workflow_widget_ui::Target,
-        ticket:workflow_widget_ui::Ticket,expected:workflow_widget_ui::ProjectionPresentationRevision,
-        choices:workflow_widget_ui::ProjectionPresentation)
-        ->Result<workflow_widget_ui::ProjectionPresentationSnapshot,datazen_ui_api::native_dashboard_widget_edit::Error> {
+    fn save_native_dashboard_projection_presentation(
+        &mut self,
+        target: &workflow_widget_ui::Target,
+        ticket: workflow_widget_ui::Ticket,
+        expected: workflow_widget_ui::ProjectionPresentationRevision,
+        choices: workflow_widget_ui::ProjectionPresentation,
+    ) -> Result<
+        workflow_widget_ui::ProjectionPresentationSnapshot,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::Error;
         use workflow_widget_ui::ProjectionPresentationRevision;
-        if self.workflow_widget_ui_qualified!=Some(ticket) || self.workflow_widget_ui_pending.is_some()
+        if self.workflow_widget_ui_qualified != Some(ticket)
+            || self.workflow_widget_ui_pending.is_some()
             || !self.native_dashboard_workflow_widget_qualified(ticket)
-            || self.native_dashboard_workflow_widget_scope(target)!=Some(ticket) { return Err(Error::Stale); }
-        let owner=self.native_workflow_widget_owner().ok_or(Error::Stale)?;
-        let anchor=&self.startup_diagnostics.as_ref().ok_or(Error::Stale)?.profile;
-        let profile=anchor.workflow_projection_store_revision().ok_or(Error::Stale)?;
-        let (lease,_)=self.dashboard_store.prepare_pending_presentation(&target.board,&target.widget,&target.workflow)?;
-        if ProjectionPresentationRevision::from_host_id(lease.presentation_revision.clone())!=expected
-            || self.native_dashboard_workflow_widget_scope(target)!=Some(ticket) {return Err(Error::Stale);}
-        self.dashboard_store.commit_pending_presentation(lease,choices,|| {
-            self.native_workflow_widget_owner().as_ref()==Some(&owner)
-                && anchor.workflow_projection_store_revision()==Some(profile)
-                && self.native_dashboard_workflow_widget_qualified(ticket)
-        })?;
-        self.read_native_dashboard_projection_presentation(target,ticket).ok_or(Error::Stale)
+            || self.native_dashboard_workflow_widget_scope(target) != Some(ticket)
+        {
+            return Err(Error::Stale);
+        }
+        let owner = self.native_workflow_widget_owner().ok_or(Error::Stale)?;
+        let anchor = &self
+            .startup_diagnostics
+            .as_ref()
+            .ok_or(Error::Stale)?
+            .profile;
+        let profile = anchor
+            .workflow_projection_store_revision()
+            .ok_or(Error::Stale)?;
+        let (lease, _) = self.dashboard_store.prepare_pending_presentation(
+            &target.board,
+            &target.widget,
+            &target.workflow,
+        )?;
+        if ProjectionPresentationRevision::from_host_id(lease.presentation_revision.clone())
+            != expected
+            || self.native_dashboard_workflow_widget_scope(target) != Some(ticket)
+        {
+            return Err(Error::Stale);
+        }
+        self.dashboard_store
+            .commit_pending_presentation(lease, choices, || {
+                self.native_workflow_widget_owner().as_ref() == Some(&owner)
+                    && anchor.workflow_projection_store_revision() == Some(profile)
+                    && self.native_dashboard_workflow_widget_qualified(ticket)
+            })?;
+        self.read_native_dashboard_projection_presentation(target, ticket)
+            .ok_or(Error::Stale)
     }
 
     fn native_redis_lease_generation(&self, id: &str, open_generation: u32) -> Option<u32> {
         let live = self.session.lock().ok()?;
-        (live.generation == open_generation && live.connection.as_deref() == Some(id)
-            && live.redis_config.is_some() && live.is_open()).then_some(live.kv?.1)
+        (live.generation == open_generation
+            && live.connection.as_deref() == Some(id)
+            && live.redis_config.is_some()
+            && live.is_open())
+        .then_some(live.kv?.1)
     }
 
     fn native_redis_foreground_generation(&self, connection_id: &str) -> Option<u32> {
         let live = self.session.lock().ok()?;
-        (live.connection.as_deref() == Some(connection_id) && live.redis_config.is_some()
-            && live.is_open()).then_some(live.kv?.1)
+        (live.connection.as_deref() == Some(connection_id)
+            && live.redis_config.is_some()
+            && live.is_open())
+        .then_some(live.kv?.1)
     }
 
-    fn native_kv_all_search_supported(&self, owner: &datazen_ui_api::NativeKvStringSearchOwner) -> bool {
+    fn native_kv_all_search_supported(
+        &self,
+        owner: &datazen_ui_api::NativeKvStringSearchOwner,
+    ) -> bool {
         native_kv_string_search::all_supported(&self.session, owner)
     }
 
-    fn begin_native_kv_all_search(&mut self, request: datazen_ui_api::NativeKvAllSearchRequest)
-        -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvAllSearchDelivery>>
-    {
+    fn begin_native_kv_all_search(
+        &mut self,
+        request: datazen_ui_api::NativeKvAllSearchRequest,
+    ) -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvAllSearchDelivery>> {
         use datazen_ui_api::NativeKvAllSearchDelivery as Delivery;
         let (reply, receiver) = std::sync::mpsc::channel();
         match native_kv_string_search::admit_all_current(&self.session, &request) {
             Ok((activation, work)) => {
-                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvAllSearch { activation, request, work, reply });
+                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvAllSearch {
+                    activation,
+                    request,
+                    work,
+                    reply,
+                });
             }
             Err(error) => {
-                let _ = reply.send(Delivery { request, result: Err(error) });
+                let _ = reply.send(Delivery {
+                    request,
+                    result: Err(error),
+                });
             }
         }
         Some(receiver)
     }
 
-    fn begin_native_kv_string_search(&mut self, request: datazen_ui_api::NativeKvStringSearchRequest)
-        -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvStringSearchDelivery>>
-    {
+    fn begin_native_kv_string_search(
+        &mut self,
+        request: datazen_ui_api::NativeKvStringSearchRequest,
+    ) -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvStringSearchDelivery>> {
         use datazen_ui_api::NativeKvStringSearchDelivery as Delivery;
         use native_kv_string_search::Admission;
         let (reply, receiver) = std::sync::mpsc::channel();
         match native_kv_string_search::admit_current(&self.session, &request) {
             Ok((_, Admission::Ready(response))) => {
-                let _ = reply.send(Delivery { request, result: Ok(response) });
+                let _ = reply.send(Delivery {
+                    request,
+                    result: Ok(response),
+                });
             }
             Err(error) => {
-                let _ = reply.send(Delivery { request, result: Err(error) });
+                let _ = reply.send(Delivery {
+                    request,
+                    result: Err(error),
+                });
             }
             Ok((activation, Admission::Work(work))) => {
                 // If a dead worker drops the reply, the caller treats disconnect
                 // as unavailable. Its reserved slot cannot be reused in this adapter.
-                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch { activation, request, work, reply });
+                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch {
+                    activation,
+                    request,
+                    work,
+                    reply,
+                });
             }
         }
         Some(receiver)
@@ -6656,13 +8792,25 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
-    fn begin_native_ai_chat(&mut self, request: datazen_ui_api::native_ai_chat::NativeAiChatRequest) -> Option<String> {
+    fn begin_native_ai_chat(
+        &mut self,
+        request: datazen_ui_api::native_ai_chat::NativeAiChatRequest,
+    ) -> Option<String> {
         if self.native_ai_chat.is_none() {
             self.native_ai_chat = native_ai_chat::NativeAiChat::new(
-                self.data_dir.clone(), self.ai_profiles.clone(), self.approvals.clone(), self.service.clone(),
-                self.session.clone(), self.runtime.clone(), self.profiles.clone(),
+                self.data_dir.clone(),
+                self.ai_profiles.clone(),
+                self.approvals.clone(),
+                Arc::clone(&self.native_mcp_clients),
+                self.service.clone(),
+                self.session.clone(),
+                self.runtime.clone(),
+                self.profiles.clone(),
                 self.backend.clone(),
-            ).ok();
+                self.workflows.clone(),
+                self.workflow_history.clone(),
+            )
+            .ok();
         }
         self.native_ai_chat.as_mut()?.begin(request)
     }
@@ -6674,43 +8822,152 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn poll_native_ai_chat(&mut self) -> Vec<datazen_ui_api::native_ai_chat::NativeAiChatUpdate> {
-        self.native_ai_chat.as_mut().map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll)
+        self.native_ai_chat
+            .as_mut()
+            .map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll)
     }
 
-    fn native_approval_port(&mut self) -> Option<&mut dyn datazen_ui_api::native_approvals::NativeApprovalPort> {
+    fn supports_native_sql_generation(&self) -> bool {
+        true
+    }
+
+    fn list_native_ai_context_files(&self) -> Option<Vec<datazen_ui_api::ContextEntry>> {
+        let settings = self.settings_document.lock().ok()?.clone();
+        Some(crate::native_ai_context_files::list(
+            &self.data_dir,
+            &settings,
+        ))
+    }
+
+    fn begin_native_sql_generation(
+        &mut self,
+        request: datazen_ui_api::native_sql_generation::NativeSqlGenerationRequest,
+    ) -> Option<String> {
+        if self.native_ai_chat.is_none() {
+            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
+                self.data_dir.clone(),
+                self.ai_profiles.clone(),
+                self.approvals.clone(),
+                Arc::clone(&self.native_mcp_clients),
+                self.service.clone(),
+                self.session.clone(),
+                self.runtime.clone(),
+                self.profiles.clone(),
+                self.backend.clone(),
+                self.workflows.clone(),
+                self.workflow_history.clone(),
+            )
+            .ok();
+        }
+        self.native_ai_chat.as_mut()?.begin_sql_generation(request)
+    }
+
+    fn cancel_native_sql_generation(&mut self, request_id: &str) {
+        if let Some(host) = &mut self.native_ai_chat {
+            host.cancel_sql_generation(request_id);
+        }
+    }
+
+    fn poll_native_sql_generation(
+        &mut self,
+    ) -> Vec<datazen_ui_api::native_sql_generation::NativeSqlGenerationUpdate> {
+        self.native_ai_chat
+            .as_mut()
+            .map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll_sql_generation)
+    }
+
+    fn supports_native_query_diagnosis(&self) -> bool {
+        true
+    }
+
+    fn begin_native_query_diagnosis(
+        &mut self,
+        request: datazen_ui_api::native_query_diagnosis::NativeQueryDiagnosisRequest,
+    ) -> Option<String> {
+        if self.native_ai_chat.is_none() {
+            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
+                self.data_dir.clone(),
+                self.ai_profiles.clone(),
+                self.approvals.clone(),
+                Arc::clone(&self.native_mcp_clients),
+                self.service.clone(),
+                self.session.clone(),
+                self.runtime.clone(),
+                self.profiles.clone(),
+                self.backend.clone(),
+                self.workflows.clone(),
+                self.workflow_history.clone(),
+            )
+            .ok();
+        }
+        self.native_ai_chat.as_mut()?.begin_query_diagnosis(request)
+    }
+
+    fn cancel_native_query_diagnosis(&mut self, request_id: &str) {
+        if let Some(host) = &mut self.native_ai_chat {
+            host.cancel_query_diagnosis(request_id);
+        }
+    }
+
+    fn poll_native_query_diagnosis(
+        &mut self,
+    ) -> Vec<datazen_ui_api::native_query_diagnosis::NativeQueryDiagnosisUpdate> {
+        self.native_ai_chat
+            .as_mut()
+            .map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll_query_diagnosis)
+    }
+
+    fn native_approval_port(
+        &mut self,
+    ) -> Option<&mut dyn datazen_ui_api::native_approvals::NativeApprovalPort> {
         if let Some(chat) = &self.native_ai_chat {
             chat.retire_unavailable();
         }
         Some(&mut self.approvals)
     }
 
-    fn begin_native_er_catalog(&mut self, request: datazen_ui_api::native_er_catalog::Request)
-        -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
+    fn begin_native_er_catalog(
+        &mut self,
+        request: datazen_ui_api::native_er_catalog::Request,
+    ) -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
     {
         use datazen_ui_api::native_er_catalog::Error;
         if self.native_navigator_objects_attachment().as_ref() != Some(&request.attachment) {
             return Err(Error::Stale);
         }
         let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs.get_mut().map_err(|_| Error::Unavailable)?
-            .send(HostJob::ReadErCatalog { request, reply, queued_at: std::time::Instant::now() })
+        self.jobs
+            .get_mut()
+            .map_err(|_| Error::Unavailable)?
+            .send(HostJob::ReadErCatalog {
+                request,
+                reply,
+                queued_at: std::time::Instant::now(),
+            })
             .map_err(|_| Error::Unavailable)?;
         Ok(receive)
     }
 
     fn supports_native_column_stats(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
-        self.session.lock().is_ok_and(|session| column_stats::available(target, &session))
+        self.session
+            .lock()
+            .is_ok_and(|session| column_stats::available(target, &session))
     }
 
     fn native_er_table_target(
-        &self, attachment: &datazen_ui_api::native_navigator_objects::Attachment,
-        database: &str, display_schema: &str, relation: &datazen_ui_api::native_er_catalog::Identity,
+        &self,
+        attachment: &datazen_ui_api::native_navigator_objects::Attachment,
+        database: &str,
+        display_schema: &str,
+        relation: &datazen_ui_api::native_er_catalog::Identity,
     ) -> Option<datazen_ui_api::NativeStructureTarget> {
         let live = self.session.lock().ok()?;
         er_catalog::table_target(&live, attachment, database, display_schema, relation)
     }
 
-    fn supports_native_er_export(&self) -> bool { true }
+    fn supports_native_er_export(&self) -> bool {
+        true
+    }
 
     fn save_native_er_export(
         &mut self,
@@ -6741,7 +8998,14 @@ impl DesktopAdapter for LiveAdapter {
     fn native_connected_saved_delete_owner(
         &self,
     ) -> Option<datazen_ui_api::native_sql_close::Owner> {
-        let live = self.native_sql_close_owner()?;
+        if self.sql_close.is_some() || self.connected_delete_closing {
+            return None;
+        }
+        let live = self
+            .session
+            .lock()
+            .ok()
+            .and_then(|session| saved_delete_owner(&session))?;
         let advertised = self.connected_delete_owner.lock().ok()?;
         (advertised.as_ref() == Some(&live)).then_some(live)
     }
@@ -6759,7 +9023,7 @@ impl DesktopAdapter for LiveAdapter {
         if let Request::PrepareConnected { live, .. } | Request::ConfirmConnected { live, .. } =
             &request
         {
-            if !cfg!(target_os = "linux")
+            if !cfg!(unix)
                 || !self.query_stops.is_empty()
                 || self.native_connected_saved_delete_owner().as_ref() != Some(live)
             {
@@ -6802,7 +9066,9 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(unix)]
-    fn supports_native_saved_object_filter(&self) -> bool { self.saved_delete_supported }
+    fn supports_native_saved_object_filter(&self) -> bool {
+        self.saved_delete_supported
+    }
 
     #[cfg(unix)]
     fn native_saved_object_filter_attachment(
@@ -6835,9 +9101,7 @@ impl DesktopAdapter for LiveAdapter {
         {
             return Err(Outcome::Busy);
         }
-        if let Some((previous, _, non_write, receive)) =
-            self.saved_object_filter_reply.as_ref()
-        {
+        if let Some((previous, _, non_write, receive)) = self.saved_object_filter_reply.as_ref() {
             // The owner that starts a new Load may retire a completed old
             // non-write reply, never a pending request or accepted Save.
             if !matches!(&request, Request::Load { .. })
@@ -6892,13 +9156,22 @@ impl DesktopAdapter for LiveAdapter {
         &mut self,
         request: datazen_ui_api::native_connection_import::Request,
     ) -> Result<(), datazen_ui_api::native_connection_import::Failure> {
-        let repository = self.rename_repository.clone()
+        let repository = self
+            .rename_repository
+            .clone()
             .ok_or(datazen_ui_api::native_connection_import::Failure::Unavailable)?;
-        self.connection_share_import.begin(&self.sync_runtime, repository, request)
+        self.connection_share_import
+            .begin(&self.sync_runtime, repository, request)
     }
 
-    fn poll_native_connection_import(&mut self) -> Option<datazen_ui_api::native_connection_import::Delivery> {
+    fn poll_native_connection_import(
+        &mut self,
+    ) -> Option<datazen_ui_api::native_connection_import::Delivery> {
         self.connection_share_import.poll()
+    }
+
+    fn discard_native_app_archive_key_backup(&mut self) {
+        self.profile_archive.discard_key_backup();
     }
 
     fn supports_native_app_archive(&self) -> bool {
@@ -6914,7 +9187,12 @@ impl DesktopAdapter for LiveAdapter {
 
     fn poll_native_app_archive(
         &mut self,
-    ) -> Option<Result<datazen_ui_api::native_app_archive::Outcome, datazen_ui_api::native_app_archive::Failure>> {
+    ) -> Option<
+        Result<
+            datazen_ui_api::native_app_archive::Outcome,
+            datazen_ui_api::native_app_archive::Failure,
+        >,
+    > {
         self.profile_archive.poll()
     }
 
@@ -6949,17 +9227,23 @@ impl DesktopAdapter for LiveAdapter {
 
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     fn begin_native_table_time_display(&mut self, request: time_display_dto::Candidate) -> bool {
-        let Ok(jobs) = self.jobs.get_mut() else { return false };
+        let Ok(jobs) = self.jobs.get_mut() else {
+            return false;
+        };
         self.time_display.begin(&self.session, request, |request| {
-            jobs.send(HostJob::ReadRetainedTableTimeDisplay(request)).is_ok()
+            jobs.send(HostJob::ReadRetainedTableTimeDisplay(request))
+                .is_ok()
         })
     }
 
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     fn accept_native_table_time_display(&mut self, ack: time_display_dto::Ack) -> bool {
-        let Ok(jobs) = self.jobs.get_mut() else { return false };
+        let Ok(jobs) = self.jobs.get_mut() else {
+            return false;
+        };
         self.time_display.accept(&self.session, ack, |ack| {
-            jobs.send(HostJob::AcceptRetainedTableTimeDisplay(ack)).is_ok()
+            jobs.send(HostJob::AcceptRetainedTableTimeDisplay(ack))
+                .is_ok()
         })
     }
 
@@ -6968,20 +9252,26 @@ impl DesktopAdapter for LiveAdapter {
         self.time_display.retire(request);
     }
 
-    fn supports_native_grid_export(&self) -> bool { true }
+    fn supports_native_grid_export(&self) -> bool {
+        true
+    }
 
-    fn begin_native_grid_export(&mut self, request: datazen_ui_api::native_grid_export::Request)
-        -> Result<datazen_ui_api::native_batch_export::Job, String>
-    {
+    fn begin_native_grid_export(
+        &mut self,
+        request: datazen_ui_api::native_grid_export::Request,
+    ) -> Result<datazen_ui_api::native_batch_export::Job, String> {
         #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
         let owner = request.page.clone();
         let (work, job) = grid_export::Work::new(request);
-        self.jobs.get_mut().map_err(|_| grid_export::UNAVAILABLE.to_owned())?
+        self.jobs
+            .get_mut()
+            .map_err(|_| grid_export::UNAVAILABLE.to_owned())?
             .send(HostJob::GridExport {
                 work,
                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                 owner,
-            }).map_err(|_| grid_export::UNAVAILABLE.to_owned())?;
+            })
+            .map_err(|_| grid_export::UNAVAILABLE.to_owned())?;
         Ok(job)
     }
 
@@ -7082,18 +9372,24 @@ impl DesktopAdapter for LiveAdapter {
     fn begin_native_general_locale_entry(&mut self, generation: u64) -> bool {
         use native_locale_refresh::worker::GeneralOwner;
 
-        let Some(worker) = self.general_locale_worker.as_mut() else { return false; };
+        let Some(worker) = self.general_locale_worker.as_mut() else {
+            return false;
+        };
         if let Some((_, old_owner, _)) = self.general_locale_request.take() {
             worker.leave(&old_owner);
         }
         let owner = GeneralOwner::new();
-        let Some(request) = worker.request(&owner) else { return false; };
+        let Some(request) = worker.request(&owner) else {
+            return false;
+        };
         self.general_locale_request = Some((generation, owner, request));
         true
     }
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
-    fn poll_native_general_locale_entry(&mut self) -> Option<datazen_ui_api::NativeGeneralLocaleEntryDelivery> {
+    fn poll_native_general_locale_entry(
+        &mut self,
+    ) -> Option<datazen_ui_api::NativeGeneralLocaleEntryDelivery> {
         use native_locale_refresh::worker::GeneralDelivery;
 
         let (generation, _, request) = self.general_locale_request.as_ref()?;
@@ -7102,14 +9398,24 @@ impl DesktopAdapter for LiveAdapter {
             GeneralDelivery::Snapshot { builtin, custom } => (builtin, custom),
             GeneralDelivery::Retired { builtin } => (builtin, None),
         };
-        Some(datazen_ui_api::NativeGeneralLocaleEntryDelivery { generation: *generation, builtin, custom })
+        Some(datazen_ui_api::NativeGeneralLocaleEntryDelivery {
+            generation: *generation,
+            builtin,
+            custom,
+        })
     }
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     fn leave_native_general_locale_entry(&mut self, generation: u64) {
-        if self.general_locale_request.as_ref().is_some_and(|request| request.0 == generation) {
+        if self
+            .general_locale_request
+            .as_ref()
+            .is_some_and(|request| request.0 == generation)
+        {
             if let Some((_, owner, _)) = self.general_locale_request.take() {
-                if let Some(worker) = self.general_locale_worker.as_ref() { worker.leave(&owner); }
+                if let Some(worker) = self.general_locale_worker.as_ref() {
+                    worker.leave(&owner);
+                }
             }
         }
     }
@@ -7122,38 +9428,50 @@ impl DesktopAdapter for LiveAdapter {
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
-        let mut cache = self.settings_document.lock()
+        let mut cache = self
+            .settings_document
+            .lock()
             .map_err(|_| "The settings cache is unavailable.".to_owned())?;
         let active = &mut self.active_custom_language;
         let mut commit = |next: Option<datazen_ui_api::LanguagePackMessages>| {
-            let stored = repository.update_strict_if_changed(|object| {
-                if !object.contains_key("ui") && next.is_none() {
-                    return Ok(false);
-                }
-                let ui = object
-                    .entry("ui")
-                    .or_insert_with(|| serde_json::json!({}))
-                    .as_object_mut()
-                    .ok_or("The UI settings are invalid.")?;
-                if let Some(pack) = next.as_ref() {
-                    if ui.get("nativeCustomLanguage").and_then(serde_json::Value::as_str)
-                        == Some(pack.code.as_str())
-                    {
+            let stored = repository
+                .update_strict_if_changed(|object| {
+                    if !object.contains_key("ui") && next.is_none() {
                         return Ok(false);
                     }
-                    ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
-                    Ok(true)
-                } else {
-                    Ok(ui.remove("nativeCustomLanguage").is_some())
-                }
-            }).map_err(|_| "The language preference could not be saved.".to_owned())?;
+                    let ui = object
+                        .entry("ui")
+                        .or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut()
+                        .ok_or("The UI settings are invalid.")?;
+                    if let Some(pack) = next.as_ref() {
+                        if ui
+                            .get("nativeCustomLanguage")
+                            .and_then(serde_json::Value::as_str)
+                            == Some(pack.code.as_str())
+                        {
+                            return Ok(false);
+                        }
+                        ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
+                        Ok(true)
+                    } else {
+                        Ok(ui.remove("nativeCustomLanguage").is_some())
+                    }
+                })
+                .map_err(|_| "The language preference could not be saved.".to_owned())?;
             *cache = stored;
             *active = next.map(Arc::new);
             Ok(())
         };
-        let Some(code) = code else { return commit(None) };
+        let Some(code) = code else {
+            return commit(None);
+        };
         #[cfg(target_os = "linux")]
-        return crate::installed_language_packs::with_selection_messages(&self.data_dir, code, |pack| commit(Some(pack)));
+        return crate::installed_language_packs::with_selection_messages(
+            &self.data_dir,
+            code,
+            |pack| commit(Some(pack)),
+        );
         #[cfg(target_os = "macos")]
         {
             let pack = crate::installed_language_packs::read_messages(&self.data_dir, code)
@@ -7250,33 +9568,173 @@ impl DesktopAdapter for LiveAdapter {
     #[cfg(unix)]
     fn native_tunnel_inspection_rows(
         &self,
-    ) -> Result<Vec<datazen_ui_api::NativeTunnelInspectionRow>, datazen_ui_api::NativeTunnelStoreError> {
+    ) -> Result<
+        Vec<datazen_ui_api::NativeTunnelInspectionRow>,
+        datazen_ui_api::NativeTunnelStoreError,
+    > {
         if self.rename_repository.is_some() {
             self.tunnels.inspection_rows()
         } else {
-            self.tunnels.summaries().map(|rows| rows.into_iter()
-                .map(|summary| datazen_ui_api::NativeTunnelInspectionRow { summary, ticket: None }).collect())
+            self.tunnels.summaries().map(|rows| {
+                rows.into_iter()
+                    .map(|summary| datazen_ui_api::NativeTunnelInspectionRow {
+                        summary,
+                        ticket: None,
+                    })
+                    .collect()
+            })
         }
     }
 
     #[cfg(unix)]
-    fn inspect_native_tunnel_references(&self, ticket: &str) -> datazen_ui_api::NativeTunnelReferenceStatus {
-        self.rename_repository.as_ref().map_or(datazen_ui_api::NativeTunnelReferenceStatus::Unverified,
-            |profiles| self.tunnels.inspect_references(ticket, profiles))
+    fn inspect_native_tunnel_references(
+        &self,
+        ticket: &str,
+    ) -> datazen_ui_api::NativeTunnelReferenceStatus {
+        self.rename_repository.as_ref().map_or(
+            datazen_ui_api::NativeTunnelReferenceStatus::Unverified,
+            |profiles| self.tunnels.inspect_references(ticket, profiles),
+        )
     }
 
     #[cfg(unix)]
-    fn supports_native_ssh_agent_tunnels(&self) -> bool { true }
+    fn supports_native_tunnel_probe(&self) -> bool {
+        cfg!(unix)
+    }
+
+    fn supports_native_tunnel_copy(&self) -> bool {
+        cfg!(unix)
+    }
 
     #[cfg(unix)]
-    fn native_ssh_agent_definition(&self, id: &str) -> Result<datazen_ui_api::NativeSshAgentDefinition, datazen_ui_api::NativeTunnelStoreError> {
+    fn copy_native_tunnel(
+        &mut self,
+        ticket: &str,
+        suffix: &str,
+    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
+    {
+        self.tunnels.copy_saved(ticket, suffix)
+    }
+
+    fn supports_native_tunnel_delete(&self) -> bool {
+        self.rename_repository.is_some()
+    }
+
+    #[cfg(unix)]
+    fn review_native_tunnel_delete(
+        &self,
+        ticket: &str,
+    ) -> Result<datazen_ui_api::NativeTunnelDeleteReview, datazen_ui_api::NativeTunnelDeleteError>
+    {
+        let profiles = self
+            .rename_repository
+            .as_ref()
+            .ok_or(datazen_ui_api::NativeTunnelDeleteError::Unavailable)?;
+        self.tunnels.review_delete(ticket, profiles)
+    }
+
+    #[cfg(unix)]
+    fn delete_native_tunnel(
+        &mut self,
+        review: &datazen_ui_api::NativeTunnelDeleteReview,
+    ) -> Result<(), datazen_ui_api::NativeTunnelDeleteError> {
+        let profiles = self
+            .rename_repository
+            .as_ref()
+            .ok_or(datazen_ui_api::NativeTunnelDeleteError::Unavailable)?;
+        self.tunnels.delete_reviewed(review, profiles)
+    }
+
+    #[cfg(unix)]
+    fn supports_native_ssh_agent_tunnels(&self) -> bool {
+        true
+    }
+
+    #[cfg(unix)]
+    fn supports_native_saved_ssh(&self) -> bool {
+        true
+    }
+
+    fn supports_native_ssh_connection(&self, engine: &str) -> bool {
+        cfg!(unix) && self.ssh_connection_engines.contains(engine)
+    }
+
+    #[cfg(unix)]
+    fn native_saved_ssh_definition(
+        &self,
+        id: &str,
+    ) -> Result<datazen_ui_api::NativeSshDefinition, datazen_ui_api::NativeTunnelStoreError> {
+        self.tunnels.saved_ssh(id)
+    }
+
+    #[cfg(unix)]
+    fn save_native_ssh_definition(
+        &mut self,
+        reviewed: Option<&datazen_ui_api::NativeSshDefinition>,
+        edit: datazen_ui_api::NativeSshEdit,
+    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
+    {
+        self.tunnels.save_ssh(reviewed, edit, || {
+            futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
+                .is_ok_and(|profiles| {
+                    profiles.iter().all(|profile| {
+                        profile.password.is_none()
+                            && profile.ssh_tunnel.is_none()
+                            && profile.http_proxy_tunnel.is_none()
+                            && profile.websocket_tunnel.is_none()
+                    })
+                })
+        })
+    }
+
+    #[cfg(unix)]
+    fn native_ssh_agent_definition(
+        &self,
+        id: &str,
+    ) -> Result<datazen_ui_api::NativeSshAgentDefinition, datazen_ui_api::NativeTunnelStoreError>
+    {
         self.tunnels.ssh_agent(id)
     }
 
     #[cfg(unix)]
-    fn save_native_ssh_agent_definition(&mut self, reviewed: Option<&datazen_ui_api::NativeSshAgentDefinition>, fields: datazen_ui_api::NativeSshAgentFields)
-        -> Result<(), datazen_ui_api::NativeTunnelStoreError> {
+    fn save_native_ssh_agent_definition(
+        &mut self,
+        reviewed: Option<&datazen_ui_api::NativeSshAgentDefinition>,
+        fields: datazen_ui_api::NativeSshAgentFields,
+    ) -> Result<(), datazen_ui_api::NativeTunnelStoreError> {
         self.tunnels.save_ssh_agent(reviewed, fields)
+    }
+
+    #[cfg(unix)]
+    fn native_websocket_definition(
+        &self,
+        id: &str,
+    ) -> Result<datazen_ui_api::NativeWebSocketDefinition, datazen_ui_api::NativeTunnelStoreError>
+    {
+        self.tunnels.websocket(id)
+    }
+
+    #[cfg(unix)]
+    fn save_native_websocket_definition(
+        &mut self,
+        reviewed: Option<&datazen_ui_api::NativeWebSocketDefinition>,
+        name: &str,
+        relay: datazen_ui_api::WebSocketTunnelConfig,
+        token: datazen_ui_api::NativeTunnelPassword,
+    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
+    {
+        self.tunnels
+            .save_websocket(reviewed, name, relay, token, || {
+                futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
+                    .is_ok_and(|profiles| {
+                        profiles.iter().all(|profile| {
+                            profile.password.is_none()
+                                && profile.ssh_tunnel.is_none()
+                                && profile.http_proxy_tunnel.is_none()
+                                && profile.websocket_tunnel.is_none()
+                        })
+                    })
+            })
     }
 
     fn native_http_proxy_definition(
@@ -7321,8 +9779,27 @@ impl DesktopAdapter for LiveAdapter {
     fn poll_wapp_zip_review(&mut self) -> Option<datazen_ui_api::WappReviewDelivery> {
         self.wapp_review.get_mut().ok()?.poll()
     }
+    fn discard_wapp_review(&mut self, pick_token: &str) {
+        if let Ok(worker) = self.wapp_review.get_mut() {
+            worker.discard(pick_token);
+        }
+    }
+    fn cancel_wapp_review(&mut self, epoch: u64) {
+        if let Ok(worker) = self.wapp_review.get_mut() {
+            worker.cancel(epoch);
+        }
+    }
     fn wapp_listing_is_read_only(&self) -> bool {
-        true
+        !cfg!(unix)
+    }
+    fn supports_wapp_list(&self) -> bool {
+        cfg!(unix)
+    }
+    fn supports_wapp_management(&self) -> bool {
+        cfg!(unix)
+    }
+    fn supports_wapp_pages(&self) -> bool {
+        cfg!(target_os = "macos")
     }
 
     fn begin_wapp_list(&mut self, generation: u32) -> bool {
@@ -7335,6 +9812,46 @@ impl DesktopAdapter for LiveAdapter {
 
     fn poll_wapp_list(&mut self) -> Option<datazen_ui_api::WappListDelivery> {
         self.wapp_listing.get_mut().ok()?.poll()
+    }
+
+    fn supports_native_theme_packs(&self) -> bool {
+        cfg!(unix)
+    }
+
+    fn read_native_theme_pack(
+        &self,
+        pack_id: &str,
+    ) -> Result<datazen_ui_api::NativeThemePack, String> {
+        crate::wapp_listing::read_native_theme_pack(&self.data_dir, pack_id)
+    }
+
+    fn begin_wapp_action(
+        &mut self,
+        generation: u64,
+        action: datazen_ui_api::NativeWappAction,
+    ) -> bool {
+        if !cfg!(unix) {
+            return false;
+        }
+        let prepared = match &action {
+            datazen_ui_api::NativeWappAction::Install { pick_token } => self
+                .wapp_review
+                .get_mut()
+                .ok()
+                .and_then(|worker| worker.take(pick_token)),
+            _ => None,
+        };
+        if matches!(&action, datazen_ui_api::NativeWappAction::Install { .. }) && prepared.is_none()
+        {
+            return false;
+        }
+        self.wapp_action
+            .get_mut()
+            .ok()
+            .is_some_and(|worker| worker.begin(generation, self.data_dir.clone(), action, prepared))
+    }
+    fn poll_wapp_action(&mut self) -> Option<datazen_ui_api::NativeWappActionDelivery> {
+        self.wapp_action.get_mut().ok()?.poll()
     }
 
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
@@ -7378,6 +9895,47 @@ impl DesktopAdapter for LiveAdapter {
 
     fn connection_uses_file_path(&self, engine: &str) -> bool {
         self.file_connection_engines.contains(engine)
+    }
+
+    fn supports_connection_edit(&self) -> bool {
+        self.rename_repository.is_some()
+    }
+
+    fn begin_saved_connection_edit(
+        &mut self,
+        id: &str,
+    ) -> Result<
+        (
+            ConnectionDraft,
+            datazen_ui_api::SavedConnectionOptions,
+            String,
+        ),
+        String,
+    > {
+        self.edit_review = None;
+        let (draft, options, stamp) = self
+            .rename_repository
+            .as_ref()
+            .ok_or_else(|| "Connection editing is unavailable.".to_owned())?
+            .begin_connection_edit(id)
+            .map_err(|error| error.to_string())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        self.edit_review = Some((id.to_owned(), token.clone(), stamp));
+        Ok((draft, options, token))
+    }
+
+    fn cancel_saved_connection_edit(&mut self, id: &str, token: &str) {
+        crate::store::connection_rename::revoke_review(&mut self.edit_review, id, token);
+    }
+
+    fn save_saved_connection_edit(
+        &mut self,
+        id: &str,
+        token: &str,
+        draft: &ConnectionDraft,
+        options: &datazen_ui_api::SavedConnectionOptions,
+    ) -> Result<(), String> {
+        self.save_saved_connection_form(id, token, draft, options, None)
     }
 
     fn supports_connection_rename(&self) -> bool {
@@ -7430,7 +9988,84 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<(), String> {
-        self.save_connection_with_options(draft, None)
+        self.save_connection_with_options(draft, None, None, None)
+    }
+
+    fn save_connection_with_tunnel_preset(
+        &mut self,
+        draft: &ConnectionDraft,
+        preset: &str,
+    ) -> Result<(), String> {
+        self.save_connection_with_options(draft, None, Some(preset), None)
+    }
+
+    fn save_connection_with_inline_tunnel(
+        &mut self,
+        draft: &ConnectionDraft,
+        edited: Option<(&str, &str, &datazen_ui_api::SavedConnectionOptions)>,
+        tunnel: datazen_ui_api::NativeInlineTunnel,
+    ) -> Result<(), String> {
+        match edited {
+            Some((id, token, options)) => {
+                self.save_saved_connection_form(id, token, draft, options, Some(tunnel))
+            }
+            None => self.save_connection_with_options(draft, None, None, Some(tunnel)),
+        }
+    }
+
+    fn begin_inline_connection_probe(
+        &mut self,
+        request_id: u64,
+        draft: &ConnectionDraft,
+        edited: Option<(&str, &str, &datazen_ui_api::SavedConnectionOptions)>,
+        tunnel: datazen_ui_api::NativeInlineTunnel,
+    ) -> Result<(), ConnectionProbeError> {
+        use ConnectionProbeError as Error;
+        if !self.supports_native_ssh_connection(draft.engine.trim()) {
+            return Err(Error::TunnelUnavailable);
+        }
+        let mut config = match edited {
+            Some((id, _, options)) => {
+                let mut config =
+                    saved_connection_draft_record(draft, id.to_owned(), &options.port, 6, false)?;
+                crate::store::connection_edit::apply_saved_options(&mut config, options);
+                config
+            }
+            None => probe_draft(draft, "native-inline-tunnel-probe".into(), true)?,
+        };
+        inline_tunnel::apply(&mut config, tunnel);
+        if let Some((id, token, _)) = edited {
+            let (_, _, stamp) = self
+                .edit_review
+                .as_ref()
+                .filter(|(owner, current, _)| owner == id && current == token)
+                .ok_or(Error::Unavailable)?;
+            config = self
+                .rename_repository
+                .as_ref()
+                .ok_or(Error::Unavailable)?
+                .connection_edit_probe(*stamp, config)?;
+        }
+        self.enqueue_connection_probe(request_id, config)
+    }
+
+    fn begin_tunneled_connection_probe(
+        &mut self,
+        request_id: u64,
+        draft: &ConnectionDraft,
+        preset: &str,
+    ) -> Result<(), ConnectionProbeError> {
+        let mut config = probe_draft(
+            draft,
+            "native-tunnel-probe".into(),
+            self.default_connection_port(draft.engine.trim()).is_some(),
+        )?;
+        let (_lock, kind) = self
+            .lock_connection_tunnel_preset(preset, &config)
+            .map_err(|_| ConnectionProbeError::TunnelUnavailable)?;
+        config.tunnel_id = Some(preset.to_owned());
+        config.tunnel_kind = Some(kind);
+        self.enqueue_connection_probe(request_id, config)
     }
 
     fn begin_connection_probe(
@@ -7438,25 +10073,46 @@ impl DesktopAdapter for LiveAdapter {
         request_id: u64,
         draft: &ConnectionDraft,
     ) -> Result<(), ConnectionProbeError> {
-        let engine = draft.engine.trim();
-        // Only linked TCP engines. A file-driver test could create a database,
-        // and Redis has its own topology/TLS-safe draft conversion.
-        if engine == "redis" || self.default_connection_port(engine).is_none() {
+        let config = probe_draft(
+            draft,
+            "native-connection-probe".into(),
+            self.default_connection_port(draft.engine.trim()).is_some(),
+        )?;
+        self.enqueue_connection_probe(request_id, config)
+    }
+
+    fn begin_saved_connection_probe(
+        &mut self,
+        request_id: u64,
+        id: &str,
+        token: &str,
+        draft: &ConnectionDraft,
+        options: &datazen_ui_api::SavedConnectionOptions,
+    ) -> Result<(), ConnectionProbeError> {
+        let (_, _, stamp) = self
+            .edit_review
+            .as_ref()
+            .filter(|(owner, current, _)| owner == id && current == token)
+            .ok_or(ConnectionProbeError::Unavailable)?;
+        if draft.engine == "redis" || self.default_connection_port(draft.engine.trim()).is_none() {
             return Err(ConnectionProbeError::Unavailable);
         }
-        if draft.address.trim().is_empty() {
-            return Err(ConnectionProbeError::MissingAddress);
-        }
-        let config = connection_draft_record(draft, "native-connection-probe".into(), 4, false)
-            .map_err(|_| ConnectionProbeError::InvalidAddress)?;
-        if config.host.as_deref().is_none_or(str::is_empty) || config.port == Some(0) {
-            return Err(ConnectionProbeError::InvalidAddress);
-        }
-        self.jobs
-            .lock()
-            .map_err(|_| ConnectionProbeError::Unavailable)?
-            .send(HostJob::ProbeConnection { request_id, config })
-            .map_err(|_| ConnectionProbeError::Unavailable)
+        let mut fields =
+            saved_connection_draft_record(draft, id.to_owned(), &options.port, 4, false)?;
+        let catalog_lock = options
+            .tunnel_preset
+            .as_deref()
+            .map(|preset| self.lock_connection_tunnel_preset(preset, &fields))
+            .transpose()
+            .map_err(|_| ConnectionProbeError::TunnelUnavailable)?;
+        crate::store::connection_edit::apply_saved_options(&mut fields, options);
+        fields.tunnel_kind = catalog_lock.as_ref().map(|(_, kind)| *kind);
+        let config = self
+            .rename_repository
+            .as_ref()
+            .ok_or(ConnectionProbeError::Unavailable)?
+            .connection_edit_probe(*stamp, fields)?;
+        self.enqueue_connection_probe(request_id, config)
     }
 
     fn begin_redis_probe(
@@ -7485,7 +10141,7 @@ impl DesktopAdapter for LiveAdapter {
         draft: &ConnectionDraft,
         options: &datazen_ui_api::native_kv::RedisConnectionOptions,
     ) -> Result<(), String> {
-        self.save_connection_with_options(draft, Some(options))
+        self.save_connection_with_options(draft, Some(options), None, None)
     }
 
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
@@ -7647,29 +10303,162 @@ impl DesktopAdapter for LiveAdapter {
         self.open_migration_window_port(live_sync_child::Tool::Transfer)
     }
 
+    fn supports_native_restore(&self) -> bool {
+        true
+    }
+
+    fn read_dropped_sql(
+        &self,
+        path: PathBuf,
+    ) -> Result<std::sync::mpsc::Receiver<Result<String, String>>, String> {
+        crate::dropped_sql::read(path)
+    }
+
+    fn workspace_sql_file_target(
+        &self,
+        database: &str,
+    ) -> Option<datazen_ui_api::WorkspaceSqlFileTarget> {
+        if self.read_native_safe_mode().unwrap_or(true)
+            || self.sql_close.is_some()
+            || self.connected_delete_closing
+        {
+            return None;
+        }
+        let session = self.session.lock().ok()?;
+        if session.read_only || !session.workspace_sql_file_services.contains_key(database) {
+            return None;
+        }
+        let owner = QueuedSqlAdmission::snapshot(&session)?;
+        let attachment =
+            QueuedSqlAdmission::ExactSql(Some(owner)).attachment_digest(b"workspace-sql-file")?;
+        Some(datazen_ui_api::WorkspaceSqlFileTarget {
+            profile_revision: self.profiles.revision_of(session.connection.as_deref()?),
+            connection_id: session.connection.clone()?,
+            database: database.to_owned(),
+            attachment,
+        })
+    }
+
+    fn open_workspace_sql_file_port(
+        &self,
+        target: &datazen_ui_api::WorkspaceSqlFileTarget,
+        connection_name: &str,
+    ) -> Result<(Box<dyn DesktopAdapter>, datazen_ui_api::BackupWindowSession), String> {
+        let changed = || "The SQL file target changed or is unavailable.".to_owned();
+        if self.workspace_sql_file_target(&target.database).as_ref() != Some(target) {
+            return Err(changed());
+        }
+        let host = live_restore::RestoreHost {
+            service: self.service.clone(),
+            profiles: self.profiles.clone(),
+            runtime: self.runtime.clone(),
+            registry: self.registry.clone(),
+            directory: self.data_dir.clone(),
+        };
+        let review =
+            futures_executor::block_on(host.review(&target.connection_id, &target.database))?;
+        let service_key_matches = self.session.lock().is_ok_and(|session| {
+            session
+                .workspace_sql_file_services
+                .get(&target.database)
+                .map(String::as_str)
+                == Some(review.service_key())
+        });
+        if !service_key_matches
+            || self.workspace_sql_file_target(&target.database).as_ref() != Some(target)
+        {
+            return Err(changed());
+        }
+        let session = datazen_ui_api::BackupWindowSession {
+            connection_id: target.connection_id.clone(),
+            connection_name: connection_name.to_owned(),
+            databases: vec![target.database.clone()],
+            database: target.database.clone(),
+            identity: target.attachment.clone(),
+        };
+        let port = live_backup_window_port::BackupPort::new(
+            Vec::new(),
+            Vec::new(),
+            self.service.clone(),
+            self.registry.clone(),
+            self.host_jobs.clone(),
+        )
+        .with_restore(host)
+        .with_reviewed_workspace_target(session.clone(), review);
+        Ok((Box::new(port), session))
+    }
+
+    fn open_restore_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
+        let host = live_restore::RestoreHost {
+            service: self.service.clone(),
+            profiles: self.profiles.clone(),
+            runtime: self.runtime.clone(),
+            registry: self.registry.clone(),
+            directory: self.data_dir.clone(),
+        };
+        let profiles = futures_executor::block_on(host.list_profiles()).ok()?;
+        Some(Box::new(
+            live_backup_window_port::BackupPort::new(
+                profiles,
+                self.read_ui_settings().unwrap_or_default(),
+                self.service.clone(),
+                self.registry.clone(),
+                self.host_jobs.clone(),
+            )
+            .with_restore(host),
+        ))
+    }
+
     fn open_backup_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
         let worker = self.jobs.lock().ok()?.clone();
         if worker.is_closed() {
             return None;
         }
-        let profiles = futures_executor::block_on(self.service.list_redacted(&crate::host_connection_scope()))
-            .ok()?
-            .into_iter()
-            .filter(|config| config.database_type == "sqlite")
-            .map(|config| ConnectionProfile {
-                id: config.id,
-                name: config.name,
-                engine: config.database_type,
-                host: None,
-            })
-            .collect();
-        Some(Box::new(live_backup_window_port::BackupPort::new(
-            profiles,
-            self.read_ui_settings().unwrap_or_default(),
-            Arc::clone(&self.service),
-            Arc::clone(&self.registry),
-            Arc::clone(&self.host_jobs),
-        )))
+        let profiles =
+            futures_executor::block_on(self.service.list_redacted(&crate::host_connection_scope()))
+                .ok()?
+                .into_iter()
+                .filter(|config| {
+                    config.database_type == "sqlite"
+                        || futures_executor::block_on(
+                            self.registry.resource_provider(&config.database_type),
+                        )
+                        .is_ok_and(|provider| {
+                            provider.capabilities().snapshot.confirmed.contains_key(
+                                datazen_driver_api::sql_dump::stream::BACKUP_CAPABILITY,
+                            )
+                        })
+                })
+                .map(|config| datazen_ui_api::BackupWindowProfile {
+                    group: config.group,
+                    pinned: config.pinned,
+                    connection: ConnectionProfile {
+                        id: config.id,
+                        name: config.name,
+                        engine: config.database_type.clone(),
+                        host: config.host,
+                    },
+                    database: if config.database_type == "sqlite" {
+                        config
+                            .database
+                            .as_deref()
+                            .and_then(|path| std::path::Path::new(path).file_name())
+                            .map(|name| name.to_string_lossy().into_owned())
+                    } else {
+                        config.database
+                    },
+                })
+                .collect();
+        Some(Box::new(
+            live_backup_window_port::BackupPort::new(
+                profiles,
+                self.read_ui_settings().unwrap_or_default(),
+                Arc::clone(&self.service),
+                Arc::clone(&self.registry),
+                Arc::clone(&self.host_jobs),
+            )
+            .with_server_backup(self.runtime.clone(), self.profiles.clone()),
+        ))
     }
 
     fn supports_native_sql_close(&self) -> bool {
@@ -7744,7 +10533,15 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
+    fn supports_native_table_transactions(&self) -> bool {
+        true
+    }
+
     fn supports_native_query_stop(&self) -> bool {
+        true
+    }
+
+    fn supports_native_query_transactions(&self) -> bool {
         true
     }
 
@@ -7759,6 +10556,15 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn begin_native_query_script(&mut self, generation: u32, sql: String) -> bool {
+        self.begin_native_query_script_with_history(generation, sql, None)
+    }
+
+    fn begin_native_query_script_with_history(
+        &mut self,
+        generation: u32,
+        sql: String,
+        history_sql: Option<String>,
+    ) -> bool {
         let session = {
             let Ok(live) = self.session.lock() else {
                 return false;
@@ -7773,7 +10579,16 @@ impl DesktopAdapter for LiveAdapter {
             }
             QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
         };
-        self.enqueue_query(generation, sql, true, None, None, session, None)
+        self.enqueue_query_with_history(
+            generation,
+            sql,
+            history_sql,
+            true,
+            None,
+            None,
+            session,
+            None,
+        )
     }
 
     fn native_query_tool_target(&self) -> Option<datazen_ui_api::NativeQueryToolTarget> {
@@ -7801,7 +10616,11 @@ impl DesktopAdapter for LiveAdapter {
         request: QueryToolReadRequest,
     ) -> Option<QueryToolReadReceiver> {
         let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-        self.jobs.lock().ok()?.send(HostJob::ReadQueryTool { request, reply }).ok()?;
+        self.jobs
+            .lock()
+            .ok()?
+            .send(HostJob::ReadQueryTool { request, reply })
+            .ok()?;
         Some(receiver)
     }
 
@@ -7811,17 +10630,20 @@ impl DesktopAdapter for LiveAdapter {
 
     fn native_from_catalog_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
         let session = self.session.lock().ok()?;
-        if !session.is_open()
-            || !matches!(
-                session.driver.as_ref()?.driver_type().as_str(),
-                "postgresql" | "sqlite"
-            )
-        {
+        if !session.is_open() {
             return None;
         }
+        let driver_type = session.driver.as_ref()?.driver_type();
+        if !matches!(driver_type.as_str(), "postgresql" | "sqlite") {
+            return None;
+        }
+        let database = session
+            .database
+            .clone()
+            .or_else(|| (driver_type == "sqlite").then(|| "main".to_owned()))?;
         Some(datazen_ui_api::NativeQueryDatabase {
             connection_id: session.connection.clone()?,
-            database: session.database.clone()?,
+            database,
         })
     }
 
@@ -7833,14 +10655,30 @@ impl DesktopAdapter for LiveAdapter {
         script: bool,
     ) -> bool {
         let (owner, admission) = {
-            let Ok(live) = self.session.lock() else { return false; };
-            if !live.allows_query_database(&target) { return false; }
+            let Ok(live) = self.session.lock() else {
+                return false;
+            };
+            if !live.allows_query_database(&target) {
+                return false;
+            }
             (
-                ScopedQueryOwner { session_generation: live.generation, editor_tab: None, query_block_attachment: None },
+                ScopedQueryOwner {
+                    session_generation: live.generation,
+                    editor_tab: None,
+                    query_block_attachment: None,
+                },
                 QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live)),
             )
         };
-        self.enqueue_query(generation, sql, script, Some(target), Some(owner), admission, None)
+        self.enqueue_query(
+            generation,
+            sql,
+            script,
+            Some(target),
+            Some(owner),
+            admission,
+            None,
+        )
     }
 
     fn begin_owned_native_query(
@@ -7852,17 +10690,45 @@ impl DesktopAdapter for LiveAdapter {
         attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
         script: bool,
     ) -> bool {
+        self.begin_owned_native_query_with_history(
+            tab, generation, sql, target, attachment, script, None,
+        )
+    }
+
+    fn begin_owned_native_query_with_history(
+        &mut self,
+        tab: u32,
+        generation: u32,
+        sql: String,
+        target: datazen_ui_api::NativeQueryDatabase,
+        attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
+        script: bool,
+        history_sql: Option<String>,
+    ) -> bool {
         let (target, owner, admission, default_query_block) = {
-            let Ok(live) = self.session.lock() else { return false; };
+            let Ok(live) = self.session.lock() else {
+                return false;
+            };
             if let Some(attachment) = attachment.as_ref() {
                 if navigator_objects::attachment(&live).as_ref() != Some(attachment) {
                     return false;
                 }
             }
-            let Some(snapshot) = QueuedSqlAdmission::snapshot(&live) else { return false; };
-            if live.allows_query_database(&target) {
-                let owner = ScopedQueryOwner { session_generation: live.generation, editor_tab: Some(tab), query_block_attachment: attachment };
-                (Some(target), Some(owner), QueuedSqlAdmission::ExactSql(Some(snapshot)), None)
+            let Some(snapshot) = QueuedSqlAdmission::snapshot(&live) else {
+                return false;
+            };
+            if live.allows_editor_query_database(&target) {
+                let owner = ScopedQueryOwner {
+                    session_generation: live.generation,
+                    editor_tab: Some(tab),
+                    query_block_attachment: attachment,
+                };
+                (
+                    Some(target),
+                    Some(owner),
+                    QueuedSqlAdmission::ExactSql(Some(snapshot)),
+                    None,
+                )
             } else if attachment.is_some()
                 && live.query_databases.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
@@ -7876,21 +10742,64 @@ impl DesktopAdapter for LiveAdapter {
                         attachment,
                     }
                 });
-                (None, None, QueuedSqlAdmission::ExactAsk {
-                    owner: snapshot, default_database,
-                }, default_query_block)
+                (
+                    None,
+                    None,
+                    QueuedSqlAdmission::ExactAsk {
+                        owner: snapshot,
+                        default_database,
+                    },
+                    default_query_block,
+                )
+            } else if attachment.is_none()
+                && live.query_databases.is_none()
+                && live.connection.as_deref() == Some(target.connection_id.as_str())
+                && live.driver.as_ref().is_some_and(|driver| {
+                    let driver_type = driver.driver_type();
+                    matches!(driver_type.as_str(), "postgresql" | "sqlite")
+                        && (live.database.as_deref() == Some(target.database.as_str())
+                            || driver_type == "sqlite"
+                                && live.database.is_none()
+                                && target.database == "main")
+                })
+            {
+                (
+                    Some(target),
+                    Some(ScopedQueryOwner {
+                        session_generation: live.generation,
+                        editor_tab: Some(tab),
+                        query_block_attachment: None,
+                    }),
+                    QueuedSqlAdmission::ExactSql(Some(snapshot)),
+                    None,
+                )
             } else {
                 return false;
             }
         };
-        self.enqueue_query(generation, sql, script, target, owner, admission, default_query_block)
+        self.enqueue_query_with_history(
+            generation,
+            sql,
+            history_sql,
+            script,
+            target,
+            owner,
+            admission,
+            default_query_block,
+        )
     }
 
-    fn native_query_transaction_open(&self, tab: u32, source: &datazen_ui_api::NativeQueryDatabase) -> bool {
-        let Some(pin) = self.editor_transactions.pin(tab) else { return false; };
-        self.session.lock().is_ok_and(|live| {
-            pin.generation == live.generation && &pin.target == source
-        })
+    fn native_query_transaction_open(
+        &self,
+        tab: u32,
+        source: &datazen_ui_api::NativeQueryDatabase,
+    ) -> bool {
+        let Some(pin) = self.editor_transactions.pin(tab) else {
+            return false;
+        };
+        self.session
+            .lock()
+            .is_ok_and(|live| pin.generation == live.generation && &pin.target == source)
     }
 
     fn rollback_native_query_for_switch(
@@ -7904,23 +10813,55 @@ impl DesktopAdapter for LiveAdapter {
             connection_id: source.connection_id.clone(),
             database: database.to_owned(),
         };
-        if &pin.target != source || !self.session.lock().is_ok_and(|live| {
-            live.generation == pin.generation && live.allows_query_database(&target)
-        }) {
+        if &pin.target != source
+            || !self.session.lock().is_ok_and(|live| {
+                live.generation == pin.generation && live.allows_editor_query_database(&target)
+            })
+        {
             return None;
         }
         let (reply, receive) = std::sync::mpsc::channel();
         let confirmation = editor_transactions::Confirmation { pin, target, reply };
-        self.jobs.lock().ok()?.send(HostJob::EndEditorTransaction {
-            tab, confirmation: Some(confirmation),
-        }).ok()?;
+        self.jobs
+            .lock()
+            .ok()?
+            .send(HostJob::EndEditorTransaction {
+                tab,
+                confirmation: Some(confirmation),
+            })
+            .ok()?;
+        Some(receive)
+    }
+
+    fn rollback_native_query_transaction(
+        &mut self,
+        tab: u32,
+        source: &datazen_ui_api::NativeQueryDatabase,
+    ) -> Option<std::sync::mpsc::Receiver<bool>> {
+        let pin = self.editor_transactions.pin(tab)?;
+        if &pin.target != source
+            || !self.session.lock().is_ok_and(|live| {
+                live.generation == pin.generation && live.allows_editor_query_database(source)
+            })
+        {
+            return None;
+        }
+        let (reply, receive) = std::sync::mpsc::channel();
+        self.jobs
+            .lock()
+            .ok()?
+            .send(HostJob::RollbackEditorTransaction { tab, pin, reply })
+            .ok()?;
         Some(receive)
     }
 
     fn retire_native_query_transaction(&mut self, tab: u32) {
         if self.editor_transactions.pin(tab).is_some() {
             if let Ok(jobs) = self.jobs.lock() {
-                let _ = jobs.send(HostJob::EndEditorTransaction { tab, confirmation: None });
+                let _ = jobs.send(HostJob::EndEditorTransaction {
+                    tab,
+                    confirmation: None,
+                });
             }
         }
     }
@@ -7934,15 +10875,26 @@ impl DesktopAdapter for LiveAdapter {
         script: bool,
     ) -> bool {
         let (target, owner, admission) = {
-            let Ok(live) = self.session.lock() else { return false; };
+            let Ok(live) = self.session.lock() else {
+                return false;
+            };
             if navigator_objects::attachment(&live).as_ref() != Some(&attachment) {
                 return false;
             }
             let (Some(snapshot), Some(default_database)) =
                 (QueuedSqlAdmission::snapshot(&live), live.database.clone())
-            else { return false; };
+            else {
+                return false;
+            };
             let (target, owner) = if live.allows_query_database(&target) {
-                (Some(target), Some(ScopedQueryOwner { session_generation: live.generation, editor_tab: None, query_block_attachment: None }))
+                (
+                    Some(target),
+                    Some(ScopedQueryOwner {
+                        session_generation: live.generation,
+                        editor_tab: None,
+                        query_block_attachment: None,
+                    }),
+                )
             } else if live.query_databases.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())
@@ -7953,7 +10905,10 @@ impl DesktopAdapter for LiveAdapter {
             } else {
                 return false;
             };
-            let admission = QueuedSqlAdmission::ExactAsk { owner: snapshot, default_database };
+            let admission = QueuedSqlAdmission::ExactAsk {
+                owner: snapshot,
+                default_database,
+            };
             (target, owner, admission)
         };
         self.enqueue_query(generation, sql, script, target, owner, admission, None)
@@ -8023,21 +10978,36 @@ impl DesktopAdapter for LiveAdapter {
 
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let job = match job {
+            AdapterJob::NativeMcpClient { epoch, action } => {
+                HostJob::NativeMcpClient { epoch, action }
+            }
             AdapterJob::RunNativeLegacyDashboardReport(request) => {
                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                 {
-                    if self.legacy_report_pending||request.generation<=self.legacy_report_generation {return false;}
-                    let Some(packet)=legacy_dashboard_report::prepare(self,request) else {return false;};
-                    let generation=packet.request.generation;
-                    if !self.jobs.lock().is_ok_and(|jobs|jobs.send(HostJob::RunNativeLegacyDashboardReport(packet)).is_ok()) {
+                    if self.legacy_report_pending
+                        || request.generation <= self.legacy_report_generation
+                    {
                         return false;
                     }
-                    self.legacy_report_generation=generation;
-                    self.legacy_report_pending=true;
+                    let Some(packet) = legacy_dashboard_report::prepare(self, request) else {
+                        return false;
+                    };
+                    let generation = packet.request.generation;
+                    if !self.jobs.lock().is_ok_and(|jobs| {
+                        jobs.send(HostJob::RunNativeLegacyDashboardReport(packet))
+                            .is_ok()
+                    }) {
+                        return false;
+                    }
+                    self.legacy_report_generation = generation;
+                    self.legacy_report_pending = true;
                     return true;
                 }
                 #[allow(unreachable_code)]
-                { let _=request; return false; }
+                {
+                    let _ = request;
+                    return false;
+                }
             }
             AdapterJob::NativePrompts { epoch, request } => {
                 HostJob::NativePrompts { epoch, request }
@@ -8067,9 +11037,15 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::ReadNativeMigrationHistory { epoch, operation } => {
                 HostJob::ReadNativeMigrationHistory { epoch, operation }
             }
-            AdapterJob::NativeMigrationProfiles { epoch, kind, request } => {
-                HostJob::NativeMigrationProfiles { epoch, kind, request }
-            }
+            AdapterJob::NativeMigrationProfiles {
+                epoch,
+                kind,
+                request,
+            } => HostJob::NativeMigrationProfiles {
+                epoch,
+                kind,
+                request,
+            },
             AdapterJob::RecoverNativeSyncHistory { epoch, run } => {
                 HostJob::RecoverNativeSyncHistory { epoch, run }
             }
@@ -8091,6 +11067,7 @@ impl DesktopAdapter for LiveAdapter {
                 HostJob::RunNativeTransfer { epoch, request }
             }
             AdapterJob::NativeDataSync { .. }
+            | AdapterJob::ReadNativeDataSyncJobs
             | AdapterJob::NativeDatabaseTransfer { .. }
             | AdapterJob::ReviewNativeTransferSqlFile { .. }
             | AdapterJob::RunNativeTransferSqlFile { .. }
@@ -8119,7 +11096,14 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::CompareNativeSchema { epoch, request } => {
                 HostJob::CompareNativeSchema { epoch, request }
             }
-            AdapterJob::ReadKv(request) => HostJob::ReadKv(retained_redis::activation(&self.session, &request.connection_id, request.session_generation), request),
+            AdapterJob::ReadKv(request) => HostJob::ReadKv(
+                retained_redis::activation(
+                    &self.session,
+                    &request.connection_id,
+                    request.session_generation,
+                ),
+                request,
+            ),
             AdapterJob::CloseKv {
                 connection_id,
                 session_generation,
@@ -8130,13 +11114,48 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::OpenConnection { generation, id } => {
                 HostJob::OpenConnection { generation, id }
             }
-            AdapterJob::PreviewTableRead { epoch, table, page, page_size, sort, filter, structured, raw_preview } => {
-                let (default_order, count_strategy) = self.settings_document.lock().ok()
-                    .map(|doc| (native_table_default_order(&doc),
-                        native_requested_row_count(effective_native_row_count_mode(&doc))))
+            AdapterJob::RefreshQueryCompletion {
+                serial,
+                connection_id,
+            } => HostJob::RefreshQueryCompletion {
+                serial,
+                session: QueuedSqlAdmission::capture(&self.session),
+                connection_id,
+            },
+            AdapterJob::PreviewTableRead {
+                epoch,
+                table,
+                page,
+                page_size,
+                sort,
+                filter,
+                structured,
+                raw_preview,
+            } => {
+                let (default_order, count_strategy) = self
+                    .settings_document
+                    .lock()
+                    .ok()
+                    .map(|doc| {
+                        (
+                            native_table_default_order(&doc),
+                            native_requested_row_count(effective_native_row_count_mode(&doc)),
+                        )
+                    })
                     .unwrap_or_default();
-                HostJob::PreviewTableRead { epoch, session: QueuedSqlAdmission::capture(&self.session),
-                    table, page, page_size, sort, filter, structured, raw_preview, default_order, count_strategy }
+                HostJob::PreviewTableRead {
+                    epoch,
+                    session: QueuedSqlAdmission::capture(&self.session),
+                    table,
+                    page,
+                    page_size,
+                    sort,
+                    filter,
+                    structured,
+                    raw_preview,
+                    default_order,
+                    count_strategy,
+                }
             }
             AdapterJob::ReadTable {
                 generation,
@@ -8171,41 +11190,102 @@ impl DesktopAdapter for LiveAdapter {
                     structured,
                 }
             }
+            AdapterJob::TableTransaction {
+                generation,
+                table,
+                operation,
+            } => HostJob::TableTransaction {
+                generation,
+                table,
+                session: QueuedSqlAdmission::capture(&self.session),
+                operation,
+            },
 
-            AdapterJob::ReadBoundTable { generation, target, page, page_size, sort, filter, structured, value_search } => {
-                HostJob::ReadBoundTable { session: QueuedSqlAdmission::capture(&self.session), generation, target, page, page_size, sort, filter, structured, value_search }
-            }
-            AdapterJob::ReadColumnStats { revision, target, column } => HostJob::ReadColumnStats {
-                revision, session: QueuedSqlAdmission::capture(&self.session), target, column,
+            AdapterJob::ReadBoundTable {
+                generation,
+                target,
+                page,
+                page_size,
+                sort,
+                filter,
+                structured,
+                value_search,
+            } => HostJob::ReadBoundTable {
+                session: QueuedSqlAdmission::capture(&self.session),
+                generation,
+                target,
+                page,
+                page_size,
+                sort,
+                filter,
+                structured,
+                value_search,
+            },
+            AdapterJob::ReadColumnStats {
+                revision,
+                target,
+                column,
+            } => HostJob::ReadColumnStats {
+                revision,
+                session: QueuedSqlAdmission::capture(&self.session),
+                target,
+                column,
             },
             AdapterJob::ReadQueryCompletionColumns { serial, target } => {
-                HostJob::ReadQueryCompletionColumns { session: QueuedSqlAdmission::capture(&self.session), serial, target }
+                HostJob::ReadQueryCompletionColumns {
+                    session: QueuedSqlAdmission::capture(&self.session),
+                    serial,
+                    target,
+                }
             }
-            AdapterJob::ReadBoundStructure { generation, target } => {
-                HostJob::ReadBoundStructure { session: QueuedSqlAdmission::capture(&self.session), generation, target }
-            }
-            AdapterJob::ReadStructure { generation, table } => {
-                HostJob::ReadStructure { session: QueuedSqlAdmission::capture(&self.session), generation, table }
-            }
+            AdapterJob::ReadBoundStructure { generation, target } => HostJob::ReadBoundStructure {
+                session: QueuedSqlAdmission::capture(&self.session),
+                generation,
+                target,
+            },
+            AdapterJob::ReadStructure { generation, table } => HostJob::ReadStructure {
+                session: QueuedSqlAdmission::capture(&self.session),
+                generation,
+                table,
+            },
             AdapterJob::RefreshNativeDashboardQuery(request) => {
                 HostJob::RefreshNativeDashboardQuery(request)
             }
             AdapterJob::RefreshNativeDashboardSql { generation, id } => {
-                let Ok(board) = self.dashboard_store.legacy_chart_board(id) else { return false; };
+                let Ok(board) = self.dashboard_store.legacy_chart_board(id) else {
+                    return false;
+                };
                 let scope = crate::dashboards::host_scope();
-                let Ok(board) = dashboard_rules::get_dashboard(&scope, self.dashboard_store.as_ref(), &board) else { return false; };
-                let Some(widget) = board.widgets.iter().find(|widget| crate::dashboards::widget_ui_id(&widget.id) == id) else { return false; };
+                let Ok(board) =
+                    dashboard_rules::get_dashboard(&scope, self.dashboard_store.as_ref(), &board)
+                else {
+                    return false;
+                };
+                let Some(widget) = board
+                    .widgets
+                    .iter()
+                    .find(|widget| crate::dashboards::widget_ui_id(&widget.id) == id)
+                else {
+                    return false;
+                };
                 if !futures_executor::block_on(self.workflows.get(&scope, &widget.workflow_id))
-                    .as_ref().is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition)
+                    .as_ref()
+                    .is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition)
                 {
                     return false;
                 }
                 HostJob::RefreshNativeDashboardSql { generation, id }
             }
             AdapterJob::WidgetBars { generation, id } => {
-                if self.supports_native_legacy_dashboard_report() { return false; }
-                HostJob::WidgetBars {generation,id,session:QueuedSqlAdmission::capture(&self.session)}
-            },
+                if self.supports_native_legacy_dashboard_report() {
+                    return false;
+                }
+                HostJob::WidgetBars {
+                    generation,
+                    id,
+                    session: QueuedSqlAdmission::capture(&self.session),
+                }
+            }
             AdapterJob::InboundRefs { generation, table } => HostJob::InboundRefs {
                 generation,
                 table,
@@ -8257,15 +11337,45 @@ impl DesktopAdapter for LiveAdapter {
             AdapterJob::ReleaseNativeQueryResult { execution_id } => {
                 HostJob::ReleaseNativeQueryResult { execution_id }
             }
+            #[cfg(unix)]
+            AdapterJob::ProbeNativeTunnel {
+                epoch,
+                ticket,
+                host,
+                port,
+            } => {
+                let Some(selection) = self.tunnels.select_probe(&ticket) else {
+                    return false;
+                };
+                HostJob::ProbeNativeTunnel {
+                    epoch,
+                    selection,
+                    host,
+                    port,
+                }
+            }
+            #[cfg(not(unix))]
+            AdapterJob::ProbeNativeTunnel { .. } => return false,
             AdapterJob::SaveNativeChart {
-                result_id,
+                owner,
                 png,
                 svg,
                 destination,
             } => HostJob::SaveNativeChart {
-                result_id,
+                owner,
                 png,
                 svg,
+                destination,
+            },
+            AdapterJob::SavePublishedQueryArtifact {
+                partial_confirmed,
+                result_id,
+                artifact_id,
+                destination,
+            } => HostJob::SavePublishedQueryArtifact {
+                partial_confirmed,
+                result_id,
+                artifact_id,
                 destination,
             },
             AdapterJob::SaveNativeQueryExport {
@@ -8284,34 +11394,64 @@ impl DesktopAdapter for LiveAdapter {
                 generation,
                 connection_id,
             },
-            AdapterJob::SearchToolbarQueryHistory { generation, request } => {
+            AdapterJob::SearchToolbarQueryHistory {
+                generation,
+                request,
+            } => {
                 let valid = crate::history::toolbar_search::valid_search_input(
-                    &request.connection_id, &request.search,
+                    &request.connection_id,
+                    &request.search,
                 );
                 let request = valid.then_some(request);
-                let owner = request.as_ref().and_then(|request| {
-                    match QueuedSqlAdmission::capture(&self.session) {
+                let owner = request
+                    .as_ref()
+                    .and_then(|request| match QueuedSqlAdmission::capture(&self.session) {
                         QueuedSqlAdmission::ExactSql(Some(owner))
-                            if owner.connection == request.connection_id => Some(owner),
+                            if owner.connection == request.connection_id =>
+                        {
+                            Some(owner)
+                        }
                         _ => None,
-                    }
-                });
-                HostJob::SearchToolbarQueryHistory { generation, request, owner }
+                    });
+                HostJob::SearchToolbarQueryHistory {
+                    generation,
+                    request,
+                    owner,
+                }
             }
             AdapterJob::ReadToolbarFavorites { generation, owner } => {
                 #[cfg(target_os = "linux")]
                 let owner = (toolbar_favorites_owner(&self.session).as_ref() == Some(&owner))
                     .then_some(owner);
                 #[cfg(not(target_os = "linux"))]
-                let owner = { let _ = owner; None };
-                HostJob::ReadToolbarFavorites { generation, owner, store: Arc::clone(&self.favorites) }
+                let owner = {
+                    let _ = owner;
+                    None
+                };
+                HostJob::ReadToolbarFavorites {
+                    generation,
+                    owner,
+                    store: Arc::clone(&self.favorites),
+                }
             }
-            AdapterJob::ReviewToolbarHistoryClear { owner, scope } =>
-                HostJob::ToolbarHistoryClear { owner, action: toolbar_clear::Action::Review(scope) },
-            AdapterJob::ConfirmToolbarHistoryClear { owner, ticket } =>
-                HostJob::ToolbarHistoryClear { owner, action: toolbar_clear::Action::Confirm(ticket) },
-            AdapterJob::CancelToolbarHistoryClear { owner, ticket } =>
-                HostJob::ToolbarHistoryClear { owner, action: toolbar_clear::Action::Cancel(ticket) },
+            AdapterJob::ReviewToolbarHistoryClear { owner, scope } => {
+                HostJob::ToolbarHistoryClear {
+                    owner,
+                    action: toolbar_clear::Action::Review(scope),
+                }
+            }
+            AdapterJob::ConfirmToolbarHistoryClear { owner, ticket } => {
+                HostJob::ToolbarHistoryClear {
+                    owner,
+                    action: toolbar_clear::Action::Confirm(ticket),
+                }
+            }
+            AdapterJob::CancelToolbarHistoryClear { owner, ticket } => {
+                HostJob::ToolbarHistoryClear {
+                    owner,
+                    action: toolbar_clear::Action::Cancel(ticket),
+                }
+            }
             AdapterJob::ReadGlobalQueryHistory { epoch, request } => {
                 HostJob::ReadGlobalQueryHistory { epoch, request }
             }
@@ -8357,7 +11497,9 @@ impl DesktopAdapter for LiveAdapter {
         {
             // No additional SQL or synchronization on the stock worker: just
             // retire a concurrent opt-in offer before any replacement read.
-            if let HostJob::ReadTable { generation, .. } | HostJob::ReadBoundTable { generation, .. } = &job {
+            if let HostJob::ReadTable { generation, .. }
+            | HostJob::ReadBoundTable { generation, .. } = &job
+            {
                 self.time_display.retire_through(*generation);
             }
         }
@@ -8365,9 +11507,11 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn take_native_foreign_key_actions(
-        &mut self, request: &datazen_ui_api::NativeForeignKeyActionsRequest,
+        &mut self,
+        request: &datazen_ui_api::NativeForeignKeyActionsRequest,
     ) -> Option<Vec<datazen_ui_api::NativeForeignKeyActions>> {
-        let (issued, actions) = self.structure_fk_sidecars
+        let (issued, actions) = self
+            .structure_fk_sidecars
             .remove(&(request.generation, request.target.table.clone()))??;
         (issued == *request).then_some(actions)
     }
@@ -8378,6 +11522,17 @@ impl DesktopAdapter for LiveAdapter {
         let mut deliveries = Vec::new();
         while let Ok(answer) = answers.try_recv() {
             match answer {
+                HostAnswer::NativeMcpClient {
+                    epoch,
+                    action,
+                    result,
+                } => {
+                    deliveries.push(AdapterDelivery::NativeMcpClient {
+                        epoch,
+                        action,
+                        result,
+                    });
+                }
                 HostAnswer::NativePrompts { epoch, result } => {
                     deliveries.push(AdapterDelivery::NativePrompts { epoch, result });
                 }
@@ -8417,8 +11572,16 @@ impl DesktopAdapter for LiveAdapter {
                         result,
                     });
                 }
-                HostAnswer::NativeMigrationProfiles { epoch, kind, result } => {
-                    deliveries.push(AdapterDelivery::NativeMigrationProfiles { epoch, kind, result });
+                HostAnswer::NativeMigrationProfiles {
+                    epoch,
+                    kind,
+                    result,
+                } => {
+                    deliveries.push(AdapterDelivery::NativeMigrationProfiles {
+                        epoch,
+                        kind,
+                        result,
+                    });
                 }
                 HostAnswer::NativeSyncHistoryRecovered { epoch, result } => {
                     deliveries.push(AdapterDelivery::NativeSyncHistoryRecovered { epoch, result });
@@ -8458,6 +11621,17 @@ impl DesktopAdapter for LiveAdapter {
                         catalog,
                     });
                 }
+                HostAnswer::QueryCompletionRefreshed {
+                    serial,
+                    connection_id,
+                    result,
+                } => {
+                    deliveries.push(AdapterDelivery::QueryCompletionRefreshed {
+                        serial,
+                        connection_id,
+                        result,
+                    });
+                }
                 HostAnswer::ValueSearched { generation, hits } => {
                     deliveries.push(AdapterDelivery::ValueSearched { generation, hits });
                 }
@@ -8476,15 +11650,29 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::TablePage { generation, page } => {
                     deliveries.push(AdapterDelivery::NativeTablePage { generation, page });
                 }
+                HostAnswer::TableTransaction {
+                    generation,
+                    snapshot,
+                } => {
+                    deliveries.push(AdapterDelivery::NativeTableTransaction {
+                        generation,
+                        snapshot,
+                    });
+                }
                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                 HostAnswer::RetainedTableTimeDisplay { request, result } => {
                     let generation = request.owner.read_generation;
                     let (page, proof) = self.time_display.offer(&self.session, &request, result);
-                    deliveries.push(AdapterDelivery::NativeTableTimeDisplay { generation, page, proof });
+                    deliveries.push(AdapterDelivery::NativeTableTimeDisplay {
+                        generation,
+                        page,
+                        proof,
+                    });
                 }
                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                 HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed } => {
-                    deliveries.push(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed });
+                    deliveries
+                        .push(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed });
                 }
                 HostAnswer::BoundTable {
                     generation,
@@ -8500,11 +11688,27 @@ impl DesktopAdapter for LiveAdapter {
                 HostAnswer::ColumnStats { revision, result } => {
                     deliveries.push(AdapterDelivery::ColumnStats { revision, result });
                 }
-                HostAnswer::QueryCompletionColumns { serial, target, result } => {
-                    deliveries.push(AdapterDelivery::QueryCompletionColumns { serial, target, result });
+                HostAnswer::QueryCompletionColumns {
+                    serial,
+                    target,
+                    result,
+                } => {
+                    deliveries.push(AdapterDelivery::QueryCompletionColumns {
+                        serial,
+                        target,
+                        result,
+                    });
                 }
-                HostAnswer::BoundStructure { generation, target, result } => {
-                    deliveries.push(AdapterDelivery::BoundStructure { generation, target, result });
+                HostAnswer::BoundStructure {
+                    generation,
+                    target,
+                    result,
+                } => {
+                    deliveries.push(AdapterDelivery::BoundStructure {
+                        generation,
+                        target,
+                        result,
+                    });
                 }
                 HostAnswer::Structure {
                     generation,
@@ -8514,32 +11718,48 @@ impl DesktopAdapter for LiveAdapter {
                 } => {
                     // A duplicate consumes the slot instead of guessing
                     // which of two answers it belongs to.
-                    self.structure_fk_sidecars.entry((generation, table.clone()))
-                        .and_modify(|sidecar| *sidecar = None).or_insert(fk_actions);
+                    self.structure_fk_sidecars
+                        .entry((generation, table.clone()))
+                        .and_modify(|sidecar| *sidecar = None)
+                        .or_insert(fk_actions);
                     deliveries.push(AdapterDelivery::StructureRead {
                         generation,
                         table,
                         structure,
                     });
                 }
-                HostAnswer::DashboardScheduleUpdated => deliveries.push(AdapterDelivery::NativeDashboardScheduleUpdated),
-                HostAnswer::DashboardNotification { title, body } =>
-                    deliveries.push(AdapterDelivery::NativeDashboardNotification { title, body }),
+                HostAnswer::DashboardScheduleUpdated => {
+                    deliveries.push(AdapterDelivery::NativeDashboardScheduleUpdated)
+                }
+                HostAnswer::DashboardNotification { title, body } => {
+                    deliveries.push(AdapterDelivery::NativeDashboardNotification { title, body })
+                }
                 HostAnswer::NativeDashboardQueryRefreshed { request, result } => {
                     deliveries
                         .push(AdapterDelivery::NativeDashboardQueryRefreshed { request, result });
                 }
                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                 HostAnswer::NativeLegacyDashboardReportRan(answer) => {
-                    if self.legacy_report_pending && answer.job.request.generation==self.legacy_report_generation {
-                        self.legacy_report_pending=false;
-                        let (request,result)=answer.finish(self);
-                        deliveries.push(AdapterDelivery::NativeLegacyDashboardReportRan{request,result});
+                    if self.legacy_report_pending
+                        && answer.job.request.generation == self.legacy_report_generation
+                    {
+                        self.legacy_report_pending = false;
+                        let (request, result) = answer.finish(self);
+                        deliveries.push(AdapterDelivery::NativeLegacyDashboardReportRan {
+                            request,
+                            result,
+                        });
                     }
                 }
-                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
+                #[cfg(all(
+                    target_os = "linux",
+                    feature = "native-legacy-dashboard-report",
+                    feature = "native-workflow-widget-run"
+                ))]
                 HostAnswer::NativeIntegerTableRan(answer) => {
-                    if self.integer_table_reply.0 { self.integer_table_reply.1 = Some(answer); }
+                    if self.integer_table_reply.0 {
+                        self.integer_table_reply.1 = Some(answer);
+                    }
                 }
                 HostAnswer::WidgetBars {
                     generation,
@@ -8547,7 +11767,8 @@ impl DesktopAdapter for LiveAdapter {
                     bars,
                     alert_fired,
                 } => {
-                    self.query_dashboard.accept_bar_alert(id, generation, alert_fired);
+                    self.query_dashboard
+                        .accept_bar_alert(id, generation, alert_fired);
                     deliveries.push(AdapterDelivery::WidgetBarsRead {
                         generation,
                         id,
@@ -8575,7 +11796,8 @@ impl DesktopAdapter for LiveAdapter {
                     deliveries.push(AdapterDelivery::QueryHistoryRead { generation, result });
                 }
                 HostAnswer::ToolbarQueryHistorySearched { generation, result } => {
-                    deliveries.push(AdapterDelivery::ToolbarQueryHistorySearched { generation, result });
+                    deliveries
+                        .push(AdapterDelivery::ToolbarQueryHistorySearched { generation, result });
                 }
                 HostAnswer::ToolbarFavoritesRead { generation, result } => {
                     deliveries.push(AdapterDelivery::ToolbarFavoritesRead { generation, result });
@@ -8605,28 +11827,34 @@ impl DesktopAdapter for LiveAdapter {
                     page,
                     execution_stats,
                     artifact,
+                    published,
                     native_block_reason,
                 } => {
                     let stop = self.query_stops.remove(&generation);
                     let native_block_reason = native_block_reason.filter(|reason| {
                         use std::sync::atomic::Ordering;
-                        stop.as_ref().is_some_and(|stop| !stop.load(Ordering::Acquire))
-                            && self.session.lock().is_ok_and(|live| {
-                                query_block_owner_matches(&live, reason)
-                            })
+                        stop.as_ref()
+                            .is_some_and(|stop| !stop.load(Ordering::Acquire))
+                            && self
+                                .session
+                                .lock()
+                                .is_ok_and(|live| query_block_owner_matches(&live, reason))
                     });
                     deliveries.push(AdapterDelivery::QueryPage {
                         generation,
                         page,
                         execution_stats,
                         artifact,
+                        published,
                         native_block_reason,
                     });
                 }
                 HostAnswer::HistorySqlSaved { export_id, result } => {
                     deliveries.push(AdapterDelivery::HistorySqlSaved { export_id, result });
                 }
-                HostAnswer::HistoryRowDeleted { request, result } => deliveries.push(AdapterDelivery::HistoryRowDeleted { request, result }),
+                HostAnswer::HistoryRowDeleted { request, result } => {
+                    deliveries.push(AdapterDelivery::HistoryRowDeleted { request, result })
+                }
                 HostAnswer::WorkflowCsvSaved { export_id, result } => {
                     deliveries.push(AdapterDelivery::WorkflowCsvSaved { export_id, result });
                 }
@@ -8634,8 +11862,16 @@ impl DesktopAdapter for LiveAdapter {
                     deliveries
                         .push(AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome });
                 }
-                HostAnswer::NativeChartSaved { result_id, result } => {
-                    deliveries.push(AdapterDelivery::NativeChartSaved { result_id, result });
+                #[cfg(unix)]
+                HostAnswer::NativeTunnelProbeFinished { epoch, result } => {
+                    deliveries.push(AdapterDelivery::NativeTunnelProbeFinished { epoch, result });
+                }
+                HostAnswer::NativeChartSaved { owner, result } => {
+                    deliveries.push(AdapterDelivery::NativeChartSaved { owner, result });
+                }
+                HostAnswer::PublishedQueryArtifactSaved { result_id, result } => {
+                    deliveries
+                        .push(AdapterDelivery::PublishedQueryArtifactSaved { result_id, result });
                 }
                 HostAnswer::NativeQueryExportSaved { result_id, result } => {
                     deliveries.push(AdapterDelivery::NativeQueryExportSaved { result_id, result });
@@ -8646,13 +11882,22 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(unix)]
-    fn supports_native_mcp_stdio_edit(&self) -> bool { true }
+    fn supports_native_mcp_stdio_edit(&self) -> bool {
+        true
+    }
     #[cfg(unix)]
-    fn review_native_mcp_stdio(&self, id: &str) -> Result<datazen_ui_api::NativeMcpStdioReview, datazen_ui_api::NativeMcpClientInventoryError> {
+    fn review_native_mcp_stdio(
+        &self,
+        id: &str,
+    ) -> Result<datazen_ui_api::NativeMcpStdioReview, datazen_ui_api::NativeMcpClientInventoryError>
+    {
         crate::settings::mcp_stdio_edit::review(&self.data_dir, id)
     }
     #[cfg(unix)]
-    fn edit_native_mcp_stdio(&mut self, edit: datazen_ui_api::NativeMcpStdioEdit) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
+    fn edit_native_mcp_stdio(
+        &mut self,
+        edit: datazen_ui_api::NativeMcpStdioEdit,
+    ) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
         crate::settings::mcp_stdio_edit::apply(&self.data_dir, edit)
     }
 
@@ -8665,9 +11910,50 @@ impl DesktopAdapter for LiveAdapter {
         crate::settings::read_mcp_client_inventory(&self.data_dir)
     }
 
+    fn read_native_mcp_client_configs(
+        &self,
+    ) -> Result<Vec<datazen_ui_api::McpServerConfig>, datazen_ui_api::NativeMcpClientInventoryError>
+    {
+        crate::settings::read_native_mcp_client_configs(&self.data_dir)
+    }
+
+    fn save_native_mcp_client_configs(
+        &mut self,
+        configs: Vec<datazen_ui_api::McpServerConfig>,
+    ) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
+        crate::settings::save_native_mcp_client_configs(&self.data_dir, configs)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn supports_native_log_directory(&self) -> bool {
+        crate::logging::revealable_log_dir(&self.data_dir).is_some()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn open_native_log_directory(&self) -> Result<(), String> {
+        let path = crate::logging::revealable_log_dir(&self.data_dir)
+            .ok_or_else(|| "The log directory is unavailable.".to_owned())?;
+        open::that_detached(path).map_err(|_| "Could not open the log directory.".to_owned())
+    }
+
     fn read_native_logging_level(&self) -> Option<Result<datazen_ui_api::types::LogLevel, ()>> {
-        Some(crate::settings::read_log_document(&self.data_dir)
-            .map(|document| crate::settings::log_level(&document)))
+        Some(
+            crate::settings::read_log_document(&self.data_dir)
+                .map(|document| crate::settings::log_level(&document)),
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_native_log_path(&self) -> Option<Result<datazen_ui_api::NativeLogPath, ()>> {
+        Some(
+            crate::settings::read_log_document(&self.data_dir).and_then(|document| {
+                let default = crate::logging::default_log_dir(&self.data_dir).ok_or(())?;
+                Ok(datazen_ui_api::NativeLogPath {
+                    configured: crate::settings::log_path(&document).to_owned(),
+                    default: default.to_string_lossy().into_owned(),
+                })
+            }),
+        )
     }
 
     #[cfg(target_os = "linux")]
@@ -8717,11 +12003,16 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn begin_native_time_display_settings_review(&mut self)
-        -> Result<time_display_dto::SettingsReview, time_display_dto::SettingsWriteError>
-    {
-        let authority = self.time_display.authority().ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
-        let review = authority.begin_review().map_err(retained_time_display::settings_error)?;
+    fn begin_native_time_display_settings_review(
+        &mut self,
+    ) -> Result<time_display_dto::SettingsReview, time_display_dto::SettingsWriteError> {
+        let authority = self
+            .time_display
+            .authority()
+            .ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
+        let review = authority
+            .begin_review()
+            .map_err(retained_time_display::settings_error)?;
         Ok(time_display_dto::SettingsReview {
             revision: time_display_dto::SettingsRevision::new(review.revision),
             enabled: review.enabled,
@@ -8730,18 +12021,31 @@ impl DesktopAdapter for LiveAdapter {
 
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     fn write_native_time_display_settings(
-        &mut self, expected: time_display_dto::SettingsRevision, enabled: bool,
+        &mut self,
+        expected: time_display_dto::SettingsRevision,
+        enabled: bool,
     ) -> Result<time_display_dto::SettingsSave, time_display_dto::SettingsWriteError> {
         use crate::settings::time_display::authority::SaveOutcome;
-        let authority = self.time_display.authority().ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
-        match authority.save(expected.get(), enabled).map_err(retained_time_display::settings_error)? {
+        let authority = self
+            .time_display
+            .authority()
+            .ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
+        match authority
+            .save(expected.get(), enabled)
+            .map_err(retained_time_display::settings_error)?
+        {
             SaveOutcome::Saved { enabled } => Ok(time_display_dto::SettingsSave::Saved { enabled }),
-            SaveOutcome::Unchanged { enabled } => Ok(time_display_dto::SettingsSave::Unchanged { enabled }),
+            SaveOutcome::Unchanged { enabled } => {
+                Ok(time_display_dto::SettingsSave::Unchanged { enabled })
+            }
         }
     }
 
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn retire_native_time_display_settings_review(&mut self, expected: time_display_dto::SettingsRevision) {
+    fn retire_native_time_display_settings_review(
+        &mut self,
+        expected: time_display_dto::SettingsRevision,
+    ) {
         if let Some(authority) = self.time_display.authority() {
             authority.retire_review(expected.get());
         }
@@ -8774,22 +12078,93 @@ impl DesktopAdapter for LiveAdapter {
         Ok(())
     }
 
-    fn migration_limitations_dismissed(&self, tool: datazen_ui_api::native_transfer::MigrationOperation) -> bool {
+    #[cfg(target_os = "macos")]
+    fn set_native_log_path(&mut self, path: &str) -> Result<(), String> {
+        const FAILURE: &str = "Could not save the native log path; the previous setting was kept.";
+        if !path.is_empty() && crate::logging::custom_log_dir(path).is_none() {
+            return Err(FAILURE.to_owned());
+        }
+        let mut cache = self
+            .settings_document
+            .lock()
+            .map_err(|_| FAILURE.to_owned())?;
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let stored = repository
+            .update_strict(|object| {
+                object.insert(
+                    "logPath".to_owned(),
+                    serde_json::Value::String(path.to_owned()),
+                );
+                Ok(())
+            })
+            .map_err(|_| FAILURE.to_owned())?;
+        *cache = stored;
+        Ok(())
+    }
+
+    fn migration_limitations_dismissed(
+        &self,
+        tool: datazen_ui_api::native_transfer::MigrationOperation,
+    ) -> bool {
         crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
     }
 
-    fn dismiss_migration_limitations(&mut self, tool: datazen_ui_api::native_transfer::MigrationOperation) {
+    fn dismiss_migration_limitations(
+        &mut self,
+        tool: datazen_ui_api::native_transfer::MigrationOperation,
+    ) {
         crate::settings::dismiss_migration_limitations(&self.data_dir, tool);
     }
 
-    fn native_driver_settings_contributions(&self) -> Vec<datazen_ui_api::NativeDriverSettingsContribution> {
+    fn native_driver_settings_contributions(
+        &self,
+    ) -> Vec<datazen_ui_api::NativeDriverSettingsContribution> {
         self.driver_settings_contributions.clone()
+    }
+
+    fn read_native_driver_setting(
+        &self,
+        driver_id: &str,
+        setting_key: &str,
+    ) -> Result<Option<serde_json::Value>, String> {
+        native_driver_settings::read(
+            &self.driver_settings_contributions,
+            &self.settings_document,
+            driver_id,
+            setting_key,
+        )
+    }
+
+    fn write_native_driver_setting(
+        &mut self,
+        driver_id: &str,
+        setting_key: &str,
+        value: serde_json::Value,
+    ) -> Result<(), String> {
+        native_driver_settings::write(
+            &self.driver_settings_contributions,
+            &self.data_dir,
+            &self.settings_document,
+            driver_id,
+            setting_key,
+            value,
+        )
     }
 
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {
         // The cached document answers. Absent keys are simply absent settings.
         let document = self.settings_document.lock().expect("the settings lock");
         let mut settings = Vec::new();
+        if let Some(path) = document
+            .get("contextDir")
+            .and_then(serde_json::Value::as_str)
+        {
+            settings.push(datazen_ui_api::Setting::ContextDir {
+                path: path.to_owned(),
+            });
+        }
         if let Some(points) = document
             .get("editorFontSize")
             .and_then(|value| value.as_u64())
@@ -8814,6 +12189,12 @@ impl DesktopAdapter for LiveAdapter {
         {
             settings.push(datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy });
         }
+        if let Some(enabled) = document
+            .get("editorCompletionIncludeTablePrefix")
+            .and_then(serde_json::Value::as_bool)
+        {
+            settings.push(datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { enabled });
+        }
         if let Some(theme) = document
             .get("sqlSyntaxTheme")
             .and_then(|value| value.as_str())
@@ -8835,6 +12216,11 @@ impl DesktopAdapter for LiveAdapter {
         }
         if let Some(dark) = ui.get("themeDark").and_then(|value| value.as_bool()) {
             settings.push(datazen_ui_api::Setting::Theme { dark });
+        }
+        if let Some(pack_id) = ui.get("themePackId") {
+            settings.push(datazen_ui_api::Setting::ThemePack {
+                pack_id: pack_id.as_str().map(str::to_owned),
+            });
         }
         if let Some(locale) = ui
             .get("language")
@@ -8869,6 +12255,30 @@ impl DesktopAdapter for LiveAdapter {
             return Ok(Vec::new());
         }
         Ok(settings)
+    }
+
+    fn native_context_directory(&self) -> Result<String, String> {
+        let document = self
+            .settings_document
+            .lock()
+            .map_err(|_| "The settings cache is unavailable.")?;
+        let configured = document
+            .get("contextDir")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let path = if configured.is_empty() {
+            self.data_dir.join("contexts")
+        } else {
+            std::path::PathBuf::from(configured)
+        };
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    fn open_native_context_directory(&self) -> Result<(), String> {
+        let path = self.native_context_directory()?;
+        std::fs::create_dir_all(&path)
+            .map_err(|_| "The context directory could not be opened.".to_owned())?;
+        open::that(&path).map_err(|_| "The context directory could not be opened.".to_owned())
     }
 
     fn write_ui_setting(&mut self, setting: datazen_ui_api::Setting) -> Result<(), String> {
@@ -8988,15 +12398,10 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn native_new_query_shortcut(&self) -> Option<datazen_ui_api::NativeNewQueryShortcut> {
-        let settings = self.settings_document.lock().ok()?;
-        Some(
-            settings
-                .get("customKeymap")
-                .and_then(|map| map.get("newQuery"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(datazen_ui_api::NativeNewQueryShortcut::from_wire)
-                .unwrap_or_default(),
-        )
+        let binding = self
+            .native_keymap_settings()?
+            .binding(KeymapAction::NewQuery);
+        Some(datazen_ui_api::NativeNewQueryShortcut::from_wire(&binding).unwrap_or_default())
     }
 
     fn write_native_new_query_shortcut(
@@ -9006,15 +12411,81 @@ impl DesktopAdapter for LiveAdapter {
         self.save_scoped_shortcut("newQuery", Some(binding.wire()))
     }
 
-    fn native_execute_shortcut(&self) -> Option<datazen_ui_api::NativeExecuteShortcut> {
-        let document = self.settings_document.lock().expect("the settings lock");
-        let binding = document
-            .get("customKeymap")
-            .and_then(|map| map.get("execute"))
+    fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
+        let settings = self.settings_document.lock().ok()?;
+        let object = settings.as_object()?;
+        let preset = object
+            .get("keymapPreset")
             .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::NativeExecuteShortcut::from_wire)
+            .and_then(KeymapPreset::parse)
             .unwrap_or_default();
-        Some(binding)
+        let custom = object
+            .get("customKeymap")
+            .and_then(serde_json::Value::as_object)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(|(action, value)| {
+                        value
+                            .as_str()
+                            .map(|binding| (action.clone(), binding.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(NativeKeymapSettings { preset, custom })
+    }
+
+    fn write_native_keymap_preset(&mut self, preset: KeymapPreset) -> Result<(), String> {
+        self.save_data_browsing_preference(
+            "keymapPreset",
+            serde_json::Value::String(preset.as_str().to_owned()),
+            "Could not save the editor keymap preset.",
+        )
+    }
+
+    fn write_native_keymap_override(
+        &mut self,
+        action: KeymapAction,
+        binding: Option<&str>,
+    ) -> Result<(), String> {
+        const FAILURE: &str = "Could not save the editor shortcut.";
+        if binding.is_some_and(|value| {
+            value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control)
+        }) {
+            return Err("Invalid editor shortcut".to_owned());
+        }
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self
+            .settings_document
+            .lock()
+            .map_err(|_| FAILURE.to_owned())?;
+        let stored = repository
+            .update_strict(|object| {
+                let custom = object
+                    .entry("customKeymap")
+                    .or_insert_with(|| serde_json::json!({}))
+                    .as_object_mut()
+                    .ok_or(FAILURE)?;
+                if let Some(value) = binding {
+                    custom.insert(action.as_str().to_owned(), serde_json::json!(value));
+                } else {
+                    custom.remove(action.as_str());
+                }
+                Ok(())
+            })
+            .map_err(|_| FAILURE.to_owned())?;
+        *cache = stored;
+        Ok(())
+    }
+
+    fn native_execute_shortcut(&self) -> Option<datazen_ui_api::NativeExecuteShortcut> {
+        let binding = self
+            .native_keymap_settings()?
+            .binding(KeymapAction::Execute);
+        Some(datazen_ui_api::NativeExecuteShortcut::from_wire(&binding).unwrap_or_default())
     }
 
     fn write_native_execute_shortcut(
@@ -9068,9 +12539,10 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn confirm_dangerous_execution(&self) -> Option<bool> {
-        crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        ).read_confirm_dangerous_execution()
+        crate::settings::FileSettingsRepository::open(&crate::settings::settings_path(
+            &self.data_dir,
+        ))
+        .read_confirm_dangerous_execution()
     }
 
     fn read_native_safe_mode(&self) -> Result<bool, String> {
@@ -9080,11 +12552,91 @@ impl DesktopAdapter for LiveAdapter {
             .map_err(|_| "Could not read the Safe Mode setting.".into())
     }
 
+    fn read_native_ai_strict_egress(&self) -> Result<bool, String> {
+        self.read_ai_strict_egress_preference()
+    }
+
+    fn write_native_ai_strict_egress(&mut self, enabled: bool) -> Result<(), String> {
+        self.write_ai_strict_egress_preference(enabled)
+    }
+
     fn write_native_safe_mode(&mut self, enabled: bool) -> Result<(), String> {
         self.save_data_browsing_preference(
             "safeMode",
             serde_json::Value::Bool(enabled),
             "Could not save the Safe Mode setting.",
+        )
+    }
+
+    fn supports_native_binary_cell_write(&self) -> bool {
+        self.session.lock().ok().is_some_and(|session| {
+            session
+                .driver
+                .as_ref()
+                .is_some_and(|driver| driver.supports_binary_resource_writes())
+        })
+    }
+
+    fn read_native_binary_cell_file(&self, path: &std::path::Path) -> Result<Vec<u8>, String> {
+        binary_cell_file::read(path)
+    }
+
+    fn read_native_confirm_row_delete(&self) -> Result<bool, String> {
+        let settings = self
+            .settings_document
+            .lock()
+            .map_err(|_| "Could not read the row delete confirmation setting.".to_owned())?;
+        Ok(settings
+            .get("confirmOnDelete")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true))
+    }
+
+    fn write_native_confirm_row_delete(&mut self, enabled: bool) -> Result<(), String> {
+        self.save_data_browsing_preference(
+            "confirmOnDelete",
+            serde_json::Value::Bool(enabled),
+            "Could not save the row delete confirmation setting.",
+        )
+    }
+
+    fn read_native_auto_commit(&self) -> Result<bool, String> {
+        self.settings_document
+            .lock()
+            .map(|settings| {
+                settings
+                    .get("autoCommit")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true)
+            })
+            .map_err(|_| "Could not read the autocommit setting.".into())
+    }
+
+    fn write_native_auto_commit(&mut self, enabled: bool) -> Result<(), String> {
+        self.save_data_browsing_preference(
+            "autoCommit",
+            serde_json::Value::Bool(enabled),
+            "Could not save the autocommit setting.",
+        )
+    }
+
+    fn read_native_confirm_dangerous_execution(&self) -> Result<bool, String> {
+        self.settings_document
+            .lock()
+            .map(|settings| {
+                settings
+                    .get("confirmDangerousExecution")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true)
+            })
+            .map_err(|_| "Could not read the dangerous SQL confirmation setting.".into())
+    }
+
+    fn write_native_confirm_dangerous_execution(&mut self, enabled: bool) -> Result<(), String> {
+        self.save_data_browsing_preference(
+            "confirmDangerousExecution",
+            serde_json::Value::Bool(enabled),
+            "Could not save the dangerous SQL confirmation setting.",
         )
     }
 
@@ -9111,7 +12663,11 @@ impl DesktopAdapter for LiveAdapter {
         self.current_fk_prediction()
     }
 
-    fn save_native_fk_prediction(&mut self, expected: datazen_ui_api::NativeFkPrediction, enabled: bool) -> Result<(), String> {
+    fn save_native_fk_prediction(
+        &mut self,
+        expected: datazen_ui_api::NativeFkPrediction,
+        enabled: bool,
+    ) -> Result<(), String> {
         self.commit_fk_prediction(expected, enabled)
     }
 
@@ -9169,24 +12725,34 @@ impl DesktopAdapter for LiveAdapter {
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
-        let document = repository.strict_document()
+        let document = repository
+            .strict_document()
             .map_err(|_| "Could not read the connection pool default.".to_owned())?;
         Ok(Some(stored_pool_default(&document)?.unwrap_or(10)))
     }
 
-    fn write_native_new_profile_pool_default(&mut self, expected: u32, size: u32) -> Result<(), String> {
+    fn write_native_new_profile_pool_default(
+        &mut self,
+        expected: u32,
+        size: u32,
+    ) -> Result<(), String> {
         const FAILURE: &str = "Could not save the connection pool default.";
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );
-        let mut cache = self.settings_document.lock().map_err(|_| FAILURE.to_owned())?;
+        let mut cache = self
+            .settings_document
+            .lock()
+            .map_err(|_| FAILURE.to_owned())?;
         let mut reason = FAILURE;
-        let stored = repository.update_strict(|document| {
-            update_pool_default(document, expected, size).map_err(|error| {
-                reason = error;
-                error
+        let stored = repository
+            .update_strict(|document| {
+                update_pool_default(document, expected, size).map_err(|error| {
+                    reason = error;
+                    error
+                })
             })
-        }).map_err(|_| reason.to_owned())?;
+            .map_err(|_| reason.to_owned())?;
         *cache = stored;
         Ok(())
     }
@@ -9248,6 +12814,73 @@ impl DesktopAdapter for LiveAdapter {
         )
     }
 
+    fn read_native_row_count_estimate_threshold(&self) -> Result<u64, String> {
+        let settings = self
+            .settings_document
+            .lock()
+            .map_err(|_| "Could not read the row count estimate threshold.".to_owned())?;
+        Ok(settings
+            .get("rowCountEstimateThreshold")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(datazen_ui_api::types::DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD))
+    }
+
+    fn write_native_row_count_estimate_threshold(&mut self, rows: u64) -> Result<(), String> {
+        self.save_data_browsing_preference(
+            "rowCountEstimateThreshold",
+            serde_json::Value::from(rows),
+            "Could not save the row count estimate threshold.",
+        )
+    }
+
+    fn read_native_value_presentation_settings(&self) -> Result<serde_json::Value, String> {
+        let settings = self
+            .settings_document
+            .lock()
+            .map_err(|_| "Could not read value-presentation settings.".to_owned())?;
+        match settings.get("valuePresentation") {
+            Some(value) if value.is_object() => Ok(value.clone()),
+            Some(_) => Err("Value-presentation settings are invalid.".to_owned()),
+            None => Ok(serde_json::json!({ "version": 1, "renderers": {} })),
+        }
+    }
+
+    fn update_native_value_presentation_settings(
+        &mut self,
+        update: datazen_ui_api::NativeValuePresentationUpdate,
+    ) -> Result<serde_json::Value, String> {
+        const FAILURE: &str = "Could not save value-presentation settings.";
+        let repository = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(&self.data_dir),
+        );
+        let mut cache = self
+            .settings_document
+            .lock()
+            .map_err(|_| FAILURE.to_owned())?;
+        if update.timestamp_renderer.is_none()
+            && update.rules.is_none()
+            && update.column_override.is_none()
+        {
+            return match cache.get("valuePresentation") {
+                Some(value) if value.is_object() => Ok(value.clone()),
+                Some(_) => Err("Value-presentation settings are invalid.".to_owned()),
+                None => Ok(serde_json::json!({ "version": 1, "renderers": {} })),
+            };
+        }
+        let saved = repository
+            .update_strict_if_changed(|document| {
+                value_presentation_settings::apply_update(document, &update)
+            })
+            .map_err(|_| FAILURE.to_owned())?;
+        let stored = saved
+            .get("valuePresentation")
+            .filter(|value| value.is_object())
+            .cloned()
+            .ok_or_else(|| FAILURE.to_owned())?;
+        *cache = saved;
+        Ok(stored)
+    }
+
     fn read_workflow_step_result_order(
         &self,
     ) -> Result<datazen_ui_api::types::WorkflowStepResultOrder, String> {
@@ -9307,15 +12940,7 @@ impl DesktopAdapter for LiveAdapter {
 
     fn table_indexes(&self, table: &str) -> Result<Vec<datazen_ui_api::IndexSpec>, String> {
         let schema = self.cached(table)?;
-        Ok(schema
-            .indexes
-            .iter()
-            .map(|index| datazen_ui_api::IndexSpec {
-                name: index.name.clone(),
-                columns: index.columns.clone(),
-                unique: index.is_unique,
-            })
-            .collect())
+        Ok(schema.indexes.iter().map(index_spec).collect())
     }
 
     fn table_foreign_keys(
@@ -9404,6 +13029,8 @@ impl DesktopAdapter for LiveAdapter {
             "main".into(),
             identity,
             path.to_path_buf(),
+            false,
+            Default::default(),
         ))
     }
 
@@ -9435,14 +13062,21 @@ impl DesktopAdapter for LiveAdapter {
     fn create_native_dashboard_board(
         &mut self,
         request: datazen_ui_api::native_dashboard_board_create::Request,
-    ) -> Result<datazen_ui_api::NativeDashboardBoard, datazen_ui_api::native_dashboard_board_create::Error> {
+    ) -> Result<
+        datazen_ui_api::NativeDashboardBoard,
+        datazen_ui_api::native_dashboard_board_create::Error,
+    > {
         self.dashboard_store.create_native_board(request)
     }
 
     fn legacy_native_dashboard_report_board(
         &self,
-    ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, datazen_ui_api::native_dashboard_board_create::Error> {
-        self.dashboard_store.legacy_native_report_board(self.workflows.store())
+    ) -> Result<
+        Option<datazen_ui_api::NativeDashboardBoard>,
+        datazen_ui_api::native_dashboard_board_create::Error,
+    > {
+        self.dashboard_store
+            .legacy_native_report_board(self.workflows.store())
     }
 
     fn list_native_dashboard_boards(
@@ -9461,7 +13095,10 @@ impl DesktopAdapter for LiveAdapter {
     fn rename_native_dashboard_board(
         &mut self,
         request: datazen_ui_api::native_dashboard_board_rename::Request,
-    ) -> Result<datazen_ui_api::native_dashboard_board_rename::Outcome, datazen_ui_api::native_dashboard_board_rename::Error> {
+    ) -> Result<
+        datazen_ui_api::native_dashboard_board_rename::Outcome,
+        datazen_ui_api::native_dashboard_board_rename::Error,
+    > {
         self.dashboard_store.rename_native_board(request)
     }
 
@@ -9513,6 +13150,13 @@ impl DesktopAdapter for LiveAdapter {
             .read_native_dashboard(self.workflows.store(), id)
     }
 
+    fn set_native_dashboard_layout(
+        &mut self,
+        request: datazen_ui_api::native_dashboard_layout::Request,
+    ) -> Result<(), datazen_ui_api::native_dashboard_layout::Error> {
+        self.dashboard_store.set_native_dashboard_layout(request)
+    }
+
     fn supports_native_dashboard_delete(&self) -> bool {
         true
     }
@@ -9520,15 +13164,20 @@ impl DesktopAdapter for LiveAdapter {
     fn prepare_native_dashboard_delete(
         &self,
         target: &datazen_ui_api::native_dashboard_delete::Target,
-    ) -> Result<datazen_ui_api::native_dashboard_delete::Review, datazen_ui_api::native_dashboard_delete::Error> {
-        self.dashboard_store.prepare_delete(&crate::dashboards::host_scope(), target)
+    ) -> Result<
+        datazen_ui_api::native_dashboard_delete::Review,
+        datazen_ui_api::native_dashboard_delete::Error,
+    > {
+        self.dashboard_store
+            .prepare_delete(&crate::dashboards::host_scope(), target)
     }
 
     fn confirm_native_dashboard_delete(
         &mut self,
         review: &datazen_ui_api::native_dashboard_delete::Review,
     ) -> Result<(), datazen_ui_api::native_dashboard_delete::Error> {
-        self.dashboard_store.confirm_delete(&crate::dashboards::host_scope(), review)
+        self.dashboard_store
+            .confirm_delete(&crate::dashboards::host_scope(), review)
     }
 
     fn can_attach_native_query_dashboard(&self, source: &NativeQueryArtifact) -> bool {
@@ -9549,74 +13198,138 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn update_native_dashboard_query_view(
-        &mut self, request:datazen_ui_api::NativeDashboardQueryViewUpdate,
-    )->Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome,datazen_ui_api::NativeDashboardQueryChartConfigUpdateError> {
-        use datazen_ui_api::{NativeDashboardQueryChartConfigOutcome as Outcome,
-            NativeDashboardQueryChartConfigUpdateError as Error,NativeDashboardWidgetSource};
-        let board=self.read_native_dashboard(&request.board_id).map_err(|_|Error::Unavailable)?
+        &mut self,
+        request: datazen_ui_api::NativeDashboardQueryViewUpdate,
+    ) -> Result<
+        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
+        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
+    > {
+        use datazen_ui_api::{
+            NativeDashboardQueryChartConfigOutcome as Outcome,
+            NativeDashboardQueryChartConfigUpdateError as Error, NativeDashboardWidgetSource,
+        };
+        let board = self
+            .read_native_dashboard(&request.board_id)
+            .map_err(|_| Error::Unavailable)?
             .ok_or(Error::Stale)?;
-        if !board.widgets.iter().any(|w|w.id==request.widget_id && w.workflow_id==request.workflow_id
-            && w.source==NativeDashboardWidgetSource::RetainedQueryChart) {return Err(Error::Stale);}
-        let (source,_,revision,_)=self.dashboard_store.query_chart(
-            &request.board_id,&request.widget_id,&request.workflow_id).map_err(|_|Error::Stale)?;
-        if revision.as_ref()!=Some(&request.expected) || !self.dashboard_store.query_view_is_current(
-            &request.board_id,&request.widget_id,&request.workflow_id,&request.scope,&request.expected
-        ) {return Err(Error::Stale);}
+        if !board.widgets.iter().any(|w| {
+            w.id == request.widget_id
+                && w.workflow_id == request.workflow_id
+                && w.source == NativeDashboardWidgetSource::RetainedQueryChart
+        }) {
+            return Err(Error::Stale);
+        }
+        let (source, _, revision, _) = self
+            .dashboard_store
+            .query_chart(&request.board_id, &request.widget_id, &request.workflow_id)
+            .map_err(|_| Error::Stale)?;
+        if revision.as_ref() != Some(&request.expected)
+            || !self.dashboard_store.query_view_is_current(
+                &request.board_id,
+                &request.widget_id,
+                &request.workflow_id,
+                &request.scope,
+                &request.expected,
+            )
+        {
+            return Err(Error::Stale);
+        }
         // A display mutation is admitted from a genuine currently readable
         // artifact, never from the short-lived paint cache or a query/session.
-        self.verify_retained_dashboard_view_artifact(&source).ok_or(Error::Unavailable)?;
-        let result=self.dashboard_store.update_retained_query_view(&request,&source)?;
-        if matches!(result,Outcome::Updated {..}) {self.query_dashboard.forget_chart(&request.widget_id);}
+        self.verify_retained_dashboard_view_artifact(&source)
+            .ok_or(Error::Unavailable)?;
+        let result = self
+            .dashboard_store
+            .update_retained_query_view(&request, &source)?;
+        if matches!(result, Outcome::Updated { .. }) {
+            self.query_dashboard.forget_chart(&request.widget_id);
+        }
         Ok(result)
     }
 
     fn update_native_dashboard_query_chart_config(
         &mut self,
         request: datazen_ui_api::NativeDashboardQueryChartConfigUpdate,
-    ) -> Result<datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
-        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError>
-    {
+    ) -> Result<
+        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
+        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
+    > {
         let outcome = self.dashboard_store.update_query_chart_config(&request)?;
-        if matches!(outcome, datazen_ui_api::NativeDashboardQueryChartConfigOutcome::Updated { .. }) {
+        if matches!(
+            outcome,
+            datazen_ui_api::NativeDashboardQueryChartConfigOutcome::Updated { .. }
+        ) {
             self.query_dashboard.forget_chart(&request.widget_id);
         }
         Ok(outcome)
     }
 
-    fn native_dashboard_query_view_is_current(&self, board: &str, widget: &str, workflow: &str,
+    fn native_dashboard_query_view_is_current(
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
         scope: &datazen_ui_api::NativeDashboardQueryRunScope,
-        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> bool {
-        self.dashboard_store.query_view_is_current(board,widget,workflow,scope,revision)
+        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision,
+    ) -> bool {
+        self.dashboard_store
+            .query_view_is_current(board, widget, workflow, scope, revision)
     }
 
-    fn native_dashboard_query_view_state(&self, board: &str, widget: &str, workflow: &str,
+    fn native_dashboard_query_view_state(
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
         scope: &datazen_ui_api::NativeDashboardQueryRunScope,
-        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision) -> datazen_ui_api::NativeDashboardQueryViewState {
-        use datazen_ui_api::{NativeDashboardQueryRunStatus as Status, NativeDashboardQueryViewState as View};
-        let state = self.dashboard_store.query_view_state(board, widget, workflow, scope, revision);
-        if state == View::Unknown { return state; }
-        self.newer_scheduled_chart_run(board, widget, workflow, scope).map_or(state, |run| match run.summary.status {
-            Status::SqlError => View::SqlError,
-            Status::Timeout => View::Timeout,
-            Status::Succeeded if run.alert_fired => View::Alert,
-            Status::Succeeded => View::Ready,
-        })
+        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision,
+    ) -> datazen_ui_api::NativeDashboardQueryViewState {
+        use datazen_ui_api::{
+            NativeDashboardQueryRunStatus as Status, NativeDashboardQueryViewState as View,
+        };
+        let state = self
+            .dashboard_store
+            .query_view_state(board, widget, workflow, scope, revision);
+        if state == View::Unknown {
+            return state;
+        }
+        self.newer_scheduled_chart_run(board, widget, workflow, scope)
+            .map_or(state, |run| match run.summary.status {
+                Status::SqlError => View::SqlError,
+                Status::Timeout => View::Timeout,
+                Status::Succeeded if run.alert_fired => View::Alert,
+                Status::Succeeded => View::Ready,
+            })
     }
 
     fn native_dashboard_bar_alert_fired(&self, id: u64, generation: u32) -> bool {
         self.query_dashboard.bar_alert(id, generation)
     }
 
-    fn native_dashboard_query_run_scope(&self, board: &str, widget: &str, workflow: &str)
-        -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
-        self.dashboard_store.query_run_scope(board, widget, workflow).or_else(|| {
-            let monitor = self.report_monitor.as_ref()?;
-            if monitor.runs(board, widget, workflow, 1).is_empty() { return None; }
-            self.dashboard_store.scheduled_stock_scope(board, widget, workflow)
-        })
+    fn native_dashboard_query_run_scope(
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
+    ) -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
+        self.dashboard_store
+            .query_run_scope(board, widget, workflow)
+            .or_else(|| {
+                let monitor = self.report_monitor.as_ref()?;
+                if monitor.runs(board, widget, workflow, 1).is_empty() {
+                    return None;
+                }
+                self.dashboard_store
+                    .scheduled_stock_scope(board, widget, workflow)
+            })
     }
-    fn read_native_dashboard_query_run_index(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope)
-        -> Result<Vec<datazen_ui_api::NativeDashboardQueryRunSummary>, datazen_ui_api::NativeDashboardCaptureError> {
+    fn read_native_dashboard_query_run_index(
+        &self,
+        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
+    ) -> Result<
+        Vec<datazen_ui_api::NativeDashboardQueryRunSummary>,
+        datazen_ui_api::NativeDashboardCaptureError,
+    > {
         let scheduled = self.scheduled_runs_for_scope(scope);
         let mut index = match self.dashboard_store.query_run_index(scope) {
             Ok(index) => index,
@@ -9629,22 +13342,35 @@ impl DesktopAdapter for LiveAdapter {
         }
         Ok(index)
     }
-    fn read_native_dashboard_query_run_detail(&self, scope: &datazen_ui_api::NativeDashboardQueryRunScope, run: &str)
-        -> Result<datazen_ui_api::NativeDashboardQueryRunDetail, datazen_ui_api::NativeDashboardCaptureError> {
+    fn read_native_dashboard_query_run_detail(
+        &self,
+        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
+        run: &str,
+    ) -> Result<
+        datazen_ui_api::NativeDashboardQueryRunDetail,
+        datazen_ui_api::NativeDashboardCaptureError,
+    > {
         use crate::dashboards::DashboardQueryRunResult as Source;
         use datazen_ui_api::NativeDashboardQueryRunDetail as Detail;
-        if let Some(scheduled) = self.scheduled_runs_for_scope(scope)
-            .and_then(|runs| runs.into_iter().find(|scheduled| scheduled.summary.run_id == run)) {
+        if let Some(scheduled) = self.scheduled_runs_for_scope(scope).and_then(|runs| {
+            runs.into_iter()
+                .find(|scheduled| scheduled.summary.run_id == run)
+        }) {
             use datazen_ui_api::NativeDashboardQueryRunStatus as Status;
             return Ok(match scheduled.summary.status {
                 Status::SqlError => Detail::SqlError,
                 Status::Timeout => Detail::Timeout,
                 Status::Succeeded => {
-                    let (board, widget, workflow) = self.dashboard_store.monitored_scope_target(scope)
+                    let (board, widget, workflow) = self
+                        .dashboard_store
+                        .monitored_scope_target(scope)
                         .ok_or(datazen_ui_api::NativeDashboardCaptureError::IdentityMismatch)?;
                     match self.dashboard_store.query_chart(&board, &widget, &workflow) {
-                        Ok((_, current_config, _, preferred_display)) =>
-                            Detail::Chartable { table: scheduled.table, current_config, preferred_display },
+                        Ok((_, current_config, _, preferred_display)) => Detail::Chartable {
+                            table: scheduled.table,
+                            current_config,
+                            preferred_display,
+                        },
                         Err(_) => Detail::Table(scheduled.table),
                     }
                 }
@@ -9654,226 +13380,543 @@ impl DesktopAdapter for LiveAdapter {
             Source::SqlError => Ok(Detail::SqlError),
             Source::Timeout => Ok(Detail::Timeout),
             Source::Succeeded(source) => {
-                let table = self.sync_runtime.block_on(live_query_export::retained_table(&self.runtime, &source, 1000))
+                let table = self
+                    .sync_runtime
+                    .block_on(live_query_export::retained_table(
+                        &self.runtime,
+                        &source,
+                        1000,
+                    ))
                     .map_err(query_dashboard::capture_error)?;
-                Ok(match self.dashboard_store.query_run_current_chart_config(scope, run, &source)? {
-                    Some((current_config, preferred_display)) => Detail::Chartable { table, current_config, preferred_display },
-                    None => Detail::Table(table),
-                })
+                Ok(
+                    match self
+                        .dashboard_store
+                        .query_run_current_chart_config(scope, run, &source)?
+                    {
+                        Some((current_config, preferred_display)) => Detail::Chartable {
+                            table,
+                            current_config,
+                            preferred_display,
+                        },
+                        None => Detail::Table(table),
+                    },
+                )
             }
         }
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn supports_native_dashboard_report_create(&self) -> bool {
-        self.native_workflow_widget_owner().is_some() &&
-            self.startup_diagnostics.as_ref().is_some_and(|diag|
-                diag.profile.workflow_projection_store_revision().is_some())
+        self.native_workflow_widget_owner().is_some()
+            && self
+                .startup_diagnostics
+                .as_ref()
+                .is_some_and(|diag| diag.profile.workflow_projection_store_revision().is_some())
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn prepare_native_dashboard_report(&mut self, board: &str)
-        -> Result<datazen_ui_api::native_dashboard_widget_edit::PreparedReport,
-            datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error,LeaseId,PreparedReport,WorkflowChoice};
+    fn prepare_native_dashboard_report(
+        &mut self,
+        board: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::PreparedReport,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen::workflow::domain::model::WorkflowVisibility;
+        use datazen_ui_api::native_dashboard_widget_edit::{
+            Error, LeaseId, PreparedReport, WorkflowChoice,
+        };
         self.dashboard_manual_report = None;
-        let (owner, main) = self.native_workflow_widget_owner().ok_or(Error::Unavailable)?;
-        let anchor = self.startup_diagnostics.as_ref().and_then(|d| d.profile.try_clone_current()).ok_or(Error::Unavailable)?;
-        let profile = anchor.workflow_projection_store_revision().ok_or(Error::Unavailable)?;
+        let (owner, main) = self
+            .native_workflow_widget_owner()
+            .ok_or(Error::Unavailable)?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()
+            .and_then(|d| d.profile.try_clone_current())
+            .ok_or(Error::Unavailable)?;
+        let profile = anchor
+            .workflow_projection_store_revision()
+            .ok_or(Error::Unavailable)?;
         let scope = crate::dashboards::host_scope();
-        let lease = self.dashboard_store.prepare_manual_report(&scope,board)?;
+        let lease = self.dashboard_store.prepare_manual_report(&scope, board)?;
         let mut revisions = std::collections::HashMap::new();
         let mut choices = Vec::new();
-        let records = self.workflows.store().list_workflows(&scope,WorkflowVisibility::User).map_err(|_| Error::Unavailable)?;
-        if records.len() > 128 { return Err(Error::Refused); }
-        for row in records {
-            let Some(revision) = crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                &anchor, &self.data_dir, &self.workflow_edit_store, &row.id, &owner.connection) else { continue };
-            if revisions.insert(row.id.clone(),revision).is_some() { return Err(Error::Refused); }
-            choices.push(WorkflowChoice {id:row.id, name:row.name});
+        let records = self
+            .workflows
+            .store()
+            .list_workflows(&scope, WorkflowVisibility::User)
+            .map_err(|_| Error::Unavailable)?;
+        if records.len() > 128 {
+            return Err(Error::Refused);
         }
-        if choices.is_empty() { return Err(Error::Unavailable); }
+        for row in records {
+            let Some(revision) =
+                crate::dashboards::workflow_widget_history::manual_report_source_revision(
+                    &anchor,
+                    &self.data_dir,
+                    &self.workflow_edit_store,
+                    &row.id,
+                    &owner.connection,
+                )
+            else {
+                continue;
+            };
+            if revisions.insert(row.id.clone(), revision).is_some() {
+                return Err(Error::Refused);
+            }
+            choices.push(WorkflowChoice {
+                id: row.id,
+                name: row.name,
+            });
+        }
+        if choices.is_empty() {
+            return Err(Error::Unavailable);
+        }
         let id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_manual_report = Some(NativeManualReportDraft {id:id.clone(),lease,owner,main,profile,revisions});
-        Ok(PreparedReport {lease_id:id, choices})
+        self.dashboard_manual_report = Some(NativeManualReportDraft {
+            id: id.clone(),
+            lease,
+            owner,
+            main,
+            profile,
+            revisions,
+        });
+        Ok(PreparedReport {
+            lease_id: id,
+            choices,
+        })
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn commit_native_dashboard_report(&mut self, lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        workflow: &str, title: &str) -> Result<String,datazen_ui_api::native_dashboard_widget_edit::Error> {
+    fn commit_native_dashboard_report(
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        workflow: &str,
+        title: &str,
+    ) -> Result<String, datazen_ui_api::native_dashboard_widget_edit::Error> {
         use datazen_ui_api::native_dashboard_widget_edit::Error;
-        if !self.dashboard_manual_report.as_ref().is_some_and(|draft| draft.id == lease) { return Err(Error::Stale); }
-        let NativeManualReportDraft {lease,owner,main,profile,revisions,..} =
-            self.dashboard_manual_report.take().ok_or(Error::Stale)?;
+        if !self
+            .dashboard_manual_report
+            .as_ref()
+            .is_some_and(|draft| draft.id == lease)
+        {
+            return Err(Error::Stale);
+        }
+        let NativeManualReportDraft {
+            lease,
+            owner,
+            main,
+            profile,
+            revisions,
+            ..
+        } = self.dashboard_manual_report.take().ok_or(Error::Stale)?;
         let expected = revisions.get(workflow).ok_or(Error::Refused)?;
-        let anchor = self.startup_diagnostics.as_ref().and_then(|d| d.profile.try_clone_current()).ok_or(Error::Unavailable)?;
-        let eligible = || self.native_workflow_widget_owner().is_some_and(|(o,m)| o == owner && m == main)
-            && anchor.workflow_projection_store_revision() == Some(profile)
-            && crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                &anchor,&self.data_dir,&self.workflow_edit_store,workflow,&owner.connection).as_ref() == Some(expected);
-        if !eligible() { return Err(Error::Stale); }
-        self.dashboard_store.commit_manual_report(&crate::dashboards::host_scope(),lease,workflow,title,eligible)
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()
+            .and_then(|d| d.profile.try_clone_current())
+            .ok_or(Error::Unavailable)?;
+        let eligible = || {
+            self.native_workflow_widget_owner()
+                .is_some_and(|(o, m)| o == owner && m == main)
+                && anchor.workflow_projection_store_revision() == Some(profile)
+                && crate::dashboards::workflow_widget_history::manual_report_source_revision(
+                    &anchor,
+                    &self.data_dir,
+                    &self.workflow_edit_store,
+                    workflow,
+                    &owner.connection,
+                )
+                .as_ref()
+                    == Some(expected)
+        };
+        if !eligible() {
+            return Err(Error::Stale);
+        }
+        self.dashboard_store.commit_manual_report(
+            &crate::dashboards::host_scope(),
+            lease,
+            workflow,
+            title,
+            eligible,
+        )
     }
 
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn release_native_dashboard_report(&mut self, lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
-        if self.dashboard_manual_report.as_ref().is_some_and(|draft| draft.id == lease) {
+    fn release_native_dashboard_report(
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) {
+        if self
+            .dashboard_manual_report
+            .as_ref()
+            .is_some_and(|draft| draft.id == lease)
+        {
             self.dashboard_manual_report = None;
         }
     }
 
-    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
-    fn supports_native_dashboard_pending_query(&self)->bool {
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn supports_native_dashboard_pending_query(&self) -> bool {
         self.supports_native_dashboard_report_create()
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
-    fn prepare_native_dashboard_pending_query(&mut self,target:datazen_ui_api::native_dashboard_widget_edit::PendingTarget)
-        -> Result<datazen_ui_api::native_dashboard_widget_edit::PreparedPendingQuery,datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error,LeaseId,PreparedPendingQuery};
-        self.dashboard_pending_query=None;
-        let (owner,main)=self.native_workflow_widget_owner().ok_or(Error::Unavailable)?;
-        let profile=self.startup_diagnostics.as_ref().and_then(|d|d.profile.workflow_projection_store_revision()).ok_or(Error::Unavailable)?;
-        let (lease,title,sql)=self.dashboard_store.prepare_pending_query(target)?;
-        if let Some((old_sql,binding))=&lease.original {
-            if crate::dashboards::pending_query_report::projection_binding(profile,&main,&owner.connection,old_sql).as_ref()!=Some(binding) {return Err(Error::Stale);}
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn prepare_native_dashboard_pending_query(
+        &mut self,
+        target: datazen_ui_api::native_dashboard_widget_edit::PendingTarget,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::PreparedPendingQuery,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
+        use datazen_ui_api::native_dashboard_widget_edit::{Error, LeaseId, PreparedPendingQuery};
+        self.dashboard_pending_query = None;
+        let (owner, main) = self
+            .native_workflow_widget_owner()
+            .ok_or(Error::Unavailable)?;
+        let profile = self
+            .startup_diagnostics
+            .as_ref()
+            .and_then(|d| d.profile.workflow_projection_store_revision())
+            .ok_or(Error::Unavailable)?;
+        let (lease, title, sql) = self.dashboard_store.prepare_pending_query(target)?;
+        if let Some((old_sql, binding)) = &lease.original {
+            if crate::dashboards::pending_query_report::projection_binding(
+                profile,
+                &main,
+                &owner.connection,
+                old_sql,
+            )
+            .as_ref()
+                != Some(binding)
+            {
+                return Err(Error::Stale);
+            }
         }
-        let id=LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_pending_query=Some(NativePendingQueryDraft {id:id.clone(),lease,owner,main,profile});
-        Ok(PreparedPendingQuery {lease_id:id,title,sql})
+        let id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
+        self.dashboard_pending_query = Some(NativePendingQueryDraft {
+            id: id.clone(),
+            lease,
+            owner,
+            main,
+            profile,
+        });
+        Ok(PreparedPendingQuery {
+            lease_id: id,
+            title,
+            sql,
+        })
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
-    fn commit_native_dashboard_pending_query(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        title:&str,sql:&str)->Result<String,datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error,validate_title};
-        if !self.dashboard_pending_query.as_ref().is_some_and(|d|d.id==lease) {return Err(Error::Stale);}
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn commit_native_dashboard_pending_query(
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str,
+        sql: &str,
+    ) -> Result<String, datazen_ui_api::native_dashboard_widget_edit::Error> {
+        use datazen_ui_api::native_dashboard_widget_edit::{validate_title, Error};
+        if !self
+            .dashboard_pending_query
+            .as_ref()
+            .is_some_and(|d| d.id == lease)
+        {
+            return Err(Error::Stale);
+        }
         validate_title(title)?;
-        let draft=self.dashboard_pending_query.as_ref().ok_or(Error::Stale)?;
+        let draft = self.dashboard_pending_query.as_ref().ok_or(Error::Stale)?;
         use crate::dashboards::pending_query_report::projection_binding;
-        let binding=projection_binding(draft.profile,&draft.main,&draft.owner.connection,sql).ok_or(Error::Refused)?;
-        let NativePendingQueryDraft {lease,owner,main,profile,..}=self.dashboard_pending_query.take().ok_or(Error::Stale)?;
-        let original=lease.original.clone();
-        let eligible=|| self.native_workflow_widget_owner().is_some_and(|(o,m)|o==owner && m==main)
-            && self.startup_diagnostics.as_ref().and_then(|d|d.profile.workflow_projection_store_revision())==Some(profile)
-            && projection_binding(profile,&main,&owner.connection,sql).as_ref()==Some(&binding)
-            && original.as_ref().is_none_or(|(old,proof)|projection_binding(profile,&main,&owner.connection,old).as_ref()==Some(proof));
-        if !eligible() {return Err(Error::Stale);}
-        self.dashboard_store.commit_pending_query(lease,&owner.connection,&binding,title,sql,eligible)
+        let binding = projection_binding(draft.profile, &draft.main, &draft.owner.connection, sql)
+            .ok_or(Error::Refused)?;
+        let NativePendingQueryDraft {
+            lease,
+            owner,
+            main,
+            profile,
+            ..
+        } = self.dashboard_pending_query.take().ok_or(Error::Stale)?;
+        let original = lease.original.clone();
+        let eligible = || {
+            self.native_workflow_widget_owner()
+                .is_some_and(|(o, m)| o == owner && m == main)
+                && self
+                    .startup_diagnostics
+                    .as_ref()
+                    .and_then(|d| d.profile.workflow_projection_store_revision())
+                    == Some(profile)
+                && projection_binding(profile, &main, &owner.connection, sql).as_ref()
+                    == Some(&binding)
+                && original.as_ref().is_none_or(|(old, proof)| {
+                    projection_binding(profile, &main, &owner.connection, old).as_ref()
+                        == Some(proof)
+                })
+        };
+        if !eligible() {
+            return Err(Error::Stale);
+        }
+        self.dashboard_store.commit_pending_query(
+            lease,
+            &owner.connection,
+            &binding,
+            title,
+            sql,
+            eligible,
+        )
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run"))]
-    fn release_native_dashboard_pending_query(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
-        if self.dashboard_pending_query.as_ref().is_some_and(|draft|draft.id==lease) {self.dashboard_pending_query=None;}
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn release_native_dashboard_pending_query(
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) {
+        if self
+            .dashboard_pending_query
+            .as_ref()
+            .is_some_and(|draft| draft.id == lease)
+        {
+            self.dashboard_pending_query = None;
+        }
     }
 
-    fn supports_native_dashboard_captured_query_add(&self)->bool {
+    fn supports_native_dashboard_captured_query_add(&self) -> bool {
         self.supports_native_dashboard_report_create()
     }
 
-    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
-    fn prepare_native_dashboard_captured_query_add(&mut self,board:&str)
-        ->Result<datazen_ui_api::native_dashboard_widget_edit::PreparedReport,datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error,LeaseId,PreparedReport,WorkflowChoice};
-        self.dashboard_captured_report=None;
-        let (owner,main)=self.native_workflow_widget_owner().ok_or(Error::Unavailable)?;
-        let anchor=self.startup_diagnostics.as_ref().and_then(|d|d.profile.try_clone_current()).ok_or(Error::Unavailable)?;
-        let profile=anchor.workflow_projection_store_revision().ok_or(Error::Unavailable)?;
-        let lease=self.dashboard_store.prepare_manual_report(&crate::dashboards::host_scope(),board)?;
-        let mut sources=std::collections::HashMap::new();
-        let mut choices=Vec::new();
-        for source in self.dashboard_store.captured_add_sources(&lease)?.into_iter().take(24) {
-            let Some(workflow_revision)=self.captured_report_authority(&anchor,&owner,&source) else {continue;};
-            let id=source.widget.clone();
-            choices.push(WorkflowChoice {id:id.clone(),name:format!("{} · {}",source.board_name,source.title)});
-            sources.insert(id,(source,workflow_revision));
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn prepare_native_dashboard_captured_query_add(
+        &mut self,
+        board: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::PreparedReport,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
+        use datazen_ui_api::native_dashboard_widget_edit::{
+            Error, LeaseId, PreparedReport, WorkflowChoice,
+        };
+        self.dashboard_captured_report = None;
+        let (owner, main) = self
+            .native_workflow_widget_owner()
+            .ok_or(Error::Unavailable)?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()
+            .and_then(|d| d.profile.try_clone_current())
+            .ok_or(Error::Unavailable)?;
+        let profile = anchor
+            .workflow_projection_store_revision()
+            .ok_or(Error::Unavailable)?;
+        let lease = self
+            .dashboard_store
+            .prepare_manual_report(&crate::dashboards::host_scope(), board)?;
+        let mut sources = std::collections::HashMap::new();
+        let mut choices = Vec::new();
+        for source in self
+            .dashboard_store
+            .captured_add_sources(&lease)?
+            .into_iter()
+            .take(24)
+        {
+            let Some(workflow_revision) = self.captured_report_authority(&anchor, &owner, &source)
+            else {
+                continue;
+            };
+            let id = source.widget.clone();
+            choices.push(WorkflowChoice {
+                id: id.clone(),
+                name: format!("{} · {}", source.board_name, source.title),
+            });
+            sources.insert(id, (source, workflow_revision));
         }
-        if choices.is_empty() {return Err(Error::Unavailable);}
-        let id=LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_captured_report=Some(NativeCapturedReportDraft {id:id.clone(),lease,owner,main,profile,sources});
-        Ok(PreparedReport {lease_id:id,choices})
+        if choices.is_empty() {
+            return Err(Error::Unavailable);
+        }
+        let id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
+        self.dashboard_captured_report = Some(NativeCapturedReportDraft {
+            id: id.clone(),
+            lease,
+            owner,
+            main,
+            profile,
+            sources,
+        });
+        Ok(PreparedReport {
+            lease_id: id,
+            choices,
+        })
     }
 
-    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
-    fn commit_native_dashboard_captured_query_add(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        requested:&str,title:&str)->Result<String,datazen_ui_api::native_dashboard_widget_edit::Error> {
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn commit_native_dashboard_captured_query_add(
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        requested: &str,
+        title: &str,
+    ) -> Result<String, datazen_ui_api::native_dashboard_widget_edit::Error> {
         use datazen_ui_api::native_dashboard_widget_edit::Error;
-        if !self.dashboard_captured_report.as_ref().is_some_and(|d|d.id==lease) {return Err(Error::Stale);}
-        let NativeCapturedReportDraft {lease,owner,main,profile,sources,..}=self.dashboard_captured_report.take().ok_or(Error::Stale)?;
-        let (source,revision)=sources.get(requested).ok_or(Error::Refused)?;
-        let anchor=self.startup_diagnostics.as_ref().and_then(|d|d.profile.try_clone_current()).ok_or(Error::Stale)?;
-        let current=|| self.native_workflow_widget_owner().is_some_and(|(o,m)|o==owner && m==main)
-            && anchor.workflow_projection_store_revision()==Some(profile)
-            && self.captured_report_authority(&anchor,&owner,source).as_ref()==Some(revision);
-        if !current() {return Err(Error::Stale);}
-        self.dashboard_store.commit_captured_query_add(lease,source,title,current)
+        if !self
+            .dashboard_captured_report
+            .as_ref()
+            .is_some_and(|d| d.id == lease)
+        {
+            return Err(Error::Stale);
+        }
+        let NativeCapturedReportDraft {
+            lease,
+            owner,
+            main,
+            profile,
+            sources,
+            ..
+        } = self.dashboard_captured_report.take().ok_or(Error::Stale)?;
+        let (source, revision) = sources.get(requested).ok_or(Error::Refused)?;
+        let anchor = self
+            .startup_diagnostics
+            .as_ref()
+            .and_then(|d| d.profile.try_clone_current())
+            .ok_or(Error::Stale)?;
+        let current = || {
+            self.native_workflow_widget_owner()
+                .is_some_and(|(o, m)| o == owner && m == main)
+                && anchor.workflow_projection_store_revision() == Some(profile)
+                && self
+                    .captured_report_authority(&anchor, &owner, source)
+                    .as_ref()
+                    == Some(revision)
+        };
+        if !current() {
+            return Err(Error::Stale);
+        }
+        self.dashboard_store
+            .commit_captured_query_add(lease, source, title, current)
     }
 
-    #[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
-    fn release_native_dashboard_captured_query_add(&mut self,lease:datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
-        if self.dashboard_captured_report.as_ref().is_some_and(|d|d.id==lease) {
-            self.dashboard_captured_report=None;
+    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+    fn release_native_dashboard_captured_query_add(
+        &mut self,
+        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) {
+        if self
+            .dashboard_captured_report
+            .as_ref()
+            .is_some_and(|d| d.id == lease)
+        {
+            self.dashboard_captured_report = None;
         }
     }
 
     fn read_native_dashboard_editor_details(
-        &self, target: &datazen_ui_api::native_dashboard_widget_edit::Target,
+        &self,
+        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
     ) -> Option<datazen_ui_api::native_dashboard_widget_edit::EditorDetails> {
         use datazen_ui_api::native_dashboard_widget_edit::{EditorDetails, EditorSource};
         let scope = crate::dashboards::host_scope();
-        let row = dashboard_rules::DashboardRepository::widget_row(self.dashboard_store.as_ref(), &scope, &target.widget_id).ok()?;
-        if row.dashboard_id != target.board_id || row.workflow_id != target.workflow_id { return None; }
+        let row = dashboard_rules::DashboardRepository::widget_row(
+            self.dashboard_store.as_ref(),
+            &scope,
+            &target.widget_id,
+        )
+        .ok()?;
+        if row.dashboard_id != target.board_id || row.workflow_id != target.workflow_id {
+            return None;
+        }
         let revision = crate::dashboards::report_edit::editor_revision(&row)?;
         let widget = dashboard_rules::widget_from_record(&row).ok()?;
         let recipe = futures_executor::block_on(self.workflows.get(&scope, &widget.workflow_id))?;
-        let source = if recipe.visibility == datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden {
+        let source = if recipe.visibility
+            == datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden
+        {
             EditorSource::Sql(crate::dashboards::report_edit::source(&recipe)?)
         } else {
             EditorSource::Workflow { name: recipe.name }
         };
         let refresh_mode = match widget.refresh.mode {
-            datazen::dashboard::domain::types::RefreshMode::Manual => datazen_ui_api::dashboard_types::RefreshMode::Manual,
-            datazen::dashboard::domain::types::RefreshMode::OnOpen => datazen_ui_api::dashboard_types::RefreshMode::OnOpen,
-            datazen::dashboard::domain::types::RefreshMode::Interval => datazen_ui_api::dashboard_types::RefreshMode::Interval,
+            datazen::dashboard::domain::types::RefreshMode::Manual => {
+                datazen_ui_api::dashboard_types::RefreshMode::Manual
+            }
+            datazen::dashboard::domain::types::RefreshMode::OnOpen => {
+                datazen_ui_api::dashboard_types::RefreshMode::OnOpen
+            }
+            datazen::dashboard::domain::types::RefreshMode::Interval => {
+                datazen_ui_api::dashboard_types::RefreshMode::Interval
+            }
         };
         let view_mode = match widget.view_mode {
             ViewMode::Chart => datazen_ui_api::dashboard_types::ViewMode::Chart,
             ViewMode::Table => datazen_ui_api::dashboard_types::ViewMode::Table,
         };
-        let chart_config = widget.chart_config.as_ref().and_then(|config|
-            serde_json::to_value(config).ok().and_then(|value| serde_json::from_value(value).ok()));
+        let chart_config = widget.chart_config.as_ref().and_then(|config| {
+            serde_json::to_value(config)
+                .ok()
+                .and_then(|value| serde_json::from_value(value).ok())
+        });
         Some(EditorDetails {
-            revision, source, view_mode, chart_config, enabled: widget.enabled,
-            refresh: datazen_ui_api::dashboard_types::RefreshPolicy { mode: refresh_mode, refresh_sec: widget.refresh.refresh_sec },
-            alert: widget.alert.as_ref().and_then(|rule|
-                serde_json::to_value(rule).ok().and_then(|value| serde_json::from_value(value).ok())),
+            revision,
+            source,
+            view_mode,
+            chart_config,
+            enabled: widget.enabled,
+            refresh: datazen_ui_api::dashboard_types::RefreshPolicy {
+                mode: refresh_mode,
+                refresh_sec: widget.refresh.refresh_sec,
+            },
+            alert: widget.alert.as_ref().and_then(|rule| {
+                serde_json::to_value(rule)
+                    .ok()
+                    .and_then(|value| serde_json::from_value(value).ok())
+            }),
         })
     }
 
-    fn native_dashboard_schedule_grant(&self, target: &datazen_ui_api::native_dashboard_widget_edit::Target)
-        -> Result<Option<datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant>, datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
+    fn native_dashboard_schedule_grant(
+        &self,
+        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
+    ) -> Result<
+        Option<datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant>,
+        datazen_ui_api::native_dashboard_widget_edit::ScheduleError,
+    > {
         self.report_schedule_grant(target)
     }
 
-    fn authorize_native_dashboard_schedule(&mut self, target: &datazen_ui_api::native_dashboard_widget_edit::Target, revision: &str)
-        -> Result<datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant, datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
+    fn authorize_native_dashboard_schedule(
+        &mut self,
+        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
+        revision: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant,
+        datazen_ui_api::native_dashboard_widget_edit::ScheduleError,
+    > {
         self.authorize_report_schedule(target, revision)
     }
 
-    fn revoke_native_dashboard_schedule(&mut self, target: &datazen_ui_api::native_dashboard_widget_edit::Target)
-        -> Result<(), datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
+    fn revoke_native_dashboard_schedule(
+        &mut self,
+        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
+    ) -> Result<(), datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
         self.revoke_report_schedule(target)
     }
 
-    fn latest_native_dashboard_scheduled_run(&self, board: &str, widget: &str, workflow: &str)
-        -> Option<datazen_ui_api::native_dashboard_widget_edit::ScheduledRun> {
-        let run = self.report_monitor.as_ref()?.runs(board, widget, workflow, 1).into_iter().next()?;
+    fn latest_native_dashboard_scheduled_run(
+        &self,
+        board: &str,
+        widget: &str,
+        workflow: &str,
+    ) -> Option<datazen_ui_api::native_dashboard_widget_edit::ScheduledRun> {
+        let run = self
+            .report_monitor
+            .as_ref()?
+            .runs(board, widget, workflow, 1)
+            .into_iter()
+            .next()?;
         let latest = report_monitor::execution::project(run)?;
-        if self.query_dashboard.bar_observed_at(crate::dashboards::widget_ui_id(widget))
+        if self
+            .query_dashboard
+            .bar_observed_at(crate::dashboards::widget_ui_id(widget))
             .is_some_and(|time| time > latest.summary.observed_at_ms)
-        { return None; }
+        {
+            return None;
+        }
         Some(latest)
     }
 
@@ -9881,31 +13924,48 @@ impl DesktopAdapter for LiveAdapter {
         self.dashboard_store.reports_to_refresh_on_open(board)
     }
 
-    fn native_dashboard_editor_databases(&self, connection: &str)
-        -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions>
-    {
+    fn native_dashboard_editor_databases(
+        &self,
+        connection: &str,
+    ) -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions> {
         use datazen_ui_api::native_dashboard_sql_add::DatabaseOptions;
         let profile = self.plain_config(connection).ok()?;
         live_sqlite_script::ScriptDialect::linked_driver(&profile.database_type)?;
         if let Ok(live) = self.session.lock() {
-            if live.connection.as_deref() == Some(connection) && !live.dashboard_databases.is_empty() {
+            if live.connection.as_deref() == Some(connection)
+                && !live.dashboard_databases.is_empty()
+            {
                 return Some(live.report_database_options());
             }
         }
-        let default = if self.file_connection_engines.contains(&profile.database_type) {
+        let default = if self
+            .file_connection_engines
+            .contains(&profile.database_type)
+        {
             // The SQL file driver exposes its selected file as the main database.
             Some("main".to_owned())
         } else {
             profile.database.filter(|name| !name.trim().is_empty())
         };
-        Some(DatabaseOptions { names: default.iter().cloned().collect(), default })
+        Some(DatabaseOptions {
+            names: default.iter().cloned().collect(),
+            default,
+        })
     }
 
     fn commit_native_dashboard_report_edit(
-        &mut self, request: datazen_ui_api::native_dashboard_widget_edit::EditReport,
-    ) -> Result<datazen_ui_api::native_dashboard_widget_edit::EditedReport, datazen_ui_api::native_dashboard_widget_edit::Error> {
+        &mut self,
+        request: datazen_ui_api::native_dashboard_widget_edit::EditReport,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::EditedReport,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::{Error, Source};
-        if !self.dashboard_widget_title.as_ref().is_some_and(|(lease, _)| lease == &request.lease) {
+        if !self
+            .dashboard_widget_title
+            .as_ref()
+            .is_some_and(|(lease, _)| lease == &request.lease)
+        {
             return Err(Error::Stale);
         }
         let (_, lease) = self.dashboard_widget_title.take().ok_or(Error::Stale)?;
@@ -9919,29 +13979,60 @@ impl DesktopAdapter for LiveAdapter {
         } else {
             let old = request.original_sql.as_ref().ok_or(Error::Refused)?;
             let input = request.sql.as_ref().ok_or(Error::Refused)?;
-            if input.sql.trim().is_empty() || input.sql.len() > 128 * 1024 || input.sql.contains('\0') { return Err(Error::Refused); }
-            let profile = self.plain_config(&input.connection_id).map_err(|_| Error::Refused)?;
-            let catalog = self.native_dashboard_editor_databases(&input.connection_id).ok_or(Error::Refused)?;
+            if input.sql.trim().is_empty()
+                || input.sql.len() > 128 * 1024
+                || input.sql.contains('\0')
+            {
+                return Err(Error::Refused);
+            }
+            let profile = self
+                .plain_config(&input.connection_id)
+                .map_err(|_| Error::Refused)?;
+            let catalog = self
+                .native_dashboard_editor_databases(&input.connection_id)
+                .ok_or(Error::Refused)?;
             let database = input.database.clone().or(catalog.default);
-            if database.as_ref().is_none_or(|database|
+            if database.as_ref().is_none_or(|database| {
                 !catalog.names.contains(database)
-                    && (old.connection_id != input.connection_id || old.database.as_ref() != Some(database)))
-            { return Err(Error::Refused); }
+                    && (old.connection_id != input.connection_id
+                        || old.database.as_ref() != Some(database))
+            }) {
+                return Err(Error::Refused);
+            }
             if matches!(lease.target.source, Source::QueryChart { .. })
                 && !live_sqlite_script::ScriptDialect::linked_driver(&profile.database_type)
                     .is_some_and(|dialect| dialect.is_single_read_select(&input.sql))
-            { return Err(Error::Refused); }
+            {
+                return Err(Error::Refused);
+            }
             let mut definition = datazen::dashboard::application::create::hidden_sql_workflow(
-                &format!("dash-wf-{}", uuid::Uuid::new_v4()), request.title.trim(), &input.connection_id, &input.sql,
+                &format!("dash-wf-{}", uuid::Uuid::new_v4()),
+                request.title.trim(),
+                &input.connection_id,
+                &input.sql,
             );
             definition.database = database;
-            let refresh_binding = query_dashboard::refresh_binding(&profile, definition.database.as_deref(), &input.sql);
-            Some(crate::dashboards::report_edit::RecipeEdit { definition, refresh_binding })
+            let refresh_binding = query_dashboard::refresh_binding(
+                &profile,
+                definition.database.as_deref(),
+                &input.sql,
+            );
+            Some(crate::dashboards::report_edit::RecipeEdit {
+                definition,
+                refresh_binding,
+            })
         };
         let widget = lease.target.widget_id.clone();
-        let result = self.dashboard_store.update_edited_report(lease, request, &self.workflow_edit_store, next_recipe)?;
+        let result = self.dashboard_store.update_edited_report(
+            lease,
+            request,
+            &self.workflow_edit_store,
+            next_recipe,
+        )?;
         self.query_dashboard.forget_chart(&widget);
-        if let Some(monitor) = &self.report_monitor { monitor.reload(); }
+        if let Some(monitor) = &self.report_monitor {
+            monitor.reload();
+        }
         Ok(result)
     }
 
@@ -9950,34 +14041,67 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn prepare_native_dashboard_widget_title(
-        &mut self, target: datazen_ui_api::native_dashboard_widget_edit::Target,
-    ) -> Result<datazen_ui_api::native_dashboard_widget_edit::Prepared, datazen_ui_api::native_dashboard_widget_edit::Error> {
+        &mut self,
+        target: datazen_ui_api::native_dashboard_widget_edit::Target,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::Prepared,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::{LeaseId, Prepared};
-        if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection {ticket} = &target.source {
-            if self.native_dashboard_workflow_widget_scope(&datazen_ui_api::native_dashboard_workflow_widget::Target {
-                board:target.board_id.clone(),widget:target.widget_id.clone(),workflow:target.workflow_id.clone(),
-            }).as_ref() != Some(ticket) { return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Stale); }
+        if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection { ticket } =
+            &target.source
+        {
+            if self
+                .native_dashboard_workflow_widget_scope(
+                    &datazen_ui_api::native_dashboard_workflow_widget::Target {
+                        board: target.board_id.clone(),
+                        widget: target.widget_id.clone(),
+                        workflow: target.workflow_id.clone(),
+                    },
+                )
+                .as_ref()
+                != Some(ticket)
+            {
+                return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Stale);
+            }
         }
-        if matches!(&target.source, datazen_ui_api::native_dashboard_widget_edit::Source::SavedSqlReport) {
-            let definition = futures_executor::block_on(self.workflows.get(&crate::dashboards::host_scope(), &target.workflow_id));
-            if !definition.as_ref().is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition) {
+        if matches!(
+            &target.source,
+            datazen_ui_api::native_dashboard_widget_edit::Source::SavedSqlReport
+        ) {
+            let definition = futures_executor::block_on(
+                self.workflows
+                    .get(&crate::dashboards::host_scope(), &target.workflow_id),
+            );
+            if !definition
+                .as_ref()
+                .is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition)
+            {
                 return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Refused);
             }
         }
         self.dashboard_widget_title = None;
-        let (lease, title) = if matches!(&target.source, datazen_ui_api::native_dashboard_widget_edit::Source::LegacyReport) {
+        let (lease, title) = if matches!(
+            &target.source,
+            datazen_ui_api::native_dashboard_widget_edit::Source::LegacyReport
+        ) {
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             {
-                let generation = self.legacy_title_generation.checked_add(1)
+                let generation = self
+                    .legacy_title_generation
+                    .checked_add(1)
                     .ok_or(datazen_ui_api::native_dashboard_widget_edit::Error::Unavailable)?;
                 self.legacy_title_generation = generation;
-                let (lease, title) = legacy_dashboard_report::prepare_title(self, target, generation)?;
+                let (lease, title) =
+                    legacy_dashboard_report::prepare_title(self, target, generation)?;
                 (DashboardTitleLease::Legacy(lease), title)
             }
             #[cfg(not(all(target_os = "linux", feature = "native-legacy-dashboard-report")))]
             return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Unsupported);
         } else {
-            let (lease, title) = self.dashboard_store.prepare_widget_title(&crate::dashboards::host_scope(), target)?;
+            let (lease, title) = self
+                .dashboard_store
+                .prepare_widget_title(&crate::dashboards::host_scope(), target)?;
             (DashboardTitleLease::Existing(lease), title)
         };
         let lease_id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
@@ -9986,10 +14110,19 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn commit_native_dashboard_widget_title(
-        &mut self, lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId, new_title: &str,
-    ) -> Result<datazen_ui_api::native_dashboard_widget_edit::Outcome, datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error, validate_title};
-        if !self.dashboard_widget_title.as_ref().is_some_and(|(id, _)| *id == lease_id) {
+        &mut self,
+        lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        new_title: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::Outcome,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
+        use datazen_ui_api::native_dashboard_widget_edit::{validate_title, Error};
+        if !self
+            .dashboard_widget_title
+            .as_ref()
+            .is_some_and(|(id, _)| *id == lease_id)
+        {
             return Err(Error::Stale);
         }
         validate_title(new_title)?;
@@ -9999,37 +14132,82 @@ impl DesktopAdapter for LiveAdapter {
             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
             DashboardTitleLease::Legacy(lease) => return lease.commit(self, new_title),
         };
-        if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection {ticket} = &lease.target.source {
+        if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection { ticket } =
+            &lease.target.source
+        {
             #[cfg(not(all(target_os = "linux", feature = "native-workflow-widget-run")))]
-            { let _ = ticket; return Err(Error::Unsupported); }
+            {
+                let _ = ticket;
+                return Err(Error::Unsupported);
+            }
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             {
-                let workflow=lease.target.workflow_id.clone();
-                let target=datazen_ui_api::native_dashboard_workflow_widget::Target {
-                    board:lease.target.board_id.clone(),widget:lease.target.widget_id.clone(),workflow:workflow.clone(),
+                let workflow = lease.target.workflow_id.clone();
+                let target = datazen_ui_api::native_dashboard_workflow_widget::Target {
+                    board: lease.target.board_id.clone(),
+                    widget: lease.target.widget_id.clone(),
+                    workflow: workflow.clone(),
                 };
-                let (owner,main)=self.native_workflow_widget_owner().ok_or(Error::Stale)?;
-                let anchor=self.startup_diagnostics.as_ref().and_then(|d|d.profile.try_clone_current()).ok_or(Error::Stale)?;
-                let profile=anchor.workflow_projection_store_revision().ok_or(Error::Stale)?;
-                let revision=crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                    &anchor,&self.data_dir,&self.workflow_edit_store,&workflow,&owner.connection).ok_or(Error::Stale)?;
-                if self.native_dashboard_workflow_widget_scope(&target) != Some(*ticket) { return Err(Error::Stale); }
+                let (owner, main) = self.native_workflow_widget_owner().ok_or(Error::Stale)?;
+                let anchor = self
+                    .startup_diagnostics
+                    .as_ref()
+                    .and_then(|d| d.profile.try_clone_current())
+                    .ok_or(Error::Stale)?;
+                let profile = anchor
+                    .workflow_projection_store_revision()
+                    .ok_or(Error::Stale)?;
+                let revision =
+                    crate::dashboards::workflow_widget_history::manual_report_source_revision(
+                        &anchor,
+                        &self.data_dir,
+                        &self.workflow_edit_store,
+                        &workflow,
+                        &owner.connection,
+                    )
+                    .ok_or(Error::Stale)?;
+                if self.native_dashboard_workflow_widget_scope(&target) != Some(*ticket) {
+                    return Err(Error::Stale);
+                }
                 // This callback runs in the locked publisher and cannot call
                 // the dashboard store recursively. Its exact raw document was
                 // already compared there; only re-read external authority.
-                let eligible=|| self.native_workflow_widget_owner().is_some_and(|(o,m)|o==owner && m==main)
-                    && anchor.workflow_projection_store_revision()==Some(profile)
-                    && crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                        &anchor,&self.data_dir,&self.workflow_edit_store,&workflow,&owner.connection)==Some(revision);
-                if !eligible() { return Err(Error::Stale); }
-                return self.dashboard_store.commit_widget_title_checked(&crate::dashboards::host_scope(),lease,new_title,eligible);
+                let eligible = || {
+                    self.native_workflow_widget_owner()
+                        .is_some_and(|(o, m)| o == owner && m == main)
+                        && anchor.workflow_projection_store_revision() == Some(profile)
+                        && crate::dashboards::workflow_widget_history::manual_report_source_revision(
+                            &anchor,
+                            &self.data_dir,
+                            &self.workflow_edit_store,
+                            &workflow,
+                            &owner.connection,
+                        ) == Some(revision)
+                };
+                if !eligible() {
+                    return Err(Error::Stale);
+                }
+                return self.dashboard_store.commit_widget_title_checked(
+                    &crate::dashboards::host_scope(),
+                    lease,
+                    new_title,
+                    eligible,
+                );
             }
         }
-        self.dashboard_store.commit_widget_title(&crate::dashboards::host_scope(), lease, new_title)
+        self.dashboard_store
+            .commit_widget_title(&crate::dashboards::host_scope(), lease, new_title)
     }
 
-    fn release_native_dashboard_widget_title(&mut self, lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
-        if self.dashboard_widget_title.as_ref().is_some_and(|(id, _)| *id == lease_id) {
+    fn release_native_dashboard_widget_title(
+        &mut self,
+        lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) {
+        if self
+            .dashboard_widget_title
+            .as_ref()
+            .is_some_and(|(id, _)| *id == lease_id)
+        {
             self.dashboard_widget_title = None;
         }
     }
@@ -10043,14 +14221,24 @@ impl DesktopAdapter for LiveAdapter {
         Arc<datazen_ui_api::NativeDashboardQueryChart>,
         datazen_ui_api::NativeDashboardCaptureError,
     > {
-        if let Some(scope) = self.dashboard_store.query_run_scope(board_id, widget_id, workflow_id) {
-            if let Some(run) = self.newer_scheduled_chart_run(board_id, widget_id, workflow_id, &scope)
-                .filter(|run| run.summary.status == datazen_ui_api::NativeDashboardQueryRunStatus::Succeeded)
+        if let Some(scope) = self
+            .dashboard_store
+            .query_run_scope(board_id, widget_id, workflow_id)
+        {
+            if let Some(run) = self
+                .newer_scheduled_chart_run(board_id, widget_id, workflow_id, &scope)
+                .filter(|run| {
+                    run.summary.status == datazen_ui_api::NativeDashboardQueryRunStatus::Succeeded
+                })
             {
-                let (_, config, config_revision, preferred_display) =
-                    self.dashboard_store.query_chart(board_id, widget_id, workflow_id)?;
+                let (_, config, config_revision, preferred_display) = self
+                    .dashboard_store
+                    .query_chart(board_id, widget_id, workflow_id)?;
                 return Ok(Arc::new(datazen_ui_api::NativeDashboardQueryChart {
-                    preferred_display, config, table: run.table, config_revision,
+                    preferred_display,
+                    config,
+                    table: run.table,
+                    config_revision,
                 }));
             }
         }
@@ -10092,69 +14280,127 @@ impl DesktopAdapter for LiveAdapter {
     }
 
     fn supports_native_basic_dashboard_sql_draft(&self, board: &str) -> bool {
-        cfg!(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))
-            && board == crate::dashboards::DEFAULT_DASHBOARD_ID
+        cfg!(all(
+            target_os = "linux",
+            feature = "native-basic-dashboard-drawer"
+        )) && board == crate::dashboards::DEFAULT_DASHBOARD_ID
     }
 
     fn supports_selected_native_basic_dashboard_sql_draft(&self, board: &str) -> bool {
-        cfg!(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))
-            && board != crate::dashboards::DEFAULT_DASHBOARD_ID
-            && self.dashboard_store.resolve_native_dashboard_board(board)
+        cfg!(all(
+            target_os = "linux",
+            feature = "native-basic-dashboard-drawer"
+        )) && board != crate::dashboards::DEFAULT_DASHBOARD_ID
+            && self
+                .dashboard_store
+                .resolve_native_dashboard_board(board)
                 .is_ok_and(|found| found.is_some_and(|found| found.id == board))
     }
 
     fn save_native_basic_dashboard_sql_draft(
-        &mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId, title: &str, query: &str,
+        &mut self,
+        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        title: &str,
+        query: &str,
     ) -> Result<u64, String> {
         #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
-        { return self.commit_basic_dashboard_sql_draft(lease, title, query); }
+        {
+            return self.commit_basic_dashboard_sql_draft(lease, title, query);
+        }
         #[cfg(not(all(target_os = "linux", feature = "native-basic-dashboard-drawer")))]
-        { let _ = (lease, title, query); Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()) }
+        {
+            let _ = (lease, title, query);
+            Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
+        }
     }
 
-    fn prepare_native_basic_dashboard_sql_draft(&mut self, board_id: &str)
-        -> Result<datazen_ui_api::native_dashboard_widget_edit::LeaseId, datazen_ui_api::native_dashboard_widget_edit::Error>
-    {
+    fn prepare_native_basic_dashboard_sql_draft(
+        &mut self,
+        board_id: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        datazen_ui_api::native_dashboard_widget_edit::Error,
+    > {
         use datazen_ui_api::native_dashboard_widget_edit::Error;
-        if self.basic_dashboard_sql_preflight.is_some() { return Err(Error::Refused); }
+        if self.basic_dashboard_sql_preflight.is_some() {
+            return Err(Error::Refused);
+        }
         #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
         if board_id != crate::dashboards::DEFAULT_DASHBOARD_ID {
             return self.prepare_selected_basic_dashboard_sql_draft(board_id);
         }
-        let board = self.dashboard_store.stock_add_lease(board_id).map_err(|_| Error::Unavailable)?;
+        let board = self
+            .dashboard_store
+            .stock_add_lease(board_id)
+            .map_err(|_| Error::Unavailable)?;
         self.prepare_basic_dashboard_sql_draft_for_lease(board)
     }
 
-    fn native_basic_dashboard_sql_databases(&self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId)
-        -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions>
-    {
-        self.basic_dashboard_sql_preflight.as_ref().filter(|draft| &draft.lease == lease)
+    fn native_basic_dashboard_sql_databases(
+        &self,
+        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions> {
+        self.basic_dashboard_sql_preflight
+            .as_ref()
+            .filter(|draft| &draft.lease == lease)
             .map(|draft| draft.databases.clone())
     }
 
     fn select_native_basic_dashboard_sql_database(
-        &mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId, database: &str,
+        &mut self,
+        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+        database: &str,
     ) -> bool {
-        let Some(draft) = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| &draft.lease == lease
-            && draft.databases.names.iter().any(|name| name == database)) else { return false };
+        let Some(draft) = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| {
+            &draft.lease == lease && draft.databases.names.iter().any(|name| name == database)
+        }) else {
+            return false;
+        };
         draft.databases.default = Some(database.to_owned());
         true
     }
 
-    fn native_basic_dashboard_sql_draft_current(&self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId) -> bool {
-        let Some(draft) = self.basic_dashboard_sql_preflight.as_ref().filter(|draft| &draft.lease == lease)
-            else { return false };
-        let Ok(live) = self.session.lock() else { return false };
+    fn native_basic_dashboard_sql_draft_current(
+        &self,
+        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) -> bool {
+        let Some(draft) = self
+            .basic_dashboard_sql_preflight
+            .as_ref()
+            .filter(|draft| &draft.lease == lease)
+        else {
+            return false;
+        };
+        let Ok(live) = self.session.lock() else {
+            return false;
+        };
         let owner = QueuedSqlAdmission::snapshot(&live);
-        let Some(namespace) = draft.databases.default.as_ref() else { return false };
-        let current_namespace = live.dashboard_databases.contains(namespace).then_some(namespace.as_str());
-        same_basic_dashboard_sql_source(&draft.session, namespace, draft.profile_revision,
-            owner.as_ref(), current_namespace, self.profiles.revision_of(&draft.session.connection))
-            && self.dashboard_store.stock_add_board(&draft.board).is_ok()
+        let Some(namespace) = draft.databases.default.as_ref() else {
+            return false;
+        };
+        let current_namespace = live
+            .dashboard_databases
+            .contains(namespace)
+            .then_some(namespace.as_str());
+        same_basic_dashboard_sql_source(
+            &draft.session,
+            namespace,
+            draft.profile_revision,
+            owner.as_ref(),
+            current_namespace,
+            self.profiles.revision_of(&draft.session.connection),
+        ) && self.dashboard_store.stock_add_board(&draft.board).is_ok()
     }
 
-    fn cancel_native_basic_dashboard_sql_draft(&mut self, lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId) {
-        if self.basic_dashboard_sql_preflight.as_ref().is_some_and(|draft| &draft.lease == lease) {
+    fn cancel_native_basic_dashboard_sql_draft(
+        &mut self,
+        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
+    ) {
+        if self
+            .basic_dashboard_sql_preflight
+            .as_ref()
+            .is_some_and(|draft| &draft.lease == lease)
+        {
             self.basic_dashboard_sql_preflight = None;
         }
     }
@@ -10194,24 +14440,50 @@ impl DesktopAdapter for LiveAdapter {
         }
     }
 
-    fn supports_native_dashboard_sql_add(&self) -> bool { true }
+    fn supports_native_dashboard_sql_add(&self) -> bool {
+        true
+    }
 
-    fn prepare_native_dashboard_sql_add(&mut self, board_id: &str) -> Result<datazen_ui_api::native_dashboard_sql_add::Prepared, datazen_ui_api::native_dashboard_sql_add::Error> {
+    fn prepare_native_dashboard_sql_add(
+        &mut self,
+        board_id: &str,
+    ) -> Result<
+        datazen_ui_api::native_dashboard_sql_add::Prepared,
+        datazen_ui_api::native_dashboard_sql_add::Error,
+    > {
         self.prepare_stock_add(board_id)
     }
 
-    #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
-    fn preview_native_dashboard_sql_add_columns(&self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId, database: &str, sql:&str)
-        ->Result<Vec<String>,datazen_ui_api::native_dashboard_sql_add::Error> {
-        self.preview_stock_add_columns(lease,database,sql)
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-workflow-widget-run",
+        feature = "native-legacy-dashboard-report"
+    ))]
+    fn preview_native_dashboard_sql_add_columns(
+        &self,
+        lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId,
+        database: &str,
+        sql: &str,
+    ) -> Result<Vec<String>, datazen_ui_api::native_dashboard_sql_add::Error> {
+        self.preview_stock_add_columns(lease, database, sql)
     }
 
-    fn save_native_dashboard_sql_add(&mut self, request: datazen_ui_api::native_dashboard_sql_add::Request) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
+    fn save_native_dashboard_sql_add(
+        &mut self,
+        request: datazen_ui_api::native_dashboard_sql_add::Request,
+    ) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
         self.save_stock_add(request)
     }
 
-    fn release_native_dashboard_sql_add(&mut self, lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId) {
-        if self.dashboard_sql_add_draft.as_ref().is_some_and(|draft| &draft.id == lease) {
+    fn release_native_dashboard_sql_add(
+        &mut self,
+        lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId,
+    ) {
+        if self
+            .dashboard_sql_add_draft
+            .as_ref()
+            .is_some_and(|draft| &draft.id == lease)
+        {
             self.dashboard_sql_add_draft = None;
         }
     }
@@ -10224,17 +14496,23 @@ impl DesktopAdapter for LiveAdapter {
         // namespace established independently when this SQL lease opened.
         // Keep that same lease locked through this synchronous local store
         // operation, so reconnect cannot install a successor before save.
-        let session = self.session.lock().map_err(|_| "The SQL connection is unavailable.")?;
+        let session = self
+            .session
+            .lock()
+            .map_err(|_| "The SQL connection is unavailable.")?;
         let owner = QueuedSqlAdmission::snapshot(&session)
             .filter(|owner| !owner.connection.trim().is_empty())
             .ok_or("connect a database first — a widget carries its query's connection")?;
-        let database = session.database.as_ref()
+        let database = session
+            .database
+            .as_ref()
             .filter(|db| session.dashboard_save_database_verified && !db.trim().is_empty())
             .cloned();
         let host = crate::dashboards::HostWidgets::new(
             Arc::clone(&self.workflows),
             Arc::clone(&self.dashboard_store),
-        ).with_report_database(database);
+        )
+        .with_report_database(database);
         // The widget use case decides everything: the hidden workflow, the
         // layout, the refresh policy; the two files land through it.
         let result = futures_executor::block_on(create_widget_from_sql(
@@ -10341,14 +14619,22 @@ impl DesktopAdapter for LiveAdapter {
 
     fn native_toolbar_favorites_owner(&self) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
         #[cfg(target_os = "linux")]
-        { toolbar_favorites_owner(&self.session) }
+        {
+            toolbar_favorites_owner(&self.session)
+        }
         #[cfg(not(target_os = "linux"))]
-        { None }
+        {
+            None
+        }
     }
 
     fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
         // T6: the favorites root is the store.
         Ok(self.favorites.list())
+    }
+
+    fn favorites_root(&self) -> Option<String> {
+        Some(self.favorites.root().display().to_string())
     }
 
     fn save_favorite(
@@ -10449,33 +14735,53 @@ impl DesktopAdapter for LiveAdapter {
         Ok(landed)
     }
 
-    fn open_native_workflow_edit(&self, id: &str)
-        -> Result<datazen_ui_api::native_workflow_edit::Document, datazen_ui_api::native_workflow_edit::Error>
-    {
+    fn open_native_workflow_edit(
+        &self,
+        id: &str,
+    ) -> Result<
+        datazen_ui_api::native_workflow_edit::Document,
+        datazen_ui_api::native_workflow_edit::Error,
+    > {
         self.workflow_edit_store.native_edit_open(id)
     }
 
-    fn preview_native_workflow_edit(&self, id: &str, revision: &str, input: datazen_ui_api::native_workflow_edit::Input)
-        -> Result<datazen_ui_api::native_workflow_edit::Document, datazen_ui_api::native_workflow_edit::Error>
-    {
-        self.workflow_edit_store.native_edit_preview(id, revision, input)
+    fn preview_native_workflow_edit(
+        &self,
+        id: &str,
+        revision: &str,
+        input: datazen_ui_api::native_workflow_edit::Input,
+    ) -> Result<
+        datazen_ui_api::native_workflow_edit::Document,
+        datazen_ui_api::native_workflow_edit::Error,
+    > {
+        self.workflow_edit_store
+            .native_edit_preview(id, revision, input)
     }
 
-    fn save_native_workflow_edit(&mut self, id: &str, revision: &str, input: datazen_ui_api::native_workflow_edit::Input)
-        -> Result<(), datazen_ui_api::native_workflow_edit::Error>
-    {
-        self.workflow_edit_store.native_edit_save(id, revision, input)
+    fn save_native_workflow_edit(
+        &mut self,
+        id: &str,
+        revision: &str,
+        input: datazen_ui_api::native_workflow_edit::Input,
+    ) -> Result<(), datazen_ui_api::native_workflow_edit::Error> {
+        self.workflow_edit_store
+            .native_edit_save(id, revision, input)
     }
 
-    fn preview_native_workflow_create(&self, input: datazen_ui_api::native_workflow_edit::CreateInput)
-        -> Result<datazen_ui_api::native_workflow_edit::Document, datazen_ui_api::native_workflow_edit::Error>
-    {
+    fn preview_native_workflow_create(
+        &self,
+        input: datazen_ui_api::native_workflow_edit::CreateInput,
+    ) -> Result<
+        datazen_ui_api::native_workflow_edit::Document,
+        datazen_ui_api::native_workflow_edit::Error,
+    > {
         crate::dashboards::FileWorkflowStore::native_create_preview(input)
     }
 
-    fn create_native_workflow(&mut self, input: datazen_ui_api::native_workflow_edit::CreateInput)
-        -> Result<(), datazen_ui_api::native_workflow_edit::Error>
-    {
+    fn create_native_workflow(
+        &mut self,
+        input: datazen_ui_api::native_workflow_edit::CreateInput,
+    ) -> Result<(), datazen_ui_api::native_workflow_edit::Error> {
         self.workflow_edit_store.native_create(input)
     }
 
@@ -10532,32 +14838,85 @@ impl DesktopAdapter for LiveAdapter {
 
     #[cfg(target_os = "linux")]
     fn change_native_mcp_launch_permission(
-        &mut self, expected: datazen_ui_api::NativeMcpLaunchPermission, enable: bool,
+        &mut self,
+        expected: datazen_ui_api::NativeMcpLaunchPermission,
+        enable: bool,
     ) -> bool {
         use datazen_ui_api::NativeMcpLaunchPermission as P;
-        matches!((expected, enable), (P::Disabled, true) | (P::Enabled, false))
-            && crate::default_connections_path().parent() == Some(self.data_dir.as_path())
+        matches!(
+            (expected, enable),
+            (P::Disabled, true) | (P::Enabled, false)
+        ) && crate::default_connections_path().parent() == Some(self.data_dir.as_path())
             && crate::native_mcp_consent::configure_change(enable).is_ok()
     }
 
-    fn supports_native_mcp_stdio(&self) -> bool { cfg!(target_os = "linux") }
+    fn supports_native_mcp_stdio(&self) -> bool {
+        cfg!(target_os = "linux")
+    }
 
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn supports_ai_context_session_directory(&self) -> bool {
-        self.startup_diagnostics.as_ref().is_some_and(|p| p.profile.is_current())
+    fn supports_native_mcp_server_settings(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+
+    fn read_native_mcp_server_settings(
+        &self,
+    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
+        native_mcp_admin::read(self)
+    }
+
+    fn write_native_mcp_server_settings(
+        &mut self,
+        settings: datazen_ui_api::NativeMcpServerSettings,
+    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
+        native_mcp_admin::write(self, settings)
+    }
+
+    fn set_native_mcp_server_http_enabled(
+        &mut self,
+        enabled: bool,
+        port: u16,
+    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
+        native_mcp_admin::set_enabled(self, enabled, port)
+    }
+
+    fn regenerate_native_mcp_server_token(
+        &mut self,
+    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
+        native_mcp_admin::regenerate_token(self)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn stage_ai_context_session_directory(&mut self, generation: u64, path: std::path::PathBuf) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else { return false; };
-        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+    fn supports_ai_context_session_directory(&self) -> bool {
+        self.startup_diagnostics
+            .as_ref()
+            .is_some_and(|p| p.profile.is_current())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn stage_ai_context_session_directory(
+        &mut self,
+        generation: u64,
+        path: std::path::PathBuf,
+    ) -> bool {
+        let Some(port) = self.startup_diagnostics.as_mut() else {
+            return false;
+        };
+        let owner = crate::native_ai_context_open::Owner {
+            window: generation,
+            profile_revision: generation,
+        };
         port.profile.is_current() && port.context_open.stage_directory(owner, path)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
     fn approve_ai_context_session_directory(&mut self, generation: u64) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else { return false; };
-        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        let Some(port) = self.startup_diagnostics.as_mut() else {
+            return false;
+        };
+        let owner = crate::native_ai_context_open::Owner {
+            window: generation,
+            profile_revision: generation,
+        };
         port.profile.is_current() && port.context_open.approve_directory(owner)
     }
 
@@ -10568,35 +14927,70 @@ impl DesktopAdapter for LiveAdapter {
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
     fn save_ai_context_durable_directory(&mut self, generation: u64) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else { return false };
-        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
+        let Some(port) = self.startup_diagnostics.as_mut() else {
+            return false;
+        };
+        let owner = crate::native_ai_context_open::Owner {
+            window: generation,
+            profile_revision: generation,
+        };
         port.context_open.save_directory(&port.profile, owner)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
     fn revoke_ai_context_durable_directory(&mut self) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else { return false };
+        let Some(port) = self.startup_diagnostics.as_mut() else {
+            return false;
+        };
         port.context_open.revoke_directory(&port.profile)
     }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn supports_ai_context_open(&self) -> bool { self.startup_diagnostics.is_some() }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn begin_ai_context_open(&mut self, generation: u64) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
-        use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
-        let Some(port) = self.startup_diagnostics.as_mut() else { return Refused };
-        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
-        if port.context_open.begin(&port.profile, owner, String::new()).is_ok() { Pending } else { Refused }
+    fn supports_ai_context_open(&self) -> bool {
+        self.startup_diagnostics.is_some()
     }
 
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn poll_ai_context_open(&mut self, generation: u64) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
+    fn begin_ai_context_open(
+        &mut self,
+        generation: u64,
+    ) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
         use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
+        let Some(port) = self.startup_diagnostics.as_mut() else {
+            return Refused;
+        };
+        let owner = crate::native_ai_context_open::Owner {
+            window: generation,
+            profile_revision: generation,
+        };
+        if port
+            .context_open
+            .begin(&port.profile, owner, String::new())
+            .is_ok()
+        {
+            Pending
+        } else {
+            Refused
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+    fn poll_ai_context_open(
+        &mut self,
+        generation: u64,
+    ) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
         use crate::native_ai_context_portal::Outcome;
-        let Some(port) = self.startup_diagnostics.as_mut() else { return Refused };
-        let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
-        if !port.context_open.owned_by(owner) { return Refused }
+        use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
+        let Some(port) = self.startup_diagnostics.as_mut() else {
+            return Refused;
+        };
+        let owner = crate::native_ai_context_open::Owner {
+            window: generation,
+            profile_revision: generation,
+        };
+        if !port.context_open.owned_by(owner) {
+            return Refused;
+        }
         match port.context_open.poll(&port.profile, owner) {
             Some(Outcome::Accepted) => Accepted,
             Some(Outcome::Cancelled) => Cancelled,
@@ -10609,19 +15003,31 @@ impl DesktopAdapter for LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
     fn retire_ai_context_open(&mut self, generation: u64) {
         if let Some(port) = self.startup_diagnostics.as_mut() {
-            let owner = crate::native_ai_context_open::Owner { window: generation, profile_revision: generation };
-            if port.context_open.owned_by(owner) { port.context_open.retire(); }
+            let owner = crate::native_ai_context_open::Owner {
+                window: generation,
+                profile_revision: generation,
+            };
+            if port.context_open.owned_by(owner) {
+                port.context_open.retire();
+            }
             port.context_open.retire_directories(owner);
         }
     }
 
     fn supports_local_model_actions(&self) -> bool {
-        cfg!(all(target_os = "linux", feature = "native-ai-local-model-actions"))
+        cfg!(all(
+            target_os = "linux",
+            feature = "native-ai-local-model-actions"
+        ))
     }
 
-    fn begin_local_model_action(&mut self, action: datazen_ui_api::native_ai_profiles::LocalModelAction)
-        -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
-        if !self.supports_local_model_actions() { return None; }
+    fn begin_local_model_action(
+        &mut self,
+        action: datazen_ui_api::native_ai_profiles::LocalModelAction,
+    ) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
+        if !self.supports_local_model_actions() {
+            return None;
+        }
         crate::ai_profiles::begin_local_model_action(action)
     }
 
@@ -10629,13 +15035,23 @@ impl DesktopAdapter for LiveAdapter {
         true
     }
 
-    #[cfg(all(target_os = "linux", feature = "native-settings-skill-inventory"))]
-    fn supports_native_skill_inventory(&self) -> bool { true }
+    #[cfg(any(
+        all(target_os = "linux", feature = "native-settings-skill-inventory"),
+        target_os = "macos"
+    ))]
+    fn supports_native_skill_inventory(&self) -> bool {
+        true
+    }
 
-    #[cfg(all(target_os = "linux", feature = "native-settings-skill-inventory"))]
-    fn begin_native_skill_inventory(&self, selected: std::path::PathBuf)
-        -> Option<std::sync::mpsc::Receiver<Result<Vec<String>, ()>>> {
-        crate::settings::skill_inventory::begin(selected)
+    #[cfg(any(
+        all(target_os = "linux", feature = "native-settings-skill-inventory"),
+        target_os = "macos"
+    ))]
+    fn begin_native_skill_inventory(
+        &self,
+        settings: datazen_ui_api::AiSkillsSettings,
+    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<datazen_ui_api::AiSkillSummary>, ()>>> {
+        crate::settings::skill_inventory::begin(settings)
     }
 
     fn read_native_ai_profiles(&self) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
@@ -10647,6 +15063,127 @@ impl DesktopAdapter for LiveAdapter {
         edit: datazen_ui_api::native_ai_profiles::NativeAiProfileEdit,
     ) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
         self.ai_profiles.edit(edit)
+    }
+
+    fn supports_native_ai_memory_management(&self) -> bool {
+        true
+    }
+
+    fn create_native_ai_memory(
+        &mut self,
+        input: datazen_ui_api::AiMemoryCreateInput,
+    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
+        self.ai_memories
+            .create(input)
+            .map_err(|_| "Could not save the local AI memory.".to_owned())
+    }
+
+    fn read_native_ai_memories(
+        &self,
+        params: &datazen_ui_api::AiMemoryListParams,
+    ) -> Result<datazen_ui_api::AiMemoryPage, String> {
+        self.ai_memories
+            .list(params)
+            .map_err(|_| "Could not read local AI memories.".to_owned())
+    }
+
+    fn read_native_ai_org_memories(
+        &self,
+        limit: u64,
+        _offset: u64,
+    ) -> Result<datazen_ui_api::AiMemoryPage, String> {
+        Ok(datazen_ui_api::AiMemoryPage {
+            entries: Vec::new(),
+            total: 0,
+            limit: limit.clamp(1, 200),
+            offset: 0,
+        })
+    }
+
+    fn read_native_ai_memory_stats(&self) -> Result<datazen_ui_api::AiMemoryStats, String> {
+        self.ai_memories
+            .stats()
+            .map_err(|_| "Could not read local AI memory statistics.".to_owned())
+    }
+
+    fn update_native_ai_memory(
+        &mut self,
+        id: &str,
+        patch: datazen_ui_api::AiMemoryUpdateInput,
+    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
+        self.ai_memories
+            .update(id, patch)
+            .map_err(|_| "Could not update the local AI memory.".to_owned())
+    }
+
+    fn confirm_native_ai_memory(
+        &mut self,
+        id: &str,
+    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
+        self.ai_memories
+            .confirm(id)
+            .map_err(|_| "Could not confirm the local AI memory.".to_owned())
+    }
+
+    fn reject_native_ai_memory(
+        &mut self,
+        id: &str,
+    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
+        self.ai_memories
+            .reject(id)
+            .map_err(|_| "Could not reject the local AI memory.".to_owned())
+    }
+
+    fn delete_native_ai_memory(&mut self, id: &str) -> Result<bool, String> {
+        self.ai_memories
+            .delete(id)
+            .map_err(|_| "Could not delete the local AI memory.".to_owned())
+    }
+
+    fn export_native_ai_memories(
+        &self,
+        format: &str,
+        status: Option<datazen_ui_api::AiMemoryStatus>,
+    ) -> Result<String, String> {
+        self.ai_memories
+            .export(format, status)
+            .map_err(|_| "Could not export local AI memories.".to_owned())
+    }
+
+    fn save_native_ai_memory_export(
+        &mut self,
+        path: std::path::PathBuf,
+        contents: String,
+    ) -> Result<(), String> {
+        self.ai_memories
+            .save_export(&path, &contents)
+            .map_err(|_| "Could not save the local AI memory export.".to_owned())
+    }
+
+    fn read_native_ai_tool_bridge_settings(
+        &self,
+    ) -> Result<datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings, String> {
+        native_ai_workflow_tool_settings::read(self)
+    }
+
+    fn supports_native_ai_tool_bridge(&self) -> bool {
+        true
+    }
+
+    fn set_native_ai_workflow_tool(
+        &mut self,
+        workflow_id: &str,
+        enabled: bool,
+    ) -> Result<datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings, String> {
+        native_ai_workflow_tool_settings::set(self, workflow_id, enabled)
+    }
+
+    fn set_native_ai_plugin_tool(
+        &mut self,
+        plugin_id: &str,
+        enabled: bool,
+    ) -> Result<datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings, String> {
+        native_ai_workflow_tool_settings::set_plugin(self, plugin_id, enabled)
     }
 
     fn check_native_ai_workflow_history(&self, connection_id: &str) -> Result<(), String> {
@@ -10668,14 +15205,14 @@ impl DesktopAdapter for LiveAdapter {
         self.workflow_history.clear()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn supports_native_query_retention(&self) -> bool {
-        // This adapter always constructs the Linux repository and actor. An
+        // This adapter always constructs the Unix repository and actor. An
         // unreadable history or a failed actor is a typed error, not fallback.
         true
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn begin_native_query_retention(
         &mut self,
         owner: datazen_ui_api::native_query_retention::Owner,
@@ -10702,12 +15239,12 @@ impl DesktopAdapter for LiveAdapter {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn supports_global_query_history_clear(&self) -> bool {
         self.supports_global_query_history()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn poll_native_query_retention(
         &mut self,
         surface: datazen_ui_api::native_query_retention::Surface,
@@ -10901,8 +15438,14 @@ impl DesktopAdapter for LiveAdapter {
                 reference.widget_title, reference.dashboard_name,
             ));
         }
-        futures_executor::block_on(self.workflows.delete(&scope, &workflow.id))
-            .map_err(|_| "The selected workflow could not be deleted.".into())
+        self.workflow_edit_store
+            .delete_observed_workflow(&workflow)
+            .map_err(|error| match error {
+                datazen_ui_api::native_workflow_edit::Error::Changed => {
+                    "The workflow store changed. Reopen it before deleting the workflow.".into()
+                }
+                _ => "The selected workflow could not be deleted.".into(),
+            })
     }
 
     fn run_workflow(&mut self, name: &str) -> Result<Vec<WorkflowStepResult>, String> {
@@ -11095,12 +15638,18 @@ mod tests {
             database: Some(db.into()),
             generation: 9,
             driver: Some(Arc::clone(&driver)),
-            handle: Some(ConnectionHandle { id: "fixed-id".into(), pool_id: pool.into() }),
+            handle: Some(ConnectionHandle {
+                id: "fixed-id".into(),
+                pool_id: pool.into(),
+            }),
             ..LiveSession::default()
         };
         let live = Mutex::new(session("main", "first"));
         let owner = QueuedSqlAdmission::snapshot(&live.lock().unwrap()).unwrap();
-        let admission = QueuedSqlAdmission::ExactAsk { owner, default_database: "main".into() };
+        let admission = QueuedSqlAdmission::ExactAsk {
+            owner,
+            default_database: "main".into(),
+        };
         assert!(admission.allows(&live));
         *live.lock().unwrap() = session("other", "first");
         assert!(!admission.allows(&live));
@@ -11183,365 +15732,650 @@ mod tests {
         futures_executor::block_on(service.save(&scope, config)).unwrap();
     }
 
-    #[cfg(all(target_os="linux",feature="native-legacy-dashboard-report"))]
+    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     #[test]
     fn opted_in_legacy_report_real_adapter_queue_retires_old_and_returns_exact_row() {
-        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
-        use datazen_ui_api::native_legacy_dashboard_report::{RunRequest,ReportRow,ReportNumber};
+        use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
+        use datazen_ui_api::native_legacy_dashboard_report::{ReportNumber, ReportRow, RunRequest};
         use std::os::unix::fs::PermissionsExt;
-        let scratch=tempfile::tempdir().unwrap();
-        let base=scratch.path().canonicalize().unwrap();
-        let dir=base.join("datazen-native");
+        let scratch = tempfile::tempdir().unwrap();
+        let base = scratch.path().canonicalize().unwrap();
+        let dir = base.join("datazen-native");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
-        let db=dir.join("live.db");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let db = dir.join("live.db");
         create_sqlite_file(&db);
         // Set up only this synthetic existing database with rollback journal,
         // independent of the report's real read-only connection and guards.
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async{
-            let driver= datazen_driver_sqlite::factory().create();
-            let cfg=sqlite_config("seed",Some(db.to_string_lossy().into_owned()));
-            let h=driver.connect(&cfg).await.unwrap();
-            driver.query(&h,"PRAGMA journal_mode=DELETE").await.unwrap();
-            driver.disconnect(h).await.unwrap();
-        });
-        let connections=dir.join("connections.json");
-        let mut config=sqlite_config("live",Some(db.to_string_lossy().into_owned()));
-        config.read_only=true;
-        save_connection(&connections,config);
-        std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
-        let anchor=ProfileAnchor::capture(DefaultProfile{connections:&connections,override_present:false,
-            xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
-        let mut adapter=LiveAdapter::with_file_repository(Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir)
-            .with_startup_diagnostics(anchor);
-        assert!(adapter.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let driver = datazen_driver_sqlite::factory().create();
+                let cfg = sqlite_config("seed", Some(db.to_string_lossy().into_owned()));
+                let h = driver.connect(&cfg).await.unwrap();
+                driver
+                    .query(&h, "PRAGMA journal_mode=DELETE")
+                    .await
+                    .unwrap();
+                driver.disconnect(h).await.unwrap();
+            });
+        let connections = dir.join("connections.json");
+        let mut config = sqlite_config("live", Some(db.to_string_lossy().into_owned()));
+        config.read_only = true;
+        save_connection(&connections, config);
+        std::fs::set_permissions(&connections, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let anchor = ProfileAnchor::capture(DefaultProfile {
+            connections: &connections,
+            override_present: false,
+            xdg_data_home: Some(base.as_os_str()),
+            home: None,
+        })
+        .unwrap();
+        let mut adapter = LiveAdapter::with_file_repository(
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+            &dir,
+        )
+        .with_startup_diagnostics(anchor);
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 1,
+            id: "live".into()
+        }));
         poll_open(&mut adapter).expect("real read-only stock SQLite connection");
-        let id=adapter.save_dashboard_widget("Same title","SELECT '真实' AS label, -1.25 AS value").unwrap();
-        let second=adapter.save_dashboard_widget("Same title","SELECT 'Sibling' AS label, 77 AS value").unwrap();
-        assert_ne!(id,second);
-        let board=adapter.native_dashboard_board().unwrap().unwrap();
-        let exact=adapter.read_native_dashboard(&board.id).unwrap().unwrap();
-        let widget=exact.widgets.into_iter().find(|widget|
-            widget.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:id}).unwrap();
-        let request=RunRequest{board_id:board.id,widget_id:widget.id,workflow_id:widget.workflow_id,generation:2};
+        let id = adapter
+            .save_dashboard_widget("Same title", "SELECT '真实' AS label, -1.25 AS value")
+            .unwrap();
+        let second = adapter
+            .save_dashboard_widget("Same title", "SELECT 'Sibling' AS label, 77 AS value")
+            .unwrap();
+        assert_ne!(id, second);
+        let board = adapter.native_dashboard_board().unwrap().unwrap();
+        let exact = adapter.read_native_dashboard(&board.id).unwrap().unwrap();
+        let widget = exact
+            .widgets
+            .into_iter()
+            .find(|widget| {
+                widget.source
+                    == datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart {
+                        native_id: id,
+                    }
+            })
+            .unwrap();
+        let request = RunRequest {
+            board_id: board.id,
+            widget_id: widget.id,
+            workflow_id: widget.workflow_id,
+            generation: 2,
+        };
         assert!(adapter.supports_native_legacy_dashboard_report());
         {
             let s = adapter.session.lock().unwrap();
             assert!(s.read_only, "opened session is not read-only");
-            assert!(s.driver.as_ref().is_some_and(|d| d.supports_retained_report()), "driver did not advertise report capability");
-            assert!(s.retained_report_source.is_some(), "driver did not retain the actual open source");
-            assert!(s.opened_report_profile.is_some(), "profile ticket was not bound to the actual open");
-            assert!(QueuedSqlAdmission::snapshot(&s).is_some() && s.database.is_some(), "SQL session ownership missing");
+            assert!(
+                s.driver
+                    .as_ref()
+                    .is_some_and(|d| d.supports_retained_report()),
+                "driver did not advertise report capability"
+            );
+            assert!(
+                s.retained_report_source.is_some(),
+                "driver did not retain the actual open source"
+            );
+            assert!(
+                s.opened_report_profile.is_some(),
+                "profile ticket was not bound to the actual open"
+            );
+            assert!(
+                QueuedSqlAdmission::snapshot(&s).is_some() && s.database.is_some(),
+                "SQL session ownership missing"
+            );
         }
-        assert!(adapter.dashboard_store.legacy_report_cached_shape(&request), "saved widget shape unavailable");
+        assert!(
+            adapter.dashboard_store.legacy_report_cached_shape(&request),
+            "saved widget shape unavailable"
+        );
         assert!(adapter.native_legacy_dashboard_report_available(&request));
-        assert!(!adapter.begin_job(AdapterJob::WidgetBars{generation:2,id}),"unbound fallback unavailable in opt-in");
-        let wrong=RunRequest{widget_id:uuid::Uuid::new_v4().to_string(),..request.clone()};
+        assert!(
+            !adapter.begin_job(AdapterJob::WidgetBars { generation: 2, id }),
+            "unbound fallback unavailable in opt-in"
+        );
+        let wrong = RunRequest {
+            widget_id: uuid::Uuid::new_v4().to_string(),
+            ..request.clone()
+        };
         assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(wrong)));
-        let bytes=std::fs::read(&db).unwrap();
+        let bytes = std::fs::read(&db).unwrap();
         assert!(adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())));
         assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())));
-        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(3);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         'result: loop {
             for answer in adapter.poll_jobs() {
-                if let AdapterDelivery::NativeLegacyDashboardReportRan{request:actual,result}=answer {
-                    assert_eq!(actual,request);
-                    assert_eq!(result,Ok(vec![ReportRow{label:"真实".into(),value:ReportNumber::Real(-1.25)}]));
+                if let AdapterDelivery::NativeLegacyDashboardReportRan {
+                    request: actual,
+                    result,
+                } = answer
+                {
+                    assert_eq!(actual, request);
+                    assert_eq!(
+                        result,
+                        Ok(vec![ReportRow {
+                            label: "真实".into(),
+                            value: ReportNumber::Real(-1.25)
+                        }])
+                    );
                     break 'result;
                 }
             }
-            assert!(std::time::Instant::now()<deadline,"real exact report queue timed out");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "real exact report queue timed out"
+            );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())),"same request cannot rerun");
-        assert!(std::fs::read(&db).unwrap()==bytes,"the explicit report changed database bytes");
-        let histories = || ["query-history.json","workflow-run-history.json"].map(|name| {
-            match std::fs::read(dir.join(name)) {
-                Ok(bytes) => Some(bytes),
-                Err(e) if e.kind()==std::io::ErrorKind::NotFound => None,
-                Err(e) => panic!("unexpected history read error: {e}"),
-            }
-        });
-        let history_before=histories();
+        assert!(
+            !adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone())),
+            "same request cannot rerun"
+        );
+        assert!(
+            std::fs::read(&db).unwrap() == bytes,
+            "the explicit report changed database bytes"
+        );
+        let histories = || {
+            ["query-history.json", "workflow-run-history.json"].map(|name| {
+                match std::fs::read(dir.join(name)) {
+                    Ok(bytes) => Some(bytes),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => panic!("unexpected history read error: {e}"),
+                }
+            })
+        };
+        let history_before = histories();
         // One real open remains active. Replace its database *at the same
         // pathname* with an identical copy: equal bytes are NOT identity.
-        let original=dir.join("live-original.db");
-        std::fs::rename(&db,&original).unwrap();
-        std::fs::copy(&original,&db).unwrap();
-        let replaced=RunRequest{generation:3,..request.clone()};
+        let original = dir.join("live-original.db");
+        std::fs::rename(&db, &original).unwrap();
+        std::fs::copy(&original, &db).unwrap();
+        let replaced = RunRequest {
+            generation: 3,
+            ..request.clone()
+        };
         assert!(adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(replaced.clone())));
-        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(3);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         'refused: loop {
             for answer in adapter.poll_jobs() {
-                if let AdapterDelivery::NativeLegacyDashboardReportRan{request:actual,result}=answer {
-                    assert_eq!(actual,replaced);
-                    assert!(result.is_err(),"replacement must never deliver rows");
+                if let AdapterDelivery::NativeLegacyDashboardReportRan {
+                    request: actual,
+                    result,
+                } = answer
+                {
+                    assert_eq!(actual, replaced);
+                    assert!(result.is_err(), "replacement must never deliver rows");
                     break 'refused;
                 }
             }
-            assert!(std::time::Instant::now()<deadline,"replaced source reply timed out");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "replaced source reply timed out"
+            );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert_eq!(histories(),history_before);
+        assert_eq!(histories(), history_before);
         // Restore the original inode, isolate the second case: an independent
         // writer switches the same public profile ID to a different file
         // while the originally opened A handle and its generation remain live.
-        std::fs::rename(&original,&db).unwrap();
-        let other=dir.join("other.db");
-        std::fs::copy(&db,&other).unwrap();
-        let mut changed=sqlite_config("live",Some(other.to_string_lossy().into_owned()));
-        changed.read_only=true;
-        save_connection(&connections,changed);
-        assert!(!adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(
-            RunRequest{generation:4,..request})),"reassigned profile must not enqueue or silently reconnect");
-        assert!(!adapter.poll_jobs().iter().any(|d|matches!(d,AdapterDelivery::NativeLegacyDashboardReportRan{..})));
-        assert_eq!(histories(),history_before);
+        std::fs::rename(&original, &db).unwrap();
+        let other = dir.join("other.db");
+        std::fs::copy(&db, &other).unwrap();
+        let mut changed = sqlite_config("live", Some(other.to_string_lossy().into_owned()));
+        changed.read_only = true;
+        save_connection(&connections, changed);
+        assert!(
+            !adapter.begin_job(AdapterJob::RunNativeLegacyDashboardReport(RunRequest {
+                generation: 4,
+                ..request
+            })),
+            "reassigned profile must not enqueue or silently reconnect"
+        );
+        assert!(!adapter
+            .poll_jobs()
+            .iter()
+            .any(|d| matches!(d, AdapterDelivery::NativeLegacyDashboardReportRan { .. })));
+        assert_eq!(histories(), history_before);
     }
 
-    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
     #[test]
-    fn integer_table_live_queue_publishes_reopens_and_revokes_display() { integer_display_case(false); }
+    fn integer_table_live_queue_publishes_reopens_and_revokes_display() {
+        integer_display_case(false);
+    }
 
-    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
     #[test]
     #[ignore = "wall-clock continuity across the 60-second execution authority deadline"]
-    fn integer_table_archived_display_outlives_run_authority() { integer_display_case(true); }
+    fn integer_table_archived_display_outlives_run_authority() {
+        integer_display_case(true);
+    }
 
-    #[cfg(all(target_os="linux", feature="native-legacy-dashboard-report", feature="native-workflow-widget-run"))]
-    fn integer_display_case(wait_for_expiry:bool) {
-        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
-        use datazen_ui_api::native_dashboard_integer_table::{Action,Outcome,ReportScalar::{Integer, Null, Real, Text},Target};
+    #[cfg(all(
+        target_os = "linux",
+        feature = "native-legacy-dashboard-report",
+        feature = "native-workflow-widget-run"
+    ))]
+    fn integer_display_case(wait_for_expiry: bool) {
+        use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
+        use datazen_ui_api::native_dashboard_integer_table::{
+            Action, Outcome,
+            ReportScalar::{Integer, Null, Real, Text},
+            Target,
+        };
         use datazen_ui_api::native_dashboard_sql_add::Request;
         use std::os::unix::fs::PermissionsExt;
-        fn act(a:&mut LiveAdapter,t:&Target,op:Action)->Outcome{
-            assert!(a.begin_native_dashboard_integer_table(t,op.clone()),"explicit action refused: {op:?}");
-            let end=std::time::Instant::now()+std::time::Duration::from_secs(5);
-            loop {a.poll_jobs();
-                if let Some((target,actual,result))=a.poll_native_dashboard_integer_table(){
-                    assert_eq!((&target,&actual),(t,&op)); return result;
+        fn act(a: &mut LiveAdapter, t: &Target, op: Action) -> Outcome {
+            assert!(
+                a.begin_native_dashboard_integer_table(t, op.clone()),
+                "explicit action refused: {op:?}"
+            );
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                a.poll_jobs();
+                if let Some((target, actual, result)) = a.poll_native_dashboard_integer_table() {
+                    assert_eq!((&target, &actual), (t, &op));
+                    return result;
                 }
-                assert!(std::time::Instant::now()<end,"queue timeout");
+                assert!(std::time::Instant::now() < end, "queue timeout");
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         }
-        let tmp=tempfile::tempdir().unwrap();let base=tmp.path().canonicalize().unwrap();let dir=base.join("datazen-native");
-        std::fs::create_dir(&dir).unwrap();std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
-        let db=dir.join("fixture.db");let c=rusqlite::Connection::open(&db).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let dir = base.join("datazen-native");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let db = dir.join("fixture.db");
+        let c = rusqlite::Connection::open(&db).unwrap();
         c.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE items (id INTEGER PRIMARY KEY, qty ANY, fee ANY) STRICT;
-            INSERT INTO items VALUES(1,NULL,9223372036854775807),(2,-7.25,'原始')").unwrap();drop(c);
-        let connections=dir.join("connections.json");
-        let mut config=sqlite_config("live",Some(db.to_string_lossy().into_owned()));config.read_only=true;
-        save_connection(&connections,config);std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
-        let open=||{
-            let anchor=ProfileAnchor::capture(DefaultProfile{connections:&connections,override_present:false,
-                xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
-            let mut a=LiveAdapter::with_file_repository(Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir)
-                .with_startup_diagnostics(anchor);
-            assert!(a.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));poll_open(&mut a).unwrap();a
+            INSERT INTO items VALUES(1,NULL,9223372036854775807),(2,-7.25,'原始')").unwrap();
+        drop(c);
+        let connections = dir.join("connections.json");
+        let mut config = sqlite_config("live", Some(db.to_string_lossy().into_owned()));
+        config.read_only = true;
+        save_connection(&connections, config);
+        std::fs::set_permissions(&connections, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let open = || {
+            let anchor = ProfileAnchor::capture(DefaultProfile {
+                connections: &connections,
+                override_present: false,
+                xdg_data_home: Some(base.as_os_str()),
+                home: None,
+            })
+            .unwrap();
+            let mut a = LiveAdapter::with_file_repository(
+                Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+                &dir,
+            )
+            .with_startup_diagnostics(anchor);
+            assert!(a.begin_job(AdapterJob::OpenConnection {
+                generation: 1,
+                id: "live".into()
+            }));
+            poll_open(&mut a).unwrap();
+            a
         };
-        let mut a=open();
-        let board=a.create_first_native_dashboard("Reports").unwrap();
-        let p=a.prepare_native_dashboard_sql_add(&board.id).unwrap();
-        let widget=a.save_native_dashboard_sql_add(Request{lease:p.lease,board_id:p.board_id,connection_id:p.connection_id,
-            database:p.database_options.default.unwrap(),
-            sql:"SELECT id, qty, fee FROM items ORDER BY id ASC LIMIT 12".into(),title:Some("Saved table".into()),
-            view_mode:datazen_ui_api::dashboard_types::ViewMode::Table,chart_config:None}).unwrap();
-        let saved=a.read_native_dashboard(&board.id).unwrap().unwrap();
-        let w=saved.widgets.iter().find(|w|w.id==widget).unwrap();
-        let target=Target{board:board.id,widget,workflow:w.workflow_id.clone()};
+        let mut a = open();
+        let board = a.create_first_native_dashboard("Reports").unwrap();
+        let p = a.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        let widget = a
+            .save_native_dashboard_sql_add(Request {
+                lease: p.lease,
+                board_id: p.board_id,
+                connection_id: p.connection_id,
+                database: p.database_options.default.unwrap(),
+                sql: "SELECT id, qty, fee FROM items ORDER BY id ASC LIMIT 12".into(),
+                title: Some("Saved table".into()),
+                view_mode: datazen_ui_api::dashboard_types::ViewMode::Table,
+                chart_config: None,
+            })
+            .unwrap();
+        let saved = a.read_native_dashboard(&board.id).unwrap().unwrap();
+        let w = saved.widgets.iter().find(|w| w.id == widget).unwrap();
+        let target = Target {
+            board: board.id,
+            widget,
+            workflow: w.workflow_id.clone(),
+        };
         assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.is_empty()));
-        let Outcome::Published(id)=act(&mut a,&target,Action::Run) else{panic!("no published run")};
-        drop(a);let mut a=open();
+        let Outcome::Published(id) = act(&mut a, &target, Action::Run) else {
+            panic!("no published run")
+        };
+        drop(a);
+        let mut a = open();
         // Change live row values in-place; archived detail must not reread this query.
-        let c=rusqlite::Connection::open(&db).unwrap();c.execute("UPDATE items SET qty=123 WHERE id=2",[]).unwrap();drop(c);
-        let Outcome::History(v)=act(&mut a,&target,Action::History) else{panic!("no history")};
-        assert_eq!(v.len(),1);assert_eq!(v[0].execution,id);assert_eq!(v[0].row_count,2);
-        let Outcome::ScalarDetail(table)=act(&mut a,&target,Action::Detail(id.clone())) else{panic!("no detail")};
-        assert_eq!(table.columns,["id","qty","fee"]);assert_eq!(table.rows,
-            [vec![Integer(1),Null,Integer(i64::MAX)],vec![Integer(2),Real(-7.25),Text("原始".into())]]);
-        let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
-        assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute("UPDATE items SET qty=123 WHERE id=2", [])
+            .unwrap();
+        drop(c);
+        let Outcome::History(v) = act(&mut a, &target, Action::History) else {
+            panic!("no history")
+        };
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].execution, id);
+        assert_eq!(v[0].row_count, 2);
+        let Outcome::ScalarDetail(table) = act(&mut a, &target, Action::Detail(id.clone())) else {
+            panic!("no detail")
+        };
+        assert_eq!(table.columns, ["id", "qty", "fee"]);
+        assert_eq!(
+            table.rows,
+            [
+                vec![Integer(1), Null, Integer(i64::MAX)],
+                vec![Integer(2), Real(-7.25), Text("原始".into())]
+            ]
+        );
+        let lease = a
+            .native_dashboard_integer_table_display_lease(&target)
+            .unwrap();
+        assert!(a.native_dashboard_integer_table_display_current(&target, &lease));
         if wait_for_expiry {
             std::thread::sleep(std::time::Duration::from_secs(61));
-            assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
+            assert!(a.native_dashboard_integer_table_display_current(&target, &lease));
         }
-        a.release_native_dashboard_integer_display(&target,&lease);
-        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        a.release_native_dashboard_integer_display(&target, &lease);
+        assert!(!a.native_dashboard_integer_table_display_current(&target, &lease));
         assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
-        let next=a.native_dashboard_integer_table_display_lease(&target).unwrap();
-        a.release_native_dashboard_integer_display(&target,&lease);
-        let lease=next;
-        assert!(a.native_dashboard_integer_table_display_current(&target,&lease));
-        let recipe=dir.join("workflows.json");let recipe_backup=dir.join("old-workflows");
-        std::fs::rename(&recipe,&recipe_backup).unwrap();std::fs::copy(&recipe_backup,&recipe).unwrap();
-        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
-        std::fs::rename(&recipe_backup,&recipe).unwrap();
-        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
+        let next = a
+            .native_dashboard_integer_table_display_lease(&target)
+            .unwrap();
+        a.release_native_dashboard_integer_display(&target, &lease);
+        let lease = next;
+        assert!(a.native_dashboard_integer_table_display_current(&target, &lease));
+        let recipe = dir.join("workflows.json");
+        let recipe_backup = dir.join("old-workflows");
+        std::fs::rename(&recipe, &recipe_backup).unwrap();
+        std::fs::copy(&recipe_backup, &recipe).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target, &lease));
+        std::fs::rename(&recipe_backup, &recipe).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target, &lease));
         assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
-        let lease=a.native_dashboard_integer_table_display_lease(&target).unwrap();
-        let old=dir.join("original.db");std::fs::rename(&db,&old).unwrap();std::fs::copy(&old,&db).unwrap();
-        assert!(!a.native_dashboard_integer_table_display_current(&target,&lease));
-        assert!(!a.begin_native_dashboard_integer_table(&target,Action::Detail(id)));
+        let lease = a
+            .native_dashboard_integer_table_display_lease(&target)
+            .unwrap();
+        let old = dir.join("original.db");
+        std::fs::rename(&db, &old).unwrap();
+        std::fs::copy(&old, &db).unwrap();
+        assert!(!a.native_dashboard_integer_table_display_current(&target, &lease));
+        assert!(!a.begin_native_dashboard_integer_table(&target, Action::Detail(id)));
     }
 
     // Test-only addition to live.rs's tests module; run the existing exact host owner target.
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     #[test]
     fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
-        use crate::startup_diagnostics_consent::{DefaultProfile,ProfileAnchor};
-        use datazen_ui::{app_poll,AppState,view};
-        use rune::{Env,Runtime};
+        use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
+        use datazen_ui::{app_poll, view, AppState};
+        use rune::{Env, Runtime};
         use std::os::unix::fs::PermissionsExt;
         fn click(rt: &mut Runtime<AppState>, key: &str) {
-            for _ in 0..24 { rt.frame(1.0/60.0); }
-            let (x,y)=rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
-            rt.pointer_move(x,y);
-            rt.frame(1.0/60.0);
-            rt.pointer_down(x,y);
-            rt.pointer_up(x,y);
-            for _ in 0..8 { rt.frame(1.0/60.0); }
+            for _ in 0..24 {
+                rt.frame(1.0 / 60.0);
+            }
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..8 {
+                rt.frame(1.0 / 60.0);
+            }
         }
         fn wait(rt: &mut Runtime<AppState>, key: &str) {
-            let end=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while rt.find(key).is_none() {
-                rt.frame(1.0/60.0);
-                assert!(std::time::Instant::now()<end,"unmounted result {key}");
+                rt.frame(1.0 / 60.0);
+                assert!(std::time::Instant::now() < end, "unmounted result {key}");
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            for _ in 0..8 {rt.frame(1.0/60.0);}
+            for _ in 0..8 {
+                rt.frame(1.0 / 60.0);
+            }
         }
-        for size in [(960.0,640.0),(1440.0,900.0)] {
-            let scratch=tempfile::tempdir().unwrap();
-            let base=scratch.path().canonicalize().unwrap();
-            let dir=base.join("datazen-native");
+        for size in [(960.0, 640.0), (1440.0, 900.0)] {
+            let scratch = tempfile::tempdir().unwrap();
+            let base = scratch.path().canonicalize().unwrap();
+            let dir = base.join("datazen-native");
             std::fs::create_dir(&dir).unwrap();
-            std::fs::set_permissions(&dir,std::fs::Permissions::from_mode(0o700)).unwrap();
-            let db=dir.join("live.db");
-            let seed=rusqlite::Connection::open(&db).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let db = dir.join("live.db");
+            let seed = rusqlite::Connection::open(&db).unwrap();
             seed.execute_batch("PRAGMA journal_mode=DELETE;
                 CREATE TABLE legacy_report_values (id INTEGER PRIMARY KEY,label TEXT NOT NULL,value ANY NOT NULL) STRICT;
                 INSERT INTO legacy_report_values VALUES (1,'Same',-3.25),(2,'Same',2),(3,'零',0),(4,'🧪 integer',9007199254740993);").unwrap();
             drop(seed);
-            let connections=dir.join("connections.json");
-            let mut cfg=sqlite_config("live",Some(db.to_string_lossy().into_owned()));
-            cfg.read_only=true;
-            save_connection(&connections,cfg);
-            std::fs::set_permissions(&connections,std::fs::Permissions::from_mode(0o600)).unwrap();
-            let anchor=ProfileAnchor::capture(DefaultProfile {connections:&connections,
-                override_present:false,xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
-            let mut adapter=LiveAdapter::with_file_repository(
-                Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir).with_startup_diagnostics(anchor);
-            assert!(adapter.begin_job(AdapterJob::OpenConnection{generation:1,id:"live".into()}));
+            let connections = dir.join("connections.json");
+            let mut cfg = sqlite_config("live", Some(db.to_string_lossy().into_owned()));
+            cfg.read_only = true;
+            save_connection(&connections, cfg);
+            std::fs::set_permissions(&connections, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let anchor = ProfileAnchor::capture(DefaultProfile {
+                connections: &connections,
+                override_present: false,
+                xdg_data_home: Some(base.as_os_str()),
+                home: None,
+            })
+            .unwrap();
+            let mut adapter = LiveAdapter::with_file_repository(
+                Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+                &dir,
+            )
+            .with_startup_diagnostics(anchor);
+            assert!(adapter.begin_job(AdapterJob::OpenConnection {
+                generation: 1,
+                id: "live".into()
+            }));
             poll_open(&mut adapter).expect("actual named read-only SQLite connection");
             let id=adapter.save_dashboard_widget("Same title",
                 r#"SELECT "label" AS label, "value" AS value FROM main."legacy_report_values" ORDER BY 1, 2 LIMIT 4"#).unwrap();
-            let sibling=adapter.save_dashboard_widget("Same title","SELECT 'Sibling' AS label, 77 AS value").unwrap();
-            assert_ne!(id,sibling);
-            let original=std::fs::read(&db).unwrap();
-            let board=std::fs::read(dir.join("dashboards.json")).unwrap();
-            let board_info=adapter.native_dashboard_board().unwrap().unwrap();
-            let selected_widget=adapter.read_native_dashboard(&board_info.id).unwrap().unwrap().widgets
-                .into_iter().find(|w| w.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:id}).unwrap().id;
-            let opt_in=adapter.supports_native_legacy_dashboard_report();
-            assert_eq!(opt_in,cfg!(feature="native-legacy-dashboard-report"));
-    
-            let mut rt=Runtime::new(AppState::default(),view,size,Env{system_dark:false,scale:1.0});
-            rt.state.desktop=Box::new(adapter);
-            rt.poll=Some(app_poll);
-            click(&mut rt,"rail-dashboards");
-            let selected=format!("dashboard-legacy-run-{id}");
-            let other=format!("dashboard-legacy-run-{sibling}");
+            let sibling = adapter
+                .save_dashboard_widget("Same title", "SELECT 'Sibling' AS label, 77 AS value")
+                .unwrap();
+            assert_ne!(id, sibling);
+            let original = std::fs::read(&db).unwrap();
+            let board = std::fs::read(dir.join("dashboards.json")).unwrap();
+            let board_info = adapter.native_dashboard_board().unwrap().unwrap();
+            let selected_widget = adapter
+                .read_native_dashboard(&board_info.id)
+                .unwrap()
+                .unwrap()
+                .widgets
+                .into_iter()
+                .find(|w| {
+                    w.source
+                        == datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart {
+                            native_id: id,
+                        }
+                })
+                .unwrap()
+                .id;
+            let opt_in = adapter.supports_native_legacy_dashboard_report();
+            assert_eq!(opt_in, cfg!(feature = "native-legacy-dashboard-report"));
+
+            let mut rt = Runtime::new(
+                AppState::default(),
+                view,
+                size,
+                Env {
+                    system_dark: false,
+                    scale: 1.0,
+                },
+            );
+            rt.state.desktop = Box::new(adapter);
+            rt.poll = Some(app_poll);
+            click(&mut rt, "rail-dashboards");
+            let selected = format!("dashboard-legacy-run-{id}");
+            let other = format!("dashboard-legacy-run-{sibling}");
             if opt_in {
                 assert!(rt.find(&format!("{selected}-idle")).is_some());
                 assert!(rt.find(&format!("{other}-idle")).is_some());
                 assert!(rt.find(&format!("{selected}-output-rows")).is_none());
                 // A real selected card (two deliberately share a title) opens the
                 // title-only drawer. Cancel must not trigger Test/Run or write history.
-                let edit=format!("dashboard-widget-title-edit-{selected_widget}");
-                let history = || ["query-history.json","workflow-run-history.json","workflows.json"]
+                let edit = format!("dashboard-widget-title-edit-{selected_widget}");
+                let history = || {
+                    [
+                        "query-history.json",
+                        "workflow-run-history.json",
+                        "workflows.json",
+                    ]
                     .map(|name| match std::fs::read(dir.join(name)) {
                         Ok(bytes) => Some(bytes),
-                        Err(e) if e.kind()==std::io::ErrorKind::NotFound => None,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                         Err(e) => panic!("fixture read failed: {e}"),
-                    });
+                    })
+                };
                 let history_before = history();
-                click(&mut rt,&edit);
-                wait(&mut rt,"dashboard-widget-title-input");
-                click(&mut rt,"dashboard-widget-title-cancel");
+                click(&mut rt, &edit);
+                wait(&mut rt, "dashboard-widget-title-input");
+                click(&mut rt, "dashboard-widget-title-cancel");
                 assert!(rt.find("dashboard-widget-title-input").is_none());
                 assert!(rt.find(&format!("{selected}-idle")).is_some());
                 assert!(rt.find(&format!("{other}-idle")).is_some());
                 assert_eq!(history(), history_before);
-                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board);
-                assert_eq!(std::fs::read(&db).unwrap(),original);
-                click(&mut rt,&edit);
-                wait(&mut rt,"dashboard-widget-title-input");
+                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(), board);
+                assert_eq!(std::fs::read(&db).unwrap(), original);
+                click(&mut rt, &edit);
+                wait(&mut rt, "dashboard-widget-title-input");
                 rt.ime(rune::Ime::Commit("Renamed proof".into()));
-                for _ in 0..8 { rt.frame(1.0/60.0); }
-                click(&mut rt,"dashboard-widget-title-save");
+                for _ in 0..8 {
+                    rt.frame(1.0 / 60.0);
+                }
+                click(&mut rt, "dashboard-widget-title-save");
                 assert!(rt.find("dashboard-widget-title-input").is_none());
-                let edited_board_bytes=std::fs::read(dir.join("dashboards.json")).unwrap();
-                let edited: serde_json::Value=serde_json::from_slice(&edited_board_bytes).unwrap();
-                let prior: serde_json::Value=serde_json::from_slice(&board).unwrap();
-                let updated=edited["widgets"].as_array().unwrap();
-                let mut title=String::new();
-                for (after,before) in updated.iter().zip(prior["widgets"].as_array().unwrap()) {
-                    if before["id"].as_str()==Some(selected_widget.as_str()) {
-                        title=after["title"].as_str().unwrap().to_owned();
-                        assert!(title.contains("Renamed proof"),"typed title did not reach store");
-                        let mut actual=after.clone();
-                        actual["title"]=before["title"].clone();
-                        actual["updatedAt"]=before["updatedAt"].clone();
-                        assert_eq!(&actual,before);
-                    } else { assert_eq!(after,before); }
+                let edited_board_bytes = std::fs::read(dir.join("dashboards.json")).unwrap();
+                let edited: serde_json::Value =
+                    serde_json::from_slice(&edited_board_bytes).unwrap();
+                let prior: serde_json::Value = serde_json::from_slice(&board).unwrap();
+                let updated = edited["widgets"].as_array().unwrap();
+                let mut title = String::new();
+                for (after, before) in updated.iter().zip(prior["widgets"].as_array().unwrap()) {
+                    if before["id"].as_str() == Some(selected_widget.as_str()) {
+                        title = after["title"].as_str().unwrap().to_owned();
+                        assert!(
+                            title.contains("Renamed proof"),
+                            "typed title did not reach store"
+                        );
+                        let mut actual = after.clone();
+                        actual["title"] = before["title"].clone();
+                        actual["updatedAt"] = before["updatedAt"].clone();
+                        assert_eq!(&actual, before);
+                    } else {
+                        assert_eq!(after, before);
+                    }
                 }
                 assert!(!title.is_empty());
-                assert!(rt.elements().iter().any(|e| !e.exiting && e.text.as_deref()==Some(title.as_str())));
-                assert_eq!(history(),history_before);
-                assert_eq!(std::fs::read(&db).unwrap(),original);
+                assert!(rt
+                    .elements()
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some(title.as_str())));
+                assert_eq!(history(), history_before);
+                assert_eq!(std::fs::read(&db).unwrap(), original);
                 assert!(rt.find(&format!("{selected}-idle")).is_some());
                 assert!(rt.find(&format!("{other}-idle")).is_some());
-                click(&mut rt,&selected);
-                wait(&mut rt,&format!("{selected}-output-row-3-value"));
-                let els=rt.elements();
-                let render=|index:usize,part:&str| {
-                    let key=format!("{selected}-output-row-{index}-{part}");
-                    els.iter().find(|e| !e.exiting && e.key.as_deref()==Some(key.as_str()))
-                        .and_then(|e| e.text.as_deref()).expect("actual mounted text")
+                click(&mut rt, &selected);
+                wait(&mut rt, &format!("{selected}-output-row-3-value"));
+                let els = rt.elements();
+                let render = |index: usize, part: &str| {
+                    let key = format!("{selected}-output-row-{index}-{part}");
+                    els.iter()
+                        .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+                        .and_then(|e| e.text.as_deref())
+                        .expect("actual mounted text")
                 };
-                for (i,(name,value)) in [("Same","-3.25"),("Same","2"),("零","0"),
-                    ("🧪 integer","9007199254740993")].into_iter().enumerate() {
-                    assert_eq!(render(i,"label"),name);
-                    assert_eq!(render(i,"value"),value);
+                for (i, (name, value)) in [
+                    ("Same", "-3.25"),
+                    ("Same", "2"),
+                    ("零", "0"),
+                    ("🧪 integer", "9007199254740993"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    assert_eq!(render(i, "label"), name);
+                    assert_eq!(render(i, "value"), value);
                 }
-                assert!(rt.find(&format!("{other}-idle")).is_some(),"same-title sibling must not run");
-                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),edited_board_bytes);
+                assert!(
+                    rt.find(&format!("{other}-idle")).is_some(),
+                    "same-title sibling must not run"
+                );
+                assert_eq!(
+                    std::fs::read(dir.join("dashboards.json")).unwrap(),
+                    edited_board_bytes
+                );
                 drop(rt);
-                let anchor=ProfileAnchor::capture(DefaultProfile {connections:&connections,
-                    override_present:false,xdg_data_home:Some(base.as_os_str()),home:None}).unwrap();
-                let adapter=LiveAdapter::with_file_repository(
-                    Arc::new(FileConnectionRepository::open(&connections).unwrap()),&dir).with_startup_diagnostics(anchor);
-                rt=Runtime::new(AppState::default(),view,size,Env{system_dark:false,scale:1.0});
-                rt.state.desktop=Box::new(adapter);
-                rt.poll=Some(app_poll);
-                click(&mut rt,"rail-dashboards");
-                let mounted=rt.elements();
-                assert!(mounted.iter().any(|e| !e.exiting && e.text.as_deref()==Some(title.as_str())));
-                assert!(mounted.iter().any(|e| !e.exiting && e.text.as_deref()==Some("Same title")));
+                let anchor = ProfileAnchor::capture(DefaultProfile {
+                    connections: &connections,
+                    override_present: false,
+                    xdg_data_home: Some(base.as_os_str()),
+                    home: None,
+                })
+                .unwrap();
+                let adapter = LiveAdapter::with_file_repository(
+                    Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+                    &dir,
+                )
+                .with_startup_diagnostics(anchor);
+                rt = Runtime::new(
+                    AppState::default(),
+                    view,
+                    size,
+                    Env {
+                        system_dark: false,
+                        scale: 1.0,
+                    },
+                );
+                rt.state.desktop = Box::new(adapter);
+                rt.poll = Some(app_poll);
+                click(&mut rt, "rail-dashboards");
+                let mounted = rt.elements();
+                assert!(mounted
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some(title.as_str())));
+                assert!(mounted
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some("Same title")));
                 assert!(rt.find(&format!("{selected}-output-rows")).is_none());
-                assert_eq!(history(),history_before);
+                assert_eq!(history(), history_before);
             } else {
-                assert!(rt.find(&selected).is_none(),"ordinary Basic does not enable this opt-in");
-                wait(&mut rt,&format!("widget-chart-{sibling}"));
-                wait(&mut rt,&format!("widget-chart-{id}"));
-                assert!(rt.find(&format!("widget-chart-{id}")).is_some(),
-                    "ordinary Basic's old report still functions");
+                assert!(
+                    rt.find(&selected).is_none(),
+                    "ordinary Basic does not enable this opt-in"
+                );
+                wait(&mut rt, &format!("widget-chart-{sibling}"));
+                wait(&mut rt, &format!("widget-chart-{id}"));
+                assert!(
+                    rt.find(&format!("widget-chart-{id}")).is_some(),
+                    "ordinary Basic's old report still functions"
+                );
             }
-            assert_eq!(std::fs::read(&db).unwrap(),original,"real read-only DB bytes unchanged");
+            assert_eq!(
+                std::fs::read(&db).unwrap(),
+                original,
+                "real read-only DB bytes unchanged"
+            );
             if !opt_in {
-                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(),board);
+                assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(), board);
             }
-            eprintln!("Dashboard mounted Light {}x{} opt_in={opt_in} real exact row",size.0,size.1);
+            eprintln!(
+                "Dashboard mounted Light {}x{} opt_in={opt_in} real exact row",
+                size.0, size.1
+            );
         }
     }
 
@@ -11590,11 +16424,19 @@ mod tests {
         let before = std::fs::read(&store_path).unwrap();
         for profile in ["known", "missing", "invalid"] {
             let result = futures_executor::block_on(open_connection(
-                &service, &registry, &session, &schemas, &mut Default::default(), profile, 1,
+                None,
+                &service,
+                root.path(),
+                &registry,
+                &session,
+                &schemas,
+                &mut Default::default(),
+                profile,
+                1,
             ));
             assert_eq!(
                 result.unwrap_err(),
-                "This connection requires a saved tunnel, which Native cannot open yet."
+                "This operation cannot open the configured tunnel."
             );
             assert!(!session.lock().unwrap().is_open());
         }
@@ -11623,22 +16465,32 @@ mod tests {
         include!("live/query_tool_metadata_tests.rs");
     }
 
+    mod create_table_tests {
+        include!("live/create_table_tests.rs");
+    }
+
+    mod index_change_tests {
+        include!("live/index_change_tests.rs");
+    }
+
     /// E4: the host's registry admits the basic SKU's eleven factory ids —
     /// the static list is the host's whole driver declaration, and
     /// `available_types` answers exactly it.
     #[test]
     fn basic_admitted_registry_exposes_only_the_redis_settings_descriptor() {
         let dir = tempfile::tempdir().unwrap();
-        let repo = Arc::new(FileConnectionRepository::open(
-            &dir.path().join("connections.json"),
-        ).unwrap());
+        let repo =
+            Arc::new(FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap());
         let adapter = LiveAdapter::with_data_dir(repo, dir.path());
         let engines = adapter.available_engines();
         for id in ["redis", "postgresql", "mysql", "sqlite"] {
             assert!(engines.iter().any(|engine| engine == id), "missing {id}");
         }
         let contributions = adapter.native_driver_settings_contributions();
-        assert_eq!(contributions.as_slice(), &[super::driver_settings_contribution("redis").unwrap()]);
+        assert_eq!(
+            contributions.as_slice(),
+            &[super::native_driver_settings::admitted_contribution("redis").unwrap()]
+        );
         assert_eq!(contributions[0].entries.len(), 2);
     }
 
@@ -11676,12 +16528,21 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         let database = dir.join("live.db");
         create_sqlite_file(&database);
-        let fixture_write = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let fixture_write = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         fixture_write.block_on(async {
             let driver = datazen_driver_sqlite::factory().create();
             let config = sqlite_config("fixture", Some(database.to_string_lossy().into_owned()));
             let handle = driver.connect(&config).await.unwrap();
-            driver.execute(&handle, "ALTER TABLE users RENAME COLUMN id TO customer_number").await.unwrap();
+            driver
+                .execute(
+                    &handle,
+                    "ALTER TABLE users RENAME COLUMN id TO customer_number",
+                )
+                .await
+                .unwrap();
             driver.disconnect(handle).await.unwrap();
         });
         let before = std::fs::read(&database).unwrap();
@@ -11691,9 +16552,12 @@ mod tests {
         save_connection(&connections, config);
         std::fs::set_permissions(&connections, std::fs::Permissions::from_mode(0o600)).unwrap();
         let anchor = ProfileAnchor::capture(DefaultProfile {
-            connections: &connections, override_present: false,
-            xdg_data_home: Some(base.as_os_str()), home: None,
-        }).unwrap();
+            connections: &connections,
+            override_present: false,
+            xdg_data_home: Some(base.as_os_str()),
+            home: None,
+        })
+        .unwrap();
         let widget = uuid::Uuid::new_v4().to_string();
         let sibling = uuid::Uuid::new_v4().to_string();
         let unsupported = uuid::Uuid::new_v4().to_string();
@@ -11709,7 +16573,8 @@ steps:
     id: step
     sql: 'SELECT "customer_number" FROM main."users" ORDER BY "customer_number" ASC LIMIT 3'
 "#;
-        let unsupported_yaml = yaml.replacen("id: wf", "id: wf-unsupported", 1)
+        let unsupported_yaml = yaml
+            .replacen("id: wf", "id: wf-unsupported", 1)
             .replace("\"customer_number\"", "\"missing\"");
         let mut workflow = serde_json::json!([{"id":"wf","name":"Fixture","description":"",
             "visibility":"user","definitionYaml":yaml,"createdAt":date,"updatedAt":date},
@@ -11730,141 +16595,279 @@ steps:
                 "sortOrder":2,"createdAt":date,"updatedAt":date}]
         })).unwrap()).unwrap();
         let mut adapter = LiveAdapter::with_file_repository(
-            Arc::new(FileConnectionRepository::open(&connections).unwrap()), &dir,
-        ).with_startup_diagnostics(anchor);
-        assert!(adapter.request_native_workflow_widget_run("b", &widget, "wf").is_none());
-        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "live".into() }));
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+            &dir,
+        )
+        .with_startup_diagnostics(anchor);
+        assert!(adapter
+            .request_native_workflow_widget_run("b", &widget, "wf")
+            .is_none());
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 1,
+            id: "live".into()
+        }));
         poll_open(&mut adapter).expect("read-only SQLite opens");
-        assert!(adapter.request_native_workflow_widget_run("wrong", &widget, "wf").is_none());
-        assert!(adapter.request_native_workflow_widget_capability("wrong", &widget, "wf").is_none());
+        assert!(adapter
+            .request_native_workflow_widget_run("wrong", &widget, "wf")
+            .is_none());
+        assert!(adapter
+            .request_native_workflow_widget_capability("wrong", &widget, "wf")
+            .is_none());
         for (target, workflow_id, qualified) in [
-            (&widget, "wf", true), (&unsupported, "wf-unsupported", false),
+            (&widget, "wf", true),
+            (&unsupported, "wf-unsupported", false),
         ] {
-            let mut capability = adapter.request_native_workflow_widget_capability("b", target, workflow_id)
+            let mut capability = adapter
+                .request_native_workflow_widget_capability("b", target, workflow_id)
                 .expect("admitted saved recipe");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             loop {
                 match capability.try_recv() {
-                    Ok(value) => { assert_eq!(value, qualified); break; }
-                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) if std::time::Instant::now() < deadline =>
-                        std::thread::sleep(std::time::Duration::from_millis(10)),
+                    Ok(value) => {
+                        assert_eq!(value, qualified);
+                        break;
+                    }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+                        if std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(10))
+                    }
                     Err(error) => panic!("unexpected metadata qualification: {error}"),
                 }
             }
         }
         assert_eq!(std::fs::read(&database).unwrap(), before);
-        assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|entry|
-            entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")));
+        assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("workflow-widget-run-v2-")
+        }));
         use workflow_widget_ui::{Operation, Outcome, ProjectionTable, Target};
         fn delivered(adapter: &mut LiveAdapter, target: &Target, operation: Operation) -> Outcome {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             loop {
-                if let Some((origin, action, result)) = adapter.poll_native_dashboard_workflow_widget() {
+                if let Some((origin, action, result)) =
+                    adapter.poll_native_dashboard_workflow_widget()
+                {
                     assert_eq!(&origin, target);
                     assert_eq!(action, operation);
                     return result;
                 }
-                assert!(std::time::Instant::now() < deadline, "Dashboard UI mailbox timed out");
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Dashboard UI mailbox timed out"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
         }
-        let target = Target { board: "b".into(), widget: widget.clone(), workflow: "wf".into() };
-        let expected_scope = adapter.native_dashboard_workflow_widget_scope(&target).unwrap();
-        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(expected_scope)));
+        let target = Target {
+            board: "b".into(),
+            widget: widget.clone(),
+            workflow: "wf".into(),
+        };
+        let expected_scope = adapter
+            .native_dashboard_workflow_widget_scope(&target)
+            .unwrap();
+        assert!(!adapter
+            .begin_native_dashboard_workflow_widget(&target, Operation::Run(expected_scope)));
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Check));
-        let Outcome::Qualified(ticket) = delivered(&mut adapter, &target, Operation::Check)
-            else { panic!("explicit metadata Check should qualify this real SQLite table") };
+        let Outcome::Qualified(ticket) = delivered(&mut adapter, &target, Operation::Check) else {
+            panic!("explicit metadata Check should qualify this real SQLite table")
+        };
         assert_eq!(ticket, expected_scope);
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
         assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
-        let Outcome::Completed { execution, table } = delivered(&mut adapter, &target, Operation::Run(ticket))
-            else { panic!("explicit Run should publish and return rows") };
-        assert_eq!(table, ProjectionTable { column: "customer_number".into(), rows: vec![0, 1, 2], series: vec![] });
+        let Outcome::Completed { execution, table } =
+            delivered(&mut adapter, &target, Operation::Run(ticket))
+        else {
+            panic!("explicit Run should publish and return rows")
+        };
+        assert_eq!(
+            table,
+            ProjectionTable {
+                column: "customer_number".into(),
+                rows: vec![0, 1, 2],
+                series: vec![]
+            }
+        );
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket)));
         let Outcome::History(index) = delivered(&mut adapter, &target, Operation::History(ticket))
-            else { panic!("history must reopen real saved records") };
+        else {
+            panic!("history must reopen real saved records")
+        };
         assert_eq!(index.len(), 1);
         assert_eq!(index[0].execution, execution);
         let detail = Operation::Detail(ticket, execution.clone());
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, detail.clone()));
-        assert_eq!(delivered(&mut adapter, &target, detail),
-            Outcome::Detail { execution: execution.clone(), table: table.clone() });
+        assert_eq!(
+            delivered(&mut adapter, &target, detail),
+            Outcome::Detail {
+                execution: execution.clone(),
+                table: table.clone()
+            }
+        );
         let execution = uuid::Uuid::parse_str(&execution).unwrap();
-        let event = std::fs::read_dir(&dir).unwrap().flatten().find(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("workflow-widget-run-v2-") && name.ends_with(&format!("-{execution}.json"))
-        }).expect("actual ledger event").path();
-        let record: serde_json::Value = serde_json::from_slice(&std::fs::read(event).unwrap()).unwrap();
-        assert_eq!(record["integer_rows"], serde_json::json!([0,1,2]));
-        assert_eq!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution), Some(vec![0,1,2]));
-        let history = adapter.list_native_workflow_widget_terminals("b", &widget, "wf").unwrap();
+        let event = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("workflow-widget-run-v2-")
+                    && name.ends_with(&format!("-{execution}.json"))
+            })
+            .expect("actual ledger event")
+            .path();
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(event).unwrap()).unwrap();
+        assert_eq!(record["integer_rows"], serde_json::json!([0, 1, 2]));
+        assert_eq!(
+            adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution),
+            Some(vec![0, 1, 2])
+        );
+        let history = adapter
+            .list_native_workflow_widget_terminals("b", &widget, "wf")
+            .unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].execution, execution);
         assert_eq!(history[0].row_count, 3);
-        assert!(adapter.list_native_workflow_widget_terminals("b", &sibling, "wf").unwrap().is_empty());
-        assert!(adapter.read_native_workflow_widget_terminal("wrong", &widget, "wf", execution).is_none());
-        assert!(adapter.read_native_workflow_widget_terminal("b", &sibling, "wf", execution).is_none());
-        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", uuid::Uuid::new_v4()).is_none());
+        assert!(adapter
+            .list_native_workflow_widget_terminals("b", &sibling, "wf")
+            .unwrap()
+            .is_empty());
+        assert!(adapter
+            .read_native_workflow_widget_terminal("wrong", &widget, "wf", execution)
+            .is_none());
+        assert!(adapter
+            .read_native_workflow_widget_terminal("b", &sibling, "wf", execution)
+            .is_none());
+        assert!(adapter
+            .read_native_workflow_widget_terminal("b", &widget, "wf", uuid::Uuid::new_v4())
+            .is_none());
         assert_eq!(std::fs::read(&database).unwrap(), before);
         // Reopen from the actual stores and session, not a cached receipt.
         drop(adapter);
         let anchor = ProfileAnchor::capture(DefaultProfile {
-            connections: &connections, override_present: false,
-            xdg_data_home: Some(base.as_os_str()), home: None,
-        }).unwrap();
+            connections: &connections,
+            override_present: false,
+            xdg_data_home: Some(base.as_os_str()),
+            home: None,
+        })
+        .unwrap();
         let mut adapter = LiveAdapter::with_file_repository(
-            Arc::new(FileConnectionRepository::open(&connections).unwrap()), &dir,
-        ).with_startup_diagnostics(anchor);
-        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution).is_none());
-        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+            &dir,
+        )
+        .with_startup_diagnostics(anchor);
+        assert!(adapter
+            .read_native_workflow_widget_terminal("b", &widget, "wf", execution)
+            .is_none());
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 2,
+            id: "live".into()
+        }));
         poll_open(&mut adapter).expect("same read-only SQLite store reopens");
         assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket)));
-        assert_eq!(adapter.list_native_workflow_widget_terminals("b", &widget, "wf")
-            .unwrap().first().unwrap().execution, execution);
-        assert_eq!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution), Some(vec![0,1,2]));
+        assert_eq!(
+            adapter
+                .list_native_workflow_widget_terminals("b", &widget, "wf")
+                .unwrap()
+                .first()
+                .unwrap()
+                .execution,
+            execution
+        );
+        assert_eq!(
+            adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution),
+            Some(vec![0, 1, 2])
+        );
         // A valid UI Check must not authorize a later Run when the physical
         // file was substituted while the profile/session IDs remained stable.
         assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Check));
-        let Outcome::Qualified(ticket2) = delivered(&mut adapter, &target, Operation::Check)
-            else { panic!("original file should qualify before substitution") };
+        let Outcome::Qualified(ticket2) = delivered(&mut adapter, &target, Operation::Check) else {
+            panic!("original file should qualify before substitution")
+        };
         let parked = dir.join("parked-fixture.db");
         std::fs::rename(&database, &parked).unwrap();
         create_sqlite_file(&database);
         assert!(!adapter.native_dashboard_workflow_widget_qualified(ticket2));
         assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::Run(ticket2)));
-        assert!(!adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket2)));
-        assert!(!adapter.begin_native_dashboard_workflow_widget(&target,
-            Operation::Detail(ticket2, execution.to_string())));
+        assert!(
+            !adapter.begin_native_dashboard_workflow_widget(&target, Operation::History(ticket2))
+        );
+        assert!(!adapter.begin_native_dashboard_workflow_widget(
+            &target,
+            Operation::Detail(ticket2, execution.to_string())
+        ));
         assert_eq!(std::fs::read(&parked).unwrap(), before);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().flatten().filter(|entry|
-            entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")).count(), 1);
+        assert_eq!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("workflow-widget-run-v2-"))
+                .count(),
+            1
+        );
         std::fs::rename(&database, dir.join("substitute-fixture.db")).unwrap();
         std::fs::rename(&parked, &database).unwrap();
         workflow[0]["definitionYaml"] = format!("{yaml}\n").into();
         std::fs::write(path, serde_json::to_vec(&workflow).unwrap()).unwrap();
-        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution).is_none());
-        assert!(adapter.request_native_workflow_widget_run("b", &widget, "wf").is_none());
+        assert!(adapter
+            .read_native_workflow_widget_terminal("b", &widget, "wf", execution)
+            .is_none());
+        assert!(adapter
+            .request_native_workflow_widget_run("b", &widget, "wf")
+            .is_none());
         // Restore the original definition but replace the SQLite file
         // behind the same saved path. A new session must not inherit the result.
         drop(adapter);
         workflow[0]["definitionYaml"] = yaml.into();
-        std::fs::write(dir.join("workflows.json"), serde_json::to_vec(&workflow).unwrap()).unwrap();
+        std::fs::write(
+            dir.join("workflows.json"),
+            serde_json::to_vec(&workflow).unwrap(),
+        )
+        .unwrap();
         std::fs::rename(&database, dir.join("original.db")).unwrap();
         create_sqlite_file(&database);
         let anchor = ProfileAnchor::capture(DefaultProfile {
-            connections: &connections, override_present: false,
-            xdg_data_home: Some(base.as_os_str()), home: None,
-        }).unwrap();
+            connections: &connections,
+            override_present: false,
+            xdg_data_home: Some(base.as_os_str()),
+            home: None,
+        })
+        .unwrap();
         let mut adapter = LiveAdapter::with_file_repository(
-            Arc::new(FileConnectionRepository::open(&connections).unwrap()), &dir,
-        ).with_startup_diagnostics(anchor);
-        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 3, id: "live".into() }));
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+            &dir,
+        )
+        .with_startup_diagnostics(anchor);
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 3,
+            id: "live".into()
+        }));
         poll_open(&mut adapter).expect("same path now opens a different SQLite file");
-        assert!(adapter.list_native_workflow_widget_terminals("b", &widget, "wf").unwrap().is_empty());
-        assert!(adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution).is_none());
-        assert_eq!(std::fs::read_dir(&dir).unwrap().flatten().filter(|entry|
-            entry.file_name().to_string_lossy().starts_with("workflow-widget-run-v2-")).count(), 1);
+        assert!(adapter
+            .list_native_workflow_widget_terminals("b", &widget, "wf")
+            .unwrap()
+            .is_empty());
+        assert!(adapter
+            .read_native_workflow_widget_terminal("b", &widget, "wf", execution)
+            .is_none());
+        assert_eq!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("workflow-widget-run-v2-"))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -12408,12 +17411,50 @@ steps:
 
     #[test]
     fn basic_draft_rejects_same_id_reconnect_or_namespace_or_revision_change() {
-        let original = QueuedSqlOwner { connection:"same".into(), generation:1, handle_id:"prior".into(), pool_id:"prior".into() };
-        let successor = QueuedSqlOwner { connection:"same".into(), generation:2, handle_id:"next".into(), pool_id:"next".into() };
-        assert!(same_basic_dashboard_sql_source(&original,"main",4,Some(&original),Some("main"),4));
-        assert!(!same_basic_dashboard_sql_source(&original,"main",4,Some(&successor),Some("main"),4));
-        assert!(!same_basic_dashboard_sql_source(&original,"main",4,Some(&original),Some("other"),4));
-        assert!(!same_basic_dashboard_sql_source(&original,"main",4,Some(&original),Some("main"),5));
+        let original = QueuedSqlOwner {
+            connection: "same".into(),
+            generation: 1,
+            handle_id: "prior".into(),
+            pool_id: "prior".into(),
+        };
+        let successor = QueuedSqlOwner {
+            connection: "same".into(),
+            generation: 2,
+            handle_id: "next".into(),
+            pool_id: "next".into(),
+        };
+        assert!(same_basic_dashboard_sql_source(
+            &original,
+            "main",
+            4,
+            Some(&original),
+            Some("main"),
+            4
+        ));
+        assert!(!same_basic_dashboard_sql_source(
+            &original,
+            "main",
+            4,
+            Some(&successor),
+            Some("main"),
+            4
+        ));
+        assert!(!same_basic_dashboard_sql_source(
+            &original,
+            "main",
+            4,
+            Some(&original),
+            Some("other"),
+            4
+        ));
+        assert!(!same_basic_dashboard_sql_source(
+            &original,
+            "main",
+            4,
+            Some(&original),
+            Some("main"),
+            5
+        ));
     }
 
     #[cfg(target_os = "linux")]
@@ -12436,38 +17477,72 @@ steps:
             assert_eq!(std::fs::read(&db_path).unwrap(), original_db);
         };
 
-        let canceled = adapter.prepare_native_basic_dashboard_sql_draft(&board.id).unwrap();
+        let canceled = adapter
+            .prepare_native_basic_dashboard_sql_draft(&board.id)
+            .unwrap();
         adapter.cancel_native_basic_dashboard_sql_draft(&canceled);
-        assert!(adapter.commit_basic_dashboard_sql_draft(&canceled, "Test", not_sql).is_err());
+        assert!(adapter
+            .commit_basic_dashboard_sql_draft(&canceled, "Test", not_sql)
+            .is_err());
         assert_no_write();
 
-        let stale = adapter.prepare_native_basic_dashboard_sql_draft(&board.id).unwrap();
-        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+        let stale = adapter
+            .prepare_native_basic_dashboard_sql_draft(&board.id)
+            .unwrap();
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 2,
+            id: "live".into()
+        }));
         poll_open(&mut adapter).unwrap();
-        assert!(adapter.commit_basic_dashboard_sql_draft(&stale, "Test", not_sql)
-            .unwrap_err().contains("source changed"));
+        assert!(adapter
+            .commit_basic_dashboard_sql_draft(&stale, "Test", not_sql)
+            .unwrap_err()
+            .contains("source changed"));
         assert_no_write();
         adapter.cancel_native_basic_dashboard_sql_draft(&stale);
 
-        let lease = adapter.prepare_native_basic_dashboard_sql_draft(&board.id).unwrap();
-        let gate = std::fs::OpenOptions::new().read(true).write(true)
-            .open(dir.join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        let lease = adapter
+            .prepare_native_basic_dashboard_sql_draft(&board.id)
+            .unwrap();
+        let gate = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join(".datazen-dashboard-writer-v1.lock"))
+            .unwrap();
         gate.try_lock().unwrap();
-        assert!(adapter.commit_basic_dashboard_sql_draft(&lease, "Test", not_sql)
-            .unwrap_err().contains("preflight failed"));
+        assert!(adapter
+            .commit_basic_dashboard_sql_draft(&lease, "Test", not_sql)
+            .unwrap_err()
+            .contains("preflight failed"));
         assert_no_write();
         drop(gate);
 
-        adapter.commit_basic_dashboard_sql_draft(&lease, "Test", not_sql).unwrap();
-        assert!(adapter.commit_basic_dashboard_sql_draft(&lease, "Test", not_sql).is_err());
-        let saved = dashboard_rules::get_dashboard(&crate::dashboards::host_scope(),
-            adapter.dashboard_store.as_ref(), &board.id).unwrap();
-        let [widget] = saved.widgets.as_slice() else { panic!("exactly one report should be saved"); };
-        let recipe = futures_executor::block_on(adapter.workflows.get(&crate::dashboards::host_scope(),
-            &widget.workflow_id)).unwrap();
+        adapter
+            .commit_basic_dashboard_sql_draft(&lease, "Test", not_sql)
+            .unwrap();
+        assert!(adapter
+            .commit_basic_dashboard_sql_draft(&lease, "Test", not_sql)
+            .is_err());
+        let saved = dashboard_rules::get_dashboard(
+            &crate::dashboards::host_scope(),
+            adapter.dashboard_store.as_ref(),
+            &board.id,
+        )
+        .unwrap();
+        let [widget] = saved.widgets.as_slice() else {
+            panic!("exactly one report should be saved");
+        };
+        let recipe = futures_executor::block_on(
+            adapter
+                .workflows
+                .get(&crate::dashboards::host_scope(), &widget.workflow_id),
+        )
+        .unwrap();
         assert_eq!(recipe.database.as_deref(), Some("main"));
         assert_eq!(recipe.connection.as_deref(), Some("live"));
-        assert!(matches!(recipe.steps.as_slice(), [WorkflowStep::Query { sql, .. }] if sql == not_sql));
+        assert!(
+            matches!(recipe.steps.as_slice(), [WorkflowStep::Query { sql, .. }] if sql == not_sql)
+        );
         assert_eq!(std::fs::read(&db_path).unwrap(), original_db);
         assert!(!dir.join("workflow-run-history.json").exists());
     }
@@ -12479,29 +17554,49 @@ steps:
         let dir = scratch.path();
         let mut adapter = opened_adapter(dir);
         let a = adapter.create_first_native_dashboard("A/default").unwrap();
-        adapter.save_dashboard_widget("A kept", "SELECT 'A' AS label, 1 AS value").unwrap();
+        adapter
+            .save_dashboard_widget("A kept", "SELECT 'A' AS label, 1 AS value")
+            .unwrap();
         let scope = crate::dashboards::host_scope();
-        let mut b = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id).unwrap();
+        let mut b = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id)
+            .unwrap();
         b.id = "48ad585e-a70b-4fb8-8906-2948e3c9df8f".to_owned();
         b.name = "B/selected".into();
         b.widgets.clear();
         let b_id = b.id.clone();
         dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), b).unwrap();
-        let host = crate::dashboards::HostWidgets::new(Arc::clone(&adapter.workflows), Arc::clone(&adapter.dashboard_store))
-            .with_report_database(Some("main".into()));
+        let host = crate::dashboards::HostWidgets::new(
+            Arc::clone(&adapter.workflows),
+            Arc::clone(&adapter.dashboard_store),
+        )
+        .with_report_database(Some("main".into()));
         let original_b = futures_executor::block_on(create_widget_from_sql(
-            &scope, &host, &b_id, "live", "SELECT 'B' AS label, 2 AS value",
-            Some("B kept".into()), ViewMode::Chart, None,
-        )).unwrap();
+            &scope,
+            &host,
+            &b_id,
+            "live",
+            "SELECT 'B' AS label, 2 AS value",
+            Some("B kept".into()),
+            ViewMode::Chart,
+            None,
+        ))
+        .unwrap();
         drop(host);
         let board_path = dir.join("dashboards.json");
         let recipes = dir.join("workflows.json");
-        let read_board = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&board_path).unwrap()).unwrap();
+        let read_board = || {
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&board_path).unwrap())
+                .unwrap()
+        };
         let before = read_board();
         let before_recipes = std::fs::read(&recipes).unwrap();
         let before_db = std::fs::read(dir.join("live.db")).unwrap();
-        let lease = adapter.prepare_selected_basic_dashboard_sql_draft(&b_id).unwrap();
-        adapter.save_native_basic_dashboard_sql_draft(&lease, "B new", "intentionally not executed").unwrap();
+        let lease = adapter
+            .prepare_selected_basic_dashboard_sql_draft(&b_id)
+            .unwrap();
+        adapter
+            .save_native_basic_dashboard_sql_draft(&lease, "B new", "intentionally not executed")
+            .unwrap();
         let after = read_board();
         assert_eq!(after["dashboards"], before["dashboards"]);
         let new_rows = after["widgets"].as_array().unwrap();
@@ -12515,58 +17610,91 @@ steps:
         let old: Vec<serde_json::Value> = serde_json::from_slice(&before_recipes).unwrap();
         let new: Vec<serde_json::Value> = serde_json::from_slice(&stored_workflows).unwrap();
         assert_eq!(&new[..old.len()], old.as_slice());
-        assert_eq!(new.len(), old.len()+1);
+        assert_eq!(new.len(), old.len() + 1);
         let created_workflow_id = new_rows[2]["workflowId"].as_str().unwrap();
-        let created = futures_executor::block_on(adapter.workflows.get(&scope, created_workflow_id)).unwrap();
+        let created =
+            futures_executor::block_on(adapter.workflows.get(&scope, created_workflow_id)).unwrap();
         assert_eq!(created.database.as_deref(), Some("main"));
         assert_eq!(created.connection.as_deref(), Some("live"));
         assert!(matches!(created.steps.as_slice(),
             [WorkflowStep::Query { sql, .. }] if sql == "intentionally not executed"));
 
-        let changed = adapter.prepare_selected_basic_dashboard_sql_draft(&b_id).unwrap();
-        let b = adapter.resolve_native_dashboard_board(&b_id).unwrap().unwrap();
-        let rename = adapter.rename_native_dashboard_board(datazen_ui_api::native_dashboard_board_rename::Request {
-            expected: b,
-            name: "B changed".into(),
-        }).unwrap();
-        assert!(matches!(rename, datazen_ui_api::native_dashboard_board_rename::Outcome::Renamed(_)));
+        let changed = adapter
+            .prepare_selected_basic_dashboard_sql_draft(&b_id)
+            .unwrap();
+        let b = adapter
+            .resolve_native_dashboard_board(&b_id)
+            .unwrap()
+            .unwrap();
+        let rename = adapter
+            .rename_native_dashboard_board(datazen_ui_api::native_dashboard_board_rename::Request {
+                expected: b,
+                name: "B changed".into(),
+            })
+            .unwrap();
+        assert!(matches!(
+            rename,
+            datazen_ui_api::native_dashboard_board_rename::Outcome::Renamed(_)
+        ));
         let rename_snapshot = std::fs::read(&board_path).unwrap();
-        assert!(adapter.save_native_basic_dashboard_sql_draft(&changed, "Never", "SELECT 7").is_err());
+        assert!(adapter
+            .save_native_basic_dashboard_sql_draft(&changed, "Never", "SELECT 7")
+            .is_err());
         assert_eq!(std::fs::read(&recipes).unwrap(), stored_workflows);
         assert_eq!(std::fs::read(&board_path).unwrap(), rename_snapshot);
         adapter.cancel_native_basic_dashboard_sql_draft(&changed);
 
-        let deleted = adapter.prepare_selected_basic_dashboard_sql_draft(&b_id).unwrap();
-        let b = adapter.resolve_native_dashboard_board(&b_id).unwrap().unwrap();
-        let review = adapter.prepare_native_dashboard_delete(&datazen_ui_api::native_dashboard_delete::Target {
-            board: b,
-            widget: None,
-        }).unwrap();
+        let deleted = adapter
+            .prepare_selected_basic_dashboard_sql_draft(&b_id)
+            .unwrap();
+        let b = adapter
+            .resolve_native_dashboard_board(&b_id)
+            .unwrap()
+            .unwrap();
+        let review = adapter
+            .prepare_native_dashboard_delete(&datazen_ui_api::native_dashboard_delete::Target {
+                board: b,
+                widget: None,
+            })
+            .unwrap();
         adapter.confirm_native_dashboard_delete(&review).unwrap();
-        assert!(adapter.resolve_native_dashboard_board(&b_id).unwrap().is_none());
+        assert!(adapter
+            .resolve_native_dashboard_board(&b_id)
+            .unwrap()
+            .is_none());
         let deleted_snapshot = std::fs::read(&board_path).unwrap();
-        assert!(adapter.save_native_basic_dashboard_sql_draft(&deleted, "Never", "SELECT 7").is_err());
+        assert!(adapter
+            .save_native_basic_dashboard_sql_draft(&deleted, "Never", "SELECT 7")
+            .is_err());
         assert_eq!(std::fs::read(&recipes).unwrap(), stored_workflows);
         assert_eq!(std::fs::read(&board_path).unwrap(), deleted_snapshot);
         assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), before_db);
         assert!(!dir.join("workflow-run-history.json").exists());
-        assert_eq!(dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id).unwrap().widgets.len(), 1);
+        assert_eq!(
+            dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id)
+                .unwrap()
+                .widgets
+                .len(),
+            1
+        );
     }
 
     #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
     #[test]
     fn basic_selected_sql_drawer_mounted_saves_only_selected_and_reopens_idle() {
-        use datazen_ui::{app_poll, AppState, view};
+        use datazen_ui::{app_poll, view, AppState};
         use datazen_ui_api::NativeDashboardWidgetSource;
         use rune::{Env, Ime, Key, KeyEvent, Mods, Runtime};
         fn settle(rt: &mut Runtime<AppState>) {
-            for _ in 0..20 { rt.frame(1.0/60.0); }
+            for _ in 0..20 {
+                rt.frame(1.0 / 60.0);
+            }
         }
         fn click(rt: &mut Runtime<AppState>, key: &str) {
             settle(rt);
             let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
             rt.pointer_move(x, y);
-            rt.frame(1.0/60.0);
+            rt.frame(1.0 / 60.0);
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             settle(rt);
@@ -12581,7 +17709,8 @@ steps:
         let mut adapter = opened_adapter(dir);
         let a = adapter.create_first_native_dashboard("Same name").unwrap();
         let scope = crate::dashboards::host_scope();
-        let mut b = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id).unwrap();
+        let mut b = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &a.id)
+            .unwrap();
         b.id = "48ad585e-a70b-4fb8-8906-2948e3c9df8f".into();
         let b_id = b.id.clone();
         dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), b).unwrap();
@@ -12597,8 +17726,15 @@ steps:
             assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), before_db);
         };
 
-        let mut rt = Runtime::new(AppState::default(), view, (960.0, 640.0),
-            Env { system_dark: false, scale: 1.0 });
+        let mut rt = Runtime::new(
+            AppState::default(),
+            view,
+            (960.0, 640.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.state.desktop = Box::new(adapter);
         rt.poll = Some(app_poll);
         click(&mut rt, "rail-dashboards");
@@ -12608,20 +17744,35 @@ steps:
             assert!(rt.find("widget-editor-drawer-panel").is_some());
             type_text(&mut rt, "dashboard-basic-draft-title", "Discard this");
             if by_escape {
-                rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+                rt.key(KeyEvent {
+                    key: Key::Escape,
+                    mods: Mods::default(),
+                });
                 settle(&mut rt);
-            } else { click(&mut rt, "dashboard-basic-draft-cancel"); }
+            } else {
+                click(&mut rt, "dashboard-basic-draft-cancel");
+            }
             assert!(rt.find("widget-editor-drawer-panel").is_none());
             unchanged();
             // Exact Add opener regains focus; Enter reopens B without a click.
-            rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+            rt.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods::default(),
+            });
             settle(&mut rt);
         }
         assert!(rt.find("widget-editor-drawer-panel").is_some());
         type_text(&mut rt, "dashboard-basic-draft-title", "B only");
-        type_text(&mut rt, "dashboard-basic-draft-sql", "INSERT INTO users(name) VALUES ('unexpected')");
-        let gate = std::fs::OpenOptions::new().read(true).write(true)
-            .open(dir.join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        type_text(
+            &mut rt,
+            "dashboard-basic-draft-sql",
+            "INSERT INTO users(name) VALUES ('unexpected')",
+        );
+        let gate = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join(".datazen-dashboard-writer-v1.lock"))
+            .unwrap();
         gate.try_lock().unwrap();
         click(&mut rt, "dashboard-basic-draft-save");
         assert!(rt.find("dashboard-basic-draft-error").is_some());
@@ -12633,15 +17784,21 @@ steps:
         drop(rt);
 
         let reopened = LiveAdapter::with_data_dir(
-            Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap()), dir,
+            Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap()),
+            dir,
         );
         let new_a = reopened.read_native_dashboard(&a.id).unwrap().unwrap();
         assert_eq!(old_a.board, new_a.board);
         assert!(new_a.widgets.is_empty());
         let board_b = reopened.read_native_dashboard(&b_id).unwrap().unwrap();
-        let [saved] = board_b.widgets.as_slice() else { panic!("expected one B report"); };
+        let [saved] = board_b.widgets.as_slice() else {
+            panic!("expected one B report");
+        };
         assert_eq!(saved.title, "B only");
-        assert!(matches!(saved.source, NativeDashboardWidgetSource::IdleSqlTable));
+        assert!(matches!(
+            saved.source,
+            NativeDashboardWidgetSource::IdleSqlTable
+        ));
         assert_eq!(std::fs::read(dir.join("live.db")).unwrap(), before_db);
         assert!(!dir.join("workflow-run-history.json").exists());
     }
@@ -12649,16 +17806,18 @@ steps:
     #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
     #[test]
     fn basic_sql_drawer_mounted_cancel_escape_and_retry_exact_save() {
-        use datazen_ui::{app_poll, AppState, view};
+        use datazen_ui::{app_poll, view, AppState};
         use rune::{Env, Ime, Key, KeyEvent, Mods, Runtime};
         fn settle(rt: &mut Runtime<AppState>) {
-            for _ in 0..16 { rt.frame(1.0/60.0); }
+            for _ in 0..16 {
+                rt.frame(1.0 / 60.0);
+            }
         }
         fn click(rt: &mut Runtime<AppState>, key: &str) {
             settle(rt);
             let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
             rt.pointer_move(x, y);
-            rt.frame(1.0/60.0);
+            rt.frame(1.0 / 60.0);
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             settle(rt);
@@ -12684,8 +17843,15 @@ steps:
             assert_eq!(std::fs::read(&workflow_path).ok(), old_workflows);
         };
 
-        let mut rt = Runtime::new(AppState::default(), view, (960.0, 640.0),
-            Env { system_dark: false, scale: 1.0 });
+        let mut rt = Runtime::new(
+            AppState::default(),
+            view,
+            (960.0, 640.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.state.desktop = Box::new(adapter);
         rt.poll = Some(app_poll);
         click(&mut rt, "rail-dashboards");
@@ -12699,7 +17865,10 @@ steps:
 
         click(&mut rt, "dashboard-add-widget");
         type_text(&mut rt, "dashboard-basic-draft-title", "Escape");
-        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
         settle(&mut rt);
         assert!(rt.find("widget-editor-drawer-panel").is_none());
         assert_unchanged();
@@ -12708,8 +17877,11 @@ steps:
         type_text(&mut rt, "dashboard-basic-draft-title", "Keep after failure");
         let query = "not executable but stored";
         type_text(&mut rt, "dashboard-basic-draft-sql", query);
-        let gate = std::fs::OpenOptions::new().read(true).write(true)
-            .open(dir.join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        let gate = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join(".datazen-dashboard-writer-v1.lock"))
+            .unwrap();
         gate.try_lock().unwrap();
         click(&mut rt, "dashboard-basic-draft-save");
         assert!(rt.find("dashboard-basic-draft-error").is_some());
@@ -12719,7 +17891,9 @@ steps:
         click(&mut rt, "dashboard-basic-draft-save");
         assert!(rt.find("widget-editor-drawer-panel").is_none());
         let saved = rt.state.desktop.dashboard_widgets().unwrap();
-        let [row] = saved.as_slice() else { panic!("expected one saved report"); };
+        let [row] = saved.as_slice() else {
+            panic!("expected one saved report");
+        };
         assert_eq!(row.title, "Keep after failure");
         let recipes = std::fs::read_to_string(workflow_path).unwrap();
         assert!(recipes.contains(query));
@@ -12731,22 +17905,44 @@ steps:
     fn legacy_widget_bars_refuses_disabled_card_but_reads_enabled_sibling() {
         let scratch = tempfile::tempdir().unwrap();
         let mut adapter = opened_adapter(scratch.path());
-        let first = adapter.save_dashboard_widget("A enabled", "SELECT 'A' AS label, 1 AS value").unwrap();
-        let second = adapter.save_dashboard_widget("B disabled", "SELECT 'B' AS label, 2 AS value").unwrap();
+        let first = adapter
+            .save_dashboard_widget("A enabled", "SELECT 'A' AS label, 1 AS value")
+            .unwrap();
+        let second = adapter
+            .save_dashboard_widget("B disabled", "SELECT 'B' AS label, 2 AS value")
+            .unwrap();
         let scope = crate::dashboards::host_scope();
         let board_id = crate::dashboards::DEFAULT_DASHBOARD_ID;
-        let mut board = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), board_id).unwrap();
-        let b = board.widgets.iter_mut().find(|w| crate::dashboards::widget_ui_id(&w.id) == second).unwrap();
+        let mut board =
+            dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), board_id)
+                .unwrap();
+        let b = board
+            .widgets
+            .iter_mut()
+            .find(|w| crate::dashboards::widget_ui_id(&w.id) == second)
+            .unwrap();
         assert!(b.enabled);
         b.enabled = false;
         dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), board).unwrap();
 
         // Both normal read jobs are admitted to the worker; trusted host
         // eligibility, not UI visibility, decides whether the query runs.
-        assert!(adapter.begin_job(AdapterJob::WidgetBars { generation: 2, id: second }));
-        assert_eq!(poll_bars(&mut adapter, second).unwrap_err(), "This dashboard report is disabled.");
-        assert!(adapter.begin_job(AdapterJob::WidgetBars { generation: 3, id: first }));
-        assert_eq!(poll_bars(&mut adapter, first).unwrap(), vec![("A".into(), 1)]);
+        assert!(adapter.begin_job(AdapterJob::WidgetBars {
+            generation: 2,
+            id: second
+        }));
+        assert_eq!(
+            poll_bars(&mut adapter, second).unwrap_err(),
+            "This dashboard report is disabled."
+        );
+        assert!(adapter.begin_job(AdapterJob::WidgetBars {
+            generation: 3,
+            id: first
+        }));
+        assert_eq!(
+            poll_bars(&mut adapter, first).unwrap(),
+            vec![("A".into(), 1)]
+        );
     }
 
     #[test]
@@ -12775,168 +17971,308 @@ steps:
 
     #[test]
     fn ordinary_widget_uses_its_saved_source_not_the_active_other_profile() {
-        let scratch=tempfile::tempdir().unwrap();
-        let dir=scratch.path();
-        let db_a=dir.join("first.db");
-        let db_b=dir.join("second.db");
+        let scratch = tempfile::tempdir().unwrap();
+        let dir = scratch.path();
+        let db_a = dir.join("first.db");
+        let db_b = dir.join("second.db");
         // Identical table and SELECT in two databases. Without the new
         // constraint each widget would return the other source's data.
-        for (file,label,number) in [(&db_a,"A-actual",11),(&db_b,"B-actual",77)] {
-            let db=rusqlite::Connection::open(file).unwrap();
-            db.execute("CREATE TABLE chart (label TEXT,value INTEGER)",[]).unwrap();
-            db.execute("INSERT INTO chart VALUES (?1,?2)",(label,number)).unwrap();
+        for (file, label, number) in [(&db_a, "A-actual", 11), (&db_b, "B-actual", 77)] {
+            let db = rusqlite::Connection::open(file).unwrap();
+            db.execute("CREATE TABLE chart (label TEXT,value INTEGER)", [])
+                .unwrap();
+            db.execute("INSERT INTO chart VALUES (?1,?2)", (label, number))
+                .unwrap();
         }
-        let original_a=std::fs::read(&db_a).unwrap();
-        let original_b=std::fs::read(&db_b).unwrap();
-        let connections=dir.join("connections.json");
-        for (id,path) in [("profile-A",&db_a),("profile-B",&db_b)] {
-            let mut cfg=sqlite_config(id,Some(path.to_string_lossy().into_owned()));
-            cfg.read_only=true;
-            save_connection(&connections,cfg);
+        let original_a = std::fs::read(&db_a).unwrap();
+        let original_b = std::fs::read(&db_b).unwrap();
+        let connections = dir.join("connections.json");
+        for (id, path) in [("profile-A", &db_a), ("profile-B", &db_b)] {
+            let mut cfg = sqlite_config(id, Some(path.to_string_lossy().into_owned()));
+            cfg.read_only = true;
+            save_connection(&connections, cfg);
         }
-        let mut adapter=LiveAdapter::with_file_repository(
-            Arc::new(FileConnectionRepository::open(&connections).unwrap()),dir);
-        assert!(!adapter.supports_native_legacy_dashboard_report(),"ordinary route only");
-        let open=|adapter:&mut LiveAdapter,generation,id:&str|{
-            assert!(adapter.begin_job(AdapterJob::OpenConnection{generation,id:id.into()}));
+        let mut adapter = LiveAdapter::with_file_repository(
+            Arc::new(FileConnectionRepository::open(&connections).unwrap()),
+            dir,
+        );
+        assert!(
+            !adapter.supports_native_legacy_dashboard_report(),
+            "ordinary route only"
+        );
+        let open = |adapter: &mut LiveAdapter, generation, id: &str| {
+            assert!(adapter.begin_job(AdapterJob::OpenConnection {
+                generation,
+                id: id.into()
+            }));
             poll_open(adapter).expect("separate real SQLite profile");
         };
-        let read=|adapter:&mut LiveAdapter,generation,id|{
-            assert!(adapter.begin_job(AdapterJob::WidgetBars{generation,id}));
-            poll_bars(adapter,id)
+        let read = |adapter: &mut LiveAdapter, generation, id| {
+            assert!(adapter.begin_job(AdapterJob::WidgetBars { generation, id }));
+            poll_bars(adapter, id)
         };
-        let sql="SELECT label, value FROM chart";
-        open(&mut adapter,1,"profile-A");
-        let a=adapter.save_dashboard_widget("Repeated title",sql).unwrap();
-        assert_eq!(read(&mut adapter,2,a).unwrap(),vec![("A-actual".into(),11)]);
-        open(&mut adapter,3,"profile-B");
-        let b=adapter.save_dashboard_widget("Repeated title",sql).unwrap();
-        let wrong=read(&mut adapter,4,a).unwrap_err();
+        let sql = "SELECT label, value FROM chart";
+        open(&mut adapter, 1, "profile-A");
+        let a = adapter
+            .save_dashboard_widget("Repeated title", sql)
+            .unwrap();
+        assert_eq!(
+            read(&mut adapter, 2, a).unwrap(),
+            vec![("A-actual".into(), 11)]
+        );
+        open(&mut adapter, 3, "profile-B");
+        let b = adapter
+            .save_dashboard_widget("Repeated title", sql)
+            .unwrap();
+        let wrong = read(&mut adapter, 4, a).unwrap_err();
         assert!(wrong.contains("saved SQL connection"));
         assert!(!wrong.contains("B-actual"));
-        assert_eq!(read(&mut adapter,5,b).unwrap(),vec![("B-actual".into(),77)]);
-        open(&mut adapter,6,"profile-A");
-        assert!(read(&mut adapter,7,b).unwrap_err().contains("saved SQL connection"));
-        assert_eq!(read(&mut adapter,8,a).unwrap(),vec![("A-actual".into(),11)]);
-        assert!(std::fs::read(db_a).unwrap()==original_a && std::fs::read(db_b).unwrap()==original_b);
+        assert_eq!(
+            read(&mut adapter, 5, b).unwrap(),
+            vec![("B-actual".into(), 77)]
+        );
+        open(&mut adapter, 6, "profile-A");
+        assert!(read(&mut adapter, 7, b)
+            .unwrap_err()
+            .contains("saved SQL connection"));
+        assert_eq!(
+            read(&mut adapter, 8, a).unwrap(),
+            vec![("A-actual".into(), 11)]
+        );
+        assert!(
+            std::fs::read(db_a).unwrap() == original_a
+                && std::fs::read(db_b).unwrap() == original_b
+        );
     }
 
     #[test]
     fn ordinary_widget_source_mounted_light_explicit_refusals_and_recovery() {
-        use datazen_ui::{app_poll,view,AppState};
-        use rune::{Env,Runtime};
-        fn wait(rt:&mut Runtime<AppState>,ready:impl Fn(&Runtime<AppState>)->bool,stage:&str) {
-            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
+        use datazen_ui::{app_poll, view, AppState};
+        use rune::{Env, Runtime};
+        fn wait(
+            rt: &mut Runtime<AppState>,
+            ready: impl Fn(&Runtime<AppState>) -> bool,
+            stage: &str,
+        ) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while !ready(rt) {
-                rt.frame(1.0/60.0);
-                assert!(std::time::Instant::now()<deadline,"Dashboard mounted timeout: {stage}");
+                rt.frame(1.0 / 60.0);
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Dashboard mounted timeout: {stage}"
+                );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         }
-        fn dashboard(rt:&mut Runtime<AppState>) {
-            wait(rt,|r|r.find("rail-dashboards").is_some(),"rail");
-            let (x,y)=rt.find("rail-dashboards").unwrap();
-            rt.pointer_move(x,y);rt.frame(1.0/60.0);
-            rt.pointer_down(x,y);rt.pointer_up(x,y);
-            for _ in 0..6{rt.frame(1.0/60.0);}
-        }
-        fn shows(r:&Runtime<AppState>,key:&str,text:&str)->bool {
-            r.elements().iter().any(|e|!e.exiting&&e.path.contains(key)&&e.text.as_deref()==Some(text))
-        }
-        for size in [(960.0,640.0),(1440.0,900.0)] {
-            let scratch=tempfile::tempdir().unwrap();
-            let dir=scratch.path();
-            let (db_a,db_b)=(dir.join("a.db"),dir.join("b.db"));
-            let store=dir.join("connections.json");
-            for (path,id,label,n) in [(&db_a,"profile-A","A-only",23),(&db_b,"profile-B","B-only",97)] {
-                let db=rusqlite::Connection::open(path).unwrap();
-                db.execute("CREATE TABLE chart(label TEXT,value INTEGER)",[]).unwrap();
-                db.execute("INSERT INTO chart VALUES (?1,?2)",(label,n)).unwrap();
-                drop(db);
-                let mut config=sqlite_config(id,Some(path.to_string_lossy().into_owned()));
-                config.read_only=true;
-                save_connection(&store,config);
+        fn dashboard(rt: &mut Runtime<AppState>) {
+            wait(rt, |r| r.find("rail-dashboards").is_some(), "rail");
+            let (x, y) = rt.find("rail-dashboards").unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..6 {
+                rt.frame(1.0 / 60.0);
             }
-            let make=||LiveAdapter::with_file_repository(
-                Arc::new(FileConnectionRepository::open(&store).unwrap()),dir);
-            let open=|adapter:&mut LiveAdapter,generation,id:&str| {
-                assert!(adapter.begin_job(AdapterJob::OpenConnection{generation,id:id.into()}));
+        }
+        fn shows(r: &Runtime<AppState>, key: &str, text: &str) -> bool {
+            r.elements()
+                .iter()
+                .any(|e| !e.exiting && e.path.contains(key) && e.text.as_deref() == Some(text))
+        }
+        for size in [(960.0, 640.0), (1440.0, 900.0)] {
+            let scratch = tempfile::tempdir().unwrap();
+            let dir = scratch.path();
+            let (db_a, db_b) = (dir.join("a.db"), dir.join("b.db"));
+            let store = dir.join("connections.json");
+            for (path, id, label, n) in [
+                (&db_a, "profile-A", "A-only", 23),
+                (&db_b, "profile-B", "B-only", 97),
+            ] {
+                let db = rusqlite::Connection::open(path).unwrap();
+                db.execute("CREATE TABLE chart(label TEXT,value INTEGER)", [])
+                    .unwrap();
+                db.execute("INSERT INTO chart VALUES (?1,?2)", (label, n))
+                    .unwrap();
+                drop(db);
+                let mut config = sqlite_config(id, Some(path.to_string_lossy().into_owned()));
+                config.read_only = true;
+                save_connection(&store, config);
+            }
+            let make = || {
+                LiveAdapter::with_file_repository(
+                    Arc::new(FileConnectionRepository::open(&store).unwrap()),
+                    dir,
+                )
+            };
+            let open = |adapter: &mut LiveAdapter, generation, id: &str| {
+                assert!(adapter.begin_job(AdapterJob::OpenConnection {
+                    generation,
+                    id: id.into()
+                }));
                 poll_open(adapter).unwrap();
             };
-            let sql="SELECT label, value FROM chart";
-            let mut setup=make();
-            open(&mut setup,1,"profile-A");
-            let a=setup.save_dashboard_widget("Same title",sql).unwrap();
-            let unbound=setup.save_dashboard_widget("Unbound",sql).unwrap();
-            open(&mut setup,2,"profile-B");
-            let b=setup.save_dashboard_widget("Same title",sql).unwrap();
-            let board=setup.native_dashboard_board().unwrap().unwrap();
-            let report=setup.read_native_dashboard(&board.id).unwrap().unwrap().widgets.into_iter()
-                .find(|widget|widget.source==datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart{native_id:unbound}).unwrap();
+            let sql = "SELECT label, value FROM chart";
+            let mut setup = make();
+            open(&mut setup, 1, "profile-A");
+            let a = setup.save_dashboard_widget("Same title", sql).unwrap();
+            let unbound = setup.save_dashboard_widget("Unbound", sql).unwrap();
+            open(&mut setup, 2, "profile-B");
+            let b = setup.save_dashboard_widget("Same title", sql).unwrap();
+            let board = setup.native_dashboard_board().unwrap().unwrap();
+            let report = setup
+                .read_native_dashboard(&board.id)
+                .unwrap()
+                .unwrap()
+                .widgets
+                .into_iter()
+                .find(|widget| {
+                    widget.source
+                        == datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart {
+                            native_id: unbound,
+                        }
+                })
+                .unwrap();
             drop(setup);
             // Create only a synthetic historical record, without silently
             // adding a binding or altering the normal Save implementation.
-            let workflows=dir.join("workflows.json");
-            let mut records:serde_json::Value=serde_json::from_slice(&std::fs::read(&workflows).unwrap()).unwrap();
-            let row=records.as_array_mut().unwrap().iter_mut().find(|r|r["id"]==report.workflow_id).unwrap();
-            let mut spec:serde_yaml::Value=serde_yaml::from_str(row["definitionYaml"].as_str().unwrap()).unwrap();
-            spec.as_mapping_mut().unwrap().remove(serde_yaml::Value::String("connection".into()));
-            row["definitionYaml"]=serde_yaml::to_string(&spec).unwrap().into();
-            let workflow_bytes=serde_json::to_vec(&records).unwrap();
-            std::fs::write(&workflows,&workflow_bytes).unwrap();
-            let dashboard_bytes=std::fs::read(dir.join("dashboards.json")).unwrap();
-            let a_bytes=std::fs::read(&db_a).unwrap();
-            let b_bytes=std::fs::read(&db_b).unwrap();
-            let mut rt=Runtime::new(AppState::default(),view,size,Env{system_dark:false,scale:1.0});
-            rt.state.desktop=Box::new(make());
+            let workflows = dir.join("workflows.json");
+            let mut records: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&workflows).unwrap()).unwrap();
+            let row = records
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|r| r["id"] == report.workflow_id)
+                .unwrap();
+            let mut spec: serde_yaml::Value =
+                serde_yaml::from_str(row["definitionYaml"].as_str().unwrap()).unwrap();
+            spec.as_mapping_mut()
+                .unwrap()
+                .remove(serde_yaml::Value::String("connection".into()));
+            row["definitionYaml"] = serde_yaml::to_string(&spec).unwrap().into();
+            let workflow_bytes = serde_json::to_vec(&records).unwrap();
+            std::fs::write(&workflows, &workflow_bytes).unwrap();
+            let dashboard_bytes = std::fs::read(dir.join("dashboards.json")).unwrap();
+            let a_bytes = std::fs::read(&db_a).unwrap();
+            let b_bytes = std::fs::read(&db_b).unwrap();
+            let mut rt = Runtime::new(
+                AppState::default(),
+                view,
+                size,
+                Env {
+                    system_dark: false,
+                    scale: 1.0,
+                },
+            );
+            rt.state.desktop = Box::new(make());
             rt.state.sync_desktop_connections();
-            rt.poll=Some(app_poll);
-            let wrong="请先打开此报表保存的 SQL 连接，再运行报表。";
-            let missing="此报表没有保存 SQL 连接。请打开所需连接，然后保存一份新报表。";
-            let a_notice=format!("widget-chart-notice-{a}");
-            let b_notice=format!("widget-chart-notice-{b}");
-            let unbound_notice=format!("widget-chart-notice-{unbound}");
-            let a_chart=format!("widget-chart-{a}");
-            let b_chart=format!("widget-chart-{b}");
+            rt.poll = Some(app_poll);
+            let wrong = "请先打开此报表保存的 SQL 连接，再运行报表。";
+            let missing = "此报表没有保存 SQL 连接。请打开所需连接，然后保存一份新报表。";
+            let a_notice = format!("widget-chart-notice-{a}");
+            let b_notice = format!("widget-chart-notice-{b}");
+            let unbound_notice = format!("widget-chart-notice-{unbound}");
+            let a_chart = format!("widget-chart-{a}");
+            let b_chart = format!("widget-chart-{b}");
             rt.state.open_connection("profile-B");
-            wait(&mut rt,|r|r.state.connection_is_open("profile-B"),"real B opens");
+            wait(
+                &mut rt,
+                |r| r.state.connection_is_open("profile-B"),
+                "real B opens",
+            );
             dashboard(&mut rt);
-            wait(&mut rt,|r|shows(r,&a_notice,wrong)&&shows(r,&unbound_notice,missing)&&r.find(&b_chart).is_some(),"B owns only its chart and A/unbound localized refusal");
-            assert!(rt.find(&a_chart).is_none(),"A cannot display B data");
-            assert!(rt.find(&format!("widget-chart-{unbound}")).is_none(),"unbound record does not run on B");
+            wait(
+                &mut rt,
+                |r| {
+                    shows(r, &a_notice, wrong)
+                        && shows(r, &unbound_notice, missing)
+                        && r.find(&b_chart).is_some()
+                },
+                "B owns only its chart and A/unbound localized refusal",
+            );
+            assert!(rt.find(&a_chart).is_none(), "A cannot display B data");
+            assert!(
+                rt.find(&format!("widget-chart-{unbound}")).is_none(),
+                "unbound record does not run on B"
+            );
             rt.state.open_connection("profile-A");
-            wait(&mut rt,|r|r.state.connection_is_open("profile-A"),"real A reopens");
+            wait(
+                &mut rt,
+                |r| r.state.connection_is_open("profile-A"),
+                "real A reopens",
+            );
             dashboard(&mut rt);
-            wait(&mut rt,|r|shows(r,&b_notice,wrong)&&shows(r,&unbound_notice,missing)&&r.find(&a_chart).is_some(),"A recovers only its original chart");
-            assert!(rt.find(&b_chart).is_none(),"B cannot display A data");
-            assert!(std::fs::read(&db_a).unwrap()==a_bytes && std::fs::read(&db_b).unwrap()==b_bytes);
-            assert!(std::fs::read(workflows).unwrap()==workflow_bytes && std::fs::read(dir.join("dashboards.json")).unwrap()==dashboard_bytes);
-            println!("Ordinary Dashboard Light {}x{} exact profile refusal, unbound guidance, and recovery",size.0,size.1);
+            wait(
+                &mut rt,
+                |r| {
+                    shows(r, &b_notice, wrong)
+                        && shows(r, &unbound_notice, missing)
+                        && r.find(&a_chart).is_some()
+                },
+                "A recovers only its original chart",
+            );
+            assert!(rt.find(&b_chart).is_none(), "B cannot display A data");
+            assert!(
+                std::fs::read(&db_a).unwrap() == a_bytes
+                    && std::fs::read(&db_b).unwrap() == b_bytes
+            );
+            assert!(
+                std::fs::read(workflows).unwrap() == workflow_bytes
+                    && std::fs::read(dir.join("dashboards.json")).unwrap() == dashboard_bytes
+            );
+            println!(
+                "Ordinary Dashboard Light {}x{} exact profile refusal, unbound guidance, and recovery",
+                size.0, size.1
+            );
         }
     }
 
     #[test]
     fn ordinary_widget_source_refuses_unbound_and_explicit_other_namespace() {
-        let dir=temp_dir("widget-source-admission");
-        let adapter=opened_adapter(&dir);
-        let queued=QueuedSqlAdmission::capture(&adapter.session);
-        let live=adapter.session.lock().unwrap();
-        let mut source=LegacyWidgetSource{queued:&queued,connection:Some("live"),database:None,
-            query_connection:None,query_database:None};
-        assert!(source.target_database(&live).is_ok(),"old saved same-profile has no explicit namespace");
-        source.connection=None;
-        assert!(source.target_database(&live).unwrap_err().contains("no saved SQL connection"));
-        source.connection=Some("live");
-        source.database=Some("foreign-namespace");
-        assert!(source.target_database(&live).unwrap_err().contains("saved SQL database"));
-        source.database=Some("main");
-        source.query_database=Some("foreign-namespace");
-        assert!(source.target_database(&live).unwrap_err().contains("saved SQL database"));
-        source.query_database=None;
-        source.query_connection=Some("other-profile");
-        assert!(source.target_database(&live).unwrap_err().contains("saved SQL connection"));
-        source.query_connection=None;
-        assert!(source.target_database(&live).is_ok(),"exact explicit main on same profile");
+        let dir = temp_dir("widget-source-admission");
+        let adapter = opened_adapter(&dir);
+        let queued = QueuedSqlAdmission::capture(&adapter.session);
+        let live = adapter.session.lock().unwrap();
+        let mut source = LegacyWidgetSource {
+            queued: &queued,
+            connection: Some("live"),
+            database: None,
+            query_connection: None,
+            query_database: None,
+        };
+        assert!(
+            source.target_database(&live).is_ok(),
+            "old saved same-profile has no explicit namespace"
+        );
+        source.connection = None;
+        assert!(source
+            .target_database(&live)
+            .unwrap_err()
+            .contains("no saved SQL connection"));
+        source.connection = Some("live");
+        source.database = Some("foreign-namespace");
+        assert!(source
+            .target_database(&live)
+            .unwrap_err()
+            .contains("saved SQL database"));
+        source.database = Some("main");
+        source.query_database = Some("foreign-namespace");
+        assert!(source
+            .target_database(&live)
+            .unwrap_err()
+            .contains("saved SQL database"));
+        source.query_database = None;
+        source.query_connection = Some("other-profile");
+        assert!(source
+            .target_database(&live)
+            .unwrap_err()
+            .contains("saved SQL connection"));
+        source.query_connection = None;
+        assert!(
+            source.target_database(&live).is_ok(),
+            "exact explicit main on same profile"
+        );
     }
 
     #[test]
@@ -13023,8 +18359,8 @@ steps:
     mod sql_format {
         use super::*;
         use datazen_ui_api::native_sql_format::{
-            NATIVE_SQL_FORMAT_MAX_INPUT_BYTES, NativeSqlFormatContext, NativeSqlFormatDelivery,
-            NativeSqlFormatError, NativeSqlFormatLanguage, NativeSqlFormatRequest,
+            NativeSqlFormatContext, NativeSqlFormatDelivery, NativeSqlFormatError,
+            NativeSqlFormatLanguage, NativeSqlFormatRequest, NATIVE_SQL_FORMAT_MAX_INPUT_BYTES,
         };
 
         fn request(
@@ -13312,7 +18648,8 @@ steps:
         // An independent writer updates the profile after this host loaded it.
         // The explicit locale transaction must preserve that edit, and only
         // publish the active snapshot after an authoritative successful write.
-        let displaced = br#"{"ui":{"language":"en","keep":7},"other":{"keep":true},"concurrent":17}"#;
+        let displaced =
+            br#"{"ui":{"language":"en","keep":7},"other":{"keep":true},"concurrent":17}"#;
         std::fs::write(&settings, displaced).unwrap();
         let temp = settings.with_extension("json.tmp");
         std::fs::create_dir(&temp).unwrap();
@@ -13320,7 +18657,11 @@ steps:
         assert!(live.native_active_custom_language().is_none());
         assert_eq!(std::fs::read(&settings).unwrap(), displaced);
         std::fs::remove_dir(&temp).unwrap();
-        for broken in [b" ".as_slice(), br#"{"ui":false}"#.as_slice(), b"[]".as_slice()] {
+        for broken in [
+            b" ".as_slice(),
+            br#"{"ui":false}"#.as_slice(),
+            b"[]".as_slice(),
+        ] {
             std::fs::write(&settings, broken).unwrap();
             assert!(live.select_native_custom_language(Some("ja")).is_err());
             assert!(live.select_native_custom_language(None).is_err());
@@ -13329,7 +18670,11 @@ steps:
         }
         std::fs::write(&settings, displaced).unwrap();
         live.select_native_custom_language(None).unwrap();
-        assert_eq!(std::fs::read(&settings).unwrap(), displaced, "empty clear does not rewrite");
+        assert_eq!(
+            std::fs::read(&settings).unwrap(),
+            displaced,
+            "empty clear does not rewrite"
+        );
         live.select_native_custom_language(Some("ja")).unwrap();
         let stored = std::fs::read(&settings).unwrap();
         assert_eq!(
@@ -13457,17 +18802,22 @@ steps:
             std::fs::write(
                 pack.join("manifest.json"),
                 br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#,
-            ).unwrap();
+            )
+            .unwrap();
             std::fs::write(pack.join("core.json"), br#"{"common.ok":"QA OK"}"#).unwrap();
         };
         seed_pack();
         let open = || {
-            let repo = Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap());
+            let repo =
+                Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap());
             LiveAdapter::with_data_dir(repo, dir)
         };
         let mut selector = open();
         let mut remover = open();
-        let reviewed = remover.read_native_installed_language_packs().unwrap().remove(0);
+        let reviewed = remover
+            .read_native_installed_language_packs()
+            .unwrap()
+            .remove(0);
 
         // The actual native removal helper is paused after it has checked
         // that this pack is inactive, but before unlink. The catalog guard
@@ -13479,7 +18829,9 @@ steps:
             let worker = scope.spawn(move || {
                 crate::installed_language_packs::remove(dir, reviewed, || {
                     assert_eq!(
-                        crate::installed_language_packs::prepare_removal_settings(dir, "ja", false)?,
+                        crate::installed_language_packs::prepare_removal_settings(
+                            dir, "ja", false
+                        )?,
                         None
                     );
                     entered.send(()).unwrap();
@@ -13499,13 +18851,19 @@ steps:
         });
         assert_eq!(std::fs::read(&settings).unwrap(), initial);
         assert!(open().native_active_custom_language().is_none());
-        assert!(remover.read_native_installed_language_packs().unwrap().is_empty());
+        assert!(remover
+            .read_native_installed_language_packs()
+            .unwrap()
+            .is_empty());
 
         // Reverse ordering: an independent adapter has an inactive review.
         // Once guarded selection commits, the same row is still installed,
         // but that prior removal decision must fail its active-status check.
         seed_pack();
-        let reviewed = remover.read_native_installed_language_packs().unwrap().remove(0);
+        let reviewed = remover
+            .read_native_installed_language_packs()
+            .unwrap()
+            .remove(0);
         selector.select_native_custom_language(Some("ja")).unwrap();
         let chosen = std::fs::read(&settings).unwrap();
         assert_eq!(
@@ -13513,8 +18871,68 @@ steps:
             Err(NativeLanguagePackRemovalError::StaleReview)
         );
         assert_eq!(std::fs::read(&settings).unwrap(), chosen);
-        assert_eq!(remover.read_native_installed_language_packs().unwrap(), vec![reviewed]);
+        assert_eq!(
+            remover.read_native_installed_language_packs().unwrap(),
+            vec![reviewed]
+        );
         assert_eq!(open().native_active_custom_language().unwrap().code, "ja");
+    }
+
+    #[test]
+    fn native_keymap_snapshot_and_writers_preserve_unknown_settings_and_survive_restart() {
+        let root = tempfile::tempdir().expect("isolated keymap settings");
+        let path = root.path().join("settings.json");
+        let initial = serde_json::json!({
+            "keymapPreset": "navicat",
+            "customKeymap": {"saveQuery": "Alt-s", "futureAction": ["keep"]},
+            "ui": {"language": "zh-CN"}
+        });
+        std::fs::write(&path, serde_json::to_vec(&initial).unwrap()).unwrap();
+        let repo = Arc::new(
+            FileConnectionRepository::open(&root.path().join("connections.json")).unwrap(),
+        );
+        let mut live = LiveAdapter::with_data_dir(repo.clone(), root.path());
+        let snapshot = live.native_keymap_settings().unwrap();
+        assert_eq!(snapshot.preset, KeymapPreset::Navicat);
+        assert_eq!(snapshot.binding(KeymapAction::Execute), "Mod-r");
+        assert_eq!(snapshot.binding(KeymapAction::SaveQuery), "Alt-s");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            serde_json::to_vec(&initial).unwrap()
+        );
+
+        live.write_native_keymap_preset(KeymapPreset::Dbeaver)
+            .unwrap();
+        live.write_native_keymap_override(KeymapAction::CloseTab, Some("Alt-w"))
+            .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["keymapPreset"], "dbeaver");
+        assert_eq!(saved["customKeymap"]["saveQuery"], "Alt-s");
+        assert_eq!(saved["customKeymap"]["closeTab"], "Alt-w");
+        assert_eq!(saved["customKeymap"]["futureAction"][0], "keep");
+        assert_eq!(saved["ui"]["language"], "zh-CN");
+
+        let reopened = LiveAdapter::with_data_dir(repo.clone(), root.path());
+        let snapshot = reopened.native_keymap_settings().unwrap();
+        assert_eq!(snapshot.preset, KeymapPreset::Dbeaver);
+        assert_eq!(snapshot.binding(KeymapAction::ExecuteAll), "Alt-x");
+        assert_eq!(snapshot.binding(KeymapAction::CloseTab), "Alt-w");
+
+        let saved_bytes = std::fs::read(&path).unwrap();
+        assert!(live
+            .write_native_keymap_override(KeymapAction::CloseTab, Some("\n"))
+            .is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), saved_bytes);
+        live.write_native_keymap_override(KeymapAction::CloseTab, None)
+            .unwrap();
+        assert_eq!(
+            LiveAdapter::with_data_dir(repo, root.path())
+                .native_keymap_settings()
+                .unwrap()
+                .binding(KeymapAction::CloseTab),
+            "Mod-w"
+        );
     }
 
     #[test]
@@ -13854,7 +19272,12 @@ steps:
         let mut adapter = opened_adapter(root.path());
         let read = |adapter: &mut LiveAdapter, generation, page, sort| {
             assert!(adapter.begin_job(AdapterJob::ReadTable {
-                generation, table: "users".into(), page, page_size: 2, sort, filter: None,
+                generation,
+                table: "users".into(),
+                page,
+                page_size: 2,
+                sort,
+                filter: None,
                 structured: vec![],
             }));
             poll_read(adapter).expect("real SQLite table read")
@@ -13959,7 +19382,12 @@ steps:
         };
         let read = |host: &mut LiveAdapter, generation, page, sort: Option<ColumnSort>| {
             assert!(host.begin_job(AdapterJob::ReadTable {
-                generation, table: "keyless".into(), page, page_size: 2, sort: sort.clone(), filter: None,
+                generation,
+                table: "keyless".into(),
+                page,
+                page_size: 2,
+                sort: sort.clone(),
+                filter: None,
                 structured: vec![],
             }));
             let actual = poll_read(host).expect("actual native ReadTable job");
@@ -14155,9 +19583,15 @@ steps:
             sort: None,
             filter: None,
             rows: vec![datazen_ui_api::RowEdit {
+                delete_originals: None,
+                binary_changes: Vec::new(),
                 index: 0,
                 identity: vec![("id".into(), page.rows[0][0].clone())],
-                changes: vec![("name".into(), page.rows[0][1].clone(), "renamed".into())],
+                changes: vec![(
+                    "name".into(),
+                    Some(page.rows[0][1].clone()),
+                    Some("renamed".into()),
+                )],
             }],
         };
         assert!(adapter.begin_job(AdapterJob::CommitCells {
@@ -14190,9 +19624,15 @@ steps:
             sort: None,
             filter: None,
             rows: vec![datazen_ui_api::RowEdit {
+                delete_originals: None,
+                binary_changes: Vec::new(),
                 index: 1,
                 identity: vec![("id".into(), "1".into())],
-                changes: vec![("no_such_column".into(), String::new(), "x".into())],
+                changes: vec![(
+                    "no_such_column".into(),
+                    Some(String::new()),
+                    Some("x".into()),
+                )],
             }],
         };
         assert!(adapter.begin_job(AdapterJob::CommitCells {
@@ -14214,9 +19654,15 @@ steps:
             sort: None,
             filter: None,
             rows: vec![datazen_ui_api::RowEdit {
+                delete_originals: None,
+                binary_changes: Vec::new(),
                 index: 0,
                 identity: vec![("id".into(), "0".into())],
-                changes: vec![("name".into(), "user-00".into(), "reviewed-name".into())],
+                changes: vec![(
+                    "name".into(),
+                    Some("user-00".into()),
+                    Some("reviewed-name".into()),
+                )],
             }],
         };
         let preview = |adapter: &mut LiveAdapter, nonce| {
@@ -14281,9 +19727,15 @@ steps:
             sort: None,
             filter: None,
             rows: vec![datazen_ui_api::RowEdit {
+                delete_originals: None,
+                binary_changes: Vec::new(),
                 index: 0,
                 identity: vec![("id".into(), "0".into())],
-                changes: vec![("name".into(), "user-00".into(), "must-not-commit".into())],
+                changes: vec![(
+                    "name".into(),
+                    Some("user-00".into()),
+                    Some("must-not-commit".into()),
+                )],
             }],
         };
         let stale = || {
@@ -14340,7 +19792,12 @@ steps:
         }
         assert_eq!(replies, [true; 3]);
         assert!(adapter.begin_job(AdapterJob::ReadTable {
-            generation: 23, table: "users".into(), page: 0, page_size: 25, sort: None, filter: None,
+            generation: 23,
+            table: "users".into(),
+            page: 0,
+            page_size: 25,
+            sort: None,
+            filter: None,
             structured: vec![],
         }));
         assert_eq!(poll_read(&mut adapter).unwrap().rows[0][1], "user-00");
@@ -14359,9 +19816,11 @@ steps:
             sort: None,
             filter: None,
             rows: vec![datazen_ui_api::RowEdit {
+                delete_originals: None,
+                binary_changes: Vec::new(),
                 index: 0,
                 identity: Vec::new(),
-                changes: vec![("name".into(), "user-00".into(), "x".into())],
+                changes: vec![("name".into(), Some("user-00".into()), Some("x".into()))],
             }],
         };
         assert!(adapter.begin_job(AdapterJob::CommitCells {
@@ -14439,10 +19898,15 @@ steps:
                     generation: 8,
                     session: QueuedSqlAdmission::capture(&adapter.session),
                     sql: "SELECT 17 AS scoped_value".into(),
+                    history_sql: None,
                     stop,
                     script: false,
                     target: Some(target.clone()),
-                    owner: Some(ScopedQueryOwner { session_generation, editor_tab: None, query_block_attachment: None }),
+                    owner: Some(ScopedQueryOwner {
+                        session_generation,
+                        editor_tab: None,
+                        query_block_attachment: None,
+                    }),
                     default_query_block: None,
                     configured_limit: None,
                 })
@@ -14479,6 +19943,7 @@ steps:
                     generation,
                     session: QueuedSqlAdmission::ExactSql(Some(expected)),
                     sql: "SELECT 17 AS wrong_session".into(),
+                    history_sql: None,
                     stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                     script,
                     target: None,
@@ -14691,7 +20156,9 @@ steps:
     fn editor_soft_wrap_pref_defaults_on_and_persists_off_after_strict_peer_safe_write() {
         let profile = tempfile::tempdir().unwrap();
         let path = profile.path().join("settings.json");
-        let repo = Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+        let repo = Arc::new(
+            FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap(),
+        );
         {
             let live = LiveAdapter::with_data_dir(repo.clone(), profile.path());
             assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
@@ -14716,11 +20183,16 @@ steps:
         live.write_editor_soft_wrap(EditorSoftWrap(false)).unwrap();
         assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(false));
         let saved = std::fs::read(&path).unwrap();
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
-            serde_json::json!({"editorSoftWrap":false,"ui":{"language":"en","tablePageSize":100},"peer":{"keep":7}}));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
+            serde_json::json!({"editorSoftWrap":false,"ui":{"language":"en","tablePageSize":100},"peer":{"keep":7}})
+        );
         drop(live);
         let restarted = LiveAdapter::with_data_dir(repo, profile.path());
-        assert_eq!(restarted.read_editor_soft_wrap().unwrap(), EditorSoftWrap(false));
+        assert_eq!(
+            restarted.read_editor_soft_wrap().unwrap(),
+            EditorSoftWrap(false)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), saved);
     }
 
@@ -14762,6 +20234,37 @@ steps:
                     "editorCompletionQuotePolicy": wire, "editorFontSize": 17, "keep": true,
                 })
             );
+            drop(app);
+            app = LiveAdapter::with_data_dir(repo.clone(), &dir);
+            assert!(app.read_ui_settings().unwrap().contains(&preference));
+        }
+    }
+
+    #[test]
+    fn editor_completion_table_prefix_round_trips_and_keeps_unknown_values_untouched() {
+        use datazen_ui_api::Setting;
+
+        let dir = temp_dir("editor-completion-table-prefix");
+        let path = dir.join("settings.json");
+        let repo = Arc::new(FileConnectionRepository::open(&dir.join("connections.json")).unwrap());
+        let old = br#"{"editorCompletionIncludeTablePrefix":"future","ui":{"language":"en"},"keep":true}"#;
+        std::fs::write(&path, old).unwrap();
+        let mut app = LiveAdapter::with_data_dir(repo.clone(), &dir);
+        assert_eq!(
+            app.read_ui_settings().unwrap(),
+            vec![Setting::BuiltinLanguage {
+                locale: datazen_ui_api::BuiltinLanguage::English,
+            }]
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+
+        for enabled in [false, true] {
+            let preference = Setting::EditorCompletionIncludeTablePrefix { enabled };
+            app.write_ui_setting(preference.clone()).unwrap();
+            let document: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(document["editorCompletionIncludeTablePrefix"], enabled);
+            assert_eq!(document["keep"], true);
             drop(app);
             app = LiveAdapter::with_data_dir(repo.clone(), &dir);
             assert!(app.read_ui_settings().unwrap().contains(&preference));
@@ -14918,6 +20421,18 @@ steps:
             adapter.read_ui_settings().is_err(),
             "a fresh install has no ui settings"
         );
+        assert_eq!(
+            adapter.native_context_directory().unwrap(),
+            dir.join("contexts").to_string_lossy()
+        );
+        let context_dir = datazen_ui_api::Setting::ContextDir {
+            path: "/tmp/datazen-context-fixture".into(),
+        };
+        adapter.write_ui_setting(context_dir.clone()).unwrap();
+        assert_eq!(
+            adapter.native_context_directory().unwrap(),
+            "/tmp/datazen-context-fixture"
+        );
         adapter
             .write_ui_setting(datazen_ui_api::Setting::TablePageSize { rows: 50 })
             .unwrap();
@@ -14925,6 +20440,7 @@ steps:
             .write_ui_setting(datazen_ui_api::Setting::Theme { dark: false })
             .unwrap();
         let settings = adapter.read_ui_settings().unwrap();
+        assert!(settings.contains(&context_dir));
         assert!(settings.contains(&datazen_ui_api::Setting::TablePageSize { rows: 50 }));
         assert!(settings.contains(&datazen_ui_api::Setting::Theme { dark: false }));
         assert!(
@@ -14935,6 +20451,7 @@ steps:
         // A fresh adapter over the same data dir sees them: persistence.
         let mut reopened = LiveAdapter::with_data_dir(repository.clone(), &dir);
         let settings = reopened.read_ui_settings().unwrap();
+        assert!(settings.contains(&context_dir));
         assert!(settings.contains(&datazen_ui_api::Setting::TablePageSize { rows: 50 }));
 
         // The validation rules are the product's, not the store's: an
@@ -15046,6 +20563,33 @@ steps:
     }
 
     #[test]
+    fn sensitive_bind_execution_keeps_placeholders_in_query_history() {
+        let dir = temp_dir("history-sensitive-bind");
+        let mut adapter = opened_adapter(&dir);
+        let target = adapter
+            .native_from_catalog_target()
+            .expect("the open SQLite profile supplies an exact target");
+        assert!(adapter.begin_owned_native_query_with_history(
+            1,
+            4,
+            "SELECT 'hidden-secret' AS token".into(),
+            target,
+            None,
+            false,
+            Some("SELECT :token AS token".into()),
+        ));
+        assert!(poll_query(&mut adapter).is_ok());
+
+        let path = dir.join("query-history.json");
+        let raw = std::fs::read_to_string(path).expect("the history file exists");
+        let entries: Vec<datazen::history::QueryHistoryEntry> =
+            serde_json::from_str(&raw).expect("the history parses");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].sql, "SELECT :token AS token");
+        assert!(!entries[0].sql.contains("hidden-secret"));
+    }
+
+    #[test]
     fn sqlite_er_bundle_is_complete_owner_scoped_and_does_not_warm_structure_cache() {
         use datazen_ui_api::native_er_catalog::{Error, Request};
         let dir = temp_dir("er-bulk-readonly");
@@ -15054,26 +20598,48 @@ steps:
         let before = std::fs::read(&db).unwrap();
         let owner = adapter.native_navigator_objects_attachment().unwrap();
         let request = Request {
-            attachment: owner, epoch: 6, database: "main".into(), display_schema: "main".into(),
+            attachment: owner,
+            epoch: 6,
+            database: "main".into(),
+            display_schema: "main".into(),
             tables: vec!["events".into(), "orders".into(), "users".into()],
         };
         let mut partial = request.clone();
         partial.tables.pop();
-        assert_eq!(adapter.begin_native_er_catalog(partial).unwrap()
-            .recv_timeout(std::time::Duration::from_secs(5)).unwrap().result, Err(Error::Stale));
-        let reply = adapter.begin_native_er_catalog(request.clone()).unwrap()
-            .recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            adapter
+                .begin_native_er_catalog(partial)
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .result,
+            Err(Error::Stale)
+        );
+        let reply = adapter
+            .begin_native_er_catalog(request.clone())
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
         assert_eq!(reply.request, request);
         let rows = reply.result.unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[1].relation.table, "orders");
         assert_eq!(rows[1].primary_keys, ["id"]);
         assert_eq!(rows[1].foreign_keys[0].target.table, "users");
-        assert_eq!(rows[1].foreign_keys[0].target_columns, [Some("id".to_owned())]);
+        assert_eq!(
+            rows[1].foreign_keys[0].target_columns,
+            [Some("id".to_owned())]
+        );
         assert!(adapter.schemas.lock().unwrap().is_empty());
-        assert!(adapter.begin_job(AdapterJob::OpenConnection { generation: 2, id: "live".into() }));
+        assert!(adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 2,
+            id: "live".into()
+        }));
         poll_open(&mut adapter).unwrap();
-        assert!(matches!(adapter.begin_native_er_catalog(request), Err(Error::Stale)));
+        assert!(matches!(
+            adapter.begin_native_er_catalog(request),
+            Err(Error::Stale)
+        ));
         assert_eq!(std::fs::read(&db).unwrap(), before);
     }
 
@@ -15857,7 +21423,10 @@ steps:
             let port = {
                 let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
                     .expect("reserve an unused loopback port");
-                listener.local_addr().expect("bound loopback address").port()
+                listener
+                    .local_addr()
+                    .expect("bound loopback address")
+                    .port()
             };
             let dir = temp_dir(&format!("refused-{engine}"));
             let store_path = dir.join("connections.json");
@@ -16214,12 +21783,32 @@ steps:
     #[test]
     fn dashboard_save_does_not_bind_an_unselected_catalog_fallback() {
         let catalog = ["sales".to_owned(), "inventory".to_owned()];
-        assert!(!dashboard_save_namespace_is_verified(None, Some("sales"), &catalog));
-        assert!(!dashboard_save_namespace_is_verified(Some("deleted"), Some("sales"), &catalog));
-        assert!(!dashboard_save_namespace_is_verified(Some("invented"), Some("invented"), &catalog));
+        assert!(!dashboard_save_namespace_is_verified(
+            None,
+            Some("sales"),
+            &catalog
+        ));
+        assert!(!dashboard_save_namespace_is_verified(
+            Some("deleted"),
+            Some("sales"),
+            &catalog
+        ));
+        assert!(!dashboard_save_namespace_is_verified(
+            Some("invented"),
+            Some("invented"),
+            &catalog
+        ));
         assert!(!dashboard_save_namespace_is_verified(None, None, &[]));
-        assert!(dashboard_save_namespace_is_verified(Some("inventory"), Some("inventory"), &catalog));
-        assert!(dashboard_save_namespace_is_verified(None, Some("sales"), &catalog[..1]));
+        assert!(dashboard_save_namespace_is_verified(
+            Some("inventory"),
+            Some("inventory"),
+            &catalog
+        ));
+        assert!(dashboard_save_namespace_is_verified(
+            None,
+            Some("sales"),
+            &catalog[..1]
+        ));
     }
 
     #[test]
@@ -16229,50 +21818,97 @@ steps:
         let database = dir.path().join("synthetic.db");
         create_sqlite_file(&database);
         let settings = dir.path().join("connections.json");
-        save_connection(&settings, sqlite_config("synthetic",Some(database.to_string_lossy().into_owned())));
-        let mut adapter = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()), dir.path());
+        save_connection(
+            &settings,
+            sqlite_config("synthetic", Some(database.to_string_lossy().into_owned())),
+        );
+        let mut adapter = LiveAdapter::with_data_dir(
+            Arc::new(FileConnectionRepository::open(&settings).unwrap()),
+            dir.path(),
+        );
         let board = adapter.create_first_native_dashboard("My board").unwrap();
         assert!(adapter.prepare_native_dashboard_sql_add(&board.id).is_err());
-        adapter.begin_job(AdapterJob::OpenConnection { generation: 1, id: "synthetic".into() });
+        adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 1,
+            id: "synthetic".into(),
+        });
         poll_open(&mut adapter).unwrap();
         let req = |p: Prepared| Request {
-            lease: p.lease, board_id: p.board_id, connection_id: p.connection_id,
+            lease: p.lease,
+            board_id: p.board_id,
+            connection_id: p.connection_id,
             database: p.database_options.default.unwrap(),
-            sql: "deliberately not executable!".into(), title: Some("Saved report".into()),
+            sql: "deliberately not executable!".into(),
+            title: Some("Saved report".into()),
             view_mode: datazen_ui_api::dashboard_types::ViewMode::Table,
-            chart_config: Some(datazen_ui_api::ChartConfig { show_grid: false, ..Default::default() }),
+            chart_config: Some(datazen_ui_api::ChartConfig {
+                show_grid: false,
+                ..Default::default()
+            }),
         };
         let path = dir.path().join("dashboards.json");
-        let original=std::fs::read(&path).unwrap();
-        let mut wrong=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        let original = std::fs::read(&path).unwrap();
+        let mut wrong = req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
         wrong.connection_id = "some-other-profile".into();
-        assert_eq!(adapter.save_native_dashboard_sql_add(wrong), Err(Error::Stale));
-        assert_eq!(std::fs::read(&path).unwrap(),original);
-        let old=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
-        let fresh=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        assert_eq!(
+            adapter.save_native_dashboard_sql_add(wrong),
+            Err(Error::Stale)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let old = req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        let fresh = req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
         adapter.release_native_dashboard_sql_add(&old.lease);
-        assert_eq!(adapter.save_native_dashboard_sql_add(old), Err(Error::Stale));
-        let id=adapter.save_native_dashboard_sql_add(fresh.clone()).unwrap();
-        assert_eq!(adapter.save_native_dashboard_sql_add(fresh),Err(Error::Stale));
-        let get=|| serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
-        let first=get()["widgets"][0].clone();
-        let next=req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
-        assert_ne!(adapter.save_native_dashboard_sql_add(next).unwrap(),id);
-        assert_eq!(get()["widgets"][0],first);
-        let stored=dashboard_rules::get_dashboard(&crate::dashboards::host_scope(),adapter.dashboard_store.as_ref(),&board.id).unwrap();
-        let first=&stored.widgets[0];
-        assert_eq!(first.id,id);
-        assert_eq!(first.title,"Saved report");
-        assert_eq!(first.view_mode,ViewMode::Table);
+        assert_eq!(
+            adapter.save_native_dashboard_sql_add(old),
+            Err(Error::Stale)
+        );
+        let id = adapter
+            .save_native_dashboard_sql_add(fresh.clone())
+            .unwrap();
+        assert_eq!(
+            adapter.save_native_dashboard_sql_add(fresh),
+            Err(Error::Stale)
+        );
+        let get =
+            || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+        let first = get()["widgets"][0].clone();
+        let next = req(adapter.prepare_native_dashboard_sql_add(&board.id).unwrap());
+        assert_ne!(adapter.save_native_dashboard_sql_add(next).unwrap(), id);
+        assert_eq!(get()["widgets"][0], first);
+        let stored = dashboard_rules::get_dashboard(
+            &crate::dashboards::host_scope(),
+            adapter.dashboard_store.as_ref(),
+            &board.id,
+        )
+        .unwrap();
+        let first = &stored.widgets[0];
+        assert_eq!(first.id, id);
+        assert_eq!(first.title, "Saved report");
+        assert_eq!(first.view_mode, ViewMode::Table);
         assert!(!first.chart_config.as_ref().unwrap().show_grid);
-        let workflow=futures_executor::block_on(adapter.workflows.get(&crate::dashboards::host_scope(), &first.workflow_id)).unwrap();
-        assert_eq!(workflow.database.as_deref(),Some("main"));
-        let encoded=serde_json::to_string(&workflow).unwrap();
+        let workflow = futures_executor::block_on(
+            adapter
+                .workflows
+                .get(&crate::dashboards::host_scope(), &first.workflow_id),
+        )
+        .unwrap();
+        assert_eq!(workflow.database.as_deref(), Some("main"));
+        let encoded = serde_json::to_string(&workflow).unwrap();
         assert!(encoded.contains("deliberately not executable!"));
-        let reopened = LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()), dir.path());
-        let readback = reopened.dashboard_store.read_native_dashboard(reopened.workflows.store(), &board.id).unwrap().unwrap();
+        let reopened = LiveAdapter::with_data_dir(
+            Arc::new(FileConnectionRepository::open(&settings).unwrap()),
+            dir.path(),
+        );
+        let readback = reopened
+            .dashboard_store
+            .read_native_dashboard(reopened.workflows.store(), &board.id)
+            .unwrap()
+            .unwrap();
         use datazen_ui_api::NativeDashboardWidgetSource;
-        assert_eq!(readback.widgets[0].source, NativeDashboardWidgetSource::IdleSqlTable);
+        assert_eq!(
+            readback.widgets[0].source,
+            NativeDashboardWidgetSource::IdleSqlTable
+        );
         assert_eq!(readback.widgets[0].captured_run_id, None);
         assert!(!dir.path().join("workflow-run-history.json").exists());
     }
@@ -16282,7 +21918,9 @@ steps:
         use datazen_ui_api::native_dashboard_sql_add::{Error, Request};
         let dir = tempfile::tempdir().unwrap();
         let mut adapter = opened_adapter(dir.path());
-        let board = adapter.create_first_native_dashboard("Synthetic board").unwrap();
+        let board = adapter
+            .create_first_native_dashboard("Synthetic board")
+            .unwrap();
         {
             let mut session = adapter.session.lock().unwrap();
             session.dashboard_save_database_verified = false;
@@ -16292,27 +21930,52 @@ steps:
         assert_eq!(draft.database_options.names, ["main", "reporting"]);
         assert!(draft.database_options.default.is_none());
         let mut request = Request {
-            lease: draft.lease, board_id: draft.board_id, connection_id: draft.connection_id,
-            database: "not-in-catalog".into(), sql: "SELECT 'report', 7".into(), title: Some("Report".into()),
-            view_mode: datazen_ui_api::dashboard_types::ViewMode::Chart, chart_config: None,
+            lease: draft.lease,
+            board_id: draft.board_id,
+            connection_id: draft.connection_id,
+            database: "not-in-catalog".into(),
+            sql: "SELECT 'report', 7".into(),
+            title: Some("Report".into()),
+            view_mode: datazen_ui_api::dashboard_types::ViewMode::Chart,
+            chart_config: None,
         };
-        assert_eq!(adapter.save_native_dashboard_sql_add(request.clone()), Err(Error::InvalidInput));
+        assert_eq!(
+            adapter.save_native_dashboard_sql_add(request.clone()),
+            Err(Error::InvalidInput)
+        );
         request.database = "reporting".into();
         let id = adapter.save_native_dashboard_sql_add(request).unwrap();
         let readback = adapter.read_native_dashboard(&board.id).unwrap().unwrap();
-        let widget = readback.widgets.iter().find(|widget| widget.id == id).unwrap();
-        let definition = futures_executor::block_on(adapter.workflows.get(
-            &crate::dashboards::host_scope(), &widget.workflow_id,
-        )).unwrap();
+        let widget = readback
+            .widgets
+            .iter()
+            .find(|widget| widget.id == id)
+            .unwrap();
+        let definition = futures_executor::block_on(
+            adapter
+                .workflows
+                .get(&crate::dashboards::host_scope(), &widget.workflow_id),
+        )
+        .unwrap();
         assert_eq!(definition.database.as_deref(), Some("reporting"));
         let session = adapter.session.lock().unwrap();
-        assert_eq!(session.database.as_deref(), Some("main"), "saving leaves the active database alone");
+        assert_eq!(
+            session.database.as_deref(),
+            Some("main"),
+            "saving leaves the active database alone"
+        );
         let queued = QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&session));
         let source = LegacyWidgetSource {
-            queued: &queued, connection: definition.connection.as_deref(),
-            database: definition.database.as_deref(), query_connection: None, query_database: None,
+            queued: &queued,
+            connection: definition.connection.as_deref(),
+            database: definition.database.as_deref(),
+            query_connection: None,
+            query_database: None,
         };
-        assert_eq!(source.target_database(&session).unwrap().as_deref(), Some("reporting"));
+        assert_eq!(
+            source.target_database(&session).unwrap().as_deref(),
+            Some("reporting")
+        );
     }
 
     #[test]
@@ -16320,65 +21983,128 @@ steps:
         use datazen_ui_api::native_dashboard_sql_add::Request;
         let dir = tempfile::tempdir().unwrap();
         let mut adapter = opened_adapter(dir.path());
-        let first = adapter.create_first_native_dashboard("First board").unwrap();
+        let first = adapter
+            .create_first_native_dashboard("First board")
+            .unwrap();
         let scope = crate::dashboards::host_scope();
-        let mut selected = dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &first.id).unwrap();
+        let mut selected =
+            dashboard_rules::get_dashboard(&scope, adapter.dashboard_store.as_ref(), &first.id)
+                .unwrap();
         selected.id = uuid::Uuid::new_v4().to_string();
         selected.name = "Selected board".into();
         let selected_id = selected.id.clone();
-        dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), selected).unwrap();
+        dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), selected)
+            .unwrap();
 
-        let draft = adapter.prepare_native_dashboard_sql_add(&selected_id).unwrap();
-        let id = adapter.save_native_dashboard_sql_add(Request {
-            lease: draft.lease, board_id: draft.board_id, connection_id: draft.connection_id,
-            database: draft.database_options.default.unwrap(), sql: "SELECT 'selected', 19".into(),
-            title: Some("Selected report".into()),
-            view_mode: datazen_ui_api::dashboard_types::ViewMode::Chart, chart_config: None,
-        }).unwrap();
-        assert!(adapter.read_native_dashboard(&first.id).unwrap().unwrap().widgets.is_empty());
-        let board = adapter.read_native_dashboard(&selected_id).unwrap().unwrap();
-        let [widget] = board.widgets.as_slice() else { panic!("expected the one saved report"); };
+        let draft = adapter
+            .prepare_native_dashboard_sql_add(&selected_id)
+            .unwrap();
+        let id = adapter
+            .save_native_dashboard_sql_add(Request {
+                lease: draft.lease,
+                board_id: draft.board_id,
+                connection_id: draft.connection_id,
+                database: draft.database_options.default.unwrap(),
+                sql: "SELECT 'selected', 19".into(),
+                title: Some("Selected report".into()),
+                view_mode: datazen_ui_api::dashboard_types::ViewMode::Chart,
+                chart_config: None,
+            })
+            .unwrap();
+        assert!(adapter
+            .read_native_dashboard(&first.id)
+            .unwrap()
+            .unwrap()
+            .widgets
+            .is_empty());
+        let board = adapter
+            .read_native_dashboard(&selected_id)
+            .unwrap()
+            .unwrap();
+        let [widget] = board.widgets.as_slice() else {
+            panic!("expected the one saved report");
+        };
         let native_id = crate::dashboards::widget_ui_id(&id);
-        assert_eq!(widget.source, datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart { native_id });
-        assert!(adapter.begin_job(AdapterJob::WidgetBars { generation: 2, id: native_id }));
-        assert_eq!(poll_bars(&mut adapter, native_id).unwrap(), [("selected".into(), 19)]);
+        assert_eq!(
+            widget.source,
+            datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart { native_id }
+        );
+        assert!(adapter.begin_job(AdapterJob::WidgetBars {
+            generation: 2,
+            id: native_id
+        }));
+        assert_eq!(
+            poll_bars(&mut adapter, native_id).unwrap(),
+            [("selected".into(), 19)]
+        );
     }
 
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     #[test]
     fn stock_sql_add_final_publish_failure_keeps_old_board_and_does_not_retry_hidden_recipe() {
         use datazen_ui_api::native_dashboard_sql_add::{Error, Request};
         let dir = tempfile::tempdir().unwrap();
-        let database=dir.path().join("synthetic.db");
+        let database = dir.path().join("synthetic.db");
         create_sqlite_file(&database);
-        let settings=dir.path().join("connections.json");
-        save_connection(&settings,sqlite_config("synthetic",Some(database.to_string_lossy().into_owned())));
-        let mut adapter=LiveAdapter::with_data_dir(Arc::new(FileConnectionRepository::open(&settings).unwrap()),dir.path());
-        let board=adapter.create_first_native_dashboard("Synthetic").unwrap();
-        adapter.begin_job(AdapterJob::OpenConnection { generation:1, id:"synthetic".into() });
+        let settings = dir.path().join("connections.json");
+        save_connection(
+            &settings,
+            sqlite_config("synthetic", Some(database.to_string_lossy().into_owned())),
+        );
+        let mut adapter = LiveAdapter::with_data_dir(
+            Arc::new(FileConnectionRepository::open(&settings).unwrap()),
+            dir.path(),
+        );
+        let board = adapter.create_first_native_dashboard("Synthetic").unwrap();
+        adapter.begin_job(AdapterJob::OpenConnection {
+            generation: 1,
+            id: "synthetic".into(),
+        });
         poll_open(&mut adapter).unwrap();
-        let p=adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
-        let req=Request { lease:p.lease, board_id:p.board_id, connection_id:p.connection_id,
-            database:p.database_options.default.unwrap(),
-            sql:"not executed".into(), title:None, view_mode:datazen_ui_api::dashboard_types::ViewMode::Table, chart_config:None };
-        let dashboard=dir.path().join("dashboards.json");
-        let before=std::fs::read(&dashboard).unwrap();
-        let workflow=dir.path().join("workflows.json");
-        let records_before=std::fs::read(&workflow).map(|b|serde_json::from_slice::<Vec<serde_json::Value>>(&b).unwrap()).unwrap_or_default();
+        let p = adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
+        let req = Request {
+            lease: p.lease,
+            board_id: p.board_id,
+            connection_id: p.connection_id,
+            database: p.database_options.default.unwrap(),
+            sql: "not executed".into(),
+            title: None,
+            view_mode: datazen_ui_api::dashboard_types::ViewMode::Table,
+            chart_config: None,
+        };
+        let dashboard = dir.path().join("dashboards.json");
+        let before = std::fs::read(&dashboard).unwrap();
+        let workflow = dir.path().join("workflows.json");
+        let records_before = std::fs::read(&workflow)
+            .map(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).unwrap())
+            .unwrap_or_default();
         // The board writer is busy after the domain has written the hidden recipe.
         // Only the synthetic test takes the same local lock as the real board writer.
-        let gate=std::fs::OpenOptions::new().read(true).write(true).open(dir.path().join(".datazen-dashboard-writer-v1.lock")).unwrap();
+        let gate = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.path().join(".datazen-dashboard-writer-v1.lock"))
+            .unwrap();
         gate.try_lock().unwrap();
-        assert_eq!(adapter.save_native_dashboard_sql_add(req.clone()),Err(Error::PersistFailed));
-        assert_eq!(std::fs::read(&dashboard).unwrap(),before);
-        let recipes=std::fs::read(&workflow).unwrap();
-        let records:Vec<serde_json::Value>=serde_json::from_slice(&recipes).unwrap();
-        assert_eq!(records.len(),records_before.len()+1);
-        assert!(records.last().unwrap()["id"].as_str().unwrap().starts_with("dash-wf-"));
+        assert_eq!(
+            adapter.save_native_dashboard_sql_add(req.clone()),
+            Err(Error::PersistFailed)
+        );
+        assert_eq!(std::fs::read(&dashboard).unwrap(), before);
+        let recipes = std::fs::read(&workflow).unwrap();
+        let records: Vec<serde_json::Value> = serde_json::from_slice(&recipes).unwrap();
+        assert_eq!(records.len(), records_before.len() + 1);
+        assert!(records.last().unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("dash-wf-"));
         drop(gate);
-        assert_eq!(adapter.save_native_dashboard_sql_add(req),Err(Error::Stale));
-        assert_eq!(std::fs::read(&workflow).unwrap(),recipes);
-        assert_eq!(std::fs::read(&dashboard).unwrap(),before);
+        assert_eq!(
+            adapter.save_native_dashboard_sql_add(req),
+            Err(Error::Stale)
+        );
+        assert_eq!(std::fs::read(&workflow).unwrap(), recipes);
+        assert_eq!(std::fs::read(&dashboard).unwrap(), before);
     }
 
     #[test]
@@ -16456,14 +22182,21 @@ steps:
         assert_eq!(widgets.len(), 1, "the widget survived the restart");
         let scope = crate::dashboards::host_scope();
         let board = dashboard_rules::get_dashboard(
-            &scope, adapter.dashboard_store.as_ref(), crate::dashboards::DEFAULT_DASHBOARD_ID,
-        ).unwrap();
-        let saved = futures_executor::block_on(adapter.workflows.get(
-            &scope, &board.widgets[0].workflow_id,
-        )).unwrap();
+            &scope,
+            adapter.dashboard_store.as_ref(),
+            crate::dashboards::DEFAULT_DASHBOARD_ID,
+        )
+        .unwrap();
+        let saved = futures_executor::block_on(
+            adapter.workflows.get(&scope, &board.widgets[0].workflow_id),
+        )
+        .unwrap();
         assert_eq!(saved.connection.as_deref(), Some("live"));
-        assert_eq!(saved.database.as_deref(), Some("main"),
-            "the actual singleton SQLite catalog namespace survives restart");
+        assert_eq!(
+            saved.database.as_deref(),
+            Some("main"),
+            "the actual singleton SQLite catalog namespace survives restart"
+        );
         assert_eq!(widgets[0].title, "First four");
         assert!(adapter.begin_job(AdapterJob::WidgetBars {
             generation: 2,
@@ -16545,7 +22278,11 @@ pub(crate) mod test_support {
 
 #[path = "live/bound_structure.rs"]
 mod bound_structure;
+mod column_change;
 mod column_stats;
+mod create_table;
+#[path = "live/index_change.rs"]
+mod index_change;
 
 #[path = "live/shortcut_reset.rs"]
 mod shortcut_reset;

@@ -28,9 +28,21 @@ pub fn common_functions() -> &'static [FunctionEntry] {
     static FUNCTIONS: OnceLock<Vec<FunctionEntry>> = OnceLock::new();
     FUNCTIONS.get_or_init(|| {
         vec![
-            entry("COUNT", "Count rows or non-null values", vec![param("expr", "any")]),
-            entry("SUM", "Sum of numeric values", vec![param("expr", "number")]),
-            entry("AVG", "Average of numeric values", vec![param("expr", "number")]),
+            entry(
+                "COUNT",
+                "Count rows or non-null values",
+                vec![param("expr", "any")],
+            ),
+            entry(
+                "SUM",
+                "Sum of numeric values",
+                vec![param("expr", "number")],
+            ),
+            entry(
+                "AVG",
+                "Average of numeric values",
+                vec![param("expr", "number")],
+            ),
             entry("MIN", "Minimum value", vec![param("expr", "any")]),
             entry("MAX", "Maximum value", vec![param("expr", "any")]),
             entry(
@@ -43,7 +55,11 @@ pub fn common_functions() -> &'static [FunctionEntry] {
                 "NULL if two values are equal",
                 vec![param("value1", "any"), param("value2", "any")],
             ),
-            entry("CAST", "Convert value to another type", vec![param("expr", "any")]),
+            entry(
+                "CAST",
+                "Convert value to another type",
+                vec![param("expr", "any")],
+            ),
             entry(
                 "CONCAT",
                 "Concatenate strings",

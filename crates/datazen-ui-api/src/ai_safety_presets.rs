@@ -42,9 +42,7 @@
 
 use std::sync::LazyLock;
 
-use crate::ai_types::{
-    AiDataEgressLevel, AiSafetyGateConfig, AiToolPermissionPolicy,
-};
+use crate::ai_types::{AiDataEgressLevel, AiSafetyGateConfig, AiToolPermissionPolicy};
 
 /// React `AiSafetyPresetType` — the three keys of `AI_SAFETY_PRESETS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -248,7 +246,12 @@ mod tests {
     #[test]
     fn every_preset_pins_all_twelve_react_fields() {
         for preset in AiSafetyPresetType::ALL {
-            assert_eq!(safety_preset(preset), expected(preset), "{}", preset.as_str());
+            assert_eq!(
+                safety_preset(preset),
+                expected(preset),
+                "{}",
+                preset.as_str()
+            );
         }
         assert_eq!(AiSafetyPresetType::ALL.len(), 3);
     }
@@ -274,7 +277,11 @@ mod tests {
     #[test]
     fn redaction_is_always_on_and_only_local_trust_relaxes_policy() {
         for preset in AiSafetyPresetType::ALL {
-            assert!(safety_preset(preset).redact_credentials, "{}", preset.as_str());
+            assert!(
+                safety_preset(preset).redact_credentials,
+                "{}",
+                preset.as_str()
+            );
         }
         let cloud = safety_preset(AiSafetyPresetType::CloudStrict);
         assert_eq!(cloud.data_egress_level, AiDataEgressLevel::Strict);
@@ -285,8 +292,14 @@ mod tests {
 
         let balanced = safety_preset(AiSafetyPresetType::EnterpriseBalanced);
         assert_eq!(balanced.data_egress_level, AiDataEgressLevel::SampleMasked);
-        assert_eq!(balanced.db_tool_policy, AiToolPermissionPolicy::RequireConfirm);
-        assert_eq!(balanced.mcp_tool_policy, AiToolPermissionPolicy::RequireConfirm);
+        assert_eq!(
+            balanced.db_tool_policy,
+            AiToolPermissionPolicy::RequireConfirm
+        );
+        assert_eq!(
+            balanced.mcp_tool_policy,
+            AiToolPermissionPolicy::RequireConfirm
+        );
         assert!(balanced.require_sql_confirm);
 
         let local = safety_preset(AiSafetyPresetType::LocalTrust);
@@ -298,12 +311,18 @@ mod tests {
 
     #[test]
     fn the_named_row_statics_equal_their_preset_lookup() {
-        assert_eq!(*CLOUD_STRICT_PRESET, safety_preset(AiSafetyPresetType::CloudStrict));
+        assert_eq!(
+            *CLOUD_STRICT_PRESET,
+            safety_preset(AiSafetyPresetType::CloudStrict)
+        );
         assert_eq!(
             *ENTERPRISE_BALANCED_PRESET,
             safety_preset(AiSafetyPresetType::EnterpriseBalanced)
         );
-        assert_eq!(*LOCAL_TRUST_PRESET, safety_preset(AiSafetyPresetType::LocalTrust));
+        assert_eq!(
+            *LOCAL_TRUST_PRESET,
+            safety_preset(AiSafetyPresetType::LocalTrust)
+        );
     }
 
     #[test]
@@ -353,7 +372,10 @@ mod tests {
         );
         // Redaction is likewise not an identity field (all presets share it).
         gate.redact_credentials = false;
-        assert_eq!(detect_safety_preset(&gate), Some(AiSafetyPresetType::CloudStrict));
+        assert_eq!(
+            detect_safety_preset(&gate),
+            Some(AiSafetyPresetType::CloudStrict)
+        );
     }
 
     #[test]
@@ -418,12 +440,18 @@ mod tests {
             detect_safety_preset, get_default_safety_gate, is_local_endpoint, preset_from_str,
             safety_preset, AiSafetyPresetType,
         };
-        assert_eq!(get_default_safety_gate(None), safety_preset(AiSafetyPresetType::CloudStrict));
+        assert_eq!(
+            get_default_safety_gate(None),
+            safety_preset(AiSafetyPresetType::CloudStrict)
+        );
         assert_eq!(
             detect_safety_preset(&safety_preset(AiSafetyPresetType::LocalTrust)),
             Some(AiSafetyPresetType::LocalTrust)
         );
         assert!(is_local_endpoint(Some("127.0.0.1")));
-        assert_eq!(preset_from_str("cloud_strict"), Some(AiSafetyPresetType::CloudStrict));
+        assert_eq!(
+            preset_from_str("cloud_strict"),
+            Some(AiSafetyPresetType::CloudStrict)
+        );
     }
 }

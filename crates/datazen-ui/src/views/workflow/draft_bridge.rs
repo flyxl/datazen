@@ -79,7 +79,10 @@ impl WorkflowDraftBridge {
             .collect();
         self.drafts.insert(
             id,
-            BridgeEntry { connection: draft.connection.clone(), steps },
+            BridgeEntry {
+                connection: draft.connection.clone(),
+                steps,
+            },
         );
     }
 
@@ -204,7 +207,10 @@ mod tests {
         let mut bare = bridge_with_command();
         bare.drafts.get_mut("wf-1").expect("parked").connection = None;
         let mut wf_bare = workflow(json!([]));
-        wf_bare.as_object_mut().expect("object").remove("connection");
+        wf_bare
+            .as_object_mut()
+            .expect("object")
+            .remove("connection");
         let merged = bare.merge_command_fields(&wf_bare);
         assert!(merged.get("connection").is_none());
     }
@@ -243,7 +249,11 @@ mod tests {
         ]));
         let merged = bridge.merge_command_fields(&wf);
         let steps = merged["steps"].as_array().expect("steps");
-        assert_eq!(steps[0]["type"], json!("query"), "the query step rides verbatim");
+        assert_eq!(
+            steps[0]["type"],
+            json!("query"),
+            "the query step rides verbatim"
+        );
         assert_eq!(steps[1]["command"], json!("backup.export"));
         assert_eq!(steps[1]["input"], json!({ "format": "sql" }));
         assert_eq!(steps[2].get("command"), None, "the AI step gains nothing");

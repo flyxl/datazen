@@ -636,10 +636,7 @@ pub enum ErrorMessageSource<'a> {
 /// whitespace-only — is **not** a message: it falls through to the
 /// fallback. A message that passes is returned verbatim, untrimmed; only
 /// the blank check looks at the trimmed form.
-pub fn extract_error_message(
-    source: Option<ErrorMessageSource<'_>>,
-    fallback: &str,
-) -> String {
+pub fn extract_error_message(source: Option<ErrorMessageSource<'_>>, fallback: &str) -> String {
     match source {
         Some(ErrorMessageSource::Text(text)) if !text.trim().is_empty() => text.to_owned(),
         Some(ErrorMessageSource::Error(error)) => {

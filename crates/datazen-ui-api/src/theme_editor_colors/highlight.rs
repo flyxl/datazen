@@ -18,7 +18,11 @@ pub struct HighlightRule {
 
 impl HighlightRule {
     fn new(tag: &'static str, color: &str) -> Self {
-        Self { tag, color: color.to_owned(), font_style: None }
+        Self {
+            tag,
+            color: color.to_owned(),
+            font_style: None,
+        }
     }
 }
 
@@ -27,10 +31,19 @@ pub struct StyleColors<'a> {
     pub ext: Option<&'a ExtendedHighlightColors>,
 }
 
-fn ext_or_default<'a>(ext: Option<&'a ExtendedHighlightColors>, dark: bool) -> ExtendedHighlightColors {
+fn ext_or_default<'a>(
+    ext: Option<&'a ExtendedHighlightColors>,
+    dark: bool,
+) -> ExtendedHighlightColors {
     match ext {
         Some(ext) => *ext,
-        None => if dark { dark_ext() } else { light_ext() },
+        None => {
+            if dark {
+                dark_ext()
+            } else {
+                light_ext()
+            }
+        }
     }
 }
 

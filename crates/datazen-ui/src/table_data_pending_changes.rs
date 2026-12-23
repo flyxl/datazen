@@ -202,16 +202,18 @@ pub fn overlay_pending_rows(
     }
     rows.iter()
         .enumerate()
-        .map(|(row_index, row)| match find_pending_for_row(ts, row_index, row, &pk_columns) {
-            Some((_, change)) => {
-                let mut merged = row.clone();
-                for (column, value) in &change.current_values {
-                    merged.insert(column.clone(), value.clone());
+        .map(
+            |(row_index, row)| match find_pending_for_row(ts, row_index, row, &pk_columns) {
+                Some((_, change)) => {
+                    let mut merged = row.clone();
+                    for (column, value) in &change.current_values {
+                        merged.insert(column.clone(), value.clone());
+                    }
+                    merged
                 }
-                merged
-            }
-            None => row.clone(),
-        })
+                None => row.clone(),
+            },
+        )
         .collect()
 }
 
@@ -222,9 +224,7 @@ pub fn overlay_pending_rows(
 /// same JSON shape with sorted keys everywhere (see
 /// [`change_to_json`]'s note), so two equal states always produce
 /// equal strings — the signature's whole contract.
-pub fn pending_changes_signature(
-    pending_changes: &HashMap<String, PendingRowChange>,
-) -> String {
+pub fn pending_changes_signature(pending_changes: &HashMap<String, PendingRowChange>) -> String {
     let mut entries: Vec<(&String, &PendingRowChange)> = pending_changes.iter().collect();
     entries.sort_by(|left, right| left.0.cmp(right.0));
     let array: Vec<Value> = entries

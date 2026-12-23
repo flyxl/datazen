@@ -100,6 +100,10 @@ impl DatabaseDriverFactory for MongodbFactory {
         resource_capabilities::mongodb_capability_set()
     }
 }
+pub fn factories() -> Vec<&'static dyn DatabaseDriverFactory> {
+    vec![&MongodbFactory]
+}
+
 datazen_driver_api::register_driver!(&MongodbFactory);
 
 #[cfg(test)]

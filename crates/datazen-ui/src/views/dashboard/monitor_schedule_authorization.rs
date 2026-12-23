@@ -254,7 +254,13 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
     /// authorized derivation reads it, exactly as React re-evaluates the
     /// expression on every render).
     pub fn new(state: &'a MonitorScheduleAuthorizationState, now_ms: i64) -> Self {
-        Self { state, dirty: false, now_ms, on_authorize: None, on_revoke: None }
+        Self {
+            state,
+            dirty: false,
+            now_ms,
+            on_authorize: None,
+            on_revoke: None,
+        }
     }
 
     /// React's `dirty` prop.
@@ -301,14 +307,16 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             .child(
                 text(t("dashboard.scheduleAuthorizationHint"))
                     .key("monitor-schedule-hint")
-                    .w_full().wrap()
+                    .w_full()
+                    .wrap()
                     .font(type_xs())
                     .color(k.c.text_muted), // text-fg-muted
             )
             .child(
                 text(self.state.status_line(self.now_ms))
                     .key("monitor-schedule-status")
-                    .w_full().wrap()
+                    .w_full()
+                    .wrap()
                     .font(type_xs())
                     .color(k.c.text_muted), // text-fg-muted
             );
@@ -317,7 +325,8 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             section = section.child(
                 text(t("dashboard.scheduleSaveFirst"))
                     .key("monitor-schedule-save-first")
-                    .w_full().wrap()
+                    .w_full()
+                    .wrap()
                     .font(type_xs())
                     .color(k.c.text_muted), // text-fg-muted
             );
@@ -327,7 +336,8 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             section = section.child(
                 text(error.clone())
                     .key("monitor-schedule-error")
-                    .w_full().wrap()
+                    .w_full()
+                    .wrap()
                     .role("alert")
                     .font(type_xs())
                     .color(k.c.danger.fg), // React text-red-400
@@ -367,8 +377,11 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
     /// `dirty` or expiry here, so an expired-but-unrevoked grant keeps the
     /// button enabled.
     fn revoke_button(&self, k: &Kit) -> El {
-        let no_grant_or_revoked =
-            self.state.grant.as_ref().map_or(true, |grant| grant.revoked);
+        let no_grant_or_revoked = self
+            .state
+            .grant
+            .as_ref()
+            .map_or(true, |grant| grant.revoked);
         let disabled = self.state.busy || no_grant_or_revoked;
         let mut button = Button::new(t("dashboard.scheduleRevoke"))
             .variant(ButtonVariant::Ghost)

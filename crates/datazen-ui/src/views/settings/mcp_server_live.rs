@@ -1,0 +1,541 @@
+//! Live Native host wiring for the React-port MCP Server settings section.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use datazen_ui_api::{NativeMcpServerSettings, NativeMcpServerSnapshot};
+use rune::{El, TextEdit, Tx};
+
+use super::mcp_settings_section::McpSettingsSection;
+use super::mcp_settings_section_state::{
+    McpConnectionVm, McpHttpStatusVm, McpPermissionMode, McpSettingsProjection,
+    McpSettingsSectionState,
+};
+use crate::{types::Section, AppState};
+
+const QUERY_TOOL: &str = "query";
+
+fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |elapsed| elapsed.as_secs_f64())
+}
+
+fn active(state: &AppState) -> bool {
+    state.active == Section::Settings
+        && state.settings_section() == "mcpServer"
+        && state.desktop.supports_native_mcp_server_settings()
+}
+
+fn to_ui_permission(mode: datazen_ui_api::McpPermissionMode) -> McpPermissionMode {
+    match mode {
+        datazen_ui_api::McpPermissionMode::ReadOnly => McpPermissionMode::ReadOnly,
+        datazen_ui_api::McpPermissionMode::SafeWrite => McpPermissionMode::SafeWrite,
+        datazen_ui_api::McpPermissionMode::HighRiskWrite => McpPermissionMode::HighRiskWrite,
+    }
+}
+
+fn to_native_permission(mode: McpPermissionMode) -> datazen_ui_api::McpPermissionMode {
+    match mode {
+        McpPermissionMode::ReadOnly => datazen_ui_api::McpPermissionMode::ReadOnly,
+        McpPermissionMode::SafeWrite => datazen_ui_api::McpPermissionMode::SafeWrite,
+        McpPermissionMode::HighRiskWrite => datazen_ui_api::McpPermissionMode::HighRiskWrite,
+    }
+}
+
+fn to_status(status: &datazen_ui_api::McpHttpStatus) -> McpHttpStatusVm {
+    McpHttpStatusVm {
+        running: status.running,
+        enabled: status.enabled,
+        url: status.url.clone(),
+        port: status.port.map(i64::from),
+        configured_port: i64::from(status.configured_port),
+        token_last4: status.token_last4.clone(),
+        token_configured: status.token_configured,
+    }
+}
+
+fn apply_snapshot(state: &mut AppState, snapshot: NativeMcpServerSnapshot) {
+    let status = to_status(&snapshot.status);
+    let section = &mut state.native_mcp_settings;
+    section.settings = McpSettingsProjection {
+        mcp_server_enabled: None,
+        mcp_disabled_tools: Some(snapshot.settings.disabled_tools.clone()),
+        mcp_allowed_connection_ids: Some(snapshot.settings.allowed_connection_ids.clone()),
+        mcp_allowed_databases: Some(snapshot.settings.allowed_databases.clone()),
+        mcp_allowed_namespaces: Some(snapshot.settings.allowed_namespaces.clone()),
+        mcp_permission_mode: Some(to_ui_permission(snapshot.settings.permission_mode)),
+        mcp_http_enabled: Some(snapshot.settings.http_enabled),
+        mcp_http_port: Some(i64::from(snapshot.settings.http_port)),
+    };
+    section.all_tools = vec![QUERY_TOOL.to_owned()];
+    section.connections = state
+        .desktop_connections
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|connection| McpConnectionVm {
+            id: connection.id.clone(),
+            name: connection.name.clone(),
+        })
+        .collect();
+    section.disabled_tools = snapshot.settings.disabled_tools;
+    section.allowed_ids = snapshot.settings.allowed_connection_ids;
+    section.database_scope = TextEdit::new(snapshot.settings.allowed_databases.join(", "));
+    section.namespace_scope = TextEdit::new(snapshot.settings.allowed_namespaces.join(", "));
+    section.http_port = TextEdit::new(snapshot.settings.http_port.to_string());
+    section.http_status = Some(status);
+    if let Some(token) = snapshot.status.token {
+        section.http_token = Some(token);
+    }
+    section.http_error = None;
+    section.http_toggling = false;
+}
+
+fn current_settings(section: &McpSettingsSectionState) -> NativeMcpServerSettings {
+    NativeMcpServerSettings {
+        http_enabled: section.settings.mcp_http_enabled.unwrap_or(false),
+        http_port: section
+            .settings
+            .mcp_http_port
+            .and_then(|port| u16::try_from(port).ok())
+            .unwrap_or(0),
+        permission_mode: to_native_permission(
+            section.settings.mcp_permission_mode.unwrap_or_default(),
+        ),
+        disabled_tools: section.disabled_tools.clone(),
+        allowed_connection_ids: section.allowed_ids.clone(),
+        allowed_databases: McpSettingsSectionState::parse_scope(&section.database_scope.text),
+        allowed_namespaces: McpSettingsSectionState::parse_scope(&section.namespace_scope.text),
+    }
+}
+
+fn save(state: &mut AppState, settings: NativeMcpServerSettings) -> bool {
+    if !active(state) {
+        return false;
+    }
+    match state.desktop.write_native_mcp_server_settings(settings) {
+        Ok(snapshot) => {
+            apply_snapshot(state, snapshot);
+            true
+        }
+        Err(error) => {
+            state.native_mcp_settings.http_toggling = false;
+            state.native_mcp_settings.http_error = Some(error.clone());
+            if let Ok(snapshot) = state.desktop.read_native_mcp_server_settings() {
+                apply_snapshot(state, snapshot);
+                state.native_mcp_settings.http_error = Some(error);
+            }
+            false
+        }
+    }
+}
+
+pub(crate) fn enter(state: &mut AppState) {
+    state.native_mcp_settings = McpSettingsSectionState::default();
+    if !state.desktop.supports_native_mcp_server_settings() {
+        return;
+    }
+    match state.desktop.read_native_mcp_server_settings() {
+        Ok(snapshot) => apply_snapshot(state, snapshot),
+        Err(error) => state.native_mcp_settings.http_error = Some(error),
+    }
+}
+
+pub(crate) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
+    let ui = &state.native_mcp_settings;
+    McpSettingsSection::new(
+        ui,
+        dark,
+        now(),
+        "datazen",
+        |state: &mut AppState| &mut state.native_mcp_settings.database_scope,
+        |state: &mut AppState| &mut state.native_mcp_settings.namespace_scope,
+        |state: &mut AppState| &mut state.native_mcp_settings.http_port,
+    )
+    .native_http_only()
+    .on_toggle_http(|state, enabled| {
+        if !active(state) {
+            return;
+        }
+        let plan = state.native_mcp_settings.begin_toggle_http(enabled);
+        let port = match plan {
+            super::mcp_settings_section_state::HttpTogglePlan::Enable { port } => port,
+            super::mcp_settings_section_state::HttpTogglePlan::Disable => state
+                .native_mcp_settings
+                .settings
+                .mcp_http_port
+                .unwrap_or(0),
+            super::mcp_settings_section_state::HttpTogglePlan::InvalidPort
+            | super::mcp_settings_section_state::HttpTogglePlan::Refused => return,
+        };
+        let Some(port) = u16::try_from(port).ok() else {
+            state
+                .native_mcp_settings
+                .note_http_error("Invalid MCP port.".to_owned());
+            return;
+        };
+        match state
+            .desktop
+            .set_native_mcp_server_http_enabled(enabled, port)
+        {
+            Ok(snapshot) => {
+                let token = snapshot.status.token.clone();
+                let status = to_status(&snapshot.status);
+                apply_snapshot(state, snapshot);
+                if enabled {
+                    state.native_mcp_settings.note_http_enabled(status, token);
+                } else {
+                    state.native_mcp_settings.note_http_disabled(status);
+                }
+            }
+            Err(error) => state.native_mcp_settings.note_http_error(error),
+        }
+    })
+    .on_apply_port(|state| {
+        if !active(state) {
+            return;
+        }
+        let plan = state.native_mcp_settings.begin_apply_http_port();
+        let super::mcp_settings_section_state::ApplyPortPlan::Apply { port, .. } = plan else {
+            return;
+        };
+        let mut settings = current_settings(&state.native_mcp_settings);
+        let Ok(port_u16) = u16::try_from(port) else {
+            state
+                .native_mcp_settings
+                .note_http_error("Invalid MCP port.".to_owned());
+            return;
+        };
+        settings.http_port = port_u16;
+        if save(state, settings) {
+            state.native_mcp_settings.note_http_port_applied(
+                port,
+                state.native_mcp_settings.http_status.clone(),
+                None,
+            );
+        }
+    })
+    .on_regenerate_token(|state| {
+        if !active(state) {
+            return;
+        }
+        state.native_mcp_settings.begin_regenerate_token();
+        match state.desktop.regenerate_native_mcp_server_token() {
+            Ok(snapshot) => {
+                let token = snapshot.status.token.clone();
+                let status = to_status(&snapshot.status);
+                apply_snapshot(state, snapshot);
+                state
+                    .native_mcp_settings
+                    .note_http_regenerated(status, token);
+            }
+            Err(error) => state.native_mcp_settings.note_http_error(error),
+        }
+    })
+    .on_permission_change(|state, mode| {
+        if !active(state) {
+            return;
+        }
+        state.native_mcp_settings.begin_permission_change(mode);
+        let settings = current_settings(&state.native_mcp_settings);
+        save(state, settings);
+    })
+    .on_toggle_tool(|state, tool| {
+        if !active(state) || tool != QUERY_TOOL {
+            return;
+        }
+        state.native_mcp_settings.toggle_tool(&tool);
+    })
+    .on_toggle_allowed(|state, id| {
+        if active(state) {
+            state.native_mcp_settings.toggle_allowed(&id);
+        }
+    })
+    .on_enable_all(|state| {
+        if active(state) {
+            state.native_mcp_settings.set_all_tools_enabled(true);
+        }
+    })
+    .on_disable_all(|state| {
+        if active(state) {
+            state.native_mcp_settings.set_all_tools_enabled(false);
+        }
+    })
+    .on_save_tools(|state| {
+        if !active(state) {
+            return;
+        }
+        state.native_mcp_settings.begin_save_tools(now());
+        let settings = current_settings(&state.native_mcp_settings);
+        if !save(state, settings) {
+            state.native_mcp_settings.saved_until = None;
+        }
+    })
+    .on_save_scope(|state| {
+        if !active(state) {
+            return;
+        }
+        state.native_mcp_settings.begin_save_scope(now());
+        let settings = current_settings(&state.native_mcp_settings);
+        if !save(state, settings) {
+            state.native_mcp_settings.scope_saved_until = None;
+        }
+    })
+    .on_copy_token(|state, tx: &mut Tx| {
+        if !active(state) {
+            return;
+        }
+        if let Some(token) = state.native_mcp_settings.http_token.clone() {
+            tx.copy(token);
+            state.native_mcp_settings.note_copied(now());
+        }
+    })
+    .build(layer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::{
+        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, McpHttpStatus,
+        McpHttpTransport, TablePage,
+    };
+    use rune::{Env, Runtime};
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Fixture(Rc<RefCell<NativeMcpServerSnapshot>>);
+
+    impl DesktopAdapter for Fixture {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![ConnectionProfile {
+                id: "conn-a".to_owned(),
+                name: "Isolated fixture".to_owned(),
+                engine: "sqlite".to_owned(),
+                host: None,
+            }])
+        }
+
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".to_owned())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not used".to_owned())
+        }
+
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            false
+        }
+
+        fn supports_native_mcp_server_settings(&self) -> bool {
+            true
+        }
+
+        fn read_native_mcp_server_settings(&self) -> Result<NativeMcpServerSnapshot, String> {
+            Ok(self.0.borrow().clone())
+        }
+
+        fn write_native_mcp_server_settings(
+            &mut self,
+            settings: NativeMcpServerSettings,
+        ) -> Result<NativeMcpServerSnapshot, String> {
+            let mut snapshot = self.0.borrow_mut();
+            snapshot.settings = settings;
+            snapshot.status.enabled = snapshot.settings.http_enabled;
+            snapshot.status.configured_port = snapshot.settings.http_port;
+            if !snapshot.settings.http_enabled {
+                snapshot.status.running = false;
+                snapshot.status.port = None;
+                snapshot.status.url = None;
+                snapshot.status.transport = McpHttpTransport::None;
+            }
+            Ok(snapshot.clone())
+        }
+
+        fn set_native_mcp_server_http_enabled(
+            &mut self,
+            enabled: bool,
+            port: u16,
+        ) -> Result<NativeMcpServerSnapshot, String> {
+            let mut snapshot = self.0.borrow_mut();
+            snapshot.settings.http_enabled = enabled;
+            snapshot.settings.http_port = port;
+            snapshot.status.enabled = enabled;
+            snapshot.status.running = enabled;
+            snapshot.status.configured_port = port;
+            snapshot.status.port = enabled.then_some(if port == 0 { 43127 } else { port });
+            snapshot.status.transport = if enabled {
+                McpHttpTransport::Http
+            } else {
+                McpHttpTransport::None
+            };
+            snapshot.status.url = snapshot
+                .status
+                .port
+                .map(|port| format!("http://127.0.0.1:{port}/mcp"));
+            let token = if enabled && !snapshot.status.token_configured {
+                snapshot.status.token_configured = true;
+                snapshot.status.token_last4 = Some("e123".to_owned());
+                Some("isolated-test-token-e123".to_owned())
+            } else {
+                None
+            };
+            snapshot.status.token = token;
+            Ok(snapshot.clone())
+        }
+
+        fn regenerate_native_mcp_server_token(
+            &mut self,
+        ) -> Result<NativeMcpServerSnapshot, String> {
+            let mut snapshot = self.0.borrow_mut();
+            snapshot.status.token_configured = true;
+            snapshot.status.token_last4 = Some("e456".to_owned());
+            snapshot.status.token = Some("isolated-test-token-e456".to_owned());
+            Ok(snapshot.clone())
+        }
+    }
+
+    fn snapshot() -> NativeMcpServerSnapshot {
+        NativeMcpServerSnapshot {
+            settings: NativeMcpServerSettings {
+                http_enabled: false,
+                http_port: 0,
+                permission_mode: datazen_ui_api::McpPermissionMode::SafeWrite,
+                disabled_tools: Vec::new(),
+                allowed_connection_ids: Vec::new(),
+                allowed_databases: Vec::new(),
+                allowed_namespaces: Vec::new(),
+            },
+            status: McpHttpStatus {
+                running: false,
+                enabled: false,
+                transport: McpHttpTransport::None,
+                url: None,
+                port: None,
+                configured_port: 0,
+                token_last4: None,
+                token_configured: false,
+                token: None,
+            },
+        }
+    }
+
+    fn press(rt: &mut Runtime<AppState>, key: &str) {
+        rt.settle_all();
+        rt.frame(0.0);
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("missing pressable {key}"));
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..24 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn runtime(shared: Rc<RefCell<NativeMcpServerSnapshot>>) -> Runtime<AppState> {
+        let mut state = AppState::default();
+        state.desktop = Box::new(Fixture(shared));
+        state.desktop_connections = Some(vec![ConnectionProfile {
+            id: "conn-a".to_owned(),
+            name: "Isolated fixture".to_owned(),
+            engine: "sqlite".to_owned(),
+            host: None,
+        }]);
+        state.active = Section::Settings;
+        state.set_settings_section("mcpServer");
+        Runtime::new(
+            state,
+            crate::app::view,
+            (960.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        )
+    }
+
+    #[test]
+    fn native_route_renders_http_policy_tools_and_scope_then_persists() {
+        let shared = Rc::new(RefCell::new(snapshot()));
+        let mut rt = runtime(shared.clone());
+        rt.frame(0.0);
+
+        for key in [
+            "settings-page",
+            "settings-nav-mcpServer",
+            "settings-content",
+            "mcp-settings-section",
+            "mcp-http-block",
+            "mcp-permission-list",
+            "mcp-allowlist-conn-a",
+            "mcp-scope-row",
+            "mcp-tools-list",
+            "mcp-http-toggle",
+        ] {
+            assert!(rt.find(key).is_some(), "missing Native MCP control {key}");
+        }
+        for key in ["mcp-stdio-toggle", "mcp-agent-snippet", "mcp-audit"] {
+            assert!(
+                rt.find(key).is_none(),
+                "unexpected unsupported control {key}"
+            );
+        }
+
+        press(&mut rt, "mcp-http-toggle");
+        assert!(shared.borrow().status.running);
+        assert!(shared.borrow().status.token_configured);
+        assert_eq!(
+            rt.state.native_mcp_settings.http_token.as_deref(),
+            Some("isolated-test-token-e123")
+        );
+
+        press(&mut rt, "mcp-allowlist-conn-a");
+        rt.update(|state, _| {
+            state.native_mcp_settings.database_scope = TextEdit::new("app, archive, app");
+            state.native_mcp_settings.namespace_scope = TextEdit::new("public");
+        });
+        rt.frame(1.0 / 60.0);
+        press(&mut rt, "mcp-scope-save");
+        assert_eq!(
+            shared.borrow().settings.allowed_databases,
+            vec!["app", "archive"]
+        );
+        assert_eq!(shared.borrow().settings.allowed_namespaces, vec!["public"]);
+
+        press(&mut rt, "mcp-tools-disable-all");
+        press(&mut rt, "mcp-tools-save");
+        assert_eq!(shared.borrow().settings.disabled_tools, vec!["query"]);
+        assert_eq!(
+            shared.borrow().settings.allowed_connection_ids,
+            vec!["conn-a"]
+        );
+    }
+
+    #[test]
+    fn invalid_port_keeps_server_disabled_and_shows_the_error() {
+        let shared = Rc::new(RefCell::new(snapshot()));
+        let mut rt = runtime(shared.clone());
+        rt.update(|state, _| {
+            state.native_mcp_settings.http_port = TextEdit::new("65536");
+        });
+        rt.frame(0.0);
+        press(&mut rt, "mcp-http-toggle");
+
+        assert!(!shared.borrow().settings.http_enabled);
+        assert_eq!(
+            rt.state.native_mcp_settings.http_error.as_deref(),
+            Some("mcp.http.portInvalid")
+        );
+        assert!(rt.find("mcp-http-error").is_some());
+    }
+}

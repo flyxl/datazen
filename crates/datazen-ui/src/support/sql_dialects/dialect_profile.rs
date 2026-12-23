@@ -204,7 +204,9 @@ const ORACLE_PROFILE: SqlDialectProfile = SqlDialectProfile {
 /// of React's `DIALECT_PROFILES` table).
 pub fn builtin_dialect_profile(key: &str) -> Option<&'static SqlDialectProfile> {
     match key {
-        "standard" | "generic" | "postgresql" | "postgres" | "pg" => Some(&STANDARD_DIALECT_PROFILE),
+        "standard" | "generic" | "postgresql" | "postgres" | "pg" => {
+            Some(&STANDARD_DIALECT_PROFILE)
+        }
         "sqlite" => Some(&SQLITE_PROFILE),
         "mysql" | "mariadb" => Some(&MYSQL_PROFILE),
         "sqlserver" | "mssql" => Some(&SQLSERVER_PROFILE),
@@ -249,7 +251,11 @@ pub fn resolve_dialect_profile(
     declared: Option<&DeclaredSqlDialectProfile>,
 ) -> SqlDialectProfile {
     let trimmed = dialect_id.trim().to_lowercase();
-    let key = if trimmed.is_empty() { "standard" } else { trimmed.as_str() };
+    let key = if trimmed.is_empty() {
+        "standard"
+    } else {
+        trimmed.as_str()
+    };
     match declared {
         Some(declared) => normalize_declared_profile(declared),
         None => builtin_dialect_profile(key)

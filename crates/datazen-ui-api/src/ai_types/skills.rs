@@ -91,7 +91,6 @@ pub struct AiSkillContent {
     pub metadata: BTreeMap<String, String>,
 }
 
-
 /// React `normalizeAiSkillsSettings` — fill fields omitted by configs
 /// written before T17: the defaults carry, the booleans only trust `true`,
 /// `customDir` only a string, and `selected` keeps its first occurrence of
@@ -173,7 +172,10 @@ mod tests {
     /// leg carries this file's two functions, so its suite ports here.
     #[test]
     fn defaults_and_validates_selected_stable_ids() {
-        assert_eq!(normalize_ai_skills_settings(None).selected, Vec::<String>::new());
+        assert_eq!(
+            normalize_ai_skills_settings(None).selected,
+            Vec::<String>::new()
+        );
         let stored = serde_json::json!({
             "enabled": true,
             "customDir": null,
@@ -232,18 +234,23 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     #[test]
     fn skill_sources_keep_the_react_literals() {
         assert_eq!(AiSkillSource::User.as_str(), "user");
         assert_eq!(AiSkillSource::Custom.as_str(), "custom");
-        for (literal, value) in [("user", AiSkillSource::User), ("custom", AiSkillSource::Custom)] {
+        for (literal, value) in [
+            ("user", AiSkillSource::User),
+            ("custom", AiSkillSource::Custom),
+        ] {
             let parsed: AiSkillSource = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -310,7 +317,10 @@ mod tests {
         assert_eq!(content.source, AiSkillSource::User);
         assert_eq!(content.version.as_deref(), Some("1.2.0"));
         assert_eq!(content.resources, vec!["refs/schema.md".to_string()]);
-        assert_eq!(content.metadata.get("license").map(String::as_str), Some("MIT"));
+        assert_eq!(
+            content.metadata.get("license").map(String::as_str),
+            Some("MIT")
+        );
         // The flattened base round-trips at the top level, not nested.
         assert_eq!(serde_json::to_value(&content).ok(), Some(wire));
     }

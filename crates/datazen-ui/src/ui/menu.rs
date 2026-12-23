@@ -19,7 +19,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, Icon, PointerPress, Tx};
+use rune::{El, Icon, PointerEvent, PointerPress, Tx};
 use rune_kit::Kit;
 
 pub use rune_kit::Placement;
@@ -34,6 +34,7 @@ pub enum Entry<S: 'static> {
 type SelectFn<S> = Box<dyn Fn(&mut S) + 'static>;
 type SelectTxFn<S> = Box<dyn Fn(&mut S, &mut Tx) + 'static>;
 type SubmenuFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
+type ScrimPointerMoveFn<S> = Rc<dyn Fn(&mut S, PointerEvent, &mut Tx) + 'static>;
 
 /// A menu item or submenu trigger.
 pub struct Item<S: 'static> {
@@ -195,6 +196,8 @@ impl<S: 'static> Item<S> {
         mi = mi.disabled(disabled);
 
         if let Some(change) = on_submenu_change.filter(|_| !is_leaf) {
+            let change_from_keyboard = change.clone();
+            mi = mi.on_submenu(move |s: &mut S, open| change_from_keyboard(s, open));
             let submenu_key = format!("{key}-sub-menu");
             mi = mi.on_select_tx(move |s: &mut S, tx| {
                 change(s, true);
@@ -253,7 +256,9 @@ pub struct Menu<S: 'static> {
     placement: Option<Placement>,
     gutter: Option<f32>,
     standard: bool,
+    modal_scope: Option<String>,
     on_close: Option<SelectFn<S>>,
+    on_scrim_pointer_move: Option<ScrimPointerMoveFn<S>>,
     close_on_select: bool,
     context: bool,
 }
@@ -270,7 +275,9 @@ impl<S: 'static> Menu<S> {
             placement: None,
             gutter: None,
             standard: false,
+            modal_scope: None,
             on_close: None,
+            on_scrim_pointer_move: None,
             close_on_select: true,
             context: false,
         }
@@ -332,6 +339,12 @@ impl<S: 'static> Menu<S> {
         self
     }
 
+    /// Keep the menu's modal input scope inside a specific content host.
+    pub fn modal_scope(mut self, host: impl Into<String>) -> Self {
+        self.modal_scope = Some(host.into());
+        self
+    }
+
     /// The older bordered, raised look (the kit's `appearance="standard"`),
     /// for dropdowns React styles as bordered floating panels. Its default
     /// `min_width` is 128pt; an explicit `min_width` still wins.
@@ -344,6 +357,17 @@ impl<S: 'static> Menu<S> {
     /// after a leaf item is selected.
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_close = Some(Box::new(f));
+        self
+    }
+
+    /// Observe pointer movement over an open menu's outside-press scrim.
+    /// The menu remains modal; this is useful for allowing sibling triggers
+    /// behind the scrim to react to hover without losing outside dismissal.
+    pub fn on_scrim_pointer_move(
+        mut self,
+        f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static,
+    ) -> Self {
+        self.on_scrim_pointer_move = Some(Rc::new(f));
         self
     }
 
@@ -366,7 +390,9 @@ impl<S: 'static> Menu<S> {
             placement,
             gutter,
             standard,
+            modal_scope,
             on_close,
+            on_scrim_pointer_move,
             close_on_select,
             context,
         } = self;
@@ -376,6 +402,7 @@ impl<S: 'static> Menu<S> {
             submenu_hover_targets(&key, &entries, &mut hover_targets);
         }
         let close_rc = on_close.map(|f| Rc::new(f) as Rc<dyn Fn(&mut S)>);
+        let has_close = close_rc.is_some();
         let close_for_items = if close_on_select {
             close_rc.clone()
         } else {
@@ -429,7 +456,25 @@ impl<S: 'static> Menu<S> {
             };
         }
 
+        let layer_start = layer.len();
         let trigger = menu.build(k, layer);
+        if open && has_close {
+            if let Some(on_pointer_move) = on_scrim_pointer_move {
+                if let Some(scrim) = layer.get_mut(layer_start) {
+                    let scrim = std::mem::replace(scrim, rune::el());
+                    layer[layer_start] =
+                        scrim.on_pointer_move_local(move |s: &mut S, event, tx| {
+                            on_pointer_move(s, event, tx);
+                        });
+                }
+            }
+            if let Some(scope) = modal_scope {
+                if let Some(surface) = layer.get_mut(layer_start + 1) {
+                    let surface = std::mem::replace(surface, rune::el());
+                    layer[layer_start + 1] = surface.modal_scope(scope);
+                }
+            }
+        }
         layer.extend(hover_targets);
         trigger
     }

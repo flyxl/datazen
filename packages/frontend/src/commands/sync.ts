@@ -260,14 +260,19 @@ function executionFromJob(details: DataSyncJobDetails): DataSyncExecutionRespons
         ? 'Data Sync job was not executed after restart.'
         : outcome === 'unknown'
           ? 'Commit outcome is unknown; compare current data before continuing.'
-          : 'Data Sync apply job failed; compare again before continuing.';
+          : job.state === 'cancelled'
+            ? 'Data Sync apply job was cancelled.'
+            : 'Data Sync apply job failed; compare again before continuing.';
   return {
     applied: committed,
     affectedRows: committed,
     rolledBack: outcome === 'rolled_back',
     outcome,
     error,
-    rollbackReason: outcome === 'rolled_back' ? error : undefined,
+    // A failed job can have a generic error while still reporting a confirmed
+    // rollback. Keep that error out of the result banner so it can state the
+    // confirmed rollback; preserve the more useful cancellation notice.
+    rollbackReason: outcome === 'rolled_back' && job.state === 'cancelled' ? error : undefined,
     skipped: 0,
     conflicts: [],
   };

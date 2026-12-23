@@ -128,16 +128,38 @@ describe('desktop windowRouter — Tauri rail', () => {
     );
   });
 
-  it('focuses an existing singleton instead of creating a duplicate window', async () => {
+  it('keeps the Data Sync source on duplicate open and uses new prefill after close', async () => {
+    const open = (sourceId: string) =>
+      openSingletonWindow('data-sync-singleton', {
+        params: { window: 'data-sync', sourceId, sourceDatabase: 'main' },
+      });
+    const expectCreated = (call: number, sourceId: string) =>
+      expect(mockInvoke).toHaveBeenNthCalledWith(
+        call,
+        'create_sub_window',
+        expect.objectContaining({
+          options: expect.objectContaining({
+            label: 'data-sync-singleton',
+            url: `window.html?window=data-sync&sourceId=${sourceId}&sourceDatabase=main`,
+          }),
+        }),
+      );
+
+    open('source-a');
+    await vi.waitFor(() => expectCreated(1, 'source-a'));
     mockGetByLabel.mockResolvedValue({
       show: mockShow,
       unminimize: mockUnminimize,
       setFocus: mockSetFocus,
     });
-    openSingletonWindow('data-sync-singleton', { params: { window: 'data-sync' } });
-    await vi.waitFor(() => expect(mockSetFocus).toHaveBeenCalled());
-    expect(mockShow).toHaveBeenCalled();
-    expect(mockInvoke).not.toHaveBeenCalledWith('create_sub_window', expect.anything());
+    open('source-b');
+    await vi.waitFor(() => expect(mockSetFocus).toHaveBeenCalledTimes(1));
+    expect(mockShow).toHaveBeenCalledTimes(1);
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+
+    mockGetByLabel.mockResolvedValue(null);
+    open('source-b');
+    await vi.waitFor(() => expectCreated(2, 'source-b'));
   });
 
   it('[tester] focuses existing singleton when duplicate open is requested while inflight', async () => {
@@ -161,11 +183,13 @@ describe('desktop windowRouter — Tauri rail', () => {
     resolveInvoke();
   });
 
-  it('shows error dialog when invoke fails for other singleton windows', async () => {
-    mockInvoke.mockRejectedValue(new Error('permission denied'));
+  it('shows the error dialog and propagates the invoke failure to the caller', async () => {
+    const failure = new Error('permission denied');
+    mockInvoke.mockRejectedValue(failure);
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    openSingletonWindow('data-sync-singleton', { params: { window: 'data-sync' } });
-    await vi.waitFor(() => expect(mockMessage).toHaveBeenCalled());
+    await expect(
+      openSingletonWindow('data-sync-singleton', { params: { window: 'data-sync' } }),
+    ).rejects.toBe(failure);
     expect(mockMessage).toHaveBeenCalledWith(
       expect.stringContaining('permission denied'),
       expect.objectContaining({ kind: 'error' }),

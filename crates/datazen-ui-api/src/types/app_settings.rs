@@ -197,13 +197,11 @@ mod tests {
     };
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     fn minimal_settings() -> AppSettings {
@@ -412,7 +410,10 @@ mod tests {
         assert_eq!(settings.log_level, LogLevel::Warn);
         // `sqlSyntaxTheme` is the one narrowed field — read it off the
         // flattened leg (`?: string` view: Some iff set).
-        assert_eq!(settings.preferences.sql_syntax_theme.as_deref(), Some("nord"));
+        assert_eq!(
+            settings.preferences.sql_syntax_theme.as_deref(),
+            Some("nord")
+        );
         assert_eq!(settings.row_count_mode, RowCountMode::None);
         assert_eq!(settings.grid_density, GridDensity::Compact);
         assert_eq!(settings.onboarding, None);

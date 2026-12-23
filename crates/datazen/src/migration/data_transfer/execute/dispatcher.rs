@@ -15,8 +15,48 @@ pub async fn execute_transfer_data_with_resume_checkpoint(
     cancelled: Option<Arc<AtomicBool>>,
     completed_tables: Option<&HashSet<String>>,
     write_started: Option<&AtomicBool>,
-    mut resume_checkpoint: Option<&mut dyn super::super::resume::TransferResumeCheckpoint>,
+    resume_checkpoint: Option<&mut dyn super::super::resume::TransferResumeCheckpoint>,
 ) -> Result<TransferExecutionResult, TransferError> {
+    execute_transfer_data_internal(
+        src_driver,
+        src_handle,
+        tgt_driver,
+        tgt_handle,
+        job,
+        inspected,
+        source_schemas,
+        formatter,
+        drop_create,
+        target_read_only,
+        cancelled,
+        completed_tables,
+        write_started,
+        resume_checkpoint,
+        None,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn execute_transfer_data_internal(
+    src_driver: &dyn DatabaseDriver,
+    src_handle: &ConnectionHandle,
+    tgt_driver: &dyn DatabaseDriver,
+    tgt_handle: &ConnectionHandle,
+    job: &TransferJob,
+    inspected: &[TableInspectResult],
+    source_schemas: &HashMap<String, TableSchema>,
+    formatter: &ValueFormatter<'_>,
+    drop_create: Option<&DropCreateContext<'_>>,
+    target_read_only: bool,
+    cancelled: Option<Arc<AtomicBool>>,
+    completed_tables: Option<&HashSet<String>>,
+    write_started: Option<&AtomicBool>,
+    mut resume_checkpoint: Option<&mut dyn super::super::resume::TransferResumeCheckpoint>,
+    mut progress: Option<&mut crate::jobs::job::JobProgress>,
+    mut journal: Option<&mut dyn super::TransferCommitJournal>,
+) -> Result<TransferExecutionResult, TransferError> {
+    use crate::shared::id::Counter;
     let target = job.database_target()?;
     if target_read_only {
         return Err(TransferError::validation(
@@ -519,6 +559,7 @@ pub async fn execute_transfer_data_with_resume_checkpoint(
             }
         };
         let mut table_rows = 0u64;
+        let mut table_attempted = 0u64;
         let mut table_error: Option<String> = None;
         let mut was_cancelled = false;
         let mut successful_data_batches = false;
@@ -563,6 +604,10 @@ pub async fn execute_transfer_data_with_resume_checkpoint(
             if rows.is_empty() {
                 break;
             }
+            let batch_rows = rows.len() as u64;
+            if let Some(progress) = progress.as_deref_mut() {
+                progress.read = Counter::new(progress.read.get().saturating_add(batch_rows));
+            }
             let projected_rows = rows
                 .iter()
                 .map(|row| map_row_values(row, src_schema, &columns))
@@ -596,6 +641,13 @@ pub async fn execute_transfer_data_with_resume_checkpoint(
                     break 'batches;
                 }
             };
+            if let Some(progress) = progress.as_deref_mut() {
+                progress.converted =
+                    Counter::new(progress.converted.get().saturating_add(batch_rows));
+                progress.attempted =
+                    Counter::new(progress.attempted.get().saturating_add(batch_rows));
+                table_attempted = table_attempted.saturating_add(batch_rows);
+            }
             if let Some(write_started) = write_started {
                 write_started.store(true, Ordering::SeqCst);
             }
@@ -610,6 +662,24 @@ pub async fn execute_transfer_data_with_resume_checkpoint(
                 Err(error) => {
                     table_error = Some(error.to_string());
                     break 'batches;
+                }
+            }
+        }
+        if table_error.is_none() {
+            if let Some(journal) = journal.as_deref_mut() {
+                match tgt_driver.capture_transaction_receipt(&tx).await {
+                    Ok(receipt) => {
+                        if let Err(error) = journal
+                            .record_before_commit(&table.source_table, receipt)
+                            .await
+                        {
+                            table_error = Some(error);
+                        }
+                    }
+                    Err(_) => {
+                        table_error =
+                            Some("Could not safely finish preparing the transaction.".into());
+                    }
                 }
             }
         }
@@ -722,6 +792,13 @@ pub async fn execute_transfer_data_with_resume_checkpoint(
             }
         };
         total_rows += table_rows;
+        if let Some(progress) = progress.as_deref_mut() {
+            progress.committed = Counter::new(progress.committed.get().saturating_add(table_rows));
+            if outcome == TableExecutionOutcome::Unknown {
+                progress.unknown =
+                    Counter::new(progress.unknown.get().saturating_add(table_attempted));
+            }
+        }
 
         tables_out.push(TableExecutionResult::database(
             &table.source_table,

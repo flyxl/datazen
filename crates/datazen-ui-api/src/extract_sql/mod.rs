@@ -94,7 +94,10 @@ mod tests {
     #[test]
     fn a_whole_response_that_looks_like_sql_is_returned_trimmed() {
         assert_eq!(extract_sql_from_response("  SELECT 1  "), "SELECT 1");
-        assert_eq!(extract_sql_from_response("update t set a = 1"), "update t set a = 1");
+        assert_eq!(
+            extract_sql_from_response("update t set a = 1"),
+            "update t set a = 1"
+        );
     }
 
     #[test]
@@ -112,12 +115,18 @@ mod tests {
     #[test]
     fn a_response_without_sql_falls_back_to_the_trimmed_input() {
         assert_eq!(extract_sql_from_response("  just prose  "), "just prose");
-        assert_eq!(extract_sql_from_response("nothing: useful"), "nothing: useful");
+        assert_eq!(
+            extract_sql_from_response("nothing: useful"),
+            "nothing: useful"
+        );
     }
 
     #[test]
     fn streaming_keeps_unclosed_sql_fence_content_without_trimming() {
-        assert_eq!(extract_sql_streaming("```sql\nSELECT 1\n  "), "SELECT 1\n  ");
+        assert_eq!(
+            extract_sql_streaming("```sql\nSELECT 1\n  "),
+            "SELECT 1\n  "
+        );
         assert_eq!(extract_sql_streaming("```postgres\nSELECT 1"), "SELECT 1");
     }
 

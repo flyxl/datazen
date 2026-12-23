@@ -38,10 +38,12 @@ fn transformed() -> ChartTransformResult {
 #[test]
 fn a_successful_run_with_rows_is_transformed() {
     let seen = RefCell::new(Vec::new());
-    let transform = |result: &StatementResult, config: &ChartConfig| -> Result<ChartTransformResult, String> {
-        seen.borrow_mut().push((result.sql.clone(), result.rows.len(), config.y_axes.len()));
-        Ok(transformed())
-    };
+    let transform =
+        |result: &StatementResult, config: &ChartConfig| -> Result<ChartTransformResult, String> {
+            seen.borrow_mut()
+                .push((result.sql.clone(), result.rows.len(), config.y_axes.len()));
+            Ok(transformed())
+        };
     let result = widget_run_to_chart_data(&run("ok", 1), &ChartConfig::default(), &transform);
     assert_eq!(result, Some(transformed()));
     assert_eq!(seen.into_inner(), [("".to_owned(), 1, 0)]);
@@ -50,7 +52,9 @@ fn a_successful_run_with_rows_is_transformed() {
 #[test]
 fn a_non_ok_or_empty_run_skips_the_transform() {
     let calls = RefCell::new(0);
-    let transform = |_result: &StatementResult, _config: &ChartConfig| -> Result<ChartTransformResult, String> {
+    let transform = |_result: &StatementResult,
+                     _config: &ChartConfig|
+     -> Result<ChartTransformResult, String> {
         *calls.borrow_mut() += 1;
         Ok(transformed())
     };
@@ -71,9 +75,10 @@ fn a_non_ok_or_empty_run_skips_the_transform() {
 
 #[test]
 fn a_throwing_transform_becomes_null() {
-    let transform = |_result: &StatementResult, _config: &ChartConfig| -> Result<ChartTransformResult, String> {
-        Err("transform failed".to_owned())
-    };
+    let transform =
+        |_result: &StatementResult,
+         _config: &ChartConfig|
+         -> Result<ChartTransformResult, String> { Err("transform failed".to_owned()) };
     assert_eq!(
         widget_run_to_chart_data(&run("ok", 1), &ChartConfig::default(), &transform),
         None

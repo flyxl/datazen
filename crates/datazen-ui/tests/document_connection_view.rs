@@ -56,7 +56,15 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -93,7 +101,11 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
         })
         .map(|e| format!("{} {:?}", e.key.as_deref().unwrap_or(&e.path), e.rect))
         .collect();
-    assert!(outside.is_empty(), "{label}: {} node(s) outside {size:?}: {outside:?}", outside.len());
+    assert!(
+        outside.is_empty(),
+        "{label}: {} node(s) outside {size:?}: {outside:?}",
+        outside.len()
+    );
 }
 
 // --- 1. composition keys and tabs -------------------------------------------
@@ -102,11 +114,22 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
 fn header_and_documents_shell_pin_all_composition_keys() {
     let rt = runtime(Scene::new(DocTab::Documents, true), DESIGN);
     for key in [
-        "doc-view", "doc-view-header", "doc-view-refresh", "doc-view-tab-documents",
-        "doc-view-tab-queries", "doc-view-connection-name", "doc-view-documents",
-        "doc-view-sidebar", "doc-view-databases", "doc-view-collection-search",
-        "doc-view-collections", "doc-view-main", "doc-view-toolbar", "doc-view-filter",
-        "doc-view-apply-filter", "doc-view-insert",
+        "doc-view",
+        "doc-view-header",
+        "doc-view-refresh",
+        "doc-view-tab-documents",
+        "doc-view-tab-queries",
+        "doc-view-connection-name",
+        "doc-view-documents",
+        "doc-view-sidebar",
+        "doc-view-databases",
+        "doc-view-collection-search",
+        "doc-view-collections",
+        "doc-view-main",
+        "doc-view-toolbar",
+        "doc-view-filter",
+        "doc-view-apply-filter",
+        "doc-view-insert",
     ] {
         assert!(has_key(&rt, key), "{key} is mounted");
     }
@@ -147,7 +170,10 @@ fn result_table_and_detail_editor_render_with_exact_keys() {
     assert!(has_key(&rt, "doc-view-detail"));
     assert!(has_key(&rt, "doc-view-detail-save"));
     assert!(has_key(&rt, "doc-view-detail-delete"));
-    assert_eq!(text_of(&rt, "doc-view-doc-count"), t("docView.docCount").replace("{count}", "1"));
+    assert_eq!(
+        text_of(&rt, "doc-view-doc-count"),
+        t("docView.docCount").replace("{count}", "1")
+    );
     assert!(!has_key(&rt, "doc-view-detail-no-id"));
 }
 
@@ -158,7 +184,10 @@ fn missing_id_disables_save_and_shows_the_hint() {
     scene.vm.edit_text = "{}".to_owned();
     let rt = runtime(scene, DESIGN);
     assert!(has_key(&rt, "doc-view-detail"));
-    assert!(!has_key(&rt, "doc-view-detail-save"), "insert mode uses the insert action");
+    assert!(
+        !has_key(&rt, "doc-view-detail-save"),
+        "insert mode uses the insert action"
+    );
     assert!(has_key(&rt, "doc-view-detail-insert"));
 
     let mut scene = Scene::new(DocTab::Documents, true);
@@ -196,7 +225,13 @@ fn filter_error_classification_keeps_filter_errors_separate() {
 #[test]
 fn query_tab_pins_run_editor_and_empty_hint() {
     let rt = runtime(Scene::new(DocTab::Queries, true), DESIGN);
-    for key in ["doc-view-queries", "doc-view-query-header", "doc-view-query-execute", "doc-view-query-editor", "doc-view-query-hint"] {
+    for key in [
+        "doc-view-queries",
+        "doc-view-query-header",
+        "doc-view-query-execute",
+        "doc-view-query-editor",
+        "doc-view-query-hint",
+    ] {
         assert!(has_key(&rt, key), "{key} is mounted");
     }
     let mut rt = runtime(Scene::new(DocTab::Queries, true), DESIGN);
@@ -245,7 +280,10 @@ fn both_tabs_fit_both_sizes_and_both_palettes() {
         for size in [MIN, DESIGN] {
             for dark in [true, false] {
                 let rt = runtime(Scene::new(tab, dark), size);
-                assert!(has_key(&rt, "doc-view"), "{tab:?} {size:?} dark={dark}: root mounted");
+                assert!(
+                    has_key(&rt, "doc-view"),
+                    "{tab:?} {size:?} dark={dark}: root mounted"
+                );
                 assert_inside(&rt, size, &format!("{tab:?} {size:?} dark={dark}"));
             }
         }
@@ -257,7 +295,10 @@ fn connection_page_keeps_the_document_slot() {
     use datazen_ui::views::connection_content_with_vm;
     use datazen_ui::views::content_view::ContentViewVm;
 
-    fn slot_view(state: &datazen_ui::state_def::AppState, _cx: &mut Cx<datazen_ui::state_def::AppState>) -> El {
+    fn slot_view(
+        state: &datazen_ui::state_def::AppState,
+        _cx: &mut Cx<datazen_ui::state_def::AppState>,
+    ) -> El {
         connection_content_with_vm(
             state,
             rune::tok::theme(true),
@@ -270,10 +311,16 @@ fn connection_page_keeps_the_document_slot() {
         datazen_ui::state_def::AppState::default(),
         slot_view,
         MIN,
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
-    assert!(has_key(&rt, "doc-view-host"), "the document view composition slot is stable");
+    assert!(
+        has_key(&rt, "doc-view-host"),
+        "the document view composition slot is stable"
+    );
 }
 
 #[test]
@@ -287,13 +334,28 @@ fn tab_underline_follows_the_active_palette() {
         "the selected tab underline uses the active theme"
     );
     let dark = runtime(Scene::new(DocTab::Documents, true), DESIGN);
-    assert_eq!(element(&dark, "doc-view-tab-documents-underline").fill, kit(true).c.text_base);
+    assert_eq!(
+        element(&dark, "doc-view-tab-documents-underline").fill,
+        kit(true).c.text_base
+    );
 }
 
 #[test]
-fn document_id_keeps_commas_inside_the_string() {
+fn document_id_preserves_strings_numbers_and_extended_json() {
     use datazen_ui::views::document_connection_view::document_id;
-    assert_eq!(document_id("{\"_id\":\"a,b\"}").as_deref(), Some("a,b"));
-    assert_eq!(document_id("{\"_id\":\"abc\",\"x\":1}").as_deref(), Some("abc"));
-    assert_eq!(document_id("{\"_id\":42}").as_deref(), Some("42"));
+    use serde_json::json;
+
+    assert_eq!(document_id(r#"{"_id":"a,b"}"#), Some(json!("a,b")));
+    assert_eq!(
+        document_id(r#"{"status":"paid","_id":"a\"b"}"#),
+        Some(json!("a\"b"))
+    );
+    assert_eq!(document_id(r#"{"_id":42}"#), Some(json!(42)));
+    assert_eq!(
+        document_id(r#"{"_id":{"$oid":"507f1f77bcf86cd799439011"}}"#),
+        Some(json!({"$oid": "507f1f77bcf86cd799439011"})),
+    );
+    assert_eq!(document_id(r#"{"_id":null}"#), None);
+    assert_eq!(document_id(r#"{"_id":"broken""#), None);
+    assert_eq!(document_id(r#"[{"_id":42}]"#), None);
 }

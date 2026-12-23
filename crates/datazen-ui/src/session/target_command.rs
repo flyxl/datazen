@@ -35,9 +35,7 @@ use crate::session::editor_session_controller::{
     CommandCall, ExecutionErrorCode, ExecutionReceipt, ExecutionState, ExecutionTarget,
     NamespaceTarget, ObjectTarget, SubmissionToken,
 };
-use crate::session::execution_projection::{
-    EffectOutcome, ExecutionView, PublishedResultChunk,
-};
+use crate::session::execution_projection::{EffectOutcome, ExecutionView, PublishedResultChunk};
 
 /// React's admission retry bound: 10 seconds.
 const ADMISSION_BOUND_MS: i64 = 10_000;
@@ -148,8 +146,8 @@ pub fn metadata_target(
     let owner = owner
         .filter(|value| !value.is_empty())
         .ok_or(TargetCommandError::MetadataOwnerUnavailable)?;
-    let resolved_database = database
-        .or_else(|| entry.and_then(|connection| connection.current_database.as_deref()));
+    let resolved_database =
+        database.or_else(|| entry.and_then(|connection| connection.current_database.as_deref()));
     Ok(ExecutionTarget {
         connection_id: owner.to_owned(),
         namespace: NamespaceTarget {
@@ -198,7 +196,9 @@ pub fn schema_from_result(data: Option<&Value>) -> Result<Value, TargetCommandEr
     let value = data
         .and_then(|value| value.get("schema"))
         .filter(|schema| schema.get("columns").is_some_and(Value::is_array));
-    value.cloned().ok_or(TargetCommandError::InvalidSchemaResult)
+    value
+        .cloned()
+        .ok_or(TargetCommandError::InvalidSchemaResult)
 }
 
 /// React `metadataScopeKey`: a stable JSON array of identity + profile facts.
@@ -401,10 +401,7 @@ impl TargetRun {
                     self.failed(TargetCommandError::Admission(error))
                 }
             }
-            (
-                RunPhase::Projection,
-                TargetCommandInput::Recovered { view, chunks },
-            ) => {
+            (RunPhase::Projection, TargetCommandInput::Recovered { view, chunks }) => {
                 let Some(view) = view else {
                     return TargetCommandStep {
                         effects: vec![TargetCommandEffect::Recover],
@@ -478,7 +475,9 @@ impl TargetRun {
                 TargetCommandStep {
                     effects: Vec::new(),
                     phases: vec!["dispose"],
-                    outcome: Some(TargetCommandOutcome::Failed(TargetCommandError::Dispose(error))),
+                    outcome: Some(TargetCommandOutcome::Failed(TargetCommandError::Dispose(
+                        error,
+                    ))),
                 }
             }
             _ => TargetCommandStep {

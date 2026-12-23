@@ -2,14 +2,14 @@
 
 use std::{rc::Rc, time::Duration};
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{col, icon, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
     i18n::t,
     icons::{ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_CIRCLE_CHECK, ICON_COPY},
     ui::{
-        dialog::{Dialog, focused_enter},
+        dialog::{focused_enter, Dialog},
         kit::kit,
     },
 };

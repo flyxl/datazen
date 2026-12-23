@@ -36,10 +36,22 @@ pub struct ExecutionTarget {
 #[allow(dead_code)] // DTO mirror; remove with the controller-driven view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnerRef {
-    Editor { client_instance_id: String, editor_session_id: String },
-    Job { job_id: String, stage_id: String },
-    WorkflowBlock { job_id: String, block_id: String },
-    ClientSession { client_instance_id: String, purpose: String },
+    Editor {
+        client_instance_id: String,
+        editor_session_id: String,
+    },
+    Job {
+        job_id: String,
+        stage_id: String,
+    },
+    WorkflowBlock {
+        job_id: String,
+        block_id: String,
+    },
+    ClientSession {
+        client_instance_id: String,
+        purpose: String,
+    },
 }
 
 impl OwnerRef {
@@ -302,7 +314,10 @@ pub enum ApiErrorCode {
 
 impl ApiErrorCode {
     pub fn is_session_error(&self) -> bool {
-        matches!(self, Self::SessionLost | Self::SessionNotFound | Self::RuntimeEpochMismatch)
+        matches!(
+            self,
+            Self::SessionLost | Self::SessionNotFound | Self::RuntimeEpochMismatch
+        )
     }
 }
 
@@ -317,7 +332,10 @@ pub struct SessionError {
 impl SessionError {
     #[allow(dead_code)] // mirrors the explicit `new ApiError('SessionLost', ...)` in ensureSession.
     pub fn session_lost(message: impl Into<String>) -> Self {
-        Self { code: ApiErrorCode::SessionLost, message: message.into() }
+        Self {
+            code: ApiErrorCode::SessionLost,
+            message: message.into(),
+        }
     }
 }
 
@@ -388,19 +406,65 @@ pub enum ClosePurpose {
 #[allow(dead_code)] // emitted work; remove when the host executor lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionEffect {
-    IssueToken { call_id: u64, operation: String, handle: Option<SessionHandle>, context: TokenContext },
-    Open { call_id: u64, request: OpenSessionRequest, token: SubmissionToken },
-    Execute { call_id: u64, request: ExecuteRequest, token: SubmissionToken },
-    SetContext { call_id: u64, request: SetContextRequest, token: SubmissionToken },
-    GetExecution { call_id: u64, execution_id: String },
-    GetSession { call_id: u64, handle: SessionHandle },
-    Close { call_id: u64, handle: SessionHandle, mode: CloseMode, purpose: ClosePurpose },
-    Detach { call_id: u64, handle: SessionHandle, token: String },
-    Attach { call_id: u64, handle: SessionHandle, token: String },
-    Cancel { call_id: u64, execution_id: String, token: SubmissionToken },
-    Identity { call_id: u64 },
-    RegisterPageCloser { controller_id: u64 },
-    UnregisterPageCloser { controller_id: u64 },
+    IssueToken {
+        call_id: u64,
+        operation: String,
+        handle: Option<SessionHandle>,
+        context: TokenContext,
+    },
+    Open {
+        call_id: u64,
+        request: OpenSessionRequest,
+        token: SubmissionToken,
+    },
+    Execute {
+        call_id: u64,
+        request: ExecuteRequest,
+        token: SubmissionToken,
+    },
+    SetContext {
+        call_id: u64,
+        request: SetContextRequest,
+        token: SubmissionToken,
+    },
+    GetExecution {
+        call_id: u64,
+        execution_id: String,
+    },
+    GetSession {
+        call_id: u64,
+        handle: SessionHandle,
+    },
+    Close {
+        call_id: u64,
+        handle: SessionHandle,
+        mode: CloseMode,
+        purpose: ClosePurpose,
+    },
+    Detach {
+        call_id: u64,
+        handle: SessionHandle,
+        token: String,
+    },
+    Attach {
+        call_id: u64,
+        handle: SessionHandle,
+        token: String,
+    },
+    Cancel {
+        call_id: u64,
+        execution_id: String,
+        token: SubmissionToken,
+    },
+    Identity {
+        call_id: u64,
+    },
+    RegisterPageCloser {
+        controller_id: u64,
+    },
+    UnregisterPageCloser {
+        controller_id: u64,
+    },
 }
 
 // Re-export the shared handle type so consumers need a single import path.

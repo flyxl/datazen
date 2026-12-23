@@ -81,6 +81,10 @@ pub(super) fn pending(root: &Path) -> io::Result<Option<Result<(), Failure>>> {
         return Ok(Some(Err(Failure::Unavailable)));
     }
 
+    if detach_transfer_recovery(&stage).is_err() {
+        retire(root, &dir)?;
+        return Ok(Some(Err(Failure::Unavailable)));
+    }
     marker(&dir, INSTALLING)?;
     if install(root, &dir, &manifest).is_err() {
         rollback(root, &dir, &manifest)?;
@@ -90,6 +94,39 @@ pub(super) fn pending(root: &Path) -> io::Result<Option<Result<(), Failure>>> {
     marker(&dir, COMMITTED)?;
     retire(root, &dir)?;
     Ok(Some(Ok(())))
+}
+
+fn detach_transfer_recovery(stage: &Path) -> io::Result<()> {
+    let path = stage.join("migration-runs.json");
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let Ok(mut runs) = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes) else {
+        return Ok(());
+    };
+    let mut changed = false;
+    // An archive can predate later commits or a successful recovery. Its
+    // history remains readable but cannot authorize another write.
+    for run in &mut runs {
+        if let Some(scope) = run
+            .get_mut("transferRecoveryScope")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            for key in ["insertPlan", "writerEpoch", "journalsAllCommits"] {
+                changed |= scope.remove(key).is_some();
+            }
+        }
+    }
+    if changed {
+        let mut staged = tempfile::NamedTempFile::new_in(stage)?;
+        serde_json::to_writer(staged.as_file_mut(), &runs)?;
+        staged.as_file().sync_all()?;
+        staged.persist(path).map_err(|error| error.error)?;
+        sync_dir(stage)?;
+    }
+    Ok(())
 }
 
 fn marker(dir: &Path, name: &str) -> io::Result<()> {
@@ -214,6 +251,16 @@ mod tests {
         fs::write(source.path().join("personal.sqlite"), b"external database").unwrap();
         fs::write(target.path().join("personal.sqlite"), b"local database").unwrap();
         fs::write(target.path().join(".key"), b"local-secret-key").unwrap();
+        fs::write(
+            source.path().join("migration-runs.json"),
+            br#"
+            [{"id":"transfer","outcome":"pending","transferRecoveryScope":{
+                "writerEpoch":"original","journalsAllCommits":true,
+                "insertPlan":{"fingerprint":"plan"},"receipts":[[1,"observed"]]
+            }}]
+        "#,
+        )
+        .unwrap();
         let archive = outside.path().join("profile.zip");
         format::export(source.path(), &archive).unwrap();
         let mut zip = zip::ZipArchive::new(File::open(&archive).unwrap()).unwrap();
@@ -227,6 +274,15 @@ mod tests {
         );
         assert_eq!(pending(target.path()).unwrap(), Some(Ok(())));
         assert_eq!(pending(target.path()).unwrap(), None);
+        let history: serde_json::Value =
+            serde_json::from_slice(&fs::read(target.path().join("migration-runs.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            history,
+            serde_json::json!([
+                {"id":"transfer","outcome":"pending","transferRecoveryScope":{"receipts":[[1,"observed"]]}}
+            ])
+        );
         assert_eq!(
             fs::read_to_string(target.path().join("settings.json")).unwrap(),
             r#"{"ui":{"language":"en"}}"#

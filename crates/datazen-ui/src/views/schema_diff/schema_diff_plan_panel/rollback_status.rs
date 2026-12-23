@@ -56,8 +56,7 @@ pub(super) fn plan_rollback_status(plan: &SchemaDiffPlanVm, dark: bool) -> Optio
     } else {
         (
             icon(&ICON_ALERT_TRIANGLE, 10.5).color(k.c.warning.fg),
-            t("schemaDiff.rollback.partial")
-                .replace("{count}", &counts.missing.to_string()),
+            t("schemaDiff.rollback.partial").replace("{count}", &counts.missing.to_string()),
             k.c.warning.fg,
             false,
         )
@@ -74,16 +73,16 @@ pub(super) fn plan_rollback_status(plan: &SchemaDiffPlanVm, dark: bool) -> Optio
         line = line.role("alert");
     }
     Some(
-        line.child(icon_el)
-            .child(
-                text(label)
-                    .key("schema-diff-rollback-status-text")
-                    .color(color),
-            ),
+        line.child(icon_el).child(
+            text(label)
+                .key("schema-diff-rollback-status-text")
+                .font(type_sm())
+                .color(color),
+        ),
     )
 }
 
 /// React `text-sm` (14px → 10.5pt).
 fn type_sm() -> TextStyle {
-    TextStyle::new(10.5, 400.0)
+    TextStyle::new(13.6, 400.0).lh(20.0)
 }

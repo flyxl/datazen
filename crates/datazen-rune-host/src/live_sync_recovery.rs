@@ -177,6 +177,7 @@ async fn catalog(
         registry,
         config,
         TransferChoice {
+            requested_scope: None,
             connection_id: id.clone(),
             table,
         },
@@ -249,6 +250,9 @@ mod tests {
             cancelled: false,
             rollback_outcome: "unknown".into(),
             error_summary: None,
+            confirmed_data_rows: Vec::new(),
+            recovery_target_digest: None,
+            transfer_recovery_scope: None,
         };
         block_on(async {
             store.save(&run).await.unwrap();
@@ -261,6 +265,7 @@ mod tests {
             assert_eq!(
                 replacement,
                 NativeMigrationHistoryRow {
+                    confirmed_data_rows: Vec::new(),
                     recovery_revision: replacement.recovery_revision,
                     ..selected.clone()
                 }

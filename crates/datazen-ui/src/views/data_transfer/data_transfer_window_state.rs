@@ -100,10 +100,10 @@ use crate::i18n::t;
 use crate::table_data_connection_state::{FilterCondition, FilterLogic};
 use crate::views::data_transfer::column_mapping_row::TransferColumnMapping;
 use crate::views::data_transfer::recordset_editor::TransferRecordset;
+use crate::views::data_transfer::transfer_job_run::{TransferJobRunVm, TransferRunPhase};
 use crate::views::data_transfer::transfer_mapping_view::{
     mapping_gate_allows_advance, normalize_column_mappings, TransferMappingStatus, TransferTableVm,
 };
-use crate::views::data_transfer::transfer_job_run::{TransferJobRunVm, TransferRunPhase};
 use crate::views::data_transfer::transfer_pairing_vm::{
     is_transfer_target_supported, is_verified_migration_pair, pick_prefill_database,
     resolve_default_database, resolve_transfer_pairing, sync_category, MigrationWindowPrefill,
@@ -128,10 +128,7 @@ pub enum WizardStep {
 impl WizardStep {
     /// React `STEPS.indexOf(step)` (React 879) — the step rail's index.
     pub fn index(self) -> usize {
-        STEPS
-            .iter()
-            .position(|step| *step == self)
-            .unwrap_or(0)
+        STEPS.iter().position(|step| *step == self).unwrap_or(0)
     }
 
     /// The React step id's own spelling (`endpoints` … `result`), for
@@ -173,11 +170,8 @@ pub const STEPS: [WizardStep; 6] = [
 
 /// React `NARROW_STEPS` (React 78) — the steps whose body uses the narrow
 /// (`max-w-2xl`) column.
-pub const NARROW_STEPS: [WizardStep; 3] = [
-    WizardStep::Endpoints,
-    WizardStep::Setup,
-    WizardStep::Result,
-];
+pub const NARROW_STEPS: [WizardStep; 3] =
+    [WizardStep::Endpoints, WizardStep::Setup, WizardStep::Result];
 
 // ---------------------------------------------------------------------------
 // Contract mirrors (`commands/transfer.ts`), transliterated.
@@ -786,9 +780,7 @@ impl DataTransferWindowVm {
                 let base = format!("{} ({})", c.name, c.database_type);
                 let experimental = src_type
                     .as_deref()
-                    .map(|src| {
-                        !unsupported && !is_verified_migration_pair(src, &c.database_type)
-                    })
+                    .map(|src| !unsupported && !is_verified_migration_pair(src, &c.database_type))
                     .unwrap_or(false);
                 ConnectionOption {
                     value: c.id.clone(),
@@ -851,9 +843,7 @@ impl DataTransferWindowVm {
                             && self.pairing().map(|p| p.supported).unwrap_or(false)
                     }
                 };
-                !self.source_id.is_empty()
-                    && !self.source_database.is_empty()
-                    && endpoints_ready
+                !self.source_id.is_empty() && !self.source_database.is_empty() && endpoints_ready
             }
             WizardStep::Setup => {
                 if !self.valid_batch_size() {
@@ -1038,10 +1028,7 @@ impl DataTransferWindowVm {
     /// the loaded list; the prefill connection ids apply here (React
     /// 227's `useMigrationEndpointPrefill` effect). Returns whether the
     /// prefill applied.
-    pub fn apply_connections_loaded(
-        &mut self,
-        connections: Vec<TransferConnectionVm>,
-    ) -> bool {
+    pub fn apply_connections_loaded(&mut self, connections: Vec<TransferConnectionVm>) -> bool {
         self.connections = connections;
         if self.endpoint_prefill_applied || self.connections.is_empty() {
             return false;
@@ -1399,17 +1386,16 @@ impl DataTransferWindowVm {
         self.tables = enabled;
         if !self.tables.is_empty() {
             let prev = self.selected_mapping_table.clone();
-            self.selected_mapping_table = if !prev.is_empty()
-                && self.tables.iter().any(|row| row.vm.source_table == prev)
-            {
-                prev
-            } else {
-                self.tables
-                    .iter()
-                    .find(|row| row.vm.enabled)
-                    .map(|row| row.vm.source_table.clone())
-                    .unwrap_or_else(|| self.tables[0].vm.source_table.clone())
-            };
+            self.selected_mapping_table =
+                if !prev.is_empty() && self.tables.iter().any(|row| row.vm.source_table == prev) {
+                    prev
+                } else {
+                    self.tables
+                        .iter()
+                        .find(|row| row.vm.enabled)
+                        .map(|row| row.vm.source_table.clone())
+                        .unwrap_or_else(|| self.tables[0].vm.source_table.clone())
+                };
         }
         self.profile_mappings = None;
     }
@@ -1420,7 +1406,11 @@ impl DataTransferWindowVm {
     /// `targetTable`, `columnMappings`) survive. An absent response row
     /// or a failed refresh leaves the table untouched (React 1009,
     /// 1022-1024).
-    pub fn apply_table_refresh(&mut self, source_table: &str, inspected: Option<&TransferTableRow>) {
+    pub fn apply_table_refresh(
+        &mut self,
+        source_table: &str,
+        inspected: Option<&TransferTableRow>,
+    ) {
         let Some(inspected) = inspected else {
             return;
         };
@@ -1677,7 +1667,8 @@ impl DataTransferWindowVm {
     pub fn begin_execute(&mut self, table_count: usize) {
         self.executing = true;
         // React 798: `t('transfer.executingProgress', { count })`.
-        self.execute_progress = t("transfer.executingProgress").replace("{count}", &table_count.to_string());
+        self.execute_progress =
+            t("transfer.executingProgress").replace("{count}", &table_count.to_string());
     }
 
     pub fn finish_execute(&mut self, settled: bool) {
@@ -1721,7 +1712,9 @@ impl DataTransferWindowVm {
     /// backend's own words, read synchronously from the run machine's
     /// same-tick mirror.
     pub fn last_run_failure_message(&self) -> Option<&str> {
-        self.job_run.last_failure().map(|failure| failure.message.as_str())
+        self.job_run
+            .last_failure()
+            .map(|failure| failure.message.as_str())
     }
 
     /// The window's own `preparing`/`executing`/`loading` gating the

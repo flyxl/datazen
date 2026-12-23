@@ -8,9 +8,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::model::{
-    QueryBuilderCatalogVm, RelationVm, SessionSchemaVm,
-};
+use super::model::{QueryBuilderCatalogVm, RelationVm, SessionSchemaVm};
 
 /// Minimal JSON string escaping, matching `JSON.stringify` for the identifier
 /// strings (table/schema names) used in the catalog and context keys.
@@ -36,7 +34,11 @@ pub fn json_quote(value: &str) -> String {
 /// `JSON.stringify([a, b, c, d])` with already-stringified inputs.
 #[allow(dead_code)] // pure helper; pinned by the adapter tests.
 pub fn json_stringify_array(items: &[&str]) -> String {
-    let body = items.iter().map(|item| json_quote(item)).collect::<Vec<_>>().join(",");
+    let body = items
+        .iter()
+        .map(|item| json_quote(item))
+        .collect::<Vec<_>>()
+        .join(",");
     format!("[{body}]")
 }
 
@@ -144,7 +146,11 @@ pub fn build_catalog(
         }
         catalog.column_map.insert(
             entry.name.clone(),
-            entry.columns.iter().map(|column| column.name.clone()).collect(),
+            entry
+                .columns
+                .iter()
+                .map(|column| column.name.clone())
+                .collect(),
         );
         let typed = entry
             .columns

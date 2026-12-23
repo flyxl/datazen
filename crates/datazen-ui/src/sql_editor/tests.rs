@@ -1,7 +1,6 @@
 use super::*;
 use rune::{Ime, Key, KeyEvent, Span, TextEdit, Tx};
 
-
 /// T1: `on_key` answers through a `Tx`; the unit tests press with a bare one.
 fn press(editor: &mut SqlEditor, ev: KeyEvent) -> bool {
     on_key(editor, &ev, &mut Tx::default())
@@ -44,7 +43,11 @@ fn change_by_range_inserts_at_every_caret() {
     editor.insert("X");
     assert_eq!(editor.doc(), "XabX");
     assert_eq!(editor.cursor_count(), 2);
-    assert_eq!(editor.main_head(), 4, "the added caret is main, CodeMirror addCursor");
+    assert_eq!(
+        editor.main_head(),
+        4,
+        "the added caret is main, CodeMirror addCursor"
+    );
     assert_eq!(editor.extra_carets(), vec![1]);
 }
 
@@ -103,7 +106,10 @@ fn a_fresh_edit_clears_the_redo_stack() {
     assert!(editor.redo());
     assert_eq!(editor.doc(), "a");
     editor.insert("b");
-    assert!(!editor.redo(), "the redo stack was cleared by the new insert");
+    assert!(
+        !editor.redo(),
+        "the redo stack was cleared by the new insert"
+    );
     assert_eq!(editor.doc(), "ab");
 }
 
@@ -113,24 +119,54 @@ fn undo_restores_the_selection_with_the_document() {
     editor.focus();
     editor.insert("X");
     editor.undo();
-    assert_eq!(editor.main_head(), 0, "the caret returns to where the insert happened");
+    assert_eq!(
+        editor.main_head(),
+        0,
+        "the caret returns to where the insert happened"
+    );
 }
 
 #[test]
 fn command_z_and_command_shift_z_go_through_on_key() {
     let mut editor = SqlEditor::from_doc("ab");
     editor.focus();
-    assert!(press(&mut editor, KeyEvent { key: Key::Text("c".into()), mods: rune::Mods::default() }));
+    assert!(press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Text("c".into()),
+            mods: rune::Mods::default()
+        }
+    ));
     assert_eq!(editor.doc(), "cab");
-    assert!(press(&mut editor, KeyEvent { key: Key::Command('z'), mods: rune::Mods::default() }));
+    assert!(press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Command('z'),
+            mods: rune::Mods::default()
+        }
+    ));
     assert_eq!(editor.doc(), "ab");
     assert!(press(
         &mut editor,
-        KeyEvent { key: Key::Command('z'), mods: rune::Mods { shift: true, ..rune::Mods::default() } }
+        KeyEvent {
+            key: Key::Command('z'),
+            mods: rune::Mods {
+                shift: true,
+                ..rune::Mods::default()
+            }
+        }
     ));
     assert_eq!(editor.doc(), "cab", "shift-command-z redoes");
-    assert!(press(&mut editor, KeyEvent { key: Key::Command('y'), mods: rune::Mods::default() }) == false
-        || editor.doc() == "cab");
+    assert!(
+        press(
+            &mut editor,
+            KeyEvent {
+                key: Key::Command('y'),
+                mods: rune::Mods::default()
+            }
+        ) == false
+            || editor.doc() == "cab"
+    );
 }
 
 #[test]
@@ -155,7 +191,11 @@ fn replace_current_replaces_the_selection_and_moves_to_the_next_match() {
     editor.find_next("cat");
     assert!(editor.replace_current("cat", "bird"));
     assert_eq!(editor.doc(), "bird dog cat");
-    assert_eq!(editor.selection.main().from(), 9, "the next match is selected");
+    assert_eq!(
+        editor.selection.main().from(),
+        9,
+        "the next match is selected"
+    );
     assert!(editor.undo(), "replacements are undoable");
     assert_eq!(editor.doc(), "cat dog cat");
 }
@@ -207,7 +247,11 @@ fn the_cursor_picks_its_own_statement() {
     let mut editor = SqlEditor::from_doc("first; second; third");
     editor.focus();
     editor.selection = Selection::single(10);
-    assert_eq!(editor.statement_at_cursor().as_deref(), Some("second"), "inside the second");
+    assert_eq!(
+        editor.statement_at_cursor().as_deref(),
+        Some("second"),
+        "inside the second"
+    );
     editor.selection = Selection::single(0);
     assert_eq!(editor.statement_at_cursor().as_deref(), Some("first"));
     editor.selection = Selection::single(7);
@@ -232,7 +276,11 @@ fn an_empty_document_has_no_statement() {
     let editor = SqlEditor::from_doc("");
     assert_eq!(editor.statement_at_cursor(), None);
     let editor = SqlEditor::from_doc("  ;  ");
-    assert_eq!(editor.statement_at_cursor(), None, "whitespace-only statements do not count");
+    assert_eq!(
+        editor.statement_at_cursor(),
+        None,
+        "whitespace-only statements do not count"
+    );
 }
 
 #[test]
@@ -240,12 +288,31 @@ fn typing_sel_offers_select_and_enter_inserts_it() {
     let mut editor = SqlEditor::from_doc("");
     editor.focus();
     for ch in ["S", "E", "L"] {
-        assert!(press(&mut editor, KeyEvent { key: Key::Text(ch.into()), mods: rune::Mods::default() }));
+        assert!(press(
+            &mut editor,
+            KeyEvent {
+                key: Key::Text(ch.into()),
+                mods: rune::Mods::default()
+            }
+        ));
     }
     assert_eq!(editor.completion_items(), &["SELECT"] as &[&str]);
-    assert!(press(&mut editor, KeyEvent { key: Key::Enter, mods: rune::Mods::default() }));
-    assert_eq!(editor.doc(), "SELECT", "Enter inserts the keyword over the prefix");
-    assert!(editor.completion_items().is_empty(), "the list closes on insert");
+    assert!(press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Enter,
+            mods: rune::Mods::default()
+        }
+    ));
+    assert_eq!(
+        editor.doc(),
+        "SELECT",
+        "Enter inserts the keyword over the prefix"
+    );
+    assert!(
+        editor.completion_items().is_empty(),
+        "the list closes on insert"
+    );
     assert_eq!(editor.main_head(), "SELECT".len());
     assert!(editor.undo(), "the completion insert is undoable");
     assert_eq!(editor.doc(), "SEL");
@@ -255,16 +322,55 @@ fn typing_sel_offers_select_and_enter_inserts_it() {
 fn arrow_keys_cycle_the_completion_and_escape_closes() {
     let mut editor = SqlEditor::from_doc("");
     editor.focus();
-    press(&mut editor, KeyEvent { key: Key::Text("S".into()), mods: rune::Mods::default() });
-    assert_eq!(editor.completion_items(), &["SELECT", "SET", "SUM"] as &[&str]);
-    press(&mut editor, KeyEvent { key: Key::Down, mods: rune::Mods::default() });
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Text("S".into()),
+            mods: rune::Mods::default(),
+        },
+    );
+    assert_eq!(
+        editor.completion_items(),
+        &["SELECT", "SET", "SUM"] as &[&str]
+    );
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Down,
+            mods: rune::Mods::default(),
+        },
+    );
     assert_eq!(editor.completion_selected(), 1);
-    press(&mut editor, KeyEvent { key: Key::Down, mods: rune::Mods::default() });
-    press(&mut editor, KeyEvent { key: Key::Down, mods: rune::Mods::default() });
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Down,
+            mods: rune::Mods::default(),
+        },
+    );
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Down,
+            mods: rune::Mods::default(),
+        },
+    );
     assert_eq!(editor.completion_selected(), 0, "down wraps around");
-    press(&mut editor, KeyEvent { key: Key::Up, mods: rune::Mods::default() });
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Up,
+            mods: rune::Mods::default(),
+        },
+    );
     assert_eq!(editor.completion_selected(), 2, "up wraps around");
-    press(&mut editor, KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        },
+    );
     assert!(editor.completion_items().is_empty());
     assert_eq!(editor.doc(), "S", "escape only closes the list");
 }
@@ -274,15 +380,50 @@ fn typing_narrows_the_completion_and_no_match_closes_it() {
     let mut editor = SqlEditor::from_doc("");
     editor.focus();
     for ch in ["S", "E"] {
-        press(&mut editor, KeyEvent { key: Key::Text(ch.into()), mods: rune::Mods::default() });
+        press(
+            &mut editor,
+            KeyEvent {
+                key: Key::Text(ch.into()),
+                mods: rune::Mods::default(),
+            },
+        );
     }
     assert_eq!(editor.completion_items(), &["SELECT", "SET"] as &[&str]);
-    press(&mut editor, KeyEvent { key: Key::Backspace, mods: rune::Mods::default() });
-    assert_eq!(editor.completion_items().len(), 3, "backspace reopens the wider list");
-    press(&mut editor, KeyEvent { key: Key::Text("Q".into()), mods: rune::Mods::default() });
-    assert!(editor.completion_items().is_empty(), "no keyword starts with SQ");
-    press(&mut editor, KeyEvent { key: Key::Enter, mods: rune::Mods::default() });
-    assert_eq!(editor.doc(), "SQ\n", "Enter is a newline once the list is closed");
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Backspace,
+            mods: rune::Mods::default(),
+        },
+    );
+    assert_eq!(
+        editor.completion_items().len(),
+        3,
+        "backspace reopens the wider list"
+    );
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Text("Q".into()),
+            mods: rune::Mods::default(),
+        },
+    );
+    assert!(
+        editor.completion_items().is_empty(),
+        "no keyword starts with SQ"
+    );
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Enter,
+            mods: rune::Mods::default(),
+        },
+    );
+    assert_eq!(
+        editor.doc(),
+        "SQ\n",
+        "Enter is a newline once the list is closed"
+    );
 }
 
 #[test]
@@ -290,10 +431,22 @@ fn completion_matches_ignore_case() {
     let mut editor = SqlEditor::from_doc("");
     editor.focus();
     for ch in ["s", "e", "l"] {
-        press(&mut editor, KeyEvent { key: Key::Text(ch.into()), mods: rune::Mods::default() });
+        press(
+            &mut editor,
+            KeyEvent {
+                key: Key::Text(ch.into()),
+                mods: rune::Mods::default(),
+            },
+        );
     }
     assert_eq!(editor.completion_items(), &["SELECT"] as &[&str]);
-    press(&mut editor, KeyEvent { key: Key::Enter, mods: rune::Mods::default() });
+    press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Enter,
+            mods: rune::Mods::default(),
+        },
+    );
     assert_eq!(editor.doc(), "SELECT");
 }
 
@@ -302,7 +455,13 @@ fn typing_is_ignored_while_a_composition_is_open() {
     let mut editor = SqlEditor::from_doc("ab");
     editor.focus();
     editor.preedit("中");
-    assert!(!press(&mut editor, KeyEvent { key: Key::Text("A".into()), mods: rune::Mods::default() }));
+    assert!(!press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Text("A".into()),
+            mods: rune::Mods::default()
+        }
+    ));
     assert_eq!(editor.doc(), "ab");
 }
 
@@ -324,11 +483,19 @@ fn native_from_context_is_simple_and_stops_at_the_actual_caret() {
         ("SELECT FROM ca", None),
         ("DELETE FROM ca", None),
     ] {
-        assert_eq!(from_prefix(input, input.len(), false).map(|(_, prefix)| prefix), expected, "{input}");
+        assert_eq!(
+            from_prefix(input, input.len(), false).map(|(_, prefix)| prefix),
+            expected,
+            "{input}"
+        );
     }
     let doc = "SELECT * FROM cafe;";
-    assert_eq!(from_prefix(doc, doc.len()-3, false), None, "don't replace part of an identifier");
-    assert_eq!(from_prefix(doc, doc.len()-1, false), Some((14, "cafe")));
+    assert_eq!(
+        from_prefix(doc, doc.len() - 3, false),
+        None,
+        "don't replace part of an identifier"
+    );
+    assert_eq!(from_prefix(doc, doc.len() - 1, false), Some((14, "cafe")));
 }
 
 #[test]
@@ -375,7 +542,11 @@ fn native_from_completion_inserts_exact_quoted_target_as_one_undo_edit() {
     editor.refresh_from_catalog(scope.clone(), &catalog);
     editor.set_main_caret(2);
     editor.completion_accept_index(0);
-    assert_eq!(editor.doc(), original, "moving the caret invalidates the popup");
+    assert_eq!(
+        editor.doc(),
+        original,
+        "moving the caret invalidates the popup"
+    );
 
     let original = "SELECT * FROM customers AS c JOIN ca ON c.id = r.id";
     let caret = original.find(" ON").unwrap();
@@ -385,7 +556,10 @@ fn native_from_completion_inserts_exact_quoted_target_as_one_undo_edit() {
     assert_eq!(join.completion_scope(), Some(&scope));
     assert_eq!(join.completion_items(), &[selected] as &[&str]);
     join.completion_accept_index(0);
-    assert_eq!(join.doc(), format!("SELECT * FROM customers AS c JOIN {selected} ON c.id = r.id"));
+    assert_eq!(
+        join.doc(),
+        format!("SELECT * FROM customers AS c JOIN {selected} ON c.id = r.id")
+    );
     assert!(join.undo());
     assert_eq!(join.doc(), original);
     assert_eq!(join.main_head(), caret);
@@ -395,11 +569,23 @@ fn native_from_completion_inserts_exact_quoted_target_as_one_undo_edit() {
     keyword.set_main_caret(3);
     keyword.refresh_completion();
     keyword.refresh_from_catalog(scope, &catalog);
-    assert!(keyword.completion_items().iter().any(|item| item == "ORDER"));
+    assert!(keyword
+        .completion_items()
+        .iter()
+        .any(|item| item == "ORDER"));
 }
 
 fn editor_key(editor: &mut SqlEditor, key: Key, shift: bool) -> bool {
-    press(editor, KeyEvent { key, mods: rune::Mods { shift, ..Default::default() } })
+    press(
+        editor,
+        KeyEvent {
+            key,
+            mods: rune::Mods {
+                shift,
+                ..Default::default()
+            },
+        },
+    )
 }
 
 #[test]
@@ -415,7 +601,11 @@ fn keyboard_steps_and_deletes_whole_combining_cjk_and_joined_emoji() {
     assert!(editor_key(&mut editor, Key::Right, true));
     assert_eq!(editor.selected_text(), family);
     assert!(editor_key(&mut editor, Key::Left, false));
-    assert_eq!(editor.main_head(), accent.len(), "arrows collapse without an extra step");
+    assert_eq!(
+        editor.main_head(),
+        accent.len(),
+        "arrows collapse without an extra step"
+    );
 
     assert!(editor_key(&mut editor, Key::Delete, false));
     assert_eq!(editor.doc(), format!("{accent}雪"));
@@ -450,13 +640,37 @@ fn keyboard_vertical_keeps_the_preferred_grapheme_column_across_short_lines() {
 fn alt_horizontal_is_word_movement_and_alt_vertical_remains_available() {
     let mut editor = SqlEditor::from_doc("alpha beta\nnext");
     editor.focus();
-    let alt = rune::Mods { alt: true, ..Default::default() };
-    assert!(press(&mut editor, KeyEvent { key: Key::Right, mods: alt }));
+    let alt = rune::Mods {
+        alt: true,
+        ..Default::default()
+    };
+    assert!(press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Right,
+            mods: alt
+        }
+    ));
     assert_eq!(editor.main_head(), "alpha".len());
-    assert!(!press(&mut editor, KeyEvent { key: Key::Down, mods: alt }));
+    assert!(!press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Down,
+            mods: alt
+        }
+    ));
     assert_eq!(editor.main_head(), "alpha".len());
-    let command = rune::Mods { cmd: true, ..Default::default() };
-    assert!(press(&mut editor, KeyEvent { key: Key::Right, mods: command }));
+    let command = rune::Mods {
+        cmd: true,
+        ..Default::default()
+    };
+    assert!(press(
+        &mut editor,
+        KeyEvent {
+            key: Key::Right,
+            mods: command
+        }
+    ));
     assert_eq!(editor.main_head(), "alpha beta".len());
 }
 
@@ -507,10 +721,19 @@ fn dock_replace_next_seeks_first_and_maps_the_original_next_match() {
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "猫 one one");
     assert_eq!(editor.selection().main(), Sel { anchor: 4, head: 7 });
-    assert!(editor.undo_stack.is_empty(), "seeking adds no document undo");
+    assert!(
+        editor.undo_stack.is_empty(),
+        "seeking adds no document undo"
+    );
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "猫 gone one");
-    assert_eq!(editor.selection().main(), Sel { anchor: 9, head: 12 });
+    assert_eq!(
+        editor.selection().main(),
+        Sel {
+            anchor: 9,
+            head: 12
+        }
+    );
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "猫 gone gone");
     // The first replacement was already in the document before this change.
@@ -543,7 +766,13 @@ fn dock_replace_next_does_not_search_new_text_after_replacement() {
     editor.set_main_selection(0, 1);
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "xx found x");
-    assert_eq!(editor.selection().main(), Sel { anchor: 9, head: 10 });
+    assert_eq!(
+        editor.selection().main(),
+        Sel {
+            anchor: 9,
+            head: 10
+        }
+    );
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "xx found xx");
     assert_eq!(editor.selection().main(), Sel { anchor: 0, head: 1 });
@@ -554,7 +783,11 @@ fn dock_replace_next_does_not_search_new_text_after_replacement() {
     overlap.set_main_selection(1, 3);
     assert!(overlap.replace_current_from_bar());
     assert_eq!(overlap.doc(), "aL");
-    assert_eq!(overlap.selected_text(), "a", "map the previously overlapping range");
+    assert_eq!(
+        overlap.selected_text(),
+        "a",
+        "map the previously overlapping range"
+    );
 }
 
 #[test]
@@ -583,14 +816,26 @@ fn dock_literal_search_and_replace_use_real_multiline_utf8_ranges() {
     assert!(editor.find_from_bar());
     assert_eq!(editor.selection().main(), Sel { anchor: 4, head: 8 });
     assert!(editor.find_from_bar());
-    assert_eq!(editor.selection().main(), Sel { anchor: 11, head: 15 });
+    assert_eq!(
+        editor.selection().main(),
+        Sel {
+            anchor: 11,
+            head: 15
+        }
+    );
     assert!(editor.find_previous_from_bar());
     assert_eq!(editor.selection().main(), Sel { anchor: 4, head: 8 });
     assert_eq!(editor.selected_text(), "a\n\tb");
     assert!(editor.undo_stack.is_empty());
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "猫 C\nD / a\n\tb");
-    assert_eq!(editor.selection().main(), Sel { anchor: 10, head: 14 });
+    assert_eq!(
+        editor.selection().main(),
+        Sel {
+            anchor: 10,
+            head: 14
+        }
+    );
     assert!(editor.undo());
     assert_eq!(editor.doc(), original);
     assert!(!editor.undo());
@@ -613,7 +858,12 @@ fn dock_unicode_literal_matches_original_normalized_ranges() {
     let cases: &[(&str, &str, bool, &[(usize, usize)])] = &[
         ("A a Á A\u{0301}", "a", false, &[(0, 1), (2, 3), (7, 8)]),
         ("A a Á A\u{0301}", "a", true, &[(2, 3)]),
-        ("é e\u{0301} É", "e\u{0301}", false, &[(0, 2), (3, 6), (7, 9)]),
+        (
+            "é e\u{0301} É",
+            "e\u{0301}",
+            false,
+            &[(0, 2), (3, 6), (7, 9)],
+        ),
         ("é e\u{0301} É", "e\u{0301}", true, &[(0, 2), (3, 6)]),
         ("office oﬃce", "fi", false, &[(2, 4), (8, 11)]),
         ("ﬃ", "f", false, &[]),
@@ -625,12 +875,24 @@ fn dock_unicode_literal_matches_original_normalized_ranges() {
     ];
     for &(text, needle, case, expected) in cases {
         let doc = LiteralDocument::new(text, false);
-        let actual = LiteralQuery::new(needle, case, false).unwrap().all(&doc).unwrap()
-            .into_iter().map(|range| (range.start, range.end)).collect::<Vec<_>>();
-        assert_eq!(actual.as_slice(), expected, "{text:?} {needle:?}, match case = {case}");
+        let actual = LiteralQuery::new(needle, case, false)
+            .unwrap()
+            .all(&doc)
+            .unwrap()
+            .into_iter()
+            .map(|range| (range.start, range.end))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual.as_slice(),
+            expected,
+            "{text:?} {needle:?}, match case = {case}"
+        );
     }
     let mut legacy = SqlEditor::from_doc("A");
-    assert!(!legacy.find_next("a"), "the reusable raw-string helper is unchanged");
+    assert!(
+        !legacy.find_next("a"),
+        "the reusable raw-string helper is unchanged"
+    );
     assert_eq!(legacy.replace_all("a", "x"), 0);
 }
 
@@ -745,18 +1007,36 @@ fn dock_whole_word_matches_the_locked_codemirror_literal_cursor() {
         };
         let verify = |label, actual: Option<Result<[i64; 2], _>>, expected: Option<[i64; 2]>| {
             if expected.is_some_and(|r| r.into_iter().any(|i| i < 0)) {
-                assert!(actual.is_some_and(|r| r.is_err()), "{label} reject split scalar in lane {original}");
+                assert!(
+                    actual.is_some_and(|r| r.is_err()),
+                    "{label} reject split scalar in lane {original}"
+                );
             } else {
-                assert_eq!(actual.transpose().unwrap(), expected, "{label} at lane {original}");
+                assert_eq!(
+                    actual.transpose().unwrap(),
+                    expected,
+                    "{label} at lane {original}"
+                );
             }
         };
         verify("next", bytes(query.next(&doc, range.clone())), lane.next);
-        verify("previous", bytes(query.previous(&doc, range)), lane.previous);
+        verify(
+            "previous",
+            bytes(query.previous(&doc, range)),
+            lane.previous,
+        );
         let all = query.all(&doc);
         if lane.all.iter().flatten().any(|&i| i < 0) {
-            assert!(all.is_err(), "Replace All must fail before editing at lane {original}");
+            assert!(
+                all.is_err(),
+                "Replace All must fail before editing at lane {original}"
+            );
         } else {
-            let actual: Vec<_> = all.unwrap().into_iter().map(|r| [r.start as i64, r.end as i64]).collect();
+            let actual: Vec<_> = all
+                .unwrap()
+                .into_iter()
+                .map(|r| [r.start as i64, r.end as i64])
+                .collect();
             assert_eq!(actual, lane.all, "all at lane {original}");
         }
     }
@@ -781,7 +1061,10 @@ fn dock_whole_word_replace_all_is_undoable_without_rewriting_neighboring_crlf() 
 
     editor.selection = original_selection.clone();
     assert_eq!(editor.replace_all_from_bar(), 5);
-    assert_eq!(editor.doc(), "xcat dog cat_ _cat dog dog-dog\r\nkeep\r\ndog");
+    assert_eq!(
+        editor.doc(),
+        "xcat dog cat_ _cat dog dog-dog\r\nkeep\r\ndog"
+    );
     assert!(editor.undo());
     assert_eq!(editor.doc(), before);
     assert_eq!(editor.selection(), &original_selection);
@@ -801,20 +1084,34 @@ fn dock_whole_word_replace_all_is_undoable_without_rewriting_neighboring_crlf() 
 #[test]
 fn manual_completion_is_explicit_only_for_empty_prefix_and_rejects_unsafe_from() {
     use super::from_completion::from_prefix;
-    for sql in ["SELECT * FROM ", " SELECT COUNT(1)\nFROM\t", "SELECT * FROM x JOIN "] {
+    for sql in [
+        "SELECT * FROM ",
+        " SELECT COUNT(1)\nFROM\t",
+        "SELECT * FROM x JOIN ",
+    ] {
         assert_eq!(from_prefix(sql, sql.len(), false), None);
         assert_eq!(from_prefix(sql, sql.len(), true), Some((sql.len(), "")));
     }
     for sql in [
-        "SELECT * FROM", "SELECT * # FROM ", "SELECT * -- FROM ", "SELECT * FROM # ",
-        "SELECT * FROM /* note */ ", "SELECT 'FROM ", "SELECT FROM ", "SELECT (SELECT * FROM ",
-        "SELECT * FROM first; SELECT * FROM ", "SELECT * FROM x JOIN y JOIN ",
+        "SELECT * FROM",
+        "SELECT * # FROM ",
+        "SELECT * -- FROM ",
+        "SELECT * FROM # ",
+        "SELECT * FROM /* note */ ",
+        "SELECT 'FROM ",
+        "SELECT FROM ",
+        "SELECT (SELECT * FROM ",
+        "SELECT * FROM first; SELECT * FROM ",
+        "SELECT * FROM x JOIN y JOIN ",
         "SELECT * FROM public.",
     ] {
         assert_eq!(from_prefix(sql, sql.len(), true), None, "{sql}");
     }
     let whole_identifier = "SELECT * FROM abc";
-    assert_eq!(from_prefix(whole_identifier, whole_identifier.len() - 3, true), None);
+    assert_eq!(
+        from_prefix(whole_identifier, whole_identifier.len() - 3, true),
+        None
+    );
 
     let mut editor = SqlEditor::from_doc("");
     editor.refresh_completion();
@@ -829,7 +1126,10 @@ fn manual_completion_is_explicit_only_for_empty_prefix_and_rejects_unsafe_from()
     let mut editor = SqlEditor::from_doc("SELECT * FROM ");
     editor.set_main_caret(editor.doc().len());
     editor.request_completion(None);
-    assert!(!editor.has_completion(), "no live target; don't invent relations or keywords");
+    assert!(
+        !editor.has_completion(),
+        "no live target; don't invent relations or keywords"
+    );
 }
 
 #[test]
@@ -852,14 +1152,26 @@ fn manual_completion_preserves_function_label_application_and_context_guard() {
     assert_eq!(editor.doc(), "DELETE coa");
     assert!(editor.undo_stack.is_empty());
 
-    for unchanged in ["SELECT ", "SELECT 'coa", "SELECT *.coa", "SELECT coa (1)", "UPDATE x SET y = coa"] {
+    for unchanged in [
+        "SELECT ",
+        "SELECT 'coa",
+        "SELECT *.coa",
+        "SELECT coa (1)",
+        "UPDATE x SET y = coa",
+    ] {
         let mut blocked = SqlEditor::from_doc(unchanged);
         blocked.set_main_caret(unchanged.len());
         if unchanged == "SELECT coa (1)" {
             blocked.set_main_caret("SELECT coa".len());
         }
         blocked.request_completion(None);
-        assert!(!blocked.completion_items().iter().any(|label| label == "COALESCE"), "{unchanged}");
+        assert!(
+            !blocked
+                .completion_items()
+                .iter()
+                .any(|label| label == "COALESCE"),
+            "{unchanged}"
+        );
     }
 }
 
@@ -872,19 +1184,37 @@ fn select_all_literal_matches_is_ordered_and_a_later_edit_undoes_once() {
     editor.set_main_selection(7, 4);
     assert!(editor.select_all_literal_matches_from_bar());
     assert_eq!(editor.selection().main_index(), 0);
-    assert_eq!(editor.selection().ranges(), [
-        Sel { anchor: 0, head: 3 },
-        Sel { anchor: 4, head: 7 },
-        Sel { anchor: 18, head: 21 },
-    ]);
+    assert_eq!(
+        editor.selection().ranges(),
+        [
+            Sel { anchor: 0, head: 3 },
+            Sel { anchor: 4, head: 7 },
+            Sel {
+                anchor: 18,
+                head: 21
+            },
+        ]
+    );
     assert_eq!(editor.selected_text(), "cat\nCAT\ncat");
     assert_eq!(editor.doc(), original);
-    assert!(!editor.undo(), "the Find selection adds no document undo step");
+    assert!(
+        !editor.undo(),
+        "the Find selection adds no document undo step"
+    );
 
     editor.find_match_case = true;
     assert!(editor.select_all_literal_matches_from_bar());
     let selected = editor.selection().clone();
-    assert_eq!(selected.ranges(), [Sel { anchor: 0, head: 3 }, Sel { anchor: 18, head: 21 }]);
+    assert_eq!(
+        selected.ranges(),
+        [
+            Sel { anchor: 0, head: 3 },
+            Sel {
+                anchor: 18,
+                head: 21
+            }
+        ]
+    );
     editor.insert("Z");
     assert_eq!(editor.doc(), "Z CAT xcat cat_ Z");
     assert!(editor.undo());
@@ -905,10 +1235,20 @@ fn select_all_literal_matches_refuses_over_cap_missing_empty_and_split_scalar() 
             assert!(editor.select_all_literal_matches_from_bar());
             assert_eq!(editor.selection().main(), Sel { anchor: 0, head: 1 });
             assert_eq!(editor.selection().ranges().len(), count);
-            assert_eq!(editor.selection().ranges()[999], Sel { anchor: 999, head: 1_000 });
+            assert_eq!(
+                editor.selection().ranges()[999],
+                Sel {
+                    anchor: 999,
+                    head: 1_000
+                }
+            );
         } else {
             assert!(!editor.select_all_literal_matches_from_bar());
-            assert_eq!(editor.selection(), &before, "never install a truncated selection");
+            assert_eq!(
+                editor.selection(),
+                &before,
+                "never install a truncated selection"
+            );
         }
         assert_eq!(editor.doc(), text);
         assert!(!editor.undo());
@@ -923,7 +1263,11 @@ fn select_all_literal_matches_refuses_over_cap_missing_empty_and_split_scalar() 
         editor.find_input = TextEdit::new(needle);
         assert!(!editor.select_all_literal_matches_from_bar());
         assert_eq!(editor.find_unsafe_range, unsafe_range);
-        assert_eq!(editor.selection(), &before, "a valid earlier match cannot half-apply");
+        assert_eq!(
+            editor.selection(),
+            &before,
+            "a valid earlier match cannot half-apply"
+        );
         assert_eq!(editor.doc(), text);
         assert!(!editor.undo());
     }
@@ -935,7 +1279,11 @@ fn select_all_literal_matches_reuses_exact_decoding_normalization_and_nonoverlap
         ("banana", "ana", "ana"),
         ("cat123 cat.* cat456", "cat.*", "cat.*"),
         ("É e\u{0301} x", "e\u{0301}", "É\ne\u{0301}"),
-        ("hi\r\nthere xx hi\r\nthere", r"hi\nthere", "hi\r\nthere\nhi\r\nthere"),
+        (
+            "hi\r\nthere xx hi\r\nthere",
+            r"hi\nthere",
+            "hi\r\nthere\nhi\r\nthere",
+        ),
     ] {
         let mut editor = SqlEditor::from_doc(text);
         editor.find_input = TextEdit::new(needle);

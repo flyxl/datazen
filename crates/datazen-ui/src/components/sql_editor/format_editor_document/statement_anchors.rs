@@ -31,7 +31,9 @@ pub(super) fn map_cursor_by_statement(original: &str, formatted: &str, cursor: u
         let scan = scan_boundaries(&target, None);
         // Delimiter-only slots still count on the destination side, exactly
         // as buildStatementRanges().find(r => r.index === before.index).
-        statement_ranges(&target, &scan.ends).get(index).map(|statement| statement.content.start)
+        statement_ranges(&target, &scan.ends)
+            .get(index)
+            .map(|statement| statement.content.start)
     });
     byte_at_utf16_floor(formatted, anchor.unwrap_or(cursor))
 }
@@ -95,14 +97,21 @@ fn ascii_word(unit: u16) -> bool {
 
 fn word_at(source: &[u16], start: usize, word: &[u8]) -> Option<usize> {
     let end = start + word.len();
-    let matching = source.get(start..end)?.iter().zip(word).all(|(&unit, &expected)| {
-        u8::try_from(unit).is_ok_and(|byte| byte.eq_ignore_ascii_case(&expected))
-    });
+    let matching = source
+        .get(start..end)?
+        .iter()
+        .zip(word)
+        .all(|(&unit, &expected)| {
+            u8::try_from(unit).is_ok_and(|byte| byte.eq_ignore_ascii_case(&expected))
+        });
     (matching && !source.get(end).copied().is_some_and(ascii_word)).then_some(end)
 }
 
 fn space_after(source: &[u16], start: usize) -> Option<usize> {
-    let width = source[start..].iter().take_while(|&&unit| regex_whitespace(unit)).count();
+    let width = source[start..]
+        .iter()
+        .take_while(|&&unit| regex_whitespace(unit))
+        .count();
     (width > 0).then_some(start + width)
 }
 
@@ -116,7 +125,8 @@ fn degraded(source: &[u16]) -> bool {
         if word_at(source, i, b"DELIMITER").is_some() {
             return true;
         }
-        let Some(routine) = word_at(source, i, b"CREATE").and_then(|end| space_after(source, end)) else {
+        let Some(routine) = word_at(source, i, b"CREATE").and_then(|end| space_after(source, end))
+        else {
             return false;
         };
         let routine = word_at(source, routine, b"OR")
@@ -125,12 +135,17 @@ fn degraded(source: &[u16]) -> bool {
             .and_then(|end| space_after(source, end))
             .unwrap_or(routine);
         [b"PROCEDURE".as_slice(), b"FUNCTION", b"TRIGGER"]
-            .iter().any(|keyword| word_at(source, routine, keyword).is_some())
+            .iter()
+            .any(|keyword| word_at(source, routine, keyword).is_some())
     })
 }
 
 fn trim_content(source: &[u16], start: usize, end: usize) -> Range<usize> {
-    let from = start + source[start..end].iter().take_while(|&&unit| layout_whitespace(unit)).count();
+    let from = start
+        + source[start..end]
+            .iter()
+            .take_while(|&&unit| layout_whitespace(unit))
+            .count();
     let mut to = end;
     while to > from && layout_whitespace(source[to - 1]) {
         to -= 1;
@@ -154,8 +169,15 @@ fn statement_ranges(source: &[u16], ends: &[usize]) -> Vec<Statement> {
     let mut ranges = Vec::new();
     let mut from = 0;
     for to in ends.iter().copied().chain(std::iter::once(source.len())) {
-        if from < to && source[from..to].iter().any(|&unit| !layout_whitespace(unit)) {
-            ranges.push(Statement { physical: from..to, content: trim_content(source, from, to) });
+        if from < to
+            && source[from..to]
+                .iter()
+                .any(|&unit| !layout_whitespace(unit))
+        {
+            ranges.push(Statement {
+                physical: from..to,
+                content: trim_content(source, from, to),
+            });
         }
         from = to;
     }
@@ -168,8 +190,17 @@ fn statement_at_cursor(source: &[u16], cursor: usize) -> Option<usize> {
     statement_ordinal(source, cursor, &scan, &ranges)
 }
 
-fn statement_ordinal(source: &[u16], cursor: usize, scan: &Scan, ranges: &[Statement]) -> Option<usize> {
-    let mut valid = ranges.iter().enumerate().filter(|(_, range)| !range.content.is_empty()).peekable();
+fn statement_ordinal(
+    source: &[u16],
+    cursor: usize,
+    scan: &Scan,
+    ranges: &[Statement],
+) -> Option<usize> {
+    let mut valid = ranges
+        .iter()
+        .enumerate()
+        .filter(|(_, range)| !range.content.is_empty())
+        .peekable();
     let first = valid.peek()?.0;
     let mut left = None;
     for (index, statement) in valid {
@@ -191,11 +222,16 @@ fn statement_ordinal(source: &[u16], cursor: usize, scan: &Scan, ranges: &[State
 }
 
 fn next_line(source: &[u16], from: usize) -> usize {
-    source[from..].iter().position(|&unit| unit == LF).map_or(source.len(), |n| from + n)
+    source[from..]
+        .iter()
+        .position(|&unit| unit == LF)
+        .map_or(source.len(), |n| from + n)
 }
 
 fn end_block(source: &[u16], body_start: usize) -> Option<usize> {
-    source[body_start..].windows(2).position(|pair| pair == [STAR, SLASH])
+    source[body_start..]
+        .windows(2)
+        .position(|pair| pair == [STAR, SLASH])
         .map(|offset| body_start + offset + 2)
 }
 
@@ -203,7 +239,12 @@ fn end_quote(source: &[u16], pos: usize, close: u16, doubled_with: Option<u16>) 
     closed_quote(source, pos, close, doubled_with).unwrap_or(source.len())
 }
 
-fn closed_quote(source: &[u16], mut pos: usize, close: u16, doubled_with: Option<u16>) -> Option<usize> {
+fn closed_quote(
+    source: &[u16],
+    mut pos: usize,
+    close: u16,
+    doubled_with: Option<u16>,
+) -> Option<usize> {
     while pos < source.len() {
         if source[pos] == close {
             if doubled_with.is_some_and(|second| source.get(pos + 1) == Some(&second)) {
@@ -218,13 +259,20 @@ fn closed_quote(source: &[u16], mut pos: usize, close: u16, doubled_with: Option
 }
 
 fn dollar_tag_end(source: &[u16], from: usize) -> Option<usize> {
-    let tag_end = from + 1 + source[from + 1..].iter().take_while(|&&unit| ascii_word(unit)).count();
+    let tag_end = from
+        + 1
+        + source[from + 1..]
+            .iter()
+            .take_while(|&&unit| ascii_word(unit))
+            .count();
     (source.get(tag_end) == Some(&DOLLAR)).then_some(tag_end)
 }
 
 fn end_dollar(source: &[u16], from: usize, tag_end: usize) -> Option<usize> {
     let tag = &source[from..=tag_end];
-    source[tag_end + 1..].windows(tag.len()).position(|window| window == tag)
+    source[tag_end + 1..]
+        .windows(tag.len())
+        .position(|window| window == tag)
         .map(|found| tag_end + 1 + found + tag.len())
 }
 
@@ -237,7 +285,11 @@ fn comment_end(source: &[u16], i: usize, keep_lexical_tail: bool) -> Option<usiz
             let body = i + 2;
             // scanner.ts's unterminated block token excludes the last UTF-16
             // unit (if any). Its separate executable-content probe does not.
-            let unclosed = if keep_lexical_tail { body.max(source.len() - 1) } else { source.len() };
+            let unclosed = if keep_lexical_tail {
+                body.max(source.len() - 1)
+            } else {
+                source.len()
+            };
             Some(end_block(source, body).unwrap_or(unclosed))
         }
         _ => None,
@@ -246,8 +298,8 @@ fn comment_end(source: &[u16], i: usize, keep_lexical_tail: bool) -> Option<usiz
 
 fn other_break(source: &[u16], i: usize) -> bool {
     match source[i] {
-        HASH | SINGLE | DOUBLE | BACKTICK | LEFT_BRACKET | SEMICOLON | LEFT_PAREN |
-        RIGHT_PAREN | COMMA => true,
+        HASH | SINGLE | DOUBLE | BACKTICK | LEFT_BRACKET | SEMICOLON | LEFT_PAREN | RIGHT_PAREN
+        | COMMA => true,
         DASH => source.get(i + 1) == Some(&DASH),
         SLASH => source.get(i + 1) == Some(&STAR),
         unit => layout_whitespace(unit),
@@ -270,7 +322,8 @@ fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
     while i < source.len() {
         if let Some(end) = comment_end(source, i, true) {
             scan.on_comment |= cursor.is_some_and(|at| (i..end).contains(&at));
-            if source[i] == SLASH && source.get(i + 1) == Some(&STAR)
+            if source[i] == SLASH
+                && source.get(i + 1) == Some(&STAR)
                 && source.get(end.saturating_sub(2)..end) != Some(&[STAR, SLASH][..])
             {
                 scan.uncertain = true;
@@ -280,7 +333,11 @@ fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
         }
         match source[i] {
             opening @ (SINGLE | DOUBLE | BACKTICK | LEFT_BRACKET) => {
-                let close = if opening == LEFT_BRACKET { RIGHT_BRACKET } else { opening };
+                let close = if opening == LEFT_BRACKET {
+                    RIGHT_BRACKET
+                } else {
+                    opening
+                };
                 let doubled = (opening != BACKTICK).then_some(close);
                 let end = closed_quote(source, i + 1, close, doubled);
                 scan.uncertain |= end.is_none();

@@ -212,10 +212,7 @@ pub fn set_bound_inclusive(
 }
 
 /// The order-by edit: `value || undefined` (an empty choice clears it).
-pub fn set_order_by(
-    recordset: Option<&TransferRecordset>,
-    order: &str,
-) -> TransferRecordset {
+pub fn set_order_by(recordset: Option<&TransferRecordset>, order: &str) -> TransferRecordset {
     let mut next = with_base(recordset);
     next.order_by = (!order.is_empty()).then(|| order.to_owned());
     next
@@ -311,10 +308,7 @@ pub fn set_tuple_component(
 /// React `setLimit`: the model change plus the error flag. An empty text
 /// clears the limit and the error; a whole safe integer ≥ 1 sets it; the
 /// rest keeps the model and raises the error.
-pub fn set_limit(
-    recordset: Option<&TransferRecordset>,
-    value: &str,
-) -> (TransferRecordset, bool) {
+pub fn set_limit(recordset: Option<&TransferRecordset>, value: &str) -> (TransferRecordset, bool) {
     let mut next = with_base(recordset);
     if value.is_empty() {
         next.limit = None;
@@ -383,10 +377,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
     }
 
     /// React `onChange`.
-    pub fn on_change(
-        mut self,
-        f: impl Fn(&mut S, Option<TransferRecordset>) + 'static,
-    ) -> Self {
+    pub fn on_change(mut self, f: impl Fn(&mut S, Option<TransferRecordset>) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
         self
     }
@@ -413,10 +404,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
     }
 
     /// Where the end-bound input's buffer lives in the host.
-    pub fn bind_end(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
+    pub fn bind_end(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
         self.bind_end = Some(Rc::new(f));
         self
     }
@@ -476,10 +464,14 @@ impl<S: 'static> SyncRecordsetEditor<S> {
         let recordset = self.vm.recordset.clone();
         let primary_keys = self.vm.primary_keys.clone();
         let key = "data-sync-recordset-toggle";
-        let action = self.on_change.clone().filter(|_| !primary_keys.is_empty()).map(|on_change| {
-            let next = toggle_recordset(&primary_keys, recordset.as_ref());
-            move |state: &mut S, _: &mut Tx| on_change(state, next.clone())
-        });
+        let action = self
+            .on_change
+            .clone()
+            .filter(|_| !primary_keys.is_empty())
+            .map(|on_change| {
+                let next = toggle_recordset(&primary_keys, recordset.as_ref());
+                move |state: &mut S, _: &mut Tx| on_change(state, next.clone())
+            });
         let mut toggle = Button::new(if recordset.is_some() {
             t("sync.recordsetDisable")
         } else {
@@ -503,16 +495,19 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             .justify_between()
             .gap(8.0)
             .child(
-                col().key("data-sync-recordset-title").child(
-                    text(t("sync.recordset"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_base),
-                ).child(
-                    text(t("sync.recordsetHint"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                ),
+                col()
+                    .key("data-sync-recordset-title")
+                    .child(
+                        text(t("sync.recordset"))
+                            .font(k.ty.text_small)
+                            .color(k.c.text_base),
+                    )
+                    .child(
+                        text(t("sync.recordsetHint"))
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_muted)
+                            .wrap(),
+                    ),
             )
             .child(toggle)
     }
@@ -520,10 +515,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
     /// The editor body: the tuple editor or the scalar editor, plus the
     /// limit row.
     fn editor_body(&self, dark: bool, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut body = col()
-            .key("data-sync-recordset-editor")
-            .w_full()
-            .gap(8.0);
+        let mut body = col().key("data-sync-recordset-editor").w_full().gap(8.0);
         if tuple_mode(&self.vm.primary_keys, self.vm.recordset.as_ref()) {
             body = body.child(self.tuple_editor(dark, k));
         } else {
@@ -585,11 +577,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             .border(1.0, k.c.border_base)
             .radius(k.radius.sm)
             .padding(8.0)
-            .child(
-                text(label)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted));
         for (index, column) in self.vm.primary_keys.iter().enumerate() {
             box_el = box_el.child(
                 row()
@@ -643,14 +631,20 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             // buffer is the live one; a missing buffer renders the model's
             // value as the stand-in, mirroring React's controlled text).
             let placeholder = t("sync.recordsetUnbounded");
-            let initial = TextEdit::new(bound
-                .and_then(|bound| bound.values.get(index))
-                .cloned()
-                .unwrap_or_default());
-            let edit = self.edits.as_ref().and_then(|edits| match name {
-                BoundName::Start => edits.tuple_start_edits.get(index),
-                BoundName::End => edits.tuple_end_edits.get(index),
-            }).unwrap_or(&initial);
+            let initial = TextEdit::new(
+                bound
+                    .and_then(|bound| bound.values.get(index))
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            let edit = self
+                .edits
+                .as_ref()
+                .and_then(|edits| match name {
+                    BoundName::Start => edits.tuple_start_edits.get(index),
+                    BoundName::End => edits.tuple_end_edits.get(index),
+                })
+                .unwrap_or(&initial);
             let field = TextField::new(key.clone(), edit)
                 .height(28.0)
                 .min_width(144.0)
@@ -664,7 +658,13 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 .on_submit(move |s: &mut S, _tx: &mut Tx| {
                     let value = bind(s, name, index).text.clone();
                     if let Some(on_change) = &on_change {
-                        let next = set_tuple_component(&primary_keys, recordset.as_ref(), name, index, &value);
+                        let next = set_tuple_component(
+                            &primary_keys,
+                            recordset.as_ref(),
+                            name,
+                            index,
+                            &value,
+                        );
                         on_change(s, Some(next));
                     }
                 })
@@ -672,12 +672,15 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             return field;
         }
         // Without a buffer binding the row still shows the model's value.
-        TextField::new(key, &TextEdit::new(
-            bound
-                .and_then(|bound| bound.values.get(index))
-                .cloned()
-                .unwrap_or_default(),
-        ))
+        TextField::new(
+            key,
+            &TextEdit::new(
+                bound
+                    .and_then(|bound| bound.values.get(index))
+                    .cloned()
+                    .unwrap_or_default(),
+            ),
+        )
         .height(28.0)
         .min_width(144.0)
         .grow()
@@ -899,7 +902,10 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             let on_change = self.on_change.clone();
             let recordset = self.vm.recordset.clone();
             let fallback = TextEdit::new(crate::views::format_limit(limit));
-            let edit = self.edits.as_ref().map_or(&fallback, |edits| &edits.limit_edit);
+            let edit = self
+                .edits
+                .as_ref()
+                .map_or(&fallback, |edits| &edits.limit_edit);
             let field = TextField::new("data-sync-recordset-limit", edit)
                 .height(28.0)
                 .pad_x(8.0)

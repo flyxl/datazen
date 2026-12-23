@@ -17,6 +17,7 @@ import {
 } from '../helpers.js';
 
 describe('AI 面板无 Key 降级 (TC-AI-007~009)', () => {
+  const expectedDark = process.env.E2E_THEME_MODE !== 'light';
   let mainWindow: string;
   let hadConfig = false;
 
@@ -29,6 +30,10 @@ describe('AI 面板无 Key 降级 (TC-AI-007~009)', () => {
       hadConfig = false;
     }
     await invokeBackend('ai_delete_config');
+    const renderedDark = await browser.execute(() =>
+      document.documentElement.classList.contains('dark'),
+    );
+    expect(renderedDark).toBe(expectedDark);
   });
 
   after(async () => {

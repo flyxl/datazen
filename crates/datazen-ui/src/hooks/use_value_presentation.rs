@@ -47,9 +47,9 @@ use std::collections::HashMap;
 
 use crate::support::value_presentation::contracts::{ColumnSource, PresentationResult};
 use crate::support::value_presentation::presentation_plan::{
+    build_column_presentation_plans, compute_presentation_plan_cache_key,
     BuildColumnPresentationPlansInput, ColumnPresentationPlan, PresentationEnvironmentSnapshot,
     PresentationPlanCacheKeyInput, PresentationPlanColumn, ValuePresentationSnapshot,
-    build_column_presentation_plans, compute_presentation_plan_cache_key,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 
@@ -71,8 +71,7 @@ pub struct ValuePresentationPlans {
 
 impl std::fmt::Debug for ValuePresentationPlans {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let columns: Vec<&str> =
-            self.plans.iter().map(|p| p.column_name.as_str()).collect();
+        let columns: Vec<&str> = self.plans.iter().map(|p| p.column_name.as_str()).collect();
         let map: std::collections::BTreeMap<&str, usize> = self
             .plan_by_column
             .iter()
@@ -116,7 +115,10 @@ impl ValuePresentationHookState {
 
     /// The plans (empty before the first build; the memo's output).
     pub fn plans(&self) -> &[ColumnPresentationPlan] {
-        self.built.as_ref().map(|b| b.plans.as_slice()).unwrap_or(&[])
+        self.built
+            .as_ref()
+            .map(|b| b.plans.as_slice())
+            .unwrap_or(&[])
     }
 
     /// `planByColumn`: the first plan for a column name.
@@ -131,7 +133,10 @@ impl ValuePresentationHookState {
     /// The current cache key (the last build's, or the one the next
     /// build would use — the memo's dependency is observable).
     pub fn cache_key(&self) -> &str {
-        self.built.as_ref().map(|b| b.cache_key.as_str()).unwrap_or("")
+        self.built
+            .as_ref()
+            .map(|b| b.cache_key.as_str())
+            .unwrap_or("")
     }
 
     /// The memo's reconcile: compute the cache key over the inputs
@@ -153,7 +158,11 @@ impl ValuePresentationHookState {
             local_time_zone: &snapshot.environment.local_time_zone,
             columns_revision: None,
         });
-        if self.built.as_ref().is_some_and(|built| built.cache_key == key) {
+        if self
+            .built
+            .as_ref()
+            .is_some_and(|built| built.cache_key == key)
+        {
             return false;
         }
         // Rebuild: the source borrows its column names from the
@@ -174,7 +183,9 @@ impl ValuePresentationHookState {
         // The first-wins map.
         let mut plan_by_column: HashMap<String, usize> = HashMap::new();
         for (index, plan) in plans.iter().enumerate() {
-            plan_by_column.entry(plan.column_name.clone()).or_insert(index);
+            plan_by_column
+                .entry(plan.column_name.clone())
+                .or_insert(index);
         }
         self.built = Some(ValuePresentationPlans {
             plans,
@@ -239,7 +250,6 @@ fn with_default_contributions() -> ValuePresentationRegistry {
 mod tests {
     use super::*;
 
-
     fn environment() -> PresentationEnvironmentSnapshot {
         PresentationEnvironmentSnapshot {
             locale: "zh-CN".to_owned(),
@@ -296,7 +306,8 @@ mod tests {
         hook.note_registry_revision(7);
         assert!(hook.reconcile(columns(&["a", "b", "c"]), None, &next));
         assert_eq!(
-            hook.built.as_ref().unwrap().contribution_revision, 7,
+            hook.built.as_ref().unwrap().contribution_revision,
+            7,
             "the build records the revision it used"
         );
         // An unchanged revision reports through the accessor.

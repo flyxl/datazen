@@ -10,8 +10,8 @@
  * the app zone plus `capabilities.updater` (F5) decide visibility.
  */
 
-import { check } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import { check as tauriCheck, type DownloadEvent } from '@tauri-apps/plugin-updater';
+import { relaunch as tauriRelaunch } from '@tauri-apps/plugin-process';
 import {
   currentVariant,
   getUpdateChannel,
@@ -22,6 +22,33 @@ import {
 import type { UpdateCheckResult, UpdateProgress } from '@datazen/frontend';
 
 export type { UpdateCheckResult, UpdateProgress } from '@datazen/frontend';
+
+interface UpdaterCandidate {
+  version: string;
+  rawJson: unknown;
+  downloadAndInstall(onEvent: (progress: DownloadEvent) => void): Promise<void>;
+}
+
+export interface E2eUpdaterRuntime {
+  check(): Promise<UpdaterCandidate | null>;
+  relaunch(): Promise<void>;
+}
+
+let e2eUpdaterRuntime: E2eUpdaterRuntime | undefined;
+
+/** Install the isolated resolver used by the opt-in R73 WebDriver build. */
+export function installE2eUpdaterRuntime(runtime: E2eUpdaterRuntime): void {
+  e2eUpdaterRuntime = runtime;
+}
+
+function updaterRuntime(): E2eUpdaterRuntime {
+  return (
+    e2eUpdaterRuntime ?? {
+      check: () => tauriCheck(),
+      relaunch: () => tauriRelaunch(),
+    }
+  );
+}
 
 /** Shown when a manifest fails the SKU check. Healthy builds never reach it. */
 const MANIFEST_MISMATCH_MESSAGE =
@@ -48,7 +75,7 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
   }
 
   try {
-    const update = await check();
+    const update = await updaterRuntime().check();
     if (!update) {
       return { status: 'upToDate' };
     }
@@ -75,7 +102,7 @@ export async function downloadAndInstallUpdate(
   onProgress?.({ phase: 'checking' });
 
   try {
-    const update = await check();
+    const update = await updaterRuntime().check();
     if (!update) {
       onProgress?.({ phase: 'idle' });
       return { status: 'upToDate' };
@@ -122,7 +149,7 @@ export async function downloadAndInstallUpdate(
 
 /** Relaunch the app to apply a downloaded update. */
 export async function relaunchToApplyUpdate(): Promise<void> {
-  await relaunch();
+  await updaterRuntime().relaunch();
 }
 
 /** Silent startup check; installs when an update is available and setting is on. */

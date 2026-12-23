@@ -316,6 +316,11 @@ export function useDataSyncComparison({
     if (jobKind === 'execute' && refs.writeInFlightRef.current) {
       refs.cancellingStatusJobRef.current = jobId;
       setStatusMsg(t('sync.cancellingExecution'));
+    } else if (jobKind === 'compare' && cancelledPhase === 'comparing') {
+      setSyncState(writeOutcomeUncertain ? 'unknown' : 'idle');
+      setStep('objects');
+      setExecuteProgress('');
+      setStatusMsg(t('sync.compareCancelled'));
     } else {
       setSyncState(
         writeOutcomeUncertain ? 'unknown' : mappingResults.length > 0 ? 'compared' : 'idle',
@@ -338,7 +343,7 @@ export function useDataSyncComparison({
     refs.jobIdRef.current = null;
     refs.jobKindRef.current = null;
     if (refs.cancelRequestedJobRef.current === jobId) refs.cancelRequestedJobRef.current = null;
-  }, [mappingResults.length, t, writeOutcomeUncertain]);
+  }, [mappingResults.length, setStep, t, writeOutcomeUncertain]);
 
   const toggleDisabledTable = useCallback((sourceTable: string) => {
     setSyncState('idle');

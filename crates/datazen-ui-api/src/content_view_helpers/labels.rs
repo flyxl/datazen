@@ -32,9 +32,10 @@ pub fn resolve_panel_tab_database(
     session_database: Option<&str>,
 ) -> Option<String> {
     match panel.kind {
-        PanelKind::Table | PanelKind::View | PanelKind::CreateTable => {
-            panel.database.clone().or_else(|| session_database.map(str::to_owned))
-        }
+        PanelKind::Table | PanelKind::View | PanelKind::CreateTable => panel
+            .database
+            .clone()
+            .or_else(|| session_database.map(str::to_owned)),
         PanelKind::RedisDb => panel.db_name.clone(),
         _ => session_database.map(str::to_owned),
     }
@@ -66,21 +67,45 @@ pub fn get_panel_label(panel: &ContentViewPanel, t: Option<&dyn Fn(&str) -> Stri
 
 pub fn get_sub_tabs(t: &dyn Fn(&str) -> String, read_only: bool) -> Vec<SubTab> {
     let mut tabs = vec![
-        SubTab { id: SubTabId::Data, label: t("connWin.data") },
-        SubTab { id: SubTabId::Structure, label: t("connWin.structure") },
+        SubTab {
+            id: SubTabId::Data,
+            label: t("connWin.data"),
+        },
+        SubTab {
+            id: SubTabId::Structure,
+            label: t("connWin.structure"),
+        },
     ];
     if !read_only {
-        tabs.push(SubTab { id: SubTabId::Indexes, label: t("connWin.indexes") });
-        tabs.push(SubTab { id: SubTabId::ForeignKeys, label: t("connWin.foreignKeys") });
-        tabs.push(SubTab { id: SubTabId::Ddl, label: "DDL".to_owned() });
+        tabs.push(SubTab {
+            id: SubTabId::Indexes,
+            label: t("connWin.indexes"),
+        });
+        tabs.push(SubTab {
+            id: SubTabId::ForeignKeys,
+            label: t("connWin.foreignKeys"),
+        });
+        tabs.push(SubTab {
+            id: SubTabId::Ddl,
+            label: "DDL".to_owned(),
+        });
     }
     tabs
 }
 
 pub fn get_view_sub_tabs(t: &dyn Fn(&str) -> String) -> Vec<SubTab> {
     vec![
-        SubTab { id: SubTabId::Data, label: t("connWin.data") },
-        SubTab { id: SubTabId::Structure, label: t("connWin.structure") },
-        SubTab { id: SubTabId::Ddl, label: "DDL".to_owned() },
+        SubTab {
+            id: SubTabId::Data,
+            label: t("connWin.data"),
+        },
+        SubTab {
+            id: SubTabId::Structure,
+            label: t("connWin.structure"),
+        },
+        SubTab {
+            id: SubTabId::Ddl,
+            label: "DDL".to_owned(),
+        },
     ]
 }

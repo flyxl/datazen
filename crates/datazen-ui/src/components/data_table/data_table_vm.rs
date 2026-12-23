@@ -41,8 +41,8 @@ use crate::components::data_table::data_export_dialog::DataExportVm;
 use crate::components::data_table::data_export_dialog_options::ExportScope;
 use crate::components::data_table::table_header::Column;
 use crate::table_data_grid_selection::{
-    columns_covered_by_selection, grid_selection_cell_count, rows_covered_by_selection,
-    CellCoord, GridSelection, GridSelectionMode, GridSelectionState,
+    columns_covered_by_selection, grid_selection_cell_count, rows_covered_by_selection, CellCoord,
+    GridSelection, GridSelectionMode, GridSelectionState,
 };
 
 /// `DATA_TABLE_ROW_HEIGHT` from `rowHeight.ts` (T414 owns the module; the
@@ -189,7 +189,11 @@ pub fn has_pagination(
     on_page_change: bool,
     on_page_size_change: bool,
 ) -> bool {
-    page.is_some() && page_size.is_some() && total_rows.is_some() && on_page_change && on_page_size_change
+    page.is_some()
+        && page_size.is_some()
+        && total_rows.is_some()
+        && on_page_change
+        && on_page_size_change
 }
 
 /// React `hasFilters` — the read-only bar: applied filters plus both
@@ -208,13 +212,7 @@ pub fn has_filter_editor(
     on_apply: bool,
     on_open_change: bool,
 ) -> bool {
-    on_add
-        && on_update
-        && on_remove
-        && on_clear
-        && on_logic_change
-        && on_apply
-        && on_open_change
+    on_add && on_update && on_remove && on_clear && on_logic_change && on_apply && on_open_change
 }
 
 /// React `coveredRows`: the row indices a cell selection covers, sorted.
@@ -280,10 +278,7 @@ pub fn delete_row_indices(
 }
 
 /// React `deleteRowCount` — the count the toolbar's confirmation shows.
-pub fn delete_row_count(
-    covered: Option<&Vec<usize>>,
-    selected_rows_len: usize,
-) -> usize {
+pub fn delete_row_count(covered: Option<&Vec<usize>>, selected_rows_len: usize) -> usize {
     match covered {
         Some(rows) => rows.len(),
         None => selected_rows_len,
@@ -314,9 +309,8 @@ pub fn presentation_sample<'a>(
     let index = columns.iter().position(|c| c.name == name)?;
     // React: `value !== null && value !== undefined` — a short row (no such
     // column) counts as undefined and is skipped, and so is `null`.
-    rows.iter().find_map(|row| {
-        row.get(index).filter(|value| !value.is_null())
-    })
+    rows.iter()
+        .find_map(|row| row.get(index).filter(|value| !value.is_null()))
 }
 
 /// React `viewportRowCount` — the rows one screen holds. The React shell
@@ -335,10 +329,7 @@ pub fn viewport_row_count(viewport_height: Option<f32>, row_height: f32) -> usiz
 
 /// React `activeCell`: the keyboard cursor, falling back to the focused
 /// cell of a cell-mode selection when no cursor has moved yet.
-pub fn active_cell(
-    cursor: Option<&CellCoord>,
-    selection: &GridSelection,
-) -> Option<CellCoord> {
+pub fn active_cell(cursor: Option<&CellCoord>, selection: &GridSelection) -> Option<CellCoord> {
     match cursor {
         Some(coord) => Some(coord.clone()),
         None if selection.mode == GridSelectionMode::Cell => selection.focus.clone(),
@@ -391,7 +382,10 @@ mod vm_tests {
         assert!(!apply_export_signal(&mut vm, None, true));
         assert!(!apply_export_signal(&mut vm, Some(0), true)); // 0 <= seen(0)
         assert!(apply_export_signal(&mut vm, Some(1), true));
-        assert_eq!(vm.export_initial_scope, Some(ExportInitialScope::FilteredTable));
+        assert_eq!(
+            vm.export_initial_scope,
+            Some(ExportInitialScope::FilteredTable)
+        );
         assert!(vm.export_open);
         assert!(!apply_export_signal(&mut vm, Some(1), true)); // replay: no-op
         assert!(apply_export_signal(&mut vm, Some(2), false));
@@ -404,11 +398,23 @@ mod vm_tests {
 
     #[test]
     fn export_enabled_gates_on_all_three() {
-        assert!(export_enabled(Some("t"), 1, DataExportCapability::LoadedOnly));
-        assert!(!export_enabled(Some("t"), 0, DataExportCapability::LoadedOnly));
+        assert!(export_enabled(
+            Some("t"),
+            1,
+            DataExportCapability::LoadedOnly
+        ));
+        assert!(!export_enabled(
+            Some("t"),
+            0,
+            DataExportCapability::LoadedOnly
+        ));
         assert!(!export_enabled(None, 5, DataExportCapability::LoadedOnly));
         assert!(!export_enabled(Some("t"), 5, DataExportCapability::None));
-        assert!(export_enabled(Some("t"), 5, DataExportCapability::FullTable));
+        assert!(export_enabled(
+            Some("t"),
+            5,
+            DataExportCapability::FullTable
+        ));
     }
 
     #[test]
@@ -470,7 +476,10 @@ mod vm_tests {
         ];
         let sample = presentation_sample(&rows, &columns, Some("note"));
         assert_eq!(sample, Some(&serde_json::json!("first")));
-        assert_eq!(presentation_sample(&rows, &columns, Some("id")), Some(&serde_json::json!(7)));
+        assert_eq!(
+            presentation_sample(&rows, &columns, Some("id")),
+            Some(&serde_json::json!(7))
+        );
         assert_eq!(presentation_sample(&rows, &columns, Some("missing")), None);
         assert_eq!(presentation_sample(&rows, &columns, None), None);
         let nulls: Vec<Vec<Value>> = vec![vec![Value::Null, Value::Null]];
@@ -517,22 +526,33 @@ mod vm_tests {
         assert!(!has_filter_bar(2, false, true));
 
         assert!(has_filter_editor(true, true, true, true, true, true, true));
-        assert!(!has_filter_editor(true, true, true, true, true, true, false));
-        assert!(!has_filter_editor(true, false, true, true, true, true, true));
+        assert!(!has_filter_editor(
+            true, true, true, true, true, true, false
+        ));
+        assert!(!has_filter_editor(
+            true, false, true, true, true, true, true
+        ));
     }
 
     #[test]
     fn dialog_open_close_moves_both_halves() {
         let mut vm = DataTableVm::default();
         let mut dialog = DataExportVm::default();
-        open_export_dialog(&mut vm, Some(&mut dialog), Some(ExportInitialScope::FilteredTable));
+        open_export_dialog(
+            &mut vm,
+            Some(&mut dialog),
+            Some(ExportInitialScope::FilteredTable),
+        );
         assert!(vm.export_open);
         assert!(dialog.open);
         assert_eq!(dialog.open_epoch, 1);
         assert_eq!(dialog.initial_scope, Some(ExportScope::FilteredTable));
         // Opening without a dialog half still arms the shell.
         open_export_dialog(&mut vm, None, Some(ExportInitialScope::CurrentPage));
-        assert_eq!(vm.export_initial_scope, Some(ExportInitialScope::CurrentPage));
+        assert_eq!(
+            vm.export_initial_scope,
+            Some(ExportInitialScope::CurrentPage)
+        );
         close_export_dialog(&mut vm, Some(&mut dialog));
         assert!(!vm.export_open);
         assert!(!dialog.open);

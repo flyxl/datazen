@@ -14,6 +14,7 @@ name = "datazen-native"
 path = "src/main.rs"
 
 [features]
+driver-mongodb = ["dep:datazen-driver-mongodb"]
 native-settings-skill-inventory = []
 native-ai-local-model-actions = []
 native-ai-context-durable = ["native-ai-context-portal"]
@@ -31,8 +32,9 @@ native-basic-dashboard-drawer = []
 native-workflow-widget-run = ["datazen-driver-sqlite/retained-main-projection"]
 
 [dependencies]
+sqlparser.workspace = true
 axum = "0.8"
-rmcp = { version = "2.2.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rmcp = { version = "2.2.0", default-features = false, features = ["server", "client", "transport-child-process", "transport-streamable-http-server"] }
 subtle = { version = "2.6", default-features = false }
 resvg = { version = "0.45", default-features = false }
 datazen-ui = { path = "../datazen-ui" }
@@ -42,10 +44,11 @@ crossbeam-queue = { version = "=0.3.13", optional = true }
 datazen-sql-formatter = { workspace = true, optional = true }
 # The connection use case and its repository boundary; N4 adds the table
 # read use case (`table-browsing`) over the live session.
-datazen = { workspace = true, features = ["ai", "mcp", "connection", "connection_import", "execution", "table-browsing", "table-editing", "named_views", "schema", "settings", "prompt_settings", "language_packs", "history", "schema_diff", "dashboard", "services", "data_transfer", "data_sync", "wapps", "export", "export-xlsx", "export-parquet"] }
+datazen = { workspace = true, features = ["ai", "mcp", "connection", "connection_import", "execution", "table-browsing", "table-editing", "named_views", "schema", "settings", "prompt_settings", "language_packs", "history", "schema_diff", "dashboard", "services", "data_transfer", "data_sync", "backup", "wapps", "export", "export-xlsx", "export-parquet", "tunnel"] }
 datazen-driver-api = { workspace = true }
 datazen-local-jobs = { workspace = true }
 fd-lock = "4"
+flate2 = "1.1.9"
 datazen-infra = { workspace = true, features = ["archive"] }
 # T9: the system tray — StatusNotifierItem over D-Bus on Linux (rune's
 # `dbus` feature; a busless desktop is an honest absence, see `tray.rs`).
@@ -70,6 +73,7 @@ datazen-driver-sqlite = { workspace = true }
 datazen-driver-postgres = { workspace = true }
 datazen-driver-mysql = { workspace = true }
 datazen-driver-redis = { workspace = true }
+datazen-driver-mongodb = { workspace = true, optional = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -81,7 +85,7 @@ tempfile = "3"
 # `touch_last_connected_at` writes an RFC 3339 timestamp; the job worker owns
 # a current-thread tokio runtime for the drivers' async use cases.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["net", "rt", "sync", "time", "process", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 # Session and resource ids the runtime's backend mints.
 uuid = { workspace = true }
@@ -91,6 +95,11 @@ futures-executor = "0.3"
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_pointer_width = "64"))'.dependencies]
 datazen-regex-worker = { path = "../datazen-regex-worker", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+open = "5"
+tracing-appender = "0.2"
+wry = { version = "=0.55.1", default-features = false, features = ["os-webview", "protocol"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }

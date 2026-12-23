@@ -247,12 +247,7 @@ impl ProgressLogState {
 
     /// React's scroll listener: recomputes `shouldAutoScroll` from the
     /// scroll geometry and returns the new value.
-    pub fn on_scroll(
-        &mut self,
-        scroll_top: f64,
-        client_height: f64,
-        scroll_height: f64,
-    ) -> bool {
+    pub fn on_scroll(&mut self, scroll_top: f64, client_height: f64, scroll_height: f64) -> bool {
         self.auto_scroll = is_near_bottom(scroll_top, client_height, scroll_height);
         self.auto_scroll
     }

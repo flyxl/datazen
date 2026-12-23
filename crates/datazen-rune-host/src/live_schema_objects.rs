@@ -5,17 +5,17 @@ use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::history::HistoryService;
 use datazen::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry;
 use datazen::migration::schema_diff::{
-    DeployOptions,
     api::{
-        ComparisonSyncAdapters, PlanSyncAdapters, PrepareUnifiedPlanRequest, SchemaDiffAdapterHost,
-        SchemaDiffApiError, SchemaDiffEndpoint, list_schema_objects, prepare_unified_plan,
-        schema_catalog_database, verify_reopened_reviewed_plan,
+        list_schema_objects, prepare_unified_plan, schema_catalog_database,
+        verify_reopened_reviewed_plan, ComparisonSyncAdapters, PlanSyncAdapters,
+        PrepareUnifiedPlanRequest, SchemaDiffAdapterHost, SchemaDiffApiError, SchemaDiffEndpoint,
     },
     deploy::{
-        DESTRUCTIVE_CONFIRM_TOKEN, execute_schema_diff_deploy_with_verification,
-        plan_has_destructive,
+        execute_schema_diff_deploy_with_verification, plan_has_destructive,
+        DESTRUCTIVE_CONFIRM_TOKEN,
     },
-    reviewed::{InMemoryReviewedPlanRepository, ReviewedPlan, ReviewedPlanRepository, identity},
+    reviewed::{identity, InMemoryReviewedPlanRepository, ReviewedPlan, ReviewedPlanRepository},
+    DeployOptions,
 };
 use datazen::shared::scope::OrganizationScope;
 use datazen_driver_api::{
@@ -104,13 +104,22 @@ async fn config(
     service: &ConnectionService,
     endpoint: &SchemaEndpoint,
 ) -> Result<ConnectionConfig, String> {
+    if endpoint.explicit_scope && endpoint.sql_scope.is_none() {
+        return Err(STALE.into());
+    }
     match &endpoint.sql_scope {
         Some(scope) => {
             let mut config = live_transfer::read_profile(service, &endpoint.connection_id).await?;
-            if &live_sql_transfer::scope(&config)? != scope {
+            let current = if endpoint.explicit_scope {
+                live_sql_transfer::scope_for_selection(&config, scope)?
+            } else {
+                live_sql_transfer::scope(&config)?
+            };
+            if &current != scope {
                 return Err(STALE.into());
             }
-            config.schema.clone_from(&scope.schema);
+            config.database = Some(current.database);
+            config.schema = current.schema;
             Ok(config)
         }
         None => {
@@ -284,8 +293,13 @@ async fn verify_tables<'a>(
     }
     // The shared planner interprets dots as namespace separators and trims
     // names. Reject a literal identifier whose target would be reinterpreted.
-    if names.iter().any(|(name, _)| name.contains('.') || name.trim() != name.as_str()) {
-        return Err("Could not preserve the exact table name in the selected database scope.".into());
+    if names
+        .iter()
+        .any(|(name, _)| name.contains('.') || name.trim() != name.as_str())
+    {
+        return Err(
+            "Could not preserve the exact table name in the selected database scope.".into(),
+        );
     }
     let catalog = endpoint
         .driver
@@ -299,12 +313,14 @@ async fn verify_tables<'a>(
     if names.iter().all(|(name, expected)| {
         let mut matching = catalog.iter().filter(|table| {
             table.name == name.as_str()
-                && endpoint.config.schema.as_ref()
+                && endpoint
+                    .config
+                    .schema
+                    .as_ref()
                     .is_none_or(|schema| table.schema.as_ref() == Some(schema))
         });
-        let is_table = |table: &datazen_driver_api::TableInfo| {
-            matches!(table.table_type, TableType::Table)
-        };
+        let is_table =
+            |table: &datazen_driver_api::TableInfo| matches!(table.table_type, TableType::Table);
         match expected {
             TableExpectation::Present => matching.any(is_table),
             TableExpectation::AbsentTable => !matching.any(is_table),
@@ -402,18 +418,37 @@ pub(super) async fn prepare(
                 selected_objects(source, &request.source_objects),
                 selected_objects(target, &request.target_objects),
             )?;
-            let source_tables = request.table_pairs.iter()
+            let source_tables = request
+                .table_pairs
+                .iter()
                 .map(|(name, _)| (name, TableExpectation::Present))
-                .chain(request.target_only_tables.iter().map(|name| (name, TableExpectation::AbsentTable)));
-            let target_tables = request.table_pairs.iter().map(|(_, name)| {
-                let expectation = if request.missing_target_tables.contains(name) {
-                    TableExpectation::AbsentRelation
-                } else {
-                    TableExpectation::Present
-                };
-                (name, expectation)
-            }).chain(request.target_only_tables.iter().map(|name| (name, TableExpectation::Present)));
-            tokio::try_join!(verify_tables(source, source_tables), verify_tables(target, target_tables))?;
+                .chain(
+                    request
+                        .target_only_tables
+                        .iter()
+                        .map(|name| (name, TableExpectation::AbsentTable)),
+                );
+            let target_tables = request
+                .table_pairs
+                .iter()
+                .map(|(_, name)| {
+                    let expectation = if request.missing_target_tables.contains(name) {
+                        TableExpectation::AbsentRelation
+                    } else {
+                        TableExpectation::Present
+                    };
+                    (name, expectation)
+                })
+                .chain(
+                    request
+                        .target_only_tables
+                        .iter()
+                        .map(|name| (name, TableExpectation::Present)),
+                );
+            tokio::try_join!(
+                verify_tables(source, source_tables),
+                verify_tables(target, target_tables)
+            )?;
             let repository = InMemoryReviewedPlanRepository::new();
             let scope = OrganizationScope::from_context(crate::host_request_context());
             let (table_names, target_table_names) = request.table_pairs.iter().cloned().unzip();
@@ -491,15 +526,15 @@ async fn verify(
     {
         return Err(STALE.into());
     }
-    let source_tables = request.target_only_tables.iter().map(|name| (name, TableExpectation::AbsentTable));
-    tokio::try_join!(
-        verify_tables(source, source_tables),
-        async {
-            verify_reopened_reviewed_plan(source, target, reviewed)
-                .await
-                .map_err(|_| STALE.to_owned())
-        },
-    )?;
+    let source_tables = request
+        .target_only_tables
+        .iter()
+        .map(|name| (name, TableExpectation::AbsentTable));
+    tokio::try_join!(verify_tables(source, source_tables), async {
+        verify_reopened_reviewed_plan(source, target, reviewed)
+            .await
+            .map_err(|_| STALE.to_owned())
+    },)?;
     Ok(())
 }
 
@@ -522,7 +557,9 @@ pub(super) async fn deploy(
             registry,
             endpoints,
             true,
-            async |source, target| verify(service, &prepared.request, source, target, reviewed).await,
+            async |source, target| {
+                verify(service, &prepared.request, source, target, reviewed).await
+            },
         )
         .await?;
         with_pair(
@@ -572,7 +609,10 @@ pub(super) async fn deploy(
 }
 
 fn local_table_name(endpoint: &SchemaDiffEndpoint, name: &str) -> String {
-    endpoint.config.schema.as_deref()
+    endpoint
+        .config
+        .schema
+        .as_deref()
         .and_then(|schema| name.strip_prefix(schema))
         .and_then(|suffix| suffix.strip_prefix('.'))
         .unwrap_or(name)
@@ -586,20 +626,64 @@ pub(super) async fn save_config(
     config: datazen_ui_api::native_schema_config::Config,
     mut destination: std::path::PathBuf,
 ) -> Result<(), String> {
+    for (endpoint, database, schema) in [
+        (
+            &endpoints.source,
+            &config.source_database,
+            &config.source_schema,
+        ),
+        (
+            &endpoints.target,
+            &config.target_database,
+            &config.target_schema,
+        ),
+    ] {
+        let selected = endpoint
+            .sql_scope
+            .as_ref()
+            .filter(|_| endpoint.explicit_scope);
+        if database.as_deref() != selected.map(|scope| scope.database.as_str())
+            || schema.as_deref() != selected.and_then(|scope| scope.schema.as_deref())
+        {
+            return Err(STALE.into());
+        }
+    }
     with_pair(
         service,
         registry,
         &endpoints,
         true,
         async |source, target| {
-            let source_tables: Vec<_> = config.tables.iter().map(|name| local_table_name(source, name)).collect();
-            let target_only_tables: Vec<_> = config.target_only_tables.iter().map(|name| local_table_name(target, name)).collect();
+            let source_tables: Vec<_> = config
+                .tables
+                .iter()
+                .map(|name| local_table_name(source, name))
+                .collect();
+            let target_only_tables: Vec<_> = config
+                .target_only_tables
+                .iter()
+                .map(|name| local_table_name(target, name))
+                .collect();
             tokio::try_join!(
                 selected_objects(source, &config.source_objects),
                 selected_objects(target, &config.target_objects),
-                verify_tables(source, source_tables.iter().map(|name| (name, TableExpectation::Present))
-                    .chain(target_only_tables.iter().map(|name| (name, TableExpectation::AbsentTable)))),
-                verify_tables(target, target_only_tables.iter().map(|name| (name, TableExpectation::Present))),
+                verify_tables(
+                    source,
+                    source_tables
+                        .iter()
+                        .map(|name| (name, TableExpectation::Present))
+                        .chain(
+                            target_only_tables
+                                .iter()
+                                .map(|name| (name, TableExpectation::AbsentTable))
+                        )
+                ),
+                verify_tables(
+                    target,
+                    target_only_tables
+                        .iter()
+                        .map(|name| (name, TableExpectation::Present))
+                ),
             )?;
             Ok(())
         },

@@ -1,7 +1,7 @@
 //! The `mcp_*` shapers — the MCP host service, the approval faces and the
 //! MCP client faces of `commands/ai.ts`.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::wire::AiRequest;
 
@@ -69,7 +69,10 @@ pub fn mcp_list_all_tools_request() -> AiRequest {
 
 /// `mcpRespondApproval(requestId, decision)` → `mcp_respond_approval`.
 pub fn mcp_respond_approval_request(request_id: &str, decision: &str) -> AiRequest {
-    native("mcp_respond_approval", json!({ "requestId": request_id, "decision": decision }))
+    native(
+        "mcp_respond_approval",
+        json!({ "requestId": request_id, "decision": decision }),
+    )
 }
 
 /// `mcpCancelApproval(requestId)` → `mcp_cancel_approval`.
@@ -122,5 +125,8 @@ pub struct McpCallToolParams {
 
 /// `mcpClientCallTool(params)` → `mcp_client_call_tool`.
 pub fn mcp_client_call_tool_request(params: &McpCallToolParams) -> AiRequest {
-    native("mcp_client_call_tool", serde_json::to_value(params).unwrap_or_default())
+    native(
+        "mcp_client_call_tool",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }

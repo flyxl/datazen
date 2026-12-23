@@ -7,7 +7,10 @@ use datazen::language_packs::descriptor_reader::{
     read_installed_pack, InstalledPackRead, InstalledPackRevision,
 };
 use datazen_ui_api::{BuiltinLanguage, LanguagePackMessages};
-use rustix::{fs::{open, openat, Mode, OFlags}, io::Errno};
+use rustix::{
+    fs::{open, openat, Mode, OFlags},
+    io::Errno,
+};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use std::{
@@ -22,8 +25,10 @@ pub(super) mod worker;
 const SETTINGS: &str = "settings.json";
 const CAP: u64 = 4 * 1024 * 1024;
 const NOFOLLOW: OFlags = OFlags::PATH.union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
-const READ: OFlags = OFlags::RDONLY.union(OFlags::NONBLOCK)
-    .union(OFlags::NOATIME).union(OFlags::CLOEXEC);
+const READ: OFlags = OFlags::RDONLY
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::NOATIME)
+    .union(OFlags::CLOEXEC);
 
 /// A future caller can retain this private observer on the same render owner
 /// as the launch-approved anchor. It never trusts a new root on refresh.
@@ -46,7 +51,11 @@ struct ObservedPack {
 
 impl NativeLocaleObserver {
     pub(super) fn new(authority: ProfileAnchor) -> Self {
-        Self { authority, builtin: BuiltinLanguage::default(), custom: None }
+        Self {
+            authority,
+            builtin: BuiltinLanguage::default(),
+            custom: None,
+        }
     }
 
     /// Cache-only access, with no per-paint I/O. Existing stock accessors and
@@ -60,7 +69,9 @@ impl NativeLocaleObserver {
     pub(super) fn refresh(&mut self, adapter: &LiveAdapter) -> bool {
         let observed = if self.matches_adapter(adapter) {
             self.observe_bound().ok().flatten()
-        } else { None };
+        } else {
+            None
+        };
         self.adopt(observed)
     }
 
@@ -74,7 +85,11 @@ impl NativeLocaleObserver {
                 builtin_changed || had_custom
             }
             Some(pack) => {
-                if self.custom.as_ref().is_some_and(|old| old.revision == pack.revision) {
+                if self
+                    .custom
+                    .as_ref()
+                    .is_some_and(|old| old.revision == pack.revision)
+                {
                     return builtin_changed;
                 }
                 self.custom = Some(ObservedPack {
@@ -92,13 +107,19 @@ impl NativeLocaleObserver {
 
     fn matches_adapter(&self, adapter: &LiveAdapter) -> bool {
         self.authority.app_root_matches(&adapter.data_dir)
-            && adapter.rename_repository.as_ref().is_some_and(|repository| {
-                repository.uses_connection_store(&adapter.data_dir.join("connections.json"))
-            })
+            && adapter
+                .rename_repository
+                .as_ref()
+                .is_some_and(|repository| {
+                    repository.uses_connection_store(&adapter.data_dir.join("connections.json"))
+                })
     }
 
     fn observe_bound(&self) -> Result<Observation, AuthorityLost> {
-        let root = self.authority.try_clone_current_root().ok_or(AuthorityLost)?;
+        let root = self
+            .authority
+            .try_clone_current_root()
+            .ok_or(AuthorityLost)?;
         let observed = (|| {
             let uid = root.metadata().ok()?.uid();
             let prefs = read_settings(&root, uid)?;
@@ -114,7 +135,6 @@ impl NativeLocaleObserver {
         }
         Ok(observed)
     }
-
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,14 +148,20 @@ struct Stamp {
 
 fn regular(file: &File, uid: u32) -> Option<Stamp> {
     let m = file.metadata().ok()?;
-    if !m.is_file() || m.uid() != uid || m.nlink() != 1
-        || m.mode() & 0o7022 != 0 || !(1..=CAP).contains(&m.len())
+    if !m.is_file()
+        || m.uid() != uid
+        || m.nlink() != 1
+        || m.mode() & 0o7022 != 0
+        || !(1..=CAP).contains(&m.len())
     {
         return None;
     }
     Some(Stamp {
-        node: (m.dev(), m.ino()), mode: m.mode(), length: m.len(),
-        changed: (m.ctime(), m.ctime_nsec()), modified: (m.mtime(), m.mtime_nsec()),
+        node: (m.dev(), m.ino()),
+        mode: m.mode(),
+        length: m.len(),
+        changed: (m.ctime(), m.ctime_nsec()),
+        modified: (m.mtime(), m.mtime_nsec()),
     })
 }
 
@@ -161,17 +187,30 @@ fn read_settings(root: &File, uid: u32) -> Option<ObservedSettings> {
     // symlink. Its validated descriptor, never the profile path, does I/O.
     let pinned = pin(root).ok()?;
     let stamp = regular(&pinned, uid)?;
-    let mut readable = File::from(open(format!("/proc/self/fd/{}", pinned.as_raw_fd()),
-        READ, Mode::empty()).ok()?);
+    let mut readable = File::from(
+        open(
+            format!("/proc/self/fd/{}", pinned.as_raw_fd()),
+            READ,
+            Mode::empty(),
+        )
+        .ok()?,
+    );
     if regular(&readable, uid)? != stamp {
         return None;
     }
     let mut bytes = Vec::with_capacity(stamp.length as usize);
-    (&mut readable).take(stamp.length + 1).read_to_end(&mut bytes).ok()?;
+    (&mut readable)
+        .take(stamp.length + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
     if bytes.len() as u64 != stamp.length || regular(&readable, uid)? != stamp {
         return None;
     }
-    let read = ObservedSettings { pinned, stamp, bytes };
+    let read = ObservedSettings {
+        pinned,
+        stamp,
+        bytes,
+    };
     read.still_named(root, uid).then_some(read)
 }
 
@@ -197,17 +236,25 @@ fn preferences(bytes: &[u8]) -> Option<(BuiltinLanguage, Option<String>)> {
     // serde's structs also accept sequences. Require objects; derive then
     // rejects duplicates of the owned fields and ignores unrelated fields.
     let text = std::str::from_utf8(bytes).ok()?;
-    if !text.trim_start().starts_with('{') { return None; }
+    if !text.trim_start().starts_with('{') {
+        return None;
+    }
     let root: Document<'_> = serde_json::from_str(text).ok()?;
-    let Some(ui) = root.ui else { return Some((BuiltinLanguage::default(), None)); };
-    if !ui.get().trim_start().starts_with('{') { return None; }
+    let Some(ui) = root.ui else {
+        return Some((BuiltinLanguage::default(), None));
+    };
+    if !ui.get().trim_start().starts_with('{') {
+        return None;
+    }
     let ui: Ui<'_> = serde_json::from_str(ui.get()).ok()?;
     let builtin = match ui.language {
         Some(raw) => BuiltinLanguage::from_code(&serde_json::from_str::<String>(raw.get()).ok()?)?,
         None => BuiltinLanguage::default(),
     };
     // A corrupt custom field does not invalidate a valid builtin preference.
-    let custom = ui.native_custom_language.and_then(|raw| serde_json::from_str::<String>(raw.get()).ok());
+    let custom = ui
+        .native_custom_language
+        .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok());
     Some((builtin, custom))
 }
 
@@ -229,8 +276,12 @@ mod tests {
     }
 
     fn owned_file(path: &Path, bytes: &[u8]) {
-        let mut file = OpenOptions::new().create_new(true).write(true).mode(0o600)
-            .open(path).unwrap();
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)
+            .unwrap();
         file.write_all(bytes).unwrap();
     }
 
@@ -241,14 +292,18 @@ mod tests {
             fs::create_dir(&profile).unwrap();
             fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
             owned_file(&profile.join("connections.json"), br#"{"connections":[]}"#);
-            owned_file(&profile.join(SETTINGS),
-                br#"{"ui":{"language":"en","keep":7},"sentinel":"ignore"}"#);
+            owned_file(
+                &profile.join(SETTINGS),
+                br#"{"ui":{"language":"en","keep":7},"sentinel":"ignore"}"#,
+            );
             let pack = profile.join("language-packs/ja");
             fs::create_dir_all(&pack).unwrap();
             fs::set_permissions(&pack, fs::Permissions::from_mode(0o700)).unwrap();
             fs::set_permissions(pack.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
-            owned_file(&pack.join("manifest.json"),
-                br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#);
+            owned_file(
+                &pack.join("manifest.json"),
+                br#"{"packVersion":1,"code":"ja","label":"Japanese","version":"1.0.0"}"#,
+            );
             owned_file(&pack.join("core.json"), br#"{"common.ok":"first"}"#);
             Self { xdg, profile }
         }
@@ -259,13 +314,18 @@ mod tests {
                 override_present: false,
                 xdg_data_home: Some(self.xdg.path().as_os_str()),
                 home: None,
-            }).expect("known synthetic default profile")
+            })
+            .expect("known synthetic default profile")
         }
 
         pub(super) fn adapter(&self) -> LiveAdapter {
-            LiveAdapter::with_file_repository(Arc::new(crate::FileConnectionRepository::open(
-                &self.profile.join("connections.json"),
-            ).unwrap()), &self.profile)
+            LiveAdapter::with_file_repository(
+                Arc::new(
+                    crate::FileConnectionRepository::open(&self.profile.join("connections.json"))
+                        .unwrap(),
+                ),
+                &self.profile,
+            )
         }
 
         pub(super) fn replace(&self, path: &Path, replacement: &[u8]) {
@@ -276,10 +336,15 @@ mod tests {
     }
 
     // Compare ordinary identity and contents, never stringify the receipt.
-    pub(super) fn identity(path: &Path) -> ((u64,u64), u32, (i64,i64), (i64,i64), Vec<u8>) {
+    pub(super) fn identity(path: &Path) -> ((u64, u64), u32, (i64, i64), (i64, i64), Vec<u8>) {
         let m = fs::metadata(path).unwrap();
-        ((m.dev(),m.ino()), m.mode(), (m.mtime(),m.mtime_nsec()), (m.ctime(),m.ctime_nsec()),
-            fs::read(path).unwrap())
+        (
+            (m.dev(), m.ino()),
+            m.mode(),
+            (m.mtime(), m.mtime_nsec()),
+            (m.ctime(), m.ctime_nsec()),
+            fs::read(path).unwrap(),
+        )
     }
 
     #[test]
@@ -299,7 +364,10 @@ mod tests {
 
         b.select_native_custom_language(Some("ja")).unwrap();
         assert!(a.native_active_custom_language().is_none());
-        assert!(observer.snapshot().1.is_none(), "cache accessor does not query disk");
+        assert!(
+            observer.snapshot().1.is_none(),
+            "cache accessor does not query disk"
+        );
         let initial_observation = [identity(&config), identity(&package)];
         assert!(observer.refresh(&a));
         let original = Arc::clone(observer.snapshot().1.unwrap());
@@ -313,13 +381,22 @@ mod tests {
         let replacement_observation = [identity(&config), identity(&package)];
         assert!(observer.refresh(&a));
         let replacement = Arc::clone(observer.snapshot().1.unwrap());
-        assert_eq!((&replacement.code, &replacement.label), (&original.code, &original.label));
+        assert_eq!(
+            (&replacement.code, &replacement.label),
+            (&original.code, &original.label)
+        );
         assert_eq!(replacement.messages["common.ok"], "other");
         assert_eq!(original.messages["common.ok"], "first");
         assert!(!Arc::ptr_eq(&replacement, &original));
-        assert_eq!([identity(&config), identity(&package)], replacement_observation);
+        assert_eq!(
+            [identity(&config), identity(&package)],
+            replacement_observation
+        );
 
-        b.write_ui_setting(Setting::BuiltinLanguage { locale: BuiltinLanguage::SimplifiedChinese }).unwrap();
+        b.write_ui_setting(Setting::BuiltinLanguage {
+            locale: BuiltinLanguage::SimplifiedChinese,
+        })
+        .unwrap();
         assert!(observer.refresh(&a));
         assert_eq!(observer.snapshot().0, BuiltinLanguage::SimplifiedChinese);
         assert!(observer.snapshot().1.is_none());
@@ -384,7 +461,10 @@ mod tests {
         assert!(observer.refresh(&a));
         let alien = Fixture::new();
         assert!(observer.refresh(&alien.adapter()));
-        assert!(observer.snapshot().1.is_none(), "matching launch-approved root is required");
+        assert!(
+            observer.snapshot().1.is_none(),
+            "matching launch-approved root is required"
+        );
         assert_eq!(observer.snapshot().0, BuiltinLanguage::English);
     }
 
@@ -400,6 +480,9 @@ mod tests {
         assert!(!observed.still_named(&root, uid));
         let latest = read_settings(&root, uid).unwrap();
         assert_eq!(latest.bytes, changed);
-        assert_eq!(preferences(&latest.bytes), Some((BuiltinLanguage::SimplifiedChinese, None)));
+        assert_eq!(
+            preferences(&latest.bytes),
+            Some((BuiltinLanguage::SimplifiedChinese, None))
+        );
     }
 }

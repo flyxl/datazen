@@ -47,8 +47,7 @@
 
 /// driver-sdk's `HOST_DEFAULT_EDITOR_FONT` — the sentinel a user setting
 /// must beat to count as explicit.
-pub const HOST_DEFAULT_EDITOR_FONT: &str =
-    "Menlo, Monaco, Consolas, \"Courier New\", monospace";
+pub const HOST_DEFAULT_EDITOR_FONT: &str = "Menlo, Monaco, Consolas, \"Courier New\", monospace";
 
 /// React `ThemeConfig`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,7 +87,11 @@ pub fn current_theme_config(
 ) -> ThemeConfig {
     ThemeConfig {
         dark,
-        font_size: if editor_font_size == 0 { 14 } else { editor_font_size },
+        font_size: if editor_font_size == 0 {
+            14
+        } else {
+            editor_font_size
+        },
         font_family: resolve_editor_font_family(
             editor_font_family,
             computed_editor_var,
@@ -154,10 +157,7 @@ pub const WINDOW_LINES: usize = 200;
 /// `doc` is the full text, `cursor` a byte offset; returns the windowed
 /// text and the effective cursor (byte offset into the window).
 pub fn window_large_document(doc: &str, cursor: usize) -> (String, usize) {
-    let line_starts: Vec<usize> = doc
-        .match_indices('\n')
-        .map(|(i, _)| i + 1)
-        .collect();
+    let line_starts: Vec<usize> = doc.match_indices('\n').map(|(i, _)| i + 1).collect();
     // Line count with CodeMirror's semantics: a trailing newline does
     // not start a new line ("a\n" is one line), an empty document has
     // none, anything else is newlines + 1.
@@ -188,8 +188,16 @@ pub fn window_large_document(doc: &str, cursor: usize) -> (String, usize) {
     let end_line = (current_line + WINDOW_LINES).min(lines);
     // Byte offsets: line N starts at line_starts[N-1] (line 1 at 0); line
     // N ends where line N+1 starts, or the document end.
-    let from_pos = if start_line == 1 { 0 } else { line_starts[start_line - 2] };
-    let to_pos = if end_line == lines { doc.len() } else { line_starts[end_line - 1] };
+    let from_pos = if start_line == 1 {
+        0
+    } else {
+        line_starts[start_line - 2]
+    };
+    let to_pos = if end_line == lines {
+        doc.len()
+    } else {
+        line_starts[end_line - 1]
+    };
     let windowed = doc[from_pos..to_pos].to_owned();
     let effective_cursor = cursor.saturating_sub(from_pos);
     (windowed, effective_cursor)
@@ -229,7 +237,9 @@ pub fn context_menu_sql(
 ) -> String {
     match selected {
         Some(sel) if !sel.is_empty() => sel.to_owned(),
-        _ => statement_at_cursor.map(str::to_owned).unwrap_or_else(|| doc.trim().to_owned()),
+        _ => statement_at_cursor
+            .map(str::to_owned)
+            .unwrap_or_else(|| doc.trim().to_owned()),
     }
 }
 
@@ -347,7 +357,11 @@ pub mod tests {
     fn the_version_bumps_on_change_or_effect_only() {
         assert_eq!(document_version_bump(0, false, false), 0);
         assert_eq!(document_version_bump(0, true, false), 1);
-        assert_eq!(document_version_bump(0, false, true), 1, "the explicit bump effect counts");
+        assert_eq!(
+            document_version_bump(0, false, true),
+            1,
+            "the explicit bump effect counts"
+        );
         assert_eq!(document_version_bump(7, true, true), 8, "not twice");
         // A selection-only update does not bump.
         assert_eq!(document_version_bump(7, false, false), 7);
@@ -357,7 +371,10 @@ pub mod tests {
 
     #[test]
     fn the_execute_key_runs_a_selection_only_when_it_trims_nonempty() {
-        assert_eq!(execute_key_dispatch("SELECT 1"), ExecuteDispatch::Selection("SELECT 1".to_owned()));
+        assert_eq!(
+            execute_key_dispatch("SELECT 1"),
+            ExecuteDispatch::Selection("SELECT 1".to_owned())
+        );
         assert_eq!(
             execute_key_dispatch("  SELECT 1  "),
             ExecuteDispatch::Selection("  SELECT 1  ".to_owned())
@@ -395,10 +412,18 @@ pub mod tests {
         // Cursor at the start of line 700: lines 500..=900 survive.
         let line700_start = doc.find("line700\n").expect("line 700 exists");
         let (text, cursor) = window_large_document(&doc, line700_start);
-        assert!(text.starts_with("line500\n"), "window starts 200 lines back: {}", &text[..12]);
+        assert!(
+            text.starts_with("line500\n"),
+            "window starts 200 lines back: {}",
+            &text[..12]
+        );
         assert!(text.ends_with("line900\n"), "window ends 200 lines ahead");
         assert_eq!(text.lines().count(), 401, "500..=900 inclusive");
-        assert_eq!(&text[cursor..cursor + 7], "line700", "the cursor re-bases into the window");
+        assert_eq!(
+            &text[cursor..cursor + 7],
+            "line700",
+            "the cursor re-bases into the window"
+        );
 
         // A cursor near the top clamps at line 1.
         let (text, cursor) = window_large_document(&doc, 0);
@@ -418,7 +443,10 @@ pub mod tests {
     #[test]
     fn qualified_path_fires_only_on_change() {
         let last = vec!["public".to_string(), "app".to_string()];
-        assert_eq!(qualified_path_step(&last, vec!["public".into(), "app".into()]), None);
+        assert_eq!(
+            qualified_path_step(&last, vec!["public".into(), "app".into()]),
+            None
+        );
         assert_eq!(
             qualified_path_step(&last, vec!["public".into(), "other".into()]),
             Some(vec!["public".to_string(), "other".to_string()])
@@ -448,7 +476,7 @@ pub mod tests {
         );
         assert_eq!(context_menu_sql(None, None, "  whole doc  "), "whole doc");
         // An empty selection behaves like none.
-        assert_eq!(context_menu_sql(Some(""), Some("stmt", ), " doc "), "stmt");
+        assert_eq!(context_menu_sql(Some(""), Some("stmt",), " doc "), "stmt");
     }
 
     // ---- anchors and admission -------------------------------------------------------------
@@ -461,7 +489,11 @@ pub mod tests {
         // The identifier anchor also walks over quotes — but a space is
         // still a boundary: the anchor is the last identifier run's start.
         let doc = "FROM \"app users";
-        assert_eq!(identifier_anchor(doc, doc.len()), 10, "the space stops the walk");
+        assert_eq!(
+            identifier_anchor(doc, doc.len()),
+            10,
+            "the space stops the walk"
+        );
         // A quoted run without spaces anchors at the opening quote.
         let doc = "FROM \"app_users";
         assert_eq!(identifier_anchor(doc, doc.len()), 5);

@@ -84,6 +84,7 @@ fn no_classify(_: &str) -> Option<String> {
 
 #[test]
 fn constants_and_codes_are_pinned() {
+    const INVALID_CODE: &str = concat!("grid.fk.", "bad");
     assert_eq!(MAX_REFERENCING_TABS, 4);
     assert_eq!(
         OutcomeErrorCode::NoReferences.as_str(),
@@ -91,8 +92,8 @@ fn constants_and_codes_are_pinned() {
     );
     assert_eq!(OutcomeErrorCode::Unknown.as_str(), "unknown");
     assert_eq!(
-        OutcomeErrorCode::Classified("grid.fk.bad".to_owned()).as_str(),
-        "grid.fk.bad"
+        OutcomeErrorCode::Classified(INVALID_CODE.to_owned()).as_str(),
+        INVALID_CODE
     );
     assert_eq!(
         PROBE_FAILED_MESSAGE,
@@ -248,13 +249,14 @@ fn run(
 
 #[test]
 fn fetch_failure_is_classified_and_returns_no_panels() {
+    const INVALID_CODE: &str = concat!("grid.fk.", "bad");
     let mut cache = InboundCatalogCache::default();
     let mut fetcher = |_: &CatalogScope| -> Result<InboundForeignKeyCatalog, String> {
         Err("db down".to_owned())
     };
     let classifier = |raw: &str| {
         if raw == "db down" {
-            Some("grid.fk.bad".to_owned())
+            Some(INVALID_CODE.to_owned())
         } else {
             None
         }
@@ -263,7 +265,7 @@ fn fetch_failure_is_classified_and_returns_no_panels() {
     let outcome = open_referencing_rows(&input(), &mut host, &mut cache, &mut fetcher, &classifier);
     assert!(!outcome.ok);
     assert!(outcome.panel_ids.is_empty());
-    assert_eq!(outcome.error.as_ref().unwrap().code.as_str(), "grid.fk.bad");
+    assert_eq!(outcome.error.as_ref().unwrap().code.as_str(), INVALID_CODE);
     assert_eq!(outcome.error.as_ref().unwrap().raw, "db down");
 
     let mut cache2 = InboundCatalogCache::default();

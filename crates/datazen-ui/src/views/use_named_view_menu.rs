@@ -66,7 +66,10 @@ pub enum ApplyAction {
     /// A saved raw predicate (DBR-04) replays through the raw channel.
     ApplyRawWhere(String),
     SetFilters(Vec<NamedViewFilterVm>, FilterLogic),
-    SetSort { column: String, descending: bool },
+    SetSort {
+        column: String,
+        descending: bool,
+    },
     SetVisibleColumns(Vec<String>),
 }
 
@@ -126,14 +129,19 @@ pub fn apply_plan(view: &SavedViewVm) -> ApplyPlan {
     let mut plan = ApplyPlan::default();
     let raw = view.raw_where.as_deref().unwrap_or("");
     if !raw.is_empty() {
-        plan.actions.push(ApplyAction::ApplyRawWhere(raw.to_owned()));
+        plan.actions
+            .push(ApplyAction::ApplyRawWhere(raw.to_owned()));
     } else {
-        let readout = read_view_filters(&view.filters.iter().map(as_view_filter).collect::<Vec<_>>());
+        let readout =
+            read_view_filters(&view.filters.iter().map(as_view_filter).collect::<Vec<_>>());
         if !readout.unknown_operators.is_empty() {
             plan.refused = true;
             return plan;
         }
-        plan.actions.push(ApplyAction::SetFilters(view.filters.clone(), view.filter_logic));
+        plan.actions.push(ApplyAction::SetFilters(
+            view.filters.clone(),
+            view.filter_logic,
+        ));
     }
     if let Some(sort) = view.sorts.first() {
         plan.actions.push(ApplyAction::SetSort {
@@ -142,7 +150,8 @@ pub fn apply_plan(view: &SavedViewVm) -> ApplyPlan {
         });
     }
     if let Some(columns) = view.visible_columns.as_ref() {
-        plan.actions.push(ApplyAction::SetVisibleColumns(columns.clone()));
+        plan.actions
+            .push(ApplyAction::SetVisibleColumns(columns.clone()));
     }
     plan
 }

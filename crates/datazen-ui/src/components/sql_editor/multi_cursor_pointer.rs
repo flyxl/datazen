@@ -109,7 +109,12 @@ pub mod tests {
     use super::*;
 
     fn evt(alt: bool, ctrl: bool, meta: bool, shift: bool) -> PointerModifiers {
-        PointerModifiers { alt, ctrl, meta, shift }
+        PointerModifiers {
+            alt,
+            ctrl,
+            meta,
+            shift,
+        }
     }
 
     /// The non-macOS table, every row
@@ -161,8 +166,14 @@ pub mod tests {
     #[test]
     fn every_non_mac_platform_takes_the_ctrl_branch() {
         for platform in [Platform::Windows, Platform::Linux, Platform::Unknown] {
-            assert!(click_adds_cursor(evt(false, true, false, false), platform), "{platform:?}");
-            assert!(!click_adds_cursor(evt(false, false, true, false), platform), "{platform:?}");
+            assert!(
+                click_adds_cursor(evt(false, true, false, false), platform),
+                "{platform:?}"
+            );
+            assert!(
+                !click_adds_cursor(evt(false, false, true, false), platform),
+                "{platform:?}"
+            );
         }
     }
 }

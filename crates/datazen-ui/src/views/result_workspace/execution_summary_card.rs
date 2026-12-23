@@ -60,9 +60,9 @@ impl ExecutionSummaryCardVm {
     /// `t('query.rowsAffectedCount', { count })`.
     #[allow(dead_code)] // pure helper; pinned by the card tests.
     pub fn rows_affected_text(&self) -> Option<String> {
-        self.result.rows_affected.map(|count| {
-            t("query.rowsAffectedCount").replace("{count}", &count.to_string())
-        })
+        self.result
+            .rows_affected
+            .map(|count| t("query.rowsAffectedCount").replace("{count}", &count.to_string()))
     }
 }
 
@@ -98,7 +98,11 @@ pub fn build<S: 'static>(
             .color(k.c.text_base),
     );
 
-    let mut pills = row().key("execution-summary-pills").w_full().center().gap(8.0);
+    let mut pills = row()
+        .key("execution-summary-pills")
+        .w_full()
+        .center()
+        .gap(8.0);
     if let Some(rows) = vm.rows_affected_text() {
         pills = pills.child(
             row()
@@ -143,13 +147,20 @@ pub fn build<S: 'static>(
             .focusable(true)
             .help("复制 SQL")
             .child(
-                icon(if vm.copied { &ICON_CHECK } else { &ICON_COPY }, 12.0)
-                    .color(if vm.copied { k.c.text_accent } else { k.c.text_muted }),
+                icon(if vm.copied { &ICON_CHECK } else { &ICON_COPY }, 12.0).color(if vm.copied {
+                    k.c.text_accent
+                } else {
+                    k.c.text_muted
+                }),
             )
             .child(
                 text(if vm.copied { "已复制" } else { "复制" }.to_owned())
                     .font(k.ty.text_xsmall)
-                    .color(if vm.copied { k.c.text_accent } else { k.c.text_muted }),
+                    .color(if vm.copied {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    }),
             );
         if let Some(on_action) = on_action.clone() {
             copy = copy.on_press(move |s: &mut S| {
@@ -177,12 +188,15 @@ pub fn build<S: 'static>(
         );
     }
 
-    let mut root = col()
-        .key(ROOT_KEY)
-        .w_full()
-        .h_full()
-        .gap(0.0)
-        .child(row().key("execution-summary-body").w_full().grow(1.0).min_h(0.0).center().child(card));
+    let mut root = col().key(ROOT_KEY).w_full().h_full().gap(0.0).child(
+        row()
+            .key("execution-summary-body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .center()
+            .child(card),
+    );
     if let Some(status) = status_bar {
         root = root.child(row().key(STATUS_KEY).w_full().child(status));
     }

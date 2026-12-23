@@ -55,12 +55,13 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle};
+use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
 use crate::i18n::t;
 use crate::ui::confirm_dialog::ConfirmKind;
+use crate::views::settings::manual_update_section::{variant_line, ManualUpdateSection};
 use crate::views::settings::settings_ui::section_title;
 use crate::views::settings::updater::{
     is_updater_supported, UpdateChannel, UpdateCheckResult, UpdatePhase, UpdateProgress,
@@ -81,10 +82,10 @@ pub fn progress_label(progress: &UpdateProgress) -> String {
             // React `if (progress.total)`: a zero total is falsy —
             // the indeterminate sentence.
             if progress.total.map(|total| total > 0).unwrap_or(false) {
-                let pct =
-                    ((progress.downloaded as f64 / progress.total.unwrap_or(1) as f64) * 100.0)
-                        .round()
-                        .min(100.0) as u64;
+                let pct = ((progress.downloaded as f64 / progress.total.unwrap_or(1) as f64)
+                    * 100.0)
+                    .round()
+                    .min(100.0) as u64;
                 t("settings.updater.downloading").replace("{pct}", &pct.to_string())
             } else {
                 t("settings.updater.downloadingIndeterminate").to_owned()
@@ -180,8 +181,7 @@ impl UpdateSectionState {
                 self.status = Some(t("settings.updater.upToDate").to_owned());
             }
             UpdateCheckResult::Available { version } => {
-                self.status =
-                    Some(t("settings.updater.available").replace("{version}", version));
+                self.status = Some(t("settings.updater.available").replace("{version}", version));
             }
             UpdateCheckResult::Error { message } => {
                 self.error = Some(message.clone());
@@ -221,11 +221,9 @@ impl UpdateSectionState {
             }
             UpdateCheckResult::Installed { version } => {
                 self.pending_restart_version = Some(version.clone());
-                self.status = Some(
-                    t("settings.updater.readyToRestart").replace("{version}", version),
-                );
-                let message =
-                    t("settings.updater.restartPrompt").replace("{version}", version);
+                self.status =
+                    Some(t("settings.updater.readyToRestart").replace("{version}", version));
+                let message = t("settings.updater.restartPrompt").replace("{version}", version);
                 let id = self.confirm.open(ConfirmOptionsVm {
                     title: t("settings.updater.title").to_owned(),
                     message,
@@ -259,8 +257,7 @@ impl UpdateSectionState {
         if answer {
             RestartAsk::Relaunch
         } else {
-            let version =
-                self.pending_restart_version.clone().unwrap_or_default();
+            let version = self.pending_restart_version.clone().unwrap_or_default();
             self.status =
                 Some(t("settings.updater.restartLaterHint").replace("{version}", &version));
             self.busy = false;
@@ -275,8 +272,7 @@ impl UpdateSectionState {
         self.error = Some(message.to_owned());
         self.busy = false;
         let version = self.pending_restart_version.clone().unwrap_or_default();
-        self.status =
-            Some(t("settings.updater.restartLaterHint").replace("{version}", &version));
+        self.status = Some(t("settings.updater.restartLaterHint").replace("{version}", &version));
     }
 
     /// `handleRestart`'s preamble: busy + a clean error slate (no
@@ -296,7 +292,7 @@ impl UpdateSectionState {
 
     /// `ManualUpdateSection`'s variant sentence.
     pub fn manual_variant_line(&self) -> String {
-        t("settings.updater.manualVariant").replace("{variant}", &self.variant)
+        variant_line(&self.variant)
     }
 }
 
@@ -312,7 +308,7 @@ pub struct UpdateSection<'a, S: 'static> {
     /// The confirm's "restart now" relaunch (distinct from the
     /// button: its failure takes the hint line).
     on_confirm_restart: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_releases: Option<Rc<dyn Fn(&mut S)>>,
+    on_open_releases: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
 }
 
 impl<'a, S: 'static> UpdateSection<'a, S> {
@@ -359,7 +355,7 @@ impl<'a, S: 'static> UpdateSection<'a, S> {
     }
 
     /// The manual card's `openPath(RELEASES_URL)`.
-    pub fn on_open_releases(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_open_releases(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_open_releases = Some(Rc::new(f));
         self
     }
@@ -372,33 +368,13 @@ impl<'a, S: 'static> UpdateSection<'a, S> {
         match state.face() {
             UpdateFace::Hidden => {} // React `return null`.
             UpdateFace::Manual => {
-                section = section.child(section_title(
-                    k,
-                    layer,
-                    "update-section-title".to_owned(),
-                    t("settings.updater.title"),
-                    Some(t("settings.updater.manualDescription")),
-                ));
-                section = section.child(
-                    text(state.manual_variant_line())
-                        .key("update-variant")
-                        .font(TEXT_XS)
-                        .color(k.c.text_muted),
-                );
-                let mut open_releases = Button::new(t("settings.updater.openReleases"))
-                    .variant(ButtonVariant::Outline) // React secondary
-                    .control_size(ControlSize::Small);
-                if let Some(on_open_releases) = &self.on_open_releases {
-                    let on_open_releases = Rc::clone(on_open_releases);
-                    open_releases = open_releases.on_press(move |s: &mut S| on_open_releases(s));
+                let mut manual = ManualUpdateSection::<S>::new(state.variant.clone());
+                if let Some(on_open_releases) = self.on_open_releases.clone() {
+                    manual = manual.on_open_releases(move |state, tx| {
+                        on_open_releases(state, tx);
+                    });
                 }
-                let actions = row()
-                    .key("update-manual-actions")
-                    .w_full()
-                    .gap(12.0) // gap-3
-                    .center_y()
-                    .child(open_releases.build(k).key("update-open-releases"));
-                section = section.child(actions);
+                return manual.build(k, layer);
             }
             UpdateFace::Auto => {
                 section = section.child(section_title(
@@ -506,9 +482,18 @@ mod tests {
 
     #[test]
     fn the_face_follows_the_channel() {
-        assert_eq!(UpdateSectionState::new(UpdateChannel::None, "all").face(), UpdateFace::Hidden);
-        assert_eq!(UpdateSectionState::new(UpdateChannel::Manual, "all").face(), UpdateFace::Manual);
-        assert_eq!(UpdateSectionState::new(UpdateChannel::Auto, "all").face(), UpdateFace::Auto);
+        assert_eq!(
+            UpdateSectionState::new(UpdateChannel::None, "all").face(),
+            UpdateFace::Hidden
+        );
+        assert_eq!(
+            UpdateSectionState::new(UpdateChannel::Manual, "all").face(),
+            UpdateFace::Manual
+        );
+        assert_eq!(
+            UpdateSectionState::new(UpdateChannel::Auto, "all").face(),
+            UpdateFace::Auto
+        );
         // The default (no injected channel) hides — the None arm.
         assert_eq!(UpdateSectionState::default().face(), UpdateFace::Hidden);
     }
@@ -517,7 +502,10 @@ mod tests {
     fn an_unsupported_check_refuses_without_busy() {
         let mut state = UpdateSectionState::new(UpdateChannel::Manual, "all");
         assert!(!state.begin_check());
-        assert_eq!(state.error.as_deref(), Some(t("settings.updater.unavailable")));
+        assert_eq!(
+            state.error.as_deref(),
+            Some(t("settings.updater.unavailable"))
+        );
         assert!(!state.busy, "no invoke armed");
         assert_eq!(state.status, None);
         // The manual channel's download refuses the same way.
@@ -529,17 +517,27 @@ mod tests {
         let mut state = UpdateSectionState::new(UpdateChannel::Auto, "all");
         assert!(state.begin_check());
         assert!(state.busy);
-        assert_eq!(state.status.as_deref(), Some(t("settings.updater.checking")));
+        assert_eq!(
+            state.status.as_deref(),
+            Some(t("settings.updater.checking"))
+        );
         state.note_check_result(&UpdateCheckResult::UpToDate);
-        assert_eq!(state.status.as_deref(), Some(t("settings.updater.upToDate")));
+        assert_eq!(
+            state.status.as_deref(),
+            Some(t("settings.updater.upToDate"))
+        );
         assert!(!state.busy);
         assert!(state.begin_check());
-        state.note_check_result(&UpdateCheckResult::Available { version: "1.2.0".to_owned() });
+        state.note_check_result(&UpdateCheckResult::Available {
+            version: "1.2.0".to_owned(),
+        });
         assert_eq!(
             state.status,
             Some(t("settings.updater.available").replace("{version}", "1.2.0"))
         );
-        state.note_check_result(&UpdateCheckResult::Error { message: "net down".to_owned() });
+        state.note_check_result(&UpdateCheckResult::Error {
+            message: "net down".to_owned(),
+        });
         assert_eq!(state.error.as_deref(), Some("net down"));
         assert_eq!(state.status, None, "the error clears the status");
     }
@@ -603,9 +601,15 @@ mod tests {
             Some(t("settings.updater.downloading").replace("{pct}", "10"))
         );
         // An up-to-date answer settles without a confirm.
-        assert_eq!(state.note_download_result(&UpdateCheckResult::UpToDate), None);
+        assert_eq!(
+            state.note_download_result(&UpdateCheckResult::UpToDate),
+            None
+        );
         assert!(!state.busy);
-        assert_eq!(state.status.as_deref(), Some(t("settings.updater.upToDate")));
+        assert_eq!(
+            state.status.as_deref(),
+            Some(t("settings.updater.upToDate"))
+        );
     }
 
     #[test]
@@ -630,8 +634,14 @@ mod tests {
             options.message,
             t("settings.updater.restartPrompt").replace("{version}", "1.3.0")
         );
-        assert_eq!(options.confirm_label.as_deref(), Some(t("settings.updater.restartNow")));
-        assert_eq!(options.cancel_label.as_deref(), Some(t("settings.updater.restartLater")));
+        assert_eq!(
+            options.confirm_label.as_deref(),
+            Some(t("settings.updater.restartNow"))
+        );
+        assert_eq!(
+            options.cancel_label.as_deref(),
+            Some(t("settings.updater.restartLater"))
+        );
         // A stale answer (wrong id) never resolves.
         assert_eq!(state.confirm.answer(id + 1, true), None);
     }
@@ -640,7 +650,9 @@ mod tests {
     fn restart_later_takes_the_hint() {
         let mut state = UpdateSectionState::new(UpdateChannel::Auto, "all");
         state.begin_download();
-        state.note_download_result(&UpdateCheckResult::Installed { version: "1.3.0".to_owned() });
+        state.note_download_result(&UpdateCheckResult::Installed {
+            version: "1.3.0".to_owned(),
+        });
         assert_eq!(state.note_confirm_answer(false), RestartAsk::Stay);
         assert!(!state.busy);
         assert_eq!(
@@ -656,7 +668,9 @@ mod tests {
     fn restart_now_stays_busy_and_a_failure_takes_the_hint() {
         let mut state = UpdateSectionState::new(UpdateChannel::Auto, "all");
         state.begin_download();
-        state.note_download_result(&UpdateCheckResult::Installed { version: "1.4.0".to_owned() });
+        state.note_download_result(&UpdateCheckResult::Installed {
+            version: "1.4.0".to_owned(),
+        });
         assert_eq!(state.note_confirm_answer(true), RestartAsk::Relaunch);
         assert!(state.busy, "the await holds it through the relaunch");
         assert!(state.error.is_none());

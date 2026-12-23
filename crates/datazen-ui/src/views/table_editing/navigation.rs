@@ -71,10 +71,7 @@ pub struct NavigationPlanVm {
 /// React `guardNavigation`: run the action and return `true` only after the
 /// guard accepted the navigation; a refusal keeps the editor open.
 #[allow(dead_code)] // pure decision; drop when the host owns navigation.
-pub fn guard_navigation(
-    panel_id: &str,
-    active: Option<&OpenEditorVm>,
-) -> NavigationPlanVm {
+pub fn guard_navigation(panel_id: &str, active: Option<&OpenEditorVm>) -> NavigationPlanVm {
     let guard = resolve_editor_before_navigation(panel_id, active);
     let commit_editor = active.is_some_and(|editor| editor.panel_id == panel_id);
     NavigationPlanVm {

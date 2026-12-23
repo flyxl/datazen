@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::support::value_presentation::temporal_math::UnixUnit;
 use crate::support::value_presentation::timestamp_format::{
-    TimestampOutputFormat, TimeZoneSpec, is_valid_iana_time_zone_name,
+    is_valid_iana_time_zone_name, TimeZoneSpec, TimestampOutputFormat,
 };
 
 /// How a timestamp column's raw values are interpreted
@@ -48,9 +48,7 @@ use crate::support::value_presentation::timestamp_format::{
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum TimestampInterpretation {
     Native,
-    Unix {
-        unit: UnixUnitSerde,
-    },
+    Unix { unit: UnixUnitSerde },
     Text,
 }
 
@@ -116,7 +114,10 @@ pub struct TimestampOptionsProblem {
 
 impl TimestampOptionsProblem {
     fn new(path: &str, message: &str) -> Self {
-        Self { path: path.to_string(), message: message.to_string() }
+        Self {
+            path: path.to_string(),
+            message: message.to_string(),
+        }
     }
 }
 
@@ -156,7 +157,9 @@ fn read_time_zone_spec(
             let name = object.get("name").and_then(serde_json::Value::as_str);
             match name {
                 Some(name) if is_valid_iana_time_zone_name(name) => {
-                    spec = Some(TimeZoneSpec::Iana { name: name.to_string() });
+                    spec = Some(TimeZoneSpec::Iana {
+                        name: name.to_string(),
+                    });
                 }
                 _ => problems.push(TimestampOptionsProblem::new(
                     &format!("{path}.name"),
@@ -268,9 +271,7 @@ fn read_interpretation(
 /// Complete structural validation of unknown JSON input. Success returns
 /// the rebuilt canonical options (recognized fields only); failure returns
 /// every pathed problem.
-pub fn validate_timestamp_options(
-    input: &serde_json::Value,
-) -> TimestampOptionsValidation {
+pub fn validate_timestamp_options(input: &serde_json::Value) -> TimestampOptionsValidation {
     let Some(object) = input.as_object() else {
         return TimestampOptionsValidation::Err(vec![TimestampOptionsProblem::new(
             "",
@@ -296,8 +297,11 @@ pub fn validate_timestamp_options(
         )),
     }
 
-    let display_time_zone =
-        read_time_zone_spec(object.get("displayTimeZone"), "displayTimeZone", &mut problems);
+    let display_time_zone = read_time_zone_spec(
+        object.get("displayTimeZone"),
+        "displayTimeZone",
+        &mut problems,
+    );
 
     let mut source_time_zone: Option<TimeZoneSpec> = None;
     if let Some(source) = object.get("sourceTimeZone") {

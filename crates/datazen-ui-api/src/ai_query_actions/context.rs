@@ -134,7 +134,7 @@ pub fn build_query_diagnosis_context(
             return failure(
                 QueryActionErrorCode::EmptyContext,
                 "Query action context is empty.",
-            )
+            );
         }
     };
     let raw_connection_context = input.get("connectionContext").and_then(as_record);
@@ -162,7 +162,7 @@ pub fn build_query_diagnosis_context(
             return failure(
                 QueryActionErrorCode::MissingError,
                 "Query action context has no error message.",
-            )
+            );
         }
     };
 
@@ -177,7 +177,7 @@ pub fn build_query_diagnosis_context(
             return failure(
                 QueryActionErrorCode::MissingConnection,
                 "Query action context has no connection.",
-            )
+            );
         }
     };
     let db_session_id = match first_string(&[input.get("dbSessionId"), get_raw("dbSessionId")]) {
@@ -186,7 +186,7 @@ pub fn build_query_diagnosis_context(
             return failure(
                 QueryActionErrorCode::MissingSession,
                 "Query action context has no database session.",
-            )
+            );
         }
     };
     let database_type = match first_string(&[
@@ -200,7 +200,7 @@ pub fn build_query_diagnosis_context(
             return failure(
                 QueryActionErrorCode::MissingDatabaseType,
                 "Query action context has no database type.",
-            )
+            );
         }
     };
     let database = match first_string(&[
@@ -214,7 +214,7 @@ pub fn build_query_diagnosis_context(
             return failure(
                 QueryActionErrorCode::MissingDatabase,
                 "Query action context has no database.",
-            )
+            );
         }
     };
     let schema = first_string(&[

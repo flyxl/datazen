@@ -283,10 +283,5 @@ fn badge_el(key: String, label: &str, dark: bool, size: f32, tone: BadgeTone) ->
         .justify_center()
         .radius(4.0)
         .fill(badge_tone_fill(tone, dark))
-        .child(
-            rune::text(label)
-                .key(label_key)
-                .font(font)
-                .color(k.c.white),
-        )
+        .child(rune::text(label).key(label_key).font(font).color(k.c.white))
 }

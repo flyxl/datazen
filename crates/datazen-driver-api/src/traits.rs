@@ -50,6 +50,11 @@ mod structure_defaults_tests {
 pub trait DatabaseDriver: Send + Sync {
     fn driver_type(&self) -> DatabaseType;
 
+    /// Data-only transfer into a local table cannot persist rows before COMMIT.
+    fn transfer_inserts_require_commit(&self) -> bool {
+        false
+    }
+
     fn driver_category(&self) -> DriverCategory {
         DriverCategory::Sql
     }
@@ -427,12 +432,16 @@ pub trait DatabaseDriver: Send + Sync {
 
     /// This driver implements retained report admission, not proof of
     /// eligibility for any particular connection or saved recipe.
-    fn supports_retained_report(&self) -> bool { false }
+    fn supports_retained_report(&self) -> bool {
+        false
+    }
 
     /// Capture optional report authority for this namespace on the exact
     /// existing session. A driver unable to prove the source must refuse.
     async fn retain_report_source(
-        &self, _handle: &ConnectionHandle, _namespace: &str,
+        &self,
+        _handle: &ConnectionHandle,
+        _namespace: &str,
     ) -> Result<Box<dyn crate::retained_report::RetainedReportSource>, DriverError> {
         Err(DriverError::Unsupported("retained report source".into()))
     }
@@ -440,7 +449,9 @@ pub trait DatabaseDriver: Send + Sync {
     /// Obtain an optional read-only report port bound to the existing live
     /// handle and a previously observed immutable namespace proof. No reconnect.
     async fn open_retained_report(
-        &self, _handle: &ConnectionHandle, _observed_namespace: &str,
+        &self,
+        _handle: &ConnectionHandle,
+        _observed_namespace: &str,
     ) -> Result<Box<dyn crate::retained_report::RetainedReportRead>, DriverError> {
         Err(DriverError::Unsupported("retained report reads".into()))
     }
@@ -526,7 +537,9 @@ pub trait DatabaseDriver: Send + Sync {
         _schema: Option<&str>,
         _tables: &[String],
     ) -> Result<Vec<ErTableMetadata>, DriverError> {
-        Err(DriverError::Unsupported("ER catalog snapshot is unsupported".into()))
+        Err(DriverError::Unsupported(
+            "ER catalog snapshot is unsupported".into(),
+        ))
     }
 
     async fn get_columns(
@@ -690,6 +703,11 @@ pub trait DatabaseDriver: Send + Sync {
     /// DML execution. Callers use this to reject writes before opening a
     /// transaction.
     fn supports_bound_writes(&self) -> bool {
+        false
+    }
+
+    /// Whether the resource provider's execute path retains bound binary parameters.
+    fn supports_binary_resource_writes(&self) -> bool {
         false
     }
 
@@ -995,6 +1013,24 @@ pub trait DatabaseDriver: Send + Sync {
         Err(DriverError::TransactionError(
             "Not supported for this driver type".into(),
         ))
+    }
+
+    /// Obtain an opaque receipt from the active write transaction, before COMMIT.
+    /// Drivers without durable transaction status return no receipt.
+    async fn capture_transaction_receipt(
+        &self,
+        _tx: &TransactionHandle,
+    ) -> Result<Option<String>, DriverError> {
+        Ok(None)
+    }
+
+    /// Read the server's status for a previously captured receipt.
+    async fn inspect_transaction_receipt(
+        &self,
+        _handle: &ConnectionHandle,
+        _receipt: &str,
+    ) -> Result<TransactionReceiptStatus, DriverError> {
+        Ok(TransactionReceiptStatus::Unavailable)
     }
 
     async fn rollback(&self, _tx: TransactionHandle) -> Result<(), DriverError> {

@@ -281,6 +281,9 @@ bash e2e/setup-e2e-env.sh
 
 `e2e/run.mjs` 在启动 WDIO 前也会调用 `setup-e2e-env.sh`；失败只警告，不中止整套 UI spec。
 跑完后会自动调用 `teardown-e2e-env.sh` 清理测试库中的临时表并重置 `product` seed。
+只依赖 WDIO 按会话创建的隔离 PostgreSQL worker 库时，可同时设置
+`E2E_SKIP_SETUP=1 E2E_SKIP_TEARDOWN=1`，避免触碰共享 PG/MySQL/sync fixtures；worker 库仍由 WDIO
+before/after 创建和删除。使用 `datazen_e2e`、MySQL 或 sync fixtures 的 spec 不可跳过准备步骤。
 
 ### 测试数据生命周期
 
@@ -294,6 +297,7 @@ bash e2e/setup-e2e-env.sh
 | **跑后** | DROP 名称含 `e2e` / 前缀 `sync_` / 遗留 `ds_j_` / `ds_edge_` 的表，重 seed `product` | `e2e/teardown-e2e-env.sh`（`run.mjs` 自动调用） |
 
 跳过 DB teardown：`E2E_SKIP_TEARDOWN=1 pnpm e2e:skip-build`。各 spec 内的 `after` hook 仍应清理本用例创建的连接/表（双保险）。
+跳过共享 DB setup：`E2E_SKIP_SETUP=1 pnpm e2e:skip-build`；需要保持完全隔离时同时设置 `E2E_SKIP_TEARDOWN=1`。
 
 `datazen_sync_*` 这四个库是 data-sync / data-transfer / schema-diff 三个家族共用的夹具库。它们**每个 spec 文件开始前都会清空**（`e2e/reset-sync-dbs.sh`，实测干净时约 0.15s、有表时约 0.9s），因为此前只在整套开始/结束时各清一次：同一个 spec 单跑绿、整包红，红点还会漂到别的 spec 头上——「前面跑过谁」决定了「现在还剩什么表」。重置只动这四个夹具库，不碰种子库 `datazen_e2e` / `datazen_test` 和每个会话自己的 `e2e_w*` 工作库；PG 侧保留 `product` 以维持既有语义。跳过：`E2E_SKIP_SHARED_FIXTURE_RESET=1`（排查顺序相关问题时偶尔需要）。
 
@@ -331,6 +335,7 @@ Journey 用小数据集保证 UI 路径稳定；类型与 apply 闭环见 `SYNC-
 | `DATAZEN_DRIVERS=basic` | E2E 构建时仅 basic 四核心驱动（跳过 Git / 其余 path 驱动）（见 `pnpm e2e:minimal`） |
 | `DATAZEN_E2E_QUIET` | 静默模式：macOS 上应用不激活、窗口透明，跑 E2E 时不抢本机键盘焦点。`e2e/run.mjs` 默认注入 `1`，截图/录屏链路除外（见下节；仅 `webdriver` 构建生效） |
 | `DATAZEN_E2E_QUIET_CONCEAL` | 设为 `0` 时保留可见窗口，只拦焦点抢占（见下节） |
+| `E2E_THEME_MODE` | 设为 `light` 时以浅色运行 WebDriver 测试，默认深色 |
 | `DATAZEN_KEYRING` | 主密钥后端（`file` / `keyring`）。`e2e/run.mjs` 默认注入 `file`，见下方「主密钥与系统钥匙串」 |
 
 #### 主密钥与系统钥匙串

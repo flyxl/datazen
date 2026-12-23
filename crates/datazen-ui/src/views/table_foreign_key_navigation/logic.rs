@@ -85,10 +85,7 @@ pub fn is_fk_cell_navigable(input: &NavigableInput<'_>) -> bool {
 /// React `buildFkFilters`: positional `eq` conditions, `None` when lengths differ
 /// or a value is absent — a NULL never degrades into `IS NULL`.
 #[allow(dead_code)] // pure rule; consumed by the jump and tests.
-pub fn build_fk_filters(
-    columns: &[String],
-    values: &[FkValue],
-) -> Option<Vec<FkFilterVm>> {
+pub fn build_fk_filters(columns: &[String], values: &[FkValue]) -> Option<Vec<FkFilterVm>> {
     if columns.is_empty() || columns.len() != values.len() {
         return None;
     }
@@ -145,7 +142,10 @@ pub fn find_foreign_key(
     constraint_name: Option<&str>,
 ) -> Option<ForeignKeyInfoVm> {
     if let Some(name) = constraint_name.filter(|name| !name.is_empty()) {
-        if let Some(named) = foreign_keys.iter().find(|foreign_key| foreign_key.name == name) {
+        if let Some(named) = foreign_keys
+            .iter()
+            .find(|foreign_key| foreign_key.name == name)
+        {
             return Some(named.clone());
         }
     }

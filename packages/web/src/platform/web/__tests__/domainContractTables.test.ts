@@ -400,9 +400,9 @@ const ROWS: Record<string, Row> = {
     response: 2,
   },
   clearQueryHistory: {
-    payload: { submissionToken: TOKEN },
+    payload: { connectionId: 'conn-1', database: 'app', submissionToken: TOKEN },
     path: '/query-history',
-    body: { submissionToken: TOKEN },
+    body: { connectionId: 'conn-1', database: 'app', submissionToken: TOKEN },
     wireResponse: { purged: 5 },
   },
   purgeHistory: {

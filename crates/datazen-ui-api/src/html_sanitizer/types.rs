@@ -4,8 +4,8 @@ pub const STRIP_TAGS: [&str; 17] = [
 ];
 
 pub const VOID_TAGS: [&str; 14] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-    "source", "track", "wbr",
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,11 +20,15 @@ pub enum HtmlNode {
 }
 
 pub fn is_strip_tag(tag: &str) -> bool {
-    STRIP_TAGS.iter().any(|candidate| tag.eq_ignore_ascii_case(candidate))
+    STRIP_TAGS
+        .iter()
+        .any(|candidate| tag.eq_ignore_ascii_case(candidate))
 }
 
 pub fn is_void_tag(tag: &str) -> bool {
-    VOID_TAGS.iter().any(|candidate| tag.eq_ignore_ascii_case(candidate))
+    VOID_TAGS
+        .iter()
+        .any(|candidate| tag.eq_ignore_ascii_case(candidate))
 }
 
 pub fn is_event_attr(name: &str) -> bool {
@@ -58,7 +62,10 @@ pub fn decode_entities(value: &str) -> String {
         };
         let end = start + relative_end;
         let entity = &value[start + 1..end];
-        let decoded = if let Some(hex) = entity.strip_prefix("#x").or_else(|| entity.strip_prefix("#X")) {
+        let decoded = if let Some(hex) = entity
+            .strip_prefix("#x")
+            .or_else(|| entity.strip_prefix("#X"))
+        {
             u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
         } else if let Some(decimal) = entity.strip_prefix('#') {
             decimal.parse::<u32>().ok().and_then(char::from_u32)
@@ -90,7 +97,10 @@ pub fn get_attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str
 }
 
 pub fn set_attr(attrs: &mut Vec<(String, String)>, name: &str, value: &str) {
-    if let Some((_, existing)) = attrs.iter_mut().find(|(key, _)| key.eq_ignore_ascii_case(name)) {
+    if let Some((_, existing)) = attrs
+        .iter_mut()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+    {
         *existing = value.to_owned();
         return;
     }
@@ -131,9 +141,18 @@ mod tests {
 
     #[test]
     fn numeric_and_named_entities_decode_in_attribute_values() {
-        assert_eq!(decode_entities("java&#115;cript&#58;alert(1)"), "javascript:alert(1)");
-        assert_eq!(decode_entities("java&#x73;cript&#x3A;alert(1)"), "javascript:alert(1)");
-        assert_eq!(decode_entities("&amp;&lt;&gt;&quot;&apos;&colon;"), "&<>\"':");
+        assert_eq!(
+            decode_entities("java&#115;cript&#58;alert(1)"),
+            "javascript:alert(1)"
+        );
+        assert_eq!(
+            decode_entities("java&#x73;cript&#x3A;alert(1)"),
+            "javascript:alert(1)"
+        );
+        assert_eq!(
+            decode_entities("&amp;&lt;&gt;&quot;&apos;&colon;"),
+            "&<>\"':"
+        );
         assert_eq!(decode_entities("&unknown;"), "&unknown;");
     }
 

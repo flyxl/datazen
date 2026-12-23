@@ -40,11 +40,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   invokeMock.mockReset();
-  invokeMock.mockImplementation(async (cmd: string) =>
-    cmd === 'execute_driver_command'
-      ? { data: { database: 'app', schemas: [], relations: [] } }
-      : true,
-  );
+  invokeMock.mockResolvedValue(true);
 });
 
 describe('runSqlFileExecution (decision 3+6 unified IPC)', () => {
@@ -68,61 +64,43 @@ describe('runSqlFileExecution (decision 3+6 unified IPC)', () => {
     expect(listenMock).toHaveBeenCalledWith('restore-progress', expect.any(Function));
   });
 
-  it('pushes the overwrite option after user confirmation on a non-empty database', async () => {
-    invokeMock.mockImplementation(async (cmd: string) =>
-      cmd === 'execute_driver_command'
-        ? {
-            data: {
-              database: 'app',
-              schemas: [],
-              relations: [
-                {
-                  ref: { database: 'app', schema: null, name: 'users' },
-                  kind: 'table',
-                  rowCount: null,
-                },
-              ],
-            },
-          }
-        : true,
-    );
-    const confirmOverwrite = vi.fn().mockResolvedValue(true);
+  it.each([true, false])('uses the explicit overwrite choice %s', async (overwrite) => {
+    invokeMock.mockResolvedValueOnce({ pickToken: 'picked', fileName: 'restore.sql' });
+    const confirmRestore = vi.fn().mockResolvedValue({ overwrite });
 
-    await runSqlFileExecution({ ...baseOptions(), confirmOverwrite });
+    await runSqlFileExecution({ ...baseOptions(), confirmRestore });
 
-    expect(confirmOverwrite).toHaveBeenCalledWith(1);
+    expect(confirmRestore).toHaveBeenCalledExactlyOnceWith('restore.sql');
     expect(invokeMock).toHaveBeenCalledWith('restore_sql_file', {
       dbSessionId: 'live-1',
       database: 'app',
-      options: ['overwrite'],
+      options: overwrite ? ['overwrite'] : [],
+      pickToken: 'picked',
     });
   });
 
-  it('aborts before restore when overwrite is declined on a non-empty database', async () => {
-    invokeMock.mockImplementation(async (cmd: string) =>
-      cmd === 'execute_driver_command'
-        ? {
-            data: {
-              database: 'app',
-              schemas: [],
-              relations: [
-                {
-                  ref: { database: 'app', schema: null, name: 'users' },
-                  kind: 'table',
-                  rowCount: null,
-                },
-              ],
-            },
-          }
-        : true,
-    );
+  it('discards the picked file without submitting when restore confirmation is cancelled', async () => {
+    invokeMock.mockResolvedValueOnce({ pickToken: 'picked', fileName: 'restore.sql' });
     const ok = await runSqlFileExecution({
       ...baseOptions(),
-      confirmOverwrite: vi.fn().mockResolvedValue(false),
+      confirmRestore: vi.fn().mockResolvedValue(null),
     });
     expect(ok).toBe(false);
-    // Catalog probing is allowed; the restore itself must never start.
+    expect(invokeMock).toHaveBeenCalledWith('discard_restore_sql_file_pick', {
+      pickToken: 'picked',
+    });
     expect(invokeMock).not.toHaveBeenCalledWith('restore_sql_file', expect.anything());
+  });
+
+  it('does not open confirmation or submit when the file picker is cancelled', async () => {
+    invokeMock.mockResolvedValueOnce(null);
+    const confirmRestore = vi.fn();
+    expect(await runSqlFileExecution({ ...baseOptions(), confirmRestore })).toBe(false);
+    expect(confirmRestore).not.toHaveBeenCalled();
+    expect(invokeMock).toHaveBeenCalledExactlyOnceWith('pick_restore_sql_file', {
+      dbSessionId: 'live-1',
+      database: 'app',
+    });
   });
 
   it('aborts before any IPC when the pre-execute confirmation is declined', async () => {
@@ -137,21 +115,13 @@ describe('runSqlFileExecution (decision 3+6 unified IPC)', () => {
   it('returns false when the dialog is dismissed (backend reports not executed)', async () => {
     const ok = await runSqlFileExecution(baseOptions());
     expect(ok).toBe(true);
-    invokeMock.mockImplementation(async (cmd: string) =>
-      cmd === 'execute_driver_command'
-        ? { data: { database: 'app', schemas: [], relations: [] } }
-        : false,
-    );
+    invokeMock.mockResolvedValue(false);
     const cancelled = await runSqlFileExecution(baseOptions());
     expect(cancelled).toBe(false);
   });
 
   it('surfaces backend errors through onError and rethrows', async () => {
-    invokeMock.mockImplementation(async (cmd: string) => {
-      if (cmd === 'execute_driver_command')
-        return { data: { database: 'app', schemas: [], relations: [] } };
-      throw new Error('boom');
-    });
+    invokeMock.mockRejectedValue(new Error('boom'));
     const onError = vi.fn();
     await expect(runSqlFileExecution({ ...baseOptions(), onError })).rejects.toThrow('boom');
     expect(onError).toHaveBeenCalledWith('boom');

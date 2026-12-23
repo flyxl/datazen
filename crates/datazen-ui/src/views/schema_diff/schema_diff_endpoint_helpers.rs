@@ -208,17 +208,39 @@ mod tests {
     #[test]
     fn the_same_place_rule_requires_a_named_place() {
         let same = identity("c1", "db", "public");
-        assert!(is_same_endpoint_identity(&same, &identity("c1", "db", "public")));
+        assert!(is_same_endpoint_identity(
+            &same,
+            &identity("c1", "db", "public")
+        ));
         // The schema compares after trimming.
-        assert!(is_same_endpoint_identity(&same, &identity("c1", "db", " public ")));
-        assert!(!is_same_endpoint_identity(&same, &identity("c1", "db", "other")));
-        // A different connection or database is a different place.
-        assert!(!is_same_endpoint_identity(&same, &identity("c2", "db", "public")));
-        assert!(!is_same_endpoint_identity(&same, &identity("c1", "other", "public")));
-        // An empty database never matches.
-        assert!(!is_same_endpoint_identity(&same, &identity("c1", "", "public")));
+        assert!(is_same_endpoint_identity(
+            &same,
+            &identity("c1", "db", " public ")
+        ));
         assert!(!is_same_endpoint_identity(
-            &EndpointIdentity { connection_id: "c1".into(), database: String::new(), schema: String::new() },
+            &same,
+            &identity("c1", "db", "other")
+        ));
+        // A different connection or database is a different place.
+        assert!(!is_same_endpoint_identity(
+            &same,
+            &identity("c2", "db", "public")
+        ));
+        assert!(!is_same_endpoint_identity(
+            &same,
+            &identity("c1", "other", "public")
+        ));
+        // An empty database never matches.
+        assert!(!is_same_endpoint_identity(
+            &same,
+            &identity("c1", "", "public")
+        ));
+        assert!(!is_same_endpoint_identity(
+            &EndpointIdentity {
+                connection_id: "c1".into(),
+                database: String::new(),
+                schema: String::new()
+            },
             &same
         ));
     }
@@ -228,7 +250,10 @@ mod tests {
         let list = vec!["a".to_string(), "b".to_string()];
         assert_eq!(resolve_default_database(Some(&list), "b", "a"), "b");
         assert_eq!(resolve_default_database(Some(&list), "gone", "a"), "a");
-        assert_eq!(resolve_default_database(Some(&list), "gone", "also-gone"), "a");
+        assert_eq!(
+            resolve_default_database(Some(&list), "gone", "also-gone"),
+            "a"
+        );
         assert_eq!(resolve_default_database(None, "x", "y"), "");
         assert_eq!(resolve_default_database(Some(&[]), "x", "y"), "");
     }
@@ -242,12 +267,24 @@ mod tests {
         let list = vec!["a".to_string(), "b".to_string()];
         // First pick: the prefill wins and is consumed.
         assert_eq!(
-            pick_prefill_database(&mut prefill, EndpointSide::Source, &list, |_| "a".into(), ""),
+            pick_prefill_database(
+                &mut prefill,
+                EndpointSide::Source,
+                &list,
+                |_| "a".into(),
+                ""
+            ),
             "b"
         );
         // Second pick: the fallback answers (consumed).
         assert_eq!(
-            pick_prefill_database(&mut prefill, EndpointSide::Source, &list, |_| "a".into(), ""),
+            pick_prefill_database(
+                &mut prefill,
+                EndpointSide::Source,
+                &list,
+                |_| "a".into(),
+                ""
+            ),
             "a"
         );
         // A prefill not in the list does not consume.
@@ -257,19 +294,33 @@ mod tests {
         };
         let schemas = vec!["public".to_string()];
         assert_eq!(
-            pick_prefill_schema(&mut prefill, EndpointSide::Target, &schemas, |prev| {
-                pick_default_schema(&schemas, Some(prev))
-            }, ""),
+            pick_prefill_schema(
+                &mut prefill,
+                EndpointSide::Target,
+                &schemas,
+                |prev| { pick_default_schema(&schemas, Some(prev)) },
+                ""
+            ),
             "public"
         );
-        assert_eq!(prefill.target_schema, Some("gone".to_owned()), "not consumed");
+        assert_eq!(
+            prefill.target_schema,
+            Some("gone".to_owned()),
+            "not consumed"
+        );
     }
 
     #[test]
     fn the_default_schema_prefers_previous_then_public_then_first() {
         let schemas = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(pick_default_schema(&schemas(&["a", "public"]), Some("a")), "a");
-        assert_eq!(pick_default_schema(&schemas(&["a", "public"]), Some("gone")), "public");
+        assert_eq!(
+            pick_default_schema(&schemas(&["a", "public"]), Some("a")),
+            "a"
+        );
+        assert_eq!(
+            pick_default_schema(&schemas(&["a", "public"]), Some("gone")),
+            "public"
+        );
         assert_eq!(pick_default_schema(&schemas(&["a", "b"]), None), "a");
         assert_eq!(pick_default_schema(&schemas(&[]), None), "");
     }

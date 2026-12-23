@@ -101,47 +101,76 @@ pub(crate) fn build_live_favorite<S: 'static>(
     }
     let disabled = !can_save_favorite(favorite.favorite_name.text.as_str());
     // The bound input owns focus inside this row.
-    let field = field.build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus);
+    let field = field
+        .build(dark)
+        .focus_within_ring(1.0, -1.0, k.c.border_focus);
 
     let body = col()
         .key("query-favorite-dialog-body")
         .w_full()
         .min_w(0.0)
         .gap(8.0)
-        .child(col().w_full().gap(4.0)
-            .child(text(t("query.favoriteTitle"))
-                .key("query-favorite-title-label")
-                .h(16.0)
-                .font(k.ty.text_small.lh(16.0))
-                .color(k.c.text_muted))
-            .child(field)
-            .children(save_failed.then(|| text(t("common.operationFailed"))
-                .key("query-favorite-save-error").color(k.c.danger.fg).wrap())))
-        .child(col().w_full().min_w(0.0).gap(4.0)
-            .child(text("SQL")
-                .key("query-favorite-sql-label")
-                .h(16.0)
-                .font(k.ty.text_small.lh(16.0))
-                .color(k.c.text_muted))
-            // Cap only the scrolling SQL region. The full content is still
-            // readable; a long preview must not move the input or footer.
-            .child(col()
-                .key("query-favorite-sql-scroll")
+        .child(
+            col()
                 .w_full()
-                .min_h(0.0)
-                .max_h(120.0)
-                .radius(6.0)
-                .fill(if dark { colors.surface_alt } else { k.c.layer_02 })
-                .border(1.0, k.c.border_base)
-                .padding(9.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(text(preview_paint(&favorite.favorite_dialog_sql))
-                    .key(SQL_KEY)
-                    .label(favorite.favorite_dialog_sql.clone())
-                    .w_full()
-                    .font(k.ty.mono.lh(16.0))
-                    .color(k.c.text_muted)
-                    .wrap_anywhere())));
+                .gap(4.0)
+                .child(
+                    text(t("query.favoriteTitle"))
+                        .key("query-favorite-title-label")
+                        .h(16.0)
+                        .font(k.ty.text_small.lh(16.0))
+                        .color(k.c.text_muted),
+                )
+                .child(field)
+                .children(save_failed.then(|| {
+                    text(t("common.operationFailed"))
+                        .key("query-favorite-save-error")
+                        .color(k.c.danger.fg)
+                        .wrap()
+                })),
+        )
+        .child(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .gap(4.0)
+                .child(
+                    text("SQL")
+                        .key("query-favorite-sql-label")
+                        .h(16.0)
+                        .font(k.ty.text_small.lh(16.0))
+                        .color(k.c.text_muted),
+                )
+                // Cap only the scrolling SQL region. The full content is still
+                // readable; a long preview must not move the input or footer.
+                .child(
+                    col()
+                        .key("query-favorite-sql-scroll")
+                        .w_full()
+                        .min_h(0.0)
+                        .max_h(120.0)
+                        .radius(6.0)
+                        .fill(if dark {
+                            colors.surface_alt
+                        } else {
+                            k.c.layer_02
+                        })
+                        .border(1.0, k.c.border_base)
+                        .padding(9.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(
+                            text(preview_paint(&favorite.favorite_dialog_sql))
+                                .key(SQL_KEY)
+                                .label(favorite.favorite_dialog_sql.clone())
+                                .w_full()
+                                .font(k.ty.mono.lh(16.0))
+                                .color(k.c.text_muted)
+                                .wrap_anywhere(),
+                        ),
+                ),
+        );
 
     let footer_button = |label: &str, variant, disabled, action, key| {
         let mut button = Button::new(label)
@@ -153,17 +182,30 @@ pub(crate) fn build_live_favorite<S: 'static>(
         // React uses the same compact semibold footer controls in both themes.
         // Keep natural localized widths and the Kit's 28pt control height.
         button = button.label_with(move |_, ink| {
-            text(label).key("label").font(rune::TextStyle::new(12.0, 600.0).lh(16.0)).color(ink)
+            text(label)
+                .key("label")
+                .font(rune::TextStyle::new(12.0, 600.0).lh(16.0))
+                .color(ink)
         });
         button.build(k).key(key).px(12.0)
     };
-    let mut cancel = footer_button(t("common.cancel"), ButtonVariant::GhostMuted, false,
-        Action::FavoriteCancel, CANCEL_KEY);
-    let mut save = footer_button(t("common.save"),
+    let mut cancel = footer_button(
+        t("common.cancel"),
+        ButtonVariant::GhostMuted,
+        false,
+        Action::FavoriteCancel,
+        CANCEL_KEY,
+    );
+    let mut save = footer_button(
+        t("common.save"),
         ButtonVariant::Submit,
-        disabled, Action::FavoriteSave, SAVE_KEY);
+        disabled,
+        Action::FavoriteSave,
+        SAVE_KEY,
+    );
     if let Some(live_cancel) = live_action.clone() {
-        cancel = cancel.on_press_tx(move |s: &mut S, tx| live_cancel(s, Action::FavoriteCancel, tx));
+        cancel =
+            cancel.on_press_tx(move |s: &mut S, tx| live_cancel(s, Action::FavoriteCancel, tx));
     }
     if !disabled {
         if let Some(live_save) = live_action.clone() {
@@ -184,12 +226,15 @@ pub(crate) fn build_live_favorite<S: 'static>(
         .footer(cancel)
         .footer(save);
     if let Some(live_close) = live_action {
-        dialog.on_close_tx(move |s: &mut S, tx| live_close(s, Action::FavoriteCancel, tx)).build(k, layer);
+        dialog
+            .on_close_tx(move |s: &mut S, tx| live_close(s, Action::FavoriteCancel, tx))
+            .build(k, layer);
     } else {
-        dialog.on_close(emit(host, Action::FavoriteCancel)).build(k, layer);
+        dialog
+            .on_close(emit(host, Action::FavoriteCancel))
+            .build(k, layer);
     }
 }
-
 
 #[cfg(test)]
 mod tests {

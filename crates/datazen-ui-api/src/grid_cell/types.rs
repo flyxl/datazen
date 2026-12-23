@@ -4,14 +4,16 @@ use std::collections::BTreeMap;
 pub const CELL_TEST_ID: &str = "data-table-cell";
 pub const ROLE_GRIDCELL: &str = "gridcell";
 pub const EDITOR_KIND_ENUM: &str = "enum";
-pub const CLASS_BASE: &str = "flex shrink-0 items-center overflow-hidden border-r border-edge/30 px-2";
+pub const CLASS_BASE: &str =
+    "flex shrink-0 items-center overflow-hidden border-r border-edge/30 px-2";
 pub const CLASS_DIRTY_BORDER: &str = "relative border-l-2 border-l-dt-dirty-border";
 pub const CLASS_DIRTY_BG: &str = "bg-dt-dirty-bg";
 pub const CLASS_STICKY: &str = "relative bg-surface";
 pub const CLASS_STICKY_OVERLAY: &str = "pointer-events-none absolute inset-0";
 pub const CLASS_FK_JUMP: &str = "ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded text-fg-muted hover:bg-surface-raised hover:text-accent disabled:opacity-60";
 pub const CLASS_FK_PICK: &str = "ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-fg-muted hover:bg-surface-raised hover:text-accent";
-pub const CLASS_DIRTY_MARK: &str = "pointer-events-none absolute right-0 top-0 h-1 w-1 rotate-45 bg-dt-dirty-mark";
+pub const CLASS_DIRTY_MARK: &str =
+    "pointer-events-none absolute right-0 top-0 h-1 w-1 rotate-45 bg-dt-dirty-mark";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FkTextKind {

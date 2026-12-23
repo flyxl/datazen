@@ -255,11 +255,7 @@ pub struct AiProfile {
 }
 
 impl AiProfile {
-    pub fn new(
-        id: impl Into<String>,
-        name: impl Into<String>,
-        model: impl Into<String>,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, name: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -599,10 +595,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
 
     /// Called with the mode when an agent-mode button is pressed; the
     /// caller drives [`AiChatHeaderState::set_agent_mode`].
-    pub fn on_select_agent_mode(
-        mut self,
-        f: impl Fn(&mut S, AiAgentMode) + 'static,
-    ) -> Self {
+    pub fn on_select_agent_mode(mut self, f: impl Fn(&mut S, AiAgentMode) + 'static) -> Self {
         self.on_select_agent_mode = Some(Rc::new(f));
         self
     }
@@ -623,10 +616,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
 
     /// Called with the chosen template id; the caller drives
     /// [`AiChatHeaderState::choose_template`].
-    pub fn on_choose_template(
-        mut self,
-        f: impl Fn(&mut S, &str, &mut Tx) + 'static,
-    ) -> Self {
+    pub fn on_choose_template(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
         self.on_choose_template = Some(Rc::new(f));
         self
     }

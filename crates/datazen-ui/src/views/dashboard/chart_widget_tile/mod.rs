@@ -349,7 +349,10 @@ pub fn run_fields(run: &WidgetRunVm) -> Vec<inference::ChartField> {
 /// The table mode's `tableColumns` memo: one `ColumnDef` per run column
 /// (`{ id: name, name, type: 'unknown' }`).
 fn table_columns(run: &WidgetRunVm) -> Vec<GridColumn> {
-    run.columns.iter().map(|name| GridColumn::new(name.clone())).collect()
+    run.columns
+        .iter()
+        .map(|name| GridColumn::new(name.clone()))
+        .collect()
 }
 
 // ---- Builder ----------------------------------------------------------------
@@ -483,10 +486,7 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
     }
 
     /// React `onViewModeChange` (the switch only exists when wired).
-    pub fn on_view_mode_change(
-        mut self,
-        f: impl Fn(&mut S, TileViewMode) + 'static,
-    ) -> Self {
+    pub fn on_view_mode_change(mut self, f: impl Fn(&mut S, TileViewMode) + 'static) -> Self {
         self.on_view_mode_change = Some(Rc::new(f));
         self
     }
@@ -498,10 +498,7 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
     }
 
     /// React `onChartConfigChange`.
-    pub fn on_chart_config_change(
-        mut self,
-        f: impl Fn(&mut S, ChartConfig) + 'static,
-    ) -> Self {
+    pub fn on_chart_config_change(mut self, f: impl Fn(&mut S, ChartConfig) + 'static) -> Self {
         self.on_chart_config_change = Some(Rc::new(f));
         self
     }
@@ -544,7 +541,11 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
     }
 
     fn body(&self, k: &Kit, dark: bool) -> El {
-        let body = col().key("dashboard-tile-body").w_full().grow(1.0).min_h(0.0);
+        let body = col()
+            .key("dashboard-tile-body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0);
         let Some(run) = self.run else {
             // React's two no-run branches, gated on `busy`.
             if self.busy {
@@ -574,28 +575,20 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
                 TileViewMode::Chart => {
                     // React's `hasChart && chartData && viewMode === 'chart'`:
                     // the config, the data and the predicate together.
-                    let chart = match (self.widget.chart_config.as_ref(), self.tile_chart_data())
-                    {
-                        (Some(config), Some(data))
-                            if has_renderable_chart(Some(data), config) =>
-                        {
+                    let chart = match (self.widget.chart_config.as_ref(), self.tile_chart_data()) {
+                        (Some(config), Some(data)) if has_renderable_chart(Some(data), config) => {
                             Some((config, data))
                         }
                         _ => None,
                     };
                     match chart {
                         Some((config, data)) => body.child(
-                            col()
-                                .key(CHART_KEY)
-                                .w_full()
-                                .grow(1.0)
-                                .min_h(0.0)
-                                .child(
-                                    ChartCanvas::<S>::new(config, data)
-                                        .dark(dark)
-                                        .compact(true)
-                                        .build(),
-                                ),
+                            col().key(CHART_KEY).w_full().grow(1.0).min_h(0.0).child(
+                                ChartCanvas::<S>::new(config, data)
+                                    .dark(dark)
+                                    .compact(true)
+                                    .build(),
+                            ),
                         ),
                         None => body.child(self.empty_chart_state(k, run)),
                     }

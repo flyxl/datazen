@@ -55,7 +55,11 @@ pub fn build_mcp_server_entry(command: &str) -> McpServerEntry {
 
 pub fn format_mcp_cli_command(command: &str) -> String {
     let trimmed = command.trim();
-    let fallback = if trimmed.is_empty() { "datazen" } else { trimmed };
+    let fallback = if trimmed.is_empty() {
+        "datazen"
+    } else {
+        trimmed
+    };
     let bytes = fallback.as_bytes();
     let has_quotes = (bytes.first() == Some(&b'"') && bytes.last() == Some(&b'"'))
         || (bytes.first() == Some(&b'\'') && bytes.last() == Some(&b'\''));
@@ -121,15 +125,24 @@ mod tests {
     fn target_literals_and_path_hints() {
         assert_eq!(McpAgentTarget::Cursor.as_str(), "cursor");
         assert_eq!(McpAgentTarget::Claude.as_str(), "claude");
-        assert_eq!(McpAgentTarget::Cursor.config_path_hint(), ".cursor/mcp.json (project) or Cursor Settings → MCP");
-        assert_eq!(McpAgentTarget::Claude.config_path_hint(), "claude_desktop_config.json (Claude Desktop app support directory)");
+        assert_eq!(
+            McpAgentTarget::Cursor.config_path_hint(),
+            ".cursor/mcp.json (project) or Cursor Settings → MCP"
+        );
+        assert_eq!(
+            McpAgentTarget::Claude.config_path_hint(),
+            "claude_desktop_config.json (Claude Desktop app support directory)"
+        );
     }
 
     #[test]
     fn server_entry_is_command_plus_one_mcp_flag() {
         assert_eq!(
             build_mcp_server_entry("/opt/bin/datazen"),
-            McpServerEntry { command: "/opt/bin/datazen".to_owned(), args: vec!["--mcp".to_owned()] }
+            McpServerEntry {
+                command: "/opt/bin/datazen".to_owned(),
+                args: vec!["--mcp".to_owned()]
+            }
         );
     }
 
@@ -137,9 +150,18 @@ mod tests {
     fn cli_command_trims_defaults_and_quotes_spaced_paths() {
         assert_eq!(format_mcp_cli_command("datazen"), "datazen --mcp");
         assert_eq!(format_mcp_cli_command("   "), "datazen --mcp");
-        assert_eq!(format_mcp_cli_command("  /opt/my app/datazen  "), "\"/opt/my app/datazen\" --mcp");
-        assert_eq!(format_mcp_cli_command("\"/opt/my app/datazen\""), "\"/opt/my app/datazen\" --mcp");
-        assert_eq!(format_mcp_cli_command("'/opt/my app/datazen'"), "'/opt/my app/datazen' --mcp");
+        assert_eq!(
+            format_mcp_cli_command("  /opt/my app/datazen  "),
+            "\"/opt/my app/datazen\" --mcp"
+        );
+        assert_eq!(
+            format_mcp_cli_command("\"/opt/my app/datazen\""),
+            "\"/opt/my app/datazen\" --mcp"
+        );
+        assert_eq!(
+            format_mcp_cli_command("'/opt/my app/datazen'"),
+            "'/opt/my app/datazen' --mcp"
+        );
         assert_eq!(format_mcp_cli_command("/opt/datazen"), "/opt/datazen --mcp");
     }
 
@@ -147,14 +169,19 @@ mod tests {
     fn snippets_carry_the_target_hint_and_pretty_json() {
         let snippet = build_mcp_agent_snippet(McpAgentTarget::Cursor, "datazen");
         assert_eq!(snippet.target, McpAgentTarget::Cursor);
-        assert_eq!(snippet.config_path_hint, ".cursor/mcp.json (project) or Cursor Settings → MCP");
+        assert_eq!(
+            snippet.config_path_hint,
+            ".cursor/mcp.json (project) or Cursor Settings → MCP"
+        );
         assert_eq!(
             snippet.json,
             "{\n  \"mcpServers\": {\n    \"datazen\": {\n      \"command\": \"datazen\",\n      \"args\": [\n        \"--mcp\"\n      ]\n    }\n  }\n}"
         );
         let claude = build_mcp_agent_snippet(McpAgentTarget::Claude, "/opt/bin/datazen");
         assert!(claude.json.contains("\"/opt/bin/datazen\""));
-        assert!(claude.config_path_hint.contains("claude_desktop_config.json"));
+        assert!(claude
+            .config_path_hint
+            .contains("claude_desktop_config.json"));
     }
 
     #[test]
@@ -192,28 +219,46 @@ mod tests {
     #[test]
     fn a_read_returning_the_default_is_still_cached() {
         let mut resolver = AppExecutablePathResolver::default();
-        assert_eq!(resolver.resolve(|| Ok(Some(" datazen ".to_owned()))), "datazen");
+        assert_eq!(
+            resolver.resolve(|| Ok(Some(" datazen ".to_owned()))),
+            "datazen"
+        );
         assert_eq!(resolver.cached.as_deref(), Some("datazen"));
-        assert_eq!(resolver.resolve(|| Ok(Some("/other".to_owned()))), "datazen");
+        assert_eq!(
+            resolver.resolve(|| Ok(Some("/other".to_owned()))),
+            "datazen"
+        );
     }
 
     #[test]
     fn the_default_snippet_uses_the_default_command() {
-        assert_eq!(build_mcp_agent_snippet_default(McpAgentTarget::Cursor), build_mcp_agent_snippet(McpAgentTarget::Cursor, "datazen"));
+        assert_eq!(
+            build_mcp_agent_snippet_default(McpAgentTarget::Cursor),
+            build_mcp_agent_snippet(McpAgentTarget::Cursor, "datazen")
+        );
     }
 
     #[test]
     fn clearing_the_cache_forces_a_fresh_read() {
         let mut resolver = AppExecutablePathResolver::default();
-        assert_eq!(resolver.resolve(|| Ok(Some("/opt/bin/datazen".to_owned()))), "/opt/bin/datazen");
+        assert_eq!(
+            resolver.resolve(|| Ok(Some("/opt/bin/datazen".to_owned()))),
+            "/opt/bin/datazen"
+        );
         resolver.clear();
         assert_eq!(resolver.cached, None);
-        assert_eq!(resolver.resolve(|| Ok(Some("/other/datazen".to_owned()))), "/other/datazen");
+        assert_eq!(
+            resolver.resolve(|| Ok(Some("/other/datazen".to_owned()))),
+            "/other/datazen"
+        );
     }
 
     #[test]
     fn the_hook_initial_value_comes_from_the_cache_or_default() {
         assert_eq!(initial_app_executable_path(None), "datazen");
-        assert_eq!(initial_app_executable_path(Some("/opt/bin/datazen")), "/opt/bin/datazen");
+        assert_eq!(
+            initial_app_executable_path(Some("/opt/bin/datazen")),
+            "/opt/bin/datazen"
+        );
     }
 }

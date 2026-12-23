@@ -18,7 +18,8 @@ const pack = {
   'dashboard.pauseMonitoring': 'Pause dashboard refresh',
   'dashboard.resumeMonitoring': 'Resume dashboard refresh',
   'dashboard.scheduleAuthorization': 'Scheduled refresh authorization',
-  'dashboard.scheduleAuthorizationHint': 'Authorize read-only PostgreSQL/MySQL queries for the saved workflow with explicit connection and database targets. Changes require a new authorization.',
+  'dashboard.scheduleAuthorizationHint':
+    'Authorize read-only PostgreSQL/MySQL queries for the saved workflow with explicit connection and database targets. Changes require a new authorization.',
   'dashboard.scheduleAuthorizeHour': 'Authorize for 1 hour',
   'dashboard.scheduleRevoke': 'Revoke authorization',
   'dashboard.scheduleUnauthorized': 'Scheduled refresh is not authorized.',
@@ -89,5 +90,10 @@ const pack = {
   'dashboard.selectWorkflow': 'Select workflow',
   'dashboard.expand': 'Expand',
   'dashboard.collapse': 'Collapse',
+  'dashboard.moveWidget': 'Drag to move report',
+  'dashboard.moveUp': 'Move report up',
+  'dashboard.moveDown': 'Move report down',
+  'dashboard.resizeWidget': 'Resize report',
+  'dashboard.layoutSaveFailed': 'Could not save dashboard layout.',
 } as const;
 export default pack;

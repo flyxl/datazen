@@ -115,7 +115,8 @@ fn navigation(ev: &KeyEvent, smart_home: bool) -> Option<Motion> {
     // modifiers reserved by line/multi-cursor commands.
     let line = mods.cmd && (!mods.ctrl || cfg!(target_os = "macos"));
     let word = mods.alt || (mods.ctrl && !cfg!(target_os = "macos"));
-    if (mods.alt && (mods.cmd || mods.ctrl)) || (mods.logo && !mods.cmd)
+    if (mods.alt && (mods.cmd || mods.ctrl))
+        || (mods.logo && !mods.cmd)
         || (mods.ctrl && cfg!(target_os = "macos"))
     {
         return None;

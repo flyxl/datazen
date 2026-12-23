@@ -75,7 +75,8 @@ const pack = {
   'query.historyClear': '清空全部',
   'query.historyClearTitle': '清空查询历史',
   'query.toolbarHistoryClear': '清除历史',
-  'query.toolbarHistoryClearConfirmCurrent': '删除此连接中数据库 {database} 的 {count} 条历史记录？',
+  'query.toolbarHistoryClearConfirmCurrent':
+    '删除此连接中数据库 {database} 的 {count} 条历史记录？',
   'query.toolbarHistoryClearConfirmConnection': '删除此连接所有数据库的 {count} 条历史记录？',
   'query.toolbarHistoryClearNothing': '此范围内没有可清除的历史记录。',
   'query.toolbarHistoryClearChanged': '历史记录或范围已变化，请重新审核后再删除。',
@@ -629,7 +630,8 @@ const pack = {
   'filter.anyColumnPlaceholder': '在所有可搜索列中查找…',
   'filter.anyColumnScope': '将搜索 {searchable} 列；跳过 {skipped} 列（不支持文本匹配）',
   'filter.rawPlaceholder': "WHERE 谓词，如 total > 100 AND status = 'paid'",
-  'filter.rawPreviewOnly': '仅预览，不执行 SQL，表格保持不变。可输入比较或 NULL 检查，并用 AND、OR 或 NOT 组合。',
+  'filter.rawPreviewOnly':
+    '仅预览，不执行 SQL，表格保持不变。可输入比较或 NULL 检查，并用 AND、OR 或 NOT 组合。',
   'filter.rawHint':
     '高级功能：单个 WHERE 布尔表达式。由服务端校验并组装；禁止 DML/DDL、多语句与 ORDER BY/LIMIT。',
   'filter.rawBadge': 'SQL',
@@ -771,6 +773,7 @@ const pack = {
   'export.filteredScopeUnavailable': '无法构建过滤后的导出语句；该页或整个表仍然可用。',
   'export.selectColumns': '选择列',
   'export.willExport': '将导出 {rows} 行 {cols} 列',
+  'export.willExportAllRows': '将导出全部行，共 {cols} 列',
   'export.formatAs': '格式为',
   'export.exporting': '导出中...',
   'export.export': '导出',

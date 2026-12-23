@@ -17,7 +17,11 @@ pub fn diff_rows(table: &DataSyncTableResult) -> Vec<DataSyncRowChange> {
         .unwrap_or_default()
 }
 
-pub fn page_count(table: &DataSyncTableResult, rows: &[DataSyncRowChange], page_size: usize) -> usize {
+pub fn page_count(
+    table: &DataSyncTableResult,
+    rows: &[DataSyncRowChange],
+    page_size: usize,
+) -> usize {
     if server_paged(table) {
         let count = table.row_count.unwrap_or(rows.len());
         let size = table.page_size.unwrap_or(PAGE_SIZE).max(1);
@@ -66,7 +70,11 @@ pub fn max_cols(rows: &[DataSyncRowChange]) -> usize {
     })
 }
 
-pub fn is_empty_state(rows: &[DataSyncRowChange], table: &DataSyncTableResult, has_next_page: bool) -> bool {
+pub fn is_empty_state(
+    rows: &[DataSyncRowChange],
+    table: &DataSyncTableResult,
+    has_next_page: bool,
+) -> bool {
     rows.is_empty() && (!server_paged(table) || !has_next_page)
 }
 

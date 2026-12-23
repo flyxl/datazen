@@ -12,6 +12,7 @@ from pathlib import Path
 
 import run as native
 from offline import key
+from query_editor_assertions import sql_textbox_focused
 from scenarios import query_steps, tap, visible
 from sql_formatter import SqlFormatterJourneys, draft, formatted_chord, node
 
@@ -62,35 +63,45 @@ class FormatShortcutJourney(SqlFormatterJourneys, native.NativeJourneys):
         committed = settings.read_bytes()
         self.assertEqual(json.loads(committed), expected)
 
-        # Each replay below starts a fresh Native subprocess. Neither an
-        # invalid commit nor a valid draft canceled with Escape may write.
-        invalid = self.replay([*edit("Mod+NotAKey"), key(3.2, "Enter")], until=4.45)
-        self.expect_rendered(invalid, text=saved_display, within=CHIP)
-        self.expect_rendered(invalid, key="input", text="Mod+NotAKey", within=FIELD)
-        self.expect_rendered(invalid, text="Enter a valid shortcut (up to 64 bytes). The previous binding was kept.",
-                             within="settings-error")
-        self.assertEqual(settings.read_bytes(), committed)
-
+        # The React field saves normalized text without rejecting a chord it
+        # cannot route. Native keeps the same setting semantics; Escape still
+        # cancels a draft without touching the saved binding.
+        unknown = "Mod-NotAKey"
+        unknown_input = self.replay([*edit(unknown.replace("-", "+")), key(3.2, "Enter")], until=4.45)
+        unknown_display = "Cmd+NOTAKEY" if MACOS else "Ctrl+NOTAKEY"
+        self.expect_rendered(unknown_input, text=unknown_display, within=CHIP)
+        self.assertEqual(
+            json.loads(settings.read_bytes())["customKeymap"]["formatSql"], unknown,
+        )
+        unknown_bytes = settings.read_bytes()
         cancelled = self.replay([*edit(old_display), key(3.2, "Escape")], until=4.45)
-        self.expect_rendered(cancelled, text=saved_display, within=CHIP)
-        self.expect_rendered(cancelled, key="input", text=saved_display, within=FIELD)
+        self.expect_rendered(cancelled, text=unknown_display, within=CHIP)
+        self.expect_rendered(cancelled, key="input", text=unknown_display, within=FIELD)
         self.assertFalse(visible(cancelled, key="settings-error"))
-        self.assertEqual(settings.read_bytes(), committed)
+        self.assertEqual(settings.read_bytes(), unknown_bytes)
+
+        restored = self.replay([*edit("Mod+Alt+F8"), key(3.2, "Enter")], until=4.45)
+        self.expect_rendered(restored, text=saved_display, within=CHIP)
+        committed = settings.read_bytes()
 
         # No Run action in these replays. Focus the editor in a fresh
         # read-only SQLite session, prove the old binding is retired, then
         # issue only the new chord and compare the entire rendered draft.
         sql = "select  1;"
         formatted_sql = "SELECT\n  1;"
-        query = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql}]
+        query = query_steps(sql)[:-1]
         old_chord = formatted_chord(5.5, "k")
-        unchanged = self.replay([*query, old_chord], until=7.15)
-        self.assertEqual(draft(unchanged), sql)
-        self.assertTrue(node(unchanged, "sql-editor-scroll").get("focused"))
-        formatted = self.replay([*query, old_chord, saved_chord(7.3)], until=9.1)
+        retired_binding = self.replay([*query, old_chord], until=7.15)
+        # The retired explicit Format chord falls through to Native's stock
+        # Mod+Shift+K delete-line command; it must not format the draft.
+        self.assertEqual(draft(retired_binding), "")
+        self.assertTrue(sql_textbox_focused(retired_binding))
+        # Test the new binding on a fresh draft, unaffected by the stock
+        # delete-line command exercised above.
+        formatted = self.replay([*query, saved_chord(7.3)], until=9.1)
         self.assertEqual(draft(formatted), formatted_sql)
-        self.assertTrue(node(formatted, "sql-editor-scroll").get("focused"))
-        self._no_query_or_settings_write((unchanged, formatted), (settings, committed, db_before))
+        self.assertTrue(sql_textbox_focused(formatted))
+        self._no_query_or_settings_write((retired_binding, formatted), (settings, committed, db_before))
 
         # Clearing only this field inherits DBeaver's Format binding. The
         # execute override remains active/preserved; no other keys change.
@@ -123,6 +134,7 @@ def main():
     if not args.binary:
         parser.error("a Native executable with the local SQL formatter is required")
     native.BINARY = args.binary.resolve(strict=True)
+    native.ARTIFACTS = None
     if args.artifacts:
         native.ARTIFACTS = args.artifacts.resolve()
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)

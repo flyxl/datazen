@@ -1,17 +1,18 @@
 //! Save one widget and, when its SQL changes, bind a new immutable recipe.
 //! Existing workspaces and retained artifacts keep their original ownership.
 use super::{
-    FileDashboardStore, FileWorkflowStore, WidgetRecord, host_scope, native_chart_config as chart,
+    host_scope, native_chart_config as chart,
     native_widget_edit::{self, TitleLease},
+    FileDashboardStore, FileWorkflowStore, WidgetRecord,
 };
 use datazen::workflow::domain::{
     model::{WorkflowDefinition, WorkflowStep, WorkflowVisibility},
-    repository::{WorkflowDefinitionRepository, decode_definition},
+    repository::{decode_definition, WorkflowDefinitionRepository},
 };
 use datazen_ui_api::native_dashboard_widget_edit::{
-    EditReport, EditedReport, Error, Source, SqlSource, validate_title,
+    validate_title, EditReport, EditedReport, Error, Source, SqlSource,
 };
-use serde_json::value::{RawValue, to_raw_value};
+use serde_json::value::{to_raw_value, RawValue};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn editor_revision(row: &WidgetRecord) -> Option<String> {
@@ -26,14 +27,12 @@ pub(crate) fn source(definition: &WorkflowDefinition) -> Option<SqlSource> {
     {
         return None;
     }
-    let [
-        WorkflowStep::Query {
-            sql,
-            connection,
-            database,
-            ..
-        },
-    ] = definition.steps.as_slice()
+    let [WorkflowStep::Query {
+        sql,
+        connection,
+        database,
+        ..
+    }] = definition.steps.as_slice()
     else {
         return None;
     };

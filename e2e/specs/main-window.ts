@@ -130,6 +130,106 @@ describe('主窗口 / 统一工作区', () => {
     await browser.pause(300);
   });
 
+  it('Dark 主窗标题栏与路由在窄窗和常规尺寸下保持对齐', async () => {
+    const measure = async (route: string) =>
+      browser.execute((surfaceSelector: string) => {
+        const header = document.querySelector<HTMLElement>('header.bg-titlebar');
+        if (!header) throw new Error('main window title bar is missing');
+        const controls = Array.from(header.children).filter((child) => {
+          const element = child as HTMLElement;
+          return element.classList.contains('relative') && element.classList.contains('z-10');
+        }) as HTMLElement[];
+        const titleSlot = Array.from(header.children).find((child) =>
+          (child as HTMLElement).classList.contains('pointer-events-none'),
+        ) as HTMLElement | undefined;
+        const title = titleSlot?.firstElementChild as HTMLElement | null | undefined;
+        const surface = document.querySelector<HTMLElement>(surfaceSelector);
+        if (controls.length !== 2 || !title || !surface) {
+          throw new Error(`main shell is incomplete for ${surfaceSelector}`);
+        }
+        const box = (element: HTMLElement) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          };
+        };
+        return {
+          viewport: [window.innerWidth, window.innerHeight],
+          header: box(header),
+          title: box(title),
+          leftControls: box(controls[0]),
+          rightControls: box(controls[1]),
+          surface: box(surface),
+          dpr: window.devicePixelRatio,
+        };
+      }, route);
+
+    const expectChrome = async (surface: string, width: number, height: number) => {
+      const frame = await measure(surface);
+      expect(frame.viewport).toEqual([width, height]);
+      expect(frame.header.top).toBeCloseTo(0, 1);
+      expect(frame.header.height).toBeCloseTo(40, 1);
+      expect(Math.abs((frame.title.left + frame.title.right) / 2 - width / 2)).toBeLessThanOrEqual(
+        1,
+      );
+      expect(frame.title.left).toBeGreaterThanOrEqual(frame.leftControls.right - 1);
+      expect(frame.title.right).toBeLessThanOrEqual(frame.rightControls.left + 1);
+      return frame;
+    };
+
+    const expectFrame = async (surface: string, width: number, height: number) => {
+      const frame = await expectChrome(surface, width, height);
+      expect(frame.surface.top).toBeCloseTo(frame.header.bottom, 1);
+      expect(frame.surface.bottom).toBeCloseTo(height, 1);
+      console.info(`DARK_WIN_MAIN_LAYOUT ${JSON.stringify({ surface, ...frame })}`);
+    };
+
+    for (const [width, height] of [
+      [960, 640],
+      [1440, 900],
+    ] as const) {
+      await browser.setWindowSize(width, height);
+      await browser.waitUntil(
+        async () => {
+          const viewport = await browser.execute(() => [window.innerWidth, window.innerHeight]);
+          return viewport[0] === width && viewport[1] === height;
+        },
+        { timeout: 5000, timeoutMsg: `main window did not resize to ${width}x${height}` },
+      );
+      await $('[data-testid="connection-workspace-home"]').waitForDisplayed({ timeout: 10000 });
+      await expectFrame('[data-testid="connection-workspace-home"]', width, height);
+
+      await $('[data-testid="workspace-nav-workflow"]').click();
+      await $('[data-testid="workflow-workspace"]').waitForDisplayed({ timeout: 10000 });
+      await expectFrame('[data-testid="workflow-workspace"]', width, height);
+
+      await $('[data-testid="workspace-nav-dashboard"]').click();
+      await $('[data-testid="dashboard-panel"]').waitForDisplayed({ timeout: 10000 });
+      await expectFrame('[data-testid="dashboard-panel"]', width, height);
+
+      await $('[data-testid="workspace-nav-workspace-pages"]').click();
+      await $('[data-testid="workspace-empty"]').waitForDisplayed({ timeout: 10000 });
+      await expectChrome('[data-testid="workspace-empty"]', width, height);
+
+      await $('[data-testid="workspace-nav-extensions"]').click();
+      await $('[data-testid="extension-management-page"]').waitForDisplayed({ timeout: 10000 });
+      await expectChrome('[data-testid="extension-management-page"]', width, height);
+
+      await $('[data-testid="workspace-nav-settings"]').click();
+      await $('[data-testid="settings-page"]').waitForDisplayed({ timeout: 10000 });
+      await expectFrame('[data-testid="settings-page"]', width, height);
+      await $('header.bg-titlebar [data-testid="settings-back"]').click();
+      await expect(await $('[data-testid="workspace-nav-settings"]')).toBeFocused();
+      await $('[data-testid="workspace-nav-databases"]').click();
+      await $('[data-testid="connection-workspace-home"]').waitForDisplayed({ timeout: 10000 });
+    }
+  });
+
   it('双击连接应在同一主窗口显示连接工具栏', async () => {
     await connectSeededPgInWorkspace();
     const newQueryBtn = await waitForNewQueryButton();

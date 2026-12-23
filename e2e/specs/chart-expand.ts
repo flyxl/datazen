@@ -1,5 +1,15 @@
 import { expect, browser, $, $$ } from '@wdio/globals';
-import { openConnectionWindow, closeExtraWindows, executeSQL, openQueryTab } from '../helpers.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  openConnectionWindow,
+  closeExtraWindows,
+  executeSQL,
+  injectDialogPath,
+  openQueryTab,
+  resetDialogQueue,
+} from '../helpers.js';
 
 describe('图表放大功能 (CHART-EXPAND)', () => {
   let mainWindow: string;
@@ -103,5 +113,31 @@ describe('图表放大功能 (CHART-EXPAND)', () => {
     const expandBtn = await $('button[title="放大显示"]');
     const exists = await expandBtn.isExisting();
     expect(exists).toBe(false);
+  });
+
+  it('图表放大视图通过 Host 保存对话框实际写出 SVG', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'datazen-query-chart-export-'));
+    const svgPath = path.join(directory, 'query-chart.svg');
+    try {
+      await resetDialogQueue();
+      await executeSQL('SELECT category, amount FROM e2e_chart_test ORDER BY category');
+      await (await $('button*=图表')).click();
+      await $('[class*="recharts-wrapper"]').waitForExist({ timeout: 10000 });
+      await (await $('button[title="放大显示"]')).click();
+      await $('span*=图表预览').waitForDisplayed({ timeout: 5000 });
+
+      await injectDialogPath(svgPath);
+      await (await $('button*=SVG')).click();
+      await browser.waitUntil(() => fs.existsSync(svgPath) && fs.statSync(svgPath).size > 32, {
+        timeout: 15000,
+        timeoutMsg: 'SVG chart export did not write a file',
+      });
+      const svg = fs.readFileSync(svgPath, 'utf8');
+      expect(svg).toContain('<svg');
+      expect(svg).toContain('Alpha');
+    } finally {
+      await resetDialogQueue();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

@@ -7,31 +7,60 @@ interface ContextMenuStore {
   x: number;
   y: number;
   items: NativeMenuItemDef[];
-  show: (items: NativeMenuItemDef[], pos: { x: number; y: number }) => void;
-  hide: () => void;
+  returnFocusTarget: HTMLElement | null;
+  focusTransferItemIds: string[];
+  show: (
+    items: NativeMenuItemDef[],
+    pos: { x: number; y: number },
+    returnFocusTarget?: HTMLElement,
+    options?: { focusTransferItemIds?: readonly string[] },
+  ) => void;
+  hide: (options?: { restoreFocus?: boolean }) => void;
 }
 
-export const useContextMenuStore = create<ContextMenuStore>((set) => ({
+export const useContextMenuStore = create<ContextMenuStore>((set, get) => ({
   open: false,
   x: 0,
   y: 0,
   items: [],
-  show: (items, pos) => {
+  returnFocusTarget: null,
+  focusTransferItemIds: [],
+  show: (items, pos, returnFocusTarget, options) => {
     const normalized = normalizeNativeMenuItems(items);
     if (normalized.length === 0) {
-      set({ open: false, items: [] });
+      set({ open: false, items: [], returnFocusTarget: null, focusTransferItemIds: [] });
       return;
     }
-    set({ open: true, x: pos.x, y: pos.y, items: normalized });
+    set({
+      open: true,
+      x: pos.x,
+      y: pos.y,
+      items: normalized,
+      returnFocusTarget: returnFocusTarget ?? null,
+      focusTransferItemIds: [...(options?.focusTransferItemIds ?? [])],
+    });
   },
-  hide: () => set({ open: false, items: [] }),
+  hide: (options) => {
+    const target = get().returnFocusTarget;
+    set({ open: false, items: [], returnFocusTarget: null, focusTransferItemIds: [] });
+    if (options?.restoreFocus && target?.isConnected) {
+      // The menu owns the current focus while it is open. Restoring before the
+      // store update lets WebKit move focus back to body as the portal unmounts.
+      // Defer until React has removed the menu so the trigger remains focused.
+      window.setTimeout(() => {
+        if (target.isConnected) target.focus({ preventScroll: true });
+      }, 0);
+    }
+  },
 }));
 
 export function showWebContextMenu(
   items: NativeMenuItemDef[],
   pos: { x: number; y: number },
+  returnFocusTarget?: HTMLElement,
+  options?: { focusTransferItemIds?: readonly string[] },
 ): void {
-  useContextMenuStore.getState().show(items, pos);
+  useContextMenuStore.getState().show(items, pos, returnFocusTarget, options);
 }
 
 // Inject the web-menu mount point into @datazen/driver-sdk so host and

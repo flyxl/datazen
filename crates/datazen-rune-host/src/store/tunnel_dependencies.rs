@@ -13,9 +13,24 @@ pub(crate) fn existing_reference_read_lock(path: &Path) -> Option<File> {
     Some(lock)
 }
 
-fn same_profile_snapshot(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
-    (left.dev(), left.ino(), left.len(), left.mtime(), left.mtime_nsec(), left.ctime(), left.ctime_nsec())
-        == (right.dev(), right.ino(), right.len(), right.mtime(), right.mtime_nsec(), right.ctime(), right.ctime_nsec())
+pub(super) fn same_profile_snapshot(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
+    (
+        left.dev(),
+        left.ino(),
+        left.len(),
+        left.mtime(),
+        left.mtime_nsec(),
+        left.ctime(),
+        left.ctime_nsec(),
+    ) == (
+        right.dev(),
+        right.ino(),
+        right.len(),
+        right.mtime(),
+        right.mtime_nsec(),
+        right.ctime(),
+        right.ctime_nsec(),
+    )
 }
 
 /// Strict local inspection parser only. A bounded buffer and serde_json's
@@ -25,11 +40,16 @@ pub(crate) fn read_unique_inspection_json(reader: impl std::io::Read) -> Option<
     use std::io::Read as _;
     const MAX_INSPECTION_BYTES: u64 = 4 * 1024 * 1024;
     let mut bytes = Vec::new();
-    reader.take(MAX_INSPECTION_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    reader
+        .take(MAX_INSPECTION_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
     if u64::try_from(bytes.len()).ok()? > MAX_INSPECTION_BYTES {
         return None;
     }
-    serde_json::from_slice::<UniqueJson>(&bytes).ok().map(|parsed| parsed.0)
+    serde_json::from_slice::<UniqueJson>(&bytes)
+        .ok()
+        .map(|parsed| parsed.0)
 }
 
 struct UniqueJson(serde_json::Value);
@@ -58,7 +78,8 @@ impl<'de> serde::Deserialize<'de> for UniqueJson {
                 Ok(UniqueJson(value.into()))
             }
             fn visit_f64<E: Error>(self, value: f64) -> Result<UniqueJson, E> {
-                serde_json::Number::from_f64(value).map(|n| UniqueJson(Value::Number(n)))
+                serde_json::Number::from_f64(value)
+                    .map(|n| UniqueJson(Value::Number(n)))
                     .ok_or_else(|| E::custom("invalid JSON number"))
             }
             fn visit_str<E: Error>(self, value: &str) -> Result<UniqueJson, E> {
@@ -95,7 +116,7 @@ pub(crate) enum TunnelDependencies {
     Unverified,
 }
 
-fn canonical_id(id: &str) -> bool {
+pub(super) fn canonical_id(id: &str) -> bool {
     !id.is_empty() && id.trim() == id && !id.chars().any(char::is_control)
 }
 
@@ -127,24 +148,32 @@ impl FileConnectionRepository {
     /// contended, missing or replaced input is not an empty catalog.
     pub(crate) fn native_tunnel_dependencies(&self, tunnel: &str) -> TunnelDependencies {
         fn snapshot(repo: &FileConnectionRepository, tunnel: &str) -> Option<TunnelDependencies> {
-            if !canonical_id(tunnel) { return None; }
+            if !canonical_id(tunnel) {
+                return None;
+            }
             let _lock = existing_reference_read_lock(&repo.path)?;
             let file = open_delete_store_file(&repo.path).ok()??;
             let stamp = file.metadata().ok()?;
             let value = read_unique_inspection_json(&file)?;
             // Missing arrays or a legacy/ambiguous alternate reference field
             // cannot prove that the authenticated Native profile scope is empty.
-            if value.get("connections")?.as_array()?.iter().any(|row| row.get("tunnel_id").is_some()) {
+            if value
+                .get("connections")?
+                .as_array()?
+                .iter()
+                .any(|row| row.get("tunnel_id").is_some())
+            {
                 return None;
             }
             let store = serde_json::from_value(value).ok()?;
             let current = open_delete_store_file(&repo.path).ok()??;
-            if !same_profile_snapshot(&stamp, &current.metadata().ok()?) { return None; }
+            if !same_profile_snapshot(&stamp, &current.metadata().ok()?) {
+                return None;
+            }
             Some(evaluate(&store, tunnel))
         }
         snapshot(self, tunnel).unwrap_or(TunnelDependencies::Unverified)
     }
-
 }
 
 #[cfg(test)]
@@ -174,7 +203,10 @@ mod tests {
             r#"{"connections":[],"connections":[]}"#,
         ] {
             std::fs::write(&path, raw).unwrap();
-            assert_eq!(repo.native_tunnel_dependencies("ticket"), TunnelDependencies::Unverified);
+            assert_eq!(
+                repo.native_tunnel_dependencies("ticket"),
+                TunnelDependencies::Unverified
+            );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
         }
     }
@@ -182,7 +214,10 @@ mod tests {
     #[test]
     fn private_inspection_parser_keeps_json_values_and_refuses_over_budget() {
         let raw = br#"{"fixtures":[null,true,0,-8,1.25,"string",{"unique":"yes"}]}"#;
-        assert_eq!(read_unique_inspection_json(&raw[..]), serde_json::from_slice::<Value>(raw).ok());
+        assert_eq!(
+            read_unique_inspection_json(&raw[..]),
+            serde_json::from_slice::<Value>(raw).ok()
+        );
         assert!(read_unique_inspection_json(&vec![b' '; 4 * 1024 * 1024 + 1][..]).is_none());
     }
 
@@ -196,22 +231,38 @@ mod tests {
             data
         };
         let repo = FileConnectionRepository::open(&path).unwrap();
-        assert_eq!(repo.native_tunnel_dependencies("fixture-tunnel"), TunnelDependencies::Unverified);
+        assert_eq!(
+            repo.native_tunnel_dependencies("fixture-tunnel"),
+            TunnelDependencies::Unverified
+        );
 
-        let bytes = write(json!({"connections": [profile("row", json!("other-id"))], "preserve": true}));
+        let bytes =
+            write(json!({"connections": [profile("row", json!("other-id"))], "preserve": true}));
         let sidecar = path.with_added_extension("lock");
-        assert_eq!(repo.native_tunnel_dependencies("fixture-tunnel"), TunnelDependencies::Unverified);
+        assert_eq!(
+            repo.native_tunnel_dependencies("fixture-tunnel"),
+            TunnelDependencies::Unverified
+        );
         assert!(!sidecar.exists());
         let writer = std::fs::File::create(&sidecar).unwrap();
         writer.lock().unwrap();
-        assert_eq!(repo.native_tunnel_dependencies("fixture-tunnel"), TunnelDependencies::Unverified);
+        assert_eq!(
+            repo.native_tunnel_dependencies("fixture-tunnel"),
+            TunnelDependencies::Unverified
+        );
         writer.unlock().unwrap();
 
-        assert_eq!(repo.native_tunnel_dependencies("fixture-tunnel"), TunnelDependencies::NoReferencesInNativeStore);
+        assert_eq!(
+            repo.native_tunnel_dependencies("fixture-tunnel"),
+            TunnelDependencies::NoReferencesInNativeStore
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
         let bytes = write(json!({"connections": [profile("row", json!("fixture-tunnel"))]}));
-        assert_eq!(repo.native_tunnel_dependencies("fixture-tunnel"), TunnelDependencies::Referenced);
+        assert_eq!(
+            repo.native_tunnel_dependencies("fixture-tunnel"),
+            TunnelDependencies::Referenced
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
         for data in [
@@ -222,9 +273,15 @@ mod tests {
             json!({"connections":[{"id":"row","name":"Synthetic","databaseType":"sqlite","tunnel_id":"fixture-tunnel"}]}),
         ] {
             let bytes = write(data);
-            assert_eq!(repo.native_tunnel_dependencies("fixture-tunnel"), TunnelDependencies::Unverified);
+            assert_eq!(
+                repo.native_tunnel_dependencies("fixture-tunnel"),
+                TunnelDependencies::Unverified
+            );
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
         }
-        assert_eq!(repo.native_tunnel_dependencies(""), TunnelDependencies::Unverified);
+        assert_eq!(
+            repo.native_tunnel_dependencies(""),
+            TunnelDependencies::Unverified
+        );
     }
 }

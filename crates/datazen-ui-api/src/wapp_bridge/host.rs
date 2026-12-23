@@ -10,15 +10,15 @@ pub trait WappBridgeHost {
 
     fn theme_snapshot(&self) -> ThemeSnapshot;
 
-    fn load_connections(&self) -> Vec<ConnectionConfigLike>;
+    fn load_connections(&self) -> Result<Vec<ConnectionConfigLike>, String>;
 
     fn active_connection_id(&self) -> Option<String>;
 
-    fn storage_get(&self, wapp_id: &str, key: &str) -> Option<Value>;
+    fn storage_get(&self, wapp_id: &str, key: &str) -> Result<Option<Value>, String>;
 
-    fn storage_set(&mut self, wapp_id: &str, key: &str, value: Value);
+    fn storage_set(&mut self, wapp_id: &str, key: &str, value: Value) -> Result<(), String>;
 
-    fn storage_remove(&mut self, wapp_id: &str, key: &str);
+    fn storage_remove(&mut self, wapp_id: &str, key: &str) -> Result<(), String>;
 
     fn execute_driver_command(
         &self,

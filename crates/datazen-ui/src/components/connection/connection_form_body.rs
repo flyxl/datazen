@@ -254,7 +254,14 @@ fn input_field<S: 'static>(
         .pad_x(10.0)
         .radius(k.radius.sm)
         .fill(k.c.surface_base)
-        .border(1.0, if error { k.c.danger.border } else { k.c.border_base });
+        .border(
+            1.0,
+            if error {
+                k.c.danger.border
+            } else {
+                k.c.border_base
+            },
+        );
     if let Some(ph) = placeholder {
         field = field.placeholder(ph);
     }
@@ -287,7 +294,11 @@ fn field_block(
         .grow(1.0)
         .min_w(210.0)
         .gap(4.0)
-        .child(Label::new(format!("{key}-label"), label).required(required).build(dark))
+        .child(
+            Label::new(format!("{key}-label"), label)
+                .required(required)
+                .build(dark),
+        )
         .child(field);
     if let Some((error_key, message)) = error {
         block = block.child(
@@ -333,10 +344,7 @@ impl<S: 'static> ConnectionFormBody<S> {
 
     /// Accessor for the mutable VM in `S`. Without it every text field is
     /// inert (see [`input_field`]).
-    pub fn on_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut FormBodyVm + 'static,
-    ) -> Self {
+    pub fn on_vm(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut FormBodyVm + 'static) -> Self {
         self.on_vm = Some(Rc::new(f));
         self
     }
@@ -349,17 +357,20 @@ impl<S: 'static> ConnectionFormBody<S> {
     /// Forward `FileConnectionFields` presses (path browse and ADB flow) to the
     /// host, which owns the injected [`crate::components::connection::file_connection_fields::FileFieldsPort`].
     #[allow(dead_code)] // wired by the connection form host (not landed).
-    pub fn on_file_fields(
-        mut self,
-        f: impl Fn(&mut S, FileFieldsAction) + 'static,
-    ) -> Self {
+    pub fn on_file_fields(mut self, f: impl Fn(&mut S, FileFieldsAction) + 'static) -> Self {
         self.on_file_fields = Some(Rc::new(f));
         self
     }
 
     /// Builds the whole body, pushing any open select listboxes into `layer`.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
-        let ConnectionFormBody { vm, onboarding_width, on_vm, on_action, on_file_fields } = self;
+        let ConnectionFormBody {
+            vm,
+            onboarding_width,
+            on_vm,
+            on_action,
+            on_file_fields,
+        } = self;
         let k = kit(dark);
         let name_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.name);
         let host_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.host);
@@ -384,13 +395,20 @@ impl<S: 'static> ConnectionFormBody<S> {
 
         // React line 36: the name block is `md:col-span-2`.
         grid = grid.child(
-            col().key("new-conn-name-block").w_full().gap(if onboarding_width.is_some() { 2.0 } else { 4.0 })
+            col()
+                .key("new-conn-name-block")
+                .w_full()
+                .gap(if onboarding_width.is_some() { 2.0 } else { 4.0 })
                 .child(
                     Label::new("new-conn-name-label", t("newConn.connName"))
                         .required(true)
                         .build(dark),
                 )
-                .child(if onboarding_width.is_some() { name_field.h(40.0) } else { name_field }),
+                .child(if onboarding_width.is_some() {
+                    name_field.h(40.0)
+                } else {
+                    name_field
+                }),
         );
 
         // React lines 47-75: database type + group selects when requested.
@@ -402,7 +420,10 @@ impl<S: 'static> ConnectionFormBody<S> {
                 .current(Some(vm.database_type.as_str()))
                 .label(t("newConn.dbType"))
                 .open(vm.open_select == Some(FormSelect::DbType))
-                .on_toggle(press(&on_action, FormAction::OpenSelect(Some(FormSelect::DbType))))
+                .on_toggle(press(
+                    &on_action,
+                    FormAction::OpenSelect(Some(FormSelect::DbType)),
+                ))
                 .on_close(press(&on_action, FormAction::OpenSelect(None)));
             let f = on_action.clone();
             db_sel = db_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
@@ -421,10 +442,8 @@ impl<S: 'static> ConnectionFormBody<S> {
             );
 
             // React builds `noGroup` + the three preset groups.
-            let mut group_options: Vec<(String, String)> = vec![(
-                String::new(),
-                t("newConn.noGroup").to_owned(),
-            )];
+            let mut group_options: Vec<(String, String)> =
+                vec![(String::new(), t("newConn.noGroup").to_owned())];
             group_options.extend(
                 PRESET_GROUPS
                     .iter()
@@ -437,7 +456,10 @@ impl<S: 'static> ConnectionFormBody<S> {
                 .current(Some(vm.group.as_str()))
                 .label(t("newConn.group"))
                 .open(vm.open_select == Some(FormSelect::Group))
-                .on_toggle(press(&on_action, FormAction::OpenSelect(Some(FormSelect::Group))))
+                .on_toggle(press(
+                    &on_action,
+                    FormAction::OpenSelect(Some(FormSelect::Group)),
+                ))
                 .on_close(press(&on_action, FormAction::OpenSelect(None)));
             let f = on_action.clone();
             group_sel = group_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
@@ -507,13 +529,15 @@ impl<S: 'static> ConnectionFormBody<S> {
                     let edit = edit.clone();
                     file_fields = file_fields.database_edit(move |s: &mut S| edit(s));
                 }
-                let filter_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.file_fields.package_filter);
+                let filter_edit =
+                    field_edit(on_vm.as_ref(), |vm| &mut vm.file_fields.package_filter);
                 if let Some(edit) = filter_edit {
                     file_fields = file_fields.filter_edit(move |s: &mut S| edit(s));
                 }
                 if let Some(handler) = on_file_fields.as_ref() {
                     let handler = handler.clone();
-                    file_fields = file_fields.on_action(move |s: &mut S, action| handler(s, action));
+                    file_fields =
+                        file_fields.on_action(move |s: &mut S, action| handler(s, action));
                 }
                 fields = fields.child(file_fields.build(dark, layer));
             }
@@ -529,7 +553,11 @@ impl<S: 'static> ConnectionFormBody<S> {
                     username_edit.clone(),
                     password_edit.clone(),
                 )
-                .database_field(Some(index_field(database_edit.as_ref(), &vm.database, dark)))
+                .database_field(Some(index_field(
+                    database_edit.as_ref(),
+                    &vm.database,
+                    dark,
+                )))
                 .onboarding_width(onboarding_width)
                 .host_placeholder(host_placeholder)
                 .database_placeholder(database_placeholder)

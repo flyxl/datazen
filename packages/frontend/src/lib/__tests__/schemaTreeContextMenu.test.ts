@@ -85,6 +85,19 @@ describe('buildSchemaTreeContextMenuItems', () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
+  it('omits supported actions when their label is empty', () => {
+    const items = buildSchemaTreeContextMenuItems({
+      kind: 'table',
+      labels: { ...labels, focusEr: '' },
+      handlers: { onFocusEr: vi.fn(), onTruncate: vi.fn(), onDrop: vi.fn() },
+      showErFocus: true,
+      readOnly: false,
+    });
+
+    expect(ids(items)).not.toContain('focus-er');
+    expect(items.every((item) => item.kind !== 'item' || item.label.trim().length > 0)).toBe(true);
+  });
+
   it('builds table menu with generate-sql submenu when handlers are provided', () => {
     const onGenerateSelect = vi.fn();
     const onGenerateInsert = vi.fn();

@@ -41,7 +41,7 @@ describe('TitleBar', () => {
     configurePlatform({
       services: {} as never,
       windows: {
-        openSingletonWindow: () => undefined,
+        openSingletonWindow: async () => undefined,
         openMultiInstanceWindow: () => undefined,
         focusMainWindow: async () => undefined,
         hasOpenChildWindows: async () => false,
@@ -71,6 +71,28 @@ describe('TitleBar', () => {
 
     const leftContainer = screen.getByTestId('settings-back').parentElement;
     expect(leftContainer).toHaveClass('pl-[78px]');
+  });
+
+  it('reserves the wider control area equally on both sides of the title', () => {
+    const measure = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const width = this.querySelector('[data-testid="left-control"]') ? 110 : 46;
+        return new DOMRect(0, 0, width, 40);
+      });
+    try {
+      render(
+        <TitleBar
+          title="Connections"
+          leftContent={<button data-testid="left-control">Back</button>}
+          rightContent={<button>Theme</button>}
+        />,
+      );
+
+      expect(screen.getByText('Connections').parentElement).toHaveStyle({ paddingInline: '110px' });
+    } finally {
+      measure.mockRestore();
+    }
   });
 
   it('syncs fullscreen on mount and switches to pl-3 padding when fullscreen', async () => {

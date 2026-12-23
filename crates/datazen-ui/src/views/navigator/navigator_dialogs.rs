@@ -22,7 +22,7 @@ use crate::components::connection::object_filter_dialog::{
     ObjectFilterAction, ObjectFilterDialog, ObjectFilterPrefs, ObjectFilterVm,
 };
 use crate::i18n::t;
-use crate::ui::dialog::{Dialog, focused_enter};
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
@@ -64,7 +64,10 @@ pub enum NavigatorDialogsAction {
     CloseNewGroup,
     AddGroup(String),
     CloseRename,
-    RenameGroup { old: String, new: String },
+    RenameGroup {
+        old: String,
+        new: String,
+    },
     CloseObjectFilter,
     /// React's `onSave`: `saveConnection(config)` then `refreshConnection(id)`.
     SaveObjectFilter(ObjectFilterPrefs),
@@ -76,7 +79,10 @@ type FilterFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm>;
 pub(super) type DismissTx<S> = Rc<dyn Fn(&mut S, &mut rune::Tx)>;
 pub(super) type RenameActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx, NavigatorDialogsAction)>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: NavigatorDialogsAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: NavigatorDialogsAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -141,10 +147,17 @@ fn folder_button<S: 'static>(
     let on_key = activate.clone();
     let label_text = label.to_owned();
     let button = Button::new(label)
-        .variant(if primary { ButtonVariant::Submit } else { ButtonVariant::GhostMuted })
+        .variant(if primary {
+            ButtonVariant::Submit
+        } else {
+            ButtonVariant::GhostMuted
+        })
         .control_size(ControlSize::Large)
         .label_with(move |_, ink| {
-            rune::text(label_text).key("label").font(rune::TextStyle::new(13.0, 600.0).lh(20.0)).color(ink)
+            rune::text(label_text)
+                .key("label")
+                .font(rune::TextStyle::new(13.0, 600.0).lh(20.0))
+                .color(ink)
         })
         .on_press_tx(activate)
         .build(k)
@@ -168,7 +181,10 @@ fn folder_dialog(key: &str, title: &str) -> Dialog {
 
 fn folder_name_field<'a>(key: &str, edit: &'a TextEdit, k: &rune_kit::Kit) -> TextField<'a> {
     TextField::new(format!("{key}-input"), edit)
-        .text_style(rune::TextStyle { size: 14.0, ..k.ty.mono })
+        .text_style(rune::TextStyle {
+            size: 14.0,
+            ..k.ty.mono
+        })
         .height(40.0)
         .grow()
         .pad_x(12.0)
@@ -190,7 +206,17 @@ pub fn build<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    build_report(vm, new_group_edit, rename_edit, filter_vm, on_action, confirm_dialogs, dark, layer, None)
+    build_report(
+        vm,
+        new_group_edit,
+        rename_edit,
+        filter_vm,
+        on_action,
+        confirm_dialogs,
+        dark,
+        layer,
+        None,
+    )
 }
 
 pub(crate) fn build_report<S: 'static>(
@@ -204,8 +230,19 @@ pub(crate) fn build_report<S: 'static>(
     layer: &mut Vec<El>,
     notice: Option<&str>,
 ) {
-    build_report_with_folder_focus(vm, new_group_edit, rename_edit, filter_vm,
-        on_action, confirm_dialogs, dark, layer, notice, None, None)
+    build_report_with_folder_focus(
+        vm,
+        new_group_edit,
+        rename_edit,
+        filter_vm,
+        on_action,
+        confirm_dialogs,
+        dark,
+        layer,
+        notice,
+        None,
+        None,
+    )
 }
 
 pub(super) fn build_report_with_folder_focus<S: 'static>(
@@ -244,9 +281,16 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
         field = field.on_submit(move |s: &mut S, _tx: &mut rune::Tx| submit(s));
         let no_action = None;
         let mut cancel = footer(
-            k, &format!("{NEW_GROUP}-cancel"), t("common.cancel"),
-            if new_dismiss.is_some() { &no_action } else { &on_action },
-            NavigatorDialogsAction::CloseNewGroup, false,
+            k,
+            &format!("{NEW_GROUP}-cancel"),
+            t("common.cancel"),
+            if new_dismiss.is_some() {
+                &no_action
+            } else {
+                &on_action
+            },
+            NavigatorDialogsAction::CloseNewGroup,
+            false,
         );
         if let Some(dismiss) = new_dismiss.clone() {
             let keyboard_dismiss = dismiss.clone();
@@ -256,12 +300,19 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
                 move |state, tx| keyboard_dismiss(state, tx),
             );
         }
-        let field = field.build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus);
+        let field = field
+            .build(dark)
+            .focus_within_ring(1.0, -1.0, k.c.border_focus);
         let dialog = folder_dialog(NEW_GROUP, t("common.newGroup"))
             .child(if let Some(msg) = notice {
-                rune::col().w_full().gap(4.0).child(field)
-                    .child(rune::text(msg.to_owned()).key("navigator-folder-status").wrap())
-            } else { field })
+                rune::col().w_full().gap(4.0).child(field).child(
+                    rune::text(msg.to_owned())
+                        .key("navigator-folder-status")
+                        .wrap(),
+                )
+            } else {
+                field
+            })
             .footer(cancel)
             .footer(footer_actions(
                 k,
@@ -275,10 +326,14 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
                 true,
             ));
         if let Some(dismiss) = new_dismiss.as_ref().cloned() {
-            dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| dismiss(state, tx)).build(k, layer);
+            dialog
+                .on_close_tx_with_focused_enter(move |state: &mut S, tx| dismiss(state, tx))
+                .build(k, layer);
         } else {
             let close = emit(&on_action, NavigatorDialogsAction::CloseNewGroup);
-            dialog.on_close_tx_with_focused_enter(move |state, _tx| close(state)).build(k, layer);
+            dialog
+                .on_close_tx_with_focused_enter(move |state, _tx| close(state))
+                .build(k, layer);
         }
     }
 
@@ -314,12 +369,19 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
         let close = move |state: &mut S, tx: &mut Tx| {
             dispatch(state, tx, NavigatorDialogsAction::CloseRename);
         };
-        let field = field.build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus);
+        let field = field
+            .build(dark)
+            .focus_within_ring(1.0, -1.0, k.c.border_focus);
         folder_dialog(RENAME_GROUP, t("main.ctx.renameGroup"))
             .child(if let Some(msg) = notice {
-                rune::col().w_full().gap(4.0).child(field)
-                    .child(rune::text(msg.to_owned()).key("navigator-folder-status").wrap())
-            } else { field })
+                rune::col().w_full().gap(4.0).child(field).child(
+                    rune::text(msg.to_owned())
+                        .key("navigator-folder-status")
+                        .wrap(),
+                )
+            } else {
+                field
+            })
             .footer(folder_button(
                 k,
                 &format!("{RENAME_GROUP}-cancel"),
@@ -382,7 +444,6 @@ fn rename_group_action(old: &str, new: &str) -> Option<NavigatorDialogsAction> {
         })
     }
 }
-
 
 #[cfg(test)]
 #[path = "navigator_folder_focus_tests.rs"]

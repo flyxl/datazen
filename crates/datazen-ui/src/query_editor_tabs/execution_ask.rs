@@ -14,15 +14,19 @@ use crate::{
 };
 
 mod plan;
-use plan::{display_lines, entry, plan, supports_exact_ranges, Entry, OneShot};
 pub(crate) use plan::canonical_ranges;
+use plan::{display_lines, entry, plan, supports_exact_ranges, Entry, OneShot};
 
 pub(crate) const RUN_KEY: &str = "sql-run";
 pub(crate) const STRATEGY_KEY: &str = "editor-execution-strategy-button";
 const CLOSE_KEY: &str = "execution-strategy-ask-modal-close";
 
 #[derive(Clone, Copy)]
-pub(crate) enum Opener { Toolbar, Editor, Results(u32) }
+pub(crate) enum Opener {
+    Toolbar,
+    Editor,
+    Results(u32),
+}
 
 #[derive(Default)]
 pub(super) struct Ask {
@@ -31,7 +35,9 @@ pub(super) struct Ask {
 }
 
 impl Ask {
-    pub(super) fn clear(&mut self) { self.pending.clear(); }
+    pub(super) fn clear(&mut self) {
+        self.pending.clear();
+    }
 }
 
 /// The physical SQL route and its exact attachment at chooser/bypass time.
@@ -62,7 +68,8 @@ impl Pending {
     fn owns(&self, s: &AppState) -> bool {
         self.same_focus_owner(s)
             && s.query_ask_enabled()
-            && s.query_loading.is_none() && s.native_query.is_none()
+            && s.query_loading.is_none()
+            && s.native_query.is_none()
             && s.sql.composition().is_none()
             && s.query_generation == self.generation
             && s.query_supports_ask_ranges()
@@ -88,7 +95,7 @@ impl Pending {
 }
 
 impl AppState {
-    pub(super) fn query_ask_owner(&self) -> Option<AskOwner> {
+    pub(crate) fn query_ask_owner(&self) -> Option<AskOwner> {
         if self.connect_loading.is_some() || !self.query_editor_matches_connection() {
             return None;
         }
@@ -114,12 +121,17 @@ impl AppState {
         self.query_ask_owner().is_some() && self.query_supports_ask_ranges()
     }
 
-    pub(crate) fn query_ask_enabled(&self) -> bool { self.query_editor_tabs.execution_ask.enabled }
+    pub(crate) fn query_ask_enabled(&self) -> bool {
+        self.query_editor_tabs.execution_ask.enabled
+    }
 
     pub(crate) fn toggle_query_ask(&mut self) {
         if (self.query_ask_enabled() || self.query_ask_available())
-            && self.query_loading.is_none() && self.native_query.is_none()
-            && self.query_editor_viewport().is_some_and(|o| o.owns_current_query(self))
+            && self.query_loading.is_none()
+            && self.native_query.is_none()
+            && self
+                .query_editor_viewport()
+                .is_some_and(|o| o.owns_current_query(self))
         {
             let next = !self.query_ask_enabled();
             self.query_editor_tabs.execution_ask.enabled = next;
@@ -131,30 +143,53 @@ impl AppState {
         let Some((_, old)) = self.query_editor_tabs.execution_ask.pending.current() else {
             return false;
         };
-        if old.owns(self) { return false; }
+        if old.owns(self) {
+            return false;
+        }
         let restore = old.same_focus_owner(self) && ask_controls_focused(tx);
         let opener = old.opener;
         self.query_editor_tabs.execution_ask.clear();
-        if restore { self.restore_ask_opener(tx, opener); }
+        if restore {
+            self.restore_ask_opener(tx, opener);
+        }
         true
     }
 
     pub(crate) fn request_query_run_ask(&mut self, tx: &mut Tx, opener: Opener) {
         // A late Run racing a stale prompt must not start a new execution.
-        if self.query_review_pending() || self.retire_stale_query_ask(tx) || self.query_editor_tabs.execution_ask.pending.current().is_some() {
+        if self.query_review_pending()
+            || self.retire_stale_query_ask(tx)
+            || self
+                .query_editor_tabs
+                .execution_ask
+                .pending
+                .current()
+                .is_some()
+        {
             return;
         }
-        let draft = self.query_editor_viewport().filter(|owner| owner.owns_current_query(self));
+        let draft = self
+            .query_editor_viewport()
+            .filter(|owner| owner.owns_current_query(self));
         let owner = self.query_ask_owner();
-        let ready = draft.is_some() && owner.is_some() && self.query_supports_ask_ranges()
-            && self.query_loading.is_none() && self.native_query.is_none()
-            && self.sql.composition().is_none() && !self.database_row_er_foreground();
+        let ready = draft.is_some()
+            && owner.is_some()
+            && self.query_supports_ask_ranges()
+            && self.query_loading.is_none()
+            && self.native_query.is_none()
+            && self.sql.composition().is_none()
+            && !self.database_row_er_foreground();
         match entry(self.query_ask_enabled(), ready) {
-            Entry::Current => { self.run_query_from(tx, opener); return; }
+            Entry::Current => {
+                self.run_query_from(tx, opener);
+                return;
+            }
             Entry::Refuse => return,
             Entry::Ask => {}
         }
-        let (Some(draft), Some(owner)) = (draft, owner) else { return; };
+        let (Some(draft), Some(owner)) = (draft, owner) else {
+            return;
+        };
         // Keep the existing single-selection restriction for ordinary Run.
         if self.sql.has_query_execution_selection() {
             self.run_query_ask_canonical(owner, tx, opener);
@@ -164,16 +199,32 @@ impl AppState {
         let selection = self.sql.selection().clone();
         let ranges = match canonical_ranges(&doc, self.desktop.editor_statement_ranges(&doc)) {
             Ok(ranges) => ranges,
-            Err(error) => { self.query_action_notice(error); return; }
+            Err(error) => {
+                self.query_action_notice(error);
+                return;
+            }
         };
         let current = match plan(&doc, &ranges, selection.main().head) {
             Ok(Some(current)) => current,
-            Ok(None) => { self.run_query_ask_canonical(owner, tx, opener); return; }
+            Ok(None) => {
+                self.run_query_ask_canonical(owner, tx, opener);
+                return;
+            }
             Err(()) => return,
         };
-        let pending = Pending { draft, owner, generation: self.query_generation,
-            doc, selection, current, count: ranges.len() as u32, opener };
-        if !pending.owns(self) { return; }
+        let pending = Pending {
+            draft,
+            owner,
+            generation: self.query_generation,
+            doc,
+            selection,
+            current,
+            count: ranges.len() as u32,
+            opener,
+        };
+        if !pending.owns(self) {
+            return;
+        }
         self.query_editor_tabs.execution_ask.pending.arm(pending);
         // Match React's initial dismiss control. Enter must not execute SQL
         // before the user explicitly focuses one of the execution choices.
@@ -181,19 +232,28 @@ impl AppState {
     }
 
     fn finish_query_ask(&mut self, tx: &mut Tx, token: &Rc<()>, action: ExecutionStrategyAction) {
-        let Some(p) = self.query_editor_tabs.execution_ask.pending.take(token) else { return; };
+        let Some(p) = self.query_editor_tabs.execution_ask.pending.take(token) else {
+            return;
+        };
         if !p.owns(self) {
-            if p.same_focus_owner(self) && ask_controls_focused(tx) { self.restore_ask_opener(tx, p.opener); }
+            if p.same_focus_owner(self) && ask_controls_focused(tx) {
+                self.restore_ask_opener(tx, p.opener);
+            }
             return;
         }
         self.restore_ask_opener(tx, p.opener);
         match action {
             ExecutionStrategyAction::Cancel => {}
             ExecutionStrategyAction::ExecuteCurrent => {
-                let Some(r) = p.current else { return; };
+                let Some(r) = p.current else {
+                    return;
+                };
                 let expected = p.doc[r].trim();
                 let current = self.sql.query_execution_text(|doc| {
-                    Some(canonical_ranges(doc, self.desktop.editor_statement_ranges(doc)))
+                    Some(canonical_ranges(
+                        doc,
+                        self.desktop.editor_statement_ranges(doc),
+                    ))
                 });
                 if current.ok().flatten().as_deref() == Some(expected) {
                     self.run_query_ask_canonical(p.owner, tx, p.opener);
@@ -205,10 +265,14 @@ impl AppState {
 
     pub(super) fn restore_ask_opener(&mut self, tx: &mut Tx, opener: Opener) {
         match opener {
-            Opener::Toolbar => { tx.focus(RUN_KEY, false); }
+            Opener::Toolbar => {
+                tx.focus(RUN_KEY, false);
+            }
             Opener::Results(id) => {
-                if self.selected_query_result == Some(id) && self.result_grid.is_some()
-                    && self.effective_result_view() == crate::types::ResultView::Table {
+                if self.selected_query_result == Some(id)
+                    && self.result_grid.is_some()
+                    && self.effective_result_view() == crate::types::ResultView::Table
+                {
                     tx.focus("result-data-grid-scroll", false);
                 }
             }
@@ -221,13 +285,19 @@ impl AppState {
 }
 
 fn ask_controls_focused(tx: &Tx) -> bool {
-    matches!(tx.focused(), Some(modal::CURRENT_KEY | modal::ENTIRE_KEY | modal::CANCEL_KEY))
-        || tx.focused() == Some(CLOSE_KEY)
+    matches!(
+        tx.focused(),
+        Some(modal::CURRENT_KEY | modal::ENTIRE_KEY | modal::CANCEL_KEY)
+    ) || tx.focused() == Some(CLOSE_KEY)
 }
 
 pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some((token, p)) = s.query_editor_tabs.execution_ask.pending.current() else { return; };
-    if !p.owns(s) { return; }
+    let Some((token, p)) = s.query_editor_tabs.execution_ask.pending.current() else {
+        return;
+    };
+    if !p.owns(s) {
+        return;
+    }
     let token = Rc::clone(token);
     let action: modal::ExecutionStrategyActionFn<AppState> =
         Rc::new(move |s, tx, action| s.finish_query_ask(tx, &token, action));

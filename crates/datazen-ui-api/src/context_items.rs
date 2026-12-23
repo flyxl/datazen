@@ -52,7 +52,10 @@ pub fn split_context_items(items: &[ContextItem]) -> SplitContextItems {
             }
         }
     }
-    SplitContextItems { context_files, context_tables }
+    SplitContextItems {
+        context_files,
+        context_tables,
+    }
 }
 
 #[cfg(test)]
@@ -87,7 +90,10 @@ mod tests {
             item(ContextKind::File, "file:1", Some("b.sql")),
         ]);
         // A directory with no path and a file whose path beats its id.
-        assert_eq!(r.context_files, vec!["/tmp/project".to_owned(), "b.sql".to_owned()]);
+        assert_eq!(
+            r.context_files,
+            vec!["/tmp/project".to_owned(), "b.sql".to_owned()]
+        );
         assert!(r.context_tables.is_empty());
     }
 
@@ -108,7 +114,10 @@ mod tests {
         let r = split_context_items(&[]);
         assert_eq!(
             r,
-            SplitContextItems { context_files: Vec::new(), context_tables: Vec::new() }
+            SplitContextItems {
+                context_files: Vec::new(),
+                context_tables: Vec::new()
+            }
         );
     }
 }

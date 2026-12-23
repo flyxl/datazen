@@ -150,6 +150,9 @@ fn run(id: &str, operation: &str, status: &str) -> MigrationRunRecord {
         cancelled: false,
         rollback_outcome: "notRequired".into(),
         error_summary: None,
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     }
 }
 

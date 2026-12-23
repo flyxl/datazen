@@ -26,12 +26,13 @@ use crate::jobs::{
 
 use crate::migration::data_transfer::error::TransferError;
 use crate::migration::data_transfer::model::{
-    DdlPreviewItem, TableExecutionOutcome, TableInspectResult, TransferMode,
+    DdlPreviewItem, TableExecutionOutcome, TableInspectResult, TransferMode, WriteMode,
 };
 use crate::migration::data_transfer::resume::{ResumeTableProgress, TransferResumeCheckpoint};
 use crate::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry;
 
 mod structure_stage;
+mod write_mode;
 use crate::migration::data_transfer::job::outcome::{
     absorb_progress, cancelled_stage, failed_stage, unbounded_stage,
 };
@@ -237,7 +238,10 @@ impl DataTransferHandler {
     }
 
     fn validate_shape(&self) -> Result<(), JobError> {
-        for table in self.freeze.job.tables.iter().filter(|t| t.enabled) {
+        if self.freeze.job.mode == TransferMode::Structure {
+            return Ok(());
+        }
+        for table in self.inspected.iter().filter(|table| table.enabled) {
             if table.column_mappings.iter().all(|m| m.skip) {
                 return Err(JobError::PlanProjectionInvalid(format!(
                     "table '{}' has no active column mappings",
@@ -495,8 +499,13 @@ impl DataTransferHandler {
                 let mut all_boundaries = Vec::new();
                 let mut progress = JobProgress::default();
                 let mut any_failed = false;
+                let mut any_unknown = false;
                 let mut any_cancelled = false;
                 let mut checkpoint = InMemoryTransferCheckpoint::new();
+                let target_endpoint = match self.freeze.job.database_target() {
+                    Ok(target) => target,
+                    Err(error) => return Ok(failed_stage(spec, error)),
+                };
                 // Foreign keys are enforced as each table's rows land, so the
                 // data stage has to write parents before children. Source order
                 // is alphabetical, which puts `*_child` ahead of `*_parent` and
@@ -542,29 +551,95 @@ impl DataTransferHandler {
                     else {
                         continue;
                     };
-                    let tgt_schema = match self.target_schemas.get(&table.target_table) {
-                        Some(s) => s.clone(),
-                        None => match target_driver
+                    let replaces_in_data_only = self.freeze.job.mode == TransferMode::Data
+                        && self.freeze.job.write_mode == WriteMode::DropCreateInsert;
+                    let replaced_in_structure_stage = self.freeze.job.mode
+                        == TransferMode::StructureAndData
+                        && self.freeze.job.write_mode == WriteMode::DropCreateInsert;
+                    if replaces_in_data_only {
+                        match write_mode::apply_drop_create(
+                            self.clock.as_ref(),
+                            &self.freeze.job,
+                            table,
+                            &self.source_schemas,
+                            adapters_src.as_deref(),
+                            adapters_tgt.as_deref(),
+                            source_driver.as_ref(),
+                            source_handle,
+                            target_driver.as_ref(),
+                            target_handle,
+                        )
+                        .await
+                        {
+                            write_mode::DropCreateOutcome::Applied(boundary) => {
+                                all_boundaries.push(boundary);
+                            }
+                            write_mode::DropCreateOutcome::NotStarted(reason) => {
+                                tracing::warn!(
+                                    source_table = table.source_table.as_str(),
+                                    target_table = table.target_table.as_str(),
+                                    reason = %reason,
+                                    "Drop + Create was not started"
+                                );
+                                any_failed = true;
+                                if self.freeze.job.options.stop_on_error {
+                                    break;
+                                }
+                                continue;
+                            }
+                            write_mode::DropCreateOutcome::Unknown(reason) => {
+                                tracing::error!(
+                                    source_table = table.source_table.as_str(),
+                                    target_table = table.target_table.as_str(),
+                                    reason = %reason,
+                                    "Drop + Create outcome is unknown"
+                                );
+                                any_unknown = true;
+                                break;
+                            }
+                        }
+                    }
+                    let tgt_schema = if replaces_in_data_only || replaced_in_structure_stage {
+                        match target_driver
                             .get_table_schema(
                                 target_handle,
                                 &table.target_table,
-                                &self
-                                    .freeze
-                                    .job
-                                    .database_target()
-                                    .map_err(|e| JobError::PlanProjectionInvalid(e.to_string()))?
-                                    .database,
-                                self.freeze
-                                    .job
-                                    .database_target()
-                                    .map_err(|e| JobError::PlanProjectionInvalid(e.to_string()))?
-                                    .normalized_schema(),
+                                &target_endpoint.database,
+                                target_endpoint.normalized_schema(),
                             )
                             .await
                         {
-                            Ok(s) => s,
-                            Err(_) => continue,
-                        },
+                            Ok(schema) => schema,
+                            Err(error) => {
+                                tracing::error!(
+                                    source_table = table.source_table.as_str(),
+                                    target_table = table.target_table.as_str(),
+                                    reason = %error,
+                                    "cannot inspect replaced target table"
+                                );
+                                any_failed = true;
+                                if self.freeze.job.options.stop_on_error {
+                                    break;
+                                }
+                                continue;
+                            }
+                        }
+                    } else {
+                        match self.target_schemas.get(&table.target_table) {
+                            Some(schema) => schema.clone(),
+                            None => match target_driver
+                                .get_table_schema(
+                                    target_handle,
+                                    &table.target_table,
+                                    &target_endpoint.database,
+                                    target_endpoint.normalized_schema(),
+                                )
+                                .await
+                            {
+                                Ok(schema) => schema,
+                                Err(_) => continue,
+                            },
+                        }
                     };
                     let columns: Vec<&crate::migration::data_transfer::model::ColumnMapping> =
                         table.column_mappings.iter().filter(|m| !m.skip).collect();
@@ -661,6 +736,10 @@ impl DataTransferHandler {
                             if o.result.cancelled {
                                 any_cancelled = true;
                             }
+                            if o.result.result.outcome == Some(TableExecutionOutcome::Unknown) {
+                                any_unknown = true;
+                                break;
+                            }
                         }
                         Err(error) => {
                             // 取消是既成事实：管道用 Cancelled 错误上抛时，不能降级成失败
@@ -683,7 +762,9 @@ impl DataTransferHandler {
                     stage_id: spec.stage_id.clone(),
                     // 取消优先于失败：取消是用户事实，§7 要求保留已确认的那部分，
                     // 运行时按「cancelled + 有边界」判成 PartiallyApplied。
-                    terminal: if any_cancelled {
+                    terminal: if any_unknown {
+                        StageTerminal::Unknown
+                    } else if any_cancelled {
                         StageTerminal::Cancelled
                     } else if any_failed {
                         StageTerminal::Failed
@@ -700,6 +781,7 @@ impl DataTransferHandler {
                     // / failed_stage 及 runtime 侧取消契约（job_cancel_watch.rs：
                     // cancelled + 零边界 ⇒ NotStarted）逐字一致。
                     effect_outcome: match (any_failed || any_cancelled, boundaries_empty) {
+                        _ if any_unknown => EffectOutcome::Unknown,
                         (false, _) => EffectOutcome::Completed,
                         (_, true) if any_cancelled => EffectOutcome::NotStarted,
                         (_, true) => EffectOutcome::RolledBack,

@@ -41,6 +41,14 @@ fn parse_i64(value: &Value) -> Option<i64> {
     }
 }
 
+fn parse_estimated_rows(value: &Value) -> Option<i64> {
+    parse_i64(value).or_else(|| {
+        let rows = parse_numeric(value)?;
+        (rows.is_finite() && rows >= 0.0 && rows.fract() == 0.0 && rows < i64::MAX as f64)
+            .then_some(rows as i64)
+    })
+}
+
 fn parse_postgres_node(node: &serde_json::Map<String, Value>, id: &str) -> ExplainPlanNode {
     let node_type = node
         .get("Node Type")
@@ -201,9 +209,54 @@ fn parse_mysql_block(block: &serde_json::Map<String, Value>, id: &str) -> Vec<Ex
     nodes
 }
 
+fn parse_mysql_query_plan(value: &Value, id: &str) -> Option<ExplainPlanNode> {
+    let plan = is_record(value)?;
+    let label = plan.get("operation")?.as_str()?;
+    let details = plan
+        .iter()
+        .filter(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "operation" | "inputs" | "estimated_total_cost" | "estimated_rows"
+            )
+        })
+        .map(|(key, value)| ExplainPlanDetail {
+            key: key.clone(),
+            value: format_value(value),
+        })
+        .collect();
+    let children = plan
+        .get("inputs")
+        .and_then(Value::as_array)
+        .map(|inputs| {
+            inputs
+                .iter()
+                .enumerate()
+                .filter_map(|(index, child)| {
+                    parse_mysql_query_plan(child, &format!("{id}.{index}"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Some(ExplainPlanNode {
+        id: id.to_string(),
+        label: label.to_string(),
+        cost: plan.get("estimated_total_cost").and_then(parse_numeric),
+        rows: plan.get("estimated_rows").and_then(parse_estimated_rows),
+        details,
+        children,
+    })
+}
+
 /// Normalize MySQL `EXPLAIN FORMAT=JSON` output into a driver-neutral plan tree.
 pub fn normalize_mysql_explain_plan(plan_json: &Value) -> Option<ExplainPlanNode> {
-    let query_block = is_record(plan_json)?.get("query_block")?;
+    let plan = is_record(plan_json)?;
+    if let Some(query_plan) = plan.get("query_plan") {
+        return parse_mysql_query_plan(query_plan, "mysql");
+    }
+
+    let query_block = plan.get("query_block")?;
     let query_block_obj = is_record(query_block)?;
     let children = parse_mysql_block(query_block_obj, "mysql");
     if children.is_empty() {
@@ -274,5 +327,43 @@ mod tests {
         assert_eq!(root.label, "ALL → users");
         assert_eq!(root.cost, Some(3.2));
         assert_eq!(root.rows, Some(50));
+    }
+
+    #[test]
+    fn normalize_mysql_explain_plan_parses_json_schema_v2() {
+        let plan = json!({
+            "query_type": "select",
+            "json_schema_version": "2.0",
+            "query_plan": {
+                "operation": "Nested loop inner join",
+                "estimated_total_cost": 1.5,
+                "estimated_rows": 4.0,
+                "inputs": [{
+                    "operation": "Index lookup on users using PRIMARY",
+                    "table_name": "users",
+                    "schema_name": "app",
+                    "access_type": "index",
+                    "estimated_total_cost": 0.2,
+                    "estimated_rows": 2.0,
+                    "used_columns": ["id"]
+                }]
+            }
+        });
+
+        let root = normalize_mysql_explain_plan(&plan).expect("MySQL JSON v2 plan tree");
+        assert_eq!(root.label, "Nested loop inner join");
+        assert_eq!(root.cost, Some(1.5));
+        assert_eq!(root.rows, Some(4));
+        assert_eq!(root.children.len(), 1);
+        assert_eq!(
+            root.children[0].label,
+            "Index lookup on users using PRIMARY"
+        );
+        assert_eq!(root.children[0].cost, Some(0.2));
+        assert_eq!(root.children[0].rows, Some(2));
+        assert!(root.children[0]
+            .details
+            .iter()
+            .any(|detail| detail.key == "schema_name" && detail.value == "app"));
     }
 }

@@ -35,7 +35,11 @@ mod tests {
     use super::*;
 
     fn input(mode: RowCountMode, threshold: f64, known: Option<f64>) -> CountStrategyInput {
-        CountStrategyInput { mode, threshold, known_row_count: known }
+        CountStrategyInput {
+            mode,
+            threshold,
+            known_row_count: known,
+        }
     }
 
     #[test]
@@ -56,9 +60,15 @@ mod tests {
 
     #[test]
     fn auto_without_a_known_size_has_no_opinion() {
-        assert_eq!(resolve_count_strategy(&input(RowCountMode::Auto, 100.0, None)), None);
+        assert_eq!(
+            resolve_count_strategy(&input(RowCountMode::Auto, 100.0, None)),
+            None
+        );
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert_eq!(resolve_count_strategy(&input(RowCountMode::Auto, 100.0, Some(invalid))), None);
+            assert_eq!(
+                resolve_count_strategy(&input(RowCountMode::Auto, 100.0, Some(invalid))),
+                None
+            );
         }
     }
 

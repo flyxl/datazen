@@ -78,7 +78,10 @@ pub struct CopyButton<'a> {
     text: &'a str,
     icon: Option<&'static Icon>,
     label: Option<&'a str>,
+    label_style: Option<TextStyle>,
     height: f32,
+    control_size: ControlSize,
+    padding: Option<(f32, f32)>,
     copied: bool,
     help: Option<&'a str>,
     acts: Vec<Box<dyn FnOnce(El) -> El>>,
@@ -91,7 +94,10 @@ impl<'a> CopyButton<'a> {
             text,
             icon: None,
             label: None,
+            label_style: None,
             height: BUTTON_SM,
+            control_size: ControlSize::Small,
+            padding: None,
             copied: false,
             help: None,
             acts: Vec::new(),
@@ -110,9 +116,27 @@ impl<'a> CopyButton<'a> {
         self
     }
 
+    /// Override the visual label style while retaining the kit button's accessible name.
+    pub fn label_style(mut self, style: TextStyle) -> Self {
+        self.label_style = Some(style);
+        self
+    }
+
     /// Button height in points. Defaults to [`BUTTON_SM`].
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
+        self
+    }
+
+    /// Override the kit button's control size.
+    pub fn control_size(mut self, size: ControlSize) -> Self {
+        self.control_size = size;
+        self
+    }
+
+    /// Override the button's horizontal and vertical padding.
+    pub fn padding(mut self, horizontal: f32, vertical: f32) -> Self {
+        self.padding = Some((horizontal, vertical));
         self
     }
 
@@ -142,6 +166,16 @@ impl<'a> CopyButton<'a> {
         self
     }
 
+    /// Bind a guarded copy action. The callback owns validation and writes
+    /// the text itself, so stale dialog actions can be rejected before the
+    /// clipboard changes.
+    pub fn on_copy_guarded_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.acts.push(Box::new(move |e: El| {
+            e.on_press_tx(move |state: &mut S, tx: &mut Tx| f(state, tx))
+        }));
+        self
+    }
+
     /// Build the copy control. Without an `on_copy_tx` handler a press still copies
     /// and schedules the feedback wake.
     pub fn build<S: 'static>(self, dark: bool) -> El {
@@ -158,12 +192,19 @@ impl<'a> CopyButton<'a> {
         };
         let mut btn = Button::new(label)
             .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+            .control_size(self.control_size)
             .icon(glyph);
+        if let Some(style) = self.label_style {
+            let label_text = label.to_owned();
+            btn = btn.label_with(move |_font, ink| text(label_text).font(style).color(ink));
+        }
         if let Some(help) = self.help {
             btn = btn.help(help);
         }
         let mut e = btn.build(&k).key(self.key.clone()).h(self.height);
+        if let Some((horizontal, vertical)) = self.padding {
+            e = e.px(horizontal).py(vertical);
+        }
         if self.acts.is_empty() {
             let text = self.text.to_owned();
             e = e.on_press_tx(move |_s: &mut S, tx: &mut Tx| {

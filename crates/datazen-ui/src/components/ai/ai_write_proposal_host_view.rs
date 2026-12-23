@@ -69,8 +69,8 @@ const DIFF_MAX_HEIGHT: f32 = 160.0;
 /// The metadata label column (React's `grid-cols-[auto_1fr]` sizes to the
 /// widest label — `Connection` — so a fixed column keeps the rows aligned).
 const META_LABEL_WIDTH: f32 = 76.0;
-/// The footer's height (a 28pt button inside React's `py-3`).
-const FOOTER_HEIGHT: f32 = 56.0;
+/// React's `h-9` button plus `py-3` and the top border.
+const FOOTER_HEIGHT: f32 = 61.0;
 pub struct AiWriteProposalHost<'a, S: 'static> {
     state: &'a AiWriteProposalHostState,
     host: Option<Rc<dyn Fn(&mut S) -> &mut AiWriteProposalHostState>>,
@@ -127,6 +127,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .radius(PANEL_RADIUS)
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_base)
+            .padding(1.0)
             .child(self.header(dark, current))
             .child(self.body(dark, current, epoch))
             .child(self.footer(dark, current));
@@ -168,7 +169,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .key("ai-write-proposal-header")
             .w_full()
             .px(16.0)
-            .py(12.0)
+            .py(11.5)
             .items_center()
             .gap(8.0)
             .border(1.0, k.c.border_muted)
@@ -191,7 +192,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     )
                     .child(
                         text(t("ai.write.description"))
-                            .font(k.ty.text_xsmall)
+                            .font(k.ty.text_xsmall.lh(16.0))
                             .color(k.c.text_muted)
                             .wrap(),
                     ),
@@ -216,12 +217,11 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .w_full()
             .px(16.0)
             .py(12.0)
-            .gap(12.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
             .max_h(BODY_MAX_HEIGHT)
-            .child(self.meta_grid(dark, current));
+            .child(self.meta_grid(dark, current).mb(12.0));
         if current.production_protected {
             body = body.child(
                 col()
@@ -232,9 +232,10 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .radius(6.0)
                     .fill(k.c.danger.bg)
                     .border(1.0, k.c.danger.border)
+                    .mb(12.0)
                     .child(
                         text(t("ai.write.productionWarning"))
-                            .font(k.ty.text_xsmall)
+                            .font(k.ty.text_xsmall.lh(16.0))
                             .color(k.c.danger.fg)
                             .wrap(),
                     ),
@@ -249,9 +250,10 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .radius(6.0)
                     .fill(k.c.warning.bg)
                     .border(1.0, k.c.warning.border)
+                    .mb(12.0)
                     .child(
                         text(t("ai.write.readOnlyWarning"))
-                            .font(k.ty.text_xsmall)
+                            .font(k.ty.text_xsmall.lh(16.0))
                             .color(k.c.warning.fg)
                             .wrap(),
                     ),
@@ -260,35 +262,44 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         body = body
             .child(
                 text(t("ai.write.exactSql"))
-                    .font(k.ty.text_xsmall_medium)
+                    .font(k.ty.text_xsmall_medium.lh(16.0))
+                    .mb(4.0)
                     .color(k.c.text_base),
             )
-            .child(Self::preview(
-                k,
-                "ai-write-proposal-sql",
-                t("ai.write.exactSql"),
-                &current.sql,
-                SQL_MAX_HEIGHT,
-            ));
+            .child(
+                Self::preview(
+                    k,
+                    "ai-write-proposal-sql",
+                    t("ai.write.exactSql"),
+                    &current.sql,
+                    SQL_MAX_HEIGHT,
+                )
+                .mb(12.0),
+            );
         if let Some(diff) = &current.diff {
             body = body
                 .child(
                     text(t("ai.write.diff"))
-                        .font(k.ty.text_xsmall_medium)
+                        .font(k.ty.text_xsmall_medium.lh(16.0))
+                        .mb(4.0)
                         .color(k.c.text_base),
                 )
-                .child(Self::preview(
-                    k,
-                    "ai-write-proposal-diff",
-                    t("ai.write.diff"),
-                    diff,
-                    DIFF_MAX_HEIGHT,
-                ));
+                .child(
+                    Self::preview(
+                        k,
+                        "ai-write-proposal-diff",
+                        t("ai.write.diff"),
+                        diff,
+                        DIFF_MAX_HEIGHT,
+                    )
+                    .mb(12.0),
+                );
         }
         body = body
             .child(
                 text(t("ai.write.impact"))
-                    .font(k.ty.text_xsmall_medium)
+                    .font(k.ty.text_xsmall_medium.lh(16.0))
+                    .mb(4.0)
                     .color(k.c.text_base),
             )
             .child(self.impact_box(dark, current));
@@ -320,12 +331,14 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .radius(6.0)
             .fill(k.c.layer_02)
             .border(1.0, k.c.border_base)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .max_h(max_height)
             .child(
                 text(content.to_owned())
                     .key(format!("{key}-text"))
-                    .font(k.ty.mono)
+                    .font(k.ty.mono.lh(16.0))
                     .color(k.c.text_base)
                     .w_full()
                     .min_w(0.0)
@@ -363,13 +376,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .child(
                         text(label)
                             .w(META_LABEL_WIDTH)
-                            .font(k.ty.text_xsmall)
+                            .font(k.ty.text_xsmall.lh(16.0))
                             .color(k.c.text_muted),
                     )
                     .child(
                         text(value)
                             .key(key)
-                            .font(k.ty.text_xsmall)
+                            .font(k.ty.text_xsmall.lh(16.0))
                             .color(k.c.text_base)
                             .wrap(),
                     ),
@@ -382,12 +395,12 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                 .child(
                     text(t("ai.write.hash"))
                         .w(META_LABEL_WIDTH)
-                        .font(k.ty.text_xsmall)
+                        .font(k.ty.text_xsmall.lh(16.0))
                         .color(k.c.text_muted),
                 )
                 .child(
                     text(current.sql_hash.clone())
-                        .font(k.ty.mono)
+                        .font(k.ty.mono.lh(16.0))
                         .color(k.c.text_base)
                         .truncate()
                         .help_when_truncated(current.sql_hash.clone()),
@@ -417,13 +430,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(
                 text(impact.summary.clone())
                     .key("ai-write-proposal-summary")
-                    .font(k.ty.text_xsmall)
+                    .font(k.ty.text_xsmall.lh(16.0))
                     .color(k.c.text_base)
                     .wrap(),
             )
             .child(
                 text(counts)
-                    .font(k.ty.text_xsmall)
+                    .font(k.ty.text_xsmall.lh(16.0))
                     .color(k.c.text_muted)
                     .wrap(),
             );
@@ -435,7 +448,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             };
             box_el = box_el.child(
                 text(warning)
-                    .font(k.ty.text_xsmall)
+                    .font(k.ty.text_xsmall.lh(16.0))
                     .color(k.c.danger.fg)
                     .wrap(),
             );
@@ -444,27 +457,30 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
     }
 
     /// The footer (`AiWriteProposalHost.tsx:224–245`): Deny (ghost) and
-    /// Allow once (contrast). The allow button mirrors React's `disabled`
+    /// Allow once (contrast), both sized to React's 36px buttons. The allow button mirrors React's `disabled`
     /// (`responding || expired || !applyAllowed`); deny is disabled while
     /// responding.
     fn footer(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
+        let mut primary_kit = k.clone();
+        primary_kit.c.bg_icon_button_contrast = k.c.bg_accent;
+        primary_kit.c.submit_highlight = k.c.bg_accent.alpha(0.0);
         let state = self.state;
         let deny_label = t("ai.write.deny").to_string();
         let mut deny = Button::new(deny_label.clone())
             .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+            .control_size(ControlSize::ExtraLarge)
             .help(deny_label)
             .disabled(state.responding())
             .build(k)
             .key("ai-write-proposal-deny");
         let allow_label = t("ai.write.allowOnce").to_string();
         let mut allow = Button::new(allow_label.clone())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
+            .variant(ButtonVariant::Submit)
+            .control_size(ControlSize::ExtraLarge)
             .help(allow_label)
             .disabled(state.responding() || state.expired() || !current.apply_allowed)
-            .build(k)
+            .build(&primary_kit)
             .key("ai-write-proposal-allow");
         if let Some(access) = &self.host {
             let deny_press = Rc::clone(access);
@@ -472,7 +488,8 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             let deny_id = current.proposal_id.clone();
             let deny_key_id = deny_id.clone();
             deny = focused_enter(
-                deny.autofocus().on_press(move |state: &mut S| deny_press(state).deny_current(&deny_id)),
+                deny.autofocus()
+                    .on_press(move |state: &mut S| deny_press(state).deny_current(&deny_id)),
                 "ai-write-proposal-deny".to_owned(),
                 move |state: &mut S, _| deny_keyed(state).deny_current(&deny_key_id),
             );

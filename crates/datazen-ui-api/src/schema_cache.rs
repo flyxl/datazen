@@ -36,7 +36,12 @@ pub struct DdlCacheInvalidateScope {
     pub namespace_path: Vec<String>,
 }
 
-pub fn cache_key(db_session_id: &str, table_name: &str, database: &str, schema: Option<&str>) -> String {
+pub fn cache_key(
+    db_session_id: &str,
+    table_name: &str,
+    database: &str,
+    schema: Option<&str>,
+) -> String {
     json!([db_session_id, database, schema, table_name]).to_string()
 }
 
@@ -50,7 +55,9 @@ pub fn ddl_cache_key(
         Some(kind) => kind.as_str(),
         None => SchemaObjectKind::Table.as_str(),
     };
-    let namespace = identity.map(|value| value.namespace_path.as_slice()).unwrap_or(&[]);
+    let namespace = identity
+        .map(|value| value.namespace_path.as_slice())
+        .unwrap_or(&[]);
     json!([db_session_id, database, kind, namespace, table_name]).to_string()
 }
 
@@ -65,7 +72,10 @@ struct ResourceCache<T> {
 
 impl<T: Clone> ResourceCache<T> {
     fn new() -> Self {
-        Self { values: HashMap::new(), errors: HashMap::new() }
+        Self {
+            values: HashMap::new(),
+            errors: HashMap::new(),
+        }
     }
 
     fn get<F>(&mut self, key: &str, now: i64, load: F) -> Result<T, String>
@@ -202,7 +212,10 @@ impl SchemaCacheFacade {
         let current = Rc::new(RefCell::new(self.listeners.clone()));
         Box::new(move || {
             let mut listeners = current.borrow_mut();
-            if let Some(index) = listeners.iter().position(|item| Rc::ptr_eq(item, &listener)) {
+            if let Some(index) = listeners
+                .iter()
+                .position(|item| Rc::ptr_eq(item, &listener))
+            {
                 listeners.remove(index);
             }
         })
@@ -227,7 +240,10 @@ impl SchemaCacheFacade {
     where
         F: FnOnce() -> Result<TableSchema, String>,
     {
-        let key = composite_cache_key(scope, &cache_key(db_session_id, table_name, database, schema));
+        let key = composite_cache_key(
+            scope,
+            &cache_key(db_session_id, table_name, database, schema),
+        );
         let now = (self.clock)();
         self.schema.get(&key, now, load)
     }
@@ -246,9 +262,13 @@ impl SchemaCacheFacade {
         F: FnOnce() -> Result<Vec<Vec<Value>>, String>,
         E: FnOnce(&[Vec<Value>]) -> String,
     {
-        let key = composite_cache_key(scope, &ddl_cache_key(db_session_id, table_name, database, identity));
+        let key = composite_cache_key(
+            scope,
+            &ddl_cache_key(db_session_id, table_name, database, identity),
+        );
         let now = (self.clock)();
-        self.ddl.get(&key, now, || load().map(|rows| extract(&rows)))
+        self.ddl
+            .get(&key, now, || load().map(|rows| extract(&rows)))
     }
 
     pub fn invalidate_schema_cache(
@@ -258,12 +278,18 @@ impl SchemaCacheFacade {
         identity: Option<&DdlCacheInvalidateScope>,
         database: Option<&str>,
     ) {
-        let schema_matches = |key: &str| matches_invalidation(key, db_session_id, table_name, None, database, false).is_some();
-        let ddl_matches = |key: &str| matches_invalidation(key, db_session_id, table_name, identity, database, true).is_some();
+        let schema_matches = |key: &str| {
+            matches_invalidation(key, db_session_id, table_name, None, database, false).is_some()
+        };
+        let ddl_matches = |key: &str| {
+            matches_invalidation(key, db_session_id, table_name, identity, database, true).is_some()
+        };
         let mut sessions = Vec::new();
         for key in self.schema.keys() {
             if schema_matches(&key) {
-                if let Some(session) = matches_invalidation(&key, db_session_id, table_name, None, database, false) {
+                if let Some(session) =
+                    matches_invalidation(&key, db_session_id, table_name, None, database, false)
+                {
                     if !sessions.contains(&session) {
                         sessions.push(session);
                     }
@@ -308,7 +334,10 @@ mod tests {
 
     #[test]
     fn keys_are_json_arrays_and_compose_with_scope() {
-        assert_eq!(cache_key("s", "t", "db", Some("pub")), "[\"s\",\"db\",\"pub\",\"t\"]");
+        assert_eq!(
+            cache_key("s", "t", "db", Some("pub")),
+            "[\"s\",\"db\",\"pub\",\"t\"]"
+        );
         assert_eq!(cache_key("s", "t", "db", None), "[\"s\",\"db\",null,\"t\"]");
         assert_eq!(
             ddl_cache_key("s", "t", "db", None),
@@ -322,7 +351,10 @@ mod tests {
             ddl_cache_key("s", "t", "db", Some(&identity)),
             "[\"s\",\"db\",\"view\",[\"ns\"],\"t\"]"
         );
-        assert_eq!(composite_cache_key("scope", "inner"), "[\"scope\",\"inner\"]");
+        assert_eq!(
+            composite_cache_key("scope", "inner"),
+            "[\"scope\",\"inner\"]"
+        );
     }
 
     #[test]
@@ -335,26 +367,34 @@ mod tests {
             counter.set(counter.get() + 1);
             Ok(schema("t"))
         };
-        let first = cache.get_cached_table_schema("scope1", "s", "t", "db", Some("pub"), load).expect("ok");
+        let first = cache
+            .get_cached_table_schema("scope1", "s", "t", "db", Some("pub"), load)
+            .expect("ok");
         assert_eq!(first.table_name, "t");
         let other = loads.clone();
-        let _ = cache.get_cached_table_schema("scope1", "s", "t", "db", Some("pub"), move || {
-            other.set(other.get() + 1);
-            Ok(schema("other"))
-        }).expect("ok");
+        let _ = cache
+            .get_cached_table_schema("scope1", "s", "t", "db", Some("pub"), move || {
+                other.set(other.get() + 1);
+                Ok(schema("other"))
+            })
+            .expect("ok");
         assert_eq!(loads.get(), 1, "fresh value is reused");
         let other = loads.clone();
-        let _ = cache.get_cached_table_schema("scope2", "s", "t", "db", Some("pub"), move || {
-            other.set(other.get() + 1);
-            Ok(schema("t"))
-        }).expect("ok");
+        let _ = cache
+            .get_cached_table_schema("scope2", "s", "t", "db", Some("pub"), move || {
+                other.set(other.get() + 1);
+                Ok(schema("t"))
+            })
+            .expect("ok");
         assert_eq!(loads.get(), 2, "a different scope is a different cell");
         clock.set(60_000);
         let other = loads.clone();
-        let _ = cache.get_cached_table_schema("scope1", "s", "t", "db", Some("pub"), move || {
-            other.set(other.get() + 1);
-            Ok(schema("t"))
-        }).expect("ok");
+        let _ = cache
+            .get_cached_table_schema("scope1", "s", "t", "db", Some("pub"), move || {
+                other.set(other.get() + 1);
+                Ok(schema("t"))
+            })
+            .expect("ok");
         assert_eq!(loads.get(), 3, "the value TTL expires at 60s");
     }
 
@@ -370,8 +410,14 @@ mod tests {
                 Err("boom".to_owned())
             }
         };
-        assert_eq!(cache.get_cached_table_schema("sc", "s", "t", "db", None, make_failing()), Err("boom".to_owned()));
-        assert_eq!(cache.get_cached_table_schema("sc", "s", "t", "db", None, make_failing()), Err("boom".to_owned()));
+        assert_eq!(
+            cache.get_cached_table_schema("sc", "s", "t", "db", None, make_failing()),
+            Err("boom".to_owned())
+        );
+        assert_eq!(
+            cache.get_cached_table_schema("sc", "s", "t", "db", None, make_failing()),
+            Err("boom".to_owned())
+        );
         assert_eq!(loads.get(), 1);
         clock.set(10_000);
         let _ = cache.get_cached_table_schema("sc", "s", "t", "db", None, make_failing());
@@ -382,24 +428,47 @@ mod tests {
     fn ddl_loader_runs_the_extractor() {
         let clock = Rc::new(Cell::new(0));
         let mut cache = facade(clock);
-        let rows = || Ok(vec![vec![Value::Null, Value::String("CREATE TABLE t".into())]]);
+        let rows = || {
+            Ok(vec![vec![
+                Value::Null,
+                Value::String("CREATE TABLE t".into()),
+            ]])
+        };
         let extract = |rows: &[Vec<Value>]| -> String {
-            match rows.first().and_then(|row| row.get(1)).and_then(Value::as_str) {
+            match rows
+                .first()
+                .and_then(|row| row.get(1))
+                .and_then(Value::as_str)
+            {
                 Some(text) => text.to_owned(),
                 None => String::new(),
             }
         };
-        let ddl = cache.get_cached_ddl("sc", "s", "t", "db", None, rows, extract).expect("ok");
+        let ddl = cache
+            .get_cached_ddl("sc", "s", "t", "db", None, rows, extract)
+            .expect("ok");
         assert_eq!(ddl, "CREATE TABLE t");
     }
 
     #[test]
     fn invalidation_matches_session_database_and_table() {
         let key = composite_cache_key("sc", &cache_key("s1", "users", "db0", Some("public")));
-        assert!(matches_invalidation(&key, Some("s1"), Some("users"), None, Some("db0"), false).is_some());
-        assert!(matches_invalidation(&key, Some("s2"), Some("users"), None, Some("db0"), false).is_none());
-        assert!(matches_invalidation(&key, Some("s1"), Some("orders"), None, Some("db0"), false).is_none());
-        assert!(matches_invalidation(&key, Some("s1"), Some("users"), None, Some("db1"), false).is_none());
+        assert!(
+            matches_invalidation(&key, Some("s1"), Some("users"), None, Some("db0"), false)
+                .is_some()
+        );
+        assert!(
+            matches_invalidation(&key, Some("s2"), Some("users"), None, Some("db0"), false)
+                .is_none()
+        );
+        assert!(
+            matches_invalidation(&key, Some("s1"), Some("orders"), None, Some("db0"), false)
+                .is_none()
+        );
+        assert!(
+            matches_invalidation(&key, Some("s1"), Some("users"), None, Some("db1"), false)
+                .is_none()
+        );
         assert!(matches_invalidation("not json", None, None, None, None, false).is_none());
     }
 
@@ -414,17 +483,26 @@ mod tests {
             object_kind: Some(SchemaObjectKind::View),
             namespace_path: vec!["ns".to_owned()],
         };
-        assert!(matches_invalidation(&key, Some("s1"), Some("v"), Some(&matching), None, true).is_some());
+        assert!(
+            matches_invalidation(&key, Some("s1"), Some("v"), Some(&matching), None, true)
+                .is_some()
+        );
         let wrong_kind = DdlCacheInvalidateScope {
             object_kind: Some(SchemaObjectKind::Table),
             namespace_path: vec!["ns".to_owned()],
         };
-        assert!(matches_invalidation(&key, Some("s1"), Some("v"), Some(&wrong_kind), None, true).is_none());
+        assert!(
+            matches_invalidation(&key, Some("s1"), Some("v"), Some(&wrong_kind), None, true)
+                .is_none()
+        );
         let wrong_ns = DdlCacheInvalidateScope {
             object_kind: Some(SchemaObjectKind::View),
             namespace_path: vec!["other".to_owned()],
         };
-        assert!(matches_invalidation(&key, Some("s1"), Some("v"), Some(&wrong_ns), None, true).is_none());
+        assert!(
+            matches_invalidation(&key, Some("s1"), Some("v"), Some(&wrong_ns), None, true)
+                .is_none()
+        );
     }
 
     #[test]
@@ -434,17 +512,25 @@ mod tests {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
         let _unsubscribe = cache.subscribe(Rc::new(move |session, table| {
-            sink.borrow_mut().push((session.to_owned(), table.map(str::to_owned)));
+            sink.borrow_mut()
+                .push((session.to_owned(), table.map(str::to_owned)));
         }));
-        let _ = cache.get_cached_table_schema("sc", "s1", "users", "db0", None, || Ok(schema("users"))).expect("ok");
+        let _ = cache
+            .get_cached_table_schema("sc", "s1", "users", "db0", None, || Ok(schema("users")))
+            .expect("ok");
         cache.invalidate_schema_cache(Some("s1"), Some("users"), None, None);
-        assert_eq!(seen.borrow().as_slice(), &[("s1".to_owned(), Some("users".to_owned()))]);
+        assert_eq!(
+            seen.borrow().as_slice(),
+            &[("s1".to_owned(), Some("users".to_owned()))]
+        );
         let loads = Rc::new(Cell::new(0usize));
         let counter = loads.clone();
-        let _ = cache.get_cached_table_schema("sc", "s1", "users", "db0", None, move || {
-            counter.set(counter.get() + 1);
-            Ok(schema("users"))
-        }).expect("ok");
+        let _ = cache
+            .get_cached_table_schema("sc", "s1", "users", "db0", None, move || {
+                counter.set(counter.get() + 1);
+                Ok(schema("users"))
+            })
+            .expect("ok");
         assert_eq!(loads.get(), 1, "the invalidated cell was refetched");
     }
 
@@ -452,8 +538,12 @@ mod tests {
     fn invalidate_without_session_notifies_each_matched_session() {
         let clock = Rc::new(Cell::new(0));
         let mut cache = facade(clock);
-        let _ = cache.get_cached_table_schema("sc", "s1", "users", "db0", None, || Ok(schema("users"))).expect("ok");
-        let _ = cache.get_cached_table_schema("sc", "s2", "users", "db0", None, || Ok(schema("users"))).expect("ok");
+        let _ = cache
+            .get_cached_table_schema("sc", "s1", "users", "db0", None, || Ok(schema("users")))
+            .expect("ok");
+        let _ = cache
+            .get_cached_table_schema("sc", "s2", "users", "db0", None, || Ok(schema("users")))
+            .expect("ok");
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
         let _unsubscribe = cache.subscribe(Rc::new(move |session, _| {

@@ -134,7 +134,9 @@ pub struct TransferRunFailure {
 fn is_backend_scope_rejection(message: &str) -> bool {
     // /backend\s*scope|local-desktop-backend|scope/i
     let lower = message.to_ascii_lowercase();
-    lower.contains("backend scope") || lower.contains("local-desktop-backend") || lower.contains("scope")
+    lower.contains("backend scope")
+        || lower.contains("local-desktop-backend")
+        || lower.contains("scope")
 }
 
 /// React `isPipelineBudgetInterception` (`lib/migrationJobVerdict.ts:333-336`).
@@ -162,7 +164,9 @@ const STALE_PLAN_ERROR_CODES: [&str; 3] = ["PlanStale", "SourceChanged", "Permis
 /// message-mention arm the desktop invoke path exercises: a failure whose
 /// message mentions one of the stale-plan codes is a stale plan.
 fn is_stale_plan_error(message: &str) -> bool {
-    STALE_PLAN_ERROR_CODES.iter().any(|code| message.contains(code))
+    STALE_PLAN_ERROR_CODES
+        .iter()
+        .any(|code| message.contains(code))
 }
 
 /// React `classifyTransferRunFailure` (`useTransferJobRun.ts:134-141`):
@@ -466,10 +470,7 @@ impl TransferJobRunVm {
         }
         // The planId was already spent (React 278-284).
         if self.phase == TransferRunPhase::Settled
-            && self
-                .apply_view
-                .as_ref()
-                .is_some_and(|view| !view.replayed)
+            && self.apply_view.as_ref().is_some_and(|view| !view.replayed)
         {
             return Err(TransferRunFailure {
                 kind: TransferRunFailureKind::PlanConsumed,
@@ -492,7 +493,10 @@ impl TransferJobRunVm {
     /// identity, the caller's selection and confirm, and the receipt key —
     /// the caller's, or the plan-scoped default (React 296-299).
     pub fn apply_request(&self, input: &TransferApplyInput) -> TransferApplyRequestVm {
-        let prepare = self.prepare_view.as_ref().expect("begin_apply admitted a plan");
+        let prepare = self
+            .prepare_view
+            .as_ref()
+            .expect("begin_apply admitted a plan");
         TransferApplyRequestVm {
             plan_id: prepare.plan_id.clone(),
             plan_digest: prepare.plan_digest.clone(),
@@ -564,7 +568,13 @@ impl TransferJobRunVm {
     /// lightweight Job summary merges over the live apply receipt. A
     /// terminal summary is not the durable report — the outcome stays
     /// unknown until the details query returns boundaries.
-    pub fn apply_job_view(&mut self, job_id: &str, state: JobState, effect_outcome: Option<&str>, cancel_requested: bool) {
+    pub fn apply_job_view(
+        &mut self,
+        job_id: &str,
+        state: JobState,
+        effect_outcome: Option<&str>,
+        cancel_requested: bool,
+    ) {
         let Some(view) = self.apply_view.as_mut() else {
             return;
         };
@@ -576,12 +586,15 @@ impl TransferJobRunVm {
         let active = is_active_job_state(state);
         // A terminal summary is not the durable report (React 167-169).
         view.effect_outcome = if active {
-            effect_outcome.map(str::to_owned).or_else(|| view.effect_outcome.clone())
+            effect_outcome
+                .map(str::to_owned)
+                .or_else(|| view.effect_outcome.clone())
         } else {
             Some("unknown".to_owned())
         };
         view.cancelled = state == JobState::Cancelled;
-        view.partial = effect_outcome == Some("partiallyApplied") || effect_outcome == Some("unknown");
+        view.partial =
+            effect_outcome == Some("partiallyApplied") || effect_outcome == Some("unknown");
         if cancel_requested {
             self.cancel_requested = true;
             self.cancel_acknowledged = true;
@@ -614,7 +627,9 @@ impl TransferJobRunVm {
             return;
         }
         view.state = state;
-        view.effect_outcome = effect_outcome.map(str::to_owned).or(Some("unknown".to_owned()));
+        view.effect_outcome = effect_outcome
+            .map(str::to_owned)
+            .or(Some("unknown".to_owned()));
         view.progress = progress;
         view.commit_boundaries = commit_boundaries;
         view.artifact_ids = artifact_ids;

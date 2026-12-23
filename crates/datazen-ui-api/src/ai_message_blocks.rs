@@ -123,7 +123,14 @@ pub fn parse_message_segments(text: &str) -> Vec<MessageSegment> {
 
 /// React's SQL language set — the tags whose blocks always offer Insert to
 /// Editor.
-const SQL_LANGS: [&str; 6] = ["sql", "mysql", "postgresql", "postgres", "sqlite", "mariadb"];
+const SQL_LANGS: [&str; 6] = [
+    "sql",
+    "mysql",
+    "postgresql",
+    "postgres",
+    "sqlite",
+    "mariadb",
+];
 
 /// React's leading-statement keyword list — the `looksLikeSql` regex's
 /// alternation, verbatim (21 keywords).
@@ -199,11 +206,7 @@ mod tests {
         let input = "Try:\n```sql\nSELECT 1\n```\nDone.";
         assert_eq!(
             parse_message_segments(input),
-            vec![
-                text("Try:\n"),
-                code("sql", "SELECT 1"),
-                text("\nDone."),
-            ]
+            vec![text("Try:\n"), code("sql", "SELECT 1"), text("\nDone."),]
         );
     }
 
@@ -219,10 +222,7 @@ mod tests {
     #[test]
     fn handles_bare_fence_without_language_tag() {
         let input = "```\nSELECT 2\n```";
-        assert_eq!(
-            parse_message_segments(input),
-            vec![code("", "SELECT 2")]
-        );
+        assert_eq!(parse_message_segments(input), vec![code("", "SELECT 2")]);
     }
 
     #[test]
@@ -279,6 +279,9 @@ mod tests {
     fn the_leading_keyword_needs_a_word_boundary_and_ignores_case() {
         assert!(is_sql_code_block("", "  select * from t"));
         assert!(!is_sql_code_block("", "SELECT1 FROM t"));
-        assert!(is_sql_code_block("", "with cte as (select 1) select * from cte"));
+        assert!(is_sql_code_block(
+            "",
+            "with cte as (select 1) select * from cte"
+        ));
     }
 }

@@ -1,7 +1,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{normalize_driver_id, normalize_sync_family, sync_category, SyncCategory, SyncRegistryMeta};
+use crate::{
+    normalize_driver_id, normalize_sync_family, sync_category, SyncCategory, SyncRegistryMeta,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferPath {
@@ -76,9 +78,7 @@ pub fn resolve_transfer_pairing(
         };
     }
 
-    if normalize_driver_id(source_type) == "redis"
-        || normalize_driver_id(target_type) == "redis"
-    {
+    if normalize_driver_id(source_type) == "redis" || normalize_driver_id(target_type) == "redis" {
         return TransferPairingResult {
             path: TransferPath::Unsupported,
             supported: false,

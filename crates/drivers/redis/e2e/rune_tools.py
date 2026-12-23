@@ -13,7 +13,7 @@ import time
 import zipfile
 
 from rune_standalone import element, tap
-from rune_tools_common import Lab, OPEN_CONNECTION, OPEN_DB, TOOLS, enter, output
+from rune_tools_common import Lab, OPEN_CONNECTION, OPEN_DB, TOOLS, enter, output, redis_tools
 from rune_console_checks import binary_view, console_batch, console_completion, console_set
 
 
@@ -28,8 +28,8 @@ def standalone(lab):
     assert lab.cli(port, "XADD", "native-stream", "*", "origin", "original")
     lab.store(port)
 
-    db_one = lab.replay("db-one", [*OPEN_DB, tap(3, "native-kv-db-next"), tap(5, "native-kv-key-0")], 7)
-    assert element(db_one, "native-kv-context")["text"] == "Redis · DB 1"
+    db_one = lab.replay("db-one", [*OPEN_DB, tap(2.6, "native-kv-db-picker"), tap(3, "native-kv-db-next"), tap(5, "native-kv-key-0")], 7)
+    assert element(db_one, "native-kv-db-picker")["label"].split(",", 1)[0] == "DB 1"
     assert element(db_one, "native-kv-value")["text"] == lab.cli(port, "GET", "native-key", db=1)
     basics = lab.replay("lookup-collection", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
@@ -92,14 +92,23 @@ def pubsub(lab):
 
 
 def pubsub_on_saved_profile(lab, label):
-    subscribed = [*TOOLS, *enter(4.2, "native-kv-channel-patterns", "native-*"),
+    subscribed = [*OPEN_DB, tap(3.2, "native-kv-tab-pubsub"),
+                  *enter(4.2, "native-kv-channel-patterns", "native-*"),
                   tap(5.8, "native-kv-subscribe"), *enter(6.9, "native-kv-channel", "native-events"),
                   *enter(8.25, "native-kv-message", "native-payload"),
-                  tap(9.5, "native-kv-publish"), tap(11.2, "native-kv-read-messages")]
-    result = output(lab.replay(label, subscribed, 12.7))
-    assert "native-events" in result and "native-payload" in result, result
-    stopped = lab.replay(f"{label}-stop", [*subscribed, tap(13.1, "native-kv-unsubscribe")], 14.4)
-    assert "Unsubscribed" in output(stopped)
+                  tap(9.5, "native-kv-publish")]
+    tree = lab.replay(label, subscribed, 11.4)
+    message_text = {
+        node.get("text") for node in tree["elements"]
+        if "native-kv-pubsub-row-" in node.get("path", "") and not node.get("exiting")
+    }
+    assert {"native-events", "native-payload"} <= message_text, message_text
+    remove = next(node["key"] for node in tree["elements"]
+                  if node.get("key", "").startswith("native-kv-unsubscribe-") and not node.get("exiting"))
+    stopped = lab.replay(f"{label}-stop", [*subscribed, tap(12.1, remove)], 14.0)
+    assert not any(node.get("key") == remove and not node.get("exiting") for node in stopped["elements"])
+    assert not any(node.get("text") == "Messages · Subscribed" and not node.get("exiting")
+                   for node in stopped["elements"])
     print(f"PASS: {label} pattern Pub/Sub and unsubscribe")
 
 
@@ -117,7 +126,7 @@ def search(lab):
     assert not any(n.get("key") == "native-kv-folder-cache:item:" for n in collapsed["elements"])
     result = output(lab.replay("value-search", [
         *OPEN_DB, *enter(3, "native-kv-pattern", "cache:*"), tap(4.5, "native-kv-pattern-apply"),
-        tap(5.7, "native-kv-tool-toggle"), *enter(6.7, "native-kv-value-search", "target-needle"),
+        *redis_tools(5.7), *enter(6.7, "native-kv-value-search", "target-needle"),
         tap(8.3, "native-kv-value-search-start"),
     ], 10))
     assert "cache:item:first" in result, result
@@ -142,7 +151,7 @@ def lifecycle(lab):
     assert "already exists" in output(lab.replay("create-duplicate", create, 8.5))
     assert lab.cli(port, "GET", "created") == "written"
 
-    manage = [*select("created"), tap(7.3, "native-kv-tool-toggle")]
+    manage = [*select("created"), *redis_tools(7.3)]
     fail = [*manage, *enter(8.0, "native-kv-manage-key", "target-existing"),
             tap(9.7, "native-kv-rename")]
     assert "already exists" in output(lab.replay("rename-conflict", fail, 11))
@@ -151,7 +160,7 @@ def lifecycle(lab):
     assert "Key renamed" in output(lab.replay("rename", rename, 11))
     assert lab.cli(port, "GET", "renamed") == "written" and lab.cli(port, "EXISTS", "created") == "0"
 
-    chosen = [*select("renamed"), tap(7.3, "native-kv-tool-toggle")]
+    chosen = [*select("renamed"), *redis_tools(7.3)]
     bundle = lab.root / "trusted.zip"
     export = [*chosen, tap(8.2, "native-kv-export"),
               {"t": 9.4, "type": "file-dialog", "path": str(bundle)}]
@@ -200,8 +209,8 @@ def topology(lab):
         time.sleep(.15)
     assert lab.cli(port, "SET", "cluster-key", "cluster-value") == "OK"
     lab.store(port, options={"topology": "cluster"})
-    tree = lab.replay("cluster", [*OPEN_DB, tap(4, "native-kv-key-0"), tap(5, "native-kv-db-next")], 6.8)
-    assert element(tree, "native-kv-context")["text"] == "Redis · DB 0"
+    tree = lab.replay("cluster", [*OPEN_DB, tap(4, "native-kv-key-0"), tap(4.6, "native-kv-db-picker"), tap(5, "native-kv-db-next")], 6.8)
+    assert element(tree, "native-kv-db-picker")["label"].split(",", 1)[0] == "DB 0"
     assert element(tree, "native-kv-value")["text"] == "cluster-value"
     pubsub_on_saved_profile(lab, "cluster-pubsub")
     print("PASS: real Sentinel and single-node Cluster profiles")
@@ -219,7 +228,7 @@ def workbench_layout(lab):
     assert element(tree, "native-kv-keys") and element(tree, "native-kv-console-prompt")
     actions = [*TOOLS, tap(4.5, "native-kv-db-picker"), tap(5.5, "native-kv-choose-db-2")]
     tree = lab.replay("direct-db-picker", actions, 7.2)
-    assert element(tree, "native-kv-context")["text"] == "Redis · DB 2"
+    assert element(tree, "native-kv-db-picker")["label"].split(",", 1)[0] == "DB 2"
     assert element(tree, "native-kv-console-prompt")["text"] == "db2>"
     assert element(tree, "native-kv-key-0")["label"] == "db2-key"
     scoped = lab.replay("tools-console-tab", [*OPEN_DB, tap(3.2, "native-kv-tab-console")], 5)
@@ -232,11 +241,43 @@ def workbench_layout(lab):
     assert "native-kv-console-input" not in controls
     landing = lab.replay("tools-overview-default", OPEN_CONNECTION, 5)
     assert element(landing, "native-kv-overview-page")
-    assert "Redis version:" in element(landing, "native-kv-overview-summary")["text"]
-    overview = lab.replay("tools-overview-shortcut", [*OPEN_DB, tap(3.2, "native-kv-quick-overview")], 5)
-    assert "Redis version:" in element(overview, "native-kv-overview-summary")["text"]
+    overview_text = {n.get("text", "") for n in landing["elements"]}
+    assert element(landing, "native-kv-overview-summary")["text"] == "8.4.0"
+    assert {
+        "Redis version", "8.4.0", "Architecture", "64-bit", "Uptime", "0 days",
+        "Commands processed", "maxmemory (no limit)", "unlimited", "Eviction policy",
+    } <= overview_text
+    assert "native-kv-overview-summary" in {n.get("key") for n in landing["elements"]}
+    assert element(landing, "native-kv-overview-big-key-1")["label"] == "Open db0-key in DB 0"
+    assert element(landing, "native-kv-overview-browse")["label"] == "Browse keys"
+    assert element(landing, "native-kv-overview-console")["label"] == "Console"
+    assert element(landing, "native-kv-overview-pubsub")["label"] == "Publish / Subscribe"
+    assert element(landing, "native-kv-overview-import-export")["label"] == "Import / Export"
+    assert element(landing, "native-kv-overview-create-collection")["label"] == "New key"
+    big_key = lab.replay("overview-big-key-jump", [
+        *OPEN_CONNECTION, tap(4.0, "native-kv-overview-big-key-1"),
+    ], 7)
+    assert element(big_key, "native-kv-db-picker")["label"].startswith("DB 0,")
+    assert element(big_key, "native-kv-selected")["text"] == "db0-key"
+    assert element(big_key, "native-kv-value")["text"] == "zero"
+
+    new_key = "overview-created-key"
+    assert lab.cli(port, "EXISTS", new_key) == "0"
+    created = lab.replay("overview-new-key-create", [
+        *OPEN_CONNECTION,
+        tap(4.0, "native-kv-overview-create-collection"),
+        *enter(5.8, "native-kv-typed-create-key", new_key),
+        *enter(7.0, "native-kv-typed-create-primary", "created from overview"),
+        tap(8.5, "native-kv-typed-create-review"),
+        tap(9.6, "native-kv-typed-create-confirm"),
+    ], 12)
+    assert element(created, "native-kv-typed-create-status")["text"] == "Key created."
+    assert lab.cli(port, "GET", new_key) == "created from overview"
+
+    overview = lab.replay("tools-overview-shortcut", [*OPEN_DB, tap(2.6, "native-kv-db-picker"), tap(3.2, "native-kv-quick-overview")], 5)
+    assert element(overview, "native-kv-overview-summary")["text"] == "8.4.0"
     monitor = lab.replay("db-local-monitor-overview", [
-        *OPEN_DB, tap(3.2, "native-kv-tab-monitor"),
+        *OPEN_DB, tap(2.6, "native-kv-db-picker"), tap(3.2, "native-kv-tab-monitor"),
         tap(4.3, "native-kv-overview"),
     ], 6)
     assert element(monitor, "native-kv-keys")
@@ -281,7 +322,7 @@ def key_filters(lab):
 
     def names(tree):
         return {n.get("label") for n in tree["elements"]
-                if n.get("key", "").startswith("native-kv-key-")}
+                if n.get("key", "").removeprefix("native-kv-key-").isdigit()}
 
     type_filter = [*OPEN_DB, tap(3.2, "native-kv-type-filter")]
     assert names(lab.replay("key-filter-type", type_filter, 4.7)) == {"permanent", "expires"}
@@ -334,7 +375,7 @@ def cluster_multishard(lab):
     lab.store(remote_port, options={"topology": "cluster"})
     first = lab.replay("cluster-two-primaries-first", OPEN_DB, 4)
     keys = lambda tree: {n.get("label") for n in tree["elements"]
-                         if n.get("key", "").startswith("native-kv-key-")}
+                         if n.get("key", "").removeprefix("native-kv-key-").isdigit()}
     initial = keys(first)
     assert initial and initial <= set(near), initial
     later = lab.replay("cluster-two-primaries-next", [*OPEN_DB, tap(4, "native-kv-more")], 5.8)
@@ -368,7 +409,7 @@ def cluster_multishard(lab):
     lab.store(remote_port, options={"topology": "cluster"},
               username="browse-fixture", password=password)
     scoped = [*OPEN_DB, *enter(3.3, "native-kv-pattern", remote), tap(5, "native-kv-pattern-apply"),
-              tap(6.3, "native-kv-key-0"), tap(7.8, "native-kv-tool-toggle")]
+              tap(6.3, "native-kv-key-0"), *redis_tools(7.8)]
     props = json.loads(output(lab.replay("cluster-acl-degradation", [
         *scoped, tap(9, "native-kv-key-properties"),
     ], 10.6)))
@@ -387,9 +428,9 @@ def batch_delete(lab):
     basics = lab.replay("lookup-marked-delete", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
-    marked = [*OPEN_DB, tap(3, buttons[names[0]]), tap(4, "native-kv-tool-toggle"),
-              tap(5, "native-kv-mark-export"), tap(6, "native-kv-tool-toggle"),
-              tap(7, buttons[names[1]]), tap(8, "native-kv-tool-toggle"),
+    marked = [*OPEN_DB, tap(3, buttons[names[0]]), *redis_tools(4),
+              tap(5, "native-kv-mark-export"), *redis_tools(6),
+              tap(7, buttons[names[1]]), *redis_tools(8),
               tap(9, "native-kv-mark-export"), tap(10, "native-kv-review-marked")]
     preview = element(lab.replay("marked-delete-preview", marked, 11), "native-kv-delete-preview")["text"]
     assert names[0] in preview and names[1] in preview and names[2] not in preview
@@ -521,7 +562,7 @@ def stream_groups(lab):
     assert lab.cli(port, "XGROUP", "CREATE", "stream-key", "workers", "0") == "OK"
     assert existing in lab.cli(port, "XREADGROUP", "GROUP", "workers", "reader", "COUNT", "1",
                                "STREAMS", "stream-key", ">")
-    opened = [*OPEN_DB, tap(3, "native-kv-key-0"), tap(4, "native-kv-tool-toggle")]
+    opened = [*OPEN_DB, tap(3, "native-kv-key-0"), *redis_tools(4)]
     pending = [*opened, *enter(5.1, "native-kv-stream-group", "workers")]
     result = output(lab.replay("stream-pending", [*pending, tap(6.7, "native-kv-stream-pending")], 8))
     assert existing in result and "reader" in result, result
@@ -550,17 +591,17 @@ def inspection(lab):
     basics = lab.replay("lookup-inspection", OPEN_DB, 3)
     buttons = {n.get("label"): n["key"] for n in basics["elements"]
                if n.get("key", "").startswith("native-kv-key-")}
-    stream = [*OPEN_DB, tap(3, buttons["stream-key"]), tap(4.0, "native-kv-tool-toggle")]
+    stream = [*OPEN_DB, tap(3, buttons["stream-key"]), *redis_tools(4.0)]
     assert "workers" in output(lab.replay("stream-groups", [*stream, tap(5, "native-kv-stream-groups")], 6.5))
     consumers = [*stream, *enter(5.1, "native-kv-stream-group", "workers"),
                  tap(6.6, "native-kv-stream-consumers")]
     assert "reader" in output(lab.replay("stream-consumers", consumers, 8.0))
-    plain = [*OPEN_DB, tap(3, buttons["plain-key"]), tap(4.0, "native-kv-tool-toggle")]
+    plain = [*OPEN_DB, tap(3, buttons["plain-key"]), *redis_tools(4.0)]
     props = output(lab.replay("key-props", [*plain, tap(5, "native-kv-key-properties")], 6.5))
     assert "encoding" in props, props
     bundle = lab.root / "batch.zip"
-    batch = [*plain, tap(5, "native-kv-mark-export"), tap(6, "native-kv-tool-toggle"),
-             tap(7, buttons["stream-key"]), tap(8, "native-kv-tool-toggle"),
+    batch = [*plain, tap(5, "native-kv-mark-export"), *redis_tools(6),
+             tap(7, buttons["stream-key"]), *redis_tools(8),
              tap(9, "native-kv-mark-export"), tap(10, "native-kv-export"),
              {"t": 11.2, "type": "file-dialog", "path": str(bundle)}]
     assert "Exported 2 keys" in output(lab.replay("batch-export", batch, 13))
@@ -674,6 +715,7 @@ def main():
     parser.add_argument("--server", default=shutil.which("redis-server"))
     parser.add_argument("--cli", default=shutil.which("redis-cli"))
     parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--theme", choices=("light", "dark"))
     parser.add_argument("--only", choices=("tools", "topology", "lifecycle", "pubsub", "search", "tls", "inspection", "redis-json", "additions", "form", "stream-groups", "batch-delete", "cluster-multishard", "key-filters", "console-batch", "removals", "probe", "binary-view", "layout", "console-completion", "console-set", "server-folders"))
     parser.add_argument("--redis-json-module", type=Path)
     args = parser.parse_args()

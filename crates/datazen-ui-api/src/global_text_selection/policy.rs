@@ -8,7 +8,12 @@ pub enum SelectAllTarget {
     Element(DomElement),
 }
 
-pub fn should_prevent_select_all(meta: bool, ctrl: bool, key: &str, target: SelectAllTarget) -> bool {
+pub fn should_prevent_select_all(
+    meta: bool,
+    ctrl: bool,
+    key: &str,
+    target: SelectAllTarget,
+) -> bool {
     if !(meta || ctrl) || key.to_lowercase() != "a" {
         return false;
     }
@@ -108,7 +113,9 @@ impl DragSelectionGuard {
         }
         let mut prevent_default = false;
         if input.detail == 1 {
-            if let (Some(selection), Some(target)) = (input.selection.as_ref(), input.target.as_ref()) {
+            if let (Some(selection), Some(target)) =
+                (input.selection.as_ref(), input.target.as_ref())
+            {
                 if !selection.collapsed
                     && selection.range_count > 0
                     && selection.range_intersects_target

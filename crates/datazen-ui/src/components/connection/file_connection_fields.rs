@@ -348,7 +348,13 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
                 .key("new-conn-adb-panel")
                 .w_full()
                 .gap(12.0)
-                .child(build_package_section(state, filter_edit.as_ref(), &on_action, dark, layer))
+                .child(build_package_section(
+                    state,
+                    filter_edit.as_ref(),
+                    &on_action,
+                    dark,
+                    layer,
+                ))
                 .child(build_database_section(state, &on_action, dark, layer)),
         );
         if state.has_selection() {
@@ -463,7 +469,13 @@ fn build_database_section<S: 'static>(
         .key("new-conn-adb-database-section")
         .w_full()
         .gap(4.0)
-        .child(Label::new("new-conn-adb-database-label", t("newConn.adbSelectDatabase")).build(dark));
+        .child(
+            Label::new(
+                "new-conn-adb-database-label",
+                t("newConn.adbSelectDatabase"),
+            )
+            .build(dark),
+        );
     if state.loading_databases {
         return section.child(
             text(t("newConn.adbLoadingDatabases"))
@@ -485,7 +497,10 @@ fn build_database_section<S: 'static>(
         .open(state.open_select == Some(FileSelect::Database))
         .on_toggle(move |s: &mut S| {
             if let Some(cb) = &callback {
-                cb(s, FileFieldsAction::ToggleSelect(Some(FileSelect::Database)));
+                cb(
+                    s,
+                    FileFieldsAction::ToggleSelect(Some(FileSelect::Database)),
+                );
             }
         });
     let callback = on_action.clone();

@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { formatGroupLabel } from '../../../lib/connectionGroups';
+import { resolveExportScope, supportsFullTableExport } from '../../../lib/exportCapability';
 import { DB_REGISTRY } from '../../../lib/databaseTypes';
 import { getSqlDialect } from '../../../lib/sqlDialects';
 import { invalidateSchemaCache, getCachedDDL } from '../../../lib/schemaCache';
@@ -42,6 +43,9 @@ import type { ConnectionConfig, TableInfo } from '../../../types';
 import type { ConnectionEntry } from '../../../stores/activeConnectionStore';
 import { extractErrorMessage, quoteRelationName, resolveDropDatabaseFallback } from './utils';
 import type { ConnectionNavigatorTreeProps } from './types';
+import { prepareContextMenuOrigin } from './contextMenuFocus';
+import { refreshAfterDatabaseDrop } from './dropDatabaseRecovery';
+import type { LoadForConnectionOptions } from '../../../stores/schemaStoreHelpers';
 
 type ConfirmFn = (opts: {
   title: string;
@@ -50,19 +54,28 @@ type ConfirmFn = (opts: {
   kind: 'warning';
 }) => Promise<boolean>;
 
+export interface NavigatorExportTarget {
+  tableName: string;
+  schema: string | null;
+  database: string;
+  connectionId: string;
+  dbSessionId: string;
+  databaseType: string;
+}
+
 export interface NavigatorContextMenuDeps {
   t: (key: I18nKey, params?: Record<string, string | number>) => string;
   safeMode: boolean;
   groups: string[];
   connections: ConnectionConfig[];
   activeConnections: Record<string, ConnectionEntry | undefined>;
-  dbTablesMap: Record<string, TableInfo[]>;
   onSelectConnection: ConnectionNavigatorTreeProps['onSelectConnection'];
   onSelectTable: ConnectionNavigatorTreeProps['onSelectTable'];
   onDisconnect: ConnectionNavigatorTreeProps['onDisconnect'];
   onEditConnection: ConnectionNavigatorTreeProps['onEditConnection'];
   onDeleteConnection: ConnectionNavigatorTreeProps['onDeleteConnection'];
   onShowMessage?: ConnectionNavigatorTreeProps['onShowMessage'];
+  onExportTable: (target: NavigatorExportTarget) => void;
   viewActions?: ConnectionNavigatorTreeProps['viewActions'];
   connect: (conn: ConnectionConfig) => Promise<void>;
   duplicateConnection: (id: string) => Promise<void>;
@@ -82,11 +95,7 @@ export interface NavigatorContextMenuDeps {
   ) => Promise<void>;
   loadForConnection: (
     dbSessionId: string,
-    opts: {
-      preferredDatabase?: string;
-      skipLoadTables?: boolean;
-      databaseType: ConnectionConfig['databaseType'];
-    },
+    opts: LoadForConnectionOptions & { databaseType: ConnectionConfig['databaseType'] },
   ) => Promise<void>;
   activateDatabase: (dbSessionId: string, dbName: string) => Promise<void>;
   clearDbLocalCache: (connectionId: string, dbSessionId: string, dbName: string) => void;
@@ -106,7 +115,10 @@ export interface NavigatorContextMenuDeps {
   setNewGroupName: (name: string) => void;
   setRenamingGroup: (name: string | null) => void;
   setRenameValue: (value: string) => void;
-  setObjectFilterConn: (conn: ConnectionConfig | null) => void;
+  setObjectFilterConn: (
+    conn: ConnectionConfig | null,
+    returnFocusTarget?: HTMLElement | null,
+  ) => void;
   onNewConnection: (defaultGroup?: string) => void;
 }
 
@@ -117,13 +129,13 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     groups,
     connections,
     activeConnections,
-    dbTablesMap,
     onSelectConnection,
     onSelectTable,
     onDisconnect,
     onEditConnection,
     onDeleteConnection,
     onShowMessage,
+    onExportTable,
     viewActions,
     connect,
     duplicateConnection,
@@ -238,6 +250,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     (e: React.MouseEvent, groupName: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
       showWebContextMenu(
         buildMainGroupContextMenuItems({
           labels: contextLabels,
@@ -263,7 +276,8 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
             })();
           },
         }),
-        { x: e.clientX, y: e.clientY },
+        menuPosition,
+        returnFocusTarget,
       );
     },
     [
@@ -280,9 +294,10 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
   );
 
   const handleConnectionContextMenu = useCallback(
-    (e: React.MouseEvent, conn: ConnectionConfig, sectionGroup: string) => {
+    (e: React.MouseEvent<HTMLElement>, conn: ConnectionConfig, sectionGroup: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
 
       void (async () => {
         const isConnected = activeConnections[conn.id]?.status === 'connected';
@@ -363,7 +378,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
               void toggleConnectionPinned(conn.id);
             },
             onObjectFilter: () => {
-              setObjectFilterConn(conn);
+              setObjectFilterConn(conn, returnFocusTarget);
             },
             onProcessList: supportsProcessList
               ? () => {
@@ -398,7 +413,9 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
             },
             onDelete: () => onDeleteConnection(conn.id),
           }),
-          { x: e.clientX, y: e.clientY },
+          menuPosition,
+          returnFocusTarget,
+          { focusTransferItemIds: ['object-filter', 'create-database', 'create-user'] },
         );
       })();
     },
@@ -427,11 +444,13 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     (e: React.MouseEvent, dbName: string, connectionId: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
       const entry = activeConnections[connectionId];
       const dbSessionId = entry?.dbSessionId;
       const conn = connections.find((c) => c.id === connectionId);
       const dbMeta = conn ? DB_REGISTRY[conn.databaseType] : undefined;
       const readOnly = conn?.readOnly === true || dbMeta?.readOnly === true;
+      const prefill = { sourceId: connectionId, sourceDatabase: dbName };
       showWebContextMenu(
         buildSchemaTreeContextMenuItems({
           kind: 'database',
@@ -498,12 +517,15 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                     viewActions.openSqlFile!();
                   }
                 : undefined,
-            onNewTable: viewActions?.createTable
-              ? () => {
-                  onSelectConnection(connectionId);
-                  viewActions.createTable!();
-                }
-              : undefined,
+            onNewTable:
+              conn && dbSessionId && viewActions?.createTable
+                ? () => {
+                    const target = buildOpenTarget(conn);
+                    if (!target) return;
+                    onSelectConnection(connectionId);
+                    viewActions.createTable?.({ ...target, database: dbName, schema: null });
+                  }
+                : undefined,
             onCreateSchema: dbMeta?.supportsCreateSchema
               ? () => {
                   onSelectConnection(connectionId);
@@ -523,10 +545,24 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                     });
                     if (!ok || !conn) return;
 
+                    const schemaBeforeDrop = useSchemaStore.getState().schemas.get(dbSessionId);
+                    let availableDatabases = schemaBeforeDrop?.databases ?? [];
+                    try {
+                      availableDatabases = await databaseCommands.getDatabases(dbSessionId);
+                    } catch {
+                      // Keep the cached catalog as a best-effort fallback; the
+                      // driver command below remains the authoritative drop.
+                    }
+                    const fallback = resolveDropDatabaseFallback(
+                      availableDatabases,
+                      dbName,
+                      conn.database,
+                      DB_REGISTRY[conn.databaseType]?.defaultDatabase,
+                    );
+
                     // The DROP is the atomic step: only its failure is a "drop failed".
-                    // The driver (`drop_database`) already moves the connection pool off
-                    // the target and terminates lingering backends itself, so nothing
-                    // else needs to happen (or can be allowed to fail) before it runs.
+                    // The driver executes from an administrative database and
+                    // terminates lingering backends before dropping the target.
                     try {
                       await driverCommands.execute({
                         dbSessionId,
@@ -545,7 +581,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                     // failure here must not be reported as a failed drop.
                     void (async () => {
                       try {
-                        const schemaData = useSchemaStore.getState().schemas.get(dbSessionId);
+                        const schemaData = schemaBeforeDrop;
                         // Close tabs opened on the dropped database before the
                         // session fallback rewrites currentDatabase below.
                         usePanelStore
@@ -556,25 +592,14 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                             schemaData?.currentDatabase ?? undefined,
                           );
                         const activeDb = schemaData?.currentDatabase;
-                        const fallback = resolveDropDatabaseFallback(
-                          schemaData?.databases ?? [],
-                          dbName,
-                          conn.database,
-                        );
-                        if (fallback && activeDb === dbName && schemaData) {
-                          const cached = dbTablesMap[`${dbSessionId}::${fallback}`];
-                          if (cached) {
-                            useSchemaStore
-                              .getState()
-                              .setLoadedTables(fallback, cached, dbSessionId);
-                          } else {
-                            useSchemaStore.getState().setCurrentDatabase(fallback, dbSessionId);
-                          }
-                        }
-                        clearDbLocalCache(connectionId, dbSessionId, dbName);
-                        await loadForConnection(dbSessionId, {
-                          databaseType: conn.databaseType,
-                          skipLoadTables: true,
+                        await refreshAfterDatabaseDrop({
+                          connection: conn,
+                          dbSessionId,
+                          database: dbName,
+                          fallback,
+                          activeDatabase: activeDb,
+                          clearDbLocalCache,
+                          loadForConnection,
                         });
                       } catch {
                         // Intentionally swallow refresh errors: the database was already
@@ -585,13 +610,13 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                 }
               : undefined,
             onDataTransfer: isProductFeatureEnabled('dataTransfer')
-              ? () => openDataTransferWindow()
+              ? () => openDataTransferWindow(prefill)
               : undefined,
             onCompareSchema: isProductFeatureEnabled('schemaDiff')
-              ? () => openSchemaDiffWindow()
+              ? () => openSchemaDiffWindow(prefill)
               : undefined,
             onCompareData: isProductFeatureEnabled('dataSync')
-              ? () => openDataSyncWindow()
+              ? () => openDataSyncWindow(prefill)
               : undefined,
             onBackup: dbMeta?.supportsBackup
               ? () => {
@@ -608,15 +633,16 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
           safeMode,
           showNewTable: true,
         }),
-        { x: e.clientX, y: e.clientY },
+        menuPosition,
+        returnFocusTarget,
       );
     },
     [
       activeConnections,
+      buildOpenTarget,
       clearDbLocalCache,
       confirmDropDatabase,
       connections,
-      dbTablesMap,
       loadForConnection,
       onSelectConnection,
       onShowMessage,
@@ -632,11 +658,13 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     (e: React.MouseEvent, schemaName: string, dbName: string, connectionId: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
       const entry = activeConnections[connectionId];
       const dbSessionId = entry?.dbSessionId;
       const conn = connections.find((c) => c.id === connectionId);
       const dbMeta = conn ? DB_REGISTRY[conn.databaseType] : undefined;
       const readOnly = conn?.readOnly === true || dbMeta?.readOnly === true;
+      const prefill = { sourceId: connectionId, sourceDatabase: dbName, sourceSchema: schemaName };
       showWebContextMenu(
         buildSchemaTreeContextMenuItems({
           kind: 'schema',
@@ -661,21 +689,30 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                     viewActions.openSqlFile!();
                   }
                 : undefined,
-            onNewTable: viewActions?.createTable
-              ? () => {
-                  onSelectConnection(connectionId);
-                  viewActions.createTable!();
-                }
-              : undefined,
+            onNewTable:
+              conn && dbSessionId && viewActions?.createTable
+                ? () => {
+                    const target = buildOpenTarget(conn);
+                    if (!target) return;
+                    onSelectConnection(connectionId);
+                    viewActions.createTable?.({ ...target, database: dbName, schema: schemaName });
+                  }
+                : undefined,
             onCopyName: () => {
               void copyToClipboard(schemaName);
             },
-            onViewErDiagram: () => {
-              onSelectConnection(connectionId);
-              // Same contract as the database menu: pin + explicit target.
-              if (dbSessionId) useSchemaStore.getState().setCurrentDatabase(dbName, dbSessionId);
-              viewActions?.openErDiagram?.(undefined, dbName);
-            },
+            onViewErDiagram:
+              conn && dbSessionId && dbMeta?.supportsErDiagram !== false
+                ? () => {
+                    const target = buildOpenTarget(conn);
+                    if (!target) return;
+                    onSelectConnection(connectionId);
+                    viewActions?.openErDiagram?.(undefined, dbName, {
+                      ...target,
+                      schema: schemaName,
+                    });
+                  }
+                : undefined,
             onDropSchema:
               dbSessionId && !schemaName.startsWith('pg_') && schemaName !== 'information_schema'
                 ? () => {
@@ -705,23 +742,25 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                   }
                 : undefined,
             onDataTransfer: isProductFeatureEnabled('dataTransfer')
-              ? () => openDataTransferWindow()
+              ? () => openDataTransferWindow(prefill)
               : undefined,
             onCompareSchema: isProductFeatureEnabled('schemaDiff')
-              ? () => openSchemaDiffWindow()
+              ? () => openSchemaDiffWindow(prefill)
               : undefined,
             onCompareData: isProductFeatureEnabled('dataSync')
-              ? () => openDataSyncWindow()
+              ? () => openDataSyncWindow(prefill)
               : undefined,
           },
           readOnly,
           safeMode,
         }),
-        { x: e.clientX, y: e.clientY },
+        menuPosition,
+        returnFocusTarget,
       );
     },
     [
       activeConnections,
+      buildOpenTarget,
       confirmDropSchema,
       connections,
       onSelectConnection,
@@ -740,6 +779,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
       e: React.MouseEvent,
       args: {
         kind: 'table' | 'view';
+        materializedView?: boolean;
         name: string;
         schema: string | null;
         dbName: string;
@@ -749,12 +789,22 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     ) => {
       e.preventDefault();
       e.stopPropagation();
-      const { kind, name, schema, dbName, connectionId, dbSessionId } = args;
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
+      const {
+        kind,
+        materializedView = false,
+        name,
+        schema,
+        dbName,
+        connectionId,
+        dbSessionId,
+      } = args;
       const conn = connections.find((c) => c.id === connectionId);
       const dbMeta = conn ? DB_REGISTRY[conn.databaseType] : undefined;
       const readOnly = conn?.readOnly === true || dbMeta?.readOnly === true;
       const quoted = quoteRelationName(name, schema, conn?.databaseType ?? 'postgresql');
       const isView = kind === 'view';
+      const origin = returnFocusTarget;
       const supportsErDiagram = dbMeta?.supportsErDiagram !== false;
 
       const refreshAfterMutation = () => {
@@ -845,10 +895,28 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
           kind,
           labels: schemaLabels,
           handlers: {
+            onExport:
+              !isView && conn && dbSessionId && supportsFullTableExport(resolveExportScope(dbMeta))
+                ? () => {
+                    origin.focus({ preventScroll: true });
+                    onExportTable({
+                      tableName: name,
+                      schema,
+                      database: dbName,
+                      connectionId,
+                      dbSessionId,
+                      databaseType: conn.databaseType,
+                    });
+                  }
+                : undefined,
             onOpen: () => {
               onSelectConnection(connectionId);
               void activateDatabase(dbSessionId, dbName);
-              onSelectTable(name, schema, dbName);
+              if (isView) {
+                onSelectTable(name, schema, dbName, 'view');
+              } else {
+                onSelectTable(name, schema, dbName);
+              }
             },
             onGenerateSelect:
               kind === 'table' ? () => void handleGenerateTableSql('select') : undefined,
@@ -926,6 +994,9 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                         confirmLabel: t('schemaTree.truncate'),
                         kind: 'warning',
                       });
+                      window.setTimeout(() => {
+                        if (origin.isConnected) origin.focus({ preventScroll: true });
+                      }, 0);
                       if (!ok) return;
                       const dialect = getSqlDialect(conn?.databaseType ?? 'postgresql');
                       const sql = dialect?.getTruncateTableSql
@@ -962,7 +1033,11 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                         kind: 'warning',
                       });
                       if (!ok) return;
-                      const sql = isView ? `DROP VIEW ${quoted}` : `DROP TABLE ${quoted}`;
+                      const sql = materializedView
+                        ? `DROP MATERIALIZED VIEW ${quoted}`
+                        : isView
+                          ? `DROP VIEW ${quoted}`
+                          : `DROP TABLE ${quoted}`;
                       try {
                         await queryCommands.executeQuery(
                           dbSessionId,
@@ -990,7 +1065,9 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
           showErFocus: supportsErDiagram,
           showOpenStructure: Boolean(viewActions?.openTableStructure),
         }),
-        { x: e.clientX, y: e.clientY },
+        menuPosition,
+        returnFocusTarget,
+        { focusTransferItemIds: ['export'] },
       );
     },
     [
@@ -1001,6 +1078,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
       onSelectConnection,
       onSelectTable,
       onShowMessage,
+      onExportTable,
       reloadDbTables,
       removeRelation,
       safeMode,
@@ -1015,6 +1093,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     (e: React.MouseEvent, catKey: string, catId: string, connectionId: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
       const conn = connections.find((c) => c.id === connectionId);
       const dbMeta = conn ? DB_REGISTRY[conn.databaseType] : undefined;
       const readOnly = conn?.readOnly === true || dbMeta?.readOnly === true;
@@ -1059,7 +1138,8 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
           },
           categoryId: catId,
         }),
-        { x: e.clientX, y: e.clientY },
+        menuPosition,
+        returnFocusTarget,
       );
     },
     [
@@ -1078,6 +1158,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
     (e: React.MouseEvent, name: string) => {
       e.preventDefault();
       e.stopPropagation();
+      const { menuPosition, returnFocusTarget } = prepareContextMenuOrigin(e);
       showWebContextMenu(
         [
           {
@@ -1087,7 +1168,8 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
             action: () => void copyToClipboard(name),
           },
         ],
-        { x: e.clientX, y: e.clientY },
+        menuPosition,
+        returnFocusTarget,
       );
     },
     [schemaLabels],

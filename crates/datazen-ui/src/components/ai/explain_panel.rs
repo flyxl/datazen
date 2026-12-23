@@ -65,7 +65,7 @@ use crate::ai_store::{ExplainAnalysis, ExplainSeverity};
 use crate::components::data_table::data_table::DataTable;
 use crate::components::data_table::table_header::Column;
 use crate::components::query::explain_plan_tree::{
-    ExplainPlanNode, ExplainPlanTree, ExpandOverrides,
+    ExpandOverrides, ExplainPlanNode, ExplainPlanTree,
 };
 use crate::i18n::t;
 use crate::icons::{
@@ -142,7 +142,10 @@ pub struct ExplainPanelVm {
 /// One severity card's paints: the border, the wash, and the text —
 /// React's `severityColors` pair (25–29), `high`/`medium`/`low` in the
 /// kit's danger/warning/accent tokens.
-fn severity_paint(k: &rune_kit::Kit, severity: ExplainSeverity) -> (rune::Color, rune::Color, rune::Color) {
+fn severity_paint(
+    k: &rune_kit::Kit,
+    severity: ExplainSeverity,
+) -> (rune::Color, rune::Color, rune::Color) {
     match severity {
         ExplainSeverity::High => (
             k.alpha(k.c.danger.border, 0.30),
@@ -250,10 +253,7 @@ impl<'a, S: 'static> ExplainPanel<'a, S> {
     /// React `handleAnalyze`: `analyzeExplain({ dbSessionId,
     /// explainOutput, originalSql })` — the host's async action receives
     /// this request and drives the store's analyze seams.
-    pub fn on_analyze(
-        mut self,
-        f: impl Fn(&mut S, AnalyzeExplainRequest) + 'static,
-    ) -> Self {
+    pub fn on_analyze(mut self, f: impl Fn(&mut S, AnalyzeExplainRequest) + 'static) -> Self {
         self.on_analyze = Some(Rc::new(f));
         self
     }
@@ -281,7 +281,9 @@ impl<'a, S: 'static> ExplainPanel<'a, S> {
             .grow(1.0)
             .min_h(0.0)
             // React 82: `flex min-h-0 flex-1 flex-col overflow-auto`.
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .items_stretch()
             .child(self.raw_output_section(s, &k, dark, layer))
             .child(self.plan_tree_section(s, dark))
@@ -298,13 +300,7 @@ impl<'a, S: 'static> ExplainPanel<'a, S> {
 
     /// React 84–128: the raw output — the label row with the analyze
     /// button, and the DataTable or the `<pre>`.
-    fn raw_output_section(
-        &self,
-        s: &S,
-        k: &rune_kit::Kit,
-        dark: bool,
-        layer: &mut Vec<El>,
-    ) -> El {
+    fn raw_output_section(&self, s: &S, k: &rune_kit::Kit, dark: bool, layer: &mut Vec<El>) -> El {
         // React 85–90: `mb-1.5 flex items-center justify-between` — the
         // label and (when configured and idle) the analyze button. The
         // label is the row's auto-width half, not a `w_full` heading —
@@ -337,7 +333,9 @@ impl<'a, S: 'static> ExplainPanel<'a, S> {
                     .key("explain-panel-raw-pre")
                     .w_full()
                     .max_h(200.0)
-                    .scroll(ScrollSpec { stick_bottom: false })
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
                     .px(8.0)
                     .py(8.0)
                     .radius(k.radius.sm)
@@ -536,7 +534,11 @@ impl<'a, S: 'static> ExplainPanel<'a, S> {
                 .radius(k.radius.sm)
                 .border(1.0, k.c.border_base)
                 .fill(k.c.layer_01)
-                .child(section_label(k, "explain-panel-summary-label", t("explain.summary")))
+                .child(section_label(
+                    k,
+                    "explain-panel-summary-label",
+                    t("explain.summary"),
+                ))
                 .child(
                     text(analysis.summary.clone())
                         .key("explain-panel-summary-text")
@@ -686,13 +688,17 @@ impl<'a, S: 'static> ExplainPanel<'a, S> {
                 card = card.child(sql_block);
             }
             card = card.child(
-                text(format!("{}: {}", t("explain.expectedImpact"), suggestion.impact))
-                    .key(format!("explain-panel-suggestion-{index}-impact"))
-                    .w_full()
-                    .mt(4.0)
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .wrap(),
+                text(format!(
+                    "{}: {}",
+                    t("explain.expectedImpact"),
+                    suggestion.impact
+                ))
+                .key(format!("explain-panel-suggestion-{index}-impact"))
+                .w_full()
+                .mt(4.0)
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .wrap(),
             );
             list = list.child(card);
         }

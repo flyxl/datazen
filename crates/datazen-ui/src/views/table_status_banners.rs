@@ -7,11 +7,8 @@
 //! data-testid from the E2E specs is kept as a Rune key. Retry goes through an
 //! injected host port — no fake IPC.
 //!
-//! ## Removal stage
-//!
-//! No production host mounts this strip yet; the table host will feed the
-//! snapshot and handle Retry. Per-item allow annotations carry that removal
-//! stage until then.
+//! `data_grid::view` mounts this strip for Native table pages; the Native
+//! table transaction state bridge supplies its snapshot and retry action.
 
 use std::rc::Rc;
 
@@ -23,7 +20,6 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 
 /// Host-owned projection of the banner props.
-#[allow(dead_code)] // VM surface; owned by the table host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableStatusBannersVm {
     pub error: Option<String>,
@@ -32,7 +28,6 @@ pub struct TableStatusBannersVm {
 }
 
 /// The only host intent in the React source.
-#[allow(dead_code)] // host port; removed with the table wiring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableStatusBannersAction {
     Retry,
@@ -53,7 +48,6 @@ fn emit<S: 'static>(
 }
 
 /// Build the three conditional banners into one column (React's fragment).
-#[allow(dead_code)] // consumer: the table host (not landed).
 pub fn build<S: 'static>(
     vm: &TableStatusBannersVm,
     on_action: Option<ActionFn<S>>,
@@ -104,7 +98,11 @@ pub fn build<S: 'static>(
     }
 
     // React uses `insertNotice && (...)`: only the empty string is falsy.
-    if let Some(notice) = vm.insert_notice.as_deref().filter(|notice| !notice.is_empty()) {
+    if let Some(notice) = vm
+        .insert_notice
+        .as_deref()
+        .filter(|notice| !notice.is_empty())
+    {
         column = column.child(
             row()
                 .key("table-insert-degraded")
@@ -125,4 +123,3 @@ pub fn build<S: 'static>(
     }
     column
 }
-

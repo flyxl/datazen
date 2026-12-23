@@ -264,6 +264,7 @@ fn is_false(value: &bool) -> bool {
 pub(crate) fn value_summary(value: &Option<Value>) -> String {
     let rendered = match value {
         None => "NULL".to_string(),
+        Some(Value::Bytes(bytes)) => format!("<{} bytes>", bytes.len()),
         Some(value) => serde_json::to_string(value).unwrap_or_else(|_| "<unserializable>".into()),
     };
     let mut chars = rendered.chars();

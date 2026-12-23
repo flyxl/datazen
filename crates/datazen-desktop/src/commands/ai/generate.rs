@@ -135,6 +135,8 @@ pub async fn ai_generate_sql<R: tauri::Runtime>(
             current_table,
             recent_queries: recent_queries.unwrap_or_default(),
             context_tables: context_tables.unwrap_or_default(),
+            database_tools_allowed: true,
+            cancel_token: None,
         },
     )
     .await

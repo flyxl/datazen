@@ -66,11 +66,7 @@ pub struct TransferExecuteConfirmDialog<S: 'static> {
 }
 
 impl<S: 'static> TransferExecuteConfirmDialog<S> {
-    pub fn new(
-        open: bool,
-        write_mode: WriteMode,
-        write_plans: Vec<TransferWritePlanVm>,
-    ) -> Self {
+    pub fn new(open: bool, write_mode: WriteMode, write_plans: Vec<TransferWritePlanVm>) -> Self {
         Self {
             open,
             open_epoch: 0,
@@ -120,16 +116,13 @@ impl<S: 'static> TransferExecuteConfirmDialog<S> {
             WriteMode::DropCreateInsert => "transfer.executeConfirm.introDrop",
             _ => "transfer.executeConfirm.introTruncate",
         };
-        let mut body = col()
-            .key("data-transfer-execute-confirm")
-            .gap(12.0)
-            .child(
-                text(t(intro_key))
-                    .key("data-transfer-execute-confirm-intro")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
-                    .wrap(),
-            );
+        let mut body = col().key("data-transfer-execute-confirm").gap(12.0).child(
+            text(t(intro_key))
+                .key("data-transfer-execute-confirm-intro")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted)
+                .wrap(),
+        );
         for plan in &self.write_plans {
             body = body.child(
                 text(format!("{} → {}", plan.source_table, plan.target_table))

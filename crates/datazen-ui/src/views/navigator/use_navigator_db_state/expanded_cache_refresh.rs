@@ -118,9 +118,12 @@ pub fn cache_refresh_pass(
             let Some(database) = database else {
                 continue;
             };
-            effects.extend(
-                state.reload_db_object_category(db_session_id, cat_key, cat_id, &database),
-            );
+            effects.extend(state.reload_db_object_category(
+                db_session_id,
+                cat_key,
+                cat_id,
+                &database,
+            ));
         }
     }
     effects

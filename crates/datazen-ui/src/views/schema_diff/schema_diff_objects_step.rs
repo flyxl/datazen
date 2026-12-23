@@ -179,22 +179,25 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
                 .color(k.c.text_muted),
             );
 
-        let mut buttons = row()
-            .key("schema-diff-objects-header-buttons")
-            .gap(8.0); // React gap-2
+        let mut buttons = row().key("schema-diff-objects-header-buttons").gap(8.0); // React gap-2
         for (key, label, callback) in [
-            ("schema-diff-objects-select-all", "common.selectAll", self.on_select_all.clone()),
-            ("schema-diff-objects-select-none", "common.deselectAll", self.on_select_none.clone()),
+            (
+                "schema-diff-objects-select-all",
+                "common.selectAll",
+                self.on_select_all.clone(),
+            ),
+            (
+                "schema-diff-objects-select-none",
+                "common.deselectAll",
+                self.on_select_none.clone(),
+            ),
         ] {
-            let button = row()
-                .key(key)
-                .role("button")
-                .child(
-                    text(t(label))
-                        .key(format!("{key}-label"))
-                        .font(type_xs())
-                        .color(k.c.text_accent),
-                );
+            let button = row().key(key).role("button").child(
+                text(t(label))
+                    .key(format!("{key}-label"))
+                    .font(type_xs())
+                    .color(k.c.text_accent),
+            );
             let button = match callback {
                 Some(callback) => {
                     let press = move |state: &mut S, _: &mut rune::Tx| callback(state);
@@ -221,15 +224,18 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
             .gap(8.0) // React gap-2
             .pl(12.0)
             .pr(12.0)
-            .pt(8.0)
-            .pb(8.0) // React px-3 py-2
+            .pt(5.0)
+            .pb(5.0) // keep the native checkbox hit target while matching React's row height
             .font(type_sm()); // React text-sm
-        // divide-y: the hairline sits between rows, not around the list.
+                              // divide-y: the hairline sits between rows, not around the list.
         if index > 0 {
             row_el = row_el.border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base);
         }
 
-        let mut checkbox = Checkbox::new(format!("schema-diff-table-check-{}", pick.name), pick.enabled);
+        let mut checkbox = Checkbox::new(
+            format!("schema-diff-table-check-{}", pick.name),
+            pick.enabled,
+        );
         if let Some(on_toggle) = &self.on_toggle {
             let on_toggle = Rc::clone(on_toggle);
             let name = pick.name.clone();

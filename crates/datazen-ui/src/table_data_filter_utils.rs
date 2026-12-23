@@ -73,9 +73,7 @@ pub fn is_complete_filter(filter: &FilterCondition) -> bool {
             FilterValueInputKind::Tokens => complete_token_str(value),
             _ => !value.is_empty(),
         },
-        FilterValue::Pair(lower, upper) => {
-            is_filled(lower.as_str()) && is_filled(upper.as_str())
-        }
+        FilterValue::Pair(lower, upper) => is_filled(lower.as_str()) && is_filled(upper.as_str()),
         FilterValue::Tokens(tokens) => match value_input_for(filter.operator) {
             // A pair operator fed a token list: React's array rule —
             // exactly two filled bounds.

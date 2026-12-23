@@ -54,14 +54,14 @@ struct Menu {
 }
 
 fn owner(state: &AppState) -> Option<Attachment> {
+    context_owner(state).filter(|owner| owner.batch_export)
+}
+
+fn context_owner(state: &AppState) -> Option<Attachment> {
     if state.active != Section::Workspace || state.sql_close_request.is_some() {
         return None;
     }
-    state
-        .navigator_objects
-        .current(state)
-        .filter(|owner| owner.batch_export)
-        .cloned()
+    state.navigator_objects.current(state).cloned()
 }
 
 fn relations(state: &AppState, scope: &Scope) -> Vec<Relation> {
@@ -100,9 +100,14 @@ fn relations(state: &AppState, scope: &Scope) -> Vec<Relation> {
                 .tables
                 .iter()
                 .chain(clicked_view)
-                .filter(|name| super::super::navigation::saved_object_filter::shows_relation(
-                    state, &scope.database, &schema.name, name,
-                ))
+                .filter(|name| {
+                    super::super::navigation::saved_object_filter::shows_relation(
+                        state,
+                        &scope.database,
+                        &schema.name,
+                        name,
+                    )
+                })
                 .map(|name| Relation {
                     schema: schema.name.clone(),
                     name: name.clone(),
@@ -120,6 +125,9 @@ fn toolbar_scope(state: &AppState) -> Option<Scope> {
     let owner = owner(state)?;
     let catalog = state.desktop_catalog.as_ref()?;
     if let Some(target) = state.selected_bound_table() {
+        if !state.bound_structure_is_current(target) {
+            return None;
+        }
         return Some(Scope {
             database: target.database.clone(),
             schema: Some(target.schema.clone()),
@@ -234,16 +242,77 @@ pub(crate) fn clear(state: &mut AppState) {
     };
 }
 
+fn migration_scope_available(state: &AppState, scope: &Scope) -> bool {
+    use super::super::navigation::{migration_menu, saved_object_filter};
+
+    if scope.table.is_some() || !migration_menu::available(state) {
+        return false;
+    }
+    let preferences = saved_object_filter::projection(state);
+    if preferences
+        .is_some_and(|prefs| !datazen_ui_api::should_show_database(&scope.database, prefs))
+    {
+        return false;
+    }
+    state.desktop_catalog.as_ref().is_some_and(|catalog| {
+        catalog.databases.iter().any(|database| {
+            database.name == scope.database
+                && scope.schema.as_ref().is_none_or(|name| {
+                    preferences.is_none_or(|prefs| datazen_ui_api::should_show_schema(name, prefs))
+                        && database.schemas.iter().any(|schema| schema.name == *name)
+                })
+        })
+    })
+}
+
+fn create_table_available(state: &AppState, scope: &Scope) -> bool {
+    scope.table.is_none()
+        && crate::native_create_table::navigator_available(
+            state,
+            &scope.database,
+            scope.schema.as_deref(),
+        )
+}
+
+fn schema_er_available(state: &AppState, scope: &Scope) -> bool {
+    scope.table.is_none()
+        && scope
+            .schema
+            .as_ref()
+            .is_some_and(|schema| state.navigator_schema_er_available(&scope.database, schema))
+}
+
+fn sql_file_target(
+    state: &AppState,
+    scope: &Scope,
+    owner: &Attachment,
+) -> Option<datazen_ui_api::WorkspaceSqlFileTarget> {
+    if scope.table.is_some() {
+        return None;
+    }
+    crate::app::native_workspace_sql_file::target(state, &owner.connection, &scope.database)
+}
+
+fn menu_available(state: &AppState, scope: &Scope) -> bool {
+    available(state, scope)
+        || migration_scope_available(state, scope)
+        || create_table_available(state, scope)
+        || schema_er_available(state, scope)
+        || context_owner(state)
+            .and_then(|owner| sql_file_target(state, scope, &owner))
+            .is_some()
+}
+
 pub(crate) fn bind(state: &AppState, row: El, scope: Scope, opener: &str) -> El {
-    if !available(state, &scope) {
+    if !menu_available(state, &scope) {
         return row;
     }
-    let Some(shown) = owner(state) else {
+    let Some(shown) = context_owner(state) else {
         return row;
     };
     let opener = opener.to_owned();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
-        if owner(state).as_ref() == Some(&shown) && available(state, &scope) {
+        if context_owner(state).as_ref() == Some(&shown) && menu_available(state, &scope) {
             state.navigator_connection_menu = None;
             state.navigator_table_structure_menu = None;
             state.native_batch_export.menu = Some(Menu {
@@ -265,46 +334,187 @@ fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(menu) = &state.native_batch_export.menu else {
         return;
     };
-    if owner(state).as_ref() != Some(&menu.owner) || !available(state, &menu.scope) {
+    if context_owner(state).as_ref() != Some(&menu.owner) {
+        return;
+    }
+    let export_available = available(state, &menu.scope);
+    let migration_available = migration_scope_available(state, &menu.scope);
+    let can_create_table = create_table_available(state, &menu.scope);
+    let can_open_schema_er = schema_er_available(state, &menu.scope);
+    let sql_file = sql_file_target(state, &menu.scope, &menu.owner);
+    if !export_available
+        && !migration_available
+        && !can_create_table
+        && !can_open_schema_er
+        && sql_file.is_none()
+    {
         return;
     }
     let choose = menu.lease.clone();
     let close = menu.lease.clone();
-    let target = menu.scope.table.as_ref().zip(menu.scope.schema.as_ref()).map(|(table, schema)| {
-        NativeStructureTarget {
+    let target = menu
+        .scope
+        .table
+        .as_ref()
+        .zip(menu.scope.schema.as_ref())
+        .map(|(table, schema)| NativeStructureTarget {
             connection: menu.owner.connection.clone(),
             session: menu.owner.generation,
             database: menu.scope.database.clone(),
             schema: schema.clone(),
             table: table.clone(),
-        }
-    }).filter(|target| state.desktop_catalog.as_ref().is_some_and(|catalog| !target.is_view_in(catalog)));
-    if target.as_ref().is_some_and(|target| !single::available(state, target)) {
+        })
+        .filter(|target| {
+            state
+                .desktop_catalog
+                .as_ref()
+                .is_some_and(|catalog| !target.is_view_in(catalog))
+        });
+    if target
+        .as_ref()
+        .is_some_and(|target| !single::available(state, target))
+    {
         return;
     }
-    let label = if target.is_some() { t("common.exportData").to_owned() } else { menu_label() };
+    let label = if target.is_some() {
+        t("common.exportData").to_owned()
+    } else {
+        menu_label()
+    };
     let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-    let _ = context_menu::<AppState>("navigator-batch-export-menu", anchor, Some(menu.point))
-        .item(
-            Item::<AppState>::new(label).on_select_tx(move |state, tx| {
-                if state
-                    .native_batch_export
-                    .menu
-                    .as_ref()
-                    .is_some_and(|menu| Rc::ptr_eq(&menu.lease, &choose))
-                {
-                    if let Some(menu) = state.native_batch_export.menu.take() {
-                        if owner(state).as_ref() == Some(&menu.owner) {
-                            if let Some(target) = &target {
-                                single::open(state, target.clone(), menu.opener, tx);
-                            } else {
-                                open(state, menu.scope, &menu.opener, tx);
-                            }
+    let mut context =
+        context_menu::<AppState>("navigator-batch-export-menu", anchor, Some(menu.point));
+    if export_available {
+        context = context.item(Item::<AppState>::new(label).on_select_tx(move |state, tx| {
+            if state
+                .native_batch_export
+                .menu
+                .as_ref()
+                .is_some_and(|menu| Rc::ptr_eq(&menu.lease, &choose))
+            {
+                if let Some(menu) = state.native_batch_export.menu.take() {
+                    if owner(state).as_ref() == Some(&menu.owner) {
+                        if let Some(target) = &target {
+                            single::open(state, target.clone(), menu.opener, tx);
+                        } else {
+                            open(state, menu.scope, &menu.opener, tx);
                         }
                     }
                 }
+            }
+        }));
+    }
+    if let Some(target) = sql_file {
+        let lease = menu.lease.clone();
+        context = context.item(
+            Item::<AppState>::new(t("common.executeSqlFile"))
+                .lead(
+                    rune::el()
+                        .key("navigator-execute-sql-file")
+                        .size(0.0, 0.0)
+                        .a11y_hidden(),
+                )
+                .on_select_tx(move |state, tx| {
+                    let valid = state.native_batch_export.menu.as_ref().is_some_and(|menu| {
+                        Rc::ptr_eq(&menu.lease, &lease)
+                            && context_owner(state).as_ref() == Some(&menu.owner)
+                            && sql_file_target(state, &menu.scope, &menu.owner).as_ref()
+                                == Some(&target)
+                    });
+                    if !valid {
+                        return;
+                    }
+                    let Some(menu) = state.native_batch_export.menu.take() else {
+                        return;
+                    };
+                    let Some(profile) = state.desktop_connections.as_ref().and_then(|profiles| {
+                        profiles
+                            .iter()
+                            .find(|profile| profile.id == target.connection_id)
+                    }) else {
+                        return;
+                    };
+                    crate::app::native_workspace_sql_file::open(
+                        state,
+                        tx,
+                        &target,
+                        profile.name.clone(),
+                        menu.opener,
+                    );
+                }),
+        );
+    }
+    if can_open_schema_er {
+        let lease = menu.lease.clone();
+        context = context.item(
+            Item::<AppState>::new(t("schemaTree.viewErDiagram")).on_select_tx(move |state, tx| {
+                let valid = state.native_batch_export.menu.as_ref().is_some_and(|menu| {
+                    Rc::ptr_eq(&menu.lease, &lease)
+                        && context_owner(state).as_ref() == Some(&menu.owner)
+                        && schema_er_available(state, &menu.scope)
+                });
+                if !valid {
+                    return;
+                }
+                let Some(menu) = state.native_batch_export.menu.take() else {
+                    return;
+                };
+                let Some(schema) = menu.scope.schema else {
+                    return;
+                };
+                if let Some(id) =
+                    state.open_navigator_schema_er_tab(menu.scope.database, schema, menu.opener)
+                {
+                    tx.scroll_into_view_in("tab-strip", format!("tab-{id}"));
+                    tx.focus(format!("tab-close-{id}"), tx.by_keys());
+                }
             }),
-        )
+        );
+    }
+    if can_create_table {
+        let lease = menu.lease.clone();
+        context = context.item(Item::<AppState>::new(t("common.newTable")).on_select(
+            move |state| {
+                let valid = state.native_batch_export.menu.as_ref().is_some_and(|menu| {
+                    Rc::ptr_eq(&menu.lease, &lease)
+                        && context_owner(state).as_ref() == Some(&menu.owner)
+                        && create_table_available(state, &menu.scope)
+                });
+                if valid {
+                    if let Some(menu) = state.native_batch_export.menu.take() {
+                        crate::native_create_table::open_from_navigator(
+                            state,
+                            &menu.scope.database,
+                            menu.scope.schema,
+                        );
+                    }
+                }
+            },
+        ));
+    }
+    if migration_available {
+        let lease = menu.lease.clone();
+        context = context.items(super::super::navigation::migration_menu::items(
+            state,
+            move |state| {
+                let valid = state.native_batch_export.menu.as_ref().is_some_and(|menu| {
+                    Rc::ptr_eq(&menu.lease, &lease)
+                        && context_owner(state).as_ref() == Some(&menu.owner)
+                        && migration_scope_available(state, &menu.scope)
+                });
+                if !valid {
+                    return None;
+                }
+                let menu = state.native_batch_export.menu.take()?;
+                Some(crate::native_transfer_state::MigrationSource {
+                    connection: menu.owner.connection,
+                    database: menu.scope.database,
+                    schema: menu.scope.schema,
+                })
+            },
+        ));
+    }
+    let _ = context
         .on_close(move |state| {
             if state
                 .native_batch_export

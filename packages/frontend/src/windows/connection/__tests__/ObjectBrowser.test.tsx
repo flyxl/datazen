@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { ObjectBrowser } from '../ObjectBrowser';
 
@@ -69,6 +69,41 @@ beforeEach(() => {
 });
 
 describe('ObjectBrowser', () => {
+  it('shows only supported kinds and renders read-only DDL without edit or execution actions', async () => {
+    getDatabaseObjects.mockResolvedValue([
+      { kind: 'trigger', schema: 'main', name: 'fixture_trigger' },
+    ]);
+    getObjectDdl.mockResolvedValue('CREATE TRIGGER fixture_trigger');
+    render(<ObjectBrowser dbSessionId="c1" databaseType="sqlite" database="main" readOnly />);
+
+    fireEvent.click(await screen.findByText('fixture_trigger'));
+    expect(await screen.findByText('CREATE TRIGGER fixture_trigger')).toBeTruthy();
+    expect(getDatabaseObjects).toHaveBeenCalledExactlyOnceWith('c1', 'trigger', 'main');
+    expect(screen.queryByTestId('object-browser-function')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'query.execute' })).toBeNull();
+    expect(executeQuery).not.toHaveBeenCalled();
+  });
+
+  it('keeps the selected object definition when an older request finishes later', async () => {
+    getDatabaseObjects.mockResolvedValue([
+      { kind: 'function', schema: 'first', name: 'first_function' },
+      { kind: 'function', schema: 'second', name: 'second_function' },
+    ]);
+    let resolveFirst!: (ddl: string) => void;
+    const first = new Promise<string>((resolve) => {
+      resolveFirst = resolve;
+    });
+    getObjectDdl.mockReturnValueOnce(first).mockResolvedValueOnce('SELECT 2;');
+    render(<ObjectBrowser dbSessionId="c1" databaseType="postgresql" database="db_a" />);
+
+    fireEvent.click(await screen.findByText('first_function'));
+    fireEvent.click(screen.getByText('second_function'));
+    await screen.findByDisplayValue('SELECT 2;');
+    await act(async () => resolveFirst('SELECT 1;'));
+    expect(screen.getByDisplayValue('SELECT 2;')).toBeTruthy();
+  });
+
   it('lists objects, opens DDL, and executes it', async () => {
     render(<ObjectBrowser dbSessionId="c1" databaseType="postgresql" database="db_a" />);
     await screen.findByText('fn_ok');
@@ -246,6 +281,8 @@ describe('ObjectBrowser', () => {
     render(<ObjectBrowser dbSessionId="c1" databaseType="postgresql" database="db_a" />);
     const items = await screen.findAllByTestId('object-browser-item');
     expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('(integer)');
+    expect(items[1]).toHaveTextContent('(text)');
 
     fireEvent.click(items[0]!);
     await waitFor(() => expect(items[0]!.className).toContain('bg-surface-raised'));

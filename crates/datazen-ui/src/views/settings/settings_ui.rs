@@ -60,16 +60,11 @@ pub fn section_title(
     title: &str,
     hint: Option<&str>,
 ) -> El {
-    let mut heading = row()
-        .key(key.clone())
-        .w_full()
-        .gap(4.0)
-        .center_y()
-        .child(
-            text(title.to_uppercase())
-                .font(TextStyle::new(13.0, 600.0).lh(19.5).tracking(0.65))
-                .color(k.c.text_faint),
-        );
+    let mut heading = row().key(key.clone()).w_full().gap(4.0).center_y().child(
+        text(title.to_uppercase())
+            .font(TextStyle::new(13.0, 600.0).lh(19.5).tracking(0.65))
+            .color(k.c.text_faint),
+    );
     if let Some(hint) = hint {
         heading = heading.child(
             SettingHint::new(format!("{key}-hint"), title.to_owned(), hint.to_owned())
@@ -106,7 +101,8 @@ pub fn setting_row(
         );
     if let Some(hint) = hint {
         label_col = label_col.child(
-            SettingHint::new(format!("{key}-hint"), label.to_owned(), hint.to_owned()).build(k, layer),
+            SettingHint::new(format!("{key}-hint"), label.to_owned(), hint.to_owned())
+                .build(k, layer),
         );
     }
     row()
@@ -114,7 +110,13 @@ pub fn setting_row(
         .gap(ROW_GAP)
         .items_start()
         .child(label_col)
-        .child(col().key(format!("{key}-content")).min_w(0.0).grow(1.0).child(child))
+        .child(
+            col()
+                .key(format!("{key}-content"))
+                .min_w(0.0)
+                .grow(1.0)
+                .child(child),
+        )
 }
 
 /// `ToggleRow`'s switch payload.
@@ -139,10 +141,11 @@ pub fn toggle_row<S: 'static>(
     spec: ToggleRow<'_>,
     on_change: Rc<dyn Fn(&mut S, bool)>,
 ) -> El {
-    let mut label_col = row()
-        .gap(4.0)
-        .center_y()
-        .child(text(spec.label.to_owned()).font(TEXT_SM).color(k.c.text_muted)); // text-fg-secondary
+    let mut label_col = row().gap(4.0).center_y().child(
+        text(spec.label.to_owned())
+            .font(TEXT_SM)
+            .color(k.c.text_muted),
+    ); // text-fg-secondary
     if let Some(hint) = spec.hint {
         label_col = label_col.child(
             SettingHint::new(
@@ -157,9 +160,17 @@ pub fn toggle_row<S: 'static>(
     // The pill: accent when checked, the opaque edge fill when not,
     // half-opacity when disabled (`cursor-not-allowed opacity-50`).
     let alpha = if spec.disabled { 0.5 } else { 1.0 };
-    let track = if spec.checked { k.c.bg_accent } else { palette::edge_solid(k.dark) };
+    let track = if spec.checked {
+        k.c.bg_accent
+    } else {
+        palette::edge_solid(k.dark)
+    };
     let track = track.alpha(alpha);
-    let knob_x = if spec.checked { SWITCH_KNOB_X.1 } else { SWITCH_KNOB_X.0 };
+    let knob_x = if spec.checked {
+        SWITCH_KNOB_X.1
+    } else {
+        SWITCH_KNOB_X.0
+    };
 
     let mut switch = row()
         .key(format!("{}-switch", spec.key))
@@ -222,7 +233,10 @@ mod tests {
         use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime};
 
         #[derive(Default)]
-        struct State { checked: bool, writes: usize }
+        struct State {
+            checked: bool,
+            writes: usize,
+        }
         fn view(s: &State, _: &mut Cx<State>) -> El {
             let mut layer = Vec::new();
             let k = crate::ui::kit::kit(false);
@@ -232,11 +246,19 @@ mod tests {
                 ("locked-setting", "Read only", true),
             ] {
                 root = root.child(toggle_row(
-                    k, &mut layer,
+                    k,
+                    &mut layer,
                     ToggleRow {
-                        key: key.into(), label, hint: None, checked: s.checked, disabled,
+                        key: key.into(),
+                        label,
+                        hint: None,
+                        checked: s.checked,
+                        disabled,
                     },
-                    Rc::new(|s: &mut State, value| { s.checked = value; s.writes += 1; }),
+                    Rc::new(|s: &mut State, value| {
+                        s.checked = value;
+                        s.writes += 1;
+                    }),
                 ));
             }
             root.children(layer)
@@ -247,14 +269,21 @@ mod tests {
             ("safe-mode-switch", "Safe mode", true),
             ("locked-setting-switch", "Read only", false),
         ] {
-            let el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+            let el = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap();
             assert_eq!(el.role, "switch");
             assert_eq!(el.label.as_deref(), Some(label));
             assert_eq!(el.focusable, enabled);
         }
         rt.update(|_, tx| tx.focus("safe-mode-switch", true));
         rt.frame(0.0);
-        rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods::default(),
+        });
         rt.frame(0.0);
         assert!(rt.state.checked);
         assert_eq!(rt.state.writes, 1);
@@ -263,7 +292,10 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
-        assert_eq!(rt.state.writes, 1, "disabled switch never invokes the callback");
+        assert_eq!(
+            rt.state.writes, 1,
+            "disabled switch never invokes the callback"
+        );
     }
 
     #[test]

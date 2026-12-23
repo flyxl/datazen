@@ -347,6 +347,7 @@ export function QueryPanel({
     const sync = () => {
       const view = sessionController.snapshot;
       setOwnedSessionState(view);
+      usePanelStore.getState().invalidateStaleResultBindings(panelId, paneId, view);
       if (!view || view.observedContext.confidence !== 'confirmed') return;
       const namespace = view.observedContext.namespace;
       usePanelStore.getState().updatePanel(panelId, {
@@ -356,7 +357,7 @@ export function QueryPanel({
     };
     sync();
     return sessionController.subscribe(sync);
-  }, [sessionController, panelId]);
+  }, [sessionController, panelId, paneId]);
 
   const [confirmSwitchTx, confirmSwitchTxDialog] = useConfirmDialog();
   const confirmTransactionSwitch = useCallback(

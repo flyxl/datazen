@@ -51,7 +51,9 @@ use std::rc::Rc;
 
 use rune::{col, row, text, El, ScrollSpec, Span, TextEdit, TextStyle};
 
-use crate::commands::schema_diff::wire::{ColumnTypeOverrideVm, SchemaDiffPlanVm, TypeSuggestionVm};
+use crate::commands::schema_diff::wire::{
+    ColumnTypeOverrideVm, SchemaDiffPlanVm, TypeSuggestionVm,
+};
 use crate::i18n::t;
 use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
@@ -67,9 +69,8 @@ type ToggleFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 /// The host's per-suggestion edit slot: `(table, column, initial)` → the
 /// mutable [`TextEdit`] the input binds to (entry-or-insert). See the
 /// type-suggestions submodule for the derived-value contract.
-pub type OverrideEditFn<S> = Rc<
-    dyn for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit,
->;
+pub type OverrideEditFn<S> =
+    Rc<dyn for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit>;
 
 /// The plan panel builder, generic over the owning state `S`.
 pub struct SchemaDiffPlanPanel<'a, S: 'static> {
@@ -168,7 +169,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         let mut panel = col()
             .key("schema-diff-plan")
             .w_full()
-            .gap(9.0) // React space-y-3
+            .gap(12.0) // React space-y-3
             .font(type_sm());
 
         // --- The options row. ---
@@ -190,10 +191,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             _ => &[],
         };
         if !suggestions.is_empty() {
-            if let Some(notice) = self
-                .suggestions_notice(suggestions)
-                .build(dark)
-            {
+            if let Some(notice) = self.suggestions_notice(suggestions).build(dark) {
                 panel = panel.child(notice);
             }
         }
@@ -249,30 +247,30 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         let mut statements = col()
             .key("schema-diff-plan-statements")
             .w_full()
-            .gap(6.0) // React space-y-2
-            .max_h(48.0) // React max-h-64
+            .gap(8.0) // React space-y-2
+            .max_h(192.0) // React max-h-64 (256px converted to native points).
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false }); // overflow-auto
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }); // overflow-auto
         if self.plan.statements.is_empty() {
             statements = statements.child(
                 col()
                     .key("schema-diff-empty-plan")
                     .w_full()
-                    .pl(9.0)
-                    .pr(9.0)
-                    .pt(6.0)
-                    .pb(6.0) // React px-3 py-2
+                    .pl(13.0)
+                    .pr(13.0)
+                    .pt(9.0)
+                    .pb(9.0) // React border + px-3 py-2
                     .radius(3.0)
                     .border(0.75, k.c.border_base)
                     .fill(k.c.layer_01)
                     .child(
-                        text(
-                            if self.plan.warnings.is_empty() {
-                                t("schemaDiff.emptyPlanNoDiff").to_owned()
-                            } else {
-                                t("schemaDiff.emptyPlanSkipped").to_owned()
-                            },
-                        )
+                        text(if self.plan.warnings.is_empty() {
+                            t("schemaDiff.emptyPlanNoDiff").to_owned()
+                        } else {
+                            t("schemaDiff.emptyPlanSkipped").to_owned()
+                        })
                         .key("schema-diff-empty-plan-text")
                         .font(type_sm())
                         .color(k.c.text_muted),
@@ -300,10 +298,11 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             .w_full()
             .flex_wrap() // React flex-wrap
             .center_y()
-            .gap(12.0) // React gap-4
+            .gap(16.0) // React gap-4
             .font(type_sm());
 
-        let mut allow = Checkbox::new("schema-diff-allow-destructive", self.allow_destructive);
+        let mut allow = Checkbox::new("schema-diff-allow-destructive", self.allow_destructive)
+            .labelled_by("schema-diff-allow-destructive-text");
         if let Some(on_allow) = &self.on_allow_destructive {
             let on_allow = Rc::clone(on_allow);
             allow = allow.on_toggle(move |s: &mut S| on_allow(s));
@@ -311,7 +310,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         options = options.child(
             row()
                 .key("schema-diff-allow-destructive-label")
-                .gap(6.0) // React gap-2
+                .gap(8.0) // React gap-2
                 .center_y()
                 .child(allow.build(k))
                 .child(
@@ -322,7 +321,8 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                 ),
         );
 
-        let mut include = Checkbox::new("schema-diff-include-indexes", self.include_indexes);
+        let mut include = Checkbox::new("schema-diff-include-indexes", self.include_indexes)
+            .labelled_by("schema-diff-include-indexes-text");
         if let Some(on_include) = &self.on_include_indexes {
             let on_include = Rc::clone(on_include);
             include = include.on_toggle(move |s: &mut S| on_include(s));
@@ -330,7 +330,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         options = options.child(
             row()
                 .key("schema-diff-include-indexes-label")
-                .gap(6.0)
+                .gap(8.0)
                 .center_y()
                 .child(include.build(k))
                 .child(
@@ -344,7 +344,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         // The Regenerate link: accent ink, persistent underline.
         let label = t("schemaDiff.regeneratePlan");
         let mut regenerate = row()
-            .key("schema-diff-regenerate")
+            .key("schema-diff-regenerate-plan")
             .role("button")
             .disabled(self.regenerating)
             .child(
@@ -365,7 +365,10 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
 
     /// The type-suggestions notice wiring (React's `TypeSuggestionsNotice`
     /// props).
-    fn suggestions_notice(&self, suggestions: &'a [TypeSuggestionVm]) -> TypeSuggestionsNotice<'a, S> {
+    fn suggestions_notice(
+        &self,
+        suggestions: &'a [TypeSuggestionVm],
+    ) -> TypeSuggestionsNotice<'a, S> {
         let mut notice = TypeSuggestionsNotice::new(suggestions, self.type_overrides)
             .regenerating(self.regenerating);
         if let Some(edits) = self.override_edits {
@@ -396,35 +399,34 @@ fn statement_card(
     let mut card = col()
         .key(format!("{index}-{}", stmt.summary)) // React key verbatim
         .w_full()
-        .gap(3.0)
-        .padding(6.0) // React p-2
+        .padding(9.0) // Match the React p-2 card's measured inset in the native tree.
         .radius(3.0) // React rounded
         .border(0.75, k.c.border_base)
         .fill(k.c.layer_01) // bg-surface-alt
-        .font(TextStyle::new(8.25, 400.0).mono()); // font-mono text-[11px]
+        .font(TextStyle::new(11.0, 400.0).mono()); // font-mono text-[11px]
     card = card.child(
         row()
             .key(format!("{index}-{}-header", stmt.summary))
-            .gap(6.0) // React gap-2
+            .gap(8.0) // React gap-2
             .center_y()
-            .mb(3.0) // React mb-1
+            .mb(4.0) // React mb-1
             .child(
                 text(stmt.risk.wire_str().to_uppercase())
                     .key(format!("{index}-{}-risk", stmt.summary))
-                    .font(TextStyle::new(7.5, 400.0)) // font-sans text-[10px] uppercase
+                    .font(TextStyle::new(10.0, 400.0).lh(16.0)) // font-sans text-[10px] uppercase
                     .color(requirements::risk_color(stmt.risk, dark)),
             )
             .child(
                 text(stmt.summary.clone())
                     .key(format!("{index}-{}-summary", stmt.summary))
-                    .font(TextStyle::new(8.25, 400.0)) // font-sans on the header
+                    .font(TextStyle::new(11.0, 400.0).lh(16.0)) // font-sans on the header
                     .color(k.c.text_base),
             ),
     );
     card.child(
         text(stmt.sql.clone())
             .key(format!("{index}-{}-sql", stmt.summary))
-            .font(TextStyle::new(8.25, 400.0).mono())
+            .font(TextStyle::new(11.0, 400.0).lh(16.0).mono())
             .color(k.c.text_muted)
             .wrap(), // whitespace-pre-wrap
     )
@@ -432,15 +434,15 @@ fn statement_card(
 
 /// React `text-sm` (14px → 10.5pt).
 fn type_sm() -> TextStyle {
-    TextStyle::new(10.5, 400.0)
+    TextStyle::new(13.6, 400.0).lh(20.0)
 }
 
 /// React `text-xs` (12px → 9pt).
 fn type_xs() -> TextStyle {
-    TextStyle::new(9.0, 400.0)
+    TextStyle::new(12.0, 400.0).lh(16.0)
 }
 
 /// `text-xs font-medium` (9pt, weight 500).
 fn type_xs_medium() -> TextStyle {
-    TextStyle::new(9.0, 500.0)
+    TextStyle::new(12.0, 500.0).lh(16.0)
 }

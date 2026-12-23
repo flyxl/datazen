@@ -22,6 +22,7 @@ struct RecordingHost {
     connections: Vec<ConnectionConfigLike>,
     active: Option<String>,
     storage: HashMap<String, Value>,
+    storage_error: Option<String>,
     driver_result: Result<Value, String>,
     driver_calls: RefCell<Vec<(String, String)>>,
     audits: RefCell<Vec<(String, String, String)>>,
@@ -42,6 +43,7 @@ impl Default for RecordingHost {
             connections: Vec::new(),
             active: None,
             storage: HashMap::new(),
+            storage_error: None,
             driver_result: Ok(Value::Null),
             driver_calls: RefCell::new(Vec::new()),
             audits: RefCell::new(Vec::new()),
@@ -69,24 +71,35 @@ impl WappBridgeHost for RecordingHost {
         snapshot(self.dark)
     }
 
-    fn load_connections(&self) -> Vec<ConnectionConfigLike> {
-        self.connections.clone()
+    fn load_connections(&self) -> Result<Vec<ConnectionConfigLike>, String> {
+        Ok(self.connections.clone())
     }
 
     fn active_connection_id(&self) -> Option<String> {
         self.active.clone()
     }
 
-    fn storage_get(&self, _wapp_id: &str, key: &str) -> Option<Value> {
-        self.storage.get(key).cloned()
+    fn storage_get(&self, _wapp_id: &str, key: &str) -> Result<Option<Value>, String> {
+        if let Some(error) = &self.storage_error {
+            return Err(error.clone());
+        }
+        Ok(self.storage.get(key).cloned())
     }
 
-    fn storage_set(&mut self, _wapp_id: &str, key: &str, value: Value) {
+    fn storage_set(&mut self, _wapp_id: &str, key: &str, value: Value) -> Result<(), String> {
+        if let Some(error) = &self.storage_error {
+            return Err(error.clone());
+        }
         self.storage.insert(key.to_owned(), value);
+        Ok(())
     }
 
-    fn storage_remove(&mut self, _wapp_id: &str, key: &str) {
+    fn storage_remove(&mut self, _wapp_id: &str, key: &str) -> Result<(), String> {
+        if let Some(error) = &self.storage_error {
+            return Err(error.clone());
+        }
         self.storage.remove(key);
+        Ok(())
     }
 
     fn execute_driver_command(
@@ -695,6 +708,35 @@ fn storage_apis_route_to_the_host_seam() {
         true,
         &envelope("storage.remove", "r", Some(json!({"key": "k"}))),
     );
+    assert!(host.storage.is_empty());
+}
+
+#[test]
+fn storage_failures_are_returned_to_the_wapp() {
+    let mut host = RecordingHost {
+        storage_error: Some("storage file unavailable".into()),
+        ..RecordingHost::default()
+    };
+    let mut b = bridge(&[WappPermission::StorageLocal]);
+    let post = last_post(&b.on_message(
+        &mut host,
+        true,
+        &envelope("storage.get", "g", Some(json!({"key": "k"}))),
+    ));
+    assert_eq!(post["type"], "storage.get.err");
+    assert_eq!(post["payload"]["code"], "E_INTERNAL");
+    assert_eq!(
+        post["payload"]["message"],
+        "Workspace App storage operation failed"
+    );
+
+    let post = last_post(&b.on_message(
+        &mut host,
+        true,
+        &envelope("storage.set", "s", Some(json!({"key": "k", "value": 7}))),
+    ));
+    assert_eq!(post["type"], "storage.set.err");
+    assert_eq!(post["payload"]["code"], "E_INTERNAL");
     assert!(host.storage.is_empty());
 }
 

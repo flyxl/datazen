@@ -48,9 +48,7 @@ pub fn empty_index_draft(default_method: &str) -> StructureIndexDraft {
 /// Port of `defaultCreateColumns(uiConfig)`.
 // consumers: the future structure-editor view; delete this allow when it lands.
 #[allow(dead_code)]
-pub fn default_create_columns(
-    ui_config: &StructureEditorUiConfig,
-) -> Vec<StructureColumnDraft> {
+pub fn default_create_columns(ui_config: &StructureEditorUiConfig) -> Vec<StructureColumnDraft> {
     let mut first = empty_column_draft(&ui_config.default_column_type);
     first.name = "id".to_owned();
     first.nullable = false;

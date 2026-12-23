@@ -143,5 +143,8 @@ const pack = {
   'mcp.approval.expired': 'Expired — the call will not run',
   'mcp.approval.respondFailed': 'Failed to send the approval decision',
   'mcp.approval.auditFailed': 'MCP audit write failed',
+  'mcp.workflowApproval.title': 'Review workflow run',
+  'mcp.workflowApproval.description':
+    'This workflow may change data. Review the saved workflow, target, and inputs before allowing it once.',
 } as const;
 export default pack;

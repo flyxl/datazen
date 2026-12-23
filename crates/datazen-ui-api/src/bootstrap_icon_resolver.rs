@@ -43,10 +43,14 @@ pub fn resolve_icon(seed: &IconResolverSeed, semantic_id: &str) -> ResolvedIcon 
         if let Some(url) = seed.driver_icons.get(&driver_key) {
             return ResolvedIcon::Url(url.clone());
         }
-        let icon = seed.db_icons.get(db_type).cloned().unwrap_or_else(|| DbIcon {
-            label: "DB".to_owned(),
-            bg_class: "bg-gray-500".to_owned(),
-        });
+        let icon = seed
+            .db_icons
+            .get(db_type)
+            .cloned()
+            .unwrap_or_else(|| DbIcon {
+                label: "DB".to_owned(),
+                bg_class: "bg-gray-500".to_owned(),
+            });
         return ResolvedIcon::Placeholder {
             label: icon.label,
             bg_class: icon.bg_class,
@@ -73,7 +77,10 @@ mod tests {
         let mut db_icons = BTreeMap::new();
         db_icons.insert(
             "postgresql".to_owned(),
-            DbIcon { label: "PG".to_owned(), bg_class: "bg-blue-500".to_owned() },
+            DbIcon {
+                label: "PG".to_owned(),
+                bg_class: "bg-blue-500".to_owned(),
+            },
         );
         default_icon_resolver_seed(driver_icons, lucide_by_id, db_icons)
     }
@@ -82,16 +89,29 @@ mod tests {
     fn the_seed_starts_with_an_empty_pack_and_forwards_the_builtin_maps() {
         let seed = seed();
         assert!(seed.pack_icons.is_empty());
-        assert_eq!(seed.driver_icons.get("db.mysql").map(String::as_str), Some("/icons/mysql.svg"));
-        assert_eq!(seed.lucide_by_id.get("nav.settings").map(String::as_str), Some("Settings"));
-        assert_eq!(seed.db_icons.get("postgresql").map(|icon| icon.label.as_str()), Some("PG"));
+        assert_eq!(
+            seed.driver_icons.get("db.mysql").map(String::as_str),
+            Some("/icons/mysql.svg")
+        );
+        assert_eq!(
+            seed.lucide_by_id.get("nav.settings").map(String::as_str),
+            Some("Settings")
+        );
+        assert_eq!(
+            seed.db_icons
+                .get("postgresql")
+                .map(|icon| icon.label.as_str()),
+            Some("PG")
+        );
     }
 
     #[test]
     fn a_pack_icon_wins_over_driver_icons_and_lucide() {
         let mut seed = seed();
-        seed.pack_icons.insert("db.mysql".to_owned(), "pack://mysql".to_owned());
-        seed.pack_icons.insert("nav.settings".to_owned(), "pack://settings".to_owned());
+        seed.pack_icons
+            .insert("db.mysql".to_owned(), "pack://mysql".to_owned());
+        seed.pack_icons
+            .insert("nav.settings".to_owned(), "pack://settings".to_owned());
         assert_eq!(
             resolve_icon(&seed, "db.mysql"),
             ResolvedIcon::Url("pack://mysql".to_owned())
@@ -114,7 +134,10 @@ mod tests {
     fn db_ids_without_a_driver_icon_use_the_db_placeholder() {
         assert_eq!(
             resolve_icon(&seed(), "db.postgresql"),
-            ResolvedIcon::Placeholder { label: "PG".to_owned(), bg_class: "bg-blue-500".to_owned() }
+            ResolvedIcon::Placeholder {
+                label: "PG".to_owned(),
+                bg_class: "bg-blue-500".to_owned()
+            }
         );
     }
 
@@ -157,7 +180,8 @@ mod tests {
     #[test]
     fn a_non_db_id_is_never_looked_up_in_the_driver_map() {
         let mut seed = seed();
-        seed.driver_icons.insert("nav.settings".to_owned(), "wrong.svg".to_owned());
+        seed.driver_icons
+            .insert("nav.settings".to_owned(), "wrong.svg".to_owned());
         assert_eq!(
             resolve_icon(&seed, "nav.settings"),
             ResolvedIcon::Lucide("Settings".to_owned())
@@ -168,7 +192,8 @@ mod tests {
     fn the_seed_owns_its_maps_independently_of_the_caller() {
         let mut driver_icons = BTreeMap::new();
         driver_icons.insert("db.mysql".to_owned(), "one.svg".to_owned());
-        let seed = default_icon_resolver_seed(driver_icons.clone(), BTreeMap::new(), BTreeMap::new());
+        let seed =
+            default_icon_resolver_seed(driver_icons.clone(), BTreeMap::new(), BTreeMap::new());
         driver_icons.insert("db.mysql".to_owned(), "two.svg".to_owned());
         assert_eq!(
             resolve_icon(&seed, "db.mysql"),

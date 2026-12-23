@@ -74,7 +74,9 @@ pub mod gate;
 // `ONBOARDING_VERSION` / `completedOnboardingState`).
 pub mod state;
 
-#[allow(unused_imports)] // the onboarding window host (the exit-persistence seam) is the production consumer
+#[allow(unused_imports)]
+// the onboarding window host (the exit-persistence seam) is the production consumer
 pub use gate::should_show_onboarding;
-#[allow(unused_imports)] // the onboarding window host (the exit-persistence seam) is the production consumer
-pub use state::{OnboardingState, ONBOARDING_VERSION, completed_onboarding_state};
+#[allow(unused_imports)]
+// the onboarding window host (the exit-persistence seam) is the production consumer
+pub use state::{completed_onboarding_state, OnboardingState, ONBOARDING_VERSION};

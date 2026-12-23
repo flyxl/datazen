@@ -11,6 +11,8 @@ from scenarios import fixture, tap, type_text, visible
 
 
 class NavigatorParity(native.NativeJourneys):
+    theme = "light"
+
     def setUp(self):
         super().setUp()
         fixture(self.store, self.db)
@@ -23,7 +25,9 @@ class NavigatorParity(native.NativeJourneys):
         ])
         self.base["groups"] = ["Sandbox", "Archive"]
         self.store.write_text(json.dumps(self.base), encoding="utf-8")
-        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": self.theme}}), encoding="utf-8",
+        )
 
     def saved_profiles(self):
         return json.loads(self.store.read_text(encoding="utf-8"))["connections"]
@@ -76,11 +80,24 @@ class NavigatorParity(native.NativeJourneys):
         self.assertFalse(visible(cancelled, key=notice))
         self.assertFalse(destination.exists())
 
-        saved = self.replay([
-            *submit_valid, {"t": 4.5, "type": "file-dialog", "path": str(destination)},
-        ], until=6.8)
+        save = [*submit_valid, {"t": 4.5, "type": "file-dialog", "path": str(destination)}]
+        size = "960x640" if self.theme == "light" else "1440x900"
+        snapshot = self.artifacts / f"result-share-success-{self.theme}.png" if self.artifacts else None
+        saved = self.replay(save, until=6.8, size=size, theme=self.theme, snap=snapshot)
         self.expect_rendered(saved, text="Exported 3 connection(s)", within=notice)
         self.assertFalse(visible(saved, key="connection-share-dialog"))
+        self.assertFalse(visible(saved, key="result-message-copy", within=notice))
+        rect = next(node["rect"] for node in saved["elements"]
+                    if node.get("key") == notice and not node.get("exiting"))
+        width, height = saved["viewport"]
+        self.assertAlmostEqual(rect[0] + rect[2] / 2, width / 2, delta=2)
+        self.assertAlmostEqual(rect[1] + rect[3] / 2, height / 2, delta=2)
+        closed = self.replay([
+            *save, {"t": 6.2, "type": "key", "name": "Escape"},
+        ], until=7.1, size=size, theme=self.theme)
+        self.assertFalse(visible(closed, key=notice))
+        self.assertTrue(any(node.get("key") == "navigator-export" and node.get("focused")
+                            for node in closed["elements"]), "focus should return to Navigator Export")
         blob = destination.read_bytes()
         self.assertEqual(blob[:2], bytes([3, 1]))
         self.assertGreater(len(blob), 66)
@@ -139,6 +156,75 @@ class NavigatorParity(native.NativeJourneys):
         restarted = self.replay([], until=1.3)
         self.assertLess(self.row_center(restarted, copy)[1], self.row_center(restarted, primary)[1])
         self.assertLess(self.row_center(restarted, primary)[1], self.row_center(restarted, archive)[1])
+
+
+class NavigatorParityDark(NavigatorParity):
+    theme = "dark"
+
+    def test_import_cancel_wrong_password_success_and_focus_return(self):
+        archive = Path(__file__).resolve().parents[1] / "fixtures" / "r06-dark-connection-share.datazenconnection"
+        self.assertTrue(archive.is_file(), "the synthetic encrypted R06 fixture must exist")
+        before_store = self.store.read_bytes()
+        before_database = self.db.read_bytes()
+        baseline_ids = sorted(profile["id"] for profile in self.saved_profiles())
+        fixture_ids = ["r06-dark-fixture-1", "r06-dark-fixture-2", "r06-dark-fixture-3"]
+        self.assertTrue(set(baseline_ids).isdisjoint(fixture_ids))
+        chooser = [tap(.5, "import-connections"), tap(1.6, "connection-share-dialog-primary")]
+
+        cancelled = self.replay(
+            [*chooser, {"t": 2.5, "type": "file-dialog-cancel"}],
+            size="960x640", theme=self.theme, until=3.6,
+        )
+        self.expect_rendered(cancelled, key="connection-share-dialog-primary")
+        self.assertFalse(visible(cancelled, key="import-selected-file"))
+        self.assertFalse(visible(cancelled, key="import-password-input"))
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), (before_store, before_database))
+
+        escaped = self.replay(
+            [*chooser, {"t": 2.5, "type": "file-dialog-cancel"},
+             {"t": 3.1, "type": "key", "name": "Escape"}],
+            size="960x640", theme=self.theme, until=4.0,
+        )
+        self.assertFalse(visible(escaped, key="connection-import-fields"))
+        self.assertTrue(any(node.get("key") == "import-connections" and node.get("focused")
+                            and not node.get("exiting") for node in escaped["elements"]))
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), (before_store, before_database))
+
+        selected = [*chooser, {"t": 2.5, "type": "file-dialog", "path": str(archive)}]
+        wrong_password = self.replay(
+            [*selected, tap(3.6, "import-password-input"), type_text(3.8, "wrong-password"),
+             tap(4.7, "connection-share-dialog-primary")],
+            size="960x640", theme=self.theme, until=5.8,
+        )
+        self.expect_rendered(wrong_password, key="result-message-dialog")
+        self.assertEqual((self.store.read_bytes(), self.db.read_bytes()), (before_store, before_database))
+
+        imported = self.replay(
+            [*selected, tap(3.6, "import-password-input"), type_text(3.8, "fixture-only-password"),
+             tap(4.7, "connection-share-dialog-primary")],
+            size="960x640", theme=self.theme, until=5.8,
+            snap=(self.artifacts / "r06-connection-import-dark.png" if self.artifacts else None),
+        )
+        self.expect_rendered(imported, key="result-message-text")
+        success_text = next(
+            node["text"] for node in imported["elements"]
+            if node.get("key") == "result-message-text" and node.get("text")
+        )
+        self.assertTrue(success_text.startswith("Imported 3 new"), success_text)
+        imported_ids = sorted(profile["id"] for profile in self.saved_profiles())
+        self.assertEqual(imported_ids, sorted([*baseline_ids, *fixture_ids]))
+        self.assertEqual(self.db.read_bytes(), before_database)
+
+        closed = self.replay(
+            [*selected, tap(3.6, "import-password-input"), type_text(3.8, "fixture-only-password"),
+             tap(4.7, "connection-share-dialog-primary"),
+             {"t": 5.0, "type": "key", "name": "Escape"}],
+            size="960x640", theme=self.theme, until=5.8,
+        )
+        self.assertFalse(visible(closed, key="result-message-dialog"))
+        self.assertTrue(any(node.get("key") == "import-connections" and node.get("focused")
+                            and not node.get("exiting") for node in closed["elements"]))
+        self.assertEqual(self.db.read_bytes(), before_database)
 
 
 if __name__ == "__main__":

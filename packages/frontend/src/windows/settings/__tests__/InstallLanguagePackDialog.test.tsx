@@ -63,6 +63,7 @@ describe('InstallLanguagePackDialog', () => {
     render(<InstallLanguagePackDialog open onClose={onCloseMock} />);
     fireEvent.click(screen.getByTestId('language-pack-install-pick'));
     await waitFor(() => expect(inspectMock).toHaveBeenCalled());
+    expect(inspectMock).toHaveBeenCalledWith();
     expect(screen.getByTestId('language-pack-install-pick')).toBeTruthy();
     expect(onCloseMock).not.toHaveBeenCalled();
   });

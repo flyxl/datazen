@@ -8,6 +8,15 @@ pub struct NativeStructureTarget {
     pub table: String,
 }
 
+/// The exact catalog kind of a relation that the Navigator may delete.
+/// Materialized views share the view menu label, but need their own SQL form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeRelationKind {
+    Table,
+    View,
+    MaterializedView,
+}
+
 impl NativeStructureTarget {
     pub fn is_present_in(&self, catalog: &crate::Catalog) -> bool {
         self.view_kind(catalog).is_some()
@@ -25,7 +34,9 @@ impl NativeStructureTarget {
             .flat_map(|node| &node.schemas)
             .filter(|node| node.name == self.schema)
             .flat_map(|node| {
-                node.tables.iter().map(|name| (name, false))
+                node.tables
+                    .iter()
+                    .map(|name| (name, false))
                     .chain(node.views.iter().map(|name| (name, true)))
             })
             .filter(|(name, _)| **name == self.table);

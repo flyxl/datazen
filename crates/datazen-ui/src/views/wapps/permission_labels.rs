@@ -59,7 +59,11 @@ mod tests {
         // React's `PERMISSION_LABELS[perm] ?? perm`.
         assert_eq!(wapp_permission_label("workspace:admin"), None);
         assert_eq!(wapp_permission_label(""), None);
-        assert_eq!(wapp_permission_label("context:connection"), None, "the key is exact");
+        assert_eq!(
+            wapp_permission_label("context:connection"),
+            None,
+            "the key is exact"
+        );
         // The fallback the call sites apply.
         let perm = "workspace:admin";
         let label = wapp_permission_label(perm).unwrap_or(perm);

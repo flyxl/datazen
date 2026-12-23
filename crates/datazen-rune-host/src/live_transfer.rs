@@ -3,23 +3,22 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use datazen::connection::application::ConnectionService;
-use datazen::execution::runtime::driver_registry::DriverRegistry;
-use datazen::history::HistoryService;
 use crate::history::migration_run_support::{
     transfer_terminal_record, AcceptedTransferRun, TerminalTransfer,
 };
-use datazen::migration::data_transfer::model::{
-    TableExecutionOutcome, TransferExecutionResult,
-};
+use datazen::connection::application::ConnectionService;
+use datazen::execution::runtime::driver_registry::DriverRegistry;
+use datazen::history::HistoryService;
+use datazen::migration::data_transfer::model::{TableExecutionOutcome, TransferExecutionResult};
 use datazen::migration::schema_diff::{compare::diff_indexes, diff_table_schemas, ColumnChange};
 use datazen_driver_api::{
     ConnectionConfig, ConnectionHandle, DatabaseDriver, IndexInfo, TableInfo, TableSchema,
     TableType,
 };
 use datazen_ui_api::native_transfer::{
-    NativeNamedDefinitionDiff, NativeSchemaDiff, NativeSchemaObjects, NativeTransferRequest, NativeTransferReview,
-    SqliteReadComparison, TransferCatalog, TransferChoice, TransferEndpoint,
+    NativeNamedDefinitionDiff, NativeSchemaDiff, NativeSchemaObjects, NativeTransferRequest,
+    NativeTransferReview, SqliteReadComparison, TransferCatalog, TransferChoice, TransferEndpoint,
+    TransferSide,
 };
 
 #[path = "live_transfer/sqlite_db.rs"]
@@ -96,17 +95,32 @@ pub(super) async fn catalog(
     registry: &DriverRegistry,
     choice: TransferChoice,
     allow_sql: bool,
+    side: TransferSide,
+    target_scope: super::live_sql_transfer::TargetScope,
 ) -> Result<TransferCatalog, String> {
+    if choice.requested_scope.is_some()
+        && (!allow_sql
+            || (side == TransferSide::Target
+                && target_scope == super::live_sql_transfer::TargetScope::Fixed))
+    {
+        return Err("This endpoint does not support an explicit SQL scope.".into());
+    }
     let config = if allow_sql {
         let config = read_profile(service, &choice.connection_id).await?;
         if config.database_type != SQLITE {
-            return super::live_sql_transfer::catalog(registry, config, choice).await;
+            return super::live_sql_transfer::catalog(registry, config, choice, side, target_scope)
+                .await;
+        }
+        if choice.requested_scope.is_some() {
+            return Err("A navigator SQL scope requires a server connection.".into());
         }
         validate_sqlite(config)?
     } else {
         profile(service, &choice.connection_id).await?
     };
-    sqlite_catalog(registry, &config, choice, None).await.map_err(|err| err.message().into())
+    sqlite_catalog(registry, &config, choice, None)
+        .await
+        .map_err(|err| err.message().into())
 }
 
 pub(super) fn transfer_column_types(
@@ -119,26 +133,44 @@ pub(super) fn transfer_column_types(
     use datazen_ui_api::native_transfer::TransferColumnType;
     let adapters = SyncAdapterRegistry::new();
     let source_type = driver.driver_type();
-    let source = adapters.ensure_type(&source_type).ok()
+    let source = adapters
+        .ensure_type(&source_type)
+        .ok()
         .and_then(|_| adapters.get_source(&source_type));
-    let targets: Vec<_> = ["sqlite", "postgresql", "mysql"].into_iter().filter_map(|engine| {
-        let engine = engine.to_owned();
-        adapters.ensure_type(&engine).ok()?;
-        Some((engine.clone(), adapters.get_target(&engine)?))
-    }).collect();
-    table.columns.iter().map(|column| {
-        let suggested_targets = source.as_ref().map(|source| {
-            let ir = source.column_to_ir(column, None);
-            targets.iter().map(|(engine, target)| {
-                (engine.clone(), inferred_create_native_type(&ir, target.as_ref()))
-            }).collect()
-        }).unwrap_or_default();
-        TransferColumnType {
-            column: column.name.clone(),
-            source_native_type: column.data_type.clone(),
-            suggested_targets,
-        }
-    }).collect()
+    let targets: Vec<_> = ["sqlite", "postgresql", "mysql"]
+        .into_iter()
+        .filter_map(|engine| {
+            let engine = engine.to_owned();
+            adapters.ensure_type(&engine).ok()?;
+            Some((engine.clone(), adapters.get_target(&engine)?))
+        })
+        .collect();
+    table
+        .columns
+        .iter()
+        .map(|column| {
+            let suggested_targets = source
+                .as_ref()
+                .map(|source| {
+                    let ir = source.column_to_ir(column, None);
+                    targets
+                        .iter()
+                        .map(|(engine, target)| {
+                            (
+                                engine.clone(),
+                                inferred_create_native_type(&ir, target.as_ref()),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            TransferColumnType {
+                column: column.name.clone(),
+                source_native_type: column.data_type.clone(),
+                suggested_targets,
+            }
+        })
+        .collect()
 }
 
 const NAMED_FILE_CHANGED: &str = "The selected SQLite file changed. Select the connection again.";
@@ -151,11 +183,14 @@ fn configured_file_identity(config: &ConnectionConfig) -> Result<String, String>
 
 pub(super) fn validate_named_file(config: &ConnectionConfig, expected: &str) -> Result<(), String> {
     let actual = configured_file_identity(config)?;
-    if actual != expected { return Err(NAMED_FILE_CHANGED.into()); }
+    if actual != expected {
+        return Err(NAMED_FILE_CHANGED.into());
+    }
     Ok(())
 }
 
-pub(super) fn schema_catalog_reselect() -> datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+pub(super) fn schema_catalog_reselect(
+) -> datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
     datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
         message: "Could not verify the selected SQLite file. Select the connection again.".into(),
         retry_file: None,
@@ -163,34 +198,54 @@ pub(super) fn schema_catalog_reselect() -> datazen_ui_api::native_transfer::Sqli
 }
 
 pub(super) async fn schema_catalog(
-    service: &ConnectionService, registry: &DriverRegistry, choice: TransferChoice,
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    choice: TransferChoice,
     expected_file: Option<&str>,
 ) -> Result<TransferCatalog, datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure> {
     // One snapshot per attempt. Never refetch the bare connection ID after verification.
-    let config = profile(service, &choice.connection_id).await.map_err(|_| schema_catalog_reselect())?;
+    let config = profile(service, &choice.connection_id)
+        .await
+        .map_err(|_| schema_catalog_reselect())?;
     let file = configured_file_identity(&config).map_err(|_| schema_catalog_reselect())?;
     if expected_file.is_some_and(|expected| expected != file.as_str()) {
         return Err(schema_catalog_reselect());
     }
     match sqlite_catalog(registry, &config, choice, Some(&file)).await {
         Ok(catalog) => Ok(catalog),
-        Err(failure) if failure.retryable() && validate_named_file(&config, &file).is_ok() => Err(datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
-            message: failure.message().into(), retry_file: Some(file),
-        }),
-        Err(SqliteCatalogFailure::MissingTable) => Err(datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
-            message: "The selected table no longer exists. Select the connection again.".into(),
-            retry_file: None,
-        }),
+        Err(failure) if failure.retryable() && validate_named_file(&config, &file).is_ok() => Err(
+            datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+                message: failure.message().into(),
+                retry_file: Some(file),
+            },
+        ),
+        Err(SqliteCatalogFailure::MissingTable) => Err(
+            datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+                message: "The selected table no longer exists. Select the connection again.".into(),
+                retry_file: None,
+            },
+        ),
         Err(_) => Err(schema_catalog_reselect()),
     }
 }
 
 #[derive(Clone, Copy)]
-enum SqliteCatalogFailure { FileChanged, Driver, Open, Tables, MissingTable, Columns, Identity }
+enum SqliteCatalogFailure {
+    FileChanged,
+    Driver,
+    Open,
+    Tables,
+    MissingTable,
+    Columns,
+    Identity,
+}
 
 impl SqliteCatalogFailure {
     fn retryable(self) -> bool {
-        matches!(self, Self::Driver | Self::Open | Self::Tables | Self::Columns)
+        matches!(
+            self,
+            Self::Driver | Self::Open | Self::Tables | Self::Columns
+        )
     }
 
     fn message(self) -> &'static str {
@@ -207,15 +262,19 @@ impl SqliteCatalogFailure {
 }
 
 pub(super) async fn named_sqlite_catalog(
-    service: &ConnectionService, registry: &DriverRegistry,
-    choice: TransferChoice, expected: &str,
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    choice: TransferChoice,
+    expected: &str,
 ) -> Result<TransferCatalog, String> {
     if expected.is_empty() || !choice.table.as_ref().is_some_and(|name| !name.is_empty()) {
         return Err("Select an existing named SQLite table.".into());
     }
     // Read exactly once. Never reconnect through a second bare-ID lookup.
     let config = profile(service, &choice.connection_id).await?;
-    sqlite_catalog(registry, &config, choice, Some(expected)).await.map_err(|err| err.message().into())
+    sqlite_catalog(registry, &config, choice, Some(expected))
+        .await
+        .map_err(|err| err.message().into())
 }
 
 pub(super) async fn sync_recovery_catalog(
@@ -231,7 +290,9 @@ pub(super) async fn sync_recovery_catalog(
 }
 
 async fn sqlite_catalog(
-    registry: &DriverRegistry, config: &ConnectionConfig, mut choice: TransferChoice,
+    registry: &DriverRegistry,
+    config: &ConnectionConfig,
+    mut choice: TransferChoice,
     expected: Option<&str>,
 ) -> Result<TransferCatalog, SqliteCatalogFailure> {
     let read_only = config.read_only;
@@ -240,18 +301,23 @@ async fn sqlite_catalog(
     }
     let mut config = config.clone();
     config.read_only = true;
-    let driver = driver(registry).await.map_err(|_| SqliteCatalogFailure::Driver)?;
+    let driver = driver(registry)
+        .await
+        .map_err(|_| SqliteCatalogFailure::Driver)?;
     let handle = driver
         .connect(&config)
         .await
         .map_err(|_| SqliteCatalogFailure::Open)?;
     let result = async {
-        let identity = identity(driver.as_ref(), &handle).await.map_err(|_| SqliteCatalogFailure::Identity)?;
+        let identity = identity(driver.as_ref(), &handle)
+            .await
+            .map_err(|_| SqliteCatalogFailure::Identity)?;
         if expected.is_some_and(|expected| identity != expected) {
             return Err(SqliteCatalogFailure::FileChanged);
         }
         let tables: Vec<_> = tables(driver.as_ref(), &handle)
-            .await.map_err(|_| SqliteCatalogFailure::Tables)?
+            .await
+            .map_err(|_| SqliteCatalogFailure::Tables)?
             .into_iter()
             .map(|table| table.name)
             .collect();
@@ -264,15 +330,27 @@ async fn sqlite_catalog(
         }
         choice.table = choice.table.or_else(|| tables.first().cloned());
         let (columns, column_types, primary_keys) = if let Some(table) = &choice.table {
-            let schema = driver.get_table_schema(&handle, table, MAIN, None).await
+            let schema = driver
+                .get_table_schema(&handle, table, MAIN, None)
+                .await
                 .map_err(|_| SqliteCatalogFailure::Columns)?;
             let keys = schema.effective_primary_keys();
             let types = transfer_column_types(driver.as_ref(), &schema);
-            (schema.columns.into_iter().map(|column| column.name).collect(), types, keys)
+            (
+                schema
+                    .columns
+                    .into_iter()
+                    .map(|column| column.name)
+                    .collect(),
+                types,
+                keys,
+            )
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
         Ok(TransferCatalog {
+            scope_databases: Vec::new(),
+            scope_schemas: Vec::new(),
             choice,
             tables,
             columns,
@@ -521,7 +599,9 @@ impl TransferObservation {
             && !result.partial
         {
             Ok(result.rows_inserted)
-        } else if result.tables.iter()
+        } else if result
+            .tables
+            .iter()
             .any(|table| table.outcome == Some(TableExecutionOutcome::Unknown))
         {
             Err("The commit outcome is unknown. Check the target before retrying.".into())
@@ -571,10 +651,19 @@ pub(super) async fn run(
     let target_connection_id = request.target.connection_id.clone();
     let mut observation = TransferObservation::default();
     let reply = run_observed(service, registry, request, &mut observation).await;
-    finish_run(history, AcceptedTransferRun {
-        id, source_connection_id, target_connection_id, started_at,
-        finished_at: chrono::Utc::now(),
-    }, &observation, reply).await
+    finish_run(
+        history,
+        AcceptedTransferRun {
+            id,
+            source_connection_id,
+            target_connection_id,
+            started_at,
+            finished_at: chrono::Utc::now(),
+        },
+        &observation,
+        reply,
+    )
+    .await
 }
 
 pub(super) fn fingerprint(plan: &impl serde::Serialize) -> Result<String, String> {
@@ -636,10 +725,18 @@ async fn run_observed(
                 return Err("The selected SQLite file changed. Review the transfer again.".into());
             }
             if request.reviewed_schema.is_some() || request.source_selection.has_selection() {
-                sqlite_db::verify(driver.as_ref(), &source_handle, &preview, &request, options.clone()).await?;
+                sqlite_db::verify(
+                    driver.as_ref(),
+                    &source_handle,
+                    &preview,
+                    &request,
+                    options.clone(),
+                )
+                .await?;
             }
             Ok(())
-        }.await;
+        }
+        .await;
         let _ = driver.disconnect(preview).await;
         preflight?;
 
@@ -670,7 +767,6 @@ async fn run_observed(
     result
 }
 
-
 #[cfg(test)]
 #[path = "live_transfer/sqlite_scope_tests.rs"]
 mod sqlite_scope_tests;
@@ -687,43 +783,84 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let original = dir.path().join("schema-original.sqlite");
         let replacement = dir.path().join("schema-replacement.sqlite");
-        let cfg = |path: &std::path::Path| sqlite_config("same-id", Some(path.to_str().unwrap().into()));
+        let cfg =
+            |path: &std::path::Path| sqlite_config("same-id", Some(path.to_str().unwrap().into()));
         let service = ConnectionService::new(std::sync::Arc::new(
             FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap(),
         ));
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         runtime.block_on(async {
             let registry = host_registry();
             let no_driver = DriverRegistry::with_factories(std::iter::empty()).unwrap();
             let adapter = driver(&registry).await.unwrap();
-            for (path, column) in [(&original, "original_schema"), (&replacement, "replacement_schema")] {
+            for (path, column) in [
+                (&original, "original_schema"),
+                (&replacement, "replacement_schema"),
+            ] {
                 std::fs::File::create(path).unwrap();
                 let handle = adapter.connect(&cfg(path)).await.unwrap();
-                adapter.execute(&handle, &format!("CREATE TABLE \"same.table\" ({column} TEXT)")).await.unwrap();
+                adapter
+                    .execute(
+                        &handle,
+                        &format!("CREATE TABLE \"same.table\" ({column} TEXT)"),
+                    )
+                    .await
+                    .unwrap();
                 adapter.disconnect(handle).await.unwrap();
             }
-            let before = [std::fs::read(&original).unwrap(), std::fs::read(&replacement).unwrap()];
+            let before = [
+                std::fs::read(&original).unwrap(),
+                std::fs::read(&replacement).unwrap(),
+            ];
             let scope = crate::host_connection_scope();
-            let choice = TransferChoice { connection_id: "same-id".into(), table: None };
-            let missing = schema_catalog(&service, &registry, choice.clone(), None).await.unwrap_err();
+            let choice = TransferChoice {
+                requested_scope: None,
+                connection_id: "same-id".into(),
+                table: None,
+            };
+            let missing = schema_catalog(&service, &registry, choice.clone(), None)
+                .await
+                .unwrap_err();
             assert_eq!(missing, schema_catalog_reselect());
 
             service.save(&scope, cfg(&original)).await.unwrap();
-            let failed = schema_catalog(&service, &no_driver, choice.clone(), None).await.unwrap_err();
+            let failed = schema_catalog(&service, &no_driver, choice.clone(), None)
+                .await
+                .unwrap_err();
             assert_eq!(failed.message, SqliteCatalogFailure::Driver.message());
             let original_file = failed.retry_file.expect("a verified file can be retried");
-            let ok = schema_catalog(&service, &registry, choice.clone(), Some(&original_file)).await.unwrap();
+            let ok = schema_catalog(&service, &registry, choice.clone(), Some(&original_file))
+                .await
+                .unwrap();
             assert_eq!(ok.choice.table.as_deref(), Some("same.table"));
             assert_eq!(ok.identity, original_file);
             assert_eq!(ok.columns, vec!["original_schema".to_owned()]);
 
             service.save(&scope, cfg(&replacement)).await.unwrap();
-            let rejected = schema_catalog(&service, &no_driver, choice.clone(), Some(&original_file)).await.unwrap_err();
-            assert_eq!(rejected, schema_catalog_reselect(), "identity must be checked before driver lookup");
-            let reselected = schema_catalog(&service, &registry, choice, None).await.unwrap();
+            let rejected =
+                schema_catalog(&service, &no_driver, choice.clone(), Some(&original_file))
+                    .await
+                    .unwrap_err();
+            assert_eq!(
+                rejected,
+                schema_catalog_reselect(),
+                "identity must be checked before driver lookup"
+            );
+            let reselected = schema_catalog(&service, &registry, choice, None)
+                .await
+                .unwrap();
             assert_ne!(reselected.identity, original_file);
             assert_eq!(reselected.columns, vec!["replacement_schema".to_owned()]);
-            assert_eq!([std::fs::read(&original).unwrap(), std::fs::read(&replacement).unwrap()], before);
+            assert_eq!(
+                [
+                    std::fs::read(&original).unwrap(),
+                    std::fs::read(&replacement).unwrap()
+                ],
+                before
+            );
         });
     }
 
@@ -733,35 +870,65 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let original = dir.path().join("original.sqlite");
         let different = dir.path().join("replacement.sqlite");
-        let cfg = |path: &std::path::Path| sqlite_config("same-id", Some(path.to_str().unwrap().into()));
+        let cfg =
+            |path: &std::path::Path| sqlite_config("same-id", Some(path.to_str().unwrap().into()));
         let service = ConnectionService::new(std::sync::Arc::new(
             FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap(),
         ));
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         runtime.block_on(async {
             let registry = host_registry();
             let adapter = driver(&registry).await.unwrap();
-            for (path, column) in [(&original, "original_only"), (&different, "replacement_only")] {
+            for (path, column) in [
+                (&original, "original_only"),
+                (&different, "replacement_only"),
+            ] {
                 std::fs::File::create(path).unwrap();
                 let handle = adapter.connect(&cfg(path)).await.unwrap();
-                adapter.execute(&handle, &format!("CREATE TABLE \"same.table\" ({column} TEXT)")).await.unwrap();
+                adapter
+                    .execute(
+                        &handle,
+                        &format!("CREATE TABLE \"same.table\" ({column} TEXT)"),
+                    )
+                    .await
+                    .unwrap();
                 adapter.disconnect(handle).await.unwrap();
             }
-            let bytes = [std::fs::read(&original).unwrap(), std::fs::read(&different).unwrap()];
+            let bytes = [
+                std::fs::read(&original).unwrap(),
+                std::fs::read(&different).unwrap(),
+            ];
             let scope = crate::host_connection_scope();
             service.save(&scope, cfg(&original)).await.unwrap();
             let expected = datazen_driver_sqlite::sqlite_existing_file_identity(&original).unwrap();
-            let choice = TransferChoice { connection_id: "same-id".into(), table: Some("same.table".into()) };
-            let unchanged = named_sqlite_catalog(&service, &registry, choice.clone(), &expected).await.unwrap();
+            let choice = TransferChoice {
+                requested_scope: None,
+                connection_id: "same-id".into(),
+                table: Some("same.table".into()),
+            };
+            let unchanged = named_sqlite_catalog(&service, &registry, choice.clone(), &expected)
+                .await
+                .unwrap();
             assert_eq!(unchanged.identity, expected);
             assert_eq!(unchanged.columns, vec!["original_only".to_owned()]);
             service.save(&scope, cfg(&different)).await.unwrap();
             // Even with no registered driver, the expected identity error
             // must win; no driver lookup/connect can precede this rejection.
             let empty = DriverRegistry::with_factories(std::iter::empty()).unwrap();
-            let rejected = named_sqlite_catalog(&service, &empty, choice, &expected).await.unwrap_err();
+            let rejected = named_sqlite_catalog(&service, &empty, choice, &expected)
+                .await
+                .unwrap_err();
             assert_eq!(rejected, NAMED_FILE_CHANGED);
-            assert_eq!([std::fs::read(&original).unwrap(), std::fs::read(&different).unwrap()], bytes);
+            assert_eq!(
+                [
+                    std::fs::read(&original).unwrap(),
+                    std::fs::read(&different).unwrap()
+                ],
+                bytes
+            );
         });
     }
 
@@ -784,6 +951,7 @@ mod tests {
                 .await
                 .unwrap();
             let selected = TransferEndpoint {
+                explicit_scope: false,
                 connection_id: config.id.clone(),
                 identity: identity(driver.as_ref(), &handle).await.unwrap(),
                 table: "records".into(),
@@ -827,7 +995,8 @@ mod tests {
 
     fn fixture_accepted_transfer(id: &str) -> AcceptedTransferRun {
         let started_at = chrono::DateTime::parse_from_rfc3339("2026-11-29T11:00:00Z")
-            .unwrap().with_timezone(&chrono::Utc);
+            .unwrap()
+            .with_timezone(&chrono::Utc);
         AcceptedTransferRun {
             id: id.into(),
             source_connection_id: "owned-source".into(),
@@ -838,12 +1007,18 @@ mod tests {
     }
 
     fn transfer_fixture_result(
-        table_outcome: TableExecutionOutcome, partial: bool, cancelled: bool,
+        table_outcome: TableExecutionOutcome,
+        partial: bool,
+        cancelled: bool,
     ) -> TransferExecutionResult {
         use datazen::migration::data_transfer::model::TableExecutionResult;
         TransferExecutionResult {
             tables: vec![TableExecutionResult::database(
-                "from", "to", Some(7), table_outcome, Some("do not expose raw driver data".into()),
+                "from",
+                "to",
+                Some(7),
+                table_outcome,
+                Some("do not expose raw driver data".into()),
             )],
             rows_inserted: 7,
             cancelled,
@@ -855,15 +1030,34 @@ mod tests {
     #[test]
     fn transfer_worker_observation_preserves_existing_committed_unknown_and_cancel_replies() {
         let mut observer = TransferObservation::default();
-        assert_eq!(observer.observe(transfer_fixture_result(
-            TableExecutionOutcome::Committed, false, false,
-        )), Ok(7));
-        assert_eq!(observer.observe(transfer_fixture_result(
-            TableExecutionOutcome::Unknown, true, false,
-        )).unwrap_err(), "The commit outcome is unknown. Check the target before retrying.");
-        assert_eq!(observer.observe(transfer_fixture_result(
-            TableExecutionOutcome::Committed, true, true,
-        )).unwrap_err(), "The transfer did not commit. Check the mappings and table constraints.");
+        assert_eq!(
+            observer.observe(transfer_fixture_result(
+                TableExecutionOutcome::Committed,
+                false,
+                false,
+            )),
+            Ok(7)
+        );
+        assert_eq!(
+            observer
+                .observe(transfer_fixture_result(
+                    TableExecutionOutcome::Unknown,
+                    true,
+                    false,
+                ))
+                .unwrap_err(),
+            "The commit outcome is unknown. Check the target before retrying."
+        );
+        assert_eq!(
+            observer
+                .observe(transfer_fixture_result(
+                    TableExecutionOutcome::Committed,
+                    true,
+                    true,
+                ))
+                .unwrap_err(),
+            "The transfer did not commit. Check the mappings and table constraints."
+        );
         assert!(matches!(observer.terminal(), TerminalTransfer::Observed(r) if r.cancelled));
     }
 
@@ -874,28 +1068,71 @@ mod tests {
         let service = history_test_service(dir.path());
         let mut observer = TransferObservation::default();
         let reply = observer.observe(transfer_fixture_result(
-            TableExecutionOutcome::Committed, false, false,
+            TableExecutionOutcome::Committed,
+            false,
+            false,
         ));
         assert!(!path.exists(), "observation alone does not emit history");
         futures_executor::block_on(async {
-            assert_eq!(finish_run(&service, fixture_accepted_transfer("completed"),
-                &observer, reply).await, Ok(7));
+            assert_eq!(
+                finish_run(
+                    &service,
+                    fixture_accepted_transfer("completed"),
+                    &observer,
+                    reply
+                )
+                .await,
+                Ok(7)
+            );
             let failed = TransferObservation::default();
             failed.write_observer().store(true, Ordering::SeqCst);
             let expected: Result<u64, String> = Err("existing engine reply".into());
-            assert_eq!(finish_run(&service, fixture_accepted_transfer("uncertain"),
-                &failed, expected.clone()).await, expected);
+            assert_eq!(
+                finish_run(
+                    &service,
+                    fixture_accepted_transfer("uncertain"),
+                    &failed,
+                    expected.clone()
+                )
+                .await,
+                expected
+            );
         });
         let reopened = history_test_service(dir.path());
         futures_executor::block_on(async {
-            let completed = reopened.get_migration_run("completed").await.unwrap().unwrap();
-            assert_eq!((completed.status.as_str(), completed.outcome.as_str()), ("completed", "success"));
-            assert_eq!((completed.selected_count, completed.committed_count), (1, 1));
-            assert!(!serde_json::to_string(&completed).unwrap().contains("raw driver"));
-            let uncertain = reopened.get_migration_run("uncertain").await.unwrap().unwrap();
-            assert_eq!((uncertain.status.as_str(), uncertain.outcome.as_str(),
-                uncertain.rollback_outcome.as_str()), ("failed", "unknown", "unknown"));
-            assert_eq!(uncertain.source_connection_id.as_deref(), Some("owned-source"));
+            let completed = reopened
+                .get_migration_run("completed")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (completed.status.as_str(), completed.outcome.as_str()),
+                ("completed", "success")
+            );
+            assert_eq!(
+                (completed.selected_count, completed.committed_count),
+                (1, 1)
+            );
+            assert!(!serde_json::to_string(&completed)
+                .unwrap()
+                .contains("raw driver"));
+            let uncertain = reopened
+                .get_migration_run("uncertain")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (
+                    uncertain.status.as_str(),
+                    uncertain.outcome.as_str(),
+                    uncertain.rollback_outcome.as_str()
+                ),
+                ("failed", "unknown", "unknown")
+            );
+            assert_eq!(
+                uncertain.source_connection_id.as_deref(),
+                Some("owned-source")
+            );
         });
     }
 
@@ -908,11 +1145,20 @@ mod tests {
         std::fs::write(&path, corrupt).unwrap();
         let mut observer = TransferObservation::default();
         let reply = observer.observe(transfer_fixture_result(
-            TableExecutionOutcome::Committed, false, false,
+            TableExecutionOutcome::Committed,
+            false,
+            false,
         ));
-        assert_eq!(futures_executor::block_on(finish_run(
-            &service, fixture_accepted_transfer("blocked-write"), &observer, reply,
-        )), Ok(7), "a definite commit remains a definite commit");
+        assert_eq!(
+            futures_executor::block_on(finish_run(
+                &service,
+                fixture_accepted_transfer("blocked-write"),
+                &observer,
+                reply,
+            )),
+            Ok(7),
+            "a definite commit remains a definite commit"
+        );
         assert_eq!(std::fs::read(path).unwrap(), corrupt);
     }
 }

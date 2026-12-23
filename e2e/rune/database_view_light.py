@@ -20,15 +20,20 @@ CONNECT = tap(.5, "conn-open-e2e-sqlite")
 
 
 class DatabaseViewJourney(native.NativeJourneys):
+    theme = "light"
+
     def setUp(self):
         super().setUp()
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
-            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": self.theme}}), encoding="utf-8",
         )
         with closing(sqlite3.connect(self.db)) as database, database:
             database.execute(DDL)
             database.execute(BROKEN_DDL)
+
+    def replay(self, actions, **kwargs):
+        return super().replay(actions, theme=self.theme, **kwargs)
 
     def capture(self, name, actions, *, size, until):
         snap = native.ARTIFACTS / f"{size}-{name}.png" if native.ARTIFACTS else None
@@ -89,12 +94,42 @@ class DatabaseViewJourney(native.NativeJourneys):
 
                 structure = self.capture("structure", columns, size=size, until=6.3)
                 self.expect_rendered(structure, key="structure-view-table-name", text=VIEW)
+                self.expect_rendered(structure, key="conn-toolbar-new-query", within="content-toolbar")
+                self.expect_rendered(structure, key="content-toolbar-er-diagram-button",
+                                     within="content-toolbar")
+                toolbar = self._settled_rect(structure, "content-toolbar")
+                tabs = self._settled_rect(structure, "tab-strip")
+                self.assertAlmostEqual(toolbar[3], 48, delta=1)
+                self.assertAlmostEqual(toolbar[1] + toolbar[3], tabs[1], delta=1)
+                new_query = self._settled_rect(structure, "conn-toolbar-new-query")
+                self.assertAlmostEqual(new_query[3], 32, delta=1)
+                self.assertLessEqual(new_query[2], 32)
+                self.expect_rendered(structure, key="tab-view-icon-1", within="tab-strip")
+                view_tab = self._settled_rect(structure, "tab-1")
+                underline = self._settled_rect(structure, "tab-underline-1")
+                self.assertAlmostEqual(view_tab[2], 266, delta=2)
+                self.assertAlmostEqual(underline[2], view_tab[2], delta=2)
+
+                self.expect_rendered(structure, text=f"Rune SQLite E2E · main · {VIEW}",
+                                     within="tab-strip")
+
+
                 self.expect_rendered(structure, key="structure-view-fields", text=f"{len(metadata)} fields")
                 self.expect_rendered(structure, key="structure-view-fks", text="0 foreign keys")
                 for _, name, sql_type, *_ in metadata:
                     self.expect_rendered(structure, key=f"struct-col-name-{name}", text=name)
                     self.expect_rendered(structure, key=f"struct-col-type-{name}", text=sql_type)
                 self.assertFalse(visible(structure, key="struct-edit-structure"))
+                table = self._settled_rect(structure, "structure-view-table")
+                viewport = self._settled_rect(structure, "structure-view-table-scroll")
+                self.assertAlmostEqual(table[2], max(viewport[2], 600), delta=2)
+                for col, offset in enumerate((0, .24, .41, .57, .72, .84)):
+                    # The narrow viewport intentionally clips the last columns.
+                    headings = [node["rect"] for node in structure["elements"]
+                                if node.get("key") == f"structure-view-head-{col}"
+                                and not node.get("exiting")]
+                    self.assertEqual(len(headings), 1)
+                    self.assertAlmostEqual(headings[0][0], table[0] + table[2] * offset, delta=2)
 
                 ddl_view = self.capture("ddl", definition, size=size, until=7.8)
                 self.expect_rendered(ddl_view, key="table-ddl-title", text=VIEW)
@@ -106,6 +141,17 @@ class DatabaseViewJourney(native.NativeJourneys):
         self.expect_rendered(copied, text="Copied", within="table-ddl-copy")
         with closing(sqlite3.connect(self.db)) as database:
             self.assertEqual(list(database.iterdump()), original)
+
+    def test_view_toolbar_opens_query_and_schema_diagram(self):
+        opened = [CONNECT, tap(3.25, f"tree-table-{VIEW}")]
+        query = self.replay([*opened, tap(5.2, "conn-toolbar-new-query")],
+                            until=6.4, size="960x640")
+        self.expect_rendered(query, key="query-editor-pane")
+        self.expect_rendered(query, key="tab-view-icon-1", within="tab-strip")
+        diagram = self.replay([*opened, tap(5.2, "content-toolbar-er-diagram-button")],
+                              until=6.8, size="960x640")
+        self.expect_rendered(diagram, key="er-title-customers")
+        self.expect_rendered(diagram, key="tab-view-icon-1", within="tab-strip")
 
     def test_unreadable_view_keeps_its_definition_available(self):
         opened = [CONNECT, tap(3.25, "tree-table-broken_view")]
@@ -168,7 +214,7 @@ class DatabaseViewJourney(native.NativeJourneys):
 
     def test_view_resizes_and_scrolls_columns_in_a_narrow_window(self):
         opened = [CONNECT, tap(3.25, f"tree-table-{VIEW}")]
-        resize = {"t": 4.7, "type": "drag", "key": "view-head-resize-0", "dx": 155, "dur": .35}
+        resize = {"t": 4.7, "type": "drag", "key": "table-head-resize-0", "dx": 155, "dur": .35}
         resized = self.capture("resized-grid", [*opened, resize, tap(5.65, "table-data-refresh")],
                                size="700x560", until=6.6)
         self.assertAlmostEqual(self._settled_rect(resized, "head-0")[2], 283, delta=2)
@@ -181,18 +227,39 @@ class DatabaseViewJourney(native.NativeJourneys):
         self.assertLess(self._settled_rect(reopened, "head-1")[0], self._settled_rect(resized, "head-1")[0])
         self.expect_rendered(reopened, text="fixture-lin", within="cell-0-1")
 
+    def test_customers_table_data_layout_light_parity(self):
+        settings = self.root / "settings.json"
+        settings.write_text(
+            json.dumps({"ui": {"language": "zh-CN", "themeMode": "light"}}),
+            encoding="utf-8",
+        )
+        opened = [CONNECT, tap(3.25, "tree-table-customers")]
+        for size in ("960x640", "1440x900"):
+            with self.subTest(size=size):
+                tree = self.capture("customers-table-data", opened, size=size, until=5.1)
+                self.expect_rendered(tree, key="table-data-refresh")
+                self.expect_rendered(tree, key="data-grid-header")
+                self.expect_rendered(tree, key="grid-page-range")
+                self.expect_rendered(tree, text="fixture-ada", within="cell-0-1")
+                self.expect_rendered(tree, text="fixture-lin", within="cell-1-1")
+                header_y = self._settled_rect(tree, "data-grid-header")[1]
+                self.assertAlmostEqual(header_y, 263, delta=5)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--theme", choices=("light", "dark"), default="light")
     args, tests = parser.parse_known_args()
     native.BINARY = args.binary.resolve(strict=True)
-    if args.artifacts:
-        native.ARTIFACTS = args.artifacts.resolve()
+    DatabaseViewJourney.theme = args.theme
+    native.ARTIFACTS = args.artifacts.resolve() if args.artifacts else None
+    if native.ARTIFACTS:
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
     unittest.main(argv=[__file__, *(tests or [
         "DatabaseViewJourney.test_view_reads_data_structure_and_ddl_without_writing",
+        "DatabaseViewJourney.test_view_toolbar_opens_query_and_schema_diagram",
         "DatabaseViewJourney.test_unreadable_view_keeps_its_definition_available",
         "DatabaseViewJourney.test_view_uses_live_shared_data_controls",
         "DatabaseViewJourney.test_view_resizes_and_scrolls_columns_in_a_narrow_window",

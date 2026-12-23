@@ -333,9 +333,7 @@ pub fn provider_preset(provider_type: AiProviderType) -> ProviderListItem {
             "open_ai_compatible",
             "llama3.2",
         ),
-        AiProviderType::OpenAiCompatible => {
-            both("OpenAI Compatible", "", "open_ai_compatible", "")
-        }
+        AiProviderType::OpenAiCompatible => both("OpenAI Compatible", "", "open_ai_compatible", ""),
         AiProviderType::AnthropicCompatible => {
             both("Anthropic Compatible", "", "anthropic_compatible", "")
         }
@@ -388,7 +386,9 @@ pub fn normalize_ai_providers(providers: &[ProviderListItem]) -> Vec<ProviderLis
         // the host's serde parse already rejected unknown wire literals.
         let provider_type = provider.provider_type;
         let preset = provider_preset(provider_type);
-        let merged = if provider_type == AiProviderType::DeepSeek || provider_type == AiProviderType::Ollama {
+        let merged = if provider_type == AiProviderType::DeepSeek
+            || provider_type == AiProviderType::Ollama
+        {
             preset
         } else {
             merge_provider(provider, &preset)
@@ -548,10 +548,7 @@ impl Default for ModelProfileDraft {
 /// React `createEmptyProfile(providers)`: a brand-new profile, seeded from
 /// the provider metadata when available. The id comes from the caller
 /// (`crypto.randomUUID()` is a host concern).
-pub fn create_empty_profile(
-    id: &str,
-    providers: &[ProviderListItem],
-) -> AiModelProfile {
+pub fn create_empty_profile(id: &str, providers: &[ProviderListItem]) -> AiModelProfile {
     let default_provider = providers
         .iter()
         .find(|p| p.provider_type == AiProviderType::OpenAi);
@@ -591,17 +588,11 @@ impl ModelProfileDraft {
                 self.id = profile.id.clone();
                 self.name = TextEdit::new(profile.name.clone());
                 self.provider_type = profile.provider_type;
-                self.api_key =
-                    TextEdit::new(profile.api_key.clone().unwrap_or_default());
-                self.endpoint =
-                    TextEdit::new(profile.endpoint.clone().unwrap_or_default());
+                self.api_key = TextEdit::new(profile.api_key.clone().unwrap_or_default());
+                self.endpoint = TextEdit::new(profile.endpoint.clone().unwrap_or_default());
                 self.model = TextEdit::new(profile.model.clone());
-                self.max_tokens = TextEdit::new(
-                    profile
-                        .max_tokens
-                        .unwrap_or(DEFAULT_MAX_TOKENS)
-                        .to_string(),
-                );
+                self.max_tokens =
+                    TextEdit::new(profile.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS).to_string());
                 self.extra = profile.extra.clone();
                 let extra = self.extra.as_ref();
                 self.local_cli_path = TextEdit::new(
@@ -625,8 +616,7 @@ impl ModelProfileDraft {
                         .and_then(|e| e.get("protocol"))
                         .and_then(Value::as_str)
                     {
-                        self.custom_protocol =
-                            normalize_custom_protocol(protocol).to_owned();
+                        self.custom_protocol = normalize_custom_protocol(protocol).to_owned();
                     }
                 }
             }
@@ -741,7 +731,10 @@ impl ModelProfileDraft {
             let mut extra = self.extra.clone().unwrap_or_else(|| json!({}));
             if let Some(object) = extra.as_object_mut() {
                 object.insert("executablePath".to_owned(), json!(self.local_cli_path.text));
-                object.insert("workspaceDir".to_owned(), json!(self.local_cli_workspace.text));
+                object.insert(
+                    "workspaceDir".to_owned(),
+                    json!(self.local_cli_workspace.text),
+                );
             }
             Some(extra)
         } else {
@@ -756,7 +749,11 @@ impl ModelProfileDraft {
     /// including the ollama key, the CLI blank endpoint, the strict default
     /// gate and the matching `extra` shape; reset the protocol, the manual
     /// model toggle and the validate badge.
-    pub fn handle_provider_change(&mut self, provider_type: AiProviderType, providers: &[ProviderListItem]) {
+    pub fn handle_provider_change(
+        &mut self,
+        provider_type: AiProviderType,
+        providers: &[ProviderListItem],
+    ) {
         let provider = normalize_ai_providers(providers)
             .into_iter()
             .find(|p| p.provider_type == provider_type)
@@ -765,7 +762,11 @@ impl ModelProfileDraft {
         let is_cli = is_local_cli_provider(provider_type);
         let protocol = normalize_custom_protocol(&provider.default_protocol);
         self.provider_type = provider_type;
-        self.api_key = TextEdit::new(if is_ollama { "ollama".to_owned() } else { String::new() });
+        self.api_key = TextEdit::new(if is_ollama {
+            "ollama".to_owned()
+        } else {
+            String::new()
+        });
         self.endpoint = TextEdit::new(if is_cli {
             String::new()
         } else {
@@ -810,7 +811,10 @@ impl ModelProfileDraft {
     }
 
     /// `handleFetchModels`'s guard and request: `None` is the early return.
-    pub fn fetch_models_request(&self, providers: &[ProviderListItem]) -> Option<FetchModelsRequest> {
+    pub fn fetch_models_request(
+        &self,
+        providers: &[ProviderListItem],
+    ) -> Option<FetchModelsRequest> {
         let endpoint = self.endpoint.text.trim();
         let api_key = {
             let key = self.api_key.text.trim();
@@ -837,7 +841,11 @@ impl ModelProfileDraft {
         Some(FetchModelsRequest {
             protocol,
             endpoint: endpoint.to_owned(),
-            api_key: if api_key.is_empty() { "ollama".to_owned() } else { api_key },
+            api_key: if api_key.is_empty() {
+                "ollama".to_owned()
+            } else {
+                api_key
+            },
         })
     }
 

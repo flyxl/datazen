@@ -23,15 +23,15 @@
 //! `connection-import-fields`, `import-data-path`, `import-browse-folder`,
 //! `import-browse-file`, `import-selected-file`, `import-password-input`,
 //! `connection-import-error`.
-use std::rc::Rc;
+use super::connection_import_fields::{self, ConnectionImportFields, ImportAction, ImportVm};
+use crate::i18n::t;
+use crate::ui::dialog::{focused_enter, Dialog};
+use crate::ui::kit::kit;
 use chrono::{Datelike, Utc};
 use datazen_ui_api::{import_file_password_policy, ImportPasswordPolicy, ShareErrorSource};
 use rune::{col, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
-use crate::i18n::t;
-use crate::ui::dialog::{focused_enter, Dialog};
-use super::connection_import_fields::{self, ConnectionImportFields, ImportAction, ImportVm};
-use crate::ui::kit::kit;
+use std::rc::Rc;
 const ROOT_KEY: &str = "connection-share-dialog";
 /// React `max-w-sm` / `max-w-md` / `max-w-lg` in points (1rem = 16pt).
 #[allow(dead_code)] // layout token; consumed by build and the geometry tests
@@ -169,7 +169,9 @@ pub struct ImportFlowState {
 
 impl ImportFlowState {
     /// React `busy = submitting || detecting`.
-    pub fn busy(&self) -> bool { self.submitting || self.detecting }
+    pub fn busy(&self) -> bool {
+        self.submitting || self.detecting
+    }
 }
 
 /// A validated export request handed to the host. `epoch` ties the late answer
@@ -284,9 +286,13 @@ impl ShareState {
             ShareEvent::Exported { result, .. } => {
                 self.submitting = false;
                 match result {
-                    Ok(count) => out.extend([ShareOutput::Close, ShareOutput::ExportSuccess(count)]),
+                    Ok(count) => {
+                        out.extend([ShareOutput::Close, ShareOutput::ExportSuccess(count)])
+                    }
                     // React's catch calls onError only; localError stays for guards.
-                    Err(m) => out.push(ShareOutput::Error(ipc_connection_share_error(&m, fallback))),
+                    Err(m) => {
+                        out.push(ShareOutput::Error(ipc_connection_share_error(&m, fallback)))
+                    }
                 }
             }
             ShareEvent::FilePicked { result, .. } => {
@@ -305,14 +311,19 @@ impl ShareState {
             ShareEvent::PathPicked { result, .. } => {
                 self.import.detecting = false;
                 match result {
-                    Ok(path) => { self.import.data_path = TextEdit::new(path); self.import.path_found = true; }
+                    Ok(path) => {
+                        self.import.data_path = TextEdit::new(path);
+                        self.import.path_found = true;
+                    }
                     Err(m) => push_error(&mut self.import.local_error, &m, fallback, &mut out),
                 }
             }
             ShareEvent::Imported { result, .. } => {
                 self.import.submitting = false;
                 match result {
-                    Ok(value) => out.extend([ShareOutput::Close, ShareOutput::ImportSuccess(value)]),
+                    Ok(value) => {
+                        out.extend([ShareOutput::Close, ShareOutput::ImportSuccess(value)])
+                    }
                     Err(m) => push_error(&mut self.import.local_error, &m, fallback, &mut out),
                 }
             }
@@ -359,7 +370,10 @@ impl ShareState {
         if self.mode == ShareMode::Export {
             (self.submitting, self.submitting)
         } else {
-            (self.submitting || self.import.submitting, self.submitting || self.import.busy())
+            (
+                self.submitting || self.import.submitting,
+                self.submitting || self.import.busy(),
+            )
         }
     }
 }
@@ -370,32 +384,66 @@ impl ShareState {
 pub enum ShareAction {
     Close,
     /// Host calls `ShareState::begin_export(&date)` and stages the request.
-    ExportSubmit { date: String },
+    ExportSubmit {
+        date: String,
+    },
     ImportSubmit,
     ChangeImportFile,
-    ImportFromApp { epoch: u64, password: String, path: String, source: ImportSource },
-    ImportAtPath { epoch: u64, password: String, path: String },
-    PickImportFile { epoch: u64 },
-    BrowsePath { source: ImportSource, kind: BrowseKind },
+    ImportFromApp {
+        epoch: u64,
+        password: String,
+        path: String,
+        source: ImportSource,
+    },
+    ImportAtPath {
+        epoch: u64,
+        password: String,
+        path: String,
+    },
+    PickImportFile {
+        epoch: u64,
+    },
+    BrowsePath {
+        source: ImportSource,
+        kind: BrowseKind,
+    },
 }
 
 /// Host answers delivered back to [`ShareState::apply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // VM surface; delivered by the host/outstanding view track
 pub enum ShareEvent {
-    Exported { epoch: u64, result: Result<u64, String> },
-    FilePicked { epoch: u64, result: Result<Option<String>, String> },
-    PathDetected { epoch: u64, path: String, found: bool },
-    PathPicked { epoch: u64, result: Result<String, String> },
-    Imported { epoch: u64, result: Result<ImportResult, String> },
+    Exported {
+        epoch: u64,
+        result: Result<u64, String>,
+    },
+    FilePicked {
+        epoch: u64,
+        result: Result<Option<String>, String>,
+    },
+    PathDetected {
+        epoch: u64,
+        path: String,
+        found: bool,
+    },
+    PathPicked {
+        epoch: u64,
+        result: Result<String, String>,
+    },
+    Imported {
+        epoch: u64,
+        result: Result<ImportResult, String>,
+    },
 }
 
 #[allow(dead_code)] // VM surface; consumed by apply's epoch guard
 impl ShareEvent {
     pub fn epoch(&self) -> u64 {
         match self {
-            Self::Exported { epoch, .. } | Self::FilePicked { epoch, .. }
-            | Self::PathDetected { epoch, .. } | Self::PathPicked { epoch, .. }
+            Self::Exported { epoch, .. }
+            | Self::FilePicked { epoch, .. }
+            | Self::PathDetected { epoch, .. }
+            | Self::PathPicked { epoch, .. }
             | Self::Imported { epoch, .. } => *epoch,
         }
     }
@@ -460,7 +508,10 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
         self.on_action_tx(move |state, action, _| f(state, action))
     }
 
-    pub(crate) fn on_action_tx(mut self, f: impl Fn(&mut S, ShareAction, &mut rune::Tx) + 'static) -> Self {
+    pub(crate) fn on_action_tx(
+        mut self,
+        f: impl Fn(&mut S, ShareAction, &mut rune::Tx) + 'static,
+    ) -> Self {
         self.on_action = Some(Rc::new(f));
         self
     }
@@ -505,16 +556,27 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
             )
         };
         dialog = dialog.footer(footer(
-            "connection-share-dialog-cancel", t("common.cancel").into(),
-            ButtonVariant::Outline, cancel_disabled, ShareAction::Close,
+            "connection-share-dialog-cancel",
+            t("common.cancel").into(),
+            ButtonVariant::Outline,
+            cancel_disabled,
+            ShareAction::Close,
         ));
         dialog = dialog.footer(footer(
-            "connection-share-dialog-primary", state.primary_label(),
-            ButtonVariant::Submit, primary_disabled,
-            if exporting { ShareAction::ExportSubmit { date } } else { ShareAction::ImportSubmit },
+            "connection-share-dialog-primary",
+            state.primary_label(),
+            ButtonVariant::Submit,
+            primary_disabled,
+            if exporting {
+                ShareAction::ExportSubmit { date }
+            } else {
+                ShareAction::ImportSubmit
+            },
         ));
         if let Some(on_action) = self.on_action.clone() {
-            dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| on_action(s, ShareAction::Close, tx));
+            dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| {
+                on_action(s, ShareAction::Close, tx)
+            });
         }
         dialog.build(&k, layer);
     }
@@ -572,12 +634,28 @@ fn build_export_body<S: 'static>(
         .w_full()
         .min_w(0.0)
         .gap(12.0)
-        .child(col().w_full().gap(4.0)
-            .child(field_label(k, "connShare.password", format!("{ROOT_KEY}-password-label")))
-            .child(password))
-        .child(col().w_full().gap(4.0)
-            .child(field_label(k, "connShare.confirmPassword", format!("{ROOT_KEY}-confirm-password-label")))
-            .child(confirm));
+        .child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(field_label(
+                    k,
+                    "connShare.password",
+                    format!("{ROOT_KEY}-password-label"),
+                ))
+                .child(password),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(field_label(
+                    k,
+                    "connShare.confirmPassword",
+                    format!("{ROOT_KEY}-confirm-password-label"),
+                ))
+                .child(confirm),
+        );
     if !state.local_error.is_empty() {
         body = body.child(
             text(state.local_error.clone())
@@ -616,9 +694,16 @@ fn build_import_fields<S: 'static>(
         submitting: flow.submitting,
         local_error: flow.local_error.clone(),
         selected_file: flow.selected_file.clone(),
-        password_required: flow.selected_file.as_deref().is_some_and(import_password_required),
+        password_required: flow
+            .selected_file
+            .as_deref()
+            .is_some_and(import_password_required),
         inline: false,
-    }).on_fields(owner.import_path_edit.clone(), owner.import_password_edit.clone());
+    })
+    .on_fields(
+        owner.import_path_edit.clone(),
+        owner.import_password_edit.clone(),
+    );
     if let Some(on_action) = owner.on_action.clone() {
         let source = state.source;
         fields = fields.on_action_tx(move |s, action, tx| {

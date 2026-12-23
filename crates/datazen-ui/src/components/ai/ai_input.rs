@@ -29,10 +29,9 @@
 //!
 //! ## Deliberate deviations from the React source
 //!
-//! * **The ContextPicker is T217.** The `@` query and open flag live here
-//!   ([`AiInputState`]); the picker's element (and its keyboard forwarding,
-//!   BUG-06) lands with T217 and mounts from the host's layer, anchored
-//!   around this component.
+//! * The `@` query and open flag live here ([`AiInputState`]); the host mounts
+//!   the shared ContextPicker beside the input and forwards navigation keys
+//!   through [`AiInput::on_picker_key`], matching React's BUG-06 behavior.
 //! * **The send / stop control is a trailing sibling**, not absolutely
 //!   positioned at the field's bottom-right corner (rune has no absolute
 //!   layout); it sits right of the wrapping line, vertically centered, the
@@ -51,7 +50,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, KeyEvent, Key, TextEdit, Tx};
+use rune::{col, icon, row, text, El, Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use super::ai_egress_notice::{ContextItem, ContextKind};
@@ -141,6 +140,13 @@ impl AiInputState {
         self.picker_open
     }
 
+    /// The active `@` query for the mounted picker.
+    pub fn picker_query(&self) -> Option<String> {
+        self.picker_open
+            .then(|| at_query(&self.input.text, self.input.focus))
+            .flatten()
+    }
+
     /// React's `setShowPicker(false)` (a pick, an Escape, a click-away).
     pub fn close_picker(&mut self) {
         self.picker_open = false;
@@ -213,6 +219,7 @@ pub struct AiInput<'a, S: 'static> {
     on_submit: Option<Rc<dyn Fn(&mut S) + 'static>>,
     on_stop: Option<Rc<dyn Fn(&mut S) + 'static>>,
     on_items_change: Option<Rc<dyn Fn(&mut S, Vec<ContextItem>) + 'static>>,
+    on_picker_key: Option<Rc<dyn Fn(&mut S, &KeyEvent) -> bool + 'static>>,
 }
 
 impl<'a, S: 'static> AiInput<'a, S> {
@@ -228,6 +235,7 @@ impl<'a, S: 'static> AiInput<'a, S> {
             on_submit: None,
             on_stop: None,
             on_items_change: None,
+            on_picker_key: None,
         }
     }
 
@@ -290,11 +298,15 @@ impl<'a, S: 'static> AiInput<'a, S> {
     /// React's `onContextItemsChange`: present means the `@` machinery is
     /// live (React's `hasContext`).
     #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn on_items_change(
-        mut self,
-        f: impl Fn(&mut S, Vec<ContextItem>) + 'static,
-    ) -> Self {
+    pub fn on_items_change(mut self, f: impl Fn(&mut S, Vec<ContextItem>) + 'static) -> Self {
         self.on_items_change = Some(Rc::new(f));
+        self
+    }
+
+    /// Forward navigation keys from the focused input to its mounted picker.
+    #[allow(dead_code)] // wired by hosts that mount the ContextPicker
+    pub fn on_picker_key(mut self, f: impl Fn(&mut S, &KeyEvent) -> bool + 'static) -> Self {
+        self.on_picker_key = Some(Rc::new(f));
         self
     }
 
@@ -324,6 +336,9 @@ impl<'a, S: 'static> AiInput<'a, S> {
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let state = self.state;
+        let accessible_label = self
+            .placeholder_text()
+            .unwrap_or_else(|| t("ai.input.label").to_owned());
 
         // The chips + text on one wrapping line.
         let mut wrap = row()
@@ -346,6 +361,7 @@ impl<'a, S: 'static> AiInput<'a, S> {
         let mut field_text = TextField::new("ai-input-text", state.input())
             .grow()
             .min_width(96.0)
+            .label(accessible_label)
             .disabled(inert);
         if let Some(placeholder) = self.placeholder_text() {
             field_text = field_text.placeholder(placeholder);
@@ -362,27 +378,30 @@ impl<'a, S: 'static> AiInput<'a, S> {
             // React's handleKeyDown token pop: Backspace (or Delete on an
             // empty draft) at caret 0 with chips present drops the last chip.
             let on_items_change = self.on_items_change.clone();
+            let on_picker_key = self.on_picker_key.clone();
             let empty_draft = state.text().is_empty();
             let key_access = Rc::clone(&access);
-            field_text = field_text.on_key(
-                move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key != Key::Backspace
-                        && (event.key != Key::Delete || !empty_draft)
-                    {
-                        return false;
+            field_text = field_text.on_key(move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
+                if on_picker_key
+                    .as_ref()
+                    .is_some_and(|forward| forward(s, event))
+                {
+                    return true;
+                }
+                if event.key != Key::Backspace && (event.key != Key::Delete || !empty_draft) {
+                    return false;
+                }
+                let input = key_access(s);
+                if !input.pop_token_conditions() {
+                    return false;
+                }
+                if let Some(popped) = input.pop_token() {
+                    if let Some(on_items_change) = &on_items_change {
+                        on_items_change(s, popped);
                     }
-                    let input = key_access(s);
-                    if !input.pop_token_conditions() {
-                        return false;
-                    }
-                    if let Some(popped) = input.pop_token() {
-                        if let Some(on_items_change) = &on_items_change {
-                            on_items_change(s, popped);
-                        }
-                    }
-                    true // React's preventDefault: the key is consumed.
-                },
-            );
+                }
+                true // React's preventDefault: the key is consumed.
+            });
         }
         wrap = wrap.child(field_text.build(dark));
 
@@ -409,11 +428,7 @@ impl<'a, S: 'static> AiInput<'a, S> {
             field = field.child(self.send_or_stop(dark));
         }
 
-        col()
-            .key("ai-input")
-            .w_full()
-            .min_w(0.0)
-            .child(field)
+        col().key("ai-input").w_full().min_w(0.0).child(field)
     }
 
     /// React's stop button while streaming with a stop wired, else the send

@@ -31,23 +31,40 @@ fn legacy_aliases_are_pinned() {
 
 #[test]
 fn explicit_window_values_map_to_their_kinds() {
-    assert_eq!(resolve_window_kind(&search("onboarding")), WindowKind::Onboarding);
-    assert_eq!(resolve_window_kind(&search("data-sync")), WindowKind::DataSync);
+    assert_eq!(
+        resolve_window_kind(&search("onboarding")),
+        WindowKind::Onboarding
+    );
+    assert_eq!(
+        resolve_window_kind(&search("data-sync")),
+        WindowKind::DataSync
+    );
     assert_eq!(
         resolve_window_kind(&search("data-transfer")),
         WindowKind::DataTransfer
     );
-    assert_eq!(resolve_window_kind(&search("schema-diff")), WindowKind::SchemaDiff);
+    assert_eq!(
+        resolve_window_kind(&search("schema-diff")),
+        WindowKind::SchemaDiff
+    );
     assert_eq!(resolve_window_kind(&search("backup")), WindowKind::Backup);
 }
 
 #[test]
 fn legacy_unknown_missing_and_empty_values_all_fall_back_to_main() {
     for legacy in LEGACY_MAIN_ALIASES {
-        assert_eq!(resolve_window_kind(&search(legacy)), WindowKind::Main, "{legacy}");
+        assert_eq!(
+            resolve_window_kind(&search(legacy)),
+            WindowKind::Main,
+            "{legacy}"
+        );
     }
     for other in ["unknown", "", "Onboarding", "data_sync"] {
-        assert_eq!(resolve_window_kind(&search(other)), WindowKind::Main, "{other}");
+        assert_eq!(
+            resolve_window_kind(&search(other)),
+            WindowKind::Main,
+            "{other}"
+        );
     }
     assert_eq!(resolve_window_kind(""), WindowKind::Main);
     assert_eq!(resolve_window_kind("?other=1"), WindowKind::Main);
@@ -77,7 +94,10 @@ fn the_kind_is_cached_until_explicitly_reset() {
     assert_eq!(get_window_kind(&search("onboarding")), WindowKind::Backup);
     assert_eq!(get_window_kind("?window=main"), WindowKind::Backup);
     reset_window_kind_cache();
-    assert_eq!(get_window_kind(&search("onboarding")), WindowKind::Onboarding);
+    assert_eq!(
+        get_window_kind(&search("onboarding")),
+        WindowKind::Onboarding
+    );
     reset_window_kind_cache();
 }
 
@@ -90,6 +110,9 @@ fn crate_root_reexports_the_window_kind_surface() {
         crate::resolve_window_kind(&search("backup")),
         crate::WindowKind::Backup
     );
-    assert_eq!(crate::get_url_param("window", &search("backup")), Some("backup".to_owned()));
+    assert_eq!(
+        crate::get_url_param("window", &search("backup")),
+        Some("backup".to_owned())
+    );
     assert_eq!(crate::LEGACY_MAIN_ALIASES.len(), 6);
 }

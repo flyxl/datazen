@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from offline import key
+from query_editor_assertions import sql_textbox_focused
 from scenarios import query_steps, tap, visible
 from sql_formatter import SqlFormatterJourneys, draft, node, selection
 from tcp_sql import DisposableSql
@@ -106,7 +107,7 @@ def main():
                 route[-1] = tap(6.1 + settle, "sql-format")
             refused = self.replay(route, until=7.2 + settle)
             self.expect_rendered(refused, key="sql-format")
-            self.assertTrue(node(refused, "sql-editor-scroll").get("focused"))
+            self.assertTrue(sql_textbox_focused(refused))
             self.assertEqual(draft(refused), PREFIX + "\n" + invalid)
             self.assertEqual(selection(refused), [])
             if notice:

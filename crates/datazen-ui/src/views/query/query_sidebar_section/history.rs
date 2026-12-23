@@ -5,14 +5,12 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
-
 use crate::i18n::t;
 use crate::icons::ICON_TRASH;
 use crate::support::formatters::format_last_connected;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
+use rune::{col, row, text, El};
 
 use super::{
     bottom_border, icon_button, HistoryEntryVm, HistoryScope, QuerySidebarAction,
@@ -38,7 +36,11 @@ pub struct HistoryGroup {
 pub fn group_history(entries: &[HistoryEntryVm], unknown_label: &str) -> Vec<HistoryGroup> {
     let mut groups: Vec<HistoryGroup> = Vec::new();
     for entry in entries {
-        let db = entry.database.as_deref().map(str::trim).filter(|db| !db.is_empty());
+        let db = entry
+            .database
+            .as_deref()
+            .map(str::trim)
+            .filter(|db| !db.is_empty());
         let key = db.unwrap_or(UNKNOWN_DB_KEY).to_owned();
         match groups.iter_mut().find(|group| group.key == key) {
             Some(group) => group.entries.push(entry.clone()),
@@ -141,16 +143,11 @@ pub fn build<S: 'static>(
         aside = aside.child(scope_row(vm, on_action, dark));
         if vm.scope_fallback(&groups) {
             aside = aside.child(
-                row()
-                    .key(FALLBACK_KEY)
-                    .w_full()
-                    .px(12.0)
-                    .py(6.0)
-                    .child(
-                        text(t("query.historyScopeFallbackHint"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
-                    ),
+                row().key(FALLBACK_KEY).w_full().px(12.0).py(6.0).child(
+                    text(t("query.historyScopeFallbackHint"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                ),
             );
         }
     }
@@ -158,7 +155,11 @@ pub fn build<S: 'static>(
     if vm.history.is_empty() {
         aside = aside.child(center_text("query-no-history", t("query.noHistory"), dark));
     } else if filtered_count == 0 {
-        aside = aside.child(center_text("query-no-history-match", t("query.noHistoryMatch"), dark));
+        aside = aside.child(center_text(
+            "query-no-history-match",
+            t("query.noHistoryMatch"),
+            dark,
+        ));
     } else {
         if vm.history_scope == HistoryScope::Current {
             if let Some(group) = find_group(&groups, vm.selected_database.as_deref()) {
@@ -198,12 +199,7 @@ pub fn build<S: 'static>(
                                 .font(k.ty.text_xsmall)
                                 .color(k.c.text_muted),
                         )
-                        .child(
-                            row()
-                                .key(GROUP_LABEL_KEY)
-                                .size(0.0, 0.0)
-                                .a11y_hidden(),
-                        ),
+                        .child(row().key(GROUP_LABEL_KEY).size(0.0, 0.0).a11y_hidden()),
                 );
             }
             for (item_at, entry) in section.items.iter().enumerate() {
@@ -216,17 +212,12 @@ pub fn build<S: 'static>(
 
 fn center_text(key: &str, message: &str, dark: bool) -> El {
     let k = kit(dark);
-    row()
-        .key(key)
-        .w_full()
-        .px(12.0)
-        .py(16.0)
-        .child(
-            text(message.to_owned())
-                .key(format!("{key}-text"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+    row().key(key).w_full().px(12.0).py(16.0).child(
+        text(message.to_owned())
+            .key(format!("{key}-text"))
+            .font(k.ty.text_small)
+            .color(k.c.text_muted),
+    )
 }
 
 pub(crate) fn search_row<S: 'static>(
@@ -237,9 +228,12 @@ pub(crate) fn search_row<S: 'static>(
 ) -> El {
     let k = kit(dark);
     let mut field = TextField::new(HISTORY_SEARCH_KEY, &vm.history_search)
-        .height(26.0)
+        .height(30.0)
         .grow()
         .pad_x(8.0)
+        .radius(4.0)
+        .fill(k.c.page)
+        .border(1.0, k.c.border_base)
         .text_style(k.ty.text_small)
         .placeholder(t("query.searchHistory"));
     if let Some(edit) = search_edit {
@@ -255,6 +249,7 @@ pub(crate) fn search_row<S: 'static>(
         .gap(8.0)
         .px(8.0)
         .py(6.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(field.build(dark))
 }
 
@@ -266,16 +261,31 @@ pub(crate) fn scope_row<S: 'static>(
     let k = kit(dark);
     let current = vm.history_scope == HistoryScope::Current;
     let make = |key: &str, label: &str, active: bool, scope: HistoryScope| {
-        let mut button = Button::new(label.to_owned())
-            .variant(if active {
-                ButtonVariant::Contrast
-            } else {
-                ButtonVariant::Neutral
-            })
-            .control_size(ControlSize::Small)
-            .build(k)
+        let mut button = row()
             .key(key.to_owned())
-            .checked(active);
+            .h(20.0)
+            .shrink()
+            .center_y()
+            .px(8.0)
+            .radius(4.0)
+            .role("button")
+            .label(label.to_owned())
+            .focusable(true)
+            .checked(active)
+            .child(
+                text(label.to_owned())
+                    .font(k.ty.text_xsmall)
+                    .color(if active {
+                        k.c.submit_fg
+                    } else {
+                        k.c.text_muted
+                    }),
+            );
+        button = if active {
+            button.fill(k.c.bg_accent)
+        } else {
+            button.border(1.0, k.c.border_base).hover(k.c.hover)
+        };
         if let Some(callback) = on_action.clone() {
             button = button.on_press(move |s: &mut S| {
                 callback(s, QuerySidebarAction::SetHistoryScope(scope));
@@ -290,7 +300,8 @@ pub(crate) fn scope_row<S: 'static>(
         .flex_wrap()
         .gap(4.0)
         .px(8.0)
-        .py(6.0)
+        .py(7.5)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(make(
             SCOPE_CURRENT_KEY,
             t("query.historyScopeCurrent"),
@@ -312,67 +323,18 @@ fn history_item<S: 'static>(
     on_action: &Option<QuerySidebarActionFn<S>>,
     dark: bool,
 ) -> El {
-    let k = kit(dark);
     let key = format!("{HISTORY_ITEM_KEY}-{section_at}-{item_at}");
-    let mut item = col()
-        .key(key.clone())
-        .role("button")
-        .focusable(true)
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
-        .px(12.0)
-        .py(8.0)
-        .child(
-            text(entry.sql.clone())
-                .key(format!("history-sql-{section_at}-{item_at}"))
-                .font(k.ty.text_small)
-                .color(k.c.text_weak)
-                .truncate()
-                .w_full()
-                .min_w(0.0),
-        );
-    let mut meta = row()
-        .key(format!("history-meta-{section_at}-{item_at}"))
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(if entry.success {
-                t("common.success")
-            } else {
-                t("common.failed")
-            })
-            .key(format!("history-status-{section_at}-{item_at}"))
-            .font(k.ty.text_xsmall)
-            .color(if entry.success {
-                k.c.success.fg
-            } else {
-                k.c.danger.fg
-            }),
-        )
-        .child(
-            text(format!("{}ms", entry.execution_time_ms))
-                .key(format!("history-time-{section_at}-{item_at}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text(format_last_connected(Some(&entry.executed_at)))
-                .key(format!("history-date-{section_at}-{item_at}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
-    if let Some(rows) = entry.rows_affected {
-        meta = meta.child(
-            text(t("query.historyRows").replace("{count}", &rows.to_string()))
-                .key(format!("history-rows-{section_at}-{item_at}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
-    }
-    item = item.child(meta);
+    let mut item = history_entry_content(
+        &entry.sql,
+        entry.success,
+        &history_metadata(entry),
+        section_at,
+        item_at,
+        dark,
+    )
+    .key(key.clone())
+    .role("button")
+    .focusable(true);
     if let Some(callback) = on_action.clone() {
         let press_callback = callback.clone();
         let sql = entry.sql.clone();
@@ -391,4 +353,84 @@ fn history_item<S: 'static>(
         });
     }
     item
+}
+
+/// React's QuerySidebarSection row body, shared by the isolated Native history
+/// panel and the reusable sidebar implementation.
+pub(crate) fn history_entry_content(
+    sql: &str,
+    success: bool,
+    metadata: &[String],
+    section_at: usize,
+    item_at: usize,
+    dark: bool,
+) -> El {
+    let k = kit(dark);
+    col()
+        .w_full()
+        .min_w(0.0)
+        .gap(4.0)
+        .px(12.0)
+        .py(8.0)
+        .pb(9.0)
+        .child(
+            text(sql.to_owned())
+                .key(format!("history-sql-{section_at}-{item_at}"))
+                .font(rune::TextStyle::new(12.0, 400.0).mono().lh(16.0))
+                .color(k.c.text_weak)
+                .truncate()
+                .w_full()
+                .min_w(0.0),
+        )
+        .child(
+            row()
+                .key(format!("history-meta-{section_at}-{item_at}"))
+                .w_full()
+                .min_w(0.0)
+                .flex_wrap()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(if success {
+                        t("common.success")
+                    } else {
+                        t("common.failed")
+                    })
+                    .key(format!("history-status-{section_at}-{item_at}"))
+                    .font(rune::TextStyle::new(11.0, 400.0).lh(16.0))
+                    .color(if success {
+                        k.c.success.fg
+                    } else {
+                        k.c.danger.fg
+                    }),
+                )
+                .children(metadata.iter().enumerate().map(|(part, value)| {
+                    text(value.clone())
+                        .key(format!("history-time-{section_at}-{item_at}-{part}"))
+                        .font(rune::TextStyle::new(11.0, 400.0).lh(16.0))
+                        .color(k.c.text_muted)
+                        .min_w(0.0)
+                        .wrap()
+                })),
+        )
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+}
+
+fn history_metadata(entry: &HistoryEntryVm) -> Vec<String> {
+    let mut parts = vec![format!("{}ms", entry.execution_time_ms)];
+    if let Some(rows) = entry.rows_affected {
+        parts.push(t("query.historyRows").replace("{count}", &rows.to_string()));
+    }
+    let time = &entry.executed_at;
+    if time.len() <= 40
+        && time
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b':' | b'.' | b'T' | b'Z'))
+        && crate::support::formatters::parse_zoned_instant(time)
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .is_some()
+    {
+        parts.push(format_last_connected(Some(time)));
+    }
+    parts
 }

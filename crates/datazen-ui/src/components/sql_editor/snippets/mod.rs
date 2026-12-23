@@ -35,9 +35,9 @@ pub mod snippet_completion_source;
 pub use builtin::builtin_sql_snippets;
 #[allow(unused_imports)] // consumers land with the editor assembly wiring
 pub use snippet_completion_source::{
-    BOOST_IDENTIFIER_CONTEXT, BOOST_STATEMENT_CONTEXT, SnippetCompletionOptions,
-    SnippetSourceResult, build_snippet_completions, snippet_completion_source,
-    snippet_completion_valid_for,
+    build_snippet_completions, snippet_completion_source, snippet_completion_valid_for,
+    SnippetCompletionOptions, SnippetSourceResult, BOOST_IDENTIFIER_CONTEXT,
+    BOOST_STATEMENT_CONTEXT,
 };
 #[allow(unused_imports)] // consumers land with the editor assembly wiring
 pub use types::SqlSnippetItem;

@@ -49,7 +49,9 @@ impl ProjectionError {
         match self {
             Self::ArtifactIdentityMismatch => "Artifact read returned a different chunk".into(),
             Self::ExecutionIdentityMismatch => "Execution identity mismatch".into(),
-            Self::PublicationMetadataUnavailable => "Artifact publication metadata unavailable".into(),
+            Self::PublicationMetadataUnavailable => {
+                "Artifact publication metadata unavailable".into()
+            }
             Self::Counter(e) => e.as_str().to_owned(),
             Self::Host(message) => message.clone(),
         }
@@ -148,10 +150,20 @@ pub struct ArtifactChunk {
 #[allow(dead_code)] // DTO mirror; remove with the query-panel result view.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConnectionEvent {
-    SessionChanged { session: SessionView },
-    ExecutionChanged { execution: ExecutionView },
-    ResultChunk { artifact_id: String, chunk_index: Counter, source: StatementResultSource },
-    StreamResetRequired { reason: String },
+    SessionChanged {
+        session: SessionView,
+    },
+    ExecutionChanged {
+        execution: ExecutionView,
+    },
+    ResultChunk {
+        artifact_id: String,
+        chunk_index: Counter,
+        source: StatementResultSource,
+    },
+    StreamResetRequired {
+        reason: String,
+    },
 }
 
 /// `EventEnvelope<ConnectionEvent>`.
@@ -185,10 +197,24 @@ pub struct PublishedResultChunk {
 #[allow(dead_code)] // emitted work; remove when the result view wires the port.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProjectionEffect {
-    GetExecution { call_id: u64, execution_id: String },
-    ReadArtifact { call_id: u64, artifact_id: String, chunk_index: Counter },
-    SubscribeEvents { call_id: u64, stream_id: String, after_sequence: Option<Counter> },
-    CloseStream { call_id: u64, stream_call_id: u64 },
+    GetExecution {
+        call_id: u64,
+        execution_id: String,
+    },
+    ReadArtifact {
+        call_id: u64,
+        artifact_id: String,
+        chunk_index: Counter,
+    },
+    SubscribeEvents {
+        call_id: u64,
+        stream_id: String,
+        after_sequence: Option<Counter>,
+    },
+    CloseStream {
+        call_id: u64,
+        stream_call_id: u64,
+    },
 }
 
 /// One delivery from the async iterator, supplied by the host.
@@ -238,7 +264,10 @@ pub fn increment(decimal: &str) -> String {
         digits.insert(0, b'1');
     }
     // Strip leading zeros the way `BigInt` normalises.
-    let start = digits.iter().position(|b| *b != b'0').unwrap_or(digits.len() - 1);
+    let start = digits
+        .iter()
+        .position(|b| *b != b'0')
+        .unwrap_or(digits.len() - 1);
     String::from_utf8_lossy(&digits[start..]).into_owned()
 }
 

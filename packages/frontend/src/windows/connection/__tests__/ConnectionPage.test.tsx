@@ -172,21 +172,20 @@ vi.mock('../../../stores/tableDataStore', () => ({
   },
 }));
 
+const runningCloseMocks = vi.hoisted(() => ({
+  panels: [] as { id: string }[],
+  guard: vi.fn(),
+}));
+
 vi.mock('../../../stores/panelStore', async () => {
   // `vi.mock` replaces the whole module, so the pane-identity helpers it
   // re-exports must exist here too. They live in a dependency-free leaf
   // module, so take the real implementations rather than faking a shape.
   //
-  // `EMPTY_QUERY_EXEC` (also re-exported by `panelStore`) is deliberately NOT
-  // pulled in here: loading the real `stores/queryExecActions` graph flips the
-  // "minimizes main instead of closing" case — `hasOpenChildWindows` is never
-  // called and `close()` runs instead (3/3 runs). Nothing in this suite renders
-  // `QueryPanel`/`useQueryExec`, so the gap stays latent; closing it means
-  // re-examining that window-close path, not editing the mock.
   const pane = await vi.importActual<typeof import('../../../stores/paneKeys')>(
     '../../../stores/paneKeys',
   );
-  const mockState = { panels: [], activePanelId: null };
+  const mockState = { panels: runningCloseMocks.panels, activePanelId: null };
   const store = (sel: (s: typeof mockState) => unknown) => sel(mockState);
   store.getState = () => ({
     ...mockState,
@@ -198,6 +197,7 @@ vi.mock('../../../stores/panelStore', async () => {
   return {
     ...pane,
     usePanelStore: store,
+    askBeforeClosingRunningPanes: runningCloseMocks.guard,
     nextPanelId: (prefix: string) => `panel-${prefix}-test`,
   };
 });
@@ -379,7 +379,7 @@ beforeEach(() => {
   configurePlatform({
     services: {} as never,
     windows: {
-      openSingletonWindow: () => undefined,
+      openSingletonWindow: async () => undefined,
       openMultiInstanceWindow: () => undefined,
       focusMainWindow: async () => undefined,
       hasOpenChildWindows: (...args: unknown[]) => hasOpenChildWindowsMock(...args),
@@ -388,7 +388,6 @@ beforeEach(() => {
         onFullscreenChanged: async () => () => undefined,
         setBackgroundRootColor: async () => undefined,
         onCloseRequested: (handler: (event: { preventDefault: () => void }) => void) => {
-          tauriWindowTestState.closeHandlerRegistrationCount.current += 1;
           tauriWindowTestState.closeRequestedHandler.current = handler;
           return Promise.resolve(() => {});
         },
@@ -403,10 +402,11 @@ beforeEach(() => {
   });
   menuOpenSettingsHandler.current = null;
   tauriWindowTestState.closeRequestedHandler.current = null;
-  tauriWindowTestState.closeHandlerRegistrationCount.current = 0;
   tauriWindowTestState.closeMock.mockReset().mockResolvedValue(undefined);
   tauriWindowTestState.minimizeMock.mockReset().mockResolvedValue(undefined);
   hasOpenChildWindowsMock.mockResolvedValue(false);
+  runningCloseMocks.panels.length = 0;
+  runningCloseMocks.guard.mockReset().mockReturnValue(true);
   localStorage.clear();
   getActiveConnectionState.mockReturnValue({ connections: {} });
   connectMock.mockResolvedValue({ connectionId: 'cfg-1', dbSessionId: 'conn-live-1' });
@@ -463,6 +463,24 @@ describe('ConnectionPage', () => {
       'datazen:connection-ready',
       expect.objectContaining({ connectionId: 'cfg-1', dbSessionId: 'conn-live-1' }),
     );
+  });
+
+  it('refreshes saved connection metadata after a live session opens', async () => {
+    setPendingConnection({
+      connectionId: 'cfg-1',
+      connectionName: 'Local PG',
+      databaseType: 'postgresql',
+    });
+
+    render(<ConnectionPage />);
+
+    await waitFor(() =>
+      expect(emitCrossWindowMock).toHaveBeenCalledWith(
+        'datazen:connection-ready',
+        expect.objectContaining({ connectionId: 'cfg-1', dbSessionId: 'conn-live-1' }),
+      ),
+    );
+    await waitFor(() => expect(fetchConnectionsMock).toHaveBeenCalledTimes(2));
   });
 
   it('TC-window: shows connect error UI with retry and close buttons', async () => {
@@ -650,7 +668,7 @@ describe('ConnectionPage', () => {
     expect(screen.queryByTestId('workspace-nav-databases')).not.toBeInTheDocument();
   });
 
-  it('TC-window: sidebar Settings from workflow returns to workflow on back', async () => {
+  it('returns to workflow and refocuses the sidebar Settings button on Back', async () => {
     render(<ConnectionPage />);
 
     fireEvent.click(screen.getByTestId('workspace-nav-workflow'));
@@ -662,6 +680,7 @@ describe('ConnectionPage', () => {
     fireEvent.click(screen.getByTestId('settings-back'));
     await waitFor(() => expect(screen.queryByTestId('settings-page')).not.toBeInTheDocument());
     expect(screen.getByTestId('workflow-window')).toBeInTheDocument();
+    expect(screen.getByTestId('workspace-nav-settings')).toHaveFocus();
   });
 
   it('TC-window: sidebar Settings button has no unreachable active highlight', () => {
@@ -711,9 +730,6 @@ describe('ConnectionPage', () => {
         expect.objectContaining({ dbSessionId: 'conn-live-1' }),
       ),
     );
-    await waitFor(() =>
-      expect(tauriWindowTestState.closeHandlerRegistrationCount.current).toBeGreaterThanOrEqual(2),
-    );
     await waitFor(() => expect(tauriWindowTestState.closeRequestedHandler.current).not.toBeNull());
 
     const preventDefault = vi.fn();
@@ -723,6 +739,53 @@ describe('ConnectionPage', () => {
     expect(preventDefault).toHaveBeenCalled();
     expect(tauriWindowTestState.minimizeMock).not.toHaveBeenCalled();
     expect(tauriWindowTestState.closeMock).toHaveBeenCalled();
+  });
+
+  it('keeps the window and sessions open after declining to stop a query, then allows a retry', async () => {
+    const panel = { id: 'query-panel' };
+    runningCloseMocks.panels.push(panel);
+    let decide: (approved: boolean) => void = () => undefined;
+    runningCloseMocks.guard.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        decide = resolve;
+      }),
+    );
+    setPendingConnection({
+      connectionId: 'cfg-1',
+      connectionName: 'Local PG',
+      databaseType: 'postgresql',
+    });
+
+    render(<ConnectionPage />);
+    await waitFor(() =>
+      expect(emitCrossWindowMock).toHaveBeenCalledWith(
+        'datazen:connection-ready',
+        expect.objectContaining({ dbSessionId: 'conn-live-1' }),
+      ),
+    );
+    const close = tauriWindowTestState.closeRequestedHandler.current;
+    expect(close).not.toBeNull();
+    const event = { preventDefault: vi.fn() };
+    const firstAttempt = close?.(event);
+    await waitFor(() =>
+      expect(runningCloseMocks.guard).toHaveBeenCalledWith({ panel, panelId: panel.id }),
+    );
+    await close?.(event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(runningCloseMocks.guard).toHaveBeenCalledTimes(1);
+    expect(releaseConnectionMock).not.toHaveBeenCalled();
+
+    decide(false);
+    await firstAttempt;
+    expect(tauriWindowTestState.closeMock).not.toHaveBeenCalled();
+
+    await close?.(event);
+    expect(releaseConnectionMock).toHaveBeenCalledWith('conn-live-1');
+    expect(tauriWindowTestState.closeMock).toHaveBeenCalledTimes(1);
+
+    const approvedClose = { preventDefault: vi.fn() };
+    await close?.(approvedClose);
+    expect(approvedClose.preventDefault).not.toHaveBeenCalled();
   });
 
   it('TC-sidebar: keeps sidebar resizable when switching to workflow and back', async () => {

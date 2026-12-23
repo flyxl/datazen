@@ -41,8 +41,7 @@ const pack = {
   'migration.boundary.unverified': '근거 없이 커밋됨 — 검증되지 않음',
   'migration.progress.counts': '읽음 / 변환 / 시도 / 커밋 / 알 수 없음',
   'migration.cancel.none': '취소가 요청되지 않았습니다.',
-  'migration.cancel.notStarted':
-    '실행이 시작되기 전에 취소가 요청되어 아무것도 기록되지 않았습니다.',
+  'migration.cancel.notStarted': '취소 요청은 기록되었지만 확인된 커밋 경계는 없습니다.',
   'migration.cancel.requestedInFlight':
     '실행 중에 취소가 요청되었습니다. 중단 지점은 아직 알 수 없습니다 — 아래 판정을 확인하세요.',
   'migration.cancel.settledPartially':

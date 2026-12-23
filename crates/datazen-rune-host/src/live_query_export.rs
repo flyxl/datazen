@@ -75,7 +75,9 @@ pub(super) async fn save(
         return Err(UNAVAILABLE.into());
     }
     let mut rows = retained_table(runtime, &source, source.row_count as usize)
-        .await.map_err(RetainedTableError::export_message)?.rows;
+        .await
+        .map_err(RetainedTableError::export_message)?
+        .rows;
     for edit in committed {
         let Some(column) = source.columns.iter().position(|name| name == &edit.column) else {
             return Err(UNAVAILABLE.into());
@@ -120,7 +122,9 @@ pub(super) async fn retained_table(
     source: &datazen_ui_api::NativeQueryArtifact,
     max_rows: usize,
 ) -> Result<datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, RetainedTableError> {
-    use datazen_ui_api::dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable};
+    use datazen_ui_api::dashboard_types::{
+        NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable,
+    };
 
     let context = crate::host_request_context();
     let artifact_id = ArtifactId::new(&source.artifact_id);
@@ -157,7 +161,9 @@ pub(super) async fn retained_table(
             continue;
         };
         if output["kind"] == "statementMetadata" {
-            let header = output["columns"].as_array().ok_or(RetainedTableError::Invalid)?;
+            let header = output["columns"]
+                .as_array()
+                .ok_or(RetainedTableError::Invalid)?;
             if header.len() != source.columns.len()
                 || !header
                     .iter()
@@ -166,13 +172,17 @@ pub(super) async fn retained_table(
             {
                 return Err(RetainedTableError::Invalid);
             }
-            columns = Some(header.iter().zip(&source.columns).map(|(field, name)| {
-                NativeWorkflowDashboardColumn {
-                    name: name.clone(),
-                    data_type: field["dataType"].as_str().unwrap_or_default().to_owned(),
-                    nullable: field["nullable"].as_bool().unwrap_or(true),
-                }
-            }).collect());
+            columns = Some(
+                header
+                    .iter()
+                    .zip(&source.columns)
+                    .map(|(field, name)| NativeWorkflowDashboardColumn {
+                        name: name.clone(),
+                        data_type: field["dataType"].as_str().unwrap_or_default().to_owned(),
+                        nullable: field["nullable"].as_bool().unwrap_or(true),
+                    })
+                    .collect(),
+            );
         } else if let Ok(chunk) = serde_json::from_value::<ResultChunk>(output) {
             if chunk.statement_index != source.statement_index as usize {
                 return Err(RetainedTableError::Invalid);

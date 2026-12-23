@@ -373,7 +373,7 @@ export function ConnectionWorkspaceHome({
                 <h2 className="truncate text-lg font-bold text-fg">
                   {connectionContext.connectionName}
                 </h2>
-                <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
                   <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
                   {t('connWin.home.status.connected')}
                 </span>
@@ -408,7 +408,7 @@ export function ConnectionWorkspaceHome({
 
         {/* Recent Panels */}
         {recentPanels.length > 0 && (
-          <section>
+          <section data-testid="recent-panels-section">
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-fg-muted">
               {t('connWin.home.recentPanels')}
             </h3>
@@ -417,6 +417,8 @@ export function ConnectionWorkspaceHome({
                 <button
                   key={panel.id}
                   type="button"
+                  data-testid="home-recent-panel"
+                  data-panel-id={panel.id}
                   onClick={() => onOpenPanel(panel.id)}
                   className={cn(
                     'flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-surface-raised',

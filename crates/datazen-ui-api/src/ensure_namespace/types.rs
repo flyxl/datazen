@@ -112,7 +112,10 @@ pub fn is_path_nav(item: &TableInfo) -> bool {
 pub fn path_nav_segment(item: &TableInfo, root_id: &str) -> String {
     let prefix = format!("{root_id}/");
     let path = item.name.strip_prefix(&prefix).unwrap_or(&item.name);
-    let segments: Vec<&str> = path.split('/').filter(|segment| !segment.is_empty()).collect();
+    let segments: Vec<&str> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
     segments.last().copied().unwrap_or(&item.name).to_owned()
 }
 
@@ -125,7 +128,10 @@ pub fn table_names(items: &[TableInfo]) -> Vec<String> {
 }
 
 pub fn resolve_path_root(name: &str, aliases: &BTreeMap<String, String>) -> String {
-    aliases.get(name).cloned().unwrap_or_else(|| name.to_owned())
+    aliases
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| name.to_owned())
 }
 
 pub fn build_slash_fetch_path(segments: &[&str], root_id: &str) -> Option<String> {
@@ -175,9 +181,18 @@ mod tests {
         assert_eq!(EnsureStrategy::PathHierarchy.as_str(), "path-hierarchy");
         assert_eq!(EnsureStrategy::Postgresql.as_str(), "postgresql");
         assert_eq!(EnsureStrategy::DefaultSql.as_str(), "default-sql");
-        assert_eq!(resolve_ensure_strategy(None, None), EnsureStrategy::DefaultSql);
-        assert_eq!(resolve_ensure_strategy(Some("sqlite"), None), EnsureStrategy::DefaultSql);
-        assert_eq!(resolve_ensure_strategy(Some("postgresql"), None), EnsureStrategy::Postgresql);
+        assert_eq!(
+            resolve_ensure_strategy(None, None),
+            EnsureStrategy::DefaultSql
+        );
+        assert_eq!(
+            resolve_ensure_strategy(Some("sqlite"), None),
+            EnsureStrategy::DefaultSql
+        );
+        assert_eq!(
+            resolve_ensure_strategy(Some("postgresql"), None),
+            EnsureStrategy::Postgresql
+        );
         assert_eq!(
             resolve_ensure_strategy(Some("postgresql"), Some(EnsureStrategy::PathHierarchy)),
             EnsureStrategy::PathHierarchy
@@ -237,7 +252,10 @@ mod tests {
         assert_eq!(resolve_path_root("display", &aliases), "42");
         assert_eq!(resolve_path_root("other", &aliases), "other");
         assert_eq!(build_slash_fetch_path(&[], "42"), None);
-        assert_eq!(build_slash_fetch_path(&["display"], "42").as_deref(), Some("42"));
+        assert_eq!(
+            build_slash_fetch_path(&["display"], "42").as_deref(),
+            Some("42")
+        );
         assert_eq!(
             build_slash_fetch_path(&["display", "a", "b"], "42").as_deref(),
             Some("42/a/b")

@@ -55,20 +55,20 @@ use std::rc::Rc;
 use serde_json::json;
 
 use crate::support::cell_types::{
-    CellType, CellTypeHints, CellTypeMatch, CellTypeRule, is_zoned_cell_type_with_hints,
-    resolve_cell_type,
+    is_zoned_cell_type_with_hints, resolve_cell_type, CellType, CellTypeHints, CellTypeMatch,
+    CellTypeRule,
 };
 use crate::support::value_presentation::contracts::{
-    ColumnPresentationOverride, ColumnSource, PresentationColumnContext, PresentationEnvironment,
-    PresentationPrepareInput, PresentationResult, PreparedPresentation, SemanticKind,
+    ColumnPresentationOverride, ColumnSource, PreparedPresentation, PresentationColumnContext,
+    PresentationEnvironment, PresentationPrepareInput, PresentationResult, SemanticKind,
     ValuePresentationContribution, VersionedPresentationConfig,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::support::value_presentation::timestamp_contribution::{
-    TIMESTAMP_CONTRIBUTION_ID, timestamp_options_to_config_value,
+    timestamp_options_to_config_value, TIMESTAMP_CONTRIBUTION_ID,
 };
 use crate::support::value_presentation::value_presentation_rules::{
-    ValuePresentationRule, ValuePresentationRuleContext, find_first_matching_rule,
+    find_first_matching_rule, ValuePresentationRule, ValuePresentationRuleContext,
 };
 
 // ---------------------------------------------------------------------------
@@ -90,9 +90,7 @@ pub struct PresentationPlanColumn<'a> {
 /// number → number; text / enum / uuid → text; bool / json / bytes /
 /// unknown → other. A missing cellType resolves through
 /// [`resolve_cell_type`].
-pub fn resolve_presentation_semantic_kind(
-    column: &PresentationPlanColumn<'_>,
-) -> SemanticKind {
+pub fn resolve_presentation_semantic_kind(column: &PresentationPlanColumn<'_>) -> SemanticKind {
     let cell_type = column
         .cell_type
         .unwrap_or_else(|| resolve_cell_type(column.data_type, column.hints));
@@ -141,14 +139,14 @@ pub fn build_presentation_column_context<'a>(
 /// preserved); missing fields are null and empty strings stay distinct
 /// from them (design §6, BUG-004 lesson).
 pub fn column_override_key(source: &ColumnSource<'_>) -> String {
-    let parts = json!([
+    json!([
         source.connection_id,
         source.database,
         source.namespace,
         source.table,
         source.column,
-    ]);
-    serde_json::to_string(&parts).expect("a JSON array always serializes")
+    ])
+    .to_string()
 }
 
 // ---------------------------------------------------------------------------
@@ -176,9 +174,7 @@ impl PresentationEnvironmentSnapshot {
 /// navigator and passes the app locale explicitly). The local time zone
 /// comes from `iana-time-zone` (React's Intl resolvedOptions), never
 /// empty.
-pub fn resolve_presentation_environment(
-    locale: Option<&str>,
-) -> PresentationEnvironmentSnapshot {
+pub fn resolve_presentation_environment(locale: Option<&str>) -> PresentationEnvironmentSnapshot {
     let locale = match locale {
         Some(locale) if !locale.is_empty() => locale.to_string(),
         _ => "en-US".to_string(),
@@ -189,7 +185,10 @@ pub fn resolve_presentation_environment(
     } else {
         local_time_zone
     };
-    PresentationEnvironmentSnapshot { locale, local_time_zone }
+    PresentationEnvironmentSnapshot {
+        locale,
+        local_time_zone,
+    }
 }
 
 /// The in-memory presentation snapshot (immutable; revision identifies
@@ -212,9 +211,7 @@ impl ValuePresentationSnapshot {
     /// The default snapshot (revision 0, all collections empty): the
     /// loading state — temporal columns answer `disabled` and render with
     /// the default display.
-    pub fn default_snapshot(
-        environment: PresentationEnvironmentSnapshot,
-    ) -> Self {
+    pub fn default_snapshot(environment: PresentationEnvironmentSnapshot) -> Self {
         Self {
             revision: 0,
             environment,
@@ -324,9 +321,7 @@ fn leak_str(value: &str) -> &'static str {
 fn own_context(context: PresentationColumnContext<'_>) -> PresentationColumnContext<'static> {
     PresentationColumnContext {
         column_name: leak_str(context.column_name),
-        database_type_name: context
-            .database_type_name
-            .map(|value| leak_str(value)),
+        database_type_name: context.database_type_name.map(|value| leak_str(value)),
         semantic_kind: context.semantic_kind,
         source: context.source.map(|source| ColumnSource {
             connection_id: leak_str(source.connection_id),
@@ -381,7 +376,12 @@ fn prepare_plan(
         Err(_) => {
             // Host isolation: a contribution panic never escapes to the
             // caller; the plan stays usable (fallback display).
-            make_fallback_plan(column_name, column, ColumnPresentationStatus::Error, Some(renderer_id))
+            make_fallback_plan(
+                column_name,
+                column,
+                ColumnPresentationStatus::Error,
+                Some(renderer_id),
+            )
         }
     }
 }
@@ -392,13 +392,16 @@ fn build_one_column_plan(
     snapshot: &ValuePresentationSnapshot,
     registry: &ValuePresentationRegistry,
 ) -> ColumnPresentationPlan {
-    let context = build_presentation_column_context(column, source.map(|source| ColumnSource {
-        connection_id: source.connection_id,
-        database: source.database,
-        namespace: source.namespace,
-        table: source.table,
-        column: column.name,
-    }));
+    let context = build_presentation_column_context(
+        column,
+        source.map(|source| ColumnSource {
+            connection_id: source.connection_id,
+            database: source.database,
+            namespace: source.namespace,
+            table: source.table,
+            column: column.name,
+        }),
+    );
 
     // a. Override lookup: only with a source.
     let r#override: Option<&ColumnPresentationOverride> = source.and_then(|source| {
@@ -418,7 +421,11 @@ fn build_one_column_plan(
     }
 
     // c. custom → the explicit renderer choice, bypassing the enabled gate.
-    if let Some(ColumnPresentationOverride::Custom { renderer_id, options }) = r#override {
+    if let Some(ColumnPresentationOverride::Custom {
+        renderer_id,
+        options,
+    }) = r#override
+    {
         let renderer_id = renderer_id.as_str();
         let options: &serde_json::Value = options;
         let Some(contribution) = registry.get(renderer_id) else {
@@ -500,10 +507,19 @@ fn build_one_column_plan(
     );
     if !temporal {
         // number / text / other have no default renderer.
-        return make_fallback_plan(column.name, context, ColumnPresentationStatus::Default, None);
+        return make_fallback_plan(
+            column.name,
+            context,
+            ColumnPresentationStatus::Default,
+            None,
+        );
     }
     let renderer_id = TIMESTAMP_CONTRIBUTION_ID;
-    if !snapshot.enabled_renderer_ids.iter().any(|id| id == renderer_id) {
+    if !snapshot
+        .enabled_renderer_ids
+        .iter()
+        .any(|id| id == renderer_id)
+    {
         return make_fallback_plan(
             column.name,
             context,
@@ -580,9 +596,7 @@ pub struct PresentationPlanCacheKeyInput<'a> {
 /// revision, locale, local time zone and (when given) the columns
 /// revision. Rules share the config revision (one save bumps one
 /// revision), so they add no factor of their own.
-pub fn compute_presentation_plan_cache_key(
-    input: &PresentationPlanCacheKeyInput<'_>,
-) -> String {
+pub fn compute_presentation_plan_cache_key(input: &PresentationPlanCacheKeyInput<'_>) -> String {
     let source_part = match input.source {
         None => serde_json::Value::Null,
         Some(source) => json!([
@@ -637,7 +651,9 @@ fn semantic_kind_str(kind: SemanticKind) -> &'static str {
 /// form).
 pub fn registry_with_timestamp() -> ValuePresentationRegistry {
     let mut registry = ValuePresentationRegistry::new();
-    let _ = registry.register(crate::support::value_presentation::timestamp_contribution::timestamp_contribution());
+    let _ = registry.register(
+        crate::support::value_presentation::timestamp_contribution::timestamp_contribution(),
+    );
     registry
 }
 

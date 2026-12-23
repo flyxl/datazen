@@ -52,9 +52,8 @@
 //! fixed 110pt width; `title={label}` (the hover tooltip) has no
 //! Rune equivalent.
 
-// No production consumer yet (the ValuePresentation settings
-// section T474 mounts it once a host wires it); this crate's tests
-// are the callers meanwhile.
+// Production consumer: the ValuePresentation settings section mounts this
+// editor inline and persists its validated draft through the host adapter.
 #![allow(dead_code)]
 
 use std::rc::Rc;
@@ -387,11 +386,7 @@ pub fn form_from_rule(rule: &ValuePresentationRule) -> RuleFormState {
 /// `patternInput(mode, value, ignoreCase)` — `None` for a blank
 /// value; the trimmed exact value or the trimmed regex source with
 /// `'i'` only when ignore-case is on.
-pub fn pattern_input(
-    mode: PatternMode,
-    value: &str,
-    ignore_case: bool,
-) -> Option<Value> {
+pub fn pattern_input(mode: PatternMode, value: &str, ignore_case: bool) -> Option<Value> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return None;
@@ -408,7 +403,9 @@ pub fn pattern_input(
 /// `timeZoneSpec(kind, ianaName)` — the trimmed IANA name.
 pub fn time_zone_spec(kind: TimeZoneKindChoice, iana_name: &str) -> TimeZoneSpec {
     match kind {
-        TimeZoneKindChoice::Iana => TimeZoneSpec::Iana { name: iana_name.trim().to_owned() },
+        TimeZoneKindChoice::Iana => TimeZoneSpec::Iana {
+            name: iana_name.trim().to_owned(),
+        },
         TimeZoneKindChoice::Local => TimeZoneSpec::Local,
         TimeZoneKindChoice::Utc => TimeZoneSpec::Utc,
     }
@@ -437,12 +434,18 @@ pub fn form_to_rule_input(form: &RuleFormState) -> Value {
     if let Some(namespace) = trim_opt(&form.namespace.text) {
         rule_match["namespace"] = json!(namespace);
     }
-    if let Some(table) = pattern_input(form.table_mode, &form.table_value.text, form.table_ignore_case) {
+    if let Some(table) = pattern_input(
+        form.table_mode,
+        &form.table_value.text,
+        form.table_ignore_case,
+    ) {
         rule_match["table"] = table;
     }
-    if let Some(column) =
-        pattern_input(form.column_mode, &form.column_value.text, form.column_ignore_case)
-    {
+    if let Some(column) = pattern_input(
+        form.column_mode,
+        &form.column_value.text,
+        form.column_ignore_case,
+    ) {
         rule_match["column"] = column;
     }
     if let Some(type_name) =
@@ -499,7 +502,10 @@ pub enum RuleSamplePreview {
     /// The rule does not match the sample's column context.
     NotMatched,
     /// A hit: the presented text (and the interpretation it took).
-    Matched { text: String, interpretation: Option<String> },
+    Matched {
+        text: String,
+        interpretation: Option<String>,
+    },
     /// A hit that left the value unchanged (with the reason).
     MatchedUnchanged { reason: Option<String> },
 }
@@ -578,9 +584,13 @@ pub fn compute_rule_sample_preview(input: &RuleSampleInput<'_>) -> RuleSamplePre
     // the same interpretation path as the runtime's present.
     let result = prepared.present(&Value::String(value.to_owned()));
     match result {
-        PresentationResult::Text { text, interpretation } => {
-            RuleSamplePreview::Matched { text, interpretation }
-        }
+        PresentationResult::Text {
+            text,
+            interpretation,
+        } => RuleSamplePreview::Matched {
+            text,
+            interpretation,
+        },
         PresentationResult::Unchanged { reason } => RuleSamplePreview::MatchedUnchanged { reason },
     }
 }
@@ -700,10 +710,7 @@ impl ValuePresentationRuleEditorState {
     /// `handleSaveRule`: the problems sentence (an invalid rule),
     /// the duplicate-name check, then the validated rule for the
     /// `onSave` slot.
-    pub fn begin_save(
-        &mut self,
-        other_names: &[String],
-    ) -> Option<ValuePresentationRule> {
+    pub fn begin_save(&mut self, other_names: &[String]) -> Option<ValuePresentationRule> {
         match self.validated() {
             ValuePresentationRuleValidation::Err(problems) => {
                 let joined = problems
@@ -962,13 +969,11 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
 
         // The title.
         card = card.child(
-            text(
-                if state.is_new() {
-                    t("settings.valuePresentation.rules.editor.newTitle").to_owned()
-                } else {
-                    t("settings.valuePresentation.rules.editor.editTitle").to_owned()
-                },
-            )
+            text(if state.is_new() {
+                t("settings.valuePresentation.rules.editor.newTitle").to_owned()
+            } else {
+                t("settings.valuePresentation.rules.editor.editTitle").to_owned()
+            })
             .font(TEXT_SM_SEMIBOLD)
             .color(k.c.text_base),
         );
@@ -1005,13 +1010,21 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         }
 
         // The match fieldset.
-        let mut match_set = col().key("value-presentation-rule-match-set").w_full().gap(8.0);
+        let mut match_set = col()
+            .key("value-presentation-rule-match-set")
+            .w_full()
+            .gap(8.0);
         match_set = match_set.child(
             text(t("settings.valuePresentation.rules.editor.matchTitle").to_owned())
                 .font(TEXT_SM_MEDIUM)
                 .color(k.c.text_base),
         );
-        let match_fields: [(&str, &str, &TextEdit, fn(&mut RuleFormState) -> &mut TextEdit); 3] = [
+        let match_fields: [(
+            &str,
+            &str,
+            &TextEdit,
+            fn(&mut RuleFormState) -> &mut TextEdit,
+        ); 3] = [
             (
                 "value-presentation-rule-connection",
                 t("settings.valuePresentation.rules.editor.connection"),
@@ -1101,7 +1114,10 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         card = card.child(match_set);
 
         // The options fieldset.
-        let mut options_set = col().key("value-presentation-rule-options-set").w_full().gap(8.0);
+        let mut options_set = col()
+            .key("value-presentation-rule-options-set")
+            .w_full()
+            .gap(8.0);
         options_set = options_set.child(
             text(t("settings.valuePresentation.rules.editor.optionsTitle").to_owned())
                 .font(TEXT_SM_MEDIUM)
@@ -1160,20 +1176,21 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         ));
 
         // The format select.
-        let format_entries: Vec<(String, String)> = [FormatSerde::Iso, FormatSerde::IsoTz, FormatSerde::Locale]
-            .iter()
-            .map(|format| {
-                (
-                    format_as_wire(*format).to_owned(),
-                    t(match format {
-                        FormatSerde::Iso => "settings.valuePresentation.format.iso",
-                        FormatSerde::IsoTz => "settings.valuePresentation.format.iso-tz",
-                        FormatSerde::Locale => "settings.valuePresentation.format.locale",
-                    })
-                    .to_owned(),
-                )
-            })
-            .collect();
+        let format_entries: Vec<(String, String)> =
+            [FormatSerde::Iso, FormatSerde::IsoTz, FormatSerde::Locale]
+                .iter()
+                .map(|format| {
+                    (
+                        format_as_wire(*format).to_owned(),
+                        t(match format {
+                            FormatSerde::Iso => "settings.valuePresentation.format.iso",
+                            FormatSerde::IsoTz => "settings.valuePresentation.format.iso-tz",
+                            FormatSerde::Locale => "settings.valuePresentation.format.locale",
+                        })
+                        .to_owned(),
+                    )
+                })
+                .collect();
         let format_el = choice_select::<S>(
             editor_edit,
             state.open_select == Some(EditorSelect::Format),
@@ -1264,7 +1281,14 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         if state.show_source_time_zone() {
             let source_entries: Vec<(String, String)> = [SourceTimeZoneChoice::None]
                 .iter()
-                .chain([SourceTimeZoneChoice::Local, SourceTimeZoneChoice::Utc, SourceTimeZoneChoice::Iana].iter())
+                .chain(
+                    [
+                        SourceTimeZoneChoice::Local,
+                        SourceTimeZoneChoice::Utc,
+                        SourceTimeZoneChoice::Iana,
+                    ]
+                    .iter(),
+                )
                 .map(|kind| {
                     (
                         kind.as_wire().to_owned(),
@@ -1328,13 +1352,21 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         card = card.child(options_set);
 
         // The sample fieldset.
-        let mut sample_set = col().key("value-presentation-rule-sample-set").w_full().gap(8.0);
+        let mut sample_set = col()
+            .key("value-presentation-rule-sample-set")
+            .w_full()
+            .gap(8.0);
         sample_set = sample_set.child(
             text(t("settings.valuePresentation.rules.editor.sampleTitle").to_owned())
                 .font(TEXT_SM_MEDIUM)
                 .color(k.c.text_base),
         );
-        let sample_fields: [(&str, &str, &TextEdit, fn(&mut RuleFormState) -> &mut TextEdit); 7] = [
+        let sample_fields: [(
+            &str,
+            &str,
+            &TextEdit,
+            fn(&mut RuleFormState) -> &mut TextEdit,
+        ); 7] = [
             (
                 "value-presentation-rule-sample-value",
                 t("settings.valuePresentation.rules.editor.sampleValue"),
@@ -1390,10 +1422,7 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         }
 
         // The preview box.
-        let preview = state.sample_preview(
-            self.contribution.clone(),
-            self.environment,
-        );
+        let preview = state.sample_preview(self.contribution.clone(), self.environment);
         let mut preview_box = col()
             .key("value-presentation-rule-sample-preview")
             .w_full()
@@ -1436,11 +1465,7 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
                                 .font(TEXT_SM)
                                 .color(k.c.text_base),
                         )
-                        .child(
-                            text(hit.clone())
-                                .font(k.ty.mono)
-                                .color(k.c.text_base),
-                        ),
+                        .child(text(hit.clone()).font(k.ty.mono).color(k.c.text_base)),
                 );
             }
             RuleSamplePreview::MatchedUnchanged { reason } => {
@@ -1537,12 +1562,8 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
                 (
                     mode.as_wire().to_owned(),
                     t(match mode {
-                        PatternMode::Exact => {
-                            "settings.valuePresentation.rules.editor.exact"
-                        }
-                        PatternMode::Regex => {
-                            "settings.valuePresentation.rules.editor.regex"
-                        }
+                        PatternMode::Exact => "settings.valuePresentation.rules.editor.exact",
+                        PatternMode::Regex => "settings.valuePresentation.rules.editor.regex",
                     })
                     .to_owned(),
                 )
@@ -1612,8 +1633,7 @@ mod tests {
                 "displayTimeZone": { "kind": "local" }
             }
         });
-        let ValuePresentationRuleValidation::Ok(rule) =
-            validate_value_presentation_rule(&input)
+        let ValuePresentationRuleValidation::Ok(rule) = validate_value_presentation_rule(&input)
         else {
             panic!("the fixture must validate");
         };
@@ -1626,7 +1646,11 @@ mod tests {
         assert_eq!(form.name.text, "");
         assert!(form.enabled);
         assert_eq!(form.table_mode, PatternMode::Exact);
-        assert_eq!(form.column_mode, PatternMode::Regex, "the column defaults to regex");
+        assert_eq!(
+            form.column_mode,
+            PatternMode::Regex,
+            "the column defaults to regex"
+        );
         assert_eq!(form.type_mode, PatternMode::Exact);
         assert!(!form.table_ignore_case && !form.column_ignore_case && !form.type_ignore_case);
         assert_eq!(form.interpretation, InterpretationChoice::UnixMilliseconds);
@@ -1649,13 +1673,22 @@ mod tests {
             SourceTimeZoneChoice::from_wire("none"),
             Some(SourceTimeZoneChoice::None)
         );
-        assert_eq!(TimeZoneKindChoice::from_wire("iana"), Some(TimeZoneKindChoice::Iana));
+        assert_eq!(
+            TimeZoneKindChoice::from_wire("iana"),
+            Some(TimeZoneKindChoice::Iana)
+        );
     }
 
     #[test]
     fn pattern_input_trims_and_flags() {
-        assert_eq!(pattern_input(PatternMode::Exact, "  orders  ", false), Some(json!({"kind": "exact", "value": "orders"})));
-        assert_eq!(pattern_input(PatternMode::Regex, "  .*_at$  ", false), Some(json!({"kind": "regex", "source": ".*_at$"})));
+        assert_eq!(
+            pattern_input(PatternMode::Exact, "  orders  ", false),
+            Some(json!({"kind": "exact", "value": "orders"}))
+        );
+        assert_eq!(
+            pattern_input(PatternMode::Regex, "  .*_at$  ", false),
+            Some(json!({"kind": "regex", "source": ".*_at$"}))
+        );
         assert_eq!(
             pattern_input(PatternMode::Regex, ".*_AT$", true),
             Some(json!({"kind": "regex", "source": ".*_AT$", "flags": "i"}))
@@ -1666,9 +1699,14 @@ mod tests {
         // The time zone spec trims the IANA name.
         assert_eq!(
             time_zone_spec(TimeZoneKindChoice::Iana, "  Asia/Shanghai "),
-            TimeZoneSpec::Iana { name: "Asia/Shanghai".to_owned() }
+            TimeZoneSpec::Iana {
+                name: "Asia/Shanghai".to_owned()
+            }
         );
-        assert_eq!(time_zone_spec(TimeZoneKindChoice::Utc, "ignored"), TimeZoneSpec::Utc);
+        assert_eq!(
+            time_zone_spec(TimeZoneKindChoice::Utc, "ignored"),
+            TimeZoneSpec::Utc
+        );
     }
 
     #[test]
@@ -1682,10 +1720,19 @@ mod tests {
         // The blank trims vanish; the connection trims.
         assert_eq!(input["match"]["connectionId"], json!("pg-main"));
         assert!(input["match"].get("table").is_none());
-        assert_eq!(input["match"]["column"], json!({"kind": "regex", "source": ".*_at$"}));
-        assert_eq!(input["options"]["interpretation"], json!({"kind": "unix", "unit": "milliseconds"}));
+        assert_eq!(
+            input["match"]["column"],
+            json!({"kind": "regex", "source": ".*_at$"})
+        );
+        assert_eq!(
+            input["options"]["interpretation"],
+            json!({"kind": "unix", "unit": "milliseconds"})
+        );
         assert_eq!(input["options"]["format"], json!("iso-tz"));
-        assert_eq!(input["options"]["displayTimeZone"], json!({"kind": "local"}));
+        assert_eq!(
+            input["options"]["displayTimeZone"],
+            json!({"kind": "local"})
+        );
         assert!(input["options"].get("sourceTimeZone").is_none());
         // The source zone appears only when chosen.
         form.interpretation = InterpretationChoice::Native;
@@ -1696,7 +1743,10 @@ mod tests {
             input["options"]["sourceTimeZone"],
             json!({"kind": "iana", "name": "UTC"})
         );
-        assert_eq!(input["options"]["interpretation"], json!({"kind": "native"}));
+        assert_eq!(
+            input["options"]["interpretation"],
+            json!({"kind": "native"})
+        );
     }
 
     #[test]
@@ -1731,7 +1781,11 @@ mod tests {
         let form = form_from_rule(&table_only);
         assert_eq!(form.table_mode, PatternMode::Exact);
         assert_eq!(form.table_value.text, "orders");
-        assert_eq!(form.column_mode, PatternMode::Regex, "the absent column keeps the regex default");
+        assert_eq!(
+            form.column_mode,
+            PatternMode::Regex,
+            "the absent column keeps the regex default"
+        );
         assert_eq!(form.column_value.text, "");
         // A unix-seconds rule round-trips its unit (the split
         // survives the form).
@@ -1828,25 +1882,43 @@ mod tests {
 
     #[test]
     fn the_sample_preview_walks_its_five_faces() {
-        let environment = PresentationEnvironment { locale: "en-US", local_time_zone: "Asia/Shanghai" };
+        let environment = PresentationEnvironment {
+            locale: "en-US",
+            local_time_zone: "Asia/Shanghai",
+        };
         // A blank sample is no-sample (configuring stays allowed).
         let mut state = ValuePresentationRuleEditorState::new(Some(&sample_rule()));
-        assert_eq!(state.sample_preview(None, environment), RuleSamplePreview::NoSample);
+        assert_eq!(
+            state.sample_preview(None, environment),
+            RuleSamplePreview::NoSample
+        );
         // An invalid form never previews either.
         state.form.name.text = "has space".to_owned();
         state.form.sample_value.text = "1700000000000".to_owned();
         state.form.sample_column.text = "created_at".to_owned();
-        assert_eq!(state.sample_preview(None, environment), RuleSamplePreview::NoSample);
+        assert_eq!(
+            state.sample_preview(None, environment),
+            RuleSamplePreview::NoSample
+        );
         state.form.name.text = "epoch-ms".to_owned();
         // A valid form without a contribution is unavailable.
-        assert_eq!(state.sample_preview(None, environment), RuleSamplePreview::Unavailable);
+        assert_eq!(
+            state.sample_preview(None, environment),
+            RuleSamplePreview::Unavailable
+        );
         // A value without a column is still no-sample (both are
         // required before anything runs).
         state.form.sample_column.text = String::new();
         state.form.sample_value.text = "1700000000000".to_owned();
-        assert_eq!(state.sample_preview(None, environment), RuleSamplePreview::NoSample);
+        assert_eq!(
+            state.sample_preview(None, environment),
+            RuleSamplePreview::NoSample
+        );
         state.form.sample_column.text = "created_at".to_owned();
-        assert_eq!(state.sample_preview(None, environment), RuleSamplePreview::Unavailable);
+        assert_eq!(
+            state.sample_preview(None, environment),
+            RuleSamplePreview::Unavailable
+        );
         // The bundled contribution: a matching, applicable column
         // presents (the int8 sample type resolves to Number, and
         // unix applies to numbers).
@@ -1885,7 +1957,10 @@ mod tests {
 
     #[test]
     fn the_source_context_needs_table_and_connection_both() {
-        let environment = PresentationEnvironment { locale: "en-US", local_time_zone: "Asia/Shanghai" };
+        let environment = PresentationEnvironment {
+            locale: "en-US",
+            local_time_zone: "Asia/Shanghai",
+        };
         let rule = sample_rule();
         let contribution = timestamp_contribution();
         // Both present: the source rides.
@@ -1944,7 +2019,10 @@ mod tests {
         let editing = ValuePresentationRuleEditorState::new(Some(&sample_rule()));
         assert!(!editing.is_new());
         assert_eq!(editing.form.name.text, "epoch-ms");
-        assert_eq!(editing.initial_rule.as_ref().map(|r| r.name.as_str()), Some("epoch-ms"));
+        assert_eq!(
+            editing.initial_rule.as_ref().map(|r| r.name.as_str()),
+            Some("epoch-ms")
+        );
         // The rule the form assembles is structurally the rule that
         // loaded it (the canonical round trip).
         let input = form_to_rule_input(&editing.form);

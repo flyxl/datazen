@@ -4,7 +4,6 @@ import {
   executeTargetCommand,
   metadataTarget,
 } from '../lib/session/targetCommand';
-import { legacyInvoke as invoke } from '@datazen/backend-client';
 import { useBackendClient } from '@datazen/backend-client';
 import type {
   CountStrategy,
@@ -451,6 +450,14 @@ export const databaseCommands = {
     return result.ddl;
   },
 
-  getPrivileges: (dbSessionId: string) =>
-    invoke<PrivilegeGrant[]>('get_privileges', { dbSessionId }),
+  getPrivileges: async (
+    dbSessionId: string,
+    database: string | null,
+  ): Promise<PrivilegeGrant[]> => {
+    const result = (await executeTargetCommand(metadataTarget(dbSessionId, database, null), {
+      command: 'list_privileges',
+      input: {},
+    })) as { grants?: PrivilegeGrant[] };
+    return Array.isArray(result?.grants) ? result.grants : [];
+  },
 };

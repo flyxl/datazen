@@ -39,7 +39,9 @@ use crate::i18n::t;
 /// `DeleteTunnelOutcome`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeleteTunnelOutcome {
-    Deleted { unbound_connection_ids: Vec<String> },
+    Deleted {
+        unbound_connection_ids: Vec<String>,
+    },
     UnbindFailed {
         message: String,
         rolled_back: Vec<String>,
@@ -96,12 +98,14 @@ pub fn delete_tunnel_and_unbind(
                 message: message_of(&e, "settings.tunnels.delete.failed"),
                 rolled_back: Vec::new(),
                 rollback_failed: Vec::new(),
-            }
+            };
         }
     };
 
-    let referencing: Vec<&ConnectionConfig> =
-        connections.iter().filter(|c| c.tunnel_id.as_deref() == Some(tunnel_id)).collect();
+    let referencing: Vec<&ConnectionConfig> = connections
+        .iter()
+        .filter(|c| c.tunnel_id.as_deref() == Some(tunnel_id))
+        .collect();
     let mut unbound: Vec<ConnectionConfig> = Vec::new();
 
     for connection in referencing {
@@ -202,8 +206,12 @@ mod tests {
             Ok(self.connections.clone())
         }
         fn save_connection(&self, config: &ConnectionConfig) -> Result<(), String> {
-            let occurrence =
-                self.saves.borrow().iter().filter(|c| c.id == config.id).count();
+            let occurrence = self
+                .saves
+                .borrow()
+                .iter()
+                .filter(|c| c.id == config.id)
+                .count();
             if self.fail_saves_for.iter().any(|id| *id == config.id)
                 || self
                     .fail_nth_save
@@ -245,9 +253,15 @@ mod tests {
         let outcome = delete_tunnel_and_unbind("t-1", &deps);
         assert_eq!(
             outcome,
-            DeleteTunnelOutcome::Deleted { unbound_connection_ids: Vec::new() }
+            DeleteTunnelOutcome::Deleted {
+                unbound_connection_ids: Vec::new()
+            }
         );
-        assert_eq!(*deps.deletes.borrow(), vec!["t-1".to_owned()], "the delete ran");
+        assert_eq!(
+            *deps.deletes.borrow(),
+            vec!["t-1".to_owned()],
+            "the delete ran"
+        );
         assert!(deps.saves.borrow().is_empty(), "no unbind happened");
     }
 
@@ -284,9 +298,17 @@ mod tests {
         deps.fail_saves_for = vec!["c3".to_owned()];
         let outcome = delete_tunnel_and_unbind("t-1", &deps);
         match outcome {
-            DeleteTunnelOutcome::UnbindFailed { message, rolled_back, rollback_failed } => {
+            DeleteTunnelOutcome::UnbindFailed {
+                message,
+                rolled_back,
+                rollback_failed,
+            } => {
                 assert_eq!(message, "cannot save c3");
-                assert_eq!(rolled_back, vec!["c2".to_owned(), "c1".to_owned()], "reverse order");
+                assert_eq!(
+                    rolled_back,
+                    vec!["c2".to_owned(), "c1".to_owned()],
+                    "reverse order"
+                );
                 assert!(rollback_failed.is_empty());
             }
             other => panic!("unexpected outcome: {other:?}"),
@@ -309,9 +331,17 @@ mod tests {
         deps.fail_nth_save = vec![("c2".to_owned(), 0), ("c1".to_owned(), 1)];
         let outcome = delete_tunnel_and_unbind("t-1", &deps);
         match outcome {
-            DeleteTunnelOutcome::UnbindFailed { rolled_back, rollback_failed, .. } => {
+            DeleteTunnelOutcome::UnbindFailed {
+                rolled_back,
+                rollback_failed,
+                ..
+            } => {
                 assert!(rolled_back.is_empty());
-                assert_eq!(rollback_failed, vec!["c1".to_owned()], "the stuck reference");
+                assert_eq!(
+                    rollback_failed,
+                    vec!["c1".to_owned()],
+                    "the stuck reference"
+                );
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
@@ -348,7 +378,11 @@ mod tests {
         let outcome = delete_tunnel_and_unbind("t-1", &Failing);
         match outcome {
             DeleteTunnelOutcome::UnbindFailed { message, .. } => {
-                assert_eq!(message, t("settings.tunnels.delete.failed"), "the fallback key");
+                assert_eq!(
+                    message,
+                    t("settings.tunnels.delete.failed"),
+                    "the fallback key"
+                );
             }
             other => panic!("unexpected outcome: {other:?}"),
         }

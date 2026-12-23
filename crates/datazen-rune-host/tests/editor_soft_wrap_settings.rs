@@ -10,7 +10,9 @@ const SWITCH: &str = "settings-editor-soft-wrap-switch";
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.settle_all();
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}: missing mounted control"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key}: missing mounted control"));
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x, y);
@@ -19,11 +21,17 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 fn settings(data: &Path) -> Runtime<AppState> {
-    let repository = Arc::new(FileConnectionRepository::open(&data.join("connections.json")).unwrap());
+    let repository =
+        Arc::new(FileConnectionRepository::open(&data.join("connections.json")).unwrap());
     let adapter = LiveAdapter::with_data_dir(repository, data);
     let mut rt = Runtime::new(
-        start_shared_app_state(Some(Box::new(adapter))), view, (1440.0, 900.0),
-        Env { system_dark: false, scale: 1.0 },
+        start_shared_app_state(Some(Box::new(adapter))),
+        view,
+        (1440.0, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
     );
     rt.poll = Some(app_poll);
     rt.frame(0.0);
@@ -42,25 +50,41 @@ fn mounted_soft_wrap_switch_defaults_on_saves_off_and_restarts() {
     let original = br#"{"ui":{"language":"en","themeMode":"light"},"unrelated":{"revision":1}}"#;
     fs::write(&path, original).unwrap();
     let mut rt = settings(profile.path());
-    let switch = rt.elements().into_iter().find(|node| node.key.as_deref() == Some(SWITCH) && !node.exiting)
+    let switch = rt
+        .elements()
+        .into_iter()
+        .find(|node| node.key.as_deref() == Some(SWITCH) && !node.exiting)
         .expect("supported stock host must mount the Editor switch");
     assert_eq!(switch.role, "switch");
     assert_eq!(switch.label.as_deref(), Some("Soft Wrap"));
-    assert_eq!(rt.state.desktop.read_native_editor_soft_wrap().unwrap(), Some(true));
-    assert_eq!(fs::read(&path).unwrap(), original, "mount does not seed the preference");
+    assert_eq!(
+        rt.state.desktop.read_native_editor_soft_wrap().unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        original,
+        "mount does not seed the preference"
+    );
 
     let newer = br#"{"ui":{"language":"en","themeMode":"light","tablePageSize":100},"unrelated":{"revision":2}}"#;
     fs::write(&path, newer).unwrap();
     let blocker = path.with_extension("json.tmp");
     fs::create_dir(&blocker).unwrap();
     press(&mut rt, SWITCH);
-    assert_eq!(rt.state.desktop.read_native_editor_soft_wrap().unwrap(), Some(true));
+    assert_eq!(
+        rt.state.desktop.read_native_editor_soft_wrap().unwrap(),
+        Some(true)
+    );
     assert_eq!(fs::read(&path).unwrap(), newer);
     assert!(rt.find("settings-error").is_some());
     fs::remove_dir(&blocker).unwrap();
 
     press(&mut rt, SWITCH);
-    assert_eq!(rt.state.desktop.read_native_editor_soft_wrap().unwrap(), Some(false));
+    assert_eq!(
+        rt.state.desktop.read_native_editor_soft_wrap().unwrap(),
+        Some(false)
+    );
     let expected = json!({"ui":{"language":"en","themeMode":"light","tablePageSize":100},
         "unrelated":{"revision":2},"editorSoftWrap":false});
     let saved = fs::read(&path).unwrap();
@@ -68,6 +92,13 @@ fn mounted_soft_wrap_switch_defaults_on_saves_off_and_restarts() {
     drop(rt);
     let reopened = settings(profile.path());
     assert!(reopened.find(SWITCH).is_some());
-    assert_eq!(reopened.state.desktop.read_native_editor_soft_wrap().unwrap(), Some(false));
+    assert_eq!(
+        reopened
+            .state
+            .desktop
+            .read_native_editor_soft_wrap()
+            .unwrap(),
+        Some(false)
+    );
     assert_eq!(fs::read(&path).unwrap(), saved);
 }

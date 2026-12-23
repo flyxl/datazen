@@ -14,17 +14,23 @@
 //! the invalid `cloudPolicy` the filler guarded) — documented, not
 //! silently dropped.
 
-// No production consumer yet (the settings view wiring track mounts
-// the section); this crate's tests are the callers meanwhile.
-#![allow(dead_code)]
+// The Native Settings → AI view owns this state and wires it to the encrypted
+// host store; the audit target covers the migrated component interactions.
 
 use std::collections::BTreeSet;
 
-use datazen_ui_api::{AiMemoryCloudPolicy, AiMemoryEntry, AiMemoryKind, AiMemorySettings, AiMemoryStats, AiMemoryStatus};
+use datazen_ui_api::{
+    AiMemoryCloudPolicy, AiMemoryEntry, AiMemoryKind, AiMemorySettings, AiMemoryStats,
+    AiMemoryStatus,
+};
 use rune::TextEdit;
 
 use crate::commands::ai::wire::AiRequest;
-use crate::commands::ai::wire::{memory_confirm_request, memory_delete_request, memory_export_request, memory_list_request, memory_reject_request, memory_search_request, memory_stats_request, memory_update_request, org_memory_list_request};
+use crate::commands::ai::wire::{
+    memory_confirm_request, memory_delete_request, memory_export_request, memory_list_request,
+    memory_reject_request, memory_search_request, memory_stats_request, memory_update_request,
+    org_memory_list_request,
+};
 
 /// `KINDS` — the kind filter's closed list (the enum's table order).
 pub const MEMORY_KINDS: [AiMemoryKind; 8] = [
@@ -56,7 +62,12 @@ pub const MEMORY_CLOUD_POLICIES: [AiMemoryCloudPolicy; 3] = [
 
 /// `EMPTY_STATS`.
 pub fn empty_memory_stats() -> AiMemoryStats {
-    AiMemoryStats { total: 0, by_status: Default::default(), by_kind: Default::default(), by_scope: Default::default() }
+    AiMemoryStats {
+        total: 0,
+        by_status: Default::default(),
+        by_kind: Default::default(),
+        by_scope: Default::default(),
+    }
 }
 
 /// `MEMORY_EXTRACTION_TOKEN_ESTIMATE`: conservative pre-flight
@@ -179,7 +190,10 @@ impl MemorySectionState {
     /// React's `useState(() => normalizeMemorySettings(config.memory))`
     /// — the delivered value (the host normalized; see the header).
     pub fn new(memory: AiMemorySettings) -> Self {
-        Self { memory, ..Default::default() }
+        Self {
+            memory,
+            ..Default::default()
+        }
     }
 
     /// The `[config.memory]` resync effect: a changed delivered config
@@ -228,7 +242,10 @@ impl MemorySectionState {
         let mut plan = Vec::new();
         if !query.is_empty() {
             params["query"] = serde_json::json!(query);
-            plan.push(MemoryLoadPlan::Search { request: memory_search_request(&params), query });
+            plan.push(MemoryLoadPlan::Search {
+                request: memory_search_request(&params),
+                query,
+            });
         } else {
             if !self.connection_filter.is_empty() {
                 params["connectionId"] = serde_json::json!(self.connection_filter);
@@ -236,9 +253,13 @@ impl MemorySectionState {
             if !self.kind_filter.is_empty() {
                 params["kind"] = serde_json::json!(self.kind_filter);
             }
-            plan.push(MemoryLoadPlan::List { request: memory_list_request(&params) });
+            plan.push(MemoryLoadPlan::List {
+                request: memory_list_request(&params),
+            });
         }
-        plan.push(MemoryLoadPlan::Stats { request: memory_stats_request() });
+        plan.push(MemoryLoadPlan::Stats {
+            request: memory_stats_request(),
+        });
         plan
     }
 
@@ -259,13 +280,16 @@ impl MemorySectionState {
             .collect();
         if search_mode {
             if !self.connection_filter.is_empty() {
-                next.retain(|entry| entry.connection_id.as_deref() == Some(self.connection_filter.as_str()));
+                next.retain(|entry| {
+                    entry.connection_id.as_deref() == Some(self.connection_filter.as_str())
+                });
             }
             if !self.kind_filter.is_empty() {
                 next.retain(|entry| entry.kind.as_str() == self.kind_filter);
             }
         }
-        self.selected.retain(|id| next.iter().any(|entry| &entry.id == id));
+        self.selected
+            .retain(|id| next.iter().any(|entry| &entry.id == id));
         self.entries = next;
     }
 
@@ -319,7 +343,11 @@ impl MemorySectionState {
     /// acknowledgement set.
     pub fn confirm_enable(&mut self) -> AiMemorySettings {
         self.pending_enable = false;
-        AiMemorySettings { enabled: true, privacy_acknowledged: true, ..self.memory }
+        AiMemorySettings {
+            enabled: true,
+            privacy_acknowledged: true,
+            ..self.memory
+        }
     }
 
     /// The card's cancel.
@@ -330,14 +358,20 @@ impl MemorySectionState {
     /// `setCloudPolicy`: only a member of the closed list writes (the
     /// typed enum makes the guard total; the shape stays).
     pub fn set_cloud_policy(&mut self, policy: AiMemoryCloudPolicy) -> AiMemorySettings {
-        AiMemorySettings { cloud_policy: policy, ..self.memory }
+        AiMemorySettings {
+            cloud_policy: policy,
+            ..self.memory
+        }
     }
 
     // ---- the projections ----
 
     /// `candidateEntries`.
     pub fn candidate_entries(&self) -> Vec<&AiMemoryEntry> {
-        self.entries.iter().filter(|entry| entry.status == AiMemoryStatus::Candidate).collect()
+        self.entries
+            .iter()
+            .filter(|entry| entry.status == AiMemoryStatus::Candidate)
+            .collect()
     }
 
     /// `candidateCount` (`stats.byStatus.candidate ?? 0`).
@@ -355,7 +389,11 @@ impl MemorySectionState {
 
     /// `allSelected`.
     pub fn all_selected(&self) -> bool {
-        !self.entries.is_empty() && self.entries.iter().all(|entry| self.selected.contains(&entry.id))
+        !self.entries.is_empty()
+            && self
+                .entries
+                .iter()
+                .all(|entry| self.selected.contains(&entry.id))
     }
 
     /// `toggleSelected`.
@@ -377,10 +415,7 @@ impl MemorySectionState {
     /// `connectionOptions`: the known connections, plus any
     /// connectionId the entries carry that the store does not know
     /// (the id doubles as the label).
-    pub fn connection_options(
-        &self,
-        connections: &[(String, String)],
-    ) -> Vec<(String, String)> {
+    pub fn connection_options(&self, connections: &[(String, String)]) -> Vec<(String, String)> {
         let mut known: Vec<(String, String)> = connections.to_vec();
         for entry in &self.entries {
             if let Some(id) = &entry.connection_id {
@@ -441,7 +476,10 @@ impl MemorySectionState {
 
     /// `deleteSelected`.
     pub fn delete_selected_requests(&self) -> Vec<AiRequest> {
-        self.selected.iter().map(|id| memory_delete_request(id)).collect()
+        self.selected
+            .iter()
+            .map(|id| memory_delete_request(id))
+            .collect()
     }
 
     /// `mergeSelected`: the merge plan — nothing below two chosen
@@ -462,7 +500,10 @@ impl MemorySectionState {
             }
         }
         let merged_content = seen.join("\n\n");
-        let confidence = chosen.iter().map(|entry| entry.confidence).fold(f64::MIN, f64::max);
+        let confidence = chosen
+            .iter()
+            .map(|entry| entry.confidence)
+            .fold(f64::MIN, f64::max);
         let first = chosen[0];
         MemoryMergePlan::Merge {
             update: memory_update_request(
@@ -474,7 +515,10 @@ impl MemorySectionState {
                     "status": "active",
                 }),
             ),
-            delete_rest: chosen[1..].iter().map(|entry| memory_delete_request(&entry.id)).collect(),
+            delete_rest: chosen[1..]
+                .iter()
+                .map(|entry| memory_delete_request(&entry.id))
+                .collect(),
             merged_ids: chosen.iter().map(|entry| entry.id.clone()).collect(),
         }
     }
@@ -507,10 +551,7 @@ impl MemorySectionState {
     /// with the CURRENT status filter; the host downloads the file
     /// (`datazen-memory.{json|md}`) — the browser download is the
     /// host's, the `jsdom` guard with it.
-    pub fn begin_export(
-        &mut self,
-        format: MemoryExportFormat,
-    ) -> AiRequest {
+    pub fn begin_export(&mut self, format: MemoryExportFormat) -> AiRequest {
         self.notice = Some("settings.ai.memory.exportNotice".to_owned());
         let mut params = serde_json::json!({ "format": format.as_str() });
         if !self.status_filter.is_empty() {
@@ -543,7 +584,11 @@ impl MemorySectionState {
 
     /// One select's trigger press: open it (closing any other).
     pub fn toggle_select(&mut self, which: MemorySelect) {
-        self.open_select = if self.open_select == Some(which) { None } else { Some(which) };
+        self.open_select = if self.open_select == Some(which) {
+            None
+        } else {
+            Some(which)
+        };
     }
 
     /// Close the open listbox (an outside press / Escape).

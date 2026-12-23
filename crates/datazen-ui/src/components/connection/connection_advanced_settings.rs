@@ -61,8 +61,8 @@ use std::rc::Rc;
 use rune::{col, el, icon, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
-use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
 use crate::i18n::t;
+use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
@@ -315,7 +315,19 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
 
     /// Builds the whole accordion, pushing any open select listbox into `layer`.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let ConnectionAdvancedSettings { key: p, vm, on_action } = self;
+        self.build_sections(k, layer, true)
+    }
+
+    pub(crate) fn build_advanced(self, k: &Kit, layer: &mut Vec<El>) -> El {
+        self.build_sections(k, layer, false)
+    }
+
+    fn build_sections(self, k: &Kit, layer: &mut Vec<El>, include_tunnel: bool) -> El {
+        let ConnectionAdvancedSettings {
+            key: p,
+            vm,
+            on_action,
+        } = self;
         let label_font = k.ty.text_small;
         let hint_font = k.ty.text_xsmall;
         let base = k.c.text_base;
@@ -380,7 +392,12 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                 let values: Vec<&str> = vm.ssl_options.iter().map(|o| o.0.as_str()).collect();
                 let mut sel = Select::new(format!("{p}-ssl-mode-field"), &labels)
                     .values(&values)
-                    .current(Some(vm.ssl_mode.as_str()))
+                    .current(
+                        vm.ssl_options
+                            .iter()
+                            .find(|(value, _)| value == &vm.ssl_mode)
+                            .map(|(_, label)| label.as_str()),
+                    )
                     .label(t("newConn.sslMode"))
                     .open(vm.open == Some(SelectKind::SslMode))
                     .on_toggle(press(
@@ -417,12 +434,15 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                 t("newConn.readOnlyHint")
             };
             panel = panel.child(
-                Checkbox::new(format!("{p}-read-only"), vm.driver_read_only || vm.read_only)
-                    .label(t("newConn.readOnly"))
-                    .description(hint)
-                    .disabled(vm.driver_read_only)
-                    .on_toggle(press(&on_action, AdvancedAction::ReadOnly(!vm.read_only)))
-                    .build(k),
+                Checkbox::new(
+                    format!("{p}-read-only"),
+                    vm.driver_read_only || vm.read_only,
+                )
+                .label(t("newConn.readOnly"))
+                .description(hint)
+                .disabled(vm.driver_read_only)
+                .on_toggle(press(&on_action, AdvancedAction::ReadOnly(!vm.read_only)))
+                .build(k),
             );
 
             // Colour tag swatches (React maps over COLOR_KEYS).
@@ -436,15 +456,17 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                     k.alpha(k.c.text_base, 0.0)
                 };
                 swatches = swatches.child(
-                    el()
-                        .key(format!("{p}-color-{i}"))
+                    el().key(format!("{p}-color-{i}"))
                         .size(24.0, 24.0)
                         .shrink()
                         .radius(12.0)
                         .fill(swatch_color)
                         .border(2.0, border)
                         .label(t(i18n_key))
-                        .on_press(press(&on_action, AdvancedAction::ColorTag((*value).to_owned()))),
+                        .on_press(press(
+                            &on_action,
+                            AdvancedAction::ColorTag((*value).to_owned()),
+                        )),
                 );
             }
             let colors = col()
@@ -463,7 +485,12 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                 let values: Vec<&str> = groups.iter().map(|o| o.0.as_str()).collect();
                 let mut sel = Select::new(format!("{p}-group-field"), &labels)
                     .values(&values)
-                    .current(Some(vm.group.as_str()))
+                    .current(
+                        groups
+                            .iter()
+                            .find(|(value, _)| value == &vm.group)
+                            .map(|(_, label)| label.as_str()),
+                    )
                     .label(t("newConn.group"))
                     .open(vm.open == Some(SelectKind::Group))
                     .on_toggle(press(
@@ -504,6 +531,10 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                 panel = panel.child(colors);
             }
             root = root.child(panel);
+        }
+
+        if !include_tunnel {
+            return root;
         }
 
         // ---- Tunnel section -----------------------------------------------------------------
@@ -621,7 +652,10 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
             let f = on_action.clone();
             src_sel = src_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 if let Some(cb) = &f {
-                    cb(s, AdvancedAction::TunnelSource(TunnelSource::from_value(value)));
+                    cb(
+                        s,
+                        AdvancedAction::TunnelSource(TunnelSource::from_value(value)),
+                    );
                     cb(s, AdvancedAction::OpenSelect(None));
                 }
             });
@@ -767,12 +801,10 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                             .key(format!("{p}-tunnel-unbind")),
                     );
                 }
-                if let Some(banner) = Banner::new(
-                    format!("{p}-tunnel-error-saved"),
-                    vm.tunnel_error.clone(),
-                )
-                .variant(BannerVariant::Boxed)
-                .build(k)
+                if let Some(banner) =
+                    Banner::new(format!("{p}-tunnel-error-saved"), vm.tunnel_error.clone())
+                        .variant(BannerVariant::Boxed)
+                        .build(k)
                 {
                     saved = saved.child(banner);
                 }
@@ -827,7 +859,10 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                             .child(kind_sel.build(k, layer)),
                     )
                     // Boundary marker for the not-yet-ported tunnel field components.
-                    .child(el().key(format!("{p}-inline-fields-boundary")).a11y_hidden());
+                    .child(
+                        el().key(format!("{p}-inline-fields-boundary"))
+                            .a11y_hidden(),
+                    );
                 let save_as = Button::new(t("newConn.tunnelSaveAs"))
                     .variant(ButtonVariant::Neutral)
                     .control_size(ControlSize::Small)
@@ -836,13 +871,11 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
                     .build(k)
                     .key(format!("{p}-tunnel-save-as"));
                 let mut actions = row().gap(8.0).flex_wrap().items_center().child(save_as);
-                if let Some(banner) = Banner::new(
-                    format!("{p}-tunnel-error-inline"),
-                    vm.tunnel_error.clone(),
-                )
-                .variant(BannerVariant::Plain)
-                .as_element(BannerElement::Span)
-                .build(k)
+                if let Some(banner) =
+                    Banner::new(format!("{p}-tunnel-error-inline"), vm.tunnel_error.clone())
+                        .variant(BannerVariant::Plain)
+                        .as_element(BannerElement::Span)
+                        .build(k)
                 {
                     actions = actions.child(banner);
                 }

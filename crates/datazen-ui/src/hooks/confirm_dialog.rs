@@ -128,7 +128,11 @@ pub struct ConfirmDialogHost<'a, S: 'static> {
 impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
     /// Paint the pending request (nothing while none is pending).
     pub fn new(state: &'a ConfirmDialogState) -> Self {
-        Self { state, on_resolved: None, settings_warning_style: false }
+        Self {
+            state,
+            on_resolved: None,
+            settings_warning_style: false,
+        }
     }
 
     pub(crate) fn settings_warning_style(mut self) -> Self {
@@ -145,7 +149,9 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
 
     /// Paint the dialog into `layer` while a request is pending.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
-        let Some(options) = &self.state.pending else { return };
+        let Some(options) = &self.state.pending else {
+            return;
+        };
 
         let on_resolved = self.on_resolved.clone();
         let forward = move |s: &mut S, result: bool| {
@@ -154,9 +160,10 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
             }
         };
 
-        let mut dialog = ConfirmDialog::<S>::new("confirm-dialog", &options.title, &options.message)
-            .kind(options.kind)
-            .copied(self.state.copied);
+        let mut dialog =
+            ConfirmDialog::<S>::new("confirm-dialog", &options.title, &options.message)
+                .kind(options.kind)
+                .copied(self.state.copied);
         if self.settings_warning_style {
             dialog = dialog.desktop_warning_style();
         }

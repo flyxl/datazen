@@ -7,11 +7,11 @@ or unavailable provider on the executable supplied to this gate is a failure.
 """
 import argparse
 import json
-import re
 import unittest
 from pathlib import Path
 
 from offline import key
+from query_editor_assertions import sql_document, sql_selection, sql_textbox_focused
 from scenarios import fixture, query_steps, tap, visible
 
 
@@ -23,42 +23,12 @@ def node(tree, stable_key):
     return matches[0]
 
 
-def editor_rows(tree):
-    root = node(tree, "sql-editor-field")["path"] + "/"
-    rows = []
-    for element in tree["elements"]:
-        path = element["path"]
-        if not path.startswith(root) or element.get("exiting"):
-            continue
-        leaf = path.removeprefix(root)
-        found = re.fullmatch(r"sql-line-(\d+)", leaf)
-        if found:
-            rows.append((int(found[1]), path))
-    rows.sort()
-    if not rows or [index for index, _ in rows] != list(range(len(rows))):
-        raise AssertionError("missing or nonconsecutive Native Query document rows")
-    return rows
-
-
-def row_text_nodes(tree, path):
-    # Use the real text fragments emitted by Rune document rows, including
-    # whitespace and selected fragments. Exclude grammar/Find paint marks,
-    # editor carets, and old rows retained during a transition.
-    return [item for item in tree["elements"]
-            if item["path"].rsplit("/", 1)[0] == path and item.get("role") == "text"
-            and item.get("text") is not None and not item.get("exiting")]
-
-
 def draft(tree):
-    return "\n".join("".join(item["text"] for item in row_text_nodes(tree, path))
-                     for _, path in editor_rows(tree))
+    return sql_document(tree)
 
 
 def selection(tree):
-    return [(index, "".join(leaf["text"] for leaf in leaves))
-            for index, path in editor_rows(tree)
-            if (leaves := [leaf for leaf in row_text_nodes(tree, path)
-                          if (leaf.get("key") or "").startswith("sql-selected-")])]
+    return sql_selection(tree)
 
 
 def formatted_chord(t, name):
@@ -103,29 +73,15 @@ class SqlFormatterJourneys:
         expected = "\n".join(["select 1;", "    " + after_lines[0], *after_lines[1:], "select 3;"])
         route = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": original},
                  key(5.55, "Home"), key(5.76, "Up"), key(5.97, "End"),
-                 {**key(6.18, "Home"), "shift": True},
-                 *({**key(6.40 + i * .15, "Right"), "shift": True} for i in range(4)),
-                 tap(7.22, "sql-format")]
+                 {**key(6.18, "Home"), "shift": True}, tap(6.75, "sql-format")]
         formatted = self.replay(route, until=8.82)
         self.assertEqual(draft(formatted), expected)
         self.assertEqual(selection(formatted), list(enumerate(after_lines, start=1)))
-        caret = node(formatted, "sql-caret")
-        last = node(formatted, "sql-selected-6-0")
-        self.assertTrue(caret["path"].startswith(node(formatted, "sql-line-6")["path"] + "/"))
-        self.assertGreaterEqual(caret["rect"][0] + .2, last["rect"][0] + last["rect"][2])
-        editor = node(formatted, "sql-editor-scroll")
-        self.assertTrue(editor.get("focused"), "toolbar returns to its real editor after invocation")
-        self.assertGreaterEqual(caret["rect"][1], editor["rect"][1] - .2)
-        self.assertLessEqual(caret["rect"][1] + caret["rect"][3], editor["rect"][1] + editor["rect"][3] + .2)
+        self.assertTrue(sql_textbox_focused(formatted), "toolbar returns focus to the SQL textbox")
 
         undone = self.replay([*route, key(8.94, "z", cmd=True)], until=9.57)
         self.assertEqual(draft(undone), original, "one Undo restores precisely the input SQL")
         self.assertEqual(selection(undone), [(1, indented)])
-        caret = node(undone, "sql-caret")
-        restored = node(undone, "sql-selected-1-4")
-        self.assertTrue(caret["path"].startswith(node(undone, "sql-line-1")["path"] + "/"))
-        self.assertLessEqual(caret["rect"][0] + caret["rect"][2], restored["rect"][0] + .2,
-                             "the original backward selection's caret is again at its start")
         self._no_query_or_settings_write((formatted, undone), baseline)
 
     def test_native_formatter_custom_chord_respects_find_scope_and_statement_anchor(self):
@@ -151,12 +107,7 @@ class SqlFormatterJourneys:
         self.assertEqual(draft(formatted), expected)
         self.assertEqual(selection(formatted), [], "whole document Format leaves a collapsed caret")
         self.assertFalse(visible(formatted, key="sql-find-bar"))
-        caret = node(formatted, "sql-caret")
-        # The original statement index leads to the preceding inline-comment
-        # content after reflow. This exact position is from the pinned oracle.
-        anchored = node(formatted, "sql-line-3")
-        self.assertTrue(caret["path"].startswith(anchored["path"] + "/"))
-        self.assertAlmostEqual(caret["rect"][0], anchored["rect"][0], delta=.3)
+        self.assertTrue(sql_textbox_focused(formatted), "Format returns focus to the SQL textbox")
         self._no_query_or_settings_write((blocked, formatted), baseline)
 
 

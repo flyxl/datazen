@@ -1,6 +1,6 @@
 use std::sync::{OnceLock, RwLock};
 
-use crate::{DbIcon, IconResolverSeed, ResolvedIcon, resolve_icon};
+use crate::{resolve_icon, DbIcon, IconResolverSeed, ResolvedIcon};
 
 pub const ICON_KIND_LUCIDE: &str = "lucide";
 pub const ICON_KIND_URL: &str = "url";
@@ -33,7 +33,10 @@ pub fn set_active_icon_resolver(seed: IconResolverSeed) {
 }
 
 pub fn get_active_icon_resolver() -> IconResolverSeed {
-    active().read().map(|guard| guard.clone()).unwrap_or_default()
+    active()
+        .read()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
 }
 
 pub fn resolve_with_active(semantic_id: &str) -> ResolvedIcon {
@@ -80,7 +83,10 @@ mod tests {
     #[test]
     fn host_seed_resolves_pack_driver_lucide_and_placeholder() {
         let mut seed = host_lucide_seed();
-        assert_eq!(resolve_icon(&seed, "nav.settings"), ResolvedIcon::Lucide("Settings".to_owned()));
+        assert_eq!(
+            resolve_icon(&seed, "nav.settings"),
+            ResolvedIcon::Lucide("Settings".to_owned())
+        );
         assert_eq!(
             resolve_icon(&seed, "missing.id"),
             ResolvedIcon::Placeholder {
@@ -89,13 +95,15 @@ mod tests {
             }
         );
 
-        seed.pack_icons.insert("nav.settings".to_owned(), "https://pack/x.svg".to_owned());
+        seed.pack_icons
+            .insert("nav.settings".to_owned(), "https://pack/x.svg".to_owned());
         assert_eq!(
             resolve_icon(&seed, "nav.settings"),
             ResolvedIcon::Url("https://pack/x.svg".to_owned())
         );
 
-        seed.driver_icons.insert("db.mysql".to_owned(), "https://driver/my.svg".to_owned());
+        seed.driver_icons
+            .insert("db.mysql".to_owned(), "https://driver/my.svg".to_owned());
         assert_eq!(
             resolve_icon(&seed, "db.mysql"),
             ResolvedIcon::Url("https://driver/my.svg".to_owned())
@@ -103,7 +111,10 @@ mod tests {
 
         seed.db_icons.insert(
             "redis".to_owned(),
-            DbIcon { label: "Re".to_owned(), bg_class: "bg-red".to_owned() },
+            DbIcon {
+                label: "Re".to_owned(),
+                bg_class: "bg-red".to_owned(),
+            },
         );
         assert_eq!(
             resolve_icon(&seed, "db.redis"),
@@ -128,9 +139,13 @@ mod tests {
     fn active_resolver_is_settable_and_defaults_empty() {
         let original = get_active_icon_resolver();
         let mut seed = IconResolverSeed::default();
-        seed.lucide_by_id.insert("nav.settings".to_owned(), "Settings".to_owned());
+        seed.lucide_by_id
+            .insert("nav.settings".to_owned(), "Settings".to_owned());
         set_active_icon_resolver(seed);
-        assert_eq!(resolve_with_active("nav.settings"), ResolvedIcon::Lucide("Settings".to_owned()));
+        assert_eq!(
+            resolve_with_active("nav.settings"),
+            ResolvedIcon::Lucide("Settings".to_owned())
+        );
         assert_eq!(get_active_icon_resolver().lucide_by_id.len(), 1);
         set_active_icon_resolver(original);
     }

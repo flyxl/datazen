@@ -127,27 +127,7 @@ pub struct BackupConnection {
     pub last_connected_at: Option<String>,
 }
 
-/// React `BackupDumpPhase` (`lib/backupProgress.ts:3`):
-/// `'object' | 'writing' | 'done'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BackupProgressPhase {
-    #[default]
-    Object,
-    Writing,
-    Done,
-}
-
-/// React `BackupProgressPayload` (`lib/backupProgress.ts:5-10`).
-/// `formatBackupProgress` / `backupProgressRatio` live with S2, which
-/// renders the status line and the progress bar; S1 only carries the
-/// shape the run state sets and clears.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BackupProgress {
-    pub current: u64,
-    pub total: u64,
-    pub object_name: String,
-    pub phase: BackupProgressPhase,
-}
+pub use datazen_ui_api::{BackupProgress, BackupProgressPhase};
 
 /// What [`BackupWindowVm::begin_select_connection`] needs the host to
 /// do next. `UnsupportedType` means the Vm already set the status

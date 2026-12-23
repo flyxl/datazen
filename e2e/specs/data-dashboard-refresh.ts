@@ -2,6 +2,7 @@ import { expect, browser, $, $$ } from '@wdio/globals';
 import { closeExtraWindows } from '../helpers.js';
 import {
   E2E_DASHBOARD_PREFIX,
+  assertDashboardDarkTheme,
   cleanupDashboard,
   createEmptyDashboard,
   getSeededConnectionId,
@@ -20,6 +21,7 @@ describe('数据看板刷新 (UJ-07)', () => {
   before(async () => {
     mainWindow = await browser.getWindowHandle();
     await browser.pause(1000);
+    await assertDashboardDarkTheme();
     const connectionId = await getSeededConnectionId();
     await cleanupDashboard(DASHBOARD_ID);
     await createEmptyDashboard(DASHBOARD_ID, 'E2E Refresh Board');
@@ -53,9 +55,9 @@ describe('数据看板刷新 (UJ-07)', () => {
     await browser.waitUntil(
       async () => {
         const charts = await $$('[class*="recharts-wrapper"]');
-        if (charts.length >= 1) return true;
+        if ((await charts.length) >= 1) return true;
         const tiles = await $$('[data-testid="dashboard-tile"]');
-        if (tiles.length === 0) return false;
+        if ((await tiles.length) === 0) return false;
         const text = await tiles[0].getText();
         return text.includes('E2E Refresh Widget');
       },

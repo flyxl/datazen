@@ -22,12 +22,16 @@ pub(super) struct Catalog {
 }
 
 fn is_official_base(endpoint: &str) -> bool {
-    matches!(endpoint.trim(), "" | "https://api.openai.com/v1" | "https://api.openai.com/v1/")
+    matches!(
+        endpoint.trim(),
+        "" | "https://api.openai.com/v1" | "https://api.openai.com/v1/"
+    )
 }
 
 impl Journey {
     pub(super) fn show_unavailable_openai_catalog(&self) -> bool {
-        self.state.step == Step::S2 && self.ai_catalog.dispatch.is_some()
+        self.state.step == Step::S2
+            && self.ai_catalog.dispatch.is_some()
             && self.ai_draft.provider_type == AiProviderType::OpenAi
             && is_official_base(&self.ai_draft.endpoint.text)
             && self.ai_draft.api_key.text.is_empty()
@@ -35,8 +39,12 @@ impl Journey {
 
     pub(super) fn allows_catalog(&self, validate: bool) -> bool {
         let draft = &self.ai_draft;
-        if self.state.step != Step::S2 || self.ai_catalog.dispatch.is_none()
-            || draft.extra.as_ref().is_some_and(|v| !v.as_object().is_some_and(|m| m.is_empty()))
+        if self.state.step != Step::S2
+            || self.ai_catalog.dispatch.is_none()
+            || draft
+                .extra
+                .as_ref()
+                .is_some_and(|v| !v.as_object().is_some_and(|m| m.is_empty()))
         {
             return false;
         }
@@ -44,7 +52,8 @@ impl Journey {
         if draft.provider_type == AiProviderType::OpenAi {
             let key = &draft.api_key.text;
             return is_official_base(endpoint)
-                && !key.is_empty() && key.len() <= 4096
+                && !key.is_empty()
+                && key.len() <= 4096
                 && key.bytes().all(|b| b.is_ascii_graphic());
         }
         // The shared Ollama preset writes this fixed placeholder. Neither it
@@ -55,8 +64,11 @@ impl Journey {
         let loopback = endpoint == "http://127.0.0.1:11434/v1";
         if validate {
             let id = &draft.model.text;
-            (loopback || endpoint.is_empty()) && !id.is_empty() && id.len() <= 256
-                && id.as_str() == id.trim() && !id.chars().any(char::is_control)
+            (loopback || endpoint.is_empty())
+                && !id.is_empty()
+                && id.len() <= 256
+                && id.as_str() == id.trim()
+                && !id.chars().any(char::is_control)
         } else {
             loopback
         }
@@ -76,37 +88,69 @@ impl Journey {
     }
 
     pub(super) fn start_catalog(&mut self, validate: bool) {
-        if self.ai_catalog.pending.is_some() || !self.allows_catalog(validate) { return; }
-        let (Some(dispatch), Some(child)) = (self.ai_catalog.dispatch, self.child.clone()) else { return; };
+        if self.ai_catalog.pending.is_some() || !self.allows_catalog(validate) {
+            return;
+        }
+        let (Some(dispatch), Some(child)) = (self.ai_catalog.dispatch, self.child.clone()) else {
+            return;
+        };
         let action = if self.ai_draft.provider_type == AiProviderType::OpenAi {
-            CatalogRequest::OfficialOpenAi { api_key: self.ai_draft.api_key.text.clone(), validate }
+            CatalogRequest::OfficialOpenAi {
+                api_key: self.ai_draft.api_key.text.clone(),
+                validate,
+            }
         } else if validate {
             CatalogRequest::Local(LocalModelAction::Validate(self.ai_draft.model.text.clone()))
         } else {
             CatalogRequest::Local(LocalModelAction::Fetch)
         };
         self.invalidate_catalog_result();
-        if !validate { self.ai_catalog.models.clear(); }
-        let Some(rx) = dispatch(action) else { self.ai_catalog.failed = true; return; };
+        if !validate {
+            self.ai_catalog.models.clear();
+        }
+        let Some(rx) = dispatch(action) else {
+            self.ai_catalog.failed = true;
+            return;
+        };
         let generation = self.ai_catalog.generation;
         self.ai_catalog.pending = Some(validate);
-        if std::thread::Builder::new().name("onboarding-local-catalog-reply".into()).spawn(move || {
-            let reply = rx.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap_or(LocalModelReply::Unavailable);
-            child.update(move |s, _| s.finish_catalog(generation, validate, reply));
-        }).is_err() {
+        if std::thread::Builder::new()
+            .name("onboarding-local-catalog-reply".into())
+            .spawn(move || {
+                let reply = rx
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap_or(LocalModelReply::Unavailable);
+                child.update(move |s, _| s.finish_catalog(generation, validate, reply));
+            })
+            .is_err()
+        {
             self.invalidate_catalog_result();
             self.ai_catalog.failed = true;
         }
     }
 
     fn finish_catalog(&mut self, generation: u64, validate: bool, reply: LocalModelReply) {
-        if self.ai_catalog.generation != generation || self.ai_catalog.pending != Some(validate) { return; }
-        if !self.allows_catalog(validate) { self.retire_catalog(); return; }
+        if self.ai_catalog.generation != generation || self.ai_catalog.pending != Some(validate) {
+            return;
+        }
+        if !self.allows_catalog(validate) {
+            self.retire_catalog();
+            return;
+        }
         self.ai_catalog.pending = None;
         match (validate, reply) {
-            (false, LocalModelReply::Models(ids)) => self.ai_catalog.models = ids.into_iter().map(|id|
-                ModelInfo { display_name: id.clone(), id, context_window: 0, supports_streaming: true, supports_tools: false }).collect(),
+            (false, LocalModelReply::Models(ids)) => {
+                self.ai_catalog.models = ids
+                    .into_iter()
+                    .map(|id| ModelInfo {
+                        display_name: id.clone(),
+                        id,
+                        context_window: 0,
+                        supports_streaming: true,
+                        supports_tools: false,
+                    })
+                    .collect()
+            }
             (true, LocalModelReply::CatalogReachable) => self.ai_catalog.reachable = true,
             _ => self.ai_catalog.failed = true,
         }
@@ -118,7 +162,9 @@ mod tests {
     use super::*;
     use rune::TextEdit;
 
-    fn unavailable(_: CatalogRequest) -> Option<LocalModelDelivery> { None }
+    fn unavailable(_: CatalogRequest) -> Option<LocalModelDelivery> {
+        None
+    }
 
     #[test]
     fn catalog_gates_official_and_local_routes_independently() {
@@ -127,26 +173,27 @@ mod tests {
         s.ai_catalog.dispatch = Some(unavailable);
         assert!(s.show_unavailable_openai_catalog());
         assert!(!s.allows_catalog(false));
-        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
+        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1");
         assert!(!s.show_unavailable_openai_catalog());
         assert!(!s.allows_catalog(false));
-        s.ai_draft.api_key = TextEdit::new("fixture-only".into());
+        s.ai_draft.api_key = TextEdit::new("fixture-only");
         assert!(!s.allows_catalog(false)); // official account + custom endpoint
-        s.ai_draft.endpoint = TextEdit::new("https://api.openai.com/v1".into());
+        s.ai_draft.endpoint = TextEdit::new("https://api.openai.com/v1");
         assert!(s.allows_catalog(false));
         assert!(s.allows_catalog(true));
-        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
+        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1");
         s.ai_draft.api_key = TextEdit::new(String::new());
-        s.ai_draft.handle_provider_change(AiProviderType::Ollama, &[]);
+        s.ai_draft
+            .handle_provider_change(AiProviderType::Ollama, &[]);
         assert_eq!(s.ai_draft.api_key.text, "ollama");
         assert!(s.allows_catalog(false));
-        s.ai_draft.model = TextEdit::new("fixture".into());
+        s.ai_draft.model = TextEdit::new("fixture");
         assert!(s.allows_catalog(true));
-        s.ai_draft.api_key = TextEdit::new("fixture-not-a-real-key".into());
+        s.ai_draft.api_key = TextEdit::new("fixture-not-a-real-key");
         assert!(!s.allows_catalog(false));
         assert!(!s.allows_catalog(true));
         s.ai_draft.api_key = TextEdit::new(String::new());
-        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11435/v1".into());
+        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11435/v1");
         assert!(!s.allows_catalog(false));
         assert!(!s.allows_catalog(true));
     }
@@ -157,7 +204,7 @@ mod tests {
         s.state.step = Step::S2;
         s.ai_catalog.dispatch = Some(unavailable);
         s.ai_draft.provider_type = AiProviderType::Ollama;
-        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".into());
+        s.ai_draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1");
         s.ai_catalog.pending = Some(false);
         s.finish_catalog(0, false, LocalModelReply::Models(vec!["fixture".into()]));
         assert_eq!(s.ai_catalog.models[0].id, "fixture");

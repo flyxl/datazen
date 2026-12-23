@@ -225,6 +225,30 @@ fn structure_only_apply_also_has_a_final_foreign_key_stage() {
     );
 }
 
+#[test]
+fn structure_only_plan_does_not_require_data_column_mappings() {
+    let mut handler = apply_handler_for(TransferMode::Structure);
+    handler.freeze.job.tables[0].column_mappings.clear();
+
+    assert_eq!(
+        projection(&handler, &frozen_plan_for_apply()).len(),
+        2,
+        "structure-only apply has no data-column mapping requirement"
+    );
+}
+
+#[test]
+fn apply_validates_the_effective_inspected_column_mappings() {
+    let mut handler = apply_handler_for(TransferMode::StructureAndData);
+    handler.freeze.job.tables[0].column_mappings.clear();
+
+    assert_eq!(
+        projection(&handler, &frozen_plan_for_apply()).len(),
+        3,
+        "the inspected plan contains the effective mappings used by the data stage"
+    );
+}
+
 fn ddl_item(kind: DdlPreviewKind, sql: &str) -> DdlPreviewItem {
     DdlPreviewItem {
         source_table: "t".into(),

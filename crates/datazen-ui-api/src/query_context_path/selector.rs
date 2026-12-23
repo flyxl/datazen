@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::query_context_path::types::{
-    namespace_branch_child_names, NamespaceNode, PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS,
-    PathHierarchySelectorSegment,
+    namespace_branch_child_names, NamespaceNode, PathHierarchySelectorSegment,
+    PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS,
 };
 
 pub fn namespace_roots_from(
@@ -134,7 +134,10 @@ mod tests {
     use super::*;
 
     fn path(segments: &[&str]) -> Vec<String> {
-        segments.iter().map(|segment| (*segment).to_owned()).collect()
+        segments
+            .iter()
+            .map(|segment| (*segment).to_owned())
+            .collect()
     }
 
     #[test]
@@ -171,10 +174,8 @@ mod tests {
 
     #[test]
     fn auto_complete_leaves_multi_option_levels_alone() {
-        let tree = NamespaceNode::from_paths(&[
-            path(&["hive", "snap", "a"]),
-            path(&["hive", "ads", "b"]),
-        ]);
+        let tree =
+            NamespaceNode::from_paths(&[path(&["hive", "snap", "a"]), path(&["hive", "ads", "b"])]);
         assert_eq!(
             auto_complete_path_hierarchy_path(&tree, &BTreeMap::new(), &[], &[]),
             Some(path(&["hive"]))
@@ -183,37 +184,62 @@ mod tests {
             auto_complete_path_hierarchy_path(&tree, &BTreeMap::new(), &[], &path(&["hive"])),
             None
         );
-        assert_eq!(auto_complete_path_hierarchy_path(&NamespaceNode::default(), &BTreeMap::new(), &[], &[]), None);
+        assert_eq!(
+            auto_complete_path_hierarchy_path(
+                &NamespaceNode::default(),
+                &BTreeMap::new(),
+                &[],
+                &[]
+            ),
+            None
+        );
     }
 
     #[test]
     fn selector_segments_use_labels_for_single_options() {
         let tree = NamespaceNode::from_paths(&[path(&["hive", "snap", "orders"])]);
         let segments = build_path_hierarchy_selector_segments(
-            &tree, &BTreeMap::new(), &[], &path(&["hive", "snap"]),
+            &tree,
+            &BTreeMap::new(),
+            &[],
+            &path(&["hive", "snap"]),
         );
         assert_eq!(
             segments,
             vec![
-                PathHierarchySelectorSegment::Label { name: "hive".to_owned() },
-                PathHierarchySelectorSegment::Label { name: "snap".to_owned() },
+                PathHierarchySelectorSegment::Label {
+                    name: "hive".to_owned()
+                },
+                PathHierarchySelectorSegment::Label {
+                    name: "snap".to_owned()
+                },
             ]
         );
     }
 
     #[test]
     fn selector_segments_keep_multi_options_as_selects() {
-        let tree = NamespaceNode::from_paths(&[
-            path(&["hive", "snap", "a"]),
-            path(&["hive", "ads", "b"]),
-        ]);
+        let tree =
+            NamespaceNode::from_paths(&[path(&["hive", "snap", "a"]), path(&["hive", "ads", "b"])]);
         let segments = build_path_hierarchy_selector_segments(
-            &tree, &BTreeMap::new(), &[], &path(&["hive", "snap"]),
+            &tree,
+            &BTreeMap::new(),
+            &[],
+            &path(&["hive", "snap"]),
         );
         assert_eq!(segments.len(), 2);
-        assert_eq!(segments[0], PathHierarchySelectorSegment::Label { name: "hive".to_owned() });
+        assert_eq!(
+            segments[0],
+            PathHierarchySelectorSegment::Label {
+                name: "hive".to_owned()
+            }
+        );
         match &segments[1] {
-            PathHierarchySelectorSegment::Select { level_index, options, value } => {
+            PathHierarchySelectorSegment::Select {
+                level_index,
+                options,
+                value,
+            } => {
                 assert_eq!(*level_index, 1);
                 assert_eq!(options, &path(&["ads", "snap"]));
                 assert_eq!(value, "snap");
@@ -225,8 +251,14 @@ mod tests {
     #[test]
     fn ui_segments_fall_back_to_the_two_select_placeholder() {
         let segments = path_hierarchy_selector_segments_for_ui(
-            &NamespaceNode::default(), &BTreeMap::new(), &[], &[],
+            &NamespaceNode::default(),
+            &BTreeMap::new(),
+            &[],
+            &[],
         );
-        assert_eq!(segments, PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS.to_vec());
+        assert_eq!(
+            segments,
+            PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS.to_vec()
+        );
     }
 }

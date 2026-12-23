@@ -49,7 +49,7 @@
 
 use std::collections::HashMap;
 
-use super::super::schema_diff_wizard_progress::{SCHEMA_DIFF_STEPS, SchemaDiffWizardStep};
+use super::super::schema_diff_wizard_progress::{SchemaDiffWizardStep, SCHEMA_DIFF_STEPS};
 use crate::commands::schema_diff::wire::{
     ColumnTypeOverrideVm, PlanRequirementKindVm, PlanRequirementVm, SchemaDiffDeployResultVm,
     SchemaDiffPlanVm, SchemaDiffPrepareEnvelopeVm, SchemaDiffProfileVm,
@@ -57,12 +57,14 @@ use crate::commands::schema_diff::wire::{
 use crate::components::schema::schema_diff_panel::TableSchemaDiffVm;
 use crate::views::schema_diff::schema_diff_endpoint_helpers::MigrationWindowPrefill;
 use crate::views::schema_diff::schema_diff_table_names::{
-    SchemaDiffTablePickVm, enabled_table_names, table_diff_has_changes,
+    enabled_table_names, table_diff_has_changes, SchemaDiffTablePickVm,
 };
 use crate::views::schema_diff::use_schema_diff_clipboard_feedback::SchemaDiffClipboardFeedback;
 use crate::views::schema_diff::use_schema_diff_endpoints::UseSchemaDiffEndpoints;
 use crate::views::schema_diff::use_schema_diff_job_lifecycle::SchemaDiffJobLifecycle;
-use crate::views::schema_diff::use_schema_diff_saved_setups::{EndpointSnapshot, should_preserve_endpoint_change};
+use crate::views::schema_diff::use_schema_diff_saved_setups::{
+    should_preserve_endpoint_change, EndpointSnapshot,
+};
 use crate::views::schema_diff::use_schema_diff_unified_objects::UseSchemaDiffUnifiedObjects;
 
 /// `useResizable({ direction: 'horizontal', initialSize: 200, minSize: 120,
@@ -74,10 +76,7 @@ pub const TABLE_LIST_WIDTH_KEY: &str = "schema-diff.table-list";
 
 /// `planHasDestructive(plan) ? confirmText.trim() : undefined` — the
 /// destructive-confirm text rides only when the plan is destructive.
-pub fn confirm_destructive_text(
-    plan: &SchemaDiffPlanVm,
-    confirm_text: &str,
-) -> Option<String> {
+pub fn confirm_destructive_text(plan: &SchemaDiffPlanVm, confirm_text: &str) -> Option<String> {
     if crate::commands::schema_diff::plan_has_destructive(plan) {
         Some(confirm_text.trim().to_owned())
     } else {
@@ -105,7 +104,9 @@ pub struct SavedSetupState {
     /// `Some` from `handleLoadProfile` until its endpoints settle.
     pub pending_profile: Option<SchemaDiffProfileVm>,
     /// The pending-config preservation ref (`pendingConfigRef`).
-    pub pending_config: Option<crate::views::schema_diff::use_schema_diff_saved_setups::SchemaDiffConfigEndpointIdentity>,
+    pub pending_config: Option<
+        crate::views::schema_diff::use_schema_diff_saved_setups::SchemaDiffConfigEndpointIdentity,
+    >,
 }
 
 /// The wizard window's whole state (the React component's hooks,
@@ -245,14 +246,19 @@ impl SchemaDiffWindowState {
         if id.is_empty() {
             return None;
         }
-        self.saved_setups.profiles.iter().find(|profile| profile.id == id)
+        self.saved_setups
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
     }
 
     /// `transactionRequired = plan?.statements.some(s =>
     /// s.requiresTransaction)` (`?? false`).
     pub fn transaction_required(&self) -> bool {
         self.plan.as_ref().is_some_and(|plan| {
-            plan.statements.iter().any(|s| s.requires_transaction.unwrap_or(false))
+            plan.statements
+                .iter()
+                .any(|s| s.requires_transaction.unwrap_or(false))
         })
     }
 
@@ -442,10 +448,7 @@ impl SchemaDiffWindowState {
 
     /// The job-restore effect hook (T402): only a locally-submitted
     /// job's deploy result is adopted.
-    pub fn adopt_restored_deploy_result(
-        &mut self,
-        restored: Option<SchemaDiffDeployResultVm>,
-    ) {
+    pub fn adopt_restored_deploy_result(&mut self, restored: Option<SchemaDiffDeployResultVm>) {
         if let Some(result) = restored {
             self.deploy_result = Some(result);
         }
@@ -458,9 +461,7 @@ mod tests {
     use crate::commands::schema_diff::wire::{
         DeployStatusVm, PlanStatementVm, StatementExecResultVm, StatementRiskVm,
     };
-    use crate::views::schema_diff::use_schema_diff_endpoints::{
-        EndpointConnection, EndpointSide,
-    };
+    use crate::views::schema_diff::use_schema_diff_endpoints::{EndpointConnection, EndpointSide};
 
     fn state() -> SchemaDiffWindowState {
         SchemaDiffWindowState::new(MigrationWindowPrefill::default())
@@ -510,7 +511,9 @@ mod tests {
     #[test]
     fn the_target_label_prefers_the_connection() {
         let mut state = state();
-        state.endpoints.on_connections(vec![conn("c1", "Prod", "mysql")]);
+        state
+            .endpoints
+            .on_connections(vec![conn("c1", "Prod", "mysql")]);
         assert_eq!(state.endpoints.target().id, "", "no target selected yet");
         assert_eq!(state.target_label(), "");
         let _ = state.endpoints.select_side(EndpointSide::Target, "c1");
@@ -526,9 +529,17 @@ mod tests {
         assert_eq!(state.selected_table.as_deref(), Some("a"));
         state.selected_table = Some("b".to_owned());
         state.on_selected_tables_changed(&["a".to_owned(), "b".to_owned()]);
-        assert_eq!(state.selected_table.as_deref(), Some("b"), "still listed: kept");
+        assert_eq!(
+            state.selected_table.as_deref(),
+            Some("b"),
+            "still listed: kept"
+        );
         state.on_selected_tables_changed(&["c".to_owned()]);
-        assert_eq!(state.selected_table.as_deref(), Some("c"), "fell back to first");
+        assert_eq!(
+            state.selected_table.as_deref(),
+            Some("c"),
+            "fell back to first"
+        );
     }
 
     #[test]
@@ -539,7 +550,10 @@ mod tests {
         state.set_type_override("t", "c2", "TEXT");
         state.set_type_override("u", "c1", "INT");
         assert_eq!(state.type_overrides.len(), 3);
-        assert_eq!(state.type_overrides[0].target_type, "BIGINT", "t.c1 replaced");
+        assert_eq!(
+            state.type_overrides[0].target_type, "BIGINT",
+            "t.c1 replaced"
+        );
     }
 
     #[test]
@@ -591,7 +605,11 @@ mod tests {
             ],
             ..plan_default()
         });
-        assert_eq!(state.blocking_requirements().len(), 1, "Backfill is not a blocker");
+        assert_eq!(
+            state.blocking_requirements().len(),
+            1,
+            "Backfill is not a blocker"
+        );
         assert!(
             !state.deploy_allowed(),
             "an Unsupported requirement blocks the deploy (Backfill would not)"
@@ -603,9 +621,10 @@ mod tests {
         let mut state = state();
         // endpoints: everything empty → false.
         assert!(!state.can_next());
-        state
-            .endpoints
-            .on_connections(vec![conn("c1", "A", "mysql"), conn("c2", "B", "postgresql")]);
+        state.endpoints.on_connections(vec![
+            conn("c1", "A", "mysql"),
+            conn("c2", "B", "postgresql"),
+        ]);
         let _ = state.endpoints.select_side(EndpointSide::Source, "c1");
         let _ = state.endpoints.select_side(EndpointSide::Target, "c2");
         assert!(!state.can_next(), "databases still empty");
@@ -656,7 +675,10 @@ mod tests {
         state.deploy_result = None;
         assert!(state.deploy_allowed());
         state.plan = Some(plan_with_statements(0));
-        assert!(!state.deploy_allowed(), "statement_count 0 fails canRunDeploy");
+        assert!(
+            !state.deploy_allowed(),
+            "statement_count 0 fails canRunDeploy"
+        );
     }
 
     #[test]
@@ -673,10 +695,11 @@ mod tests {
         );
         let mut complete = plan_with_statements(2);
         complete.target_dialect = "postgresql".to_owned();
-        complete.rollback_completeness = crate::commands::schema_diff::wire::RollbackCompletenessVm {
-            complete: true,
-            missing: Vec::new(),
-        };
+        complete.rollback_completeness =
+            crate::commands::schema_diff::wire::RollbackCompletenessVm {
+                complete: true,
+                missing: Vec::new(),
+            };
         state.plan = Some(complete);
         assert!(state.deploy_allowed());
         // A non-transactional dialect can never satisfy requireRollback
@@ -699,7 +722,9 @@ mod tests {
         assert!(confirm_destructive_text(&safe, &state.confirm_text).is_none());
         let mut destructive = plan_with_statements(1);
         destructive.statements[0].risk = StatementRiskVm::Destructive;
-        assert!(crate::commands::schema_diff::plan_has_destructive(&destructive));
+        assert!(crate::commands::schema_diff::plan_has_destructive(
+            &destructive
+        ));
         assert_eq!(
             confirm_destructive_text(&destructive, &state.confirm_text).as_deref(),
             Some("DEPLOY"),
@@ -758,7 +783,10 @@ mod tests {
             source_schema: String::new(),
             target_schema: String::new(),
         };
-        assert!(!state.on_endpoints_changed(&snapshot), "nothing pending: reset");
+        assert!(
+            !state.on_endpoints_changed(&snapshot),
+            "nothing pending: reset"
+        );
         assert!(state.table_picks.is_empty());
         assert!(state.diffs.is_empty());
         assert!(state.plan.is_none());
@@ -789,7 +817,10 @@ mod tests {
         preserved.table_picks = vec![pick("keep")];
         assert!(preserved.on_endpoints_changed(&matching), "preserved");
         assert_eq!(preserved.table_picks.len(), 1, "the picks survived");
-        assert!(preserved.saved_setups.pending_profile.is_none(), "ref consumed");
+        assert!(
+            preserved.saved_setups.pending_profile.is_none(),
+            "ref consumed"
+        );
         // The next change (ref gone) resets.
         assert!(!preserved.on_endpoints_changed(&matching));
         assert!(preserved.table_picks.is_empty());

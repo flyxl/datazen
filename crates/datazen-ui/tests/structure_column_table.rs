@@ -1,12 +1,12 @@
 //! T530: `StructureColumnTable` — headers/cells, capability gates, selection,
 //! sort, remove/drag intents and rect geometry at both sizes in both palettes.
 
+use rune_kit::SortDir;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use rune_kit::SortDir;
 
-use rune::{col, Cx, El, Env, TextEdit, Runtime};
+use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::structure_column_table::{
@@ -26,9 +26,17 @@ fn draft(id: &str, name: &str, kind: &str) -> ColumnDraft {
 
 fn all_caps() -> StructureCapabilities {
     StructureCapabilities {
-        create_table: true, add_column: true, rename_column: true, alter_type: true,
-        alter_nullability: true, alter_default: true, alter_primary_key: true, create_index: true,
-        comment: true, drop_column: true, reorder_column: true,
+        create_table: true,
+        add_column: true,
+        rename_column: true,
+        alter_type: true,
+        alter_nullability: true,
+        alter_default: true,
+        alter_primary_key: true,
+        create_index: true,
+        comment: true,
+        drop_column: true,
+        reorder_column: true,
     }
 }
 
@@ -58,7 +66,11 @@ struct Scene {
 }
 
 fn scene(vm: StructureColumnTableVm, dark: bool) -> Scene {
-    Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark }
+    Scene {
+        vm,
+        actions: Rc::new(RefCell::new(Vec::new())),
+        dark,
+    }
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
@@ -69,16 +81,18 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
                 if let Some(column) = state.vm.columns.iter_mut().find(|item| &item.id == id) {
                     match patch {
                         ColumnPatch::Name(value) => column.name.replace_text(value.clone()),
-                        ColumnPatch::DataType(value) => column.data_type.replace_text(value.clone()),
+                        ColumnPatch::DataType(value) => {
+                            column.data_type.replace_text(value.clone())
+                        }
                         ColumnPatch::Nullable(value) => column.nullable = *value,
                         ColumnPatch::PrimaryKey(value) => column.is_primary_key = *value,
                         ColumnPatch::Unique(value) => column.is_unique = *value,
-                        ColumnPatch::DefaultValue(value) => {
-                            column.default_value.replace_text(value.clone().unwrap_or_default())
-                        }
-                        ColumnPatch::Comment(value) => {
-                            column.comment.replace_text(value.clone().unwrap_or_default())
-                        }
+                        ColumnPatch::DefaultValue(value) => column
+                            .default_value
+                            .replace_text(value.clone().unwrap_or_default()),
+                        ColumnPatch::Comment(value) => column
+                            .comment
+                            .replace_text(value.clone().unwrap_or_default()),
                     }
                 }
             }
@@ -101,7 +115,11 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     });
     let edits: Rc<dyn for<'b> Fn(&'b mut Scene, &str, ColumnField) -> &'b mut TextEdit> =
         Rc::new(|state, id, field| {
-            let column = state.vm.columns.iter_mut().find(|item| item.id == id)
+            let column = state
+                .vm
+                .columns
+                .iter_mut()
+                .find(|item| item.id == id)
                 .unwrap_or_else(|| panic!("column {id} exists"));
             match field {
                 ColumnField::Name => &mut column.name,
@@ -115,7 +133,15 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -163,8 +189,20 @@ fn headers_rows_and_cells_are_pinned() {
     ] {
         assert!(has_key(&rt, key), "{key} is mounted");
     }
-    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
-    for key in ["structView.fieldName", "structView.type", "structView.nullable", "structView.primaryKey", "structView.unique", "structView.defaultValue", "structView.comment"] {
+    let texts: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect();
+    for key in [
+        "structView.fieldName",
+        "structView.type",
+        "structView.nullable",
+        "structView.primaryKey",
+        "structView.unique",
+        "structView.defaultValue",
+        "structView.comment",
+    ] {
         assert!(texts.iter().any(|x| x == t(key)), "{key} header is shown");
     }
 }
@@ -183,34 +221,59 @@ fn alter_mode_hides_unique_and_comment_when_not_configured() {
 fn toggles_emit_patches_and_primary_key_clears_nullability() {
     let mut rt = runtime(scene(vm(), true), (1440.0, 816.0));
     click(&mut rt, "structure-column-nullable-c1");
-    assert!(rt.state.actions.borrow().contains(&StructureColumnAction::Update {
-        id: "c1".to_owned(), patch: ColumnPatch::Nullable(false),
-    }));
+    assert!(rt
+        .state
+        .actions
+        .borrow()
+        .contains(&StructureColumnAction::Update {
+            id: "c1".to_owned(),
+            patch: ColumnPatch::Nullable(false),
+        }));
 
     let mut rt = runtime(scene(vm(), true), (1440.0, 816.0));
     click(&mut rt, "structure-column-pk-c1");
     let actions = rt.state.actions.borrow();
-    assert!(actions.contains(&StructureColumnAction::Update {
-        id: "c1".to_owned(), patch: ColumnPatch::PrimaryKey(true),
-    }), "PK toggle emits its patch");
-    assert!(actions.contains(&StructureColumnAction::Update {
-        id: "c1".to_owned(), patch: ColumnPatch::Nullable(false),
-    }), "a primary key is never nullable");
+    assert!(
+        actions.contains(&StructureColumnAction::Update {
+            id: "c1".to_owned(),
+            patch: ColumnPatch::PrimaryKey(true),
+        }),
+        "PK toggle emits its patch"
+    );
+    assert!(
+        actions.contains(&StructureColumnAction::Update {
+            id: "c1".to_owned(),
+            patch: ColumnPatch::Nullable(false),
+        }),
+        "a primary key is never nullable"
+    );
 }
 
 #[test]
 fn remove_row_select_and_sort_emit_host_intents() {
     let mut rt = runtime(scene(vm(), true), (1440.0, 816.0));
     click(&mut rt, "structure-column-remove-c1");
-    assert!(rt.state.actions.borrow().contains(&StructureColumnAction::Remove("c1".to_owned())));
+    assert!(rt
+        .state
+        .actions
+        .borrow()
+        .contains(&StructureColumnAction::Remove("c1".to_owned())));
 
     let mut rt = runtime(scene(vm(), true), (1440.0, 816.0));
     click(&mut rt, "structure-column-grip-c1");
-    assert!(rt.state.actions.borrow().contains(&StructureColumnAction::Select(0)));
+    assert!(rt
+        .state
+        .actions
+        .borrow()
+        .contains(&StructureColumnAction::Select(0)));
 
     let mut rt = runtime(scene(vm(), true), (1440.0, 816.0));
     click(&mut rt, "structure-sort-1");
-    assert!(rt.state.actions.borrow().contains(&StructureColumnAction::Sort(1)));
+    assert!(rt
+        .state
+        .actions
+        .borrow()
+        .contains(&StructureColumnAction::Sort(1)));
     assert_eq!(rt.state.vm.sort, Some((1, SortDir::Ascending)));
     assert_eq!(rt.state.vm.row_order(), vec![0, 1], "id sorts before name");
 }
@@ -224,14 +287,21 @@ fn capability_denied_controls_are_disabled() {
     state.caps = Some(caps);
     let rt = runtime(scene(state, true), (1440.0, 816.0));
     // c1 is an original row, so denied caps disable its remove/nullable controls.
-    let remove = rt.elements().into_iter()
+    let remove = rt
+        .elements()
+        .into_iter()
         .find(|e| e.key.as_deref() == Some("structure-column-remove-c1"))
         .unwrap_or_else(|| panic!("remove button is laid out"));
     assert!(!remove.focusable, "dropColumn denied: remove is disabled");
-    let nullable = rt.elements().into_iter()
+    let nullable = rt
+        .elements()
+        .into_iter()
         .find(|e| e.key.as_deref() == Some("structure-column-nullable-c1"))
         .unwrap_or_else(|| panic!("nullable checkbox is laid out"));
-    assert!(!nullable.focusable, "alterNullability denied: checkbox is disabled");
+    assert!(
+        !nullable.focusable,
+        "alterNullability denied: checkbox is disabled"
+    );
 }
 
 #[test]
@@ -239,16 +309,44 @@ fn geometry_fits_both_sizes_in_both_themes() {
     for size in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
             let rt = runtime(scene(vm(), dark), size);
-            let outside: Vec<String> = rt.elements().iter()
+            let outside: Vec<String> = rt
+                .elements()
+                .iter()
                 .filter(|e| {
                     let r = e.visible;
-                    r[0] < -0.5 || r[1] < -0.5 || r[0] + r[2] > size.0 + 0.5 || r[1] + r[3] > size.1 + 0.5
+                    r[0] < -0.5
+                        || r[1] < -0.5
+                        || r[0] + r[2] > size.0 + 0.5
+                        || r[1] + r[3] > size.1 + 0.5
                 })
                 .map(|e| format!("{} {:?}", e.key.as_deref().unwrap_or(&e.path), e.visible))
                 .collect();
-            assert!(outside.is_empty(), "{size:?} dark={dark}: outside {outside:?}");
+            assert!(
+                outside.is_empty(),
+                "{size:?} dark={dark}: outside {outside:?}"
+            );
         }
     }
+}
+
+#[test]
+fn narrow_viewport_scrolls_header_and_controls_together() {
+    let mut rt = runtime(scene(vm(), true), (379.0, 560.0));
+    let rect = |rt: &Runtime<Scene>, key| rt.presented(key).unwrap().0;
+    let viewport = rect(&rt, "structure-column-table");
+    let column = rect(&rt, "structure-column-head-1");
+    let input = rect(&rt, "structure-column-name-c1");
+    assert_eq!(input[0], column[0] + 8.0);
+    assert!(rect(&rt, "structure-column-grid")[2] > viewport[2]);
+
+    rt.wheel_xy(viewport[0] + 100.0, viewport[1] + 50.0, -260.0, 0.0);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    let scrolled_column = rect(&rt, "structure-column-head-1");
+    let scrolled_input = rect(&rt, "structure-column-name-c1");
+    assert!(scrolled_column[0] < column[0]);
+    assert_eq!(scrolled_input[0], scrolled_column[0] + 8.0);
 }
 
 #[test]
@@ -281,7 +379,10 @@ fn new_row_is_always_removable_even_when_drop_is_denied() {
     let mut rt = runtime(scene(state, true), (1440.0, 816.0));
     click(&mut rt, "structure-column-remove-c2");
     assert!(
-        rt.state.actions.borrow().contains(&StructureColumnAction::Remove("c2".to_owned())),
+        rt.state
+            .actions
+            .borrow()
+            .contains(&StructureColumnAction::Remove("c2".to_owned())),
         "a just-added row is removable even when the driver denies dropColumn"
     );
 }
@@ -309,15 +410,29 @@ fn capability_denied_name_input_does_not_mutate_the_draft() {
     caps.rename_column = false;
     state.caps = Some(caps);
     let mut rt = runtime(scene(state, true), (1440.0, 816.0));
-    let (x, y) = rt.find("structure-column-name-c1").unwrap_or_else(|| panic!("name field is laid out"));
+    let (x, y) = rt
+        .find("structure-column-name-c1")
+        .unwrap_or_else(|| panic!("name field is laid out"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
     rt.paste("SHOULD_NOT_APPLY");
     rt.frame(0.0);
-    let name = rt.state.vm.columns.iter().find(|item| item.id == "c1").map(|item| item.name.text.clone());
-    assert_eq!(name.as_deref(), Some("id"), "React disables the name input when renameColumn is denied");
-    let input = rt.elements().into_iter()
+    let name = rt
+        .state
+        .vm
+        .columns
+        .iter()
+        .find(|item| item.id == "c1")
+        .map(|item| item.name.text.clone());
+    assert_eq!(
+        name.as_deref(),
+        Some("id"),
+        "React disables the name input when renameColumn is denied"
+    );
+    let input = rt
+        .elements()
+        .into_iter()
         .find(|e| e.key.as_deref() == Some("structure-column-name-c1"))
         .unwrap_or_else(|| panic!("name field is laid out"));
     assert!(!input.focusable, "a capability-denied field is disabled");
@@ -334,7 +449,9 @@ fn probe_capability_denied_text_fields_are_disabled() {
     caps.comment = false;
     state.caps = Some(caps);
     let mut rt = runtime(scene(state, true), (1440.0, 816.0));
-    let (x, y) = rt.find("structure-column-name-c1").unwrap_or_else(|| panic!("name field laid out"));
+    let (x, y) = rt
+        .find("structure-column-name-c1")
+        .unwrap_or_else(|| panic!("name field laid out"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);

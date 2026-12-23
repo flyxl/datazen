@@ -61,8 +61,8 @@ use std::rc::Rc;
 
 use rune::{icon, row, text, El};
 
-use crate::icons::ICON_CONNECTIONS;
 use crate::i18n::t;
+use crate::icons::ICON_CONNECTIONS;
 use crate::ui::kit::kit;
 use crate::ui::select::Select;
 
@@ -209,10 +209,7 @@ impl<'a, S: 'static> QueryContextSelectors<'a, S> {
     }
 
     /// React's `onSelectLevel(index, value)`.
-    pub fn on_select_level(
-        mut self,
-        f: impl Fn(&mut S, usize, &str) + 'static,
-    ) -> Self {
+    pub fn on_select_level(mut self, f: impl Fn(&mut S, usize, &str) + 'static) -> Self {
         self.on_select_level = Some(Rc::new(f));
         self
     }
@@ -317,7 +314,11 @@ impl<'a, S: 'static> QueryContextSelectors<'a, S> {
                             .color(k.c.text_muted),
                     );
                 }
-                PathHierarchySegment::Select { level_index, options, value } => {
+                PathHierarchySegment::Select {
+                    level_index,
+                    options,
+                    value,
+                } => {
                     children.push(self.compact_select(
                         k,
                         &format!("query-context-level-{level_index}"),
@@ -367,8 +368,11 @@ impl<'a, S: 'static> QueryContextSelectors<'a, S> {
             let toggle_level = level;
             select = select.on_toggle(move |s: &mut S| {
                 let state = toggle_host(s);
-                state.open_level =
-                    if state.open_level == Some(toggle_level) { None } else { Some(toggle_level) };
+                state.open_level = if state.open_level == Some(toggle_level) {
+                    None
+                } else {
+                    Some(toggle_level)
+                };
             });
             let close_host = Rc::clone(host);
             select = select.on_close(move |s: &mut S| close_host(s).close());

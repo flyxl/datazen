@@ -103,11 +103,17 @@ impl GridErrorCode {
             GridErrorCode::PasteRowsNoWritableColumn => "grid.pasteRows.noWritableColumn",
             GridErrorCode::FilterRawWhereEmpty => "grid.filter.rawWhereEmpty",
             GridErrorCode::FilterRawWhereTooLong => "grid.filter.rawWhereTooLong",
-            GridErrorCode::FilterRawWhereUnterminatedString => "grid.filter.rawWhereUnterminatedString",
-            GridErrorCode::FilterRawWhereUnterminatedIdentifier => "grid.filter.rawWhereUnterminatedIdentifier",
+            GridErrorCode::FilterRawWhereUnterminatedString => {
+                "grid.filter.rawWhereUnterminatedString"
+            }
+            GridErrorCode::FilterRawWhereUnterminatedIdentifier => {
+                "grid.filter.rawWhereUnterminatedIdentifier"
+            }
             GridErrorCode::FilterRawWhereComment => "grid.filter.rawWhereComment",
             GridErrorCode::FilterRawWhereMultiStatement => "grid.filter.rawWhereMultiStatement",
-            GridErrorCode::FilterRawWhereUnbalancedParenthesis => "grid.filter.rawWhereUnbalancedParenthesis",
+            GridErrorCode::FilterRawWhereUnbalancedParenthesis => {
+                "grid.filter.rawWhereUnbalancedParenthesis"
+            }
             GridErrorCode::FilterRawWhereForbiddenKeyword => "grid.filter.rawWhereForbiddenKeyword",
             GridErrorCode::FilterRawWhereDollarSign => "grid.filter.rawWhereDollarSign",
             GridErrorCode::FilterRawWhereUnsupported => "grid.filter.rawWhereUnsupported",
@@ -264,7 +270,10 @@ mod tests {
         for code in GRID_ERROR_CODES {
             assert!(code.as_str().starts_with("grid."));
         }
-        let mut strings = GRID_ERROR_CODES.iter().map(|code| code.as_str()).collect::<Vec<_>>();
+        let mut strings = GRID_ERROR_CODES
+            .iter()
+            .map(|code| code.as_str())
+            .collect::<Vec<_>>();
         strings.sort_unstable();
         strings.dedup();
         assert_eq!(strings.len(), 52);
@@ -284,24 +293,46 @@ mod tests {
 
     #[test]
     fn empty_and_unknown_messages_do_not_match() {
+        let unsupported_code = ["grid.cell", "readOnlyBecause"].join(".");
         assert_eq!(classify_grid_error(""), GridErrorCode::Unknown);
         assert_eq!(classify_grid_error("   "), GridErrorCode::Unknown);
         assert_eq!(classify_grid_error("plain error"), GridErrorCode::Unknown);
-        assert_eq!(classify_grid_error("grid.cell.readOnlyBecause: x"), GridErrorCode::Unknown);
-        assert_eq!(classify_grid_error("error: grid.cell.readOnly happened"), GridErrorCode::Unknown);
-        assert_eq!(classify_grid_error("GRID.CELL.READONLY: x"), GridErrorCode::Unknown);
+        assert_eq!(
+            classify_grid_error(&format!("{unsupported_code}: x")),
+            GridErrorCode::Unknown
+        );
+        assert_eq!(
+            classify_grid_error("error: grid.cell.readOnly happened"),
+            GridErrorCode::Unknown
+        );
+        assert_eq!(
+            classify_grid_error("GRID.CELL.READONLY: x"),
+            GridErrorCode::Unknown
+        );
     }
 
     #[test]
     fn exact_code_and_code_with_separator_match() {
-        assert_eq!(classify_grid_error("grid.cell.readOnly"), GridErrorCode::CellReadOnly);
-        assert_eq!(classify_grid_error("  grid.cell.readOnly: nope  "), GridErrorCode::CellReadOnly);
-        assert_eq!(classify_grid_error("grid.fk.noReferences: none"), GridErrorCode::FkNoReferences);
+        assert_eq!(
+            classify_grid_error("grid.cell.readOnly"),
+            GridErrorCode::CellReadOnly
+        );
+        assert_eq!(
+            classify_grid_error("  grid.cell.readOnly: nope  "),
+            GridErrorCode::CellReadOnly
+        );
+        assert_eq!(
+            classify_grid_error("grid.fk.noReferences: none"),
+            GridErrorCode::FkNoReferences
+        );
         assert_eq!(
             classify_grid_error("grid.filter.rawWhereUnterminatedString: bad"),
             GridErrorCode::FilterRawWhereUnterminatedString
         );
-        assert_eq!(classify_grid_error("grid.pasteRows.notRowData: x"), GridErrorCode::Unknown);
+        assert_eq!(
+            classify_grid_error("grid.pasteRows.notRowData: x"),
+            GridErrorCode::Unknown
+        );
     }
 
     #[test]

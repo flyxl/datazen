@@ -151,7 +151,11 @@ impl<S: 'static> Slider<S> {
             let thumb = thumb
                 .size(thumb_size, thumb_size)
                 .radius(thumb_size / 2.0)
-                .fill(if self.surface_thumb { c.surface_base } else { c.knob })
+                .fill(if self.surface_thumb {
+                    c.surface_base
+                } else {
+                    c.knob
+                })
                 .border(1.0, c.border_strong);
             if self.surface_thumb {
                 // Stock Chromium slider: Tailwind's two-layer `shadow`.
@@ -171,32 +175,18 @@ impl<S: 'static> Slider<S> {
         let (fill_el, thumb_el) = if let Some(w) = self.width {
             let fill_w = (ratio as f32 * w).clamp(0.0, w);
             let thumb_left = ratio as f32 * w - thumb_size / 2.0;
-            let fill = el()
-                .absolute(0.0, 0.0)
-                .w(w)
-                .h(hit_h)
-                .child(
-                    el()
-                        .absolute(0.0, track_y)
-                        .w(fill_w.max(0.0))
-                        .h(track_h)
-                        .radius(track_radius)
-                        .fill(c.bg_accent),
-                );
+            let fill = el().absolute(0.0, 0.0).w(w).h(hit_h).child(
+                el().absolute(0.0, track_y)
+                    .w(fill_w.max(0.0))
+                    .h(track_h)
+                    .radius(track_radius)
+                    .fill(c.bg_accent),
+            );
             // Visual thumb moves with ratio; keyed probe reports the same rect.
-            let thumb = el()
-                .absolute(0.0, 0.0)
-                .w(w)
-                .h(hit_h)
-                .child(
-                    style_thumb(el().absolute(thumb_left, thumb_y))
-                        .child(
-                            el()
-                                .key(format!("{}-thumb", self.key))
-                                .w_full()
-                                .h_full(),
-                        ),
-                );
+            let thumb = el().absolute(0.0, 0.0).w(w).h(hit_h).child(
+                style_thumb(el().absolute(thumb_left, thumb_y))
+                    .child(el().key(format!("{}-thumb", self.key)).w_full().h_full()),
+            );
             (fill, thumb)
         } else {
             let fill = el()
@@ -209,38 +199,35 @@ impl<S: 'static> Slider<S> {
                         .w_full()
                         .h(track_h)
                         .child(
-                            el()
-                                .grow(ratio.max(0.0) as f32)
+                            el().grow(ratio.max(0.0) as f32)
                                 .min_w(0.0)
                                 .h(track_h)
                                 .radius(track_radius)
                                 .fill(c.bg_accent),
                         )
-                        .child(el().grow((1.0 - ratio).max(0.0) as f32).min_w(0.0).h(track_h)),
-                );
-            let thumb = el()
-                .absolute(0.0, thumb_y)
-                .w_full()
-                .h(thumb_size)
-                .child(
-                    row()
-                        .w_full()
-                        .h(thumb_size)
-                        .child(el().grow(ratio.max(0.0) as f32).min_w(0.0).h(thumb_size))
                         .child(
-                            el()
-                                .w(0.0)
-                                .h(thumb_size)
-                                .child(
-                                    style_thumb(
-                                        el()
-                                            .key(format!("{}-thumb", self.key))
-                                            .absolute(-thumb_size / 2.0, 0.0),
-                                    ),
-                                ),
-                        )
-                        .child(el().grow((1.0 - ratio).max(0.0) as f32).min_w(0.0).h(thumb_size)),
+                            el().grow((1.0 - ratio).max(0.0) as f32)
+                                .min_w(0.0)
+                                .h(track_h),
+                        ),
                 );
+            let thumb = el().absolute(0.0, thumb_y).w_full().h(thumb_size).child(
+                row()
+                    .w_full()
+                    .h(thumb_size)
+                    .child(el().grow(ratio.max(0.0) as f32).min_w(0.0).h(thumb_size))
+                    .child(
+                        el().w(0.0).h(thumb_size).child(style_thumb(
+                            el().key(format!("{}-thumb", self.key))
+                                .absolute(-thumb_size / 2.0, 0.0),
+                        )),
+                    )
+                    .child(
+                        el().grow((1.0 - ratio).max(0.0) as f32)
+                            .min_w(0.0)
+                            .h(thumb_size),
+                    ),
+            );
             (fill, thumb)
         };
 
@@ -283,26 +270,24 @@ impl<S: 'static> Slider<S> {
 
             let key_change = on_change;
             let current = value;
-            track = track.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut Tx| {
-                match ev.key {
-                    Key::Left | Key::Down => {
-                        key_change(s, (current - step).clamp(min.min(max), max.max(min)));
-                        true
-                    }
-                    Key::Right | Key::Up => {
-                        key_change(s, (current + step).clamp(min.min(max), max.max(min)));
-                        true
-                    }
-                    Key::Home => {
-                        key_change(s, min.min(max));
-                        true
-                    }
-                    Key::End => {
-                        key_change(s, max.max(min));
-                        true
-                    }
-                    _ => false,
+            track = track.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut Tx| match ev.key {
+                Key::Left | Key::Down => {
+                    key_change(s, (current - step).clamp(min.min(max), max.max(min)));
+                    true
                 }
+                Key::Right | Key::Up => {
+                    key_change(s, (current + step).clamp(min.min(max), max.max(min)));
+                    true
+                }
+                Key::Home => {
+                    key_change(s, min.min(max));
+                    true
+                }
+                Key::End => {
+                    key_change(s, max.max(min));
+                    true
+                }
+                _ => false,
             });
         }
 

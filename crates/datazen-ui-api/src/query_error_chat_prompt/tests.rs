@@ -66,6 +66,22 @@ fn an_absent_schema_drops_only_the_schema_line() {
 }
 
 #[test]
+fn native_query_error_prompt_redacts_sensitive_sql_and_error_without_session_identity() {
+    let prompt = build_native_query_error_chat_prompt(
+        "SELECT 'password=fixture-secret'",
+        "token=error-secret",
+        "postgresql",
+        "app",
+        None,
+    );
+    assert!(prompt.contains("Database type: postgresql"));
+    assert!(prompt.contains("Database: app"));
+    assert!(prompt.contains("[REDACTED]"));
+    assert!(!prompt.contains("fixture-secret"));
+    assert!(!prompt.contains("error-secret"));
+}
+
+#[test]
 fn sql_and_error_are_capped_independently_by_utf16_units() {
     let mut context = context();
     context.safe_sql = "a".repeat(4_010);
@@ -80,7 +96,11 @@ fn sql_and_error_are_capped_independently_by_utf16_units() {
 #[test]
 fn a_missing_context_never_dispatches_a_draft() {
     let seen = RefCell::new(0);
-    let open_relation = |_: &str, _: Option<&str>, _: &str, _: Option<crate::OpenRelationSubTab>, _: Option<&str>| {};
+    let open_relation = |_: &str,
+                         _: Option<&str>,
+                         _: &str,
+                         _: Option<crate::OpenRelationSubTab>,
+                         _: Option<&str>| {};
     let open_draft = |_: &AiChatDraftRequest| *seen.borrow_mut() += 1;
     let callbacks = ContentViewCallbacks {
         open_relation: &open_relation,
@@ -97,7 +117,11 @@ fn a_missing_context_never_dispatches_a_draft() {
 #[test]
 fn a_built_request_is_dispatched_once_and_returned() {
     let seen = RefCell::new(Vec::new());
-    let open_relation = |_: &str, _: Option<&str>, _: &str, _: Option<crate::OpenRelationSubTab>, _: Option<&str>| {};
+    let open_relation = |_: &str,
+                         _: Option<&str>,
+                         _: &str,
+                         _: Option<crate::OpenRelationSubTab>,
+                         _: Option<&str>| {};
     let open_draft = |request: &AiChatDraftRequest| seen.borrow_mut().push(request.clone());
     let callbacks = ContentViewCallbacks {
         open_relation: &open_relation,

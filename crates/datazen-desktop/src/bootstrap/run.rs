@@ -422,6 +422,8 @@ pub fn run() {
             crate::commands::backup_database,
             // ── 恢复 ──
             crate::commands::restore_sql_file,
+            crate::commands::pick_restore_sql_file,
+            crate::commands::discard_restore_sql_file_pick,
             // ── 文件对话框 ──
             crate::commands::abort_save,
             crate::commands::append_save_text,

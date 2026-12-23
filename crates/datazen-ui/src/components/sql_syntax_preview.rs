@@ -408,59 +408,218 @@ struct TokenDef {
 /// highlightable token type, tagged as the CodeMirror SQL parser would
 /// (verbatim from `SqlSyntaxPreview.tsx:43–97`).
 static SAMPLE_TOKENS: [TokenDef; 53] = [
-    TokenDef { text: "-- ", color: TokenColor::Comment },
-    TokenDef { text: "Sample query preview", color: TokenColor::Comment },
-    TokenDef { text: "\n", color: TokenColor::Foreground },
-    TokenDef { text: "SELECT", color: TokenColor::Keyword },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "u", color: TokenColor::Name },
-    TokenDef { text: ".", color: TokenColor::Punctuation },
-    TokenDef { text: "name", color: TokenColor::PropertyName },
-    TokenDef { text: ",", color: TokenColor::Punctuation },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "COUNT", color: TokenColor::Name },
-    TokenDef { text: "(", color: TokenColor::Punctuation },
-    TokenDef { text: "o", color: TokenColor::Name },
-    TokenDef { text: ".", color: TokenColor::Punctuation },
-    TokenDef { text: "id", color: TokenColor::PropertyName },
-    TokenDef { text: ")", color: TokenColor::Punctuation },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "AS", color: TokenColor::Keyword },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "total", color: TokenColor::Name },
-    TokenDef { text: "\n", color: TokenColor::Foreground },
-    TokenDef { text: "FROM", color: TokenColor::Keyword },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "users", color: TokenColor::Name },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "u", color: TokenColor::Name },
-    TokenDef { text: "\n", color: TokenColor::Foreground },
-    TokenDef { text: "WHERE", color: TokenColor::Keyword },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "u", color: TokenColor::Name },
-    TokenDef { text: ".", color: TokenColor::Punctuation },
-    TokenDef { text: "status", color: TokenColor::PropertyName },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "=", color: TokenColor::Operator },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "'active'", color: TokenColor::String },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "AND", color: TokenColor::Keyword },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "u", color: TokenColor::Name },
-    TokenDef { text: ".", color: TokenColor::Punctuation },
-    TokenDef { text: "age", color: TokenColor::PropertyName },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: ">", color: TokenColor::Operator },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "18", color: TokenColor::Number },
-    TokenDef { text: "\n", color: TokenColor::Foreground },
-    TokenDef { text: "ORDER BY", color: TokenColor::Keyword },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "total", color: TokenColor::Name },
-    TokenDef { text: " ", color: TokenColor::Foreground },
-    TokenDef { text: "DESC", color: TokenColor::Keyword },
-    TokenDef { text: ";", color: TokenColor::Punctuation },
+    TokenDef {
+        text: "-- ",
+        color: TokenColor::Comment,
+    },
+    TokenDef {
+        text: "Sample query preview",
+        color: TokenColor::Comment,
+    },
+    TokenDef {
+        text: "\n",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "SELECT",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "u",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: ".",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: "name",
+        color: TokenColor::PropertyName,
+    },
+    TokenDef {
+        text: ",",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "COUNT",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: "(",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: "o",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: ".",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: "id",
+        color: TokenColor::PropertyName,
+    },
+    TokenDef {
+        text: ")",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "AS",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "total",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: "\n",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "FROM",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "users",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "u",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: "\n",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "WHERE",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "u",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: ".",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: "status",
+        color: TokenColor::PropertyName,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "=",
+        color: TokenColor::Operator,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "'active'",
+        color: TokenColor::String,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "AND",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "u",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: ".",
+        color: TokenColor::Punctuation,
+    },
+    TokenDef {
+        text: "age",
+        color: TokenColor::PropertyName,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: ">",
+        color: TokenColor::Operator,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "18",
+        color: TokenColor::Number,
+    },
+    TokenDef {
+        text: "\n",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "ORDER BY",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "total",
+        color: TokenColor::Name,
+    },
+    TokenDef {
+        text: " ",
+        color: TokenColor::Foreground,
+    },
+    TokenDef {
+        text: "DESC",
+        color: TokenColor::Keyword,
+    },
+    TokenDef {
+        text: ";",
+        color: TokenColor::Punctuation,
+    },
 ];
 
 /// The preview: the sample query painted with the preset's colours.
@@ -472,7 +631,10 @@ pub struct SqlSyntaxPreview {
 
 impl SqlSyntaxPreview {
     pub fn new(theme_id: impl Into<String>, dark: bool) -> Self {
-        Self { theme_id: theme_id.into(), dark }
+        Self {
+            theme_id: theme_id.into(),
+            dark,
+        }
     }
 
     /// The painted sample. React's root: `mt-2 overflow-hidden
@@ -482,7 +644,11 @@ impl SqlSyntaxPreview {
     pub fn build(&self) -> El {
         let k = kit(self.dark);
         let preset = preset_for(&self.theme_id);
-        let palette = if self.dark { &preset.dark } else { &preset.light };
+        let palette = if self.dark {
+            &preset.dark
+        } else {
+            &preset.light
+        };
         let bg = background_of(palette, self.dark);
         let fg = foreground_of(palette, self.dark);
 
@@ -516,10 +682,7 @@ impl SqlSyntaxPreview {
 /// with its coloured span (the comment tokens italic). This is React's
 /// per-token `<span>` list as the text model's span list — one span
 /// per token, covering the text with no gaps or overlaps.
-pub fn sample_token_spans(
-    palette: &SqlSyntaxPalette,
-    fg: Color,
-) -> (String, Vec<Span>) {
+pub fn sample_token_spans(palette: &SqlSyntaxPalette, fg: Color) -> (String, Vec<Span>) {
     sample_spans_with(|slot| slot.map_or(fg, |slot| slot_of(palette, slot, fg)))
 }
 

@@ -1,8 +1,17 @@
 """Fixtures and Rune replay steps shared by the native journeys."""
+from base64 import b64decode
 import json
 import sqlite3
 import sys
 from contextlib import closing
+
+
+def desktop_backdrop(root):
+    path = root / "backdrop.png"
+    path.write_bytes(b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGgAAAMEAYFL09IQAAAAAElFTkSuQmCC"
+    ))
+    return path
 
 
 def fixture(store, database):
@@ -32,7 +41,7 @@ def open_tool_steps(start, select, tool, *, dismiss_limitations=True):
     """Open an action from the platform's Tools menu."""
     if IN_WINDOW_TOOLS_MENU:
         # Stock migration entries are enabled, with a separator after each.
-        item = {"schema-diff": 0, "data-sync": 2, "data-transfer": 4}[tool]
+        item = {"schema-diff": 0, "data-sync": 2, "data-transfer": 4, "backup": 9, "restore": 10}[tool]
         steps = [tap(start, "menu-bar-tools-trigger"), tap(select, f"menu-bar-tools-item{item}")]
     else:
         steps = [native_menu(select, tool)]
@@ -48,7 +57,7 @@ def type_text(t, text):
 def query_steps(sql, connection_id="e2e-sqlite"):
     return [
         tap(0.5, f"conn-open-{connection_id}"),
-        tap(3, "conn-toolbar-new-query"),
+        tap(3, "home-quick-new-query"),
         tap(4, "sql-editor-scroll"),
         {"t": 4.5, "type": "key", "name": "a", "cmd": True},
         type_text(4.8, sql),

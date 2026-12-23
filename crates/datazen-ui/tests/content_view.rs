@@ -2,7 +2,7 @@
 //! element tree for the toolbar/status gates, drawers, split panes and the
 //! minimum-window geometry in both themes.
 
-use rune::{col, tok, Cx, El, Env, Runtime};
+use rune::{col, tok, Cx, El, Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::state_def::AppState;
@@ -49,6 +49,68 @@ fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .child(build(state, tok::theme(dark), dark, &vm, &mut Vec::new()))
+}
+
+fn query_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+    let vm = ContentViewVm::from_host(state);
+    let mut layer = Vec::new();
+    col()
+        .key("query-detail-keyboard-root")
+        .w_full()
+        .h_full()
+        .on_key_preview(datazen_ui::views::content_view::query_detail_key_preview)
+        .child(build(state, tok::theme(true), true, &vm, &mut layer))
+        // The native navigator splitter is a sibling of ContentView under
+        // `datazen-root`; keep this target outside the child to test routing.
+        .child(
+            rune::el()
+                .key("query-detail-keyboard-target")
+                .size(1.0, 1.0)
+                .focusable(true),
+        )
+}
+
+fn query_runtime() -> Runtime<AppState> {
+    let mut state = AppState::default();
+    state.active = datazen_ui::types::Section::Workspace;
+    assert!(state.open_query_tab("Query").is_some());
+    let mut rt = Runtime::new(state, query_view, (960.0, 640.0), env());
+    rt.frame(0.0);
+    rt
+}
+
+fn press_space(rt: &mut Runtime<AppState>) {
+    let mods = Mods::default();
+    let logical = KeyEvent {
+        key: Key::Text(" ".to_owned()),
+        mods,
+    };
+    rt.physical_key_input(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::Space,
+            mods,
+            pressed: true,
+            repeat: false,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        logical.clone(),
+        Some(' '),
+    );
+    rt.frame(0.1);
+    rt.physical_key_input(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::Space,
+            mods,
+            pressed: false,
+            repeat: false,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        logical,
+        Some(' '),
+    );
+    rt.frame(0.1);
 }
 
 fn runtime(probe: Probe, size: (f32, f32)) -> Runtime<AppState> {
@@ -115,9 +177,18 @@ fn a_kv_panel_skips_the_toolbar_band_but_keeps_the_status_bar() {
     probe.vm.is_kv_panel = true;
     let rt = runtime(probe, (960.0, 640.0));
 
-    assert!(has_key(&rt, "content-toolbar-absent"), "KV hides the 48px band");
-    assert!(!has_key(&rt, "content-toolbar"), "no toolbar actions on a KV panel");
-    assert!(has_key(&rt, "content-status-bar"), "React still mounts the footer");
+    assert!(
+        has_key(&rt, "content-toolbar-absent"),
+        "KV hides the 48px band"
+    );
+    assert!(
+        !has_key(&rt, "content-toolbar"),
+        "no toolbar actions on a KV panel"
+    );
+    assert!(
+        has_key(&rt, "content-status-bar"),
+        "React still mounts the footer"
+    );
 }
 
 #[test]
@@ -159,6 +230,34 @@ fn drawer_states_mount_only_the_requested_panels() {
         !has_key(&rt, "content-view-detail"),
         "detail drawer must respect detailPanelApplicable"
     );
+    assert!(has_key(&rt, "content-view-drawers-absent"));
+}
+
+#[test]
+fn active_query_space_opens_and_closes_the_migrated_empty_detail_panel() {
+    let mut rt = query_runtime();
+    assert!(!has_key(&rt, "detail-panel-no-selection"));
+
+    rt.update(|_, tx| tx.focus("query-detail-keyboard-target", true));
+    press_space(&mut rt);
+    assert!(has_key(&rt, "detail-panel-no-selection"));
+
+    rt.update(|_, tx| tx.focus("query-detail-keyboard-target", true));
+    press_space(&mut rt);
+    assert!(has_key(&rt, "content-view-drawers-absent"));
+}
+
+#[test]
+fn toolbar_button_keeps_its_own_space_activation() {
+    let mut rt = query_runtime();
+    assert!(has_key(&rt, "content-toolbar-detail-toggle"));
+
+    rt.update(|_, tx| tx.focus("content-toolbar-detail-toggle", true));
+    press_space(&mut rt);
+    assert!(has_key(&rt, "detail-panel-no-selection"));
+
+    rt.update(|_, tx| tx.focus("content-toolbar-detail-toggle", true));
+    press_space(&mut rt);
     assert!(has_key(&rt, "content-view-drawers-absent"));
 }
 

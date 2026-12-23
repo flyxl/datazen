@@ -14,9 +14,9 @@ use serde_json::{Map as JsonMap, Value};
 
 use super::local::StoredSession;
 use super::model::{
-    AiChatMessage, AiChatSession, AiMessageRole, AiMessageStatus, AiSessionDetail,
-    AiSessionMessage, AiSessionMessageInput, AiSessionUpsertInput, ExportFormat, SessionScope,
-    compute_session_key, normalize_loaded_skills,
+    compute_session_key, normalize_loaded_skills, AiChatMessage, AiChatSession, AiMessageRole,
+    AiMessageStatus, AiSessionDetail, AiSessionMessage, AiSessionMessageInput,
+    AiSessionUpsertInput, ExportFormat, SessionScope,
 };
 
 /// Serializes one typed pass-through field back to its JSON wire form.
@@ -164,7 +164,8 @@ pub fn chat_session_from_detail(detail: &AiSessionDetail) -> AiChatSession {
                     created_at: Some(message.created_at.clone()),
                     cancelled: Some(
                         message.status == AiMessageStatus::Cancelled
-                            || extra.and_then(|fields| fields.get("cancelled")) == Some(&Value::Bool(true)),
+                            || extra.and_then(|fields| fields.get("cancelled"))
+                                == Some(&Value::Bool(true)),
                     ),
                 }
             })
@@ -177,7 +178,10 @@ pub fn chat_session_from_detail(detail: &AiSessionDetail) -> AiChatSession {
         stream_memory_used: None,
         memory_used: None,
         loaded_skills: normalize_loaded_skills(
-            detail.metadata.as_ref().and_then(|metadata| metadata.get("loadedSkills")),
+            detail
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.get("loadedSkills")),
             // React reads now only when an entry lacks loadedAt; the caller
             // of this pure mapper has no clock, and a missing loadedAt in a
             // backend row is not a path sessions.ts can observe, so the
@@ -204,13 +208,19 @@ pub fn chat_session_from_stored(
     new_id: &mut dyn FnMut() -> String,
 ) -> AiChatSession {
     let loaded_skills = normalize_loaded_skills(
-        stored.metadata.as_ref().and_then(|metadata| metadata.get("loadedSkills")),
+        stored
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("loadedSkills")),
         now_iso,
     );
     AiChatSession {
         id: stored.id.clone().unwrap_or_else(|| new_id()),
         session_key: key.to_string(),
-        connection_id: stored.connection_id.clone().or_else(|| scope.connection_id.clone()),
+        connection_id: stored
+            .connection_id
+            .clone()
+            .or_else(|| scope.connection_id.clone()),
         database: stored.database.clone().or_else(|| scope.database.clone()),
         title: stored.title.clone(),
         metadata: stored.metadata.clone(),
@@ -235,7 +245,10 @@ pub fn chat_session_from_stored(
 
 /// React `chatSessionToUpsertInput(session)`: the explicit replace payload
 /// (`append: false` — always `Some(false)` here, never the omitted key).
-pub fn chat_session_to_upsert_input(session: &AiChatSession, now_iso: &str) -> AiSessionUpsertInput {
+pub fn chat_session_to_upsert_input(
+    session: &AiChatSession,
+    now_iso: &str,
+) -> AiSessionUpsertInput {
     AiSessionUpsertInput {
         id: Some(session.id.clone()),
         session_key: session.session_key.clone(),
@@ -276,15 +289,13 @@ pub fn new_chat_session(
 ) -> AiChatSession {
     AiChatSession {
         id: new_id(),
-        session_key: key
-            .map(str::to_string)
-            .unwrap_or_else(|| {
-                compute_session_key(
-                    scope.connection_id.as_deref(),
-                    scope.db_session_id.as_deref(),
-                    scope.database.as_deref(),
-                )
-            }),
+        session_key: key.map(str::to_string).unwrap_or_else(|| {
+            compute_session_key(
+                scope.connection_id.as_deref(),
+                scope.db_session_id.as_deref(),
+                scope.database.as_deref(),
+            )
+        }),
         connection_id: scope.connection_id.clone(),
         database: scope.database.clone(),
         title: None,
@@ -345,7 +356,10 @@ pub fn local_detail(session: &AiChatSession, now_iso: &str) -> AiSessionDetail {
                 content: message.content.clone(),
                 status: message_status(message),
                 metadata: message_metadata(message),
-                created_at: message.created_at.clone().unwrap_or_else(|| now_iso.to_string()),
+                created_at: message
+                    .created_at
+                    .clone()
+                    .unwrap_or_else(|| now_iso.to_string()),
             })
             .collect(),
     }
@@ -360,7 +374,11 @@ pub fn markdown_for(detail: &AiSessionDetail) -> String {
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!(
         "# {}",
-        if detail.title.is_empty() { "AI conversation" } else { detail.title.as_str() }
+        if detail.title.is_empty() {
+            "AI conversation"
+        } else {
+            detail.title.as_str()
+        }
     ));
     lines.push(String::new());
     lines.push(format!("- Session: `{}`", detail.session_key));
@@ -403,7 +421,11 @@ pub fn markdown_for(detail: &AiSessionDetail) -> String {
 /// Character slicing counts chars (JS counts UTF-16 units; a difference
 /// only appears for astral-plane titles, none of which the UI produces).
 pub fn export_filename(detail: &AiSessionDetail, format: ExportFormat) -> String {
-    let raw = if detail.title.is_empty() { &detail.id } else { &detail.title };
+    let raw = if detail.title.is_empty() {
+        &detail.id
+    } else {
+        &detail.title
+    };
     let mut cleaned = String::new();
     let mut in_disallowed_run = false;
     for character in raw.trim().chars() {
@@ -421,7 +443,11 @@ pub fn export_filename(detail: &AiSessionDetail, format: ExportFormat) -> String
         }
     }
     let base: String = cleaned.trim_matches('-').chars().take(60).collect();
-    let base = if base.is_empty() { "ai-session" } else { base.as_str() };
+    let base = if base.is_empty() {
+        "ai-session"
+    } else {
+        base.as_str()
+    };
     format!("{base}.{}", format.extension())
 }
 
@@ -452,9 +478,7 @@ mod tests {
                     role: AiMessageRole::User,
                     content: "hello".to_string(),
                     status: AiMessageStatus::Complete,
-                    metadata: Some(
-                        serde_json::json!({ "memoryUsed": [memory_reference()] }),
-                    ),
+                    metadata: Some(serde_json::json!({ "memoryUsed": [memory_reference()] })),
                     created_at: "2026-01-01T00:00:00Z".to_string(),
                 },
                 AiSessionMessage {
@@ -462,7 +486,9 @@ mod tests {
                     role: AiMessageRole::Assistant,
                     content: "stopped".to_string(),
                     status: AiMessageStatus::Cancelled,
-                    metadata: Some(serde_json::json!({ "reasoning": "thinking", "cancelled": true })),
+                    metadata: Some(
+                        serde_json::json!({ "reasoning": "thinking", "cancelled": true }),
+                    ),
                     created_at: "2026-01-01T00:00:01Z".to_string(),
                 },
                 AiSessionMessage {
@@ -548,10 +574,7 @@ mod tests {
         }]);
         message.tool_call_id = Some("call-1".to_string());
         message.cancelled = Some(false);
-        message.memory_used = serde_json::from_value(
-            serde_json::json!([memory_reference()]),
-        )
-        .ok();
+        message.memory_used = serde_json::from_value(serde_json::json!([memory_reference()])).ok();
         let metadata = message_metadata(&message);
         let expected = serde_json::json!({
             "reasoning": "thinking",
@@ -562,7 +585,10 @@ mod tests {
         });
         assert_eq!(metadata, Some(expected));
         // A bare message yields None (React's undefined check).
-        assert_eq!(message_metadata(&AiChatMessage::new(AiMessageRole::User, "hi")), None);
+        assert_eq!(
+            message_metadata(&AiChatMessage::new(AiMessageRole::User, "hi")),
+            None
+        );
     }
 
     #[test]
@@ -616,7 +642,10 @@ mod tests {
         assert_eq!(session.connection_id.as_deref(), Some("conn-1"));
         assert_eq!(session.database.as_deref(), Some("db"));
         assert_eq!(session.title.as_deref(), Some("Saved conversation"));
-        assert_eq!(session.metadata, Some(serde_json::json!({ "templateId": "default" })));
+        assert_eq!(
+            session.metadata,
+            Some(serde_json::json!({ "templateId": "default" }))
+        );
         assert_eq!(session.messages.len(), 3);
         assert_eq!(
             session.messages[0].memory_used,
@@ -674,7 +703,10 @@ mod tests {
         assert_eq!(input.database.as_deref(), Some("db"));
         // titleFor keeps the session's own non-blank title.
         assert_eq!(input.title.as_deref(), Some("Saved conversation"));
-        assert_eq!(input.last_access_at.as_deref(), Some("2026-02-02T00:00:00.000Z"));
+        assert_eq!(
+            input.last_access_at.as_deref(),
+            Some("2026-02-02T00:00:00.000Z")
+        );
         assert_eq!(input.append, Some(false));
         assert_eq!(input.messages.len(), 3);
         assert_eq!(input.messages[0].id.as_deref(), Some("m1"));
@@ -707,14 +739,11 @@ mod tests {
             metadata: Some(serde_json::json!({ "startedAt": "2026-01-01T00:00:00Z" })),
             connection_id: None,
             database: Some("stored-db".to_string()),
-            messages: vec![
-                AiChatMessage::new(AiMessageRole::User, "one"),
-                {
-                    let mut message = AiChatMessage::new(AiMessageRole::Assistant, "stopped");
-                    message.cancelled = Some(true);
-                    message
-                },
-            ],
+            messages: vec![AiChatMessage::new(AiMessageRole::User, "one"), {
+                let mut message = AiChatMessage::new(AiMessageRole::Assistant, "stopped");
+                message.cancelled = Some(true);
+                message
+            }],
             last_access: Some(5.0),
         };
         let scope = SessionScope::new(Some("conn-1".to_string()), None, Some("db".to_string()));
@@ -727,12 +756,17 @@ mod tests {
         assert_eq!(session.connection_id.as_deref(), Some("conn-1"));
         assert_eq!(session.database.as_deref(), Some("stored-db"));
         assert_eq!(session.title.as_deref(), Some("Local draft"));
-        assert_eq!(session.metadata, Some(serde_json::json!({ "startedAt": "2026-01-01T00:00:00Z" })));
+        assert_eq!(
+            session.metadata,
+            Some(serde_json::json!({ "startedAt": "2026-01-01T00:00:00Z" }))
+        );
         assert_eq!(session.messages[1].status, Some(AiMessageStatus::Cancelled));
         // A stored entry without an id mints one at the seam.
         let mut ids = counter_id();
-        let anonymous = StoredSession::new(vec![AiChatMessage::new(AiMessageRole::User, "hi")], 1.0);
-        let session = chat_session_from_stored("k", &anonymous, &SessionScope::default(), "NOW", &mut ids);
+        let anonymous =
+            StoredSession::new(vec![AiChatMessage::new(AiMessageRole::User, "hi")], 1.0);
+        let session =
+            chat_session_from_stored("k", &anonymous, &SessionScope::default(), "NOW", &mut ids);
         assert_eq!(session.id, "gen-1");
         assert_eq!(session.messages[0].id.as_deref(), Some("gen-2"));
         assert_eq!(session.messages[0].created_at.as_deref(), Some("NOW"));
@@ -747,7 +781,10 @@ mod tests {
         assert_eq!(session.session_key, "conn-1::db");
         assert_eq!(session.connection_id.as_deref(), Some("conn-1"));
         assert_eq!(session.database.as_deref(), Some("db"));
-        assert_eq!(session.metadata, Some(serde_json::json!({ "startedAt": "2026-01-01T00:00:00.000Z" })));
+        assert_eq!(
+            session.metadata,
+            Some(serde_json::json!({ "startedAt": "2026-01-01T00:00:00.000Z" }))
+        );
         assert!(session.messages.is_empty());
         assert!(session.loaded_skills.is_empty());
         // An explicit key overrides the derived one.
@@ -771,7 +808,10 @@ mod tests {
         assert_eq!(detail.last_access_at, "2026-02-02T00:00:00.000Z");
         assert_eq!(detail.messages.len(), 3);
         assert_eq!(detail.messages[1].status, AiMessageStatus::Cancelled);
-        assert_eq!(detail.messages[1].metadata, Some(serde_json::json!({ "reasoning": "thinking", "cancelled": true })));
+        assert_eq!(
+            detail.messages[1].metadata,
+            Some(serde_json::json!({ "reasoning": "thinking", "cancelled": true }))
+        );
         // An empty session: preview empty, timestamps default to now, ids
         // derive deterministically.
         let scope = SessionScope::new(Some("conn-1".to_string()), None, None);
@@ -784,8 +824,12 @@ mod tests {
         assert!(detail.messages.is_empty());
         // Preview takes the first user message's first 120 chars.
         let mut chatty = empty.clone();
-        chatty.messages.push(AiChatMessage::new(AiMessageRole::Assistant, "first"));
-        chatty.messages.push(AiChatMessage::new(AiMessageRole::User, "z".repeat(200)));
+        chatty
+            .messages
+            .push(AiChatMessage::new(AiMessageRole::Assistant, "first"));
+        chatty
+            .messages
+            .push(AiChatMessage::new(AiMessageRole::User, "z".repeat(200)));
         let detail = local_detail(&chatty, "NOW");
         assert_eq!(detail.preview.chars().count(), 120);
     }
@@ -818,22 +862,37 @@ mod tests {
     fn export_filename_sanitizes_and_defaults() {
         // React suite: 'Saved conversation' → 'Saved-conversation'.
         let detail = fixture_detail();
-        assert_eq!(export_filename(&detail, ExportFormat::Json), "Saved-conversation.json");
-        assert_eq!(export_filename(&detail, ExportFormat::Markdown), "Saved-conversation.md");
+        assert_eq!(
+            export_filename(&detail, ExportFormat::Json),
+            "Saved-conversation.json"
+        );
+        assert_eq!(
+            export_filename(&detail, ExportFormat::Markdown),
+            "Saved-conversation.md"
+        );
         // Disallowed runs collapse to a single dash; leading/trailing runs
         // are stripped; CJK, dots and dashes survive.
         let mut detail = fixture_detail();
         detail.title = "  My..  Session!! 数据库  ".to_string();
-        assert_eq!(export_filename(&detail, ExportFormat::Json), "My..-Session-数据库.json");
+        assert_eq!(
+            export_filename(&detail, ExportFormat::Json),
+            "My..-Session-数据库.json"
+        );
         detail.title = "---===---".to_string();
-        assert_eq!(export_filename(&detail, ExportFormat::Json), "ai-session.json");
+        assert_eq!(
+            export_filename(&detail, ExportFormat::Json),
+            "ai-session.json"
+        );
         // Empty title falls back to the id.
         detail.title = String::new();
         detail.id = "row/42".to_string();
         assert_eq!(export_filename(&detail, ExportFormat::Json), "row-42.json");
         // 60-character cap.
         detail.title = "a".repeat(80);
-        assert_eq!(export_filename(&detail, ExportFormat::Json), format!("{}.json", "a".repeat(60)));
+        assert_eq!(
+            export_filename(&detail, ExportFormat::Json),
+            format!("{}.json", "a".repeat(60))
+        );
     }
 
     /// T042-tester D2 pin: the typed pass-through seam folds a
@@ -842,14 +901,23 @@ mod tests {
     #[test]
     fn a_malformed_typed_pass_through_folds_to_none() {
         let mut extra = JsonMap::new();
-        extra.insert("reasoning".to_string(), serde_json::json!({ "not": "a string" }));
-        assert_eq!(typed_pass_through::<String>(Some(&extra), "reasoning"), None);
+        extra.insert(
+            "reasoning".to_string(),
+            serde_json::json!({ "not": "a string" }),
+        );
+        assert_eq!(
+            typed_pass_through::<String>(Some(&extra), "reasoning"),
+            None
+        );
         extra.insert("reasoning".to_string(), serde_json::json!("plain text"));
         assert_eq!(
             typed_pass_through::<String>(Some(&extra), "reasoning"),
             Some("plain text".to_string())
         );
         assert_eq!(typed_pass_through::<String>(None, "reasoning"), None);
-        assert_eq!(typed_pass_through::<String>(Some(&JsonMap::new()), "reasoning"), None);
+        assert_eq!(
+            typed_pass_through::<String>(Some(&JsonMap::new()), "reasoning"),
+            None
+        );
     }
 }

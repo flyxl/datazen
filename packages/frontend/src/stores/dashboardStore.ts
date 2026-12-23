@@ -226,6 +226,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
               ...entry,
               runs: { ...entry.runs, [widgetId]: run },
               busyWidgets,
+              error: null,
             },
           },
         };
@@ -241,6 +242,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
             ...s.dashboardsById,
             [dashboardId]: {
               ...entry,
+              runs: { ...entry.runs, [widgetId]: null },
               busyWidgets,
               error: e instanceof Error ? e.message : String(e),
             },

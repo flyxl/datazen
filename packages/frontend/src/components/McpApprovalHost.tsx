@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { Button } from './ui/Button';
 import { aiCommands } from '../commands/ai';
 import { useI18n } from '../hooks/useI18n';
@@ -17,12 +24,24 @@ import type { McpApprovalRequest } from '../types';
 export function McpApprovalHost() {
   const { t } = useI18n();
   const [queue, setQueue] = useState<McpApprovalRequest[]>([]);
+  const queueRef = useRef<McpApprovalRequest[]>([]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const [remainingMs, setRemainingMs] = useState(0);
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const timedOutRef = useRef<Set<string>>(new Set());
   const current = queue[0];
+
+  const changeQueue = useCallback(
+    (next: McpApprovalRequest[] | ((previous: McpApprovalRequest[]) => McpApprovalRequest[])) => {
+      const resolved = typeof next === 'function' ? next(queueRef.current) : next;
+      queueRef.current = resolved;
+      setQueue(resolved);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (getWindowKind() !== 'main') return;
@@ -33,11 +52,13 @@ export function McpApprovalHost() {
       const unRequest = await events.listenCrossWindow('mcp:approval-requested', (raw) => {
         const request = raw as McpApprovalRequest;
         if (!request || request.tool.length === 0) return;
-        setQueue((previous) =>
-          previous.some((item) => item.requestId === request.requestId)
-            ? previous
-            : [...previous, request],
-        );
+        if (queueRef.current.some((item) => item.requestId === request.requestId)) return;
+        if (queueRef.current.length === 0) {
+          const active = document.activeElement;
+          openerRef.current =
+            active instanceof HTMLElement && active !== document.body ? active : null;
+        }
+        changeQueue((previous) => [...previous, request]);
       });
       const unAuditError = await events.listenCrossWindow('mcp:audit-error', (raw) => {
         setAuditError(typeof raw === 'string' ? raw : t('mcp.approval.auditFailed'));
@@ -53,7 +74,19 @@ export function McpApprovalHost() {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [t]);
+  }, [changeQueue, t]);
+
+  useEffect(() => {
+    if (current) {
+      dialogRef.current
+        ?.querySelector<HTMLButtonElement>('[data-testid="mcp-approval-host-deny"]')
+        ?.focus();
+      return;
+    }
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener?.isConnected) opener.focus();
+  }, [current?.requestId]);
 
   const publishDecision = useCallback(
     async (requestId: string, decision: 'allow_once' | 'deny' | 'cancel' | 'timeout') => {
@@ -61,7 +94,7 @@ export function McpApprovalHost() {
       setError(null);
       try {
         await aiCommands.mcpRespondApproval(requestId, decision);
-        setQueue((previous) => previous.filter((item) => item.requestId !== requestId));
+        changeQueue((previous) => previous.filter((item) => item.requestId !== requestId));
       } catch (cause) {
         setError(
           cause instanceof Error && cause.message ? cause.message : t('mcp.approval.respondFailed'),
@@ -70,7 +103,7 @@ export function McpApprovalHost() {
         setResponding(false);
       }
     },
-    [t],
+    [changeQueue, t],
   );
 
   const handleStop = useCallback(async () => {
@@ -79,7 +112,7 @@ export function McpApprovalHost() {
     setError(null);
     try {
       await aiCommands.mcpCancelApproval(current.requestId);
-      setQueue((previous) => previous.filter((item) => item.requestId !== current.requestId));
+      changeQueue((previous) => previous.filter((item) => item.requestId !== current.requestId));
     } catch (cause) {
       setError(
         cause instanceof Error && cause.message ? cause.message : t('mcp.approval.respondFailed'),
@@ -87,7 +120,39 @@ export function McpApprovalHost() {
     } finally {
       setResponding(false);
     }
-  }, [current, t]);
+  }, [changeQueue, current, t]);
+
+  const handleDialogKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!responding) void handleStop();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const buttons = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
+      );
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        return;
+      }
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    },
+    [handleStop, responding],
+  );
 
   useEffect(() => {
     if (!current) {
@@ -110,6 +175,11 @@ export function McpApprovalHost() {
 
   const seconds = useMemo(() => Math.ceil(remainingMs / 1000), [remainingMs]);
   if (!current && !auditError) return null;
+  const isWorkflow = current?.tool.startsWith('workflow_') ?? false;
+  const title = isWorkflow ? t('mcp.workflowApproval.title') : t('mcp.approval.title');
+  const description = isWorkflow
+    ? t('mcp.workflowApproval.description')
+    : t('mcp.approval.description');
 
   return (
     <>
@@ -120,15 +190,18 @@ export function McpApprovalHost() {
         >
           <div
             role="dialog"
+            ref={dialogRef}
             aria-modal="true"
             aria-labelledby="mcp-approval-title"
+            data-testid="mcp-approval-host-approval"
+            onKeyDown={handleDialogKeyDown}
             className="w-full max-w-2xl space-y-4 rounded-lg border border-edge bg-surface p-5 shadow-xl"
           >
             <div className="space-y-1">
               <h2 id="mcp-approval-title" className="text-base font-semibold text-fg">
-                {t('mcp.approval.title')}
+                {title}
               </h2>
-              <p className="text-xs text-fg-muted">{t('mcp.approval.description')}</p>
+              <p className="text-xs text-fg-muted">{description}</p>
             </div>
 
             <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-xs">
@@ -167,10 +240,16 @@ export function McpApprovalHost() {
                 {seconds > 0 ? t('mcp.approval.remaining', { seconds }) : t('mcp.approval.expired')}
               </span>
               <div className="flex items-center gap-2">
-                <Button variant="secondary" disabled={responding} onClick={() => void handleStop()}>
+                <Button
+                  data-testid="mcp-approval-host-stop"
+                  variant="secondary"
+                  disabled={responding}
+                  onClick={() => void handleStop()}
+                >
                   {t('mcp.approval.stop')}
                 </Button>
                 <Button
+                  data-testid="mcp-approval-host-deny"
                   variant="secondary"
                   disabled={responding}
                   onClick={() => void publishDecision(current.requestId, 'deny')}
@@ -178,6 +257,7 @@ export function McpApprovalHost() {
                   {t('mcp.approval.deny')}
                 </Button>
                 <Button
+                  data-testid="mcp-approval-host-allow-once"
                   variant="primary"
                   disabled={responding || seconds <= 0}
                   onClick={() => void publishDecision(current.requestId, 'allow_once')}

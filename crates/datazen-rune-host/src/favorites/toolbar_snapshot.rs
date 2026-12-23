@@ -15,9 +15,13 @@ use std::{
     path::{Component, Path},
 };
 
-const DIR: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW)
-    .union(OFlags::CLOEXEC).union(OFlags::NOATIME);
-const DESCEND: ResolveFlags = ResolveFlags::BENEATH.union(ResolveFlags::NO_XDEV)
+const DIR: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NOATIME);
+const DESCEND: ResolveFlags = ResolveFlags::BENEATH
+    .union(ResolveFlags::NO_XDEV)
     .union(ResolveFlags::NO_SYMLINKS);
 const PIN: OFlags = OFlags::PATH.union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
 const META_LIMIT: usize = 4 * 1024;
@@ -53,8 +57,12 @@ struct Stamp {
 }
 impl Stamp {
     fn of(m: &Metadata) -> Self {
-        Self { node: (m.dev(), m.ino()), len: m.len(),
-            mtime: (m.mtime(), m.mtime_nsec()), ctime: (m.ctime(), m.ctime_nsec()) }
+        Self {
+            node: (m.dev(), m.ino()),
+            len: m.len(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
+        }
     }
 }
 
@@ -81,10 +89,15 @@ fn opened_root(path: &Path) -> Result<File, ReadError> {
     // Never resolve a new user path. Traverse the configured root's ancestors
     // without following symlinks (ancestors need not be owned by this user).
     let traverse = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut dir = File::from(open("/", traverse, Mode::empty()).map_err(|_| ReadError::Unavailable)?);
+    let mut dir =
+        File::from(open("/", traverse, Mode::empty()).map_err(|_| ReadError::Unavailable)?);
     for part in parts {
-        let Component::Normal(name) = part else { return Err(ReadError::Invalid) };
-        dir = File::from(openat(&dir, name, traverse, Mode::empty()).map_err(|_| ReadError::Unavailable)?);
+        let Component::Normal(name) = part else {
+            return Err(ReadError::Invalid);
+        };
+        dir = File::from(
+            openat(&dir, name, traverse, Mode::empty()).map_err(|_| ReadError::Unavailable)?,
+        );
     }
     Ok(dir)
 }
@@ -97,22 +110,29 @@ fn checked_file(m: &Metadata, owner: u32, dev: u64) -> bool {
 }
 
 fn scoped_open(dir: &File, name: &OsStr, flags: OFlags) -> Result<File, ReadError> {
-    openat2(dir, name, flags, Mode::empty(), DESCEND).map(File::from).map_err(|err| match err {
-        Errno::XDEV | Errno::LOOP | Errno::NOTDIR => ReadError::Invalid,
-        Errno::NOENT | Errno::AGAIN => ReadError::Changed,
-        _ => ReadError::Unavailable,
-    })
+    openat2(dir, name, flags, Mode::empty(), DESCEND)
+        .map(File::from)
+        .map_err(|err| match err {
+            Errno::XDEV | Errno::LOOP | Errno::NOTDIR => ReadError::Invalid,
+            Errno::NOENT | Errno::AGAIN => ReadError::Changed,
+            _ => ReadError::Unavailable,
+        })
 }
 
 fn pin(dir: &File, name: &OsStr) -> Result<File, ReadError> {
     scoped_open(dir, name, PIN)
 }
 fn unchanged(dir: &File, name: &OsStr, stamp: Stamp) -> Result<(), ReadError> {
-    (Stamp::of(&meta(&pin(dir, name)?)?) == stamp).then_some(()).ok_or(ReadError::Changed)
+    (Stamp::of(&meta(&pin(dir, name)?)?) == stamp)
+        .then_some(())
+        .ok_or(ReadError::Changed)
 }
 
 impl FileFavorites {
-    pub(crate) fn toolbar_snapshot(&self, connection: &str) -> Result<([u8; 32], Vec<ToolbarFavorite>), ReadError> {
+    pub(crate) fn toolbar_snapshot(
+        &self,
+        connection: &str,
+    ) -> Result<([u8; 32], Vec<ToolbarFavorite>), ReadError> {
         if connection.trim().is_empty() {
             return Err(ReadError::Invalid);
         }
@@ -123,14 +143,25 @@ impl FileFavorites {
         if !checked_dir(&m, owner, root.node.0) {
             return Err(ReadError::Invalid);
         }
-        let root_dir = File::from(openat(&anchored, ".", DIR, Mode::empty()).map_err(|_| ReadError::Unavailable)?);
+        let root_dir = File::from(
+            openat(&anchored, ".", DIR, Mode::empty()).map_err(|_| ReadError::Unavailable)?,
+        );
         if Stamp::of(&meta(&root_dir)?) != root {
             return Err(ReadError::Changed);
         }
-        let mut scan = Scan { connection, owner, root, entries: ENTRY_LIMIT, dirs: DIR_LIMIT,
-            body: TOTAL_BODY, ids: BTreeSet::new(), rows: Vec::new() };
+        let mut scan = Scan {
+            connection,
+            owner,
+            root,
+            entries: ENTRY_LIMIT,
+            dirs: DIR_LIMIT,
+            body: TOTAL_BODY,
+            ids: BTreeSet::new(),
+            rows: Vec::new(),
+        };
         scan.walk(&root_dir, 0)?;
-        let current = opened_root(&self.root).and_then(|directory| meta(&directory))
+        let current = opened_root(&self.root)
+            .and_then(|directory| meta(&directory))
             .map_err(|_| ReadError::RootChanged)?;
         if Stamp::of(&current).node != root.node {
             return Err(ReadError::RootChanged);
@@ -149,72 +180,123 @@ impl FileFavorites {
 
 impl Scan<'_> {
     fn walk(&mut self, dir: &File, depth: usize) -> Result<(), ReadError> {
-        if depth > DEPTH_LIMIT { return Err(ReadError::Bounds); }
+        if depth > DEPTH_LIMIT {
+            return Err(ReadError::Bounds);
+        }
         self.dirs = self.dirs.checked_sub(1).ok_or(ReadError::Bounds)?;
         let before = meta(dir)?;
-        if !checked_dir(&before, self.owner, self.root.node.0) { return Err(ReadError::Invalid); }
+        if !checked_dir(&before, self.owner, self.root.node.0) {
+            return Err(ReadError::Invalid);
+        }
         let stamp = Stamp::of(&before);
         for entry in Dir::read_from(dir).map_err(|_| ReadError::Unavailable)? {
             let entry = entry.map_err(|_| ReadError::Unavailable)?;
             let name = entry.file_name().to_str().map_err(|_| ReadError::Invalid)?;
-            if name == "." || name == ".." { continue; }
+            if name == "." || name == ".." {
+                continue;
+            }
             self.entries = self.entries.checked_sub(1).ok_or(ReadError::Bounds)?;
-            if name.starts_with('.') { continue; } // Includes the trash.
+            if name.starts_with('.') {
+                continue;
+            } // Includes the trash.
             let name = OsStr::new(name);
             let pinned = pin(dir, name)?;
             let m = meta(&pinned)?;
             let observed = Stamp::of(&m);
-            if m.file_type().is_symlink() { return Err(ReadError::Invalid); }
+            if m.file_type().is_symlink() {
+                return Err(ReadError::Invalid);
+            }
             if m.is_dir() {
                 let child = scoped_open(dir, name, DIR)?;
-                if Stamp::of(&meta(&child)?) != observed { return Err(ReadError::Changed); }
-                self.walk(&child, depth+1)?;
+                if Stamp::of(&meta(&child)?) != observed {
+                    return Err(ReadError::Changed);
+                }
+                self.walk(&child, depth + 1)?;
                 unchanged(dir, name, observed)?;
                 continue;
             }
-            let Some(id) = name.to_str().and_then(|s| s.strip_suffix(".sql")) else { continue };
+            let Some(id) = name.to_str().and_then(|s| s.strip_suffix(".sql")) else {
+                continue;
+            };
             if !is_safe_stem(id) || !checked_file(&m, self.owner, self.root.node.0) {
                 return Err(ReadError::Invalid);
             }
             self.read_leaf(&pinned, &m, id)?;
             unchanged(dir, name, observed)?;
         }
-        if Stamp::of(&meta(dir)?) != stamp { return Err(ReadError::Changed); }
+        if Stamp::of(&meta(dir)?) != stamp {
+            return Err(ReadError::Changed);
+        }
         Ok(())
     }
 
     fn read_leaf(&mut self, pinned: &File, m: &Metadata, id: &str) -> Result<(), ReadError> {
         let stamp = Stamp::of(m);
-        let input = File::from(open(format!("/proc/self/fd/{}", pinned.as_raw_fd()),
-            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOATIME | OFlags::CLOEXEC,
-            Mode::empty()).map_err(|_| ReadError::Unavailable)?);
-        if Stamp::of(&meta(&input)?) != stamp { return Err(ReadError::Changed); }
+        let input = File::from(
+            open(
+                format!("/proc/self/fd/{}", pinned.as_raw_fd()),
+                OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOATIME | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|_| ReadError::Unavailable)?,
+        );
+        if Stamp::of(&meta(&input)?) != stamp {
+            return Err(ReadError::Changed);
+        }
         let mut read = BufReader::with_capacity(512, input);
         let header = read_header(&mut read)?;
         if header.connection.as_deref() != Some(self.connection) {
             // No body allocation/read beyond bounded header probes and buffered read-ahead.
-            return if Stamp::of(&meta(read.get_ref())?) == stamp { Ok(()) } else { Err(ReadError::Changed) };
+            return if Stamp::of(&meta(read.get_ref())?) == stamp {
+                Ok(())
+            } else {
+                Err(ReadError::Changed)
+            };
         }
-        if !self.ids.insert(id.to_owned()) { return Err(ReadError::Invalid); }
+        if !self.ids.insert(id.to_owned()) {
+            return Err(ReadError::Invalid);
+        }
         let mut body = header.first_body;
-        let room = BODY_LIMIT.min(self.body).checked_sub(body.len()).ok_or(ReadError::Bounds)?;
-        (&mut read).take(room as u64 + 1).read_to_end(&mut body).map_err(|_| ReadError::Unavailable)?;
-        if body.len() > BODY_LIMIT.min(self.body) { return Err(ReadError::Bounds); }
-        if Stamp::of(&meta(read.get_ref())?) != stamp { return Err(ReadError::Changed); }
+        let room = BODY_LIMIT
+            .min(self.body)
+            .checked_sub(body.len())
+            .ok_or(ReadError::Bounds)?;
+        (&mut read)
+            .take(room as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(|_| ReadError::Unavailable)?;
+        if body.len() > BODY_LIMIT.min(self.body) {
+            return Err(ReadError::Bounds);
+        }
+        if Stamp::of(&meta(read.get_ref())?) != stamp {
+            return Err(ReadError::Changed);
+        }
         self.body -= body.len();
         let mut version = Sha256::new();
         version.update(&header.metadata);
         version.update(&body);
         let mut artifact = Sha256::new();
-        for value in [self.root.node.0, self.root.node.1, stamp.node.0, stamp.node.1] {
+        for value in [
+            self.root.node.0,
+            self.root.node.1,
+            stamp.node.0,
+            stamp.node.1,
+        ] {
             artifact.update(value.to_le_bytes());
         }
         artifact.update(id.as_bytes());
         self.rows.push(ToolbarFavorite {
-            favorite: FavoriteSpec { id: id.to_owned(), connection: self.connection.to_owned(),
-                title: header.title.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| id.to_owned()),
-                sql: String::from_utf8(body).map_err(|_| ReadError::Invalid)? },
-            artifact: artifact.finalize().into(), version: version.finalize().into(),
+            favorite: FavoriteSpec {
+                id: id.to_owned(),
+                connection: self.connection.to_owned(),
+                title: header
+                    .title
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| id.to_owned()),
+                sql: String::from_utf8(body).map_err(|_| ReadError::Invalid)?,
+            },
+            artifact: artifact.finalize().into(),
+            version: version.finalize().into(),
         });
         Ok(())
     }
@@ -237,10 +319,19 @@ fn read_header(read: &mut impl BufRead) -> Result<Header, ReadError> {
         }
         let mut line = Vec::new();
         let room = META_LIMIT - out.metadata.len();
-        (&mut *read).take(room as u64 + 1).read_until(b'\n', &mut line).map_err(|_| ReadError::Unavailable)?;
-        if line.len() > room { return Err(ReadError::Bounds); }
+        (&mut *read)
+            .take(room as u64 + 1)
+            .read_until(b'\n', &mut line)
+            .map_err(|_| ReadError::Unavailable)?;
+        if line.len() > room {
+            return Err(ReadError::Bounds);
+        }
         let text = std::str::from_utf8(&line).map_err(|_| ReadError::Invalid)?;
-        let source = if first { text.strip_prefix('\u{feff}').unwrap_or(text) } else { text };
+        let source = if first {
+            text.strip_prefix('\u{feff}').unwrap_or(text)
+        } else {
+            text
+        };
         match parse_metadata_line(source) {
             Some((key, value)) => {
                 match key.as_str() {
@@ -267,7 +358,8 @@ mod tests {
 
     #[test]
     fn metadata_probe_matches_existing_bom_crlf_and_last_field_behavior() {
-        let bytes = "\u{feff}-- connectionId: other\r\n-- connectionId: own\r\n-- title: Test\r\nSELECT 1;";
+        let bytes =
+            "\u{feff}-- connectionId: other\r\n-- connectionId: own\r\n-- title: Test\r\nSELECT 1;";
         let mut cursor = Cursor::new(bytes.as_bytes());
         let header = read_header(&mut cursor).unwrap();
         assert_eq!(header.connection.as_deref(), Some("own"));

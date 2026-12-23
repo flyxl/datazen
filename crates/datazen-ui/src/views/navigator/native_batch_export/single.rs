@@ -4,8 +4,11 @@ use std::rc::Rc;
 use std::sync::{atomic::Ordering, mpsc::TryRecvError};
 
 use datazen_ui_api::{
-    native_batch_export::{BatchExportMode, DataFormat, Job, Outcome, OutputMode, Relation, Request, Spec},
-    native_navigator_objects::Attachment, AdapterJob, NativeStructureTarget, TableStructure,
+    native_batch_export::{
+        BatchExportMode, DataFormat, Job, Outcome, OutputMode, Relation, Request, Spec,
+    },
+    native_navigator_objects::Attachment,
+    AdapterJob, NativeStructureTarget, TableStructure,
 };
 use rune::{El, FileDialogOptions, FileDialogResult, Tx};
 
@@ -13,7 +16,9 @@ use crate::{
     components::connection::batch_export_dialog::DataExportCapability,
     components::export::export_column_picker::{ExportColumnPicker, ExportColumnPickerColumn},
     i18n::t,
-    views::export_dialog::{self as dialog, ExportAction, ExportColumn, ExportResult, ExportScope, ExportVm},
+    views::export_dialog::{
+        self as dialog, ExportAction, ExportColumn, ExportResult, ExportScope, ExportVm,
+    },
     AppState,
 };
 
@@ -44,9 +49,15 @@ fn attached(state: &AppState, target: &NativeStructureTarget) -> Option<Attachme
     let owner = super::owner(state)?;
     (owner.connection == target.connection
         && owner.generation == target.session
-        && state.desktop_catalog.as_ref().is_some_and(|catalog| target.is_present_in(catalog))
+        && state
+            .desktop_catalog
+            .as_ref()
+            .is_some_and(|catalog| target.is_present_in(catalog))
         && crate::views::navigator_saved_object_filter::shows_relation(
-            state, &target.database, &target.schema, &target.table,
+            state,
+            &target.database,
+            &target.schema,
+            &target.table,
         ))
     .then_some(owner)
 }
@@ -59,11 +70,18 @@ pub(crate) fn active(state: &AppState) -> bool {
     state.navigator_single_export.origin.is_some()
 }
 
-pub(crate) fn open(state: &mut AppState, target: NativeStructureTarget, opener: String, tx: &mut Tx) {
+pub(crate) fn open(
+    state: &mut AppState,
+    target: NativeStructureTarget,
+    opener: String,
+    tx: &mut Tx,
+) {
     if active(state) || super::active(state) {
         return;
     }
-    let Some(owner) = attached(state, &target) else { return };
+    let Some(owner) = attached(state, &target) else {
+        return;
+    };
     let generation = state.next_structure_generation();
     let table_name = target.table.clone();
     let started = state.desktop.begin_job(AdapterJob::ReadBoundStructure {
@@ -79,10 +97,20 @@ pub(crate) fn open(state: &mut AppState, target: NativeStructureTarget, opener: 
             navigator: true,
             capability: DataExportCapability::FullTable,
             scope: ExportScope::EntireTable,
-            error: if started { String::new() } else { label(state, "common.loadTableStructureFailed") },
+            error: if started {
+                String::new()
+            } else {
+                label(state, "common.loadTableStructureFailed")
+            },
             ..Default::default()
         },
-        origin: Some(Origin { target, owner, generation, opener, keyboard }),
+        origin: Some(Origin {
+            target,
+            owner,
+            generation,
+            opener,
+            keyboard,
+        }),
         job: None,
     };
     tx.focus(CLOSE, keyboard);
@@ -94,9 +122,14 @@ pub(crate) fn receive_structure(
     target: &NativeStructureTarget,
     result: &Result<TableStructure, String>,
 ) -> bool {
-    let Some(origin) = state.navigator_single_export.origin.as_ref()
+    let Some(origin) = state
+        .navigator_single_export
+        .origin
+        .as_ref()
         .filter(|origin| origin.generation == generation && &origin.target == target)
-    else { return false };
+    else {
+        return false;
+    };
     if attached(state, target).as_ref() != Some(&origin.owner) {
         return true;
     }
@@ -104,11 +137,15 @@ pub(crate) fn receive_structure(
     let form = &mut state.navigator_single_export.form;
     match result {
         Ok(structure) if !structure.columns.is_empty() && structure.column_error.is_none() => {
-            form.columns = structure.columns.iter().map(|column| ExportColumn {
-                name: column.name.clone(),
-                data_type: column.sql_type.clone(),
-                is_primary_key: structure.primary_keys.contains(&column.name),
-            }).collect();
+            form.columns = structure
+                .columns
+                .iter()
+                .map(|column| ExportColumn {
+                    name: column.name.clone(),
+                    data_type: column.sql_type.clone(),
+                    is_primary_key: structure.primary_keys.contains(&column.name),
+                })
+                .collect();
             form.reset_on_open();
         }
         _ => form.error = error,
@@ -119,16 +156,26 @@ pub(crate) fn receive_structure(
 fn open_path(state: &mut AppState, tx: &mut Tx) {
     let slot = &state.navigator_single_export;
     let Some(origin) = &slot.origin else { return };
-    if slot.form.export_disabled() || attached(state, &origin.target).as_ref() != Some(&origin.owner) {
+    if slot.form.export_disabled()
+        || attached(state, &origin.target).as_ref() != Some(&origin.owner)
+    {
         return;
     }
     let form = &slot.form;
     let spec = Spec {
         owner: origin.owner.clone(),
         database: origin.target.database.clone(),
-        tables: vec![Relation { schema: origin.target.schema.clone(), name: origin.target.table.clone() }],
-        columns: Some(form.columns.iter().filter(|c| form.selected_cols.contains(&c.name))
-            .map(|c| c.name.clone()).collect()),
+        tables: vec![Relation {
+            schema: origin.target.schema.clone(),
+            name: origin.target.table.clone(),
+        }],
+        columns: Some(
+            form.columns
+                .iter()
+                .filter(|c| form.selected_cols.contains(&c.name))
+                .map(|c| c.name.clone())
+                .collect(),
+        ),
         mode: BatchExportMode::DataOnly,
         format: form.format,
         output: OutputMode::Single,
@@ -147,21 +194,37 @@ fn open_path(state: &mut AppState, tx: &mut Tx) {
             title: label(state, "common.exportData"),
             file_name: Some(destination.file_name),
             ..Default::default()
-        }.filter(spec.format.label(), &[destination.extension]),
+        }
+        .filter(spec.format.label(), &[destination.extension]),
         move |state, result, tx| picked(state, generation, spec, result, tx),
     );
 }
 
-fn picked(state: &mut AppState, generation: u32, spec: Spec, result: FileDialogResult, tx: &mut Tx) {
-    if !state.navigator_single_export.origin.as_ref().is_some_and(|origin|
-        origin.generation == generation && attached(state, &origin.target).as_ref() == Some(&spec.owner)
-    ) {
+fn picked(
+    state: &mut AppState,
+    generation: u32,
+    spec: Spec,
+    result: FileDialogResult,
+    tx: &mut Tx,
+) {
+    if !state
+        .navigator_single_export
+        .origin
+        .as_ref()
+        .is_some_and(|origin| {
+            origin.generation == generation
+                && attached(state, &origin.target).as_ref() == Some(&spec.owner)
+        })
+    {
         return;
     }
     let outcome = match result {
         Ok(None) => ExportResult::Cancelled,
         Err(_) => ExportResult::Failed(label(state, "common.exportFailed")),
-        Ok(Some(path)) => match state.desktop.begin_native_batch_export(Request { spec, path }) {
+        Ok(Some(path)) => match state
+            .desktop
+            .begin_native_batch_export(Request { spec, path })
+        {
             Ok(job) => {
                 state.navigator_single_export.job = Some(job);
                 tx.return_focus(CANCEL_EXPORT, true);
@@ -181,7 +244,9 @@ fn finish(state: &mut AppState, result: ExportResult, tx: &mut Tx) {
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let slot = &state.navigator_single_export;
-    let Some(origin) = &slot.origin else { return false };
+    let Some(origin) = &slot.origin else {
+        return false;
+    };
     if attached(state, &origin.target).as_ref() != Some(&origin.owner) {
         if let Some(job) = &slot.job {
             job.cancel.store(true, Ordering::SeqCst);
@@ -193,9 +258,13 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     while job.progress.try_recv().is_ok() {}
     let result = match job.result.try_recv() {
         Ok(Outcome::Saved) => ExportResult::Success,
-        Ok(Outcome::Aborted) => ExportResult::Aborted { partial_deleted: true },
+        Ok(Outcome::Aborted) => ExportResult::Aborted {
+            partial_deleted: true,
+        },
         Ok(Outcome::Failed(error)) => ExportResult::Failed(error),
-        Err(TryRecvError::Disconnected) => ExportResult::Failed(label(state, "common.exportFailed")),
+        Err(TryRecvError::Disconnected) => {
+            ExportResult::Failed(label(state, "common.exportFailed"))
+        }
         Err(TryRecvError::Empty) => {
             tx.wake_after(super::POLL_INTERVAL);
             return false;
@@ -238,10 +307,18 @@ fn clear_all(state: &mut AppState) {
 
 fn toggle(state: &mut AppState, column: String) {
     let form = &mut state.navigator_single_export.form;
-    if !form.exporting && form.columns.iter().any(|candidate| candidate.name == column) {
+    if !form.exporting
+        && form
+            .columns
+            .iter()
+            .any(|candidate| candidate.name == column)
+    {
         form.toggle_column(&column);
-        if form.format == DataFormat::SqlUpdate && !form.columns.iter()
-            .any(|column| column.is_primary_key && form.selected_cols.contains(&column.name))
+        if form.format == DataFormat::SqlUpdate
+            && !form
+                .columns
+                .iter()
+                .any(|column| column.is_primary_key && form.selected_cols.contains(&column.name))
         {
             form.format = DataFormat::Csv;
         }
@@ -254,7 +331,10 @@ fn footer_action(state: &mut AppState, action: ExportAction, tx: &mut Tx) {
         ExportAction::Close if !slot.form.exporting => {
             if let Some(origin) = slot.origin.take() {
                 *slot = SingleExport::default();
-                tx.return_focus(origin.opener, origin.keyboard || tx.by_keys() || tx.focus_visible());
+                tx.return_focus(
+                    origin.opener,
+                    origin.keyboard || tx.by_keys() || tx.focus_visible(),
+                );
             }
         }
         ExportAction::Export => open_path(state, tx),
@@ -270,14 +350,41 @@ fn footer_action(state: &mut AppState, action: ExportAction, tx: &mut Tx) {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let form = &state.navigator_single_export.form;
-    let columns = form.columns.iter().map(|column| {
-        let choice = ExportColumnPickerColumn::new(&column.name).with_type(&column.data_type);
-        if column.is_primary_key { choice.primary_key() } else { choice }
-    }).collect();
+    let columns = form
+        .columns
+        .iter()
+        .map(|column| {
+            let choice = ExportColumnPickerColumn::new(&column.name).with_type(&column.data_type);
+            if column.is_primary_key {
+                choice.primary_key()
+            } else {
+                choice
+            }
+        })
+        .collect();
     let picker = ExportColumnPicker::new(
-        columns, |state: &AppState, name| state.navigator_single_export.form.selected_cols.iter()
-            .any(|selected| selected == name),
-        toggle, select_all, clear_all, select_all,
-    ).key(format!("{}-columns", dialog::ROOT)).build(state, dark);
-    dialog::build_tx(form, Some(Rc::new(form_action)), Some(Rc::new(footer_action)), Some(picker), dark, layer);
+        columns,
+        |state: &AppState, name| {
+            state
+                .navigator_single_export
+                .form
+                .selected_cols
+                .iter()
+                .any(|selected| selected == name)
+        },
+        toggle,
+        select_all,
+        clear_all,
+        select_all,
+    )
+    .key(format!("{}-columns", dialog::ROOT))
+    .build(state, dark);
+    dialog::build_tx(
+        form,
+        Some(Rc::new(form_action)),
+        Some(Rc::new(footer_action)),
+        Some(picker),
+        dark,
+        layer,
+    );
 }

@@ -316,6 +316,34 @@ pub fn redact_paths_for_ipc(input: &str) -> String {
         .into_owned()
 }
 
+/// Safe bounded diagnostic text for a public UI / IPC error surface.
+///
+/// Driver errors are useful to users, but must not carry credentials or
+/// absolute local paths across the host boundary. Keep this sanitizer shared
+/// by desktop forms so the same failed query is presented consistently.
+pub fn safe_message(input: &str) -> String {
+    let mut message = redact_secrets_for_log(input);
+    let Ok(secret_pattern) = regex::Regex::new(
+        r#"(?i)\b(password|passwd|pwd|token|access_token|api_key|apikey|secret)\s*[=:]\s*(?:'[^']*'|\"[^\"]*\"|[^\s;,]+)"#,
+    ) else {
+        return "Database execution failed".into();
+    };
+    let Ok(path_pattern) = regex::Regex::new(
+        r#"(?m)(^|[\s('"=])((?:[A-Za-z]:[\\/]|/)(?:[^\s'"<>:]+[\\/])+[^\s'"<>:]*)"#,
+    ) else {
+        return "Database execution failed".into();
+    };
+    message = secret_pattern
+        .replace_all(&message, "[redacted]")
+        .into_owned();
+    message = path_pattern
+        .replace_all(&message, |captures: &regex::Captures<'_>| {
+            format!("{}[redacted]", &captures[1])
+        })
+        .into_owned();
+    message.chars().take(4096).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,5 +616,22 @@ mod tests {
         assert!(!both.contains("/Users/alice"), "{both}");
         assert!(both.contains("mysql://***@127.0.0.1:3306/app"), "{both}");
         assert!(both.contains("app.db"), "{both}");
+    }
+
+    #[test]
+    fn safe_message_redacts_plain_credentials_urls_and_absolute_paths() {
+        let raw = "relation missing; password=hunter2; token: 'abc'; mysql://root:s3cret@db/app; /Users/alice/private/db.sqlite";
+        let safe = safe_message(raw);
+        for secret in ["hunter2", "abc", "s3cret", "/Users/alice/private"] {
+            assert!(!safe.contains(secret), "{safe}");
+        }
+        assert!(safe.contains("relation missing"), "{safe}");
+        assert!(safe.contains("mysql://***@db/app"), "{safe}");
+    }
+
+    #[test]
+    fn safe_message_bounds_diagnostics() {
+        let raw = "x".repeat(5000);
+        assert_eq!(safe_message(&raw).chars().count(), 4096);
     }
 }

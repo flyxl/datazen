@@ -20,10 +20,14 @@ async function launchRune(start: () => void): Promise<void> {
       listener.abort();
       reject(new Error('Rune UI did not render a frame. Check your browser’s WebGPU support.'));
     }, 20_000);
-    document.addEventListener('runepresent', () => {
-      window.clearTimeout(timeout);
-      resolve();
-    }, { once: true, signal: listener.signal });
+    document.addEventListener(
+      'runepresent',
+      () => {
+        window.clearTimeout(timeout);
+        resolve();
+      },
+      { once: true, signal: listener.signal },
+    );
     try {
       start();
     } catch (error) {
@@ -54,20 +58,24 @@ export async function startRuneUi(): Promise<void> {
     if (!root) return;
 
     const panel = document.createElement('main');
-    panel.className = 'flex h-full min-h-0 flex-col items-center justify-center gap-3 p-8 text-center';
+    panel.className =
+      'flex h-full min-h-0 flex-col items-center justify-center gap-3 p-8 text-center';
 
     const title = document.createElement('h1');
     title.className = 'text-xl font-semibold';
     title.textContent = 'Rune UI could not start';
 
     const detail = document.createElement('p');
-    detail.className = 'max-w-xl text-sm text-muted-foreground';
+    detail.className = 'max-w-xl text-sm text-fg-muted';
     const authRequired = error instanceof ApiError && error.code === 'Unauthenticated';
-    detail.textContent = error instanceof ApiError
-      ? authRequired
-        ? 'Sign in to DataZen Server, then open Rune Web again.'
-        : `DataZen Server could not start the session (${error.code}).`
-      : error instanceof Error ? error.message : 'Rune UI could not start.';
+    detail.textContent =
+      error instanceof ApiError
+        ? authRequired
+          ? 'Sign in to DataZen Server, then open Rune Web again.'
+          : `DataZen Server could not start the session (${error.code}).`
+        : error instanceof Error
+          ? error.message
+          : 'Rune UI could not start.';
 
     panel.append(title, detail);
     if (authRequired) {

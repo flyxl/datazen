@@ -47,7 +47,7 @@
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::commands::transfer::{TransferJob, TransferPreview};
 use crate::views::data_transfer::data_transfer_attached_jobs::JobState;
@@ -193,10 +193,7 @@ impl TransferJobMethod {
 /// `prepare(request)` — admits the plan, freezes evidence, returns
 /// the plan digest to spend.
 pub fn prepare_request(request: &TransferPrepareJobRequest) -> (TransferJobMethod, Value) {
-    (
-        TransferJobMethod::Prepare,
-        json!({ "request": request }),
-    )
+    (TransferJobMethod::Prepare, json!({ "request": request }))
 }
 
 /// `apply(request)` — one planId, one Job, one idempotent write
@@ -216,10 +213,7 @@ pub fn get_job_request(job_id: &str) -> (TransferJobMethod, Value) {
 /// restitch is the host's decode seam (the details' `job` field
 /// carries the parsed view).
 pub fn get_details_request(job_id: &str) -> (TransferJobMethod, Value) {
-    (
-        TransferJobMethod::GetDetails,
-        json!({ "jobId": job_id }),
-    )
+    (TransferJobMethod::GetDetails, json!({ "jobId": job_id }))
 }
 
 /// `listJobs(filter = {})` — Job projections for window hydration
@@ -245,12 +239,24 @@ mod tests {
 
     #[test]
     fn the_wire_names_are_the_job_commands() {
-        assert_eq!(TransferJobMethod::Prepare.wire_name(), "prepare_data_transfer_job");
-        assert_eq!(TransferJobMethod::Apply.wire_name(), "apply_data_transfer_job");
+        assert_eq!(
+            TransferJobMethod::Prepare.wire_name(),
+            "prepare_data_transfer_job"
+        );
+        assert_eq!(
+            TransferJobMethod::Apply.wire_name(),
+            "apply_data_transfer_job"
+        );
         assert_eq!(TransferJobMethod::GetJob.wire_name(), "get_job");
-        assert_eq!(TransferJobMethod::GetDetails.wire_name(), "get_transfer_job_details");
+        assert_eq!(
+            TransferJobMethod::GetDetails.wire_name(),
+            "get_transfer_job_details"
+        );
         assert_eq!(TransferJobMethod::ListJobs.wire_name(), "list_jobs");
-        assert_eq!(TransferJobMethod::Cancel.wire_name(), "cancel_data_transfer");
+        assert_eq!(
+            TransferJobMethod::Cancel.wire_name(),
+            "cancel_data_transfer"
+        );
     }
 
     #[test]
@@ -259,7 +265,10 @@ mod tests {
         let scope = local_backend_scope();
         assert_eq!(scope.source_backend_scope, "local-desktop-backend");
         assert_eq!(scope.target_backend_scope, "local-desktop-backend");
-        assert!(scope.profile_backend_scopes.is_empty(), "no invented profile scopes");
+        assert!(
+            scope.profile_backend_scopes.is_empty(),
+            "no invented profile scopes"
+        );
         // The wire spelling.
         let wire = serde_json::to_value(&scope).unwrap();
         assert_eq!(wire["sourceBackendScope"], "local-desktop-backend");
@@ -289,7 +298,9 @@ mod tests {
         };
         let (_, payload) = prepare_request(&request);
         assert!(payload["request"]["job"]["source"]["dbSessionId"] == "s1");
-        assert!(payload["request"]["backendScope"]["sourceBackendScope"] == "local-desktop-backend");
+        assert!(
+            payload["request"]["backendScope"]["sourceBackendScope"] == "local-desktop-backend"
+        );
         // The optional key stays absent without one.
         assert!(payload["request"].get("idempotencyKey").is_none());
         // With one it rides.

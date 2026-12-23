@@ -497,10 +497,7 @@ fn matches_hint_name(type_name: &str, name: &str) -> bool {
 ///
 /// Evaluation order: driver `overrides`, driver `enum_types`, the shared
 /// table, then `unknown`.
-pub fn resolve_cell_type(
-    data_type: Option<&str>,
-    hints: Option<&CellTypeHints>,
-) -> CellType {
+pub fn resolve_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHints>) -> CellType {
     let type_name = normalize_type_name(data_type);
     if type_name.is_empty() {
         return Unknown;
@@ -559,10 +556,7 @@ pub fn is_zoned_cell_type(data_type: &str) -> bool {
 
 /// Canonical zoned check: built-in names plus the driver's `zoned_types`.
 /// Prefer this over [`is_zoned_cell_type`] whenever hints are available.
-pub fn is_zoned_cell_type_with_hints(
-    data_type: &str,
-    hints: Option<&CellTypeHints>,
-) -> bool {
+pub fn is_zoned_cell_type_with_hints(data_type: &str, hints: Option<&CellTypeHints>) -> bool {
     if is_zoned_cell_type(data_type) {
         return true;
     }
@@ -579,10 +573,7 @@ pub fn is_zoned_cell_type_with_hints(
 
 /// Whether the driver declared this column type as not writable in place.
 /// Only the driver can answer this, so there is no shared default.
-pub fn is_read_only_cell_type(
-    data_type: Option<&str>,
-    hints: Option<&CellTypeHints>,
-) -> bool {
+pub fn is_read_only_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHints>) -> bool {
     let type_name = normalize_type_name(data_type);
     if type_name.is_empty() {
         return false;

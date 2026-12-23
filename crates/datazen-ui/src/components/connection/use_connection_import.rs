@@ -115,9 +115,7 @@ impl ImportState {
 
     /// React `selectedFile ? importFilePasswordPolicy(selectedFile) : null`.
     pub fn import_password_policy(&self) -> Option<PasswordPolicy> {
-        self.selected_file
-            .as_deref()
-            .map(PasswordPolicy::from_path)
+        self.selected_file.as_deref().map(PasswordPolicy::from_path)
     }
 
     /// React `primaryActionLabel`: choose a file until one is selected in the
@@ -177,11 +175,7 @@ impl ImportState {
     // --- transitions --------------------------------------------------------
 
     /// Drive the machine with one host answer or user intent.
-    pub fn step(
-        &mut self,
-        input: ImportInput,
-        strings: &ImportStrings,
-    ) -> ImportStep {
+    pub fn step(&mut self, input: ImportInput, strings: &ImportStrings) -> ImportStep {
         let mut effects = Vec::new();
         let mut events = Vec::new();
         match input {
@@ -212,7 +206,11 @@ impl ImportState {
                     }
                 }
             }
-            ImportInput::Detected { path, found, generation } => {
+            ImportInput::Detected {
+                path,
+                found,
+                generation,
+            } => {
                 if generation != self.generation {
                     return ImportStep::empty();
                 }
@@ -270,13 +268,14 @@ impl ImportState {
             }
             ImportInput::Submit => {
                 self.local_error.clear();
-                if self.app_import()
-                    && self.data_path.trim().is_empty()
-                    && !self.path_found
-                {
+                if self.app_import() && self.data_path.trim().is_empty() && !self.path_found {
                     self.local_error = strings.path_required.clone();
                     events.push(ImportEvent::Error(strings.path_required.clone()));
-                    return ImportStep { effects, events, outcome: None };
+                    return ImportStep {
+                        effects,
+                        events,
+                        outcome: None,
+                    };
                 }
                 self.submitting = true;
                 if self.app_import() {
@@ -319,7 +318,11 @@ impl ImportState {
                 events.extend(step_events);
             }
         }
-        ImportStep { effects, events, outcome: None }
+        ImportStep {
+            effects,
+            events,
+            outcome: None,
+        }
     }
 }
 

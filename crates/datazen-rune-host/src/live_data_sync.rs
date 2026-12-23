@@ -1,21 +1,26 @@
 //! Detached Data Sync comparison, review and durable application.
 #[path = "live_data_sync/apply.rs"]
 mod apply;
+pub(super) use apply::recent_apply_jobs;
 #[path = "live_data_sync/compare.rs"]
 mod compare;
+#[path = "live_data_sync/prepare.rs"]
+mod prepare;
+#[path = "live_data_sync/read_side.rs"]
+mod read_side;
 #[path = "live_data_sync/scope.rs"]
 pub(super) mod scope;
 
 use std::{
     collections::HashSet,
     sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
 
-use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use datazen::{
     connection::application::ConnectionService,
     execution::{
@@ -25,26 +30,27 @@ use datazen::{
     history::HistoryService,
     jobs::JobHost,
     migration::data_sync::{
-        ChangeOperation, ConflictPolicy, Endpoint, LargeValueMode, RowChange, SyncOptions, SyncSourceFilter,
-        TableChangeSet, TableMapping, TableResult,
-        api::{WriteSqlContext, append_bounded_preview_statement, generate_write_sql_for_table},
+        api::{append_bounded_preview_statement, generate_write_sql_for_table, WriteSqlContext},
         job::artifact::{
-            ChangeBlock, ChangeSetArtifact, ColumnMeta, RelationIdentity, TableMeta,
-            structure_fingerprint,
+            structure_fingerprint, ChangeBlock, ChangeSetArtifact, ColumnMeta, RelationIdentity,
+            TableMeta,
         },
+        ChangeOperation, ConflictPolicy, Endpoint, LargeValueMode, RowChange, SyncOptions,
+        SyncSourceFilter, TableChangeSet, TableMapping, TableResult,
     },
 };
 use datazen_driver_api::{
     DatabaseDriver, LegacySqlDialect, SyncSourceAdapter, SyncTargetAdapter, TableSchema, Value,
 };
 use datazen_ui_api::{
-    DataSyncRowChange,
     native_data_sync::{
-        Comparison, Operation, PAGE_SIZE, Page, Preview, Request, Response, ReviewRow, TablePair,
-        TableSummary,
+        Comparison, Operation, Page, Preview, Request, Response, ReviewRow, TablePair,
+        TableSummary, PAGE_SIZE,
     },
     native_migration_profiles as profile,
     native_transfer::TransferEndpoint,
+    native_transfer_scope::SourceSelection,
+    DataSyncRowChange,
 };
 
 pub(super) use apply::{jobs_host, jobs_lock};
@@ -117,14 +123,39 @@ impl Session {
 
     pub(super) async fn run(
         &self,
-        registry: &DriverRegistry,
+        registry: &Arc<DriverRegistry>,
         ports: &ExecutionPorts<'_>,
         request: Request,
         cancelled: Arc<AtomicBool>,
+        progress: &(dyn Fn(datazen_ui_api::native_data_sync::ApplyJobReceipt) + Sync),
     ) -> Result<Response, String> {
         match request {
-            Request::InspectTable { source, target, table } => {
-                let metadata = compare::inspect_table(ports.connections, registry, &source, &target, table).await?;
+            Request::InspectMappings {
+                source,
+                target,
+                tables,
+            } => {
+                let mappings = compare::inspect_mappings(
+                    ports.connections,
+                    registry,
+                    &source,
+                    &target,
+                    tables,
+                )
+                .await?;
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(CANCELLED.into());
+                }
+                Ok(Response::InspectedMappings(mappings))
+            }
+            Request::InspectTable {
+                source,
+                target,
+                table,
+            } => {
+                let metadata =
+                    compare::inspect_table(ports.connections, registry, &source, &target, table)
+                        .await?;
                 if cancelled.load(Ordering::Acquire) {
                     return Err(CANCELLED.into());
                 }
@@ -140,17 +171,36 @@ impl Session {
                 if cancelled.load(Ordering::Acquire) {
                     return Err(CANCELLED.into());
                 }
-                let mut plan = compare::run(
-                    ports.connections,
-                    registry,
-                    source,
-                    target,
-                    tables,
-                    scopes,
-                    core_options(options),
-                    Arc::clone(&cancelled),
-                )
-                .await?;
+                let options = core_options(options);
+                let mut plan = if let Some(jobs) = ports.jobs {
+                    prepare::run(
+                        jobs,
+                        ports.connections,
+                        registry,
+                        prepare::Input {
+                            source,
+                            target,
+                            tables,
+                            scopes,
+                            options,
+                        },
+                        &cancelled,
+                        progress,
+                    )
+                    .await?
+                } else {
+                    compare::run(
+                        ports.connections,
+                        registry,
+                        source,
+                        target,
+                        tables,
+                        scopes,
+                        options,
+                        Arc::clone(&cancelled),
+                    )
+                    .await?
+                };
                 if plan.apply_unavailable.is_none() && ports.jobs.is_none() {
                     plan.apply_unavailable = Some(JOBS_UNAVAILABLE);
                 }
@@ -167,7 +217,16 @@ impl Session {
                 review,
                 confirm_delete,
             } => {
-                let result = self.apply(ports, &review, confirm_delete, &cancelled).await;
+                let result = self
+                    .apply(
+                        registry,
+                        ports,
+                        &review,
+                        confirm_delete,
+                        &cancelled,
+                        progress,
+                    )
+                    .await;
                 if let Ok(mut state) = self.state.lock() {
                     state.applying = None;
                 }
@@ -184,12 +243,14 @@ impl Session {
     }
     async fn apply(
         &self,
+        registry: &Arc<DriverRegistry>,
         ports: &ExecutionPorts<'_>,
         review: &str,
         confirm_delete: bool,
         cancelled: &Arc<AtomicBool>,
+        progress: &(dyn Fn(datazen_ui_api::native_data_sync::ApplyJobReceipt) + Sync),
     ) -> Result<datazen_ui_api::native_data_sync::ApplyResult, String> {
-        let reviewed = {
+        let (reviewed, tables, scopes) = {
             let mut state = self.state.lock().map_err(|_| EXPIRED)?;
             if !state
                 .applying
@@ -200,22 +261,87 @@ impl Session {
             }
             let plan = state.active()?;
             let reviewed = plan.reviewed_apply(review, confirm_delete)?;
+            // Match React's post-apply compare: keep only matched table pairs
+            // represented by the reviewed changes. `ComparedTable.selection`
+            // is a source-filter scope, so the reviewed blocks are the source
+            // of truth for which tables the user actually selected.
+            let selected_tables: HashSet<_> = reviewed
+                .selection
+                .iter()
+                .map(|block| (block.source_table.clone(), block.relation.table.clone()))
+                .collect();
+            let mut scopes = std::collections::BTreeMap::new();
+            let tables = plan
+                .tables
+                .iter()
+                .filter_map(|table| {
+                    let source_table = table.result.source_table.clone();
+                    let target_table = table.result.target_table.clone();
+                    if !selected_tables.contains(&(source_table.clone(), target_table.clone())) {
+                        return None;
+                    }
+                    if let Some(scope) = table.selection.clone() {
+                        scopes.insert(source_table.clone(), scope);
+                    }
+                    Some(TablePair {
+                        source_table,
+                        target_table,
+                    })
+                })
+                .collect();
             state.plan = None;
-            reviewed
+            (reviewed, tables, scopes)
         };
         if cancelled.load(Ordering::Acquire) {
             return Err("Data Sync Apply cancelled before starting.".into());
         }
         let jobs = ports.jobs.ok_or(JOBS_UNAVAILABLE)?;
-        apply::run(
+        let source = reviewed.source.clone();
+        let target = reviewed.target.clone();
+        let options = reviewed.options.clone();
+        let mut result = apply::run(
             ports.connections,
             ports.runtime,
             jobs,
             ports.history,
             reviewed,
             cancelled,
+            progress,
         )
-        .await
+        .await?;
+        if let Some(job) = &result.job {
+            progress(job.clone());
+        }
+        if matches!(
+            result.outcome,
+            datazen_ui_api::DataSyncExecutionOutcome::Committed
+                | datazen_ui_api::DataSyncExecutionOutcome::RolledBack
+                | datazen_ui_api::DataSyncExecutionOutcome::PartiallyApplied
+        ) {
+            // The React flow performs a read-only compare after every
+            // definitive apply outcome, including a cancelled apply. The
+            // apply token has served its purpose here; use a fresh token so
+            // cancellation does not suppress the result summary.
+            let recompare_cancelled = AtomicBool::new(false);
+            result.remaining = prepare::run(
+                jobs,
+                ports.connections,
+                registry,
+                prepare::Input {
+                    source,
+                    target,
+                    tables,
+                    scopes,
+                    options,
+                },
+                &recompare_cancelled,
+                progress,
+            )
+            .await
+            .ok()
+            .map(|plan| plan.comparison());
+        }
+        Ok(result)
     }
 }
 
@@ -256,6 +382,7 @@ impl Selection {
 
 struct ComparedTable {
     scope: Option<SyncSourceFilter>,
+    selection: Option<SourceSelection>,
     result: TableResult,
     source_schema: TableSchema,
     target_schema: TableSchema,
@@ -275,6 +402,7 @@ struct Plan {
     target_writer: Arc<dyn SyncTargetAdapter>,
     options: SyncOptions,
     tables: Vec<ComparedTable>,
+    incompatible: Vec<(TablePair, Option<SourceSelection>)>,
     apply_unavailable: Option<&'static str>,
     review: Option<Review>,
 }
@@ -298,6 +426,7 @@ impl Plan {
         target_writer: Arc<dyn SyncTargetAdapter>,
         options: SyncOptions,
         tables: Vec<ComparedTable>,
+        incompatible: Vec<(TablePair, Option<SourceSelection>)>,
         apply_unavailable: Option<&'static str>,
     ) -> Self {
         Self {
@@ -313,6 +442,7 @@ impl Plan {
             target_writer,
             options,
             tables,
+            incompatible,
             apply_unavailable,
             review: None,
         }
@@ -350,6 +480,11 @@ impl Plan {
         Comparison {
             plan: self.id.clone(),
             tables,
+            incompatible: self
+                .incompatible
+                .iter()
+                .map(|(table, _)| table.clone())
+                .collect(),
             default_rows,
             apply_unavailable: self.apply_unavailable.map(str::to_owned),
         }

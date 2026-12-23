@@ -12,7 +12,7 @@
 | origin 通道（驱动自述来源 → 逐列可写 → 预览 → 提交）**被常量关闭** | `src/lib/resultEditability.ts` 的 `RESULT_ORIGIN_WRITE_BACK_ENABLED = false` |
 | 来源判定 `resolve_result_origin` 仍然每次都调，但它的肯定答复**不能**授予写权限；它只能「拒绝」和「解释」 | `crates/datazen-desktop/src/commands/result_origin.rs`、`src/lib/resultEditability.ts` 的 `resolveResultWriteBack` |
 | 「写到的还是不是原来那张表」由**写入前**的关系重比保证，不由 `WriteTarget` 保证 | `crates/datazen-desktop/src/commands/result_write.rs`、`crates/datazen/src/table_editing/result_edit/mod.rs` 的 `WriteTarget` 文档注释 |
-| 一次执行只能改**一格**；改完必须重跑查询才能再改 | `src/stores/panelStore.ts` 的 `updateResultCell` 末尾 `runtimeBinding: null` |
+| 每条后端提交请求只能改**一格**；同一活绑定可继续编辑，直到会话/目标/配置失效 | `src/stores/panelStore.ts` 的 `updateResultCells`；QueryPanel 会话同步时校验并清除陈旧绑定 |
 | 判定与写入**都没有**「批量」形态：请求里的 `row_count` 必须是 1 | `crates/datazen/src/table_editing/result_edit/mod.rs` 的 `validate_result_cell_request` |
 
 ## 2. 两条通道
@@ -23,7 +23,8 @@
 
 1. 执行语句时，宿主随执行做一次映射探测（`mapping_probe`）；`verified_source` 拿这份探测结果与本次执行的观测上下文比对。
 2. 探测成功且**逐列对齐**时（`verify_result_mapping`，`crates/datazen-desktop/src/commands/result_mapping.rs`），`verified_source(...)` 返回 `StatementResultSource`：`execution_id`、`statement_index`、`context`、`relation`、`writable_mapping: Verified`。这条 source 随语句元数据一起发给前端。
-3. 前端把 `writableMapping === 'verified'` 与 `runtimeBinding` 一起当作「这一页可能能写」。两者缺一即只读。
+3. 前端把 `writableMapping === 'verified'` 与 `runtimeBinding` 一起当作「这一页可能能写」。两者缺一即只读；QueryPanel 每次同步 live session 时还核对执行句柄、连接配置版本、来源上下文的 namespace/identity 和当前观测上下文。任一不匹配就清掉保留结果的 `runtimeBinding`，但保留结果行并将网格转为只读。
+   该比较遵循 `WriteTarget`：事务状态、autocommit 与 search path 的变化不单独令绑定失效；会话句柄、配置版本、namespace 或 effective identity 漂移会令绑定失效。宿主仍会对每次写入重新执行完整校验。
 4. 用户改一格 → `updateResultCell` → `commitQueryResultCell({ binding, statementIndex, rowIndex, column, value })`。
 5. 宿主重新走一遍判定（不信任前端的缓存判定），拼一条带主键 `WHERE` 的 `UPDATE`，执行，校验受影响行数。
 
@@ -167,13 +168,13 @@ pub struct WriteTarget {
 
 前端的对应事实：`source?.writableMapping === 'verified' && runtimeBinding != null` 才认为可能可写（`ResultTableView` 的 `legacyVerified`）。少任何一个，网格是只读的，且原因落到 `unknownOrigin`——「探测没答案」和「来源未知」在用户看来是同一件事，文案也就用同一句。
 
-## 9. 一次执行只能改一格
+## 9. 单条提交一格，活结果允许继续写
 
-写入成功后 `updateResultCell` 做的事有三件：把本地那一格改成新值、把该结果的 `runtimeBinding` 置 `null`、其余不动。
+每次 `commit_query_result_cell` 请求只包含一行一列。结果网格可以对同一执行的活绑定连续提交单格改动；成功后 `updateResultCells` 更新本地对应值并保留 `runtimeBinding`，让用户继续编辑同一结果中的其他单元格。
 
-`runtimeBinding` 为 `null` 之后，同一个结果的第二次编辑在**更早一层**就被 `updateResultCell` 自己的检查拒绝：`Result is read-only; execute the query again`（它根本不会发出 IPC）。注释写明理由是「保留的产物是不可变的」——那份执行产物仍在前端手里，但已经不再是可写目标的活绑定；重放原始 SQL 会得到一个可能指向不同数据的窗口，所以宁可要求用户重跑。
+这份绑定只在原会话仍然 attached、句柄和配置版本未变、当前确认的 namespace/identity 仍与该语句来源上下文一致时有效。会话同步发现目标切换、身份/配置变化、运行时替换或会话丢失时，会清除所有保留结果的 `runtimeBinding`。结果行仍可查看，但网格及详情抽屉转为只读并提示重跑查询；旧结果不会因切回原数据库而重新获得绑定。
 
-这条限制是**产品级**的，不是缺陷：结果网格是 SQL 执行结果的副本视图，不是可反复编辑的表编辑器。要连续编辑应当打开表数据标签页（那里有暂存、预览、指纹与批量提交）。
+宿主仍是最终守卫：即使前端还显示活绑定，`commit_query_result_cell` 也会检查原执行、资源绑定、会话上下文及关系 schema。用户需要成批提交多项表格变更时，应打开表数据标签页使用 ChangeSet 预览和提交。
 
 ## 10. 与表数据通道的边界
 
@@ -181,7 +182,7 @@ pub struct WriteTarget {
 
 | | 结果网格（窄通道） | 表数据网格 |
 |---|---|---|
-| 一次写多少 | 1 行 1 列（`row_count != 1` → `grid.result.multiRowNotAllowed`） | 一批：新增 → 更新 → 删除，同一事务 |
+| 一次写多少 | 每条请求 1 行 1 列；同一活绑定可连续提交多条单格请求 | 一批：新增 → 更新 → 删除，同一事务 |
 | 计划与预览 | 无用户可见计划；服务端即时拼 `UPDATE` | `RowChangePlan` + `fingerprint` + `previewPendingChanges` |
 | 陈旧保护 | `runtime_binding` + 会话上下文 + 写入前 schema 重比 | `grid.commit.stalePlan`（会话/指纹）、`conflictingIntents`、`affectedMismatch` |
 | 行标识 | 主键等值 `WHERE`，主键值必须非 `NULL` | 行标识锚点 + 原始值，可定位复合标识 |
@@ -191,7 +192,7 @@ pub struct WriteTarget {
 
 ## 11. 契约级限制清单
 
-- **没有批量写**：`validate_result_cell_request` 对 `row_count != 1` 直接拒绝；`build_result_cell_change_plan` 只产出单格计划。
+- **单条请求没有批量写**：`validate_result_cell_request` 对 `row_count != 1` 直接拒绝；`build_result_cell_change_plan` 只产出单格计划。前端可在同一活绑定上顺序提交多条单格请求。
 - **没有「撤销」**：写入即落地（或落在用户已开启的显式事务里）。前端没有反向语句生成器。
 - **没有 RETURNING**：结果写回是 `UPDATE`，不涉及回读新行；新行定位属于表数据网格的插入路径。
 - **主键不可改**（§4 第 11 条）。

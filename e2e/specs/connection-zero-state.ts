@@ -1,5 +1,5 @@
 /**
- * Zero-connection workspace empty state (ZERO-001 ~ ZERO-005).
+ * Zero-connection workspace empty state and connected-home evidence (ZERO-001 ~ ZERO-006).
  *
  * Replaces the retired WelcomePage suite (`welcome.ts`): with no saved
  * connections the main window now renders `ConnectionPage` directly, and the
@@ -12,11 +12,14 @@
  */
 import { CONNECT_COMMANDS, dbSessionIdOf } from '../lib/sessionId.js';
 import { expect, browser, $, $$ } from '@wdio/globals';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   closeExtraWindows,
   waitForNewConnectionDialog,
   closeNewConnectionDialogFromUi,
   clickNewConnectionSave,
+  waitForTableInSidebar,
 } from '../helpers.js';
 import { t } from '../i18n.js';
 
@@ -77,9 +80,65 @@ async function reseedE2ePgConnection() {
   });
 }
 
-describe('零连接工作区空状态 (ZERO-001 ~ ZERO-005)', () => {
+async function captureHomeEvidence(
+  stage: 'zero' | 'saved-offline' | 'connected',
+  screenshotVariable: string,
+): Promise<void> {
+  const geometry = await browser.execute(() => {
+    const rect = (element: Element | null) => {
+      if (!element) return null;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const home = document.querySelector('[data-testid="connection-workspace-home"]');
+    const card = document.querySelector<HTMLElement>('[data-testid^="home-conn-card-"]');
+    const navigatorEmptyAction = document.querySelector<HTMLElement>(
+      '[data-testid="navigator-tree"] [data-testid="new-connection-button"]',
+    );
+    const homeButton = (testId: string, fallback: string) =>
+      home?.querySelector(`[data-testid="${testId}"]`) ??
+      home?.querySelector(`[data-testid="${fallback}"]`) ??
+      null;
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      home: rect(home),
+      create: rect(homeButton('new-connection-button', 'empty-new-connection-button')),
+      import: rect(homeButton('import-connections-button', 'empty-import-connections-button')),
+      navigatorEmptyState: rect(navigatorEmptyAction?.parentElement ?? null),
+      navigatorEmptyAction: rect(navigatorEmptyAction),
+      savedList: rect(document.querySelector('[data-testid="home-connections-section"]')),
+      savedCard: rect(card),
+      connectButton: rect(card?.querySelector('[data-testid^="home-conn-connect-"]') ?? null),
+      hero: rect(home?.querySelector('[data-testid="home-hero-subtitle"]')?.parentElement ?? null),
+      connectionsSection: rect(home?.querySelector('[data-testid="home-connections-section"]')),
+      recentSection: rect(home?.querySelector('[data-testid="home-recent-queries-section"]')),
+      recentCard: rect(
+        home?.querySelector('[data-testid="home-recent-queries-section"] > div:nth-child(2)'),
+      ),
+      mcpPromo: rect(home?.querySelector('[data-testid="home-mcp-promo-bar"]')),
+      connectedBanner: rect(home?.firstElementChild?.firstElementChild ?? null),
+      quickActions: rect(
+        home?.querySelector('[data-testid="home-quick-new-query"]')?.parentElement ?? null,
+      ),
+      navigator: rect(document.querySelector('[data-testid="connection-navigator-aside"]')),
+      customerTable: rect(
+        document.querySelector(
+          '[data-testid="schema-tree-node"][data-tree-node="table"][data-item-name="customers"]',
+        ),
+      ),
+    };
+  });
+  console.log(`DB.home ${stage} geometry: ${JSON.stringify(geometry)}`);
+  const screenshot = process.env[screenshotVariable];
+  if (screenshot) {
+    fs.mkdirSync(path.dirname(screenshot), { recursive: true });
+    await browser.saveScreenshot(screenshot);
+  }
+}
+
+describe('零连接工作区空状态 (ZERO-001 ~ ZERO-006)', () => {
   let mainWindow: string;
-  const zeroConnName = 'ZERO-零连接工作区连接';
+  const zeroConnName = 'E2E saved connection';
 
   before(async () => {
     mainWindow = await browser.getWindowHandle();
@@ -88,8 +147,17 @@ describe('零连接工作区空状态 (ZERO-001 ~ ZERO-005)', () => {
     // whose wizard window replaces the main window); this suite asserts the
     // post-onboarding zero-connection workspace itself.
     const settings = await invokeBackend<Record<string, unknown>>('get_host_settings');
+    const theme =
+      typeof settings.theme === 'object' && settings.theme !== null
+        ? (settings.theme as Record<string, unknown>)
+        : {};
+    const mode = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
     await invokeBackend('save_host_settings', {
-      settings: { ...settings, onboarding: { completed: true, version: 1 } },
+      settings: {
+        ...settings,
+        onboarding: { completed: true, version: 1 },
+        theme: { ...theme, mode },
+      },
     });
     await browser.execute(() => location.reload());
     await browser.pause(1500);
@@ -134,6 +202,7 @@ describe('零连接工作区空状态 (ZERO-001 ~ ZERO-005)', () => {
     expect(body).toContain(t('connWin.home.emptyNoConnectionsHint'));
     await expect(await $('[data-testid="new-connection-button"]')).toBeDisplayed();
     await expect(await $('[data-testid="import-connections-button"]')).toBeDisplayed();
+    await captureHomeEvidence('zero', 'DATAZEN_E2E_DB_HOME_ZERO_SHOT');
   });
 
   it('ZERO-003: 空状态 CTA 打开新建连接弹窗', async () => {
@@ -161,6 +230,29 @@ describe('零连接工作区空状态 (ZERO-001 ~ ZERO-005)', () => {
     );
     await browser.switchToWindow(mainWindow);
 
+    const sharedDatabase = process.env.DATAZEN_E2E_DB_HOME_SHARED_SQLITE;
+    if (sharedDatabase) {
+      const created = (await invokeBackend<Conn[]>('get_connections')).find(
+        (connection) => connection.name === zeroConnName,
+      );
+      if (!created) throw new Error('saved connection profile was not returned by the host');
+      await invokeBackend('save_connection', {
+        config: {
+          id: created.id,
+          name: zeroConnName,
+          databaseType: 'sqlite',
+          host: '',
+          port: 0,
+          username: '',
+          password: '',
+          database: sharedDatabase,
+          sslMode: 'disable',
+        },
+      });
+      await browser.execute(() => location.reload());
+      await browser.pause(500);
+    }
+
     const nav = await $('[data-testid="workspace-nav-databases"]');
     await nav.waitForDisplayed({ timeout: 15000 });
     await expect(nav).toBeDisplayed();
@@ -176,9 +268,43 @@ describe('零连接工作区空状态 (ZERO-001 ~ ZERO-005)', () => {
       timeout: 10000,
       timeoutMsg: '等待连接列表出现超时',
     });
+    const savedCard = await $('[data-testid^="home-conn-card-"]');
+    await expect(savedCard).toBeDisplayed();
+    const savedText = await savedCard.getText();
+    expect(savedText).toContain(t('connWin.home.status.offline'));
+    await expect(await $('[data-testid^="home-conn-connect-"]')).toBeDisplayed();
+    await captureHomeEvidence('saved-offline', 'DATAZEN_E2E_DB_HOME_SAVED_OFFLINE_SHOT');
   });
 
-  it('ZERO-005: 删除最后一个连接后回到工作区空状态', async () => {
+  it('ZERO-005: 本机共享 SQLite 连接后显示已连接主页', async function () {
+    if (!process.env.DATAZEN_E2E_DB_HOME_SHARED_SQLITE) return this.skip();
+
+    const connection = (await invokeBackend<Conn[]>('get_connections')).find(
+      (item) => item.name === zeroConnName,
+    );
+    if (!connection) throw new Error('shared SQLite profile was not returned by the host');
+    await $(`[data-testid="home-conn-connect-${connection.id}"]`).click();
+    const connectedLabel = t('connWin.home.status.connected');
+    await browser.waitUntil(
+      async () =>
+        browser.execute((label: string) => {
+          const home = document.querySelector('[data-testid="connection-workspace-home"]');
+          return Boolean(
+            home?.textContent?.includes(label) &&
+              home.querySelector('[data-testid="home-quick-new-query"]'),
+          );
+        }, connectedLabel),
+      {
+        timeout: 20000,
+        interval: 100,
+        timeoutMsg: 'shared SQLite did not reach the connected home',
+      },
+    );
+    await waitForTableInSidebar('customers');
+    await captureHomeEvidence('connected', 'DATAZEN_E2E_DB_HOME_CONNECTED_SHOT');
+  });
+
+  it('ZERO-006: 删除最后一个连接后回到工作区空状态', async () => {
     const conns = await invokeBackend<Conn[]>('get_connections');
     expect(conns.length).toBeGreaterThan(0);
     for (const c of conns) {

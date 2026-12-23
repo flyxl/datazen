@@ -484,7 +484,7 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             .key(format!("data-transfer-target-select-{source}"))
             .grow(1.0)
             .min_w(0.0)
-            .child(select.build(k, layer))
+            .child(select.build(k, layer).h(37.0))
     }
 
     /// React's `w-36 shrink-0` native-type cell: `<Input
@@ -512,7 +512,10 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             format!("data-transfer-target-type-{source}"),
             edit,
             self.on_target_native_type_edit.clone(),
-            self.vm.suggested_target_type.as_deref().or(Some("VARCHAR(255)")),
+            self.vm
+                .suggested_target_type
+                .as_deref()
+                .or(Some("VARCHAR(255)")),
             TextStyle {
                 size: 11.0,
                 ..k.ty.mono

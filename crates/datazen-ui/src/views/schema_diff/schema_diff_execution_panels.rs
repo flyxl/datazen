@@ -33,7 +33,7 @@
 //!   no interaction of its own here, exactly like the React div whose only
 //!   behaviour is the attached listener).
 //! - The copy button: React `variant="secondary" size="sm"` with the lucide
-//!   Copy glyph → the kit button's default variant + Small size +
+//!   Copy glyph → the kit button's Outline variant + Small size +
 //!   [`ICON_COPY`] (the copyable-button convention).
 //!
 //! ## Keys
@@ -168,17 +168,14 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
     }
 
     /// React's `tableHasDiff` (the rail's badges; `undefined` renders none,
-/// and the compare step passes it only when diffs exist).
+    /// and the compare step passes it only when diffs exist).
     pub fn table_has_diff(mut self, map: Option<&'a HashMap<String, bool>>) -> Self {
         self.table_has_diff = map;
         self
     }
 
     /// React's `clipboardFeedback`.
-    pub fn clipboard_feedback(
-        mut self,
-        feedback: Option<SchemaDiffClipboardFeedback>,
-    ) -> Self {
+    pub fn clipboard_feedback(mut self, feedback: Option<SchemaDiffClipboardFeedback>) -> Self {
         self.clipboard_feedback = feedback;
         self
     }
@@ -317,7 +314,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
             .min_w(0.0)
             .min_h(0.0)
             .grow(1.0); // overflow-hidden -> the min-size rule + the scroll children
-        // The first-load splash: a spinner while no diff has arrived.
+                        // The first-load splash: a spinner while no diff has arrived.
         if self.loading && self.diffs.is_empty() {
             return step.child(
                 row()
@@ -325,7 +322,11 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                     .grow(1.0)
                     .center()
                     .gap(6.0) // React gap-2
-                    .child(Spinner::new("schema-diff-compare-spinner").size(SpinnerSize::Lg).build(dark))
+                    .child(
+                        Spinner::new("schema-diff-compare-spinner")
+                            .size(SpinnerSize::Lg)
+                            .build(dark),
+                    )
                     .child(
                         text(t("schemaDiff.compare").to_owned())
                             .key("schema-diff-compare-loading-text")
@@ -347,12 +348,14 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
 
         // 1) the table list rail (flex-none, pinned width) — the diff
         //    badges only exist once diffs arrived.
-        let mut rail = SchemaDiffTableListPanel::<S>::new(
-            self.selected_tables,
-            self.selected_table,
-        )
-        .width(self.table_list_width);
-        let has_diff_map = if self.diffs.is_empty() { None } else { self.table_has_diff };
+        let mut rail =
+            SchemaDiffTableListPanel::<S>::new(self.selected_tables, self.selected_table)
+                .width(self.table_list_width);
+        let has_diff_map = if self.diffs.is_empty() {
+            None
+        } else {
+            self.table_has_diff
+        };
         rail = rail.table_has_diff(has_diff_map);
         if let Some(on_select) = &self.on_select_table {
             let on_select = Rc::clone(on_select);
@@ -377,7 +380,9 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
             .grow(1.0)
             .w_full()
             .fill(k.alpha(k.c.layer_01, 0.30)) // bg-surface-alt/30
-            .scroll(ScrollSpec { stick_bottom: false });
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
         if let Some(diff) = self.selected_diff {
             let mut header = row()
                 .key("schema-diff-detail-header")
@@ -393,15 +398,14 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                     .color(k.c.text_base),
             );
             if !self.diffs.is_empty() {
-                let copied = self.clipboard_feedback
-                    == Some(SchemaDiffClipboardFeedback::Summary);
+                let copied = self.clipboard_feedback == Some(SchemaDiffClipboardFeedback::Summary);
                 let label = if copied {
                     t("common.copied").to_owned()
                 } else {
                     t("schemaDiff.copySummary").to_owned()
                 };
                 let mut copy = Button::new(label)
-                    .variant(ButtonVariant::Neutral) // React variant="secondary"
+                    .variant(ButtonVariant::Outline) // React variant="secondary"
                     .control_size(ControlSize::Small) // React size="sm"
                     .icon(&ICON_COPY);
                 if let Some(on_copy) = &self.on_copy_summary {
@@ -410,15 +414,14 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                 }
                 header = header.child(copy.build(&k).key("schema-diff-copy-summary"));
             }
-            detail = detail
-                .child(
-                    col()
-                        .key("schema-diff-detail-body")
-                        .w_full()
-                        .padding(12.0) // React p-4
-                        .child(header)
-                        .child(SchemaDiffPanel::new((*diff).clone()).build(dark)),
-                );
+            detail = detail.child(
+                col()
+                    .key("schema-diff-detail-body")
+                    .w_full()
+                    .padding(12.0) // React p-4
+                    .child(header)
+                    .child(SchemaDiffPanel::new((*diff).clone()).build(dark)),
+            );
         } else {
             detail = detail.child(
                 col()
@@ -449,15 +452,19 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
             .min_w(0.0)
             .min_h(0.0)
             .grow(1.0)
-            .gap(9.0); // React gap-3 (overflow-hidden -> the min-size rule)
-        // The generating splash while the first plan arrives.
+            .gap(12.0); // React gap-3 (overflow-hidden -> the min-size rule)
+                        // The generating splash while the first plan arrives.
         if self.loading && self.plan.is_none() {
             step = step.child(
                 row()
                     .key("schema-diff-plan-generating")
                     .gap(6.0)
                     .center_y()
-                    .child(Spinner::new("schema-diff-plan-spinner").size(SpinnerSize::Lg).build(dark))
+                    .child(
+                        Spinner::new("schema-diff-plan-spinner")
+                            .size(SpinnerSize::Lg)
+                            .build(dark),
+                    )
                     .child(
                         text(t("schemaDiff.generating").to_owned())
                             .key("schema-diff-plan-generating-text")
@@ -473,11 +480,12 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         // The review panel pinned to the plan tab: no tab strip, deploy
         // inert (React's `deploying={false}` / `onDeploy={() => {}}` /
         // `deployResult={null}`).
-        step.child(
-            self.review_panel(SchemaDiffRightPanelTab::Plan, false, None, dark)
-                .hide_tabs(true)
-                .build(dark),
-        )
+        let panel = self
+            .review_panel(SchemaDiffRightPanelTab::Plan, false, None, dark)
+            .hide_tabs(true)
+            .build(dark)
+            .border(1.0, k.c.border_base); // React's plan-step `border border-edge`.
+        step.child(panel)
     }
 
     // ---- deploy -----------------------------------------------------------------
@@ -485,10 +493,16 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
     fn deploy_step(&self, dark: bool) -> El {
         // The review panel pinned to the deploy tab: no tab strip, the
         // deploy button hidden (the step's footer owns the action).
-        self.review_panel(SchemaDiffRightPanelTab::Deploy, self.loading, self.deploy_result, dark)
-            .hide_tabs(true)
-            .hide_deploy_button(true)
-            .build(dark)
+        self.review_panel(
+            SchemaDiffRightPanelTab::Deploy,
+            self.loading,
+            self.deploy_result,
+            dark,
+        )
+        .hide_tabs(true)
+        .hide_deploy_button(true)
+        .build(dark)
+        .border(1.0, kit(dark).c.border_base) // React's deploy-step `border border-edge`.
     }
 
     /// The shared review-panel builder (the T204 threading).

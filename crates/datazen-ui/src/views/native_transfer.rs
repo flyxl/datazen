@@ -15,8 +15,9 @@ mod sqlite_transfer_tables;
 mod sync_history_scope;
 pub(crate) mod wizard;
 mod wizard_chrome;
-mod wizard_endpoints;
 mod wizard_database;
+mod wizard_database_result;
+mod wizard_endpoints;
 mod wizard_profiles;
 mod wizard_schema;
 mod wizard_schema_config;
@@ -39,11 +40,25 @@ fn available_profiles(state: &AppState) -> Vec<datazen_ui_api::ConnectionProfile
         .filter(|profile| {
             profile.engine == "sqlite"
                 || ((state.native_transfer.tool == NativeTool::Transfer
-                    || (state.native_transfer.tool == NativeTool::SchemaDiff && state.desktop.supports_native_schema_deploy())
-                    || (state.native_transfer.tool == NativeTool::SyncPreview && state.desktop.supports_native_data_sync()))
+                    || (state.native_transfer.tool == NativeTool::SchemaDiff
+                        && state.desktop.supports_native_schema_deploy())
+                    || (state.native_transfer.tool == NativeTool::SyncPreview
+                        && state.desktop.supports_native_data_sync()))
                     && matches!(profile.engine.as_str(), "postgresql" | "mysql"))
         })
         .collect()
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+pub(crate) fn supports_sync_source(state: &AppState, id: &str) -> bool {
+    crate::components::menu_bar::product_feature_enabled("dataSync")
+        && state.desktop.supports_native_transfer()
+        && state.desktop_connections.as_ref().is_some_and(|profiles| {
+            profiles.iter().any(|profile| {
+                profile.id == id
+                    && matches!(profile.engine.as_str(), "sqlite" | "postgresql" | "mysql")
+            })
+        })
 }
 
 pub(super) fn button(
@@ -136,6 +151,7 @@ fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
                 state.choose_transfer(
                     side,
                     TransferChoice {
+                        requested_scope: None,
                         connection_id: connection_id.clone(),
                         table: None,
                     },
@@ -188,8 +204,8 @@ fn endpoint_details(
         let mut list = row().w_full().gap(5.0).flex_wrap();
         for table in &catalog.tables {
             let choice = TransferChoice {
-                connection_id: catalog.choice.connection_id.clone(),
                 table: Some(table.clone()),
+                ..catalog.choice.clone()
             };
             list = list.child(button(
                 format!("native-transfer-{prefix}-pick-table-{table}"),
@@ -207,8 +223,8 @@ fn endpoint_details(
             .position(|t| t == current)
             .map_or(0, |i| (i + 1) % catalog.tables.len());
         let choice = TransferChoice {
-            connection_id: catalog.choice.connection_id.clone(),
             table: Some(catalog.tables[next].clone()),
+            ..catalog.choice.clone()
         };
         if quick {
             panel = panel.child(button(

@@ -135,38 +135,24 @@ pub enum CursorValue {
     /// the wire.
     Null,
     /// `{ kind: 'bool'; value: boolean }`.
-    Bool {
-        value: bool,
-    },
+    Bool { value: bool },
     /// `{ kind: 'integer'; value: number }` — the JSON integer the
     /// host's `Value::Integer(i64)` emits; `i64` keeps the host's range
     /// and the literal stable on the trip back.
-    Integer {
-        value: i64,
-    },
+    Integer { value: i64 },
     /// `{ kind: 'float'; value: number }`.
-    Float {
-        value: f64,
-    },
+    Float { value: f64 },
     /// `{ kind: 'string'; value: string }`.
-    String {
-        value: String,
-    },
+    String { value: String },
     /// `{ kind: 'bytes'; value: number[] }` — the host's
     /// `Value::Bytes(Vec<u8>)`; u8 is the cell width.
-    Bytes {
-        value: Vec<u8>,
-    },
+    Bytes { value: Vec<u8> },
     /// `{ kind: 'timestamp'; value: string }` — the host's
     /// `Value::Timestamp(String)` spelling, verbatim.
-    Timestamp {
-        value: String,
-    },
+    Timestamp { value: String },
     /// `{ kind: 'json'; value: unknown }` — opaque JSON, nulls
     /// included.
-    Json {
-        value: Value,
-    },
+    Json { value: Value },
 }
 
 /// React `OrderColumn` — one ordering column and its direction.
@@ -215,8 +201,7 @@ mod tests {
     // single words whose camelCase spelling is the field name).
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     #[test]
@@ -229,19 +214,34 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: PagingMode = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
     #[test]
     fn keyset_unavailable_reasons_keep_the_react_literals() {
         let table = [
-            (KeysetUnavailableReason::DriverUnsupported, "driverUnsupported"),
+            (
+                KeysetUnavailableReason::DriverUnsupported,
+                "driverUnsupported",
+            ),
             (KeysetUnavailableReason::NoStableOrder, "noStableOrder"),
-            (KeysetUnavailableReason::NullableKeyColumn, "nullableKeyColumn"),
+            (
+                KeysetUnavailableReason::NullableKeyColumn,
+                "nullableKeyColumn",
+            ),
             (KeysetUnavailableReason::NullBoundary, "nullBoundary"),
-            (KeysetUnavailableReason::PredicateUnavailable, "predicateUnavailable"),
-            (KeysetUnavailableReason::NoPaginationClause, "noPaginationClause"),
+            (
+                KeysetUnavailableReason::PredicateUnavailable,
+                "predicateUnavailable",
+            ),
+            (
+                KeysetUnavailableReason::NoPaginationClause,
+                "noPaginationClause",
+            ),
             (KeysetUnavailableReason::StaleCursor, "staleCursor"),
             (KeysetUnavailableReason::NotAdjacent, "notAdjacent"),
         ];
@@ -249,7 +249,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: KeysetUnavailableReason = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -258,10 +261,7 @@ mod tests {
         // Every leg of the discriminated union, in declaration order,
         // wire for wire — including the valueless null leg's single key.
         let table = [
-            (
-                CursorValue::Null,
-                serde_json::json!({ "kind": "null" }),
-            ),
+            (CursorValue::Null, serde_json::json!({ "kind": "null" })),
             (
                 CursorValue::Bool { value: true },
                 serde_json::json!({ "kind": "bool", "value": true }),
@@ -275,19 +275,27 @@ mod tests {
                 serde_json::json!({ "kind": "float", "value": 0.5 }),
             ),
             (
-                CursorValue::String { value: String::from("m") },
+                CursorValue::String {
+                    value: String::from("m"),
+                },
                 serde_json::json!({ "kind": "string", "value": "m" }),
             ),
             (
-                CursorValue::Bytes { value: vec![1, 2, 3] },
+                CursorValue::Bytes {
+                    value: vec![1, 2, 3],
+                },
                 serde_json::json!({ "kind": "bytes", "value": [1, 2, 3] }),
             ),
             (
-                CursorValue::Timestamp { value: String::from("2026-01-07T10:20:30Z") },
+                CursorValue::Timestamp {
+                    value: String::from("2026-01-07T10:20:30Z"),
+                },
                 serde_json::json!({ "kind": "timestamp", "value": "2026-01-07T10:20:30Z" }),
             ),
             (
-                CursorValue::Json { value: serde_json::json!({ "nested": [1, null] }) },
+                CursorValue::Json {
+                    value: serde_json::json!({ "nested": [1, null] }),
+                },
                 serde_json::json!({ "kind": "json", "value": { "nested": [1, null] } }),
             ),
         ];
@@ -301,11 +309,18 @@ mod tests {
         // as json — the tag, not the payload, is what keeps the two
         // apart, and neither leg flips on the way back.
         let bytes: CursorValue = decode(serde_json::json!({ "kind": "bytes", "value": [1, 2, 3] }));
-        assert_eq!(bytes, CursorValue::Bytes { value: vec![1, 2, 3] });
+        assert_eq!(
+            bytes,
+            CursorValue::Bytes {
+                value: vec![1, 2, 3]
+            }
+        );
         let json: CursorValue = decode(serde_json::json!({ "kind": "json", "value": [1, 2, 3] }));
         assert_eq!(
             json,
-            CursorValue::Json { value: serde_json::json!([1, 2, 3]) }
+            CursorValue::Json {
+                value: serde_json::json!([1, 2, 3])
+            }
         );
         assert_ne!(bytes, json);
     }
@@ -403,14 +418,14 @@ mod tests {
         assert_eq!(keyset.order_columns.len(), 2);
         assert_eq!(
             keyset.next_after_key,
-            Some(vec![
-                CursorValue::Integer { value: 7 },
-                CursorValue::Null,
-            ])
+            Some(vec![CursorValue::Integer { value: 7 }, CursorValue::Null,])
         );
         assert_eq!(keyset.unavailable_reason, None);
         assert!(!keyset.drift_suspected);
-        assert_eq!(serde_json::to_value(&keyset).ok(), Some(keyset_wire.clone()));
+        assert_eq!(
+            serde_json::to_value(&keyset).ok(),
+            Some(keyset_wire.clone())
+        );
         let keyset_back: PagePagingInfo = decode(keyset_wire);
         assert_eq!(keyset_back, keyset);
 
@@ -431,7 +446,10 @@ mod tests {
             Some(KeysetUnavailableReason::DriverUnsupported)
         );
         assert!(offset.drift_suspected);
-        assert_eq!(serde_json::to_value(&offset).ok(), Some(offset_wire.clone()));
+        assert_eq!(
+            serde_json::to_value(&offset).ok(),
+            Some(offset_wire.clone())
+        );
         let offset_back: PagePagingInfo = decode(offset_wire);
         assert_eq!(offset_back, offset);
     }
@@ -499,7 +517,10 @@ mod tests {
         }
         // The witnesses agree index for index with the wire order the
         // coverage tables use…
-        for (index, mode) in [PagingMode::Offset, PagingMode::Keyset].into_iter().enumerate() {
+        for (index, mode) in [PagingMode::Offset, PagingMode::Keyset]
+            .into_iter()
+            .enumerate()
+        {
             assert_eq!(mode_index(mode), index);
         }
         for (index, reason) in [
@@ -523,10 +544,25 @@ mod tests {
             (CursorValue::Bool { value: false }, "bool"),
             (CursorValue::Integer { value: 0 }, "integer"),
             (CursorValue::Float { value: 0.0 }, "float"),
-            (CursorValue::String { value: String::new() }, "string"),
+            (
+                CursorValue::String {
+                    value: String::new(),
+                },
+                "string",
+            ),
             (CursorValue::Bytes { value: Vec::new() }, "bytes"),
-            (CursorValue::Timestamp { value: String::new() }, "timestamp"),
-            (CursorValue::Json { value: serde_json::json!(null) }, "json"),
+            (
+                CursorValue::Timestamp {
+                    value: String::new(),
+                },
+                "timestamp",
+            ),
+            (
+                CursorValue::Json {
+                    value: serde_json::json!(null),
+                },
+                "json",
+            ),
         ] {
             assert_eq!(cursor_tag(&value), tag);
             assert_eq!(

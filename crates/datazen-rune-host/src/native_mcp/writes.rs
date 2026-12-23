@@ -380,10 +380,13 @@ impl ServerHandler for WriteTool {
                 "Submit an INSERT, UPDATE, or DELETE for one-time approval in the DataZen window. Uses the saved connection and returns an execution receipt.",
                 Arc::new(Map::from_iter([
                     ("type".into(), json!("object")),
-                    ("properties".into(), json!({
-                        "connection_id": {"type": "string"},
-                        "sql": {"type": "string"}
-                    })),
+                    (
+                        "properties".into(),
+                        json!({
+                            "connection_id": {"type": "string"},
+                            "sql": {"type": "string"}
+                        }),
+                    ),
                     ("required".into(), json!(["connection_id", "sql"])),
                     ("additionalProperties".into(), json!(false)),
                 ])),

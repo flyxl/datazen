@@ -536,6 +536,7 @@ const pack = {
     'A instrução de exportação filtrada não pôde ser construída; a página ou a tabela inteira permanecem disponíveis.',
   'export.selectColumns': 'Selecione Colunas',
   'export.willExport': 'Exportará {rows} linhas, {cols} colunas',
+  'export.willExportAllRows': 'Exportará todas as linhas, {cols} colunas',
   'export.formatAs': 'como',
   'export.exporting': 'Exportando…',
   'export.export': 'Exportar',

@@ -42,7 +42,8 @@ impl DesktopAdapter for SnippetHostAdapter {
         }
         self.snippets.push(datazen_ui_api::Snippet {
             name: name.to_owned(),
-            sql: sql.to_owned(), metadata: None,
+            sql: sql.to_owned(),
+            metadata: None,
         });
         Ok(())
     }
@@ -125,6 +126,7 @@ impl DesktopAdapter for PathAskingAdapter {
             status: "running".into(),
             percent: 40,
             log: Vec::new(),
+            backup_progress: None,
         })
     }
 }
@@ -279,11 +281,16 @@ impl DesktopAdapter for ImportHostAdapter {
         } else {
             Err(Failure::WrongPassword)
         };
-        self.reply = Some(Delivery { epoch: request.epoch, result });
+        self.reply = Some(Delivery {
+            epoch: request.epoch,
+            result,
+        });
         Ok(())
     }
 
-    fn poll_native_connection_import(&mut self) -> Option<datazen_ui_api::native_connection_import::Delivery> {
+    fn poll_native_connection_import(
+        &mut self,
+    ) -> Option<datazen_ui_api::native_connection_import::Delivery> {
         self.reply.take()
     }
 }
@@ -546,7 +553,9 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::SaveWorkflowCsv { .. }
             | AdapterJob::CommitNativeQueryEdits(_)
             | AdapterJob::ReleaseNativeQueryResult { .. }
+            | AdapterJob::ProbeNativeTunnel { .. }
             | AdapterJob::SaveNativeChart { .. }
+            | AdapterJob::SavePublishedQueryArtifact { .. }
             | AdapterJob::SaveNativeQueryExport { .. }
             | AdapterJob::ReadKv(_)
             | AdapterJob::CloseKv { .. } => return false,
@@ -612,7 +621,8 @@ impl DesktopAdapter for JobAdapter {
                     read_only: None,
                 }),
             },
-            AdapterJob::ReadBoundStructure { .. } | AdapterJob::ReadBoundTable { .. }
+            AdapterJob::ReadBoundStructure { .. }
+            | AdapterJob::ReadBoundTable { .. }
             | AdapterJob::ReadQueryCompletionColumns { .. } => return false,
             AdapterJob::ReadStructure { generation, table } => {
                 let ddl = format!("CREATE TABLE {table} (job text);");
@@ -631,6 +641,8 @@ impl DesktopAdapter for JobAdapter {
                             name: "idx_job".into(),
                             columns: vec!["job".into()],
                             unique: true,
+                            index_type: None,
+                            primary: None,
                         }],
                         foreign_keys: Vec::new(),
                         ..Default::default()
@@ -672,6 +684,7 @@ impl DesktopAdapter for JobAdapter {
                 generation,
                 execution_stats: None,
                 artifact: None,
+                published: None,
                 native_block_reason: None,
                 page: Ok(TablePage {
                     table: "result".into(),
@@ -684,7 +697,8 @@ impl DesktopAdapter for JobAdapter {
                     filter: None,
                     primary_key: Vec::new(),
                     read_only: None,
-                }.into()),
+                }
+                .into()),
             },
         };
         self.pending.push(delivery);

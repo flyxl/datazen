@@ -67,23 +67,18 @@ pub fn build<S: 'static>(
         retry = retry.on_press(move |s: &mut S| callback(s, LoadErrorAction::Retry));
     }
     layer.push(
-        col()
-            .key(ROOT_KEY)
-            .w_full()
-            .h_full()
-            .center()
-            .child(
-                col()
-                    .key("table-load-error-inner")
-                    .w_full()
-                    .max_w(512.0)
-                    .center()
-                    .child(
-                        CopyableError::new(TEXT_KEY, vm.error.clone())
-                            .copy_button(true)
-                            .build::<S>(k),
-                    )
-                    .child(row().key("table-load-error-retry-row").mt(8.0).child(retry)),
-            ),
+        col().key(ROOT_KEY).w_full().h_full().center().child(
+            col()
+                .key("table-load-error-inner")
+                .w_full()
+                .max_w(512.0)
+                .center()
+                .child(
+                    CopyableError::new(TEXT_KEY, vm.error.clone())
+                        .copy_button(true)
+                        .build::<S>(k),
+                )
+                .child(row().key("table-load-error-retry-row").mt(8.0).child(retry)),
+        ),
     );
 }

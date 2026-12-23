@@ -43,7 +43,10 @@ pub(crate) async fn open(
         if portal.get_property::<u32>("version").await.ok()? < 2 {
             return None;
         }
-        let sender = conn.unique_name()?.trim_start_matches(':').replace('.', "_");
+        let sender = conn
+            .unique_name()?
+            .trim_start_matches(':')
+            .replace('.', "_");
         let token = format!("datazen_{}", uuid::Uuid::new_v4().simple());
         let path = format!("{PATH}/request/{sender}/{token}");
         let request = Proxy::new(&conn, DEST, path.clone(), "org.freedesktop.portal.Request")

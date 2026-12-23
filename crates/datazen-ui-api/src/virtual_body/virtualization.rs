@@ -34,10 +34,14 @@ pub fn virtual_table(
 ) -> VirtualTableResult {
     let total_height = (count as i64).saturating_mul(row_height.max(0));
     if count == 0 || row_height <= 0 {
-        return VirtualTableResult { virtual_rows: Vec::new(), total_height };
+        return VirtualTableResult {
+            virtual_rows: Vec::new(),
+            total_height,
+        };
     }
     let first_visible = ((scroll_top.max(0) / row_height) as usize).min(count);
-    let last_visible = (((scroll_top.max(0) + viewport_height.max(0)) / row_height) as usize).min(count);
+    let last_visible =
+        (((scroll_top.max(0) + viewport_height.max(0)) / row_height) as usize).min(count);
     let start = first_visible.saturating_sub(OVERSCAN);
     let end = last_visible.saturating_add(OVERSCAN).min(count).max(start);
     let virtual_rows = (start..end)
@@ -47,7 +51,10 @@ pub fn virtual_table(
             start: (index as i64).saturating_mul(row_height),
         })
         .collect();
-    VirtualTableResult { virtual_rows, total_height }
+    VirtualTableResult {
+        virtual_rows,
+        total_height,
+    }
 }
 
 pub fn container_height(total_height: i64, row_height: i64, has_add_draft_row: bool) -> i64 {

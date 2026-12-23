@@ -12,6 +12,6 @@ pub use types::{
     WORKSPACE_MODE_SIDEBAR_GAP, WORKSPACE_MODE_SIDEBAR_SURFACE,
 };
 pub use view::{
-    build_sidebar_view, build_update_view, progress_label, progress_ring, update_label, BUTTON_ACTIVE,
-    BUTTON_BASE, BUTTON_COLLAPSED, BUTTON_EXPANDED, BUTTON_INACTIVE, SIDEBAR_BASE,
+    build_sidebar_view, build_update_view, progress_label, progress_ring, update_label,
+    BUTTON_ACTIVE, BUTTON_BASE, BUTTON_COLLAPSED, BUTTON_EXPANDED, BUTTON_INACTIVE, SIDEBAR_BASE,
 };

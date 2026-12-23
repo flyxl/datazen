@@ -1,7 +1,10 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{AiChatDraftRequest, AiChatDraftSource, ContentViewCallbacks};
+use crate::{
+    ai_query_actions::redact_sensitive_text, AiChatDraftRequest, AiChatDraftSource,
+    ContentViewCallbacks,
+};
 
 pub const MAX_PROMPT_SQL_LENGTH: usize = 4_000;
 pub const MAX_PROMPT_ERROR_LENGTH: usize = 4_000;
@@ -46,28 +49,66 @@ fn js_slice(text: &str, limit: usize) -> String {
 }
 
 pub fn build_query_error_chat_prompt(context: &QueryErrorChatContext) -> String {
+    build_prompt_parts(
+        &context.database_type,
+        &context.database,
+        context.schema.as_deref(),
+        &context.safe_sql,
+        &context.safe_error_message,
+    )
+}
+
+fn build_prompt_parts(
+    database_type: &str,
+    database: &str,
+    schema: Option<&str>,
+    safe_sql: &str,
+    safe_error_message: &str,
+) -> String {
     let mut lines = vec![
         "I need help understanding and fixing a database query error.".to_owned(),
         String::new(),
-        format!("Database type: {}", context.database_type),
-        format!("Database: {}", context.database),
+        format!("Database type: {database_type}"),
+        format!("Database: {database}"),
     ];
-    if let Some(schema) = &context.schema {
+    if let Some(schema) = schema {
         lines.push(format!("Schema: {schema}"));
     }
     lines.extend([
         String::new(),
         "SQL:".to_owned(),
         "```sql".to_owned(),
-        js_slice(&context.safe_sql, MAX_PROMPT_SQL_LENGTH),
+        js_slice(safe_sql, MAX_PROMPT_SQL_LENGTH),
         "```".to_owned(),
         String::new(),
         "Error:".to_owned(),
         "```".to_owned(),
-        js_slice(&context.safe_error_message, MAX_PROMPT_ERROR_LENGTH),
+        js_slice(safe_error_message, MAX_PROMPT_ERROR_LENGTH),
         "```".to_owned(),
     ]);
     lines.join("\n")
+}
+
+/// Build the local Native draft from a failed query without inventing a
+/// database session identifier. React's connected query action uses
+/// [`send_query_error_chat_draft`] and its session-bound context; Native's
+/// query runner has no `dbSessionId` and only needs unsent prompt text.
+pub fn build_native_query_error_chat_prompt(
+    sql: &str,
+    error_message: &str,
+    database_type: &str,
+    database: &str,
+    schema: Option<&str>,
+) -> String {
+    let safe_sql = redact_sensitive_text(sql);
+    let safe_error_message = redact_sensitive_text(error_message);
+    build_prompt_parts(
+        database_type,
+        database,
+        schema,
+        &safe_sql,
+        &safe_error_message,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

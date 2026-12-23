@@ -75,9 +75,11 @@ impl QueryExec {
 /// Which panel kind is active — the drawer's derivations branch on this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelKind {
-    #[allow(dead_code)] // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
+    #[allow(dead_code)]
+    // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
     Table,
-    #[allow(dead_code)] // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
+    #[allow(dead_code)]
+    // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
     View,
     Query,
     /// KV panel or anything else: no row-detail derivation.
@@ -172,7 +174,8 @@ pub fn unjudged() -> ServerEditability {
 pub struct ServerEditability {
     pub writable: bool,
     pub identity_columns: Vec<String>,
-    #[allow(dead_code)] // consumer: the origin-channel column guard (not landed); remove when that channel opens.
+    #[allow(dead_code)]
+    // consumer: the origin-channel column guard (not landed); remove when that channel opens.
     pub editable_columns: Vec<String>,
     pub reason: Option<ReadOnlyReason>,
 }
@@ -180,10 +183,7 @@ pub struct ServerEditability {
 /// React `resolveResultWriteBack`. The origin channel is closed in this build,
 /// so only the narrow `verified` mapping or an explicit session-read-only
 /// refusal can decide the verdict.
-pub fn resolve_result_write_back(
-    legacy_verified: bool,
-    server: &ServerEditability,
-) -> bool {
+pub fn resolve_result_write_back(legacy_verified: bool, server: &ServerEditability) -> bool {
     if !server.writable && server.reason == Some(ReadOnlyReason::SessionReadOnly) {
         return false;
     }
@@ -227,13 +227,16 @@ pub fn resolve_row_addressability(
         if other_index == row_index {
             continue;
         }
-        let same = identity_columns.iter().enumerate().all(|(position, identity)| {
-            columns
-                .iter()
-                .position(|column| column.name == *identity)
-                .and_then(|index| other.get(index))
-                .is_some_and(|value| *value == *values[position])
-        });
+        let same = identity_columns
+            .iter()
+            .enumerate()
+            .all(|(position, identity)| {
+                columns
+                    .iter()
+                    .position(|column| column.name == *identity)
+                    .and_then(|index| other.get(index))
+                    .is_some_and(|value| *value == *values[position])
+            });
         if same {
             return Some(ReadOnlyReason::DuplicateIdentity);
         }
@@ -255,7 +258,9 @@ pub fn query_result_editable(
         return false;
     };
     resolve_result_write_back(
-        result.source.is_some_and(|source| source.writable_mapping_verified),
+        result
+            .source
+            .is_some_and(|source| source.writable_mapping_verified),
         verdict,
     )
 }
@@ -275,7 +280,12 @@ pub fn query_read_only_reason(
     }
     let result = result?;
     let row_index = row_index?;
-    resolve_row_addressability(&verdict.identity_columns, &result.rows, &result.columns, row_index)
+    resolve_row_addressability(
+        &verdict.identity_columns,
+        &result.rows,
+        &result.columns,
+        row_index,
+    )
 }
 
 /// A cell of the row-capped AI preview. Strings are cut to 500 chars; complex
@@ -342,9 +352,17 @@ pub fn build_auto_context(
     };
     let selection = {
         let trimmed = editor_selection.trim();
-        if trimmed.is_empty() { None } else { Some(trimmed.to_owned()) }
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        }
     };
-    let last_error = if exec.error.is_empty() { None } else { Some(exec.error.clone()) };
+    let last_error = if exec.error.is_empty() {
+        None
+    } else {
+        Some(exec.error.clone())
+    };
     let result_preview = result.and_then(|result| {
         if result.columns.is_empty() && result.rows.is_empty() {
             return None;
@@ -366,8 +384,17 @@ pub fn build_auto_context(
             elapsed_ms: exec.execution_time_ms.or(result.execution_time_ms),
         })
     });
-    let context = AutoContext { editor_sql, selection, last_error, result_preview };
-    if context.is_empty() { None } else { Some(context) }
+    let context = AutoContext {
+        editor_sql,
+        selection,
+        last_error,
+        result_preview,
+    };
+    if context.is_empty() {
+        None
+    } else {
+        Some(context)
+    }
 }
 
 /// Resolve the exec the drawer must judge: exactly the focused pane's entry.

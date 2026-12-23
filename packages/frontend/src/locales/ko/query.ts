@@ -519,6 +519,7 @@ const pack = {
     '필터링된 내보내기 문을 작성할 수 없습니다. 페이지 또는 전체 테이블을 계속 사용할 수 있습니다.',
   'export.selectColumns': '열 선택',
   'export.willExport': '{rows} 행, {cols} 열을 내보냅니다.',
+  'export.willExportAllRows': '모든 행, {cols} 열을 내보냅니다.',
   'export.formatAs': '~처럼',
   'export.exporting': '내보내는 중…',
   'export.export': '내보내다',

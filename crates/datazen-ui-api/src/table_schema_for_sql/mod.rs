@@ -3,11 +3,11 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use crate::types::ColumnSchema;
 use crate::{
     capabilities_for_db_session, format_table_identifier, generate_table_sql, DatabaseRegistry,
     GeneratedSqlType, SessionCapabilitiesEntry, TableSchema,
 };
-use crate::types::ColumnSchema;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelationRef {
@@ -74,7 +74,9 @@ pub fn build_pseudo_table_schema(table_name: &str, column_names: &[String]) -> T
     }
 }
 
-pub fn fetch_table_schema_for_sql_generation(input: &FetchTableSchemaInput<'_>) -> Option<TableSchema> {
+pub fn fetch_table_schema_for_sql_generation(
+    input: &FetchTableSchemaInput<'_>,
+) -> Option<TableSchema> {
     let capabilities =
         capabilities_for_db_session(Some(input.db_session_id), input.capability_entries);
     let relation_schema = crate::relation_schema_for(capabilities.as_ref(), input.schema);

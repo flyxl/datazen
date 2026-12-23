@@ -226,11 +226,12 @@ mod tests {
             point(&[("a", num(0.0)), ("b", num(1.0)), ("c", num(90.0))]),
             point(&[("a", num(2.0)), ("b", num(3.0)), ("c", num(91.0))]),
         ];
-        let map = build_overlap_dash_map(
-            &data,
-            &["a".to_owned(), "b".to_owned(), "c".to_owned()],
+        let map = build_overlap_dash_map(&data, &["a".to_owned(), "b".to_owned(), "c".to_owned()]);
+        assert_eq!(
+            map.get("a"),
+            Some(&None),
+            "the first overlapping series stays solid"
         );
-        assert_eq!(map.get("a"), Some(&None), "the first overlapping series stays solid");
         assert_eq!(map.get("b"), Some(&Some("8 4")));
         assert_eq!(map.get("c"), Some(&None), "the far series stays solid");
     }
@@ -265,15 +266,20 @@ mod tests {
     fn non_finite_cells_are_skipped_not_treated_as_zero_holes() {
         // "abc" is NaN for both series: the scan sees only the numeric pair.
         let data = vec![
-            point(&[("a", num(0.0)), ("b", num(1.0)), ("c", ChartValue::String("abc".into()))]),
-            point(&[("a", ChartValue::String("x".into())), ("b", num(3.0)), ("c", num(50.0))]),
+            point(&[
+                ("a", num(0.0)),
+                ("b", num(1.0)),
+                ("c", ChartValue::String("abc".into())),
+            ]),
+            point(&[
+                ("a", ChartValue::String("x".into())),
+                ("b", num(3.0)),
+                ("c", num(50.0)),
+            ]),
         ];
         // a/b: one numeric pair, diff 2 over a range from 0..50 (c pulls the
         // max): threshold 2.5 — 2 stays under, so they overlap.
-        let map = build_overlap_dash_map(
-            &data,
-            &["a".to_owned(), "b".to_owned(), "c".to_owned()],
-        );
+        let map = build_overlap_dash_map(&data, &["a".to_owned(), "b".to_owned(), "c".to_owned()]);
         assert_eq!(map.get("b"), Some(&Some("8 4")));
     }
 }

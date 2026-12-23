@@ -317,7 +317,11 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             .radius(k.radius.sm) // React `rounded` (4pt)
             .fill(k.alpha(ai_preset_amber_border(dark), 0.20)) // `bg-amber-500/20`
             .child(rune::icon(&ICON_STAR_FILLED, 10.0).color(ink))
-            .child(text(t("settings.ai.defaultBadge")).font(TEXT_11_SEMIBOLD).color(ink))
+            .child(
+                text(t("settings.ai.defaultBadge"))
+                    .font(TEXT_11_SEMIBOLD)
+                    .color(ink),
+            )
     }
 
     /// The accent badge (`bg-accent/20 text-accent`, CheckCircle2 at h-2.5,
@@ -395,7 +399,10 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
         match self.profile.safety_gate.data_egress_level {
             AiDataEgressLevel::Strict => "Strict Egress".to_owned(),
             AiDataEgressLevel::SampleMasked => {
-                format!("Sample Masked (≤ {} rows)", self.profile.safety_gate.max_sample_rows)
+                format!(
+                    "Sample Masked (≤ {} rows)",
+                    self.profile.safety_gate.max_sample_rows
+                )
             }
             AiDataEgressLevel::Unrestricted => "Unrestricted Egress".to_owned(),
         }
@@ -423,8 +430,11 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
                 let on_set_default = Rc::clone(on_set_default);
                 set_default = set_default.on_press(move |s: &mut S| on_set_default(s));
             }
-            actions = actions
-                .child(set_default.build(k).key(format!("model-profile-item-{id}-set-default")));
+            actions = actions.child(
+                set_default
+                    .build(k)
+                    .key(format!("model-profile-item-{id}-set-default")),
+            );
         }
 
         actions = actions.child(self.icon_button(

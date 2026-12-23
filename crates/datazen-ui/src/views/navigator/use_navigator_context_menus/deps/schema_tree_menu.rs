@@ -221,11 +221,31 @@ fn generate_sql_submenu<A: Clone>(
     }
 
     let sub_items: Vec<MenuNode<A>> = vec![
-        MenuNode::maybe_item("generate-select", &labels.generate_select, handlers.on_generate_select.clone()),
-        MenuNode::maybe_item("generate-insert", &labels.generate_insert, handlers.on_generate_insert.clone()),
-        MenuNode::maybe_item("generate-update", &labels.generate_update, handlers.on_generate_update.clone()),
-        MenuNode::maybe_item("generate-delete", &labels.generate_delete, handlers.on_generate_delete.clone()),
-        MenuNode::maybe_item("generate-ddl", &labels.generate_ddl, handlers.on_generate_ddl.clone()),
+        MenuNode::maybe_item(
+            "generate-select",
+            &labels.generate_select,
+            handlers.on_generate_select.clone(),
+        ),
+        MenuNode::maybe_item(
+            "generate-insert",
+            &labels.generate_insert,
+            handlers.on_generate_insert.clone(),
+        ),
+        MenuNode::maybe_item(
+            "generate-update",
+            &labels.generate_update,
+            handlers.on_generate_update.clone(),
+        ),
+        MenuNode::maybe_item(
+            "generate-delete",
+            &labels.generate_delete,
+            handlers.on_generate_delete.clone(),
+        ),
+        MenuNode::maybe_item(
+            "generate-ddl",
+            &labels.generate_ddl,
+            handlers.on_generate_ddl.clone(),
+        ),
     ]
     .into_iter()
     .flatten()
@@ -291,11 +311,10 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
     /// Default `showBatchExport` to follow `showExport` when not explicitly
     /// provided.
     let batch_export_shown = |kind: SchemaTreeNodeKind| -> bool {
-        show_batch_export
-            .unwrap_or(match kind {
-                SchemaTreeNodeKind::View => show_export == Some(true),
-                _ => show_export != Some(false),
-            })
+        show_batch_export.unwrap_or(match kind {
+            SchemaTreeNodeKind::View => show_export == Some(true),
+            _ => show_export != Some(false),
+        })
     };
 
     match kind {
@@ -303,7 +322,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
             let include_export = show_export != Some(false);
             let danger: Vec<MenuNode<A>> = if !read_only {
                 vec![
-                    MenuNode::maybe_item("truncate", &labels.truncate, handlers.on_truncate.clone()),
+                    MenuNode::maybe_item(
+                        "truncate",
+                        &labels.truncate,
+                        handlers.on_truncate.clone(),
+                    ),
                     MenuNode::maybe_item("drop", &labels.drop, handlers.on_drop.clone()),
                 ]
                 .into_iter()
@@ -329,8 +352,16 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
                     None
                 },
                 generate_sql_submenu(labels, &handlers),
-                MenuNode::maybe_item("new-query", &labels.new_query, handlers.on_new_query.clone()),
-                MenuNode::maybe_item("copy-name", &labels.copy_name, handlers.on_copy_name.clone()),
+                MenuNode::maybe_item(
+                    "new-query",
+                    &labels.new_query,
+                    handlers.on_new_query.clone(),
+                ),
+                MenuNode::maybe_item(
+                    "copy-name",
+                    &labels.copy_name,
+                    handlers.on_copy_name.clone(),
+                ),
                 MenuNode::maybe_item("copy-ddl", &labels.copy_ddl, handlers.on_copy_ddl.clone()),
                 if include_export {
                     MenuNode::maybe_item("export", &labels.export_data, handlers.on_export.clone())
@@ -366,7 +397,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
             let include_export = show_export == Some(true);
             let mut main: Vec<MenuNode<A>> = vec![
                 MenuNode::maybe_item("open", &labels.open, handlers.on_open.clone()),
-                MenuNode::maybe_item("copy-name", &labels.copy_name, handlers.on_copy_name.clone()),
+                MenuNode::maybe_item(
+                    "copy-name",
+                    &labels.copy_name,
+                    handlers.on_copy_name.clone(),
+                ),
                 MenuNode::maybe_item("copy-ddl", &labels.copy_ddl, handlers.on_copy_ddl.clone()),
                 if include_export {
                     MenuNode::maybe_item("export", &labels.export_data, handlers.on_export.clone())
@@ -399,7 +434,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
         SchemaTreeNodeKind::Database => {
             let mut db_main: Vec<MenuNode<A>> = vec![
                 MenuNode::maybe_item("refresh", &labels.refresh, handlers.on_refresh.clone()),
-                MenuNode::maybe_item("new-query", &labels.new_query, handlers.on_new_query.clone()),
+                MenuNode::maybe_item(
+                    "new-query",
+                    &labels.new_query,
+                    handlers.on_new_query.clone(),
+                ),
                 MenuNode::maybe_item(
                     "query-history",
                     &labels.query_history,
@@ -439,7 +478,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
                     None
                 },
                 if !read_only && show_new_table {
-                    MenuNode::maybe_item("new-table", &labels.new_table, handlers.on_new_table.clone())
+                    MenuNode::maybe_item(
+                        "new-table",
+                        &labels.new_table,
+                        handlers.on_new_table.clone(),
+                    )
                 } else {
                     None
                 },
@@ -496,7 +539,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
         SchemaTreeNodeKind::Schema => {
             let mut schema_main: Vec<MenuNode<A>> = vec![
                 MenuNode::maybe_item("refresh", &labels.refresh, handlers.on_refresh.clone()),
-                MenuNode::maybe_item("new-query", &labels.new_query, handlers.on_new_query.clone()),
+                MenuNode::maybe_item(
+                    "new-query",
+                    &labels.new_query,
+                    handlers.on_new_query.clone(),
+                ),
                 MenuNode::maybe_item(
                     "query-history",
                     &labels.query_history,
@@ -511,7 +558,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
                 } else {
                     None
                 },
-                MenuNode::maybe_item("copy-schema-name", &labels.copy_name, handlers.on_copy_name.clone()),
+                MenuNode::maybe_item(
+                    "copy-schema-name",
+                    &labels.copy_name,
+                    handlers.on_copy_name.clone(),
+                ),
                 MenuNode::maybe_item(
                     "view-er-diagram",
                     &labels.view_er_diagram,
@@ -532,7 +583,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
                     None
                 },
                 if !read_only {
-                    MenuNode::maybe_item("new-table", &labels.new_table, handlers.on_new_table.clone())
+                    MenuNode::maybe_item(
+                        "new-table",
+                        &labels.new_table,
+                        handlers.on_new_table.clone(),
+                    )
                 } else {
                     None
                 },
@@ -546,11 +601,17 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
                 schema_main.extend(schema_sync_items);
             }
             let drop_sch = if !read_only {
-                MenuNode::maybe_item("drop-schema", &labels.drop_schema, handlers.on_drop_schema.clone())
+                MenuNode::maybe_item(
+                    "drop-schema",
+                    &labels.drop_schema,
+                    handlers.on_drop_schema.clone(),
+                )
             } else {
                 None
             };
-            let Some(drop_sch) = drop_sch else { return schema_main };
+            let Some(drop_sch) = drop_sch else {
+                return schema_main;
+            };
             schema_main.push(MenuNode::separator());
             schema_main.push(drop_sch);
             schema_main
@@ -558,7 +619,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
         SchemaTreeNodeKind::Category => vec![
             MenuNode::maybe_item("refresh", &labels.refresh, handlers.on_refresh.clone()),
             if !read_only && category_id.as_deref() == Some("tables") {
-                MenuNode::maybe_item("new-table", &labels.new_table, handlers.on_new_table.clone())
+                MenuNode::maybe_item(
+                    "new-table",
+                    &labels.new_table,
+                    handlers.on_new_table.clone(),
+                )
             } else {
                 None
             },
@@ -573,7 +638,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
         .collect(),
         SchemaTreeNodeKind::Blank => vec![
             MenuNode::maybe_item("refresh", &labels.refresh, handlers.on_refresh.clone()),
-            MenuNode::maybe_item("new-query", &labels.new_query, handlers.on_new_query.clone()),
+            MenuNode::maybe_item(
+                "new-query",
+                &labels.new_query,
+                handlers.on_new_query.clone(),
+            ),
             if batch_export_shown(SchemaTreeNodeKind::Blank) {
                 MenuNode::maybe_item(
                     "batch-export",
@@ -589,7 +658,11 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
                 None
             },
             if !read_only && show_new_table {
-                MenuNode::maybe_item("new-table", &labels.new_table, handlers.on_new_table.clone())
+                MenuNode::maybe_item(
+                    "new-table",
+                    &labels.new_table,
+                    handlers.on_new_table.clone(),
+                )
             } else {
                 None
             },
@@ -599,9 +672,13 @@ pub fn build_schema_tree_context_menu_items<A: Clone>(
         .collect(),
         // function / procedure / trigger / sequence / type (and anything
         // else a future kind spells): the copy-name fallback.
-        _ => vec![MenuNode::maybe_item("copy-name", &labels.copy_name, handlers.on_copy_name.clone())]
-            .into_iter()
-            .flatten()
-            .collect(),
+        _ => vec![MenuNode::maybe_item(
+            "copy-name",
+            &labels.copy_name,
+            handlers.on_copy_name.clone(),
+        )]
+        .into_iter()
+        .flatten()
+        .collect(),
     }
 }

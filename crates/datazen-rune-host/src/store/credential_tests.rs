@@ -472,8 +472,13 @@ fn independent_insert_seals_only_supplied_password_and_preserves_original_cipher
     let after = read(&path);
     assert_eq!(after["connections"][0], before);
     assert_eq!(after["connections"][1]["passwordFormat"], "aes-256-gcm-v1");
-    assert!(!std::fs::read_to_string(&path).unwrap().contains("independently-typed-password"));
+    assert!(!std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("independently-typed-password"));
     let reopened = open(&path);
     let fresh = block_on(reopened.get(&scope, "fresh")).unwrap().unwrap();
-    assert_eq!(fresh.password.as_deref(), Some("independently-typed-password"));
+    assert_eq!(
+        fresh.password.as_deref(),
+        Some("independently-typed-password")
+    );
 }

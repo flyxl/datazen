@@ -91,7 +91,10 @@ impl Drop for ActiveCellEditorRegistration {
     fn drop(&mut self) {
         ACTIVE_EDITOR.with(|cell| {
             let mut slot = cell.borrow_mut();
-            if slot.as_ref().is_some_and(|current| Rc::ptr_eq(current, &self.editor)) {
+            if slot
+                .as_ref()
+                .is_some_and(|current| Rc::ptr_eq(current, &self.editor))
+            {
                 *slot = None;
             }
         });
@@ -104,9 +107,7 @@ impl Drop for ActiveCellEditorRegistration {
 /// The editor registers itself when it mounts and unregisters when it
 /// unmounts; here mounting is the call and unmounting is the returned
 /// registration's `Drop` (or its explicit [`unregister`]).
-pub fn register_active_cell_editor(
-    editor: ActiveCellEditor,
-) -> ActiveCellEditorRegistration {
+pub fn register_active_cell_editor(editor: ActiveCellEditor) -> ActiveCellEditorRegistration {
     let editor = Rc::new(editor);
     ACTIVE_EDITOR.with(|cell| *cell.borrow_mut() = Some(editor.clone()));
     ActiveCellEditorRegistration { editor }

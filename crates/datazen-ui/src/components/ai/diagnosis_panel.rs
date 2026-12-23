@@ -191,10 +191,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
 
     /// React's `diagnoseError` — the host action behind the manual button
     /// and the mount effect.
-    pub fn on_diagnose(
-        mut self,
-        f: impl Fn(&mut S, DiagnoseRequest) + 'static,
-    ) -> Self {
+    pub fn on_diagnose(mut self, f: impl Fn(&mut S, DiagnoseRequest) + 'static) -> Self {
         self.on_diagnose = Some(Rc::new(f));
         self
     }

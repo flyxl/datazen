@@ -1,7 +1,10 @@
 use super::*;
 
 fn identity(column: &str, source: &str) -> IdentityColumn {
-    IdentityColumn { column: column.to_owned(), source_column: source.to_owned() }
+    IdentityColumn {
+        column: column.to_owned(),
+        source_column: source.to_owned(),
+    }
 }
 
 fn writable() -> ServerEditability {
@@ -20,7 +23,11 @@ fn writable() -> ServerEditability {
 }
 
 fn read_only(reason: Option<GridReadOnlyReason>) -> ServerEditability {
-    ServerEditability { writable: false, reason, ..writable() }
+    ServerEditability {
+        writable: false,
+        reason,
+        ..writable()
+    }
 }
 
 fn request() -> ResultOriginRequest {
@@ -50,13 +57,34 @@ fn options(key: Option<&str>) -> ResultEditabilityOptions {
 fn key_format_message_key_and_gap_are_pinned() {
     assert_eq!(result_edit_key("s1", 0), "s1#0");
     assert_eq!(result_edit_key("s1", 12), "s1#12");
-    assert_eq!(grid_read_only_message_key(GridReadOnlyReason::UnknownOrigin), "query.gridReadOnly.unknownOrigin");
-    assert_eq!(grid_read_only_message_key(GridReadOnlyReason::MultiTable), "query.gridReadOnly.multiTable");
-    assert_eq!(grid_read_only_message_key(GridReadOnlyReason::SetOperation), "query.gridReadOnly.setOperation");
-    assert_eq!(grid_read_only_message_key(GridReadOnlyReason::KeyValueNull), "query.gridReadOnly.keyValueNull");
-    assert_eq!(grid_read_only_message_key(GridReadOnlyReason::DuplicateIdentity), "query.gridReadOnly.duplicateIdentity");
-    assert_eq!(grid_read_only_message_key(GridReadOnlyReason::RowNotFound), "query.gridReadOnly.rowNotFound");
-    assert_eq!(GridReadOnlyReason::SessionReadOnly.as_str(), "sessionReadOnly");
+    assert_eq!(
+        grid_read_only_message_key(GridReadOnlyReason::UnknownOrigin),
+        "query.gridReadOnly.unknownOrigin"
+    );
+    assert_eq!(
+        grid_read_only_message_key(GridReadOnlyReason::MultiTable),
+        "query.gridReadOnly.multiTable"
+    );
+    assert_eq!(
+        grid_read_only_message_key(GridReadOnlyReason::SetOperation),
+        "query.gridReadOnly.setOperation"
+    );
+    assert_eq!(
+        grid_read_only_message_key(GridReadOnlyReason::KeyValueNull),
+        "query.gridReadOnly.keyValueNull"
+    );
+    assert_eq!(
+        grid_read_only_message_key(GridReadOnlyReason::DuplicateIdentity),
+        "query.gridReadOnly.duplicateIdentity"
+    );
+    assert_eq!(
+        grid_read_only_message_key(GridReadOnlyReason::RowNotFound),
+        "query.gridReadOnly.rowNotFound"
+    );
+    assert_eq!(
+        GridReadOnlyReason::SessionReadOnly.as_str(),
+        "sessionReadOnly"
+    );
     assert_eq!(PANEL_RESULT_EDIT_GAP.len(), 4);
     assert!(PANEL_RESULT_EDIT_GAP.contains(&"queryCommands.resolveResultOrigin IPC"));
 }
@@ -64,7 +92,9 @@ fn key_format_message_key_and_gap_are_pinned() {
 #[test]
 fn successful_resolve_publishes_the_verdict_and_clears_resolving() {
     let mut store = PanelResultEditStore::new();
-    let ticket = store.begin_resolve("s1#0", request()).expect("a fresh key starts a resolve");
+    let ticket = store
+        .begin_resolve("s1#0", request())
+        .expect("a fresh key starts a resolve");
     assert!(store.resolving("s1#0"));
     assert_eq!(store.generation("s1#0"), 1);
     assert_eq!(ticket.generation, 1);
@@ -72,7 +102,9 @@ fn successful_resolve_publishes_the_verdict_and_clears_resolving() {
 
     store.complete_resolve(ticket, Ok(writable()));
     assert!(!store.resolving("s1#0"));
-    assert!(store.verdict("s1#0").is_some_and(|verdict| verdict.writable));
+    assert!(store
+        .verdict("s1#0")
+        .is_some_and(|verdict| verdict.writable));
     assert_eq!(store.error("s1#0"), None);
     assert_eq!(store.generation("s1#0"), 1);
 }
@@ -80,10 +112,16 @@ fn successful_resolve_publishes_the_verdict_and_clears_resolving() {
 #[test]
 fn failed_resolve_keeps_the_result_read_only_and_records_the_error() {
     let mut store = PanelResultEditStore::new();
-    let ticket = store.begin_resolve("s1#0", request()).expect("a fresh key starts a resolve");
+    let ticket = store
+        .begin_resolve("s1#0", request())
+        .expect("a fresh key starts a resolve");
     store.complete_resolve(ticket, Err("offline".to_owned()));
     assert!(!store.resolving("s1#0"));
-    assert_eq!(store.verdict("s1#0"), None, "a failed verdict is null, never writable");
+    assert_eq!(
+        store.verdict("s1#0"),
+        None,
+        "a failed verdict is null, never writable"
+    );
     assert_eq!(store.error("s1#0"), Some("offline"));
 }
 
@@ -94,32 +132,53 @@ fn a_second_resolve_is_deduplicated_while_one_is_in_flight() {
     let second = store.begin_resolve("s1#0", request());
     assert!(first.is_some());
     assert!(second.is_none(), "the second surface waits for the first");
-    assert_eq!(store.generation("s1#0"), 1, "dedup does not bump the generation");
+    assert_eq!(
+        store.generation("s1#0"),
+        1,
+        "dedup does not bump the generation"
+    );
 }
 
 #[test]
 fn an_answer_after_clear_is_discarded() {
     let mut store = PanelResultEditStore::new();
-    let ticket = store.begin_resolve("s1#0", request()).expect("first resolve");
+    let ticket = store
+        .begin_resolve("s1#0", request())
+        .expect("first resolve");
     store.clear_for_result("s1#0");
-    assert_eq!(store.generation("s1#0"), 2, "clear makes the in-flight answer stale");
+    assert_eq!(
+        store.generation("s1#0"),
+        2,
+        "clear makes the in-flight answer stale"
+    );
     assert!(!store.resolving("s1#0"));
     store.complete_resolve(ticket, Ok(writable()));
-    assert_eq!(store.verdict("s1#0"), None, "a stale answer must not write a verdict");
+    assert_eq!(
+        store.verdict("s1#0"),
+        None,
+        "a stale answer must not write a verdict"
+    );
     assert_eq!(store.generation("s1#0"), 2);
 }
 
 #[test]
 fn a_stale_answer_does_not_clear_a_newer_request() {
     let mut store = PanelResultEditStore::new();
-    let stale = store.begin_resolve("s1#0", request()).expect("first resolve");
+    let stale = store
+        .begin_resolve("s1#0", request())
+        .expect("first resolve");
     store.clear_for_result("s1#0");
-    let fresh = store.begin_resolve("s1#0", request()).expect("a new key starts a new resolve");
+    let fresh = store
+        .begin_resolve("s1#0", request())
+        .expect("a new key starts a new resolve");
     assert_eq!(fresh.generation, 3);
     assert!(store.resolving("s1#0"));
 
     store.complete_resolve(stale, Ok(writable()));
-    assert!(store.resolving("s1#0"), "the stale answer leaves the newer request resolving");
+    assert!(
+        store.resolving("s1#0"),
+        "the stale answer leaves the newer request resolving"
+    );
     assert_eq!(store.verdict("s1#0"), None);
     assert_eq!(store.generation("s1#0"), 3);
 
@@ -141,8 +200,15 @@ fn clear_for_result_and_clear_all_reset_the_right_scope() {
     store.clear_for_result("s1#0");
     assert_eq!(store.verdict("s1#0"), None);
     assert_eq!(store.generation("s1#0"), 2);
-    assert!(store.verdict("s1#1").is_none(), "the error verdict stayed null");
-    assert_eq!(store.error("s1#1"), Some("boom"), "the other key is untouched");
+    assert!(
+        store.verdict("s1#1").is_none(),
+        "the error verdict stayed null"
+    );
+    assert_eq!(
+        store.error("s1#1"),
+        Some("boom"),
+        "the other key is untouched"
+    );
 
     store.clear_all();
     assert_eq!(store.generation("s1#1"), 0);
@@ -154,7 +220,13 @@ fn clear_for_result_and_clear_all_reset_the_right_scope() {
 fn verdict_view_reads_without_fetching_and_handles_a_null_key() {
     let mut store = PanelResultEditStore::new();
     let empty = verdict_view(&store, Some("s1#0"));
-    assert_eq!(empty, VerdictView { verdict: None, resolving: false });
+    assert_eq!(
+        empty,
+        VerdictView {
+            verdict: None,
+            resolving: false
+        }
+    );
     assert_eq!(verdict_view(&store, None), empty);
 
     let ticket = store.begin_resolve("s1#0", request()).expect("resolve");
@@ -176,7 +248,11 @@ fn columns_roundtrip_and_the_effect_dependency_uses_content() {
     let a = options(Some("s1#0"));
     let mut b = options(Some("s1#0"));
     b.result_columns = vec!["id".to_owned(), "name".to_owned()];
-    assert_eq!(effect_dependency_key(&a), effect_dependency_key(&b), "equal content, different array");
+    assert_eq!(
+        effect_dependency_key(&a),
+        effect_dependency_key(&b),
+        "equal content, different array"
+    );
     b.sql = "select 1".to_owned();
     assert_ne!(effect_dependency_key(&a), effect_dependency_key(&b));
 }
@@ -208,11 +284,17 @@ fn start_effect_begins_a_resolve_and_deduplicates() {
 #[test]
 fn writable_guard_only_closes_the_origin_channel() {
     let mut store = PanelResultEditStore::new();
-    assert!(assert_result_writable(&store, "s1", 0).is_ok(), "an unjudged result is not refused");
+    assert!(
+        assert_result_writable(&store, "s1", 0).is_ok(),
+        "an unjudged result is not refused"
+    );
 
     let mut ticket = store.begin_resolve("s1#0", request()).expect("resolve");
     store.complete_resolve(ticket, Ok(writable()));
-    assert!(assert_result_writable(&store, "s1", 0).is_ok(), "a writable verdict passes");
+    assert!(
+        assert_result_writable(&store, "s1", 0).is_ok(),
+        "a writable verdict passes"
+    );
 
     ticket = store.begin_resolve("s1#0", request()).expect("re-resolve");
     store.complete_resolve(ticket, Ok(read_only(Some(GridReadOnlyReason::View))));
@@ -221,7 +303,12 @@ fn writable_guard_only_closes_the_origin_channel() {
 
     ticket = store.begin_resolve("s1#0", request()).expect("re-resolve");
     store.complete_resolve(ticket, Ok(read_only(None)));
-    assert_eq!(assert_result_writable(&store, "s1", 0).unwrap_err().message_key(), "query.gridReadOnly.unknownOrigin");
+    assert_eq!(
+        assert_result_writable(&store, "s1", 0)
+            .unwrap_err()
+            .message_key(),
+        "query.gridReadOnly.unknownOrigin"
+    );
     assert!(assert_result_writable(&store, "other", 0).is_ok());
 }
 

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InstallWappDialog } from '../InstallWappDialog';
@@ -94,6 +95,7 @@ describe('InstallWappDialog', () => {
     renderOpen(onInstalled);
 
     await gotoReviewViaFolder();
+    expect(screen.getByTestId('extension-install-back')).toHaveFocus();
     expect(inspectWithDialogMock).toHaveBeenCalledTimes(1);
     expect(inspectWithDialogMock).toHaveBeenCalledWith('folder');
     expect(installWappMock).not.toHaveBeenCalled();
@@ -140,6 +142,31 @@ describe('InstallWappDialog', () => {
     expect(installWappMock).not.toHaveBeenCalled();
   });
 
+  it('reopens at the select step after dismissing a review', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button data-testid="reopen-install-dialog" onClick={() => setOpen(true)}>
+            Reopen
+          </button>
+          <InstallWappDialog open={open} onClose={() => setOpen(false)} />
+        </>
+      );
+    }
+
+    render(<Harness />);
+    await gotoReviewViaFolder();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('reopen-install-dialog'));
+    expect(await screen.findByTestId('extension-install-browse-zip')).toBeInTheDocument();
+    expect(screen.queryByTestId('extension-install-review')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('extension-install-back')).not.toBeInTheDocument();
+    expect(installWappMock).not.toHaveBeenCalled();
+  });
+
   it('shows an inspection failure as a copyable error and stays on the select step', async () => {
     inspectWithDialogMock.mockRejectedValue(new Error('manifest invalid'));
 
@@ -147,6 +174,7 @@ describe('InstallWappDialog', () => {
     await inspectFailureViaZip();
 
     const message = screen.getByTestId('extension-install-error');
+    expect(screen.getByTestId('extension-install-browse-zip')).toHaveFocus();
     expect(message.className).toMatch(/selectable|copyable/);
     expect(message).toHaveAttribute('role', 'alert');
     expect(message).toHaveTextContent('manifest invalid');

@@ -46,13 +46,25 @@ fn preferred_database_skips_system_names_but_honors_a_configured_one() {
         "analytics".to_owned(),
         "shop".to_owned(),
     ];
-    assert_eq!(resolve_preferred_database(&databases, None).as_deref(), Some("analytics"));
-    assert_eq!(resolve_preferred_database(&databases, Some("shop")).as_deref(), Some("shop"));
-    assert_eq!(resolve_preferred_database(&databases, Some("nope")).as_deref(), Some("analytics"));
+    assert_eq!(
+        resolve_preferred_database(&databases, None).as_deref(),
+        Some("analytics")
+    );
+    assert_eq!(
+        resolve_preferred_database(&databases, Some("shop")).as_deref(),
+        Some("shop")
+    );
+    assert_eq!(
+        resolve_preferred_database(&databases, Some("nope")).as_deref(),
+        Some("analytics")
+    );
     assert_eq!(resolve_preferred_database(&[], None), None);
     assert_eq!(resolve_preferred_database(&[], Some("x")), None);
     let only_system = vec!["postgres".to_owned(), "template0".to_owned()];
-    assert_eq!(resolve_preferred_database(&only_system, None).as_deref(), Some("postgres"));
+    assert_eq!(
+        resolve_preferred_database(&only_system, None).as_deref(),
+        Some("postgres")
+    );
 }
 
 #[test]
@@ -73,23 +85,38 @@ fn visible_databases_trims_the_configured_name_before_locking() {
 fn path_entries_strip_the_backend_suffix_and_keep_the_id() {
     assert_eq!(
         parse_path_hierarchy_database_entry("c1:sales (postgres)"),
-        PathDatabaseEntry { id: "c1".to_owned(), name: "sales".to_owned() }
+        PathDatabaseEntry {
+            id: "c1".to_owned(),
+            name: "sales".to_owned()
+        }
     );
     assert_eq!(
         parse_path_hierarchy_database_entry("c1:sales"),
-        PathDatabaseEntry { id: "c1".to_owned(), name: "sales".to_owned() }
+        PathDatabaseEntry {
+            id: "c1".to_owned(),
+            name: "sales".to_owned()
+        }
     );
     assert_eq!(
         parse_path_hierarchy_database_entry("sales"),
-        PathDatabaseEntry { id: "sales".to_owned(), name: "sales".to_owned() }
+        PathDatabaseEntry {
+            id: "sales".to_owned(),
+            name: "sales".to_owned()
+        }
     );
     assert_eq!(
         parse_path_hierarchy_database_entry("c1:a (b) (c)"),
-        PathDatabaseEntry { id: "c1".to_owned(), name: "a (b)".to_owned() }
+        PathDatabaseEntry {
+            id: "c1".to_owned(),
+            name: "a (b)".to_owned()
+        }
     );
     assert_eq!(
         parse_path_hierarchy_database_entry("c1:"),
-        PathDatabaseEntry { id: "c1".to_owned(), name: String::new() }
+        PathDatabaseEntry {
+            id: "c1".to_owned(),
+            name: String::new()
+        }
     );
 }
 
@@ -125,7 +152,10 @@ fn known_table_names_takes_last_path_segment_and_skips_pseudo_schemas() {
             "target".to_owned(),
         ])
     );
-    assert_eq!(known_table_names(&SqlNamespace::Leaf, &[], &[], &BTreeMap::new()), BTreeSet::new());
+    assert_eq!(
+        known_table_names(&SqlNamespace::Leaf, &[], &[], &BTreeMap::new()),
+        BTreeSet::new()
+    );
 }
 
 #[test]
@@ -134,8 +164,15 @@ fn load_options_default_to_focusing_the_session() {
     assert!(!options.skip_load_tables);
     assert_eq!(options.preferred_database, None);
     assert_eq!(options.database_type, None);
-    assert!(options.activates(), "React defaults activate to true (activate !== false)");
-    assert!(!LoadForConnectionOptions { activate: false, ..Default::default() }.activates());
+    assert!(
+        options.activates(),
+        "React defaults activate to true (activate !== false)"
+    );
+    assert!(!LoadForConnectionOptions {
+        activate: false,
+        ..Default::default()
+    }
+    .activates());
 }
 
 #[test]
@@ -150,5 +187,8 @@ fn crate_root_helpers_are_reexported() {
     assert_eq!(crate::SCHEMA_STORE_HELPERS_SURFACE.len(), 6);
     let _: crate::LoadForConnectionOptions = Default::default();
     let _: crate::VisibleDatabases = Default::default();
-    let _: crate::PathDatabaseEntry = PathDatabaseEntry { id: String::new(), name: String::new() };
+    let _: crate::PathDatabaseEntry = PathDatabaseEntry {
+        id: String::new(),
+        name: String::new(),
+    };
 }

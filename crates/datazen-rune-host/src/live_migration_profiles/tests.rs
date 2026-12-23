@@ -2,7 +2,8 @@ use super::*;
 use crate::store::FileConnectionRepository;
 use datazen_ui_api::{
     native_migration_profiles::{
-        Endpoint, Options, SyncOptions, Table, TransferDestination, TransferOptions, TransferWriteMode,
+        Endpoint, Options, SyncOptions, Table, TransferDestination, TransferOptions,
+        TransferWriteMode,
     },
     native_transfer::{NativeSqlFileCompression, NativeSqlFileEncoding, NativeSqlFileMode},
     AdapterDelivery, AdapterJob, DesktopAdapter,
@@ -69,8 +70,8 @@ fn durable_sync_profile_adheres_to_current_scope_and_stable_revision() {
         |request| futures_executor::block_on(run(store_path, &service, None, Kind::Sync, request));
     assert_eq!(run_request(Request::List), Ok(Reply::List(Vec::new())));
     use datazen_ui_api::{
-        FilterConnector, FilterOperator,
         native_transfer_scope::{Bound, Condition, Predicate, Recordset, SourceSelection},
+        FilterConnector, FilterOperator,
     };
 
     let mut draft = draft(Kind::Sync);
@@ -111,7 +112,10 @@ fn durable_sync_profile_adheres_to_current_scope_and_stable_revision() {
     assert_eq!(profile.tables[0].source_table, "selected table");
     let filter = &profile.tables[0].source_filter.as_ref().unwrap().0;
     assert_eq!(filter["filters"][0]["value"], true);
-    assert_eq!(filter["recordset"]["start"]["value"], 9_007_199_254_740_993_u64);
+    assert_eq!(
+        filter["recordset"]["start"]["value"],
+        9_007_199_254_740_993_u64
+    );
     assert_eq!(filter["recordset"]["start"]["inclusive"], false);
     assert_eq!(profile.source_connection_id, "source");
     let mut renamed = draft.clone();
@@ -156,6 +160,52 @@ fn durable_sync_profile_adheres_to_current_scope_and_stable_revision() {
         Ok(Reply::Deleted(Vec::new()))
     );
     assert_eq!(read_sync_profile(store_path, &latest.revision.id), None);
+}
+
+#[test]
+fn sync_profile_persists_namespaces_distinct_from_connection_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let file = path.join("connections.json");
+    fs::write(
+        &file,
+        serde_json::json!({
+            "connections": [
+                {"id":"source", "name":"Source", "databaseType":"postgresql", "database":"default_read", "schema":"public"},
+                {"id":"target", "name":"Target", "databaseType":"postgresql", "database":"default_write", "schema":"public"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let service = ConnectionService::new(Arc::new(FileConnectionRepository::open(&file).unwrap()));
+    let run_request =
+        |request| futures_executor::block_on(run(path, &service, None, Kind::Sync, request));
+
+    let mut draft = draft(Kind::Sync);
+    draft.source.database = Some("selected_read".into());
+    draft.source.schema = Some("audit".into());
+    draft.target = Some(Endpoint {
+        connection_id: "target".into(),
+        database: Some("selected_write".into()),
+        schema: Some("staging".into()),
+    });
+    let profile = saved(
+        run_request(Request::Save {
+            expected: None,
+            draft: draft.clone(),
+        })
+        .unwrap(),
+    );
+    let stored = read_sync_profile(path, &profile.revision.id).unwrap();
+    assert_eq!(stored.source_database.as_deref(), Some("selected_read"));
+    assert_eq!(stored.source_schema.as_deref(), Some("audit"));
+    assert_eq!(stored.target_database.as_deref(), Some("selected_write"));
+    assert_eq!(stored.target_schema.as_deref(), Some("staging"));
+    assert_eq!(
+        run_request(Request::Load(profile.revision.clone())),
+        Ok(Reply::Loaded { profile, draft })
+    );
 }
 
 #[test]
@@ -239,39 +289,71 @@ fn transfer_ddl_edit_round_trips_through_the_shared_profile() {
     draft.tables[0].ddl_override =
         Some("CREATE TABLE \"same scope\" (memo TEXT DEFAULT 'reviewed'); DROP TABLE guard".into());
     assert_eq!(
-        run_request(Request::Save { expected: None, draft: draft.clone() }),
+        run_request(Request::Save {
+            expected: None,
+            draft: draft.clone()
+        }),
         Err(Error::Invalid)
     );
     assert_eq!(run_request(Request::List), Ok(Reply::List(Vec::new())));
     draft.tables[0].ddl_override =
         Some("CREATE TABLE \"same scope\" (memo TEXT DEFAULT 'reviewed')".into());
-    let profile = saved(run_request(Request::Save { expected: None, draft }).unwrap());
+    let profile = saved(
+        run_request(Request::Save {
+            expected: None,
+            draft,
+        })
+        .unwrap(),
+    );
     let Reply::Loaded { draft, .. } = run_request(Request::Load(profile.revision)).unwrap() else {
         panic!("expected saved transfer profile")
     };
-    assert!(draft.tables[0].ddl_override.as_deref().unwrap().contains("DEFAULT 'reviewed'"));
+    assert!(draft.tables[0]
+        .ddl_override
+        .as_deref()
+        .unwrap()
+        .contains("DEFAULT 'reviewed'"));
     let stored = fs::read_to_string(store_path.join("transfer_profiles.json")).unwrap();
     assert!(stored.contains("ddlOverride"));
 }
 
 #[test]
 fn transfer_source_selection_round_trips_through_shared_profile_schema() {
-    use datazen_ui_api::{native_transfer_scope::{Condition, Predicate, Recordset}, FilterConnector, FilterOperator};
+    use datazen_ui_api::{
+        native_transfer_scope::{Condition, Predicate, Recordset},
+        FilterConnector, FilterOperator,
+    };
     let directory = tempfile::tempdir().unwrap();
     let store = ProfileFile::new(directory.path(), Kind::Transfer);
     let mut config = draft(Kind::Transfer);
     config.tables[0].source_selection.predicate = Some(Predicate {
         logic: FilterConnector::And,
-        filters: vec![Condition { column: "id".into(), operator: FilterOperator::Gt, value: serde_json::json!(7) }],
+        filters: vec![Condition {
+            column: "id".into(),
+            operator: FilterOperator::Gt,
+            value: serde_json::json!(7),
+        }],
     });
     config.tables[0].source_selection.recordset = Some(Recordset {
-        order_by: Some("id".into()), limit: Some(10), ..Default::default()
+        order_by: Some("id".into()),
+        limit: Some(10),
+        ..Default::default()
     });
     let stored = saved(store.save(None, config.clone()).unwrap());
     let rows = store.read().unwrap();
-    assert_eq!(rows[0]["tables"][0]["sourceFilter"]["filters"][0]["value"], 7);
+    assert_eq!(
+        rows[0]["tables"][0]["sourceFilter"]["filters"][0]["value"],
+        7
+    );
     assert_eq!(rows[0]["tables"][0]["recordset"]["limit"], 10);
-    assert_eq!(store.current(&rows, &stored.revision).unwrap().1.into_draft(), Ok(config));
+    assert_eq!(
+        store
+            .current(&rows, &stored.revision)
+            .unwrap()
+            .1
+            .into_draft(),
+        Ok(config)
+    );
 }
 
 #[test]
@@ -332,8 +414,9 @@ fn a_loaded_legacy_scope_cannot_lose_its_filter_or_overwrite_another_profile() {
     });
     let unrelated = rows[1].clone();
     store.persist(&rows).unwrap();
-    let Reply::Loaded { draft: mut loaded, .. } =
-        run_request(Request::Load(profile.revision.clone())).unwrap()
+    let Reply::Loaded {
+        draft: mut loaded, ..
+    } = run_request(Request::Load(profile.revision.clone())).unwrap()
     else {
         panic!("expected a loaded legacy profile");
     };
@@ -342,14 +425,20 @@ fn a_loaded_legacy_scope_cannot_lose_its_filter_or_overwrite_another_profile() {
     assert_eq!(selected.recordset.as_ref().unwrap().limit, Some(1));
 
     loaded.name = "Updated profile".into();
-    let updated = saved(run_request(Request::Save {
-        expected: Some(profile.revision.clone()),
-        draft: loaded.clone(),
-    }).unwrap());
+    let updated = saved(
+        run_request(Request::Save {
+            expected: Some(profile.revision.clone()),
+            draft: loaded.clone(),
+        })
+        .unwrap(),
+    );
     assert_eq!(updated.revision.id, profile.revision.id);
     assert_eq!(
         run_request(Request::Load(updated.revision.clone())),
-        Ok(Reply::Loaded { profile: updated, draft: loaded })
+        Ok(Reply::Loaded {
+            profile: updated,
+            draft: loaded
+        })
     );
     assert_eq!(
         store.save(Some(&profile.revision), draft(Kind::Sync)),
@@ -358,7 +447,10 @@ fn a_loaded_legacy_scope_cannot_lose_its_filter_or_overwrite_another_profile() {
     let persisted = store.read().unwrap();
     assert_eq!(persisted[1], unrelated);
     assert_eq!(persisted[1]["id"], other.revision.id);
-    assert_eq!(persisted[0]["tables"][0]["sourceFilter"]["recordset"]["limit"], 1);
+    assert_eq!(
+        persisted[0]["tables"][0]["sourceFilter"]["recordset"]["limit"],
+        1
+    );
 }
 
 #[test]
@@ -410,10 +502,12 @@ fn a_desktop_database_transfer_profile_cannot_silently_change_its_mode_on_restor
     options.mode = NativeSqlFileMode::Structure;
     structure.tables[0].create_new = true;
     structure.tables[0].columns = vec![("source".into(), "target".into())];
-    structure.tables[0].target_type_overrides = vec![datazen_ui_api::native_database_transfer::TargetTypeOverride {
-        source_column: "source".into(),
-        native_type: "VARCHAR(42)".into(),
-    }];
+    structure.tables[0].target_type_overrides = vec![
+        datazen_ui_api::native_database_transfer::TargetTypeOverride {
+            source_column: "source".into(),
+            native_type: "VARCHAR(42)".into(),
+        },
+    ];
     let profile = saved(store.save(None, structure.clone()).unwrap());
     let rows = store.read().unwrap();
     let (_, stored) = store.current(&rows, &profile.revision).unwrap();
@@ -428,9 +522,27 @@ fn detached_profile_requests_cannot_read_another_tool_or_reply_to_another_window
     };
     let data_dir = tempfile::tempdir().unwrap();
     let (worker, mut jobs) = tokio::sync::mpsc::unbounded_channel();
-    let mut transfer = Port::new(worker.clone(), Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Transfer);
-    let mut sync = Port::new(worker.clone(), Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Sync);
-    let mut schema = Port::new(worker, Vec::new(), Vec::new(), data_dir.path().to_path_buf(), Tool::Schema);
+    let mut transfer = Port::new(
+        worker.clone(),
+        Vec::new(),
+        Vec::new(),
+        data_dir.path().to_path_buf(),
+        Tool::Transfer,
+    );
+    let mut sync = Port::new(
+        worker.clone(),
+        Vec::new(),
+        Vec::new(),
+        data_dir.path().to_path_buf(),
+        Tool::Sync,
+    );
+    let mut schema = Port::new(
+        worker,
+        Vec::new(),
+        Vec::new(),
+        data_dir.path().to_path_buf(),
+        Tool::Schema,
+    );
     let list = |kind| AdapterJob::NativeMigrationProfiles {
         epoch: 7,
         kind,
@@ -536,6 +648,8 @@ fn schema_profile_round_trips_multiple_tables_and_a_target_only_table() {
     };
     options.target_only_tables = vec!["archive".into()];
     let summary = saved(store.save(None, selection.clone()).unwrap());
-    let (_, stored) = store.current(&store.read().unwrap(), &summary.revision).unwrap();
+    let (_, stored) = store
+        .current(&store.read().unwrap(), &summary.revision)
+        .unwrap();
     assert_eq!(stored.into_draft().unwrap(), selection);
 }

@@ -69,6 +69,7 @@ def main():
     if not args.binary:
         parser.error("a Native executable is required")
     native.BINARY = args.binary.resolve(strict=True)
+    native.ARTIFACTS = None
     if args.artifacts:
         native.ARTIFACTS = args.artifacts.resolve()
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)

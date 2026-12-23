@@ -196,7 +196,33 @@ impl ConnectionConfig {
         else {
             return ConfirmationRequired;
         };
-        let presentation = ["name", "colorTag", "group", "pinned", "lastConnectedAt", "serverVersion"];
+        // The desktop object-filter preference only changes which Navigator
+        // rows are rendered. It is stored beside driver options for persistence,
+        // but cannot alter the effective connection target or access scope.
+        // Keep every other opaque option guarded because it may affect routing.
+        fn without_object_filter(fields: &mut serde_json::Map<String, serde_json::Value>) {
+            let empty = match fields.get_mut("options") {
+                Some(serde_json::Value::Object(options)) => {
+                    options.remove("objectFilter");
+                    options.is_empty()
+                }
+                Some(serde_json::Value::Null) => true,
+                _ => false,
+            };
+            if empty {
+                fields.remove("options");
+            }
+        }
+        without_object_filter(&mut old);
+        without_object_filter(&mut new);
+        let presentation = [
+            "name",
+            "colorTag",
+            "group",
+            "pinned",
+            "lastConnectedAt",
+            "serverVersion",
+        ];
         without_keys(&mut old, &presentation);
         without_keys(&mut new, &presentation);
         if old == new {
@@ -288,13 +314,57 @@ mod connection_config_tests {
         use ConnectionEditImpact::*;
         let original = dummy_connection_config();
         for proposed in [
-            ConnectionConfig { username: Some("another-principal".into()), ..original.clone() },
-            ConnectionConfig { tunnel_id: Some("another-route".into()), ..original.clone() },
-            ConnectionConfig { options: Some(serde_json::Map::from_iter([("routing".into(), json!("other"))])), ..original.clone() },
-            ConnectionConfig { read_only: true, ..original.clone() },
+            ConnectionConfig {
+                username: Some("another-principal".into()),
+                ..original.clone()
+            },
+            ConnectionConfig {
+                tunnel_id: Some("another-route".into()),
+                ..original.clone()
+            },
+            ConnectionConfig {
+                options: Some(serde_json::Map::from_iter([(
+                    "routing".into(),
+                    json!("other"),
+                )])),
+                ..original.clone()
+            },
+            ConnectionConfig {
+                read_only: true,
+                ..original.clone()
+            },
         ] {
             assert_eq!(original.classify_edit(&proposed), ConfirmationRequired);
         }
+    }
+
+    #[test]
+    fn object_filter_preferences_do_not_change_connection_authority() {
+        use ConnectionEditImpact::*;
+
+        let mut options = serde_json::Map::new();
+        options.insert("driverRoute".into(), json!({"region": "same"}));
+        options.insert("objectFilter".into(), json!({"tableNameInclude": "app_*"}));
+        let original = ConnectionConfig {
+            options: Some(options),
+            ..dummy_connection_config()
+        };
+
+        let mut changed_filter = original.clone();
+        changed_filter
+            .options
+            .as_mut()
+            .expect("fixture options")
+            .insert("objectFilter".into(), json!({"tableNameInclude": "users"}));
+        assert_eq!(original.classify_edit(&changed_filter), PresentationOnly);
+
+        let mut changed_route = changed_filter;
+        changed_route
+            .options
+            .as_mut()
+            .expect("fixture options")
+            .insert("driverRoute".into(), json!({"region": "other"}));
+        assert_eq!(original.classify_edit(&changed_route), ConfirmationRequired);
     }
 
     #[test]
@@ -490,6 +560,15 @@ pub struct TransactionHandle {
     pub connection_id: String,
 }
 
+/// A durable server observation. Missing or stale evidence is unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransactionReceiptStatus {
+    InProgress,
+    Committed,
+    Aborted,
+    Unavailable,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInfo {
@@ -566,9 +645,7 @@ pub struct ErPredictionIndex {
 pub enum ErPredictionMetadata {
     Unsupported,
     Incomplete,
-    Complete {
-        indexes: Vec<ErPredictionIndex>,
-    },
+    Complete { indexes: Vec<ErPredictionIndex> },
 }
 
 /// A diagram-only catalog projection, never a migration/Structure snapshot.

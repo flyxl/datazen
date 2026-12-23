@@ -22,6 +22,10 @@ impl DatabaseDriver for MysqlDriver {
         true
     }
 
+    fn supports_binary_resource_writes(&self) -> bool {
+        true
+    }
+
     /// The raw `WHERE` filter (DBR-04): a validated boolean fragment spliced
     /// into the `WHERE` of the host-built read. MySQL's expression grammar
     /// covers everything the validator lets through, so the channel is open.

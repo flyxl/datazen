@@ -136,7 +136,13 @@ impl std::fmt::Debug for NativeMenuItemDef {
         // The action is a closure; it prints as its kind's identifying
         // fields only (React's def is a plain object with a function).
         match self {
-            NativeMenuItemDef::Item { id, label, shortcut, enabled, .. } => f
+            NativeMenuItemDef::Item {
+                id,
+                label,
+                shortcut,
+                enabled,
+                ..
+            } => f
                 .debug_struct("Item")
                 .field("id", id)
                 .field("label", label)
@@ -390,7 +396,7 @@ pub struct WebContextMenuState {
     pub y: f32,
     pub items: Vec<NativeMenuItemDef>,
     pub submenu: Option<OpenSubmenu>,
-    /// The measured root panel size; React falls back to `180 × 40` before
+    /// The measured root panel size; React falls back to `160 × 40` before
     /// the first measure (`WebContextMenu.tsx:139`).
     pub menu_size: (f32, f32),
     /// The measured submenu panel size; React falls back to `160 × 40`
@@ -529,10 +535,7 @@ impl<'a, S: 'static> WebContextMenuHost<'a, S> {
     }
 
     /// The predefined-command channel (React's `document.execCommand`).
-    pub fn on_predefined(
-        mut self,
-        f: impl Fn(&mut S, PredefinedEdit) + 'static,
-    ) -> Self {
+    pub fn on_predefined(mut self, f: impl Fn(&mut S, PredefinedEdit) + 'static) -> Self {
         self.on_predefined = Some(Rc::new(f));
         self
     }
@@ -544,9 +547,9 @@ impl<'a, S: 'static> WebContextMenuHost<'a, S> {
         self
     }
 
-    /// Mount the open menu onto the overlay list: the dismissal surface,
-    /// then the root panel, then the open submenu (later siblings paint on
-    /// top). Closed mounts nothing.
+    /// Mount the open menu onto the overlay list. The dismissal surface,
+    /// root panel and open submenu share one modal scope so the submenu stays
+    /// interactive while the menu is open. Closed mounts nothing.
     pub fn mount(self, dark: bool, layer: &mut Vec<El>) {
         if !self.state.open {
             return;
@@ -560,8 +563,7 @@ impl<'a, S: 'static> WebContextMenuHost<'a, S> {
         // panels is the Rune shape (the kit scrim).
         let scrim = {
             let outside = host.clone();
-            el()
-                .key("web-context-scrim")
+            el().key("web-context-scrim")
                 .role("none")
                 .absolute(0.0, 0.0)
                 .w_full()
@@ -583,15 +585,20 @@ impl<'a, S: 'static> WebContextMenuHost<'a, S> {
             &self.on_open_submenu,
             &self.on_predefined,
             self.state.submenu.as_ref().map(|sub| sub.id.as_str()),
-        )
-        .modal(true, move |s: &mut S| {
-            if let Some(host) = &escape_host {
-                host(s).hide();
-            }
-        });
-
-        layer.push(scrim);
-        layer.push(root);
+        );
+        let mut scope = el()
+            .key("web-context-menu-scope")
+            .role("none")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .modal(true, move |s: &mut S| {
+                if let Some(host) = &escape_host {
+                    host(s).hide();
+                }
+            })
+            .child(scrim)
+            .child(root);
 
         if let Some(sub) = &self.state.submenu {
             let submenu = menu_panel::<S>(
@@ -604,13 +611,14 @@ impl<'a, S: 'static> WebContextMenuHost<'a, S> {
                 &self.on_predefined,
                 None,
             );
-            layer.push(submenu);
+            scope = scope.child(submenu);
         }
+        layer.push(scope);
     }
 }
 
-/// One `MenuPanel` (`WebContextMenu.tsx:29`): a rounded, bordered panel on
-/// the surface-alt fill with `py-1`, `min-w-[180px]`, `shadow-xl`, one row
+/// One `MenuPanel` (`WebContextMenu.tsx:29`): a rounded panel on
+/// the surface-alt fill with `py-0.5`, `min-w-[160px]`, `shadow-xl`, one row
 /// per item. The open submenu id highlights that submenu's trigger.
 fn menu_panel<S: 'static>(
     k: &rune_kit::Kit,
@@ -626,10 +634,9 @@ fn menu_panel<S: 'static>(
         .key(key)
         .role("menu")
         .absolute(pos.0, pos.1)
-        .min_w(180.0)
-        .py(4.0)
+        .min_w(160.0)
+        .py(2.0)
         .radius(k.radius.lg)
-        .border(1.0, k.c.border_base)
         .fill(k.c.layer_01)
         .items_stretch();
     for (index, item) in items.iter().enumerate() {
@@ -659,7 +666,7 @@ fn menu_row<S: 'static>(
     on_predefined: &Option<Rc<dyn Fn(&mut S, PredefinedEdit)>>,
     open_sub_id: Option<&str>,
 ) -> El {
-    // Separators: `my-1 h-px bg-edge`, keyed by the separator id or the
+    // Separators: `my-0.5 h-px bg-edge`, keyed by the separator id or the
     // fallback React list keys. React's separator is a direct child of the
     // panel (which has no horizontal padding), so it spans the panel's
     // content width — no negative margins, unlike the kit menus whose list
@@ -675,8 +682,8 @@ fn menu_row<S: 'static>(
             .key(key)
             .role("separator")
             .h(1.0)
-            .mt(4.0)
-            .mb(4.0)
+            .mt(2.0)
+            .mb(2.0)
             .fill(k.c.border_base)
             .a11y_hidden();
     }
@@ -694,9 +701,10 @@ fn menu_row<S: 'static>(
             .w_full()
             .items_center()
             .justify_between()
-            .gap(12.0)
-            .px(12.0)
-            .py(6.0);
+            .gap(8.0)
+            .h(28.0)
+            .pl(12.0)
+            .pr(6.0);
         if open {
             trigger = trigger.fill(k.c.surface_raised);
         }
@@ -704,7 +712,7 @@ fn menu_row<S: 'static>(
             .child(
                 text(label)
                     .key("label")
-                    .font(k.ty.body)
+                    .font(k.ty.ui_compact)
                     .color(k.c.text_base)
                     .min_w(0.0),
             )
@@ -742,13 +750,14 @@ fn menu_row<S: 'static>(
         .w_full()
         .items_center()
         .justify_between()
-        .gap(16.0)
-        .px(12.0)
-        .py(6.0)
+        .gap(8.0)
+        .h(28.0)
+        .pl(12.0)
+        .pr(6.0)
         .child(
             text(label)
                 .key("label")
-                .font(k.ty.body)
+                .font(k.ty.ui_compact)
                 .color(if enabled {
                     k.c.text_base
                 } else {
@@ -760,15 +769,19 @@ fn menu_row<S: 'static>(
         item_row = item_row.child(
             text(shortcut)
                 .key("shortcut")
-                .font(k.ty.text_xsmall)
+                .font(k.ty.small)
                 .color(k.c.text_muted)
                 .a11y_hidden(),
         );
     }
     if !enabled {
-        // React: `cursor-not-allowed text-fg-muted opacity-50`, and the
-        // click handler returns early.
-        return item_row.disabled(true).layer_opacity(0.5);
+        // React's disabled button still contains outside-click detection, so
+        // keep a no-op press target here while removing it from keyboard focus.
+        return item_row
+            .focusable(false)
+            .aria_disabled(true)
+            .on_press(|_: &mut S| {})
+            .layer_opacity(0.5);
     }
     // Enabled: pressing hides the menu first, then runs the item's action —
     // React's `onClick` order (`hide(); void item.action()`).
@@ -803,7 +816,9 @@ fn menu_row<S: 'static>(
 /// The hide closure shared by presses and dismissal, through the state
 /// accessor. No accessor (the unwired host) presses nothing, like the
 /// bare-dialog coverage in `tests/admin_create_dialog.rs`.
-fn hide_fn<S: 'static>(host: &Option<Rc<dyn Fn(&mut S) -> &mut WebContextMenuState>>) -> Option<Rc<dyn Fn(&mut S)>> {
+fn hide_fn<S: 'static>(
+    host: &Option<Rc<dyn Fn(&mut S) -> &mut WebContextMenuState>>,
+) -> Option<Rc<dyn Fn(&mut S)>> {
     host.as_ref().map(|host| {
         let host = Rc::clone(host);
         Rc::new(move |s: &mut S| {

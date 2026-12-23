@@ -82,14 +82,74 @@ describe('WebContextMenuHost', () => {
   });
 
   it('closes on Escape', async () => {
-    render(<WebContextMenuHost />);
-    showWebContextMenu([{ kind: 'item', id: 'a', label: 'A', action: () => undefined }], {
-      x: 10,
-      y: 10,
-    });
+    render(
+      <>
+        <button data-testid="context-menu-origin">Origin</button>
+        <WebContextMenuHost />
+      </>,
+    );
+    const origin = screen.getByTestId('context-menu-origin');
+    origin.focus();
+    showWebContextMenu(
+      [{ kind: 'item', id: 'a', label: 'A', action: () => undefined }],
+      {
+        x: 10,
+        y: 10,
+      },
+      origin,
+    );
     await screen.findByTestId('web-context-menu');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('web-context-menu')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(origin));
+  });
+
+  it('restores origin focus after a menu action unmounts the menu', async () => {
+    render(
+      <>
+        <button data-testid="context-menu-origin">Origin</button>
+        <WebContextMenuHost />
+      </>,
+    );
+    const origin = screen.getByTestId('context-menu-origin');
+    origin.focus();
+    const action = vi.fn();
+    showWebContextMenu(
+      [{ kind: 'item', id: 'run', label: 'Run', action }],
+      { x: 10, y: 10 },
+      origin,
+    );
+    await screen.findByTestId('web-context-menu');
+
+    fireEvent.click(screen.getByTestId('web-context-item-run'));
+
+    expect(action).toHaveBeenCalledOnce();
+    await waitFor(() => expect(document.activeElement).toBe(origin));
+  });
+
+  it('transfers origin focus to an action that opens a dialog', async () => {
+    render(
+      <>
+        <button data-testid="context-menu-origin">Origin</button>
+        <WebContextMenuHost />
+      </>,
+    );
+    const origin = screen.getByTestId('context-menu-origin');
+    origin.focus();
+    const action = vi.fn(() => expect(document.activeElement).toBe(origin));
+    showWebContextMenu(
+      [{ kind: 'item', id: 'open-dialog', label: 'Open dialog', action }],
+      { x: 10, y: 10 },
+      origin,
+      { focusTransferItemIds: ['open-dialog'] },
+    );
+    await screen.findByTestId('web-context-menu');
+
+    fireEvent.click(screen.getByTestId('web-context-item-open-dialog'));
+
+    expect(action).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('web-context-menu')).toBeNull();
+    expect(document.activeElement).toBe(origin);
   });
 
   it.each(['blur', 'resize'] as const)('closes on window %s', async (eventName) => {

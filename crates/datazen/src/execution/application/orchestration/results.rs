@@ -78,6 +78,52 @@ pub struct RuntimeResultSink(
     pub(super) Arc<Mutex<HashMap<SessionHandle, Arc<super::export_output::Binding>>>>,
 );
 impl RuntimeResultSink {
+    pub(super) async fn save_published_artifact(
+        &self,
+        ctx: &RequestContext,
+        id: ArtifactId,
+        destination: std::path::PathBuf,
+        partial_confirmed: bool,
+    ) -> Result<crate::execution::domain::ExportReceipt, ApiError> {
+        use crate::execution::domain::{ArtifactRepository, ExportSink};
+
+        if !destination.is_absolute()
+            || destination.extension().and_then(|value| value.to_str()) != Some("jsonl")
+        {
+            return Err(ApiError::new(
+                ApiErrorCode::InvalidArgument,
+                "choose a new .jsonl file",
+            ));
+        }
+        let store = self.store()?;
+        let metadata = store
+            .describe(ctx, id.clone())
+            .await
+            .map_err(convert::port)?;
+        let truncated = metadata.lifecycle == crate::execution::ArtifactLifecycle::Truncated;
+        if !(metadata.lifecycle.allows_plain_export() || truncated && partial_confirmed) {
+            return Err(ApiError::new(
+                ApiErrorCode::InvalidArgument,
+                "artifact requires a finalized result and confirmation for partial exports",
+            ));
+        }
+        let lease = LeaseId::new(uuid::Uuid::new_v4().to_string());
+        store
+            .authorize_dialog_export(
+                ctx,
+                id.clone(),
+                lease.clone(),
+                destination,
+                truncated,
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            )
+            .map_err(convert::port)?;
+        store
+            .export(ctx, id, ExportSink::HostHandle(lease))
+            .await
+            .map_err(convert::port)
+    }
+
     pub fn with_artifact_store(
         &self,
         store: Arc<crate::execution::runtime::artifact::FileArtifactRepository>,
@@ -537,8 +583,9 @@ impl RuntimeResultSink {
         // Absent, revoked and expired artifacts are equally non-readable to
         // their caller. Keep that separate from transport or policy failures.
         let artifact_error = |error| match error {
-            crate::shared::error::PortError::ArtifactExpired =>
-                ApiError::new(ApiErrorCode::NotFound, "artifact no longer retained"),
+            crate::shared::error::PortError::ArtifactExpired => {
+                ApiError::new(ApiErrorCode::NotFound, "artifact no longer retained")
+            }
             other => convert::port(other),
         };
         let (bytes, metadata) = if ctx.is_delegated() {
@@ -631,5 +678,59 @@ fn unknown_source(id: &ExecutionId) -> StatementResultSource {
         },
         relation: None,
         writable_mapping: WritableMapping::ReadOnly,
+    }
+}
+
+#[cfg(test)]
+mod published_export_tests {
+    use super::*;
+    use crate::execution::domain::{AbortReason, ArtifactRepository, ArtifactSpec, ChunkPayload};
+    use crate::execution::runtime::artifact::FileArtifactRepository;
+
+    #[tokio::test]
+    async fn partial_export_requires_confirmation_and_preserves_the_published_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FileArtifactRepository::open(dir.path().join("artifacts")).unwrap());
+        let sink = RuntimeResultSink::default();
+        sink.with_artifact_store(store.clone()).unwrap();
+        let ctx = RequestContext::new(
+            OrganizationId::new("org"),
+            PrincipalId::new("user"),
+            None,
+            ClientInstanceId::new("client"),
+            RequestId::new("request"),
+            None,
+        );
+        let spec = ArtifactSpec::new(
+            ctx.organization_id.clone(),
+            ctx.principal_id.clone(),
+            ExecutionId::new("cancelled"),
+            "query-target".into(),
+        );
+        let (id, mut writer) = store.create(&ctx, spec).await.unwrap();
+        let prefix = b"{\"rows\":[[42]]}\n";
+        store
+            .append_chunk(&mut writer, ChunkPayload::new(prefix.to_vec()))
+            .await
+            .unwrap();
+        store.abort(writer, AbortReason::Cancelled).await.unwrap();
+        let destination = dir.path().join("result.jsonl");
+        assert!(sink
+            .save_published_artifact(&ctx, id.clone(), destination.clone(), false)
+            .await
+            .is_err());
+        assert!(!destination.exists());
+
+        let receipt = sink
+            .save_published_artifact(&ctx, id.clone(), destination.clone(), true)
+            .await
+            .unwrap();
+        let output = std::fs::read(destination).unwrap();
+        let marker: serde_json::Value =
+            serde_json::from_slice(output.split(|byte| *byte == b'\n').next().unwrap()).unwrap();
+        assert_eq!(marker["artifactCompleteness"], "truncated");
+        assert!(output.ends_with(prefix));
+        assert_eq!(receipt.artifact_id, id);
+        assert_eq!(receipt.byte_length, output.len() as u64);
     }
 }

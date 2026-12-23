@@ -166,13 +166,17 @@ fn sqlserver_and_mysql_dialects_are_distinct() {
     let mut source = options();
     source.database_type = Some("sqlserver".to_owned());
     assert_eq!(
-        format_rows_as_text(&source, ExportDataFormat::SqlInsert).unwrap().content,
+        format_rows_as_text(&source, ExportDataFormat::SqlInsert)
+            .unwrap()
+            .content,
         "BEGIN TRANSACTION;\nINSERT INTO [users] ([id], [name]) VALUES\n  (1, 'alice'),\n  (2, 'bob');\nCOMMIT;"
     );
     source.database_type = Some("mysql".to_owned());
     source.rows[0][1] = Value::String("O'Reilly".to_owned());
     assert_eq!(
-        format_rows_as_text(&source, ExportDataFormat::SqlInsert).unwrap().content,
+        format_rows_as_text(&source, ExportDataFormat::SqlInsert)
+            .unwrap()
+            .content,
         "BEGIN;\nINSERT INTO `users` (`id`, `name`) VALUES\n  (1, 'O''Reilly'),\n  (2, 'bob');\nCOMMIT;"
     );
     source.database_type = Some("redis".to_owned());

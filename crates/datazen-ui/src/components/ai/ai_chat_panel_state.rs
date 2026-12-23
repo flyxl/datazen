@@ -304,6 +304,13 @@ impl AiChatPanelState {
         &self.memory_create_requests
     }
 
+    /// Drain the explicit Remember actions for the host effect runner. The
+    /// queue is consumed once so a failed write can be surfaced without
+    /// replaying the same request on every UI poll.
+    pub fn take_memory_create_requests(&mut self) -> Vec<AiMemoryCreateRequest> {
+        std::mem::take(&mut self.memory_create_requests)
+    }
+
     pub fn clear_chat_presses(&self) -> u32 {
         self.clear_chat_presses
     }
@@ -357,10 +364,7 @@ impl AiChatPanelState {
         // T167: the list state's code-block slots seed from this dialect
         // when their message arrives, so the seed value follows the
         // change (React's `useState(sqlDialect)` seed at mount).
-        let seed = sql_dialect
-            .as_deref()
-            .unwrap_or("postgresql")
-            .to_string();
+        let seed = sql_dialect.as_deref().unwrap_or("postgresql").to_string();
         self.list_mut().set_sql_dialect(seed);
         self.sql_dialect = sql_dialect;
     }

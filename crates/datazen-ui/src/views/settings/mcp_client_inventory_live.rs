@@ -1,87 +1,142 @@
 //! Real Native saved inventory only. Do not mount the full editor before its
 //! process/config controls have a corresponding host capability.
 use datazen_ui_api::{NativeMcpClientInventoryError, NativeMcpRuntimeSupport};
-use rune::{col, text, El};
 use rune::tok::{self, type_};
+use rune::{col, text, El};
 
 use crate::{i18n::t, AppState};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let editable = state.desktop.supports_native_mcp_stdio_edit();
     let note = |key: &str, message: &str| {
-        text(t(message).to_owned()).key(key.to_owned()).role("status")
-            .font(type_::LABEL).color(theme.text_secondary).w_full().wrap()
+        text(t(message).to_owned())
+            .key(key.to_owned())
+            .role("status")
+            .font(type_::LABEL)
+            .color(theme.text_secondary)
+            .w_full()
+            .wrap()
     };
-    let mut body = col().key("settings-section-mcpClient").w_full().gap(12.0)
+    let mut body = col()
+        .key("settings-section-mcpClient")
+        .w_full()
+        .gap(12.0)
         .child(super::section_title(t("settings.mcpClient.title"), theme));
     match state.native_mcp_inventory.as_ref() {
         Some(Ok(inventory)) => {
             match inventory.runtime {
                 NativeMcpRuntimeSupport::Unsupported => {
-                    body = body.child(note("mcp-client-readonly-status", if editable { "settings.nativeMcpStdioScope" } else { "settings.nativeMcpClientReadOnly" }));
+                    body = body.child(note(
+                        "mcp-client-readonly-status",
+                        if editable {
+                            "settings.nativeMcpStdioScope"
+                        } else {
+                            "settings.nativeMcpClientReadOnly"
+                        },
+                    ));
                 }
             }
             body = body.child(super::section_title(t("mcpClient.savedConfigs"), theme));
             if inventory.saved.is_empty() {
-                body = body.child(note("mcp-client-inventory-empty", "mcpClient.noSavedConfigs"));
+                body = body.child(note(
+                    "mcp-client-inventory-empty",
+                    "mcpClient.noSavedConfigs",
+                ));
             }
             if editable {
                 body = body.child(super::mcp_stdio_editor::add_button(dark));
             }
             for saved in &inventory.saved {
-                body = body.child(text(saved.display_name.clone())
-                    .key(format!("mcp-client-inventory-row-{}", saved.id))
-                    .font(type_::LABEL).color(theme.text).w_full().wrap());
-                if editable { body = body.child(super::mcp_stdio_editor::edit_button(dark, &saved.id)); }
+                body = body.child(
+                    text(saved.display_name.clone())
+                        .key(format!("mcp-client-inventory-row-{}", saved.id))
+                        .font(type_::LABEL)
+                        .color(theme.text)
+                        .w_full()
+                        .wrap(),
+                );
+                if editable {
+                    body = body.child(super::mcp_stdio_editor::edit_button(dark, &saved.id));
+                }
             }
         }
         error => {
             let message = match error {
-                Some(Err(NativeMcpClientInventoryError::UnreadableSettings)) => "settings.nativeMcpClientInventoryUnreadable",
-                Some(Err(NativeMcpClientInventoryError::InvalidInventory)) => "settings.nativeMcpClientInventoryInvalid",
+                Some(Err(NativeMcpClientInventoryError::UnreadableSettings)) => {
+                    "settings.nativeMcpClientInventoryUnreadable"
+                }
+                Some(Err(NativeMcpClientInventoryError::InvalidInventory)) => {
+                    "settings.nativeMcpClientInventoryInvalid"
+                }
                 _ => "settings.nativeMcpClientInventoryUnsupported",
             };
             body = body.child(note("mcp-client-inventory-unavailable", message));
         }
     }
-    if matches!(state.native_mcp_inventory.as_ref(), Some(Ok(_)) | Some(Err(
-        NativeMcpClientInventoryError::UnreadableSettings | NativeMcpClientInventoryError::InvalidInventory
-    ))) {
+    if matches!(
+        state.native_mcp_inventory.as_ref(),
+        Some(Ok(_))
+            | Some(Err(NativeMcpClientInventoryError::UnreadableSettings
+                | NativeMcpClientInventoryError::InvalidInventory))
+    ) {
         let refresh = rune_kit::Button::new(t("connWin.refresh"))
             .on_press(|state: &mut AppState| {
-                if state.active == crate::types::Section::Settings && state.settings_section() == "mcpClient" {
-                    state.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
+                if state.active == crate::types::Section::Settings
+                    && state.settings_section() == "mcpClient"
+                {
+                    state.native_mcp_inventory =
+                        Some(state.desktop.read_native_mcp_client_inventory());
                 }
             })
             .build(crate::ui::kit::kit(dark))
             .key("mcp-client-inventory-refresh");
         body = body.child(rune::row().child(refresh));
     }
-    if editable { body = body.child(super::mcp_stdio_editor::view(state, dark)); }
+    if editable {
+        body = body.child(super::mcp_stdio_editor::view(state, dark));
+    }
     body
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
-        NativeMcpClientInventory, SavedMcpClientSummary, TablePage};
+    use datazen_ui_api::{
+        ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, NativeMcpClientInventory,
+        SavedMcpClientSummary, TablePage,
+    };
     use rune::{Env, Runtime};
     use std::{cell::Cell, rc::Rc};
 
     struct Fixture(Rc<Cell<bool>>);
     impl DesktopAdapter for Fixture {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> { Err("not used".into()) }
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".into())
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("not used".into())
         }
-        fn read_native_mcp_client_inventory(&self) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
-            if self.0.get() { return Err(NativeMcpClientInventoryError::InvalidInventory); }
+        fn read_native_mcp_client_inventory(
+            &self,
+        ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
+            if self.0.get() {
+                return Err(NativeMcpClientInventoryError::InvalidInventory);
+            }
             Ok(NativeMcpClientInventory {
-                saved: vec![SavedMcpClientSummary { id: "fixture-only".into(), display_name: "Fixture server".into() }],
+                saved: vec![SavedMcpClientSummary {
+                    id: "fixture-only".into(),
+                    display_name: "Fixture server".into(),
+                }],
                 runtime: NativeMcpRuntimeSupport::Unsupported,
             })
         }
@@ -93,16 +148,29 @@ mod tests {
         let mut state = AppState::default();
         state.desktop = Box::new(Fixture(fail.clone()));
         state.open_settings(Some("mcpClient"));
-        let mut rt = Runtime::new(state, crate::app::view, (1440.0, 900.0), Env {
-            system_dark: false, scale: 1.0,
-        });
+        let mut rt = Runtime::new(
+            state,
+            crate::app::view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.frame(0.0);
         let rows = rt.elements();
-        let row = rows.iter().find(|n| n.key.as_deref() == Some("mcp-client-inventory-row-fixture-only")).unwrap();
+        let row = rows
+            .iter()
+            .find(|n| n.key.as_deref() == Some("mcp-client-inventory-row-fixture-only"))
+            .unwrap();
         assert_eq!(row.text.as_deref(), Some("Fixture server"));
         assert!(!row.focusable);
         assert!(rt.find("mcp-client-readonly-status").is_some());
-        for key in ["mcp-client-section", "mcp-client-inventory-unavailable", "mcp-client-inventory-empty"] {
+        for key in [
+            "mcp-client-section",
+            "mcp-client-inventory-unavailable",
+            "mcp-client-inventory-empty",
+        ] {
             assert!(rt.find(key).is_none(), "unexpected {key}");
         }
 

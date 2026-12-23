@@ -45,7 +45,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, row, text, text_input, El, TextEdit, TextCase, Tx};
+use rune::{col, row, text, text_input, El, TextCase, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
@@ -89,7 +89,10 @@ pub enum NotesAction {
     /// The component went away: later results with the old epoch are stale.
     Unmount,
     /// A validated save press (not loading, not over the byte limit).
-    Save { connection_id: String, content: String },
+    Save {
+        connection_id: String,
+        content: String,
+    },
 }
 
 /// A host result delivered back to the state. `epoch` ties it to the mount
@@ -98,9 +101,15 @@ pub enum NotesAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotesEvent {
     /// The `connectionNotesGet` promise settled.
-    Loaded { epoch: u64, result: Result<String, String> },
+    Loaded {
+        epoch: u64,
+        result: Result<String, String>,
+    },
     /// The `connectionNotesSet` promise settled.
-    Saved { epoch: u64, result: Result<(), String> },
+    Saved {
+        epoch: u64,
+        result: Result<(), String>,
+    },
 }
 
 /// Caller-owned state slice: React's five `useState` values plus the two
@@ -267,10 +276,7 @@ impl<'a, S: 'static> ConnectionAiNotes<'a, S> {
 
     /// Accessor for the multiline `TextEdit` the textarea edits. Without it the
     /// field cannot take a caret (rune focuses a text input only through `on_edit`).
-    pub fn on_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
+    pub fn on_edit(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
         self.edit = Some(Rc::new(f));
         self
     }
@@ -333,7 +339,10 @@ impl<'a, S: 'static> ConnectionAiNotes<'a, S> {
             .radius(k.radius.sm)
             .fill(k.c.surface_base)
             .border(1.0, k.c.border_base)
-            .placeholder(t("connection.notes.placeholder"), k.alpha(k.c.text_faint, 0.7))
+            .placeholder(
+                t("connection.notes.placeholder"),
+                k.alpha(k.c.text_faint, 0.7),
+            )
             .disabled(loading);
         // Rune focuses a text input through its `on_edit` accessor, and
         // `El::disabled` does not remove that accessor. So bind it only while
@@ -371,10 +380,13 @@ impl<'a, S: 'static> ConnectionAiNotes<'a, S> {
                 let cid = state.connection_id.clone();
                 let content = state.content.text.clone();
                 save = save.on_press(move |s: &mut S| {
-                    on_action(s, NotesAction::Save {
-                        connection_id: cid.clone(),
-                        content: content.clone(),
-                    });
+                    on_action(
+                        s,
+                        NotesAction::Save {
+                            connection_id: cid.clone(),
+                            content: content.clone(),
+                        },
+                    );
                 });
             }
         }
@@ -418,7 +430,12 @@ impl<'a, S: 'static> ConnectionAiNotes<'a, S> {
             if let Some(on_action) = self.on_action.clone() {
                 let cid = state.connection_id.clone();
                 root = root.on_layout_tx(move |s: &mut S, _rect: [f32; 4], _tx: &mut Tx| {
-                    on_action(s, NotesAction::Mount { connection_id: cid.clone() });
+                    on_action(
+                        s,
+                        NotesAction::Mount {
+                            connection_id: cid.clone(),
+                        },
+                    );
                 });
             }
         }

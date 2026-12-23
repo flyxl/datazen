@@ -63,6 +63,8 @@ export function GlobalQueryHistoryDialog({
   const [confirmClear, setConfirmClear] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const debouncedSearch = useDebounced(query.search, SEARCH_DEBOUNCE_MS);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const refocusSearchAfterClearRef = useRef(false);
 
   const connectionMap = useMemo(
     () => new Map(connections.map((c) => [c.id, c.name])),
@@ -79,6 +81,13 @@ export function GlobalQueryHistoryDialog({
       setQuery((q) => ({ ...q, connectionId: initialConnectionId, database: '', schema: '' }));
     }
   }, [open, initialConnectionId]);
+
+  useEffect(() => {
+    if (!confirmClear && refocusSearchAfterClearRef.current) {
+      refocusSearchAfterClearRef.current = false;
+      searchInputRef.current?.focus();
+    }
+  }, [confirmClear]);
 
   /**
    * Only the fields the backend can evaluate. `status` is deliberately absent:
@@ -162,7 +171,11 @@ export function GlobalQueryHistoryDialog({
         } else if (action === 'delete') {
           // A 0 means the row was already gone; the list is refreshed either
           // way so the row cannot linger as a dead button.
-          await queryCommands.deleteQueryHistoryEntry(entry.id);
+          const removed = await queryCommands.deleteQueryHistoryEntry(entry.id);
+          setPage((current) => ({
+            entries: current.entries.filter((item) => item.id !== entry.id),
+            total: Math.max(0, current.total - Math.max(1, removed)),
+          }));
           setSelected((prev) => {
             const next = new Set(prev);
             next.delete(entry.id);
@@ -197,10 +210,17 @@ export function GlobalQueryHistoryDialog({
       await queryCommands.clearQueryHistory();
       setPage({ entries: [], total: 0 });
       setSelected(new Set());
+      refocusSearchAfterClearRef.current = true;
       setConfirmClear(false);
     } catch {
+      refocusSearchAfterClearRef.current = true;
       setConfirmClear(false);
     }
+  }, []);
+
+  const handleCancelClear = useCallback(() => {
+    refocusSearchAfterClearRef.current = true;
+    setConfirmClear(false);
   }, []);
 
   const selectedCount = visible.filter((e) => selected.has(e.id)).length;
@@ -217,6 +237,7 @@ export function GlobalQueryHistoryDialog({
         <HistoryFilterBar
           value={query}
           onChange={setQuery}
+          searchInputRef={searchInputRef}
           connections={connections}
           databases={[...new Set(page.entries.map((e) => e.database).filter(Boolean))]}
           schemas={[...new Set(page.entries.map((e) => e.schema).filter((s): s is string => !!s))]}
@@ -287,7 +308,7 @@ export function GlobalQueryHistoryDialog({
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2 text-xs"
-                  onClick={() => setConfirmClear(false)}
+                  onClick={handleCancelClear}
                 >
                   {t('query.historyCancel')}
                 </Button>

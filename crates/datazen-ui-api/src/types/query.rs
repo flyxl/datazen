@@ -451,13 +451,9 @@ pub struct QueryResultArtifacts {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum QueryStreamEvent {
     #[serde(rename_all = "camelCase")]
-    ExecutionStarted {
-        execution_id: Id,
-    },
+    ExecutionStarted { execution_id: Id },
     #[serde(rename_all = "camelCase")]
-    PublishedArtifacts {
-        artifacts: QueryResultArtifacts,
-    },
+    PublishedArtifacts { artifacts: QueryResultArtifacts },
     #[serde(rename_all = "camelCase")]
     StatementStart {
         index: u32,
@@ -471,10 +467,7 @@ pub enum QueryStreamEvent {
         rows: Vec<Vec<Option<Value>>>,
     },
     #[serde(rename_all = "camelCase")]
-    StatementSnapshot {
-        index: u32,
-        result: StatementResult,
-    },
+    StatementSnapshot { index: u32, result: StatementResult },
     #[serde(rename_all = "camelCase")]
     StatementEnd {
         index: u32,
@@ -484,9 +477,7 @@ pub enum QueryStreamEvent {
         truncated: bool,
     },
     #[serde(rename_all = "camelCase")]
-    Done {
-        total_time_ms: u64,
-    },
+    Done { total_time_ms: u64 },
 }
 
 #[cfg(test)]
@@ -494,13 +485,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     #[test]
@@ -512,7 +501,10 @@ mod tests {
         let from_string: Counter = decode(serde_json::json!("18446744073709551615"));
         assert_eq!(from_string, Counter(u64::MAX));
         // The re-emission is the CM-01-safe decimal string, never a number.
-        assert_eq!(encode(&from_string), serde_json::json!("18446744073709551615"));
+        assert_eq!(
+            encode(&from_string),
+            serde_json::json!("18446744073709551615")
+        );
         // A negative or non-decimal string is a contract violation, not a zero.
         assert!(serde_json::from_value::<Counter>(serde_json::json!("-3")).is_err());
         assert!(serde_json::from_value::<Counter>(serde_json::json!("12x")).is_err());
@@ -681,7 +673,9 @@ mod tests {
     #[test]
     fn the_stream_events_tag_their_variants_on_the_wire() {
         let events = vec![
-            encode(&QueryStreamEvent::ExecutionStarted { execution_id: "e1".into() }),
+            encode(&QueryStreamEvent::ExecutionStarted {
+                execution_id: "e1".into(),
+            }),
             encode(&QueryStreamEvent::PublishedArtifacts {
                 artifacts: QueryResultArtifacts {
                     execution_id: "e1".into(),

@@ -133,8 +133,7 @@ pub fn layered_centres(
     let mut ordered: Vec<&ErNode> = nodes.iter().collect();
     ordered.sort_unstable_by(|a, b| a.id.cmp(&b.id));
     let ids: Vec<&str> = ordered.iter().map(|node| node.id.as_str()).collect();
-    let index_of: HashMap<&str, usize> =
-        ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let index_of: HashMap<&str, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
 
     let collapsed = layout_edges(nodes, edges);
     let n = ids.len();
@@ -143,7 +142,10 @@ pub fn layered_centres(
     // order so the DFS below breaks cycles deterministically.
     let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); n];
     for edge in &collapsed {
-        let (s, t) = (index_of[edge.source.as_str()], index_of[edge.target.as_str()]);
+        let (s, t) = (
+            index_of[edge.source.as_str()],
+            index_of[edge.target.as_str()],
+        );
         adjacency[s].push(t);
     }
     for list in &mut adjacency {
@@ -154,7 +156,12 @@ pub fn layered_centres(
     // 0 = unvisited, 1 = on the stack, 2 = done.
     let mut colour = vec![0u8; n];
     let mut broken: HashSet<(usize, usize)> = HashSet::new();
-    fn dfs(node: usize, adjacency: &[Vec<usize>], colour: &mut [u8], broken: &mut HashSet<(usize, usize)>) {
+    fn dfs(
+        node: usize,
+        adjacency: &[Vec<usize>],
+        colour: &mut [u8],
+        broken: &mut HashSet<(usize, usize)>,
+    ) {
         colour[node] = 1;
         for &next in &adjacency[node] {
             match colour[next] {
@@ -179,7 +186,10 @@ pub fn layered_centres(
     let mut reverse: Vec<Vec<(usize, f32)>> = vec![Vec::new(); n];
     let mut indegree = vec![0usize; n];
     for edge in &collapsed {
-        let (s, t) = (index_of[edge.source.as_str()], index_of[edge.target.as_str()]);
+        let (s, t) = (
+            index_of[edge.source.as_str()],
+            index_of[edge.target.as_str()],
+        );
         if broken.contains(&(s, t)) {
             continue;
         }

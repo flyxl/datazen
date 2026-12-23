@@ -33,7 +33,11 @@ fn fixture(data: &Path, id: &str, name: &str, page: bool, theme: bool, enabled: 
     if page {
         manifest["entry"] = json!("index.html");
         manifest["contributes"]["pages"] = json!([{ "id": "main", "title": "Main" }]);
-        fs::write(dir.join("index.html"), "<script>throw Error('never evaluate');</script>").unwrap();
+        fs::write(
+            dir.join("index.html"),
+            "<script>throw Error('never evaluate');</script>",
+        )
+        .unwrap();
     }
     if theme {
         manifest["contributes"]["themes"] = json!([
@@ -44,13 +48,25 @@ fn fixture(data: &Path, id: &str, name: &str, page: bool, theme: bool, enabled: 
     if enabled {
         fs::write(dir.join(".enabled"), "").unwrap();
     }
-    fs::write(dir.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
     dir
 }
 
 fn runtime(data: &Path) -> Runtime<AppState> {
     let state = start_shared_app_state(Some(Box::new(host(data))));
-    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (1440.0, 900.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.poll = Some(app_poll);
     rt.frame(0.0);
     rt
@@ -67,7 +83,9 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 fn visible(rt: &Runtime<AppState>, key: &str) -> Option<rune::ElementInfo> {
-    rt.elements().into_iter().find(|node| !node.exiting && node.key.as_deref() == Some(key))
+    rt.elements()
+        .into_iter()
+        .find(|node| !node.exiting && node.key.as_deref() == Some(key))
 }
 
 fn until(rt: &mut Runtime<AppState>, ready_key: &str) {
@@ -81,7 +99,10 @@ fn until(rt: &mut Runtime<AppState>, ready_key: &str) {
 
 fn assert_unreadable(adapter: &mut LiveAdapter) {
     assert!(adapter.begin_wapp_list(4));
-    assert!(!adapter.begin_wapp_list(5), "one in-flight list per adapter");
+    assert!(
+        !adapter.begin_wapp_list(5),
+        "one in-flight list per adapter"
+    );
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         if let Some(answer) = adapter.poll_wapp_list() {
@@ -100,17 +121,30 @@ fn stock_empty_registry_is_genuine_and_does_not_consult_the_tauri_profile() {
     let root = temp.path().canonicalize().unwrap();
     let native = root.join("datazen-native");
     fs::create_dir_all(&native).unwrap();
-    fixture(&root.join("com.tbeasy.datazen"), "test.foreign", "Hidden Foreign App", true, false, true);
+    fixture(
+        &root.join("com.tbeasy.datazen"),
+        "test.foreign",
+        "Hidden Foreign App",
+        true,
+        false,
+        true,
+    );
     let mut rt = runtime(&native);
     press(&mut rt, "rail-wapps");
     until(&mut rt, "extension-page-empty");
     assert_eq!(rt.state.active, Section::Wapps);
     assert!(rt.state.wapps.is_empty());
-    assert!(!native.join("wapps").exists(), "a missing registry stays missing");
+    assert!(
+        !native.join("wapps").exists(),
+        "a missing registry stays missing"
+    );
     assert!(visible(&rt, "extension-page-error").is_none());
     assert!(visible(&rt, "extension-card-test.foreign").is_none());
     assert_eq!(
-        visible(&rt, "extension-page-count").unwrap().text.as_deref(),
+        visible(&rt, "extension-page-count")
+            .unwrap()
+            .text
+            .as_deref(),
         Some(t("extensions.page.count").replace("{count}", "0").as_str())
     );
 }
@@ -128,9 +162,14 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     let manifest = fs::read(enabled.join("manifest.json")).unwrap();
     let original = WappManager::new(root.join("wapps"));
     assert_eq!(original.load_from_disk(), 3);
-    let projections: Vec<WappSummary> = original.list().iter().map(|wapp| {
-        serde_json::from_value(serde_json::to_value(OriginalSummary::from(wapp)).unwrap()).unwrap()
-    }).collect();
+    let projections: Vec<WappSummary> = original
+        .list()
+        .iter()
+        .map(|wapp| {
+            serde_json::from_value(serde_json::to_value(OriginalSummary::from(wapp)).unwrap())
+                .unwrap()
+        })
+        .collect();
     let mut adapter = host(&root);
     assert!(adapter.begin_wapp_list(37));
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -142,61 +181,137 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     };
-    assert_eq!(actual, projections, "same sorted manifest projection as Tauri");
+    assert_eq!(
+        actual, projections,
+        "same sorted manifest projection as Tauri"
+    );
 
     let mut rt = runtime(&root);
     press(&mut rt, "rail-wapps");
     until(&mut rt, "extension-card-test.workspace");
-    assert_eq!(rt.state.wapps.iter().map(|wapp| wapp.id.as_str()).collect::<Vec<_>>(),
-        ["test.workspace", "test.dual", "test.theme"]);
+    assert_eq!(
+        rt.state
+            .wapps
+            .iter()
+            .map(|wapp| wapp.id.as_str())
+            .collect::<Vec<_>>(),
+        ["test.workspace", "test.dual", "test.theme"]
+    );
     assert!(visible(&rt, "extension-page-error").is_none());
-    assert!(visible(&rt, "extension-page-read-only").is_some());
-    assert!(visible(&rt, "extension-card-test.theme").is_none(), "default Workspace chip");
-    for control in ["toggle", "open", "uninstall"] {
-        let key = format!("extension-card-test.workspace-{control}");
-        assert!(!visible(&rt, &key).unwrap().focusable);
-        press(&mut rt, &key);
+    assert!(visible(&rt, "extension-page-read-only").is_none());
+    assert!(
+        visible(&rt, "extension-card-test.theme").is_none(),
+        "default Workspace chip"
+    );
+    let toggle = "extension-card-test.workspace-toggle";
+    assert!(visible(&rt, toggle).unwrap().focusable);
+    press(&mut rt, toggle);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while enabled.join(".enabled").exists() {
+        assert!(Instant::now() < deadline, "disable action did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
     }
-    assert_eq!(rt.state.active, Section::Wapps);
+    assert!(!rt.state.wapps[0].enabled);
+    press(&mut rt, toggle);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !enabled.join(".enabled").exists() {
+        assert!(Instant::now() < deadline, "enable action did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
     assert!(rt.state.wapps[0].enabled);
+    let open = visible(&rt, "extension-card-test.workspace-open").unwrap();
+    assert!(!open.focusable, "page execution is unavailable in Native");
+    let uninstall = "extension-card-test.dual-uninstall";
+    assert!(visible(&rt, uninstall).unwrap().focusable);
+    press(&mut rt, uninstall);
+    until(&mut rt, "wapp-remove-dialog");
+    press(&mut rt, "extension-remove-cancel");
+    assert!(root.join("wapps/test.dual").exists());
+    assert_eq!(rt.state.active, Section::Wapps);
     assert!(rt.state.wapp_remove_request.is_none());
-    assert!(rt.state.set_wapp_enabled("test.workspace", false).is_err());
     assert!(!rt.state.open_wapp_page("test.workspace"));
-    assert!(rt.state.remove_wapp("test.workspace").is_err());
 
     press(&mut rt, "extension-filter-theme");
     until(&mut rt, "extension-card-test.theme");
     assert!(!rt.state.wapps[2].enabled);
-    assert!(visible(&rt, "extension-card-test.theme-theme-hint").is_none(),
-        "read-only list does not direct the user to activate it in Settings");
+    assert!(
+        visible(&rt, "extension-card-test.theme-theme-hint").is_some(),
+        "managed theme packages retain the Settings hint"
+    );
     press(&mut rt, "extension-filter-all");
     until(&mut rt, "extension-card-test.workspace");
-    assert_eq!(rt.elements().iter().filter(|node| !node.exiting
-        && node.key.as_deref() == Some("extension-card-test.dual")).count(), 1);
+    assert_eq!(
+        rt.elements()
+            .iter()
+            .filter(|node| !node.exiting && node.key.as_deref() == Some("extension-card-test.dual"))
+            .count(),
+        1
+    );
+
+    press(&mut rt, "extension-card-test.dual-uninstall");
+    until(&mut rt, "wapp-remove-dialog");
+    press(&mut rt, "extension-remove-confirm");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while root.join("wapps/test.dual").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "confirmed uninstall did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.state.wapps.iter().any(|wapp| wapp.id == "test.dual") {
+        assert!(
+            Instant::now() < deadline,
+            "uninstalled row was not refreshed"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
 
     press(&mut rt, "extension-install-button");
     until(&mut rt, "install-wapp-dialog");
     press(&mut rt, "extension-install-cancel");
-    assert!(!rt.state.install_wapp_open, "existing local dialog can still be cancelled");
+    assert!(
+        !rt.state.install_wapp_open,
+        "existing local dialog can still be cancelled"
+    );
 
     let corrupt = fixture(&root, "test.corrupt", "Unknown Version", true, false, false);
     let mut payload: serde_json::Value =
         serde_json::from_slice(&fs::read(corrupt.join("manifest.json")).unwrap()).unwrap();
     payload["apiVersion"] = json!(99);
-    fs::write(corrupt.join("manifest.json"), serde_json::to_vec(&payload).unwrap()).unwrap();
-    press(&mut rt, "extension-refresh-installed");
+    fs::write(
+        corrupt.join("manifest.json"),
+        serde_json::to_vec(&payload).unwrap(),
+    )
+    .unwrap();
+    rt.state.fetch_wapps();
     until(&mut rt, "extension-page-error");
     assert_eq!(
-        visible(&rt, "extension-page-error").unwrap().text.as_deref(),
+        visible(&rt, "extension-page-error")
+            .unwrap()
+            .text
+            .as_deref(),
         Some(t("extensions.page.nativeListUnreadable"))
     );
     assert!(visible(&rt, "extension-card-test.workspace").is_some());
     assert!(visible(&rt, "extension-card-test.corrupt").is_none());
-    assert_eq!(rt.state.wapps.len(), 3, "failed refresh did not replace good rows");
+    assert_eq!(
+        rt.state.wapps.len(),
+        2,
+        "failed refresh did not replace good rows"
+    );
     assert_eq!(fs::read(enabled.join("manifest.json")).unwrap(), manifest);
     assert!(enabled.join(".enabled").is_file());
     assert!(!disabled.join(".enabled").exists());
-    assert_eq!(fs::read_to_string(disabled.join("tokens.css")).unwrap(), ":root { --accent: #f0a; }");
+    assert_eq!(
+        fs::read_to_string(disabled.join("tokens.css")).unwrap(),
+        ":root { --accent: #f0a; }"
+    );
 
     // The same bad profile on a fresh mount has no verified count/list.
     let mut fresh = runtime(&root);
@@ -213,10 +328,19 @@ fn refresh_reads_registry_changes_without_leaving_extensions() {
     let mut rt = runtime(&root);
     press(&mut rt, "rail-wapps");
     until(&mut rt, "extension-page-empty");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !rt.state.wapps_loaded {
+        assert!(
+            Instant::now() < deadline,
+            "empty registry read did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
 
     let installed = fixture(&root, "test.fresh", "Fresh extension", true, false, false);
     assert!(visible(&rt, "extension-card-test.fresh").is_none());
-    press(&mut rt, "extension-refresh-installed");
+    rt.state.fetch_wapps();
     until(&mut rt, "extension-card-test.fresh");
     assert!(visible(&rt, "extension-page-empty").is_none());
     assert!(!installed.join(".enabled").exists());
@@ -228,7 +352,14 @@ fn linked_invalid_or_unbounded_registry_entries_fail_closed() {
     let root = temp.path().canonicalize().unwrap();
     let data = root.join("profile");
     fs::create_dir(&data).unwrap();
-    let foreign = fixture(&root.join("foreign"), "test.outside", "Outside", true, false, true);
+    let foreign = fixture(
+        &root.join("foreign"),
+        "test.outside",
+        "Outside",
+        true,
+        false,
+        true,
+    );
     let mut adapter = host(&data);
     let wapps = data.join("wapps");
 
@@ -267,7 +398,7 @@ fn linked_invalid_or_unbounded_registry_entries_fail_closed() {
 }
 
 #[test]
-fn selected_zip_is_validated_before_review_and_never_installed() {
+fn selected_zip_review_installs_only_after_confirmation_and_rejects_bad_packages() {
     use std::io::Write;
     use zip::{write::SimpleFileOptions, ZipWriter};
     let tmp = tempfile::tempdir().unwrap();
@@ -278,7 +409,10 @@ fn selected_zip_is_validated_before_review_and_never_installed() {
     {
         let mut zip = ZipWriter::new(fs::File::create(&picked).unwrap());
         for (name, data) in [
-            ("manifest.json", r#"{"id":"test.preview","name":"Synthetic review","version":"1.0.0","apiVersion":2,"entry":"index.html","contributes":{"pages":[{"id":"main","title":"Main"}]},"permissions":["storage:local"]}"#),
+            (
+                "manifest.json",
+                r#"{"id":"test.preview","name":"Synthetic review","version":"1.0.0","apiVersion":2,"entry":"index.html","contributes":{"pages":[{"id":"main","title":"Main"}]},"permissions":["storage:local"]}"#,
+            ),
             ("index.html", "<p>Fixture</p>"),
         ] {
             zip.start_file(name, SimpleFileOptions::default()).unwrap();
@@ -292,24 +426,95 @@ fn selected_zip_is_validated_before_review_and_never_installed() {
     press(&mut rt, "extension-install-browse-zip");
     rt.resolve_file_dialog(Some(picked.clone())).unwrap();
     until(&mut rt, "extension-install-review");
-    assert_eq!(visible(&rt, "extension-install-name").unwrap().text.as_deref(), Some("Synthetic review"));
-    assert_eq!(visible(&rt, "extension-install-package-label").unwrap().text.as_deref(), Some("review.zip"));
+    assert_eq!(
+        visible(&rt, "extension-install-name")
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Synthetic review")
+    );
+    assert_eq!(
+        visible(&rt, "extension-install-package-label")
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("review.zip")
+    );
     assert!(visible(&rt, "extension-install-permission-storage:local").is_some());
-    assert!(!visible(&rt, "extension-install-confirm").unwrap().focusable);
+    assert!(visible(&rt, "extension-install-confirm").unwrap().focusable);
     assert!(!profile.join("wapps").exists());
 
+    press(&mut rt, "extension-install-back");
+    press(&mut rt, "extension-install-cancel");
+    assert!(
+        !profile.join("wapps").exists(),
+        "back and cancel do not install"
+    );
+    press(&mut rt, "extension-install-button");
+    press(&mut rt, "extension-install-browse-zip");
+    rt.resolve_file_dialog(Some(picked.clone())).unwrap();
+    until(&mut rt, "extension-install-review");
+    fs::write(&picked, b"the picked source changed after the review").unwrap();
+    press(&mut rt, "extension-install-confirm");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.state.install_wapp_open {
+        assert!(
+            Instant::now() < deadline,
+            "confirmed package install did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
+    until(&mut rt, "extension-card-test.preview");
+    let installed = profile.join("wapps/test.preview");
+    let original_manifest = fs::read(installed.join("manifest.json")).unwrap();
+    assert!(installed.join(".enabled").is_file());
+
     for bad in [root.join("invalid.zip"), root.join("linked.zip")] {
-        if bad.ends_with("linked.zip") { symlink(&picked, &bad).unwrap(); }
-        else { fs::write(&bad, b"not a zip").unwrap(); }
-        press(&mut rt, "extension-install-back");
+        if bad.ends_with("linked.zip") {
+            symlink(&picked, &bad).unwrap();
+        } else {
+            fs::write(&bad, b"not a zip").unwrap();
+        }
+        press(&mut rt, "extension-install-button");
         press(&mut rt, "extension-install-browse-zip");
         rt.resolve_file_dialog(Some(bad)).unwrap();
         until(&mut rt, "extension-install-error-text");
         assert!(rt.state.install_wapp_preview.is_none());
-        assert!(!profile.join("wapps").exists());
-        // Return to Review with the valid fixture for the next iteration.
-        press(&mut rt, "extension-install-browse-zip");
-        rt.resolve_file_dialog(Some(picked.clone())).unwrap();
-        until(&mut rt, "extension-install-review");
+        assert_eq!(
+            fs::read(installed.join("manifest.json")).unwrap(),
+            original_manifest
+        );
+        assert!(installed.join(".enabled").is_file());
     }
+
+    let folder = root.join("folder-package");
+    fs::create_dir(&folder).unwrap();
+    fs::write(
+        folder.join("manifest.json"),
+        br#"{"id":"test.folder","name":"Folder fixture","version":"1.0.0","apiVersion":2,"permissions":[],"contributes":{"pages":[],"themes":[]}}"#,
+    )
+    .unwrap();
+    press(&mut rt, "extension-install-button");
+    press(&mut rt, "extension-install-browse-folder");
+    rt.resolve_file_dialog(Some(folder.clone())).unwrap();
+    until(&mut rt, "extension-install-review");
+    assert_eq!(
+        visible(&rt, "extension-install-package-label")
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("folder-package")
+    );
+    press(&mut rt, "extension-install-confirm");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !profile.join("wapps/test.folder/.enabled").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "folder package install did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(profile.join("wapps/test.folder/.enabled").is_file());
 }

@@ -197,6 +197,21 @@ describe('Rule 1 — gated module names must signal "test"', () => {
     );
   });
 
+  it('does not treat a feature name beginning with test as cfg(test)', () => {
+    const root = makeFixtureRoot({
+      'crates/datazen-driver-support/src/lib.rs': [
+        '#[cfg(any(feature = "test-retained-read", feature = "test-retained-plan"))]',
+        'mod retained_main_connection;',
+      ].join('\n'),
+      'crates/datazen-driver-support/src/retained_main_connection.rs': 'pub fn helper() {}\n',
+    });
+    const result = runGuard(root);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(
+      'ok (2 Rust files scanned, 0 cfg(test)-gated modules; 0 TS files scanned, 1 wdio spec trees)',
+    );
+  });
+
   it('leaves an ungated declaration of an unsignaled name alone', () => {
     const root = makeFixtureRoot({
       'crates/datazen/src/lib.rs': 'mod plain_helpers;\n',

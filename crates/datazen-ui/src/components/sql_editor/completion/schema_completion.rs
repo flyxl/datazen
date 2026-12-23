@@ -34,7 +34,7 @@ use crate::relation_metadata::schema::{
     ColumnSchema, EditorMetadataSnapshot, EditorRelationMetadata,
 };
 use crate::support::sql_dialects::dialect_profile::{
-    SqlDialectProfile, fold_identifier, resolve_dialect_profile,
+    fold_identifier, resolve_dialect_profile, SqlDialectProfile,
 };
 use crate::support::sql_dialects::identifier_quoting;
 
@@ -131,7 +131,6 @@ pub struct SchemaCompletionItem {
 /* -------------------------------------------------------------------------- */
 /*  Dialect facade (adapter surface over a resolved profile)                  */
 /* -------------------------------------------------------------------------- */
-
 
 /// The adapter surface the completion quotes and folds through
 /// (`SqlDialectAdapter`'s completion-facing half, over a resolved
@@ -712,10 +711,7 @@ pub struct SchemaCompletionOptions<'a> {
 
 impl<'a> SchemaCompletionOptions<'a> {
     /// React's field defaults.
-    pub fn new(
-        model: &'a SqlSemanticModel,
-        snapshot: &'a EditorMetadataSnapshot,
-    ) -> Self {
+    pub fn new(model: &'a SqlSemanticModel, snapshot: &'a EditorMetadataSnapshot) -> Self {
         Self {
             model,
             snapshot,
@@ -736,12 +732,7 @@ fn match_relation<'a>(
     dialect_id: &str,
     schema_tree: Option<&SqlNamespace>,
 ) -> Option<EditorRelationMetadata> {
-    find_relation_metadata(
-        Some(metadata),
-        &binding.relation,
-        dialect_id,
-        schema_tree,
-    )
+    find_relation_metadata(Some(metadata), &binding.relation, dialect_id, schema_tree)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -918,7 +909,12 @@ pub fn resolve_alias_dot_completions(
         return None;
     }
 
-    Some(column_completions_from_relation(&rel_meta, "", dialect, quote_policy))
+    Some(column_completions_from_relation(
+        &rel_meta,
+        "",
+        dialect,
+        quote_policy,
+    ))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1076,17 +1072,17 @@ pub fn all_columns_from_editor_schema(
                         }
                     };
 
-                    let push = |label: &str, boost: i32,
-                                results: &mut Vec<SchemaCompletionItem>| {
-                        results.push(SchemaCompletionItem {
-                            label: label.to_string(),
-                            filter_text: Some(col_name.clone()),
-                            kind: SchemaCompletionKind::Property,
-                            detail: Some(table_name.to_string()),
-                            apply: Some(apply(label)),
-                            boost: Some(boost),
-                        });
-                    };
+                    let push =
+                        |label: &str, boost: i32, results: &mut Vec<SchemaCompletionItem>| {
+                            results.push(SchemaCompletionItem {
+                                label: label.to_string(),
+                                filter_text: Some(col_name.clone()),
+                                kind: SchemaCompletionKind::Property,
+                                detail: Some(table_name.to_string()),
+                                apply: Some(apply(label)),
+                                boost: Some(boost),
+                            });
+                        };
 
                     match quote_policy {
                         CompletionQuotePolicy::Always => push(&quoted_label, 10, results),
@@ -1164,7 +1160,9 @@ pub fn all_columns_from_editor_schema(
 /// 3. `projection` → aliases plus the visible relations' columns, falling
 ///    back to all columns from the snapshot, then from the schema tree.
 /// 4. Anything else → relation completions from the snapshot.
-pub fn produce_schema_completions(options: &SchemaCompletionOptions<'_>) -> Vec<SchemaCompletionItem> {
+pub fn produce_schema_completions(
+    options: &SchemaCompletionOptions<'_>,
+) -> Vec<SchemaCompletionItem> {
     let dialect = SqlCompletionDialect::for_dialect_id(options.dialect_id);
     let dialect_id = options.dialect_id;
     let intent = &options.model.cursor_intent;
@@ -1228,10 +1226,8 @@ pub fn produce_schema_completions(options: &SchemaCompletionOptions<'_>) -> Vec<
                         })
                         .collect();
                     // Remaining tables follow as secondary suggestions.
-                    let filtered_keys: std::collections::BTreeSet<String> = matching_tables
-                        .iter()
-                        .map(|r| r.key.clone())
-                        .collect();
+                    let filtered_keys: std::collections::BTreeSet<String> =
+                        matching_tables.iter().map(|r| r.key.clone()).collect();
                     let remaining = relation_completions_from_snapshot(
                         options.snapshot,
                         &dialect,
@@ -1313,21 +1309,17 @@ pub fn produce_schema_completions(options: &SchemaCompletionOptions<'_>) -> Vec<
                 // is still filling in (async in React), and a bare
                 // `WHERE ` completes nothing at all.
                 for binding in &visible {
-                    let Some(rel_meta) = match_relation(
-                        binding,
-                        options.snapshot,
-                        dialect_id,
-                        options.schema,
-                    ) else {
+                    let Some(rel_meta) =
+                        match_relation(binding, options.snapshot, dialect_id, options.schema)
+                    else {
                         continue;
                     };
 
-                    let qualifier = binding.alias.clone().unwrap_or_else(|| {
-                        fold_name_segment(&binding.relation.name, &dialect)
-                    });
-                    if !seen_qualifiers
-                        .insert(dialect.fold_unquoted_identifier(&qualifier))
-                    {
+                    let qualifier = binding
+                        .alias
+                        .clone()
+                        .unwrap_or_else(|| fold_name_segment(&binding.relation.name, &dialect));
+                    if !seen_qualifiers.insert(dialect.fold_unquoted_identifier(&qualifier)) {
                         continue;
                     }
 
@@ -1426,9 +1418,7 @@ pub fn completion_valid_for(text: &str) -> bool {
     if !first_ok {
         return false;
     }
-    chars.all(|c| {
-        c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '"' || c == '\''
-    })
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '"' || c == '\'')
 }
 
 /// `createSchemaCompletionSource`: wrap `produceSchemaCompletions` as a

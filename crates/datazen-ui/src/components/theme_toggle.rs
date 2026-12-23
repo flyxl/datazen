@@ -49,9 +49,7 @@ use std::rc::Rc;
 use rune::{col, row, text, Color, El};
 use rune_kit::{popover, scrim, Button, ButtonVariant, ControlSize, Kit, Placement};
 
-use crate::components::themed_icon::{
-    default_resolver, IconResolver, ResolvedIcon, ThemedIcon,
-};
+use crate::components::themed_icon::{default_resolver, IconResolver, ResolvedIcon, ThemedIcon};
 use crate::i18n::t;
 use crate::views::appearance_section::ThemeMode;
 
@@ -68,9 +66,21 @@ pub struct ThemeOption {
 
 /// The three options, in React's order.
 pub const OPTIONS: [ThemeOption; 3] = [
-    ThemeOption { value: ThemeMode::Light, key: "theme.light", icon_id: "theme.light" },
-    ThemeOption { value: ThemeMode::Dark, key: "theme.dark", icon_id: "theme.dark" },
-    ThemeOption { value: ThemeMode::System, key: "theme.system", icon_id: "theme.system" },
+    ThemeOption {
+        value: ThemeMode::Light,
+        key: "theme.light",
+        icon_id: "theme.light",
+    },
+    ThemeOption {
+        value: ThemeMode::Dark,
+        key: "theme.dark",
+        icon_id: "theme.dark",
+    },
+    ThemeOption {
+        value: ThemeMode::System,
+        key: "theme.system",
+        icon_id: "theme.system",
+    },
 ];
 
 /// React 31: `OPTIONS.find((o) => o.value === theme.mode) ?? OPTIONS[2]`
@@ -182,9 +192,7 @@ impl<S: 'static> ThemeToggle<S> {
         }
         let trigger = trigger.build(k).key("theme-toggle-button");
 
-        let root = row()
-            .key("theme-toggle")
-            .child(trigger);
+        let root = row().key("theme-toggle").child(trigger);
 
         // React 45-68: the popover while open — the scrim, then the
         // anchored panel.
@@ -240,7 +248,11 @@ impl<S: 'static> ThemeToggle<S> {
                 self.icon(option.icon_id, 14.0) // h-3.5 w-3.5
                     .key(format!("theme-option-{}-icon", option.value.as_str()))
                     // React's option icon inherits the row's ink.
-                    .color(if is_current { k.c.text_accent } else { k.c.text_muted })
+                    .color(if is_current {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    })
                     .a11y_hidden(),
             )
             .child(

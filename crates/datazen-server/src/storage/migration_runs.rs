@@ -273,5 +273,8 @@ fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MigrationRunRecord>
         cancelled: cancelled != 0,
         rollback_outcome: row.get(16)?,
         error_summary: row.get(17)?,
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     })
 }

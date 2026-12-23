@@ -13,9 +13,9 @@
 //! drafts and apply the patches. Per-item allow annotations carry that removal
 //! stage until then.
 
+use rune_kit::SortDir;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use rune_kit::SortDir;
 
 use rune::{col, icon, row, text, El, TextEdit};
 
@@ -26,6 +26,16 @@ use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 const ROOT: &str = "structure-column-table";
+// Keep header and controls on the same column widths at every viewport size.
+const GRIP_WIDTH: f32 = 22.0;
+const NAME_WIDTH: f32 = 140.0;
+const TYPE_WIDTH: f32 = 160.0;
+const NULLABLE_WIDTH: f32 = 64.0;
+const PRIMARY_WIDTH: f32 = 32.0;
+const UNIQUE_WIDTH: f32 = 57.0;
+const VALUE_WIDTH: f32 = 120.0;
+const REMOVE_WIDTH: f32 = 30.0;
+
 const DISABLED_KEY: &str = "structEditor.capDisabled";
 
 /// React `mode: 'create' | 'alter'`.
@@ -219,8 +229,8 @@ pub enum StructureColumnAction {
     Sort(usize),
 }
 
-type ActionFn<S> = Rc<dyn Fn(&mut S, StructureColumnAction) + 'static>;
-type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str, ColumnField) -> &'b mut TextEdit>;
+pub(super) type ActionFn<S> = Rc<dyn Fn(&mut S, StructureColumnAction) + 'static>;
+pub(super) type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str, ColumnField) -> &'b mut TextEdit>;
 
 fn emit<S: 'static>(
     on_action: &Option<ActionFn<S>>,
@@ -246,69 +256,88 @@ pub fn build<S: 'static>(
     let show_unique = vm.mode == EditorMode::Create;
     let show_comment = vm.ui_config.show_comment;
     let mut headers = vec![
-        String::new(),
-        t("structView.fieldName").to_owned(),
-        t("structView.type").to_owned(),
-        t("structView.nullable").to_owned(),
-        t("structView.primaryKey").to_owned(),
+        ("", GRIP_WIDTH),
+        (t("structView.fieldName"), NAME_WIDTH),
+        (t("structView.type"), TYPE_WIDTH),
+        (t("structView.nullable"), NULLABLE_WIDTH),
+        (t("structView.primaryKey"), PRIMARY_WIDTH),
     ];
     if show_unique {
-        headers.push(t("structView.unique").to_owned());
+        headers.push((t("structView.unique"), UNIQUE_WIDTH));
     }
-    headers.push(t("structView.defaultValue").to_owned());
+    headers.push((t("structView.defaultValue"), VALUE_WIDTH));
     if show_comment {
-        headers.push(t("structView.comment").to_owned());
+        headers.push((t("structView.comment"), VALUE_WIDTH));
     }
-    headers.push(String::new());
+    headers.push(("", REMOVE_WIDTH));
 
-    let mut head = row().key("structure-column-head").w_full().gap(8.0).center_y();
-    for (index, label) in headers.iter().enumerate() {
-        head = head.child(
-            text(label.clone())
-                .key(format!("structure-column-head-{index}"))
-                .grow(1.0)
-                .min_w(0.0)
-                .color(k.c.text_muted),
-        );
-    }
-
-    // A keyed sort strip stands in for React's native header menu; the table
-    // itself stays a plain form grid, so sorting is host-owned state.
-    let mut sort_strip = row().key("structure-sort-strip").w_full().gap(8.0).flex_wrap();
-    for (index, label) in headers.iter().enumerate().skip(1) {
-        sort_strip = sort_strip.child(
-            text(label.clone())
-                .key(format!("structure-sort-{index}"))
-                .role("button")
-                .focusable(true)
-                .color(k.c.text_muted)
-                .on_press(emit(&on_action, StructureColumnAction::Sort(index))),
-        );
+    let min_width: f32 = headers.iter().map(|(_, width)| *width).sum();
+    let viewport_width = rune::memo::layout_size(ROOT).map_or(min_width, |[width, _]| width);
+    let field_extra = (viewport_width - min_width).max(0.0) / if show_comment { 4.0 } else { 3.0 };
+    let mut head = row()
+        .key("structure-column-head")
+        .w_full()
+        .h(36.0)
+        .center_y()
+        .fill(k.c.layer_02)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
+    for (index, (label, width)) in headers.into_iter().enumerate() {
+        let constraint = (3..=4 + usize::from(show_unique)).contains(&index);
+        let width = if !constraint && !label.is_empty() {
+            width + field_extra
+        } else {
+            width
+        };
+        let mut cell = row()
+            .key(format!("structure-column-head-{index}"))
+            .w(width)
+            .min_w(width)
+            .center_y();
+        cell = if constraint {
+            cell.justify_center()
+        } else {
+            cell.px(8.0)
+        };
+        if !label.is_empty() {
+            cell = cell.child(
+                text(label)
+                    .key(format!("structure-sort-{index}"))
+                    .role("button")
+                    .focusable(true)
+                    .color(k.c.text_muted)
+                    .truncate()
+                    .on_press(emit(&on_action, StructureColumnAction::Sort(index))),
+            );
+        }
+        head = head.child(cell);
     }
 
     let mut body = col().key("structure-column-body").w_full().min_w(0.0);
     for original in vm.row_order() {
-        let Some(column) = vm.columns.get(original) else { continue };
+        let Some(column) = vm.columns.get(original) else {
+            continue;
+        };
         body = body.child(column_row::<S>(
             vm,
             column,
             original,
             show_unique,
             show_comment,
+            field_extra,
             &edits,
             &on_action,
             dark,
         ));
     }
 
-    col()
-        .key(ROOT)
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
-        .child(sort_strip)
-        .child(head)
-        .child(body)
+    col().key(ROOT).w_full().min_w(0.0).scroll_x().child(
+        col()
+            .key("structure-column-grid")
+            .w(viewport_width.max(min_width))
+            .min_w(min_width)
+            .child(head)
+            .child(body),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -318,6 +347,7 @@ fn column_row<S: 'static>(
     index: usize,
     show_unique: bool,
     show_comment: bool,
+    field_extra: f32,
     edits: &Option<EditFn<S>>,
     on_action: &Option<ActionFn<S>>,
     dark: bool,
@@ -327,21 +357,27 @@ fn column_row<S: 'static>(
     let mut row_el = row()
         .key(format!("structure-column-row-{}", column.id))
         .w_full()
-        .gap(8.0)
+        .h(40.0)
         .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .on_press(emit(on_action, StructureColumnAction::Select(index)));
 
     let grip = icon(&ICON_LAYOUT, 14.0)
         .key(format!("structure-column-grip-{}", column.id))
         .color(k.c.text_muted)
-        .help(if vm.reorder_enabled { String::new() } else { t(control_disabled_key()).to_owned() });
-    row_el = row_el.child(grip);
+        .help(if vm.reorder_enabled {
+            String::new()
+        } else {
+            t(control_disabled_key()).to_owned()
+        });
+    row_el = row_el.child(row().w(GRIP_WIDTH).min_w(GRIP_WIDTH).center().child(grip));
 
     row_el = row_el.child(text_field::<S>(
         ColumnField::Name,
         &column.name,
         &column.id,
         vm.can(column, Capability::RenameColumn),
+        field_extra,
         edits,
         on_action,
         dark,
@@ -351,69 +387,106 @@ fn column_row<S: 'static>(
         &column.data_type,
         &column.id,
         vm.can(column, Capability::AlterType),
+        field_extra,
         edits,
         on_action,
         dark,
     ));
 
-    let nullable = Checkbox::new(format!("structure-column-nullable-{}", column.id), column.nullable)
-        .disabled(!vm.can(column, Capability::AlterNullability));
+    let nullable = Checkbox::new(
+        format!("structure-column-nullable-{}", column.id),
+        column.nullable,
+    )
+    .disabled(!vm.can(column, Capability::AlterNullability));
     let nullable = match on_action.clone() {
         Some(callback) if vm.can(column, Capability::AlterNullability) => {
             let id = id.clone();
             let checked = !column.nullable;
             nullable.on_toggle(move |s: &mut S| {
-                callback(s, StructureColumnAction::Update {
-                    id: id.clone(),
-                    patch: ColumnPatch::Nullable(checked),
-                })
+                callback(
+                    s,
+                    StructureColumnAction::Update {
+                        id: id.clone(),
+                        patch: ColumnPatch::Nullable(checked),
+                    },
+                )
             })
         }
         _ => nullable,
     };
-    row_el = row_el.child(nullable.build(k));
+    row_el = row_el.child(constraint_cell(
+        nullable,
+        "structView.nullable",
+        NULLABLE_WIDTH,
+        k,
+    ));
 
-    let pk = Checkbox::new(format!("structure-column-pk-{}", column.id), column.is_primary_key)
-        .disabled(!vm.can(column, Capability::AlterPrimaryKey));
+    let pk = Checkbox::new(
+        format!("structure-column-pk-{}", column.id),
+        column.is_primary_key,
+    )
+    .disabled(!vm.can(column, Capability::AlterPrimaryKey));
     let pk = match on_action.clone() {
         Some(callback) if vm.can(column, Capability::AlterPrimaryKey) => {
             let id = id.clone();
             let was_nullable = column.nullable;
             let checked = !column.is_primary_key;
             pk.on_toggle(move |s: &mut S| {
-                callback(s, StructureColumnAction::Update {
-                    id: id.clone(),
-                    patch: ColumnPatch::PrimaryKey(checked),
-                });
-                if checked && was_nullable {
-                    callback(s, StructureColumnAction::Update {
+                callback(
+                    s,
+                    StructureColumnAction::Update {
                         id: id.clone(),
-                        patch: ColumnPatch::Nullable(false),
-                    });
+                        patch: ColumnPatch::PrimaryKey(checked),
+                    },
+                );
+                if checked && was_nullable {
+                    callback(
+                        s,
+                        StructureColumnAction::Update {
+                            id: id.clone(),
+                            patch: ColumnPatch::Nullable(false),
+                        },
+                    );
                 }
             })
         }
         _ => pk,
     };
-    row_el = row_el.child(pk.build(k));
+    row_el = row_el.child(constraint_cell(
+        pk,
+        "structView.primaryKey",
+        PRIMARY_WIDTH,
+        k,
+    ));
 
     if show_unique {
-        let unique = Checkbox::new(format!("structure-column-unique-{}", column.id), column.is_unique)
-            .disabled(!vm.can(column, Capability::CreateIndex));
+        let unique = Checkbox::new(
+            format!("structure-column-unique-{}", column.id),
+            column.is_unique,
+        )
+        .disabled(!vm.can(column, Capability::CreateIndex));
         let unique = match on_action.clone() {
             Some(callback) if vm.can(column, Capability::CreateIndex) => {
                 let id = id.clone();
                 let checked = !column.is_unique;
                 unique.on_toggle(move |s: &mut S| {
-                    callback(s, StructureColumnAction::Update {
-                        id: id.clone(),
-                        patch: ColumnPatch::Unique(checked),
-                    })
+                    callback(
+                        s,
+                        StructureColumnAction::Update {
+                            id: id.clone(),
+                            patch: ColumnPatch::Unique(checked),
+                        },
+                    )
                 })
             }
             _ => unique,
         };
-        row_el = row_el.child(unique.build(k));
+        row_el = row_el.child(constraint_cell(
+            unique,
+            "structView.unique",
+            UNIQUE_WIDTH,
+            k,
+        ));
     }
 
     row_el = row_el.child(text_field::<S>(
@@ -421,6 +494,7 @@ fn column_row<S: 'static>(
         &column.default_value,
         &column.id,
         vm.can(column, Capability::AlterDefault),
+        field_extra,
         edits,
         on_action,
         dark,
@@ -431,6 +505,7 @@ fn column_row<S: 'static>(
             &column.comment,
             &column.id,
             vm.can(column, Capability::Comment),
+            field_extra,
             edits,
             on_action,
             dark,
@@ -446,16 +521,25 @@ fn column_row<S: 'static>(
     if let Some(callback) = on_action.clone() {
         if can_drop {
             let id = id.clone();
-            remove = remove.on_press(move |s: &mut S| {
-                callback(s, StructureColumnAction::Remove(id.clone()))
-            });
+            remove = remove
+                .on_press(move |s: &mut S| callback(s, StructureColumnAction::Remove(id.clone())));
         }
     }
     row_el.child(
-        remove
-            .build(k)
-            .key(format!("structure-column-remove-{}", column.id)),
+        row().w(REMOVE_WIDTH).min_w(REMOVE_WIDTH).center().child(
+            remove
+                .build(k)
+                .key(format!("structure-column-remove-{}", column.id)),
+        ),
     )
+}
+
+fn constraint_cell(control: Checkbox, label: &str, width: f32, kit: &rune_kit::Kit) -> El {
+    row()
+        .w(width)
+        .min_w(width)
+        .center()
+        .child(control.build(kit).label(t(label)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -464,8 +548,9 @@ fn text_field<S: 'static>(
     edit: &TextEdit,
     id: &str,
     enabled: bool,
+    field_extra: f32,
     edits: &Option<EditFn<S>>,
-    _on_action: &Option<ActionFn<S>>,
+    on_action: &Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
     let field_name = match field {
@@ -476,11 +561,53 @@ fn text_field<S: 'static>(
     };
     let key = format!("{field_name}{id}");
     let id = id.to_owned();
-    let mut input = TextField::new(&key, edit).grow().height(28.0);
+    let label = match field {
+        ColumnField::Name => "structView.fieldName",
+        ColumnField::DataType => "structView.type",
+        ColumnField::DefaultValue => "structView.defaultValue",
+        ColumnField::Comment => "structView.comment",
+    };
+    let palette = crate::ui::theme::colors(dark);
+    let mut input = TextField::new(&key, edit)
+        .grow()
+        .height(28.0)
+        .label(t(label))
+        .pad_x(12.0)
+        .radius(8.0)
+        .fill(palette.surface)
+        .border(1.0, palette.edge);
+    input = match field {
+        ColumnField::Name => input.placeholder("column_name"),
+        ColumnField::DefaultValue => input.placeholder("NULL"),
+        _ => input,
+    };
     if enabled {
         if let Some(accessor) = edits.clone() {
-            let accessor = accessor.clone();
-            input = input.on_edit(move |s: &mut S| accessor(s, &id, field));
+            let name_edit = accessor.clone();
+            let edit_id = id.clone();
+            input = input.on_edit(move |s: &mut S| name_edit(s, &edit_id, field));
+            if let Some(callback) = on_action.clone() {
+                input = input.on_change(move |s: &mut S, _| {
+                    let value = accessor(s, &id, field).text.clone();
+                    let patch = match field {
+                        ColumnField::Name => ColumnPatch::Name(value),
+                        ColumnField::DataType => ColumnPatch::DataType(value),
+                        ColumnField::DefaultValue => {
+                            ColumnPatch::DefaultValue((!value.is_empty()).then_some(value))
+                        }
+                        ColumnField::Comment => {
+                            ColumnPatch::Comment((!value.is_empty()).then_some(value))
+                        }
+                    };
+                    callback(
+                        s,
+                        StructureColumnAction::Update {
+                            id: id.clone(),
+                            patch,
+                        },
+                    );
+                });
+            }
         } else {
             input = input.disabled(true);
         }
@@ -489,5 +616,15 @@ fn text_field<S: 'static>(
         // must not take a caret or mutate the draft.
         input = input.disabled(true);
     }
-    input.build(dark)
+    let width = match field {
+        ColumnField::Name => NAME_WIDTH,
+        ColumnField::DataType => TYPE_WIDTH,
+        ColumnField::DefaultValue | ColumnField::Comment => VALUE_WIDTH,
+    } + field_extra;
+    row()
+        .w(width)
+        .min_w(width)
+        .px(8.0)
+        .center_y()
+        .child(input.build(dark))
 }

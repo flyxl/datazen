@@ -24,7 +24,9 @@ pub(super) struct Smart {
 }
 
 impl Smart {
-    pub(super) fn expanded(&self) -> bool { self.expanded }
+    pub(super) fn expanded(&self) -> bool {
+        self.expanded
+    }
 }
 
 pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool) -> El {

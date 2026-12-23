@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import {
   Database,
   Download,
@@ -21,10 +21,11 @@ import { useUpdateReminderStore } from '../../stores/updateReminderStore';
 
 interface WorkspaceShortcutButtonProps {
   icon: LucideIcon;
-  iconId: UiIconId;
+  iconId?: UiIconId;
   label: string;
   testId: string;
   onClick: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
   active?: boolean;
   expanded?: boolean;
 }
@@ -35,26 +36,85 @@ function WorkspaceModeButton({
   label,
   testId,
   onClick,
+  buttonRef,
   active = false,
   expanded = false,
 }: Readonly<WorkspaceShortcutButtonProps>) {
+  const [hintOpen, setHintOpen] = useState(false);
+  const hintId = useId();
+
+  useEffect(() => {
+    if (!hintOpen) return;
+    const dismiss = () => setHintOpen(false);
+    const onVisibilityChange = () => {
+      if (document.hidden) dismiss();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismiss();
+    };
+    window.addEventListener('blur', dismiss);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('blur', dismiss);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [hintOpen]);
+
+  useEffect(() => {
+    if (expanded) setHintOpen(false);
+  }, [expanded]);
+
+  const showHint = !expanded && hintOpen;
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      title={label}
-      className={`flex h-10 w-full items-center text-xs transition-colors ${
-        expanded ? 'justify-start gap-2.5 px-3' : 'justify-center'
-      } ${
-        active
-          ? 'bg-accent/20 text-accent'
-          : 'text-fg-secondary hover:bg-surface-raised hover:text-fg'
-      }`}
-    >
-      <ThemedIcon id={iconId} className="h-4 w-4 shrink-0" fallback={Icon} />
-      {expanded && <span className="truncate">{label}</span>}
-    </button>
+    <div className="relative">
+      <button
+        ref={buttonRef}
+        type="button"
+        data-testid={testId}
+        aria-label={expanded ? undefined : label}
+        title={expanded ? label : undefined}
+        aria-describedby={showHint ? hintId : undefined}
+        onClick={() => {
+          setHintOpen(false);
+          onClick();
+        }}
+        onPointerEnter={(event) => {
+          if (!expanded && event.pointerType !== 'touch') setHintOpen(true);
+        }}
+        onPointerLeave={(event) => {
+          if (!event.currentTarget.matches(':focus-visible')) setHintOpen(false);
+        }}
+        onFocus={(event) => {
+          if (!expanded && event.currentTarget.matches(':focus-visible')) setHintOpen(true);
+        }}
+        onBlur={() => setHintOpen(false)}
+        className={`flex h-10 w-full items-center text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 ${
+          expanded ? 'justify-start gap-2.5 px-3' : 'justify-center'
+        } ${
+          active
+            ? 'bg-accent/20 text-accent'
+            : 'text-fg-secondary hover:bg-surface-raised hover:text-fg'
+        }`}
+      >
+        {iconId ? (
+          <ThemedIcon id={iconId} className="h-4 w-4 shrink-0" fallback={Icon} />
+        ) : (
+          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        )}
+        {expanded && <span className="truncate">{label}</span>}
+      </button>
+      {showHint && (
+        <span
+          id={hintId}
+          role="tooltip"
+          className="pointer-events-none absolute left-full top-1/2 z-50 ml-1 -translate-y-1/2 whitespace-nowrap rounded-md border border-edge bg-surface-raised px-2 py-1 text-xs text-fg shadow-md"
+        >
+          {label}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -65,6 +125,7 @@ export interface WorkspaceModeSidebarProps {
   onOpenWorkflow: () => void;
   onOpenDashboard: () => void | Promise<void>;
   onOpenSettings: () => void;
+  settingsButtonRef?: Ref<HTMLButtonElement>;
   onToggleSidebarMode: () => void;
 }
 
@@ -75,6 +136,7 @@ export function WorkspaceModeSidebar({
   onOpenWorkflow,
   onOpenDashboard,
   onOpenSettings,
+  settingsButtonRef,
   onToggleSidebarMode,
 }: Readonly<WorkspaceModeSidebarProps>) {
   const { t } = useI18n();
@@ -258,24 +320,16 @@ export function WorkspaceModeSidebar({
           label={t('nav.settings')}
           testId="workspace-nav-settings"
           expanded={sidebarExpanded}
+          buttonRef={settingsButtonRef}
           onClick={onOpenSettings}
         />
-        <button
-          type="button"
-          data-testid="workspace-sidebar-toggle"
-          title={sidebarExpanded ? t('connWin.collapseSidebar') : t('connWin.expandSidebar')}
+        <WorkspaceModeButton
+          icon={sidebarExpanded ? PanelLeftClose : PanelLeftOpen}
+          label={sidebarExpanded ? t('connWin.collapseSidebar') : t('connWin.expandSidebar')}
+          testId="workspace-sidebar-toggle"
+          expanded={sidebarExpanded}
           onClick={onToggleSidebarMode}
-          className={`flex h-10 w-full items-center text-xs text-fg-secondary transition-colors hover:bg-surface-raised hover:text-fg ${
-            sidebarExpanded ? 'justify-start gap-2.5 px-3' : 'justify-center'
-          }`}
-        >
-          {sidebarExpanded ? (
-            <PanelLeftClose className="h-4 w-4 shrink-0" />
-          ) : (
-            <PanelLeftOpen className="h-4 w-4 shrink-0" />
-          )}
-          {sidebarExpanded && <span className="truncate">{t('connWin.collapseSidebar')}</span>}
-        </button>
+        />
       </div>
       {confirmRestartDialog}
     </aside>

@@ -70,9 +70,10 @@
 //!   [`privilege_groups`]) and passes the groups. An empty group list
 //!   renders the empty root — the same nothing React renders.
 
-use rune::{El, TextCase, TextStyle, col, row, text};
+use rune::{col, row, text, El, TextCase, TextStyle};
 use rune_kit::Kit;
 use serde_json::Value;
+use std::rc::Rc;
 
 use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
@@ -169,9 +170,7 @@ pub fn privilege_groups(input_schema: &Value) -> Vec<PrivilegeGroup> {
 /// empty ones (`privilegeGroups` already drops them at parse time; the
 /// filter keeps the rule true for groups built by hand, too).
 #[allow(dead_code)] // reusable component; wired by the grant dialogs
-pub fn visible_privilege_groups<'a>(
-    groups: &'a [PrivilegeGroup],
-) -> Vec<&'a PrivilegeGroup> {
+pub fn visible_privilege_groups<'a>(groups: &'a [PrivilegeGroup]) -> Vec<&'a PrivilegeGroup> {
     groups
         .iter()
         .filter(|group| !group.privileges.is_empty())
@@ -205,8 +204,9 @@ pub type TogglePrivilegeFn<S> = fn(&mut S, String);
 pub struct PrivilegeSelector<S: 'static> {
     key: String,
     groups: Vec<PrivilegeGroup>,
-    is_selected: IsPrivilegeSelectedFn<S>,
-    on_toggle: TogglePrivilegeFn<S>,
+    is_selected: Option<IsPrivilegeSelectedFn<S>>,
+    selected_snapshot: Option<Vec<String>>,
+    on_toggle: Rc<dyn Fn(&mut S, String)>,
     columns: usize,
     grid_gap: f32,
     item_font_size: f32,
@@ -226,7 +226,29 @@ impl<S: 'static> PrivilegeSelector<S> {
         Self {
             key: "privilege-selector".to_string(),
             groups,
-            is_selected,
+            is_selected: Some(is_selected),
+            selected_snapshot: None,
+            on_toggle: Rc::new(on_toggle),
+            columns: 2,
+            grid_gap: 8.0,
+            item_font_size: 14.0,
+            item_gap: 8.0,
+        }
+    }
+
+    /// The same selector with callbacks that can adapt a larger host state
+    /// to the privilege form. This keeps the component reusable inside a
+    /// dialog whose owner also carries connection and request state.
+    pub fn with_callbacks(
+        groups: Vec<PrivilegeGroup>,
+        selected: Vec<String>,
+        on_toggle: Rc<dyn Fn(&mut S, String)>,
+    ) -> Self {
+        Self {
+            key: "privilege-selector".to_string(),
+            groups,
+            is_selected: None,
+            selected_snapshot: Some(selected),
             on_toggle,
             // React's `className` default: `grid grid-cols-2 gap-2`.
             columns: 2,
@@ -278,10 +300,20 @@ impl<S: 'static> PrivilegeSelector<S> {
     /// the empty root, as React returns `null` when `groups.length`
     /// is 0.
     pub fn build(self, s: &S, dark: bool) -> El {
+        self.build_with_state(Some(s), dark)
+    }
+
+    /// Builds from a selection snapshot when the click handler's host is
+    /// larger than the value state rendered by this component.
+    pub fn build_unbound(self, dark: bool) -> El {
+        self.build_with_state(None, dark)
+    }
+
+    fn build_with_state(self, state: Option<&S>, dark: bool) -> El {
         let k = kit(dark);
         let mut root = col().key(self.key.clone()).w_full();
         for group in visible_privilege_groups(&self.groups) {
-            root = root.child(self.group_el(s, group, &k));
+            root = root.child(self.group_el(state, group, &k));
         }
         root
     }
@@ -289,7 +321,7 @@ impl<S: 'static> PrivilegeSelector<S> {
     /// One group (`PrivilegeSelector.tsx:22–44`): the label when the
     /// group has one — 11pt medium muted uppercase with wide tracking,
     /// 6pt above the grid, 12pt below the section — over the grid.
-    fn group_el(&self, s: &S, group: &PrivilegeGroup, k: &Kit) -> El {
+    fn group_el(&self, state: Option<&S>, group: &PrivilegeGroup, k: &Kit) -> El {
         let gkey = format!("{}-group-{}", self.key, group.key());
         let mut section = col().key(gkey.clone()).w_full().gap(GROUP_LABEL_GAP);
         if !group.label.is_empty() {
@@ -301,20 +333,20 @@ impl<S: 'static> PrivilegeSelector<S> {
                     .text_case(TextCase::Uppercase),
             );
         }
-        section.child(self.grid_el(s, group, &gkey, k))
+        section.child(self.grid_el(state, group, &gkey, k))
     }
 
     /// The group's grid (`PrivilegeSelector.tsx:30–41`): the
     /// privileges in order, filling `equal_columns` cells left to
     /// right, top to bottom.
-    fn grid_el(&self, s: &S, group: &PrivilegeGroup, gkey: &str, k: &Kit) -> El {
+    fn grid_el(&self, state: Option<&S>, group: &PrivilegeGroup, gkey: &str, k: &Kit) -> El {
         let mut grid = row()
             .key(format!("{gkey}-grid"))
             .w_full()
             .equal_columns(self.columns)
             .gap(self.grid_gap);
         for privilege in &group.privileges {
-            grid = grid.child(self.item_el(s, group, privilege, k));
+            grid = grid.child(self.item_el(state, group, privilege, k));
         }
         grid
     }
@@ -323,15 +355,28 @@ impl<S: 'static> PrivilegeSelector<S> {
     /// the name, both toggling it. The checkbox box and the name text
     /// each call `on_toggle` (see the module docs: one handler on the
     /// row would double-fire with the checkbox's own toggle).
-    fn item_el(&self, s: &S, group: &PrivilegeGroup, privilege: &str, k: &Kit) -> El {
+    fn item_el(&self, state: Option<&S>, group: &PrivilegeGroup, privilege: &str, k: &Kit) -> El {
         let base = format!("{}-group-{}-item-{}", self.key, group.key(), privilege);
-        let checked = (self.is_selected)(s, privilege);
-        let toggle = self.on_toggle;
+        let checked = state
+            .and_then(|state| {
+                self.is_selected
+                    .map(|is_selected| is_selected(state, privilege))
+            })
+            .or_else(|| {
+                self.selected_snapshot
+                    .as_ref()
+                    .map(|selected| selected.iter().any(|item| item == privilege))
+            })
+            .unwrap_or(false);
+        let checkbox_toggle = Rc::clone(&self.on_toggle);
 
         let name = privilege.to_string();
-        let mut checkbox = Checkbox::new(format!("{base}-checkbox"), checked);
-        checkbox = checkbox.on_toggle(move |state: &mut S| toggle(state, name.clone()));
+        let name_key = format!("{base}-name");
+        let mut checkbox =
+            Checkbox::new(format!("{base}-checkbox"), checked).labelled_by(name_key.clone());
+        checkbox = checkbox.on_toggle(move |state: &mut S| checkbox_toggle(state, name.clone()));
 
+        let name_toggle = Rc::clone(&self.on_toggle);
         let toggle_name = privilege.to_string();
         row()
             .key(base.clone())
@@ -341,10 +386,10 @@ impl<S: 'static> PrivilegeSelector<S> {
             .child(checkbox.build(k))
             .child(
                 text(privilege.to_string())
-                    .key(format!("{base}-name"))
+                    .key(name_key)
                     .font(TextStyle::new(self.item_font_size, 400.0))
                     .color(k.c.text_base)
-                    .on_press(move |state: &mut S| toggle(state, toggle_name.clone())),
+                    .on_press(move |state: &mut S| name_toggle(state, toggle_name.clone())),
             )
     }
 }

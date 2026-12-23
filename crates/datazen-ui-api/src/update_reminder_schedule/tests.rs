@@ -34,7 +34,9 @@ impl OwnedDeps {
                 remove_calls.borrow_mut().push(format!("remove:{name}"));
             }),
             set_interval: Box::new(move |millis: u64| {
-                interval_calls.borrow_mut().push(format!("interval:{millis}"));
+                interval_calls
+                    .borrow_mut()
+                    .push(format!("interval:{millis}"));
                 42
             }),
             clear_interval: Box::new(move |id: u64| {

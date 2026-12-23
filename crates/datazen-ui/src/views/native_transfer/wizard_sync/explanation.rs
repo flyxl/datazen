@@ -19,12 +19,16 @@ pub(super) fn button(state: &AppState, dark: bool) -> El {
         None,
         false,
         dark,
-        (state.native_transfer.formal_sync.comparison.is_some()
+        (state.sync_explanation_comparison().is_some()
             && !state.native_transfer.sync_explanation.pending())
         .then_some(|state: &mut AppState, _: &mut rune::Tx| {
-            state.begin_data_sync_explanation(OPENER);
+            open(state);
         }),
     )
+}
+
+pub(super) fn open(state: &mut AppState) {
+    state.begin_data_sync_explanation(OPENER);
 }
 
 pub(super) fn mount_explanation(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) {

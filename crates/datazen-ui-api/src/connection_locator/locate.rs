@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
-use crate::connection_types::{ConnectionConfig, TableInfo, TableType};
 use crate::build_editor_schema::{is_leaf, SqlNamespace};
+use crate::connection_types::{ConnectionConfig, TableInfo, TableType};
 
 use super::types::{
     get, ActiveConnectionSlice, ActiveStatus, Candidate, ConnectionLocatorResult,
@@ -31,7 +31,11 @@ fn match_candidate(
     } else {
         field_offset + 2
     };
-    Some(Candidate { rank, reason, context: context.to_owned() })
+    Some(Candidate {
+        rank,
+        reason,
+        context: context.to_owned(),
+    })
 }
 
 fn push(
@@ -92,7 +96,15 @@ fn collect_namespace_candidates(
 }
 
 fn context_prefix(key: &str) -> &str {
-    for suffix in ["tables", "views", "functions", "procedures", "triggers", "sequences", "types"] {
+    for suffix in [
+        "tables",
+        "views",
+        "functions",
+        "procedures",
+        "triggers",
+        "sequences",
+        "types",
+    ] {
         let needle = format!("::{suffix}");
         if let Some(stripped) = key.strip_suffix(&needle) {
             return stripped;
@@ -108,18 +120,53 @@ fn connection_candidates(
     db_label: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<Candidate> {
     let mut candidates = Vec::new();
-    push(&mut candidates, Some(&connection.name), query, ConnectionMatchReason::Name, &connection.name, 0);
+    push(
+        &mut candidates,
+        Some(&connection.name),
+        query,
+        ConnectionMatchReason::Name,
+        &connection.name,
+        0,
+    );
     if let Some(host) = connection.host.as_deref() {
-        push(&mut candidates, Some(host), query, ConnectionMatchReason::Host, host, 10);
+        push(
+            &mut candidates,
+            Some(host),
+            query,
+            ConnectionMatchReason::Host,
+            host,
+            10,
+        );
     }
     if let Some(database) = connection.database.as_deref() {
-        push(&mut candidates, Some(database), query, ConnectionMatchReason::Database, database, 20);
+        push(
+            &mut candidates,
+            Some(database),
+            query,
+            ConnectionMatchReason::Database,
+            database,
+            20,
+        );
     }
     let database_type = connection.database_type.as_str();
-    push(&mut candidates, Some(database_type), query, ConnectionMatchReason::DatabaseType, database_type, 30);
+    push(
+        &mut candidates,
+        Some(database_type),
+        query,
+        ConnectionMatchReason::DatabaseType,
+        database_type,
+        30,
+    );
     let label = db_label(database_type);
     if let Some(label) = label.as_deref() {
-        push(&mut candidates, Some(label), query, ConnectionMatchReason::DatabaseType, label, 30);
+        push(
+            &mut candidates,
+            Some(label),
+            query,
+            ConnectionMatchReason::DatabaseType,
+            label,
+            30,
+        );
     }
 
     let Some(active) = usage_state.active(&connection.id) else {
@@ -139,13 +186,34 @@ fn connection_candidates(
             continue;
         }
         let database = &key[table_prefix.len()..];
-        push(&mut candidates, Some(database), query, ConnectionMatchReason::Database, database, 20);
+        push(
+            &mut candidates,
+            Some(database),
+            query,
+            ConnectionMatchReason::Database,
+            database,
+            20,
+        );
         for item in items {
             let reason = table_reason(item);
             let context = object_context(item.schema.as_deref(), &item.name);
-            push(&mut candidates, Some(&item.name), query, reason, &context, 50);
+            push(
+                &mut candidates,
+                Some(&item.name),
+                query,
+                reason,
+                &context,
+                50,
+            );
             if let Some(item_schema) = item.schema.as_deref() {
-                push(&mut candidates, Some(item_schema), query, ConnectionMatchReason::Schema, item_schema, 40);
+                push(
+                    &mut candidates,
+                    Some(item_schema),
+                    query,
+                    ConnectionMatchReason::Schema,
+                    item_schema,
+                    40,
+                );
             }
         }
     }
@@ -158,10 +226,28 @@ fn connection_candidates(
         let prefix = context_prefix(&key[object_prefix.len()..]);
         for item in items {
             let base = object_context(item.schema.as_deref(), &item.name);
-            let context = if prefix.is_empty() { base } else { format!("{prefix}.{base}") };
-            push(&mut candidates, Some(&item.name), query, ConnectionMatchReason::Object, &context, 50);
+            let context = if prefix.is_empty() {
+                base
+            } else {
+                format!("{prefix}.{base}")
+            };
+            push(
+                &mut candidates,
+                Some(&item.name),
+                query,
+                ConnectionMatchReason::Object,
+                &context,
+                50,
+            );
             if let Some(item_schema) = item.schema.as_deref() {
-                push(&mut candidates, Some(item_schema), query, ConnectionMatchReason::Schema, item_schema, 40);
+                push(
+                    &mut candidates,
+                    Some(item_schema),
+                    query,
+                    ConnectionMatchReason::Schema,
+                    item_schema,
+                    40,
+                );
             }
         }
     }
@@ -175,26 +261,61 @@ fn active_is_connected(active: &ActiveConnectionSlice) -> bool {
 
 fn collect_schema_candidates(schema: &SchemaSlice, query: &str, out: &mut Vec<Candidate>) {
     for database in &schema.databases {
-        push(out, Some(database), query, ConnectionMatchReason::Database, database, 20);
+        push(
+            out,
+            Some(database),
+            query,
+            ConnectionMatchReason::Database,
+            database,
+            20,
+        );
     }
     for name in &schema.schema_names {
-        push(out, Some(name), query, ConnectionMatchReason::Schema, name, 40);
+        push(
+            out,
+            Some(name),
+            query,
+            ConnectionMatchReason::Schema,
+            name,
+            40,
+        );
     }
     for item in schema.tables.iter().chain(schema.views.iter()) {
         let reason = table_reason(item);
         let context = object_context(item.schema.as_deref(), &item.name);
         push(out, Some(&item.name), query, reason, &context, 50);
         if let Some(item_schema) = item.schema.as_deref() {
-            push(out, Some(item_schema), query, ConnectionMatchReason::Schema, item_schema, 40);
+            push(
+                out,
+                Some(item_schema),
+                query,
+                ConnectionMatchReason::Schema,
+                item_schema,
+                40,
+            );
         }
     }
     collect_namespace_candidates(&schema.namespace_tree, query, &[], out);
     for (_, items) in &schema.path_items {
         for item in items {
             let context = object_context(item.schema.as_deref(), &item.name);
-            push(out, Some(&item.name), query, ConnectionMatchReason::Path, &context, 70);
+            push(
+                out,
+                Some(&item.name),
+                query,
+                ConnectionMatchReason::Path,
+                &context,
+                70,
+            );
             if let Some(item_schema) = item.schema.as_deref() {
-                push(out, Some(item_schema), query, ConnectionMatchReason::Path, item_schema, 70);
+                push(
+                    out,
+                    Some(item_schema),
+                    query,
+                    ConnectionMatchReason::Path,
+                    item_schema,
+                    70,
+                );
             }
         }
     }
@@ -220,7 +341,11 @@ fn parse_digits(text: &str) -> Option<i64> {
 
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let shifted_year = year - i64::from(month <= 2);
-    let era = if shifted_year >= 0 { shifted_year } else { shifted_year - 399 } / 400;
+    let era = if shifted_year >= 0 {
+        shifted_year
+    } else {
+        shifted_year - 399
+    } / 400;
     let year_of_era = shifted_year - era * 400;
     let shifted_month = month + if month > 2 { -3 } else { 9 };
     let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
@@ -268,7 +393,10 @@ fn timestamp(value: Option<&str>) -> Option<i64> {
             second = parse_digits(&rest[1..3])?;
             rest = &rest[3..];
             if rest.starts_with('.') {
-                let digits = rest[1..].chars().take_while(|ch| ch.is_ascii_digit()).count();
+                let digits = rest[1..]
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .count();
                 if digits == 0 {
                     return None;
                 }
@@ -294,7 +422,11 @@ fn timestamp(value: Option<&str>) -> Option<i64> {
             + millis;
         if rest.starts_with('Z') {
             let remaining = &rest[1..];
-            return if remaining.is_empty() { Some(epoch) } else { None };
+            return if remaining.is_empty() {
+                Some(epoch)
+            } else {
+                None
+            };
         }
         if rest.len() >= 6 && (rest.starts_with('+') || rest.starts_with('-')) {
             if rest.as_bytes()[3] != b':' {
@@ -318,7 +450,9 @@ fn timestamp(value: Option<&str>) -> Option<i64> {
 }
 
 fn compare_strings(a: Option<&str>, b: Option<&str>) -> Ordering {
-    a.unwrap_or("").to_lowercase().cmp(&b.unwrap_or("").to_lowercase())
+    a.unwrap_or("")
+        .to_lowercase()
+        .cmp(&b.unwrap_or("").to_lowercase())
 }
 
 fn compare_results(a: &ConnectionLocatorResult, b: &ConnectionLocatorResult) -> Ordering {
@@ -347,7 +481,10 @@ fn compare_results(a: &ConnectionLocatorResult, b: &ConnectionLocatorResult) -> 
         Ordering::Equal => (),
         ordering => return ordering,
     }
-    match compare_strings(Some(a.connection.name.as_str()), Some(b.connection.name.as_str())) {
+    match compare_strings(
+        Some(a.connection.name.as_str()),
+        Some(b.connection.name.as_str()),
+    ) {
         Ordering::Equal => (),
         ordering => return ordering,
     }
@@ -363,7 +500,10 @@ pub fn rank_connections(
     let normalized_query = normalize(Some(query));
     let mut unique = Vec::new();
     for connection in connections {
-        if !unique.iter().any(|existing: &ConnectionConfig| existing.id == connection.id) {
+        if !unique
+            .iter()
+            .any(|existing: &ConnectionConfig| existing.id == connection.id)
+        {
             unique.push(connection.clone());
         }
     }
@@ -373,9 +513,17 @@ pub fn rank_connections(
             let match_value = if normalized_query.is_empty() {
                 None
             } else {
-                best_candidate(&connection_candidates(&connection, &normalized_query, usage_state, db_label))
+                best_candidate(&connection_candidates(
+                    &connection,
+                    &normalized_query,
+                    usage_state,
+                    db_label,
+                ))
             };
-            ConnectionLocatorResult { connection, match_value }
+            ConnectionLocatorResult {
+                connection,
+                match_value,
+            }
         })
         .filter(|result| normalized_query.is_empty() || result.match_value.is_some())
         .collect();
@@ -406,8 +554,10 @@ pub fn group_connections_with_recent_sections(
     connections: &[ConnectionConfig],
     groups: &[String],
 ) -> Vec<ConnectionSection> {
-    let mut grouped: Vec<(String, Vec<ConnectionConfig>)> =
-        groups.iter().map(|group| (group.clone(), Vec::new())).collect();
+    let mut grouped: Vec<(String, Vec<ConnectionConfig>)> = groups
+        .iter()
+        .map(|group| (group.clone(), Vec::new()))
+        .collect();
     for connection in connections {
         let group = connection.group.clone().unwrap_or_default();
         if let Some((_, items)) = grouped.iter_mut().find(|(key, _)| key == &group) {

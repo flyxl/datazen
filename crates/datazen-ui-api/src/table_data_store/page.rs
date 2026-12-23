@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::{build_row_identity, row_identity_key, row_index_selection_reset, PendingRowChange, TableState};
+use crate::{
+    build_row_identity, row_identity_key, row_index_selection_reset, PendingRowChange, TableState,
+};
 
 use super::patch::apply_selection_patch;
 use super::types::FetchedPage;
@@ -40,7 +42,11 @@ pub fn duplicate_identity_keys(
             }
         }
     }
-    counts.into_iter().filter(|(_, count)| *count > 1).map(|(key, _)| key).collect()
+    counts
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(key, _)| key)
+        .collect()
 }
 
 pub fn overlay_pending_rows(
@@ -90,7 +96,11 @@ pub fn sanitize_visibility(
     column_count: usize,
 ) -> (Option<Vec<String>>, Option<Vec<String>>) {
     let visible = visible.map(|names| {
-        names.iter().filter(|name| valid_names.contains(*name)).cloned().collect::<Vec<_>>()
+        names
+            .iter()
+            .filter(|name| valid_names.contains(*name))
+            .cloned()
+            .collect::<Vec<_>>()
     });
     let visible = match visible {
         Some(names) if names.len() == column_count => None,
@@ -98,7 +108,11 @@ pub fn sanitize_visibility(
     };
     let order = order
         .map(|names| {
-            names.iter().filter(|name| valid_names.contains(*name)).cloned().collect::<Vec<_>>()
+            names
+                .iter()
+                .filter(|name| valid_names.contains(*name))
+                .cloned()
+                .collect::<Vec<_>>()
         })
         .filter(|names| !names.is_empty());
     (visible, order)
@@ -141,8 +155,11 @@ pub fn commit_fetched_page(
         anchors.remove(&(index as u64));
     }
     let rows = overlay_pending_rows(&records, &anchors, &current.pending_changes, &pk_columns);
-    let valid_names: BTreeSet<String> =
-        fetched.columns.iter().map(|column| column.name.clone()).collect();
+    let valid_names: BTreeSet<String> = fetched
+        .columns
+        .iter()
+        .map(|column| column.name.clone())
+        .collect();
     let (visible, order) = sanitize_visibility(
         current.visible_columns.as_ref(),
         current.column_order.as_ref(),
@@ -150,8 +167,7 @@ pub fn commit_fetched_page(
         fetched.columns.len(),
     );
     let duplicates = duplicate_identity_keys(&records, &pk_columns);
-    let drift_recount = fetched.drift_suspected
-        && current.drift_recount_page != Some(fetched.page);
+    let drift_recount = fetched.drift_suspected && current.drift_recount_page != Some(fetched.page);
 
     let mut state = current.clone();
     state.columns = fetched.columns.clone();
@@ -178,5 +194,8 @@ pub fn commit_fetched_page(
     } else {
         Some(AMBIGUOUS_ROW_IDENTITY_ERROR.to_owned())
     };
-    Some(PageCommit { state, drift_recount })
+    Some(PageCommit {
+        state,
+        drift_recount,
+    })
 }

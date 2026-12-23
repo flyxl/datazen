@@ -44,11 +44,6 @@
 //! (Rune has no async await here), everything else is the React
 //! file's verbatim.
 
-// No production consumer yet (the tunnel settings section's
-// test_dialog slot mounts it once a host wires it); this crate's
-// tests are the callers meanwhile.
-#![allow(dead_code)]
-
 use std::rc::Rc;
 
 use datazen_ui_api::SavedTunnelKind;
@@ -58,8 +53,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::commands::tunnel::SavedTunnelSummary;
 use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
+use crate::ui::label::Label;
 
 /// The `host` input's default (and placeholder).
 const DEFAULT_TARGET_HOST: &str = "127.0.0.1";
@@ -68,9 +64,6 @@ const DEFAULT_TARGET_HOST: &str = "127.0.0.1";
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
 /// `text-[11px]` — the scope notes and the target hint.
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0);
-/// `text-xs font-medium` — the field labels.
-const TEXT_XS_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0);
-
 /// `isValidPort(value)`: non-blank, an integer, in `1..=65535`.
 fn is_valid_port(value: &str) -> bool {
     let trimmed = value.trim();
@@ -259,7 +252,13 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
     ) -> Self {
         let dialog_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TunnelTestDialogState> =
             Rc::new(dialog_edit);
-        Self { state, dark, dialog_edit, on_close: None, on_run: None }
+        Self {
+            state,
+            dark,
+            dialog_edit,
+            on_close: None,
+            on_run: None,
+        }
     }
 
     /// `onClose` (a no-op while the probe runs — the dialog's
@@ -287,7 +286,9 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
 
         let mut dialog = Dialog::new("tunnel-test-dialog", t("settings.tunnels.test.title"))
             .open(true)
-            .width(480.0)
+            .width(576.0)
+            .fit()
+            .body_max_height(340.0)
             .description(description);
         // The dismissal policy: a no-op while the probe runs.
         {
@@ -308,33 +309,61 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         let mut body = col().key("tunnel-test-body").w_full().gap(12.0); // space-y-3
 
         let mut grid = row().key("tunnel-test-grid").w_full().gap(12.0);
-        let mut host_block = col().key("tunnel-test-host-block").w_full().gap(6.0);
+        let mut host_block = col()
+            .key("tunnel-test-host-block")
+            .w_full()
+            .min_w(0.0)
+            .gap(6.0);
         host_block = host_block.child(
-            text(format!("{} *", t("settings.tunnels.test.targetHost")))
-                .font(TEXT_XS_MEDIUM)
-                .color(k.c.text_muted),
+            Label::new(
+                "tunnel-test-host-label",
+                t("settings.tunnels.test.targetHost"),
+            )
+            .required(true)
+            .build(self.dark),
         );
         {
             let host_edit = host_edit_of::<S>(&self.dialog_edit);
             let field = TextField::new("tunnel-test-host", &state.host)
-                .height(36.0)
+                .height(40.0)
+                .w_full()
+                .text_style(TextStyle::new(13.0, 500.0).lh(20.0).mono())
+                .fill(k.c.surface_base)
+                .border(1.0, k.c.border_base)
+                .radius(8.0)
+                .pad_x(12.0)
                 .placeholder(DEFAULT_TARGET_HOST)
+                .label(t("settings.tunnels.test.targetHost"))
                 .on_edit::<S>(move |s: &mut S| host_edit(s));
             host_block = host_block.child(field.build(self.dark));
         }
         grid = grid.child(host_block.grow(1.0));
 
-        let mut port_block = col().key("tunnel-test-port-block").w_full().gap(6.0);
+        let mut port_block = col()
+            .key("tunnel-test-port-block")
+            .w_full()
+            .min_w(0.0)
+            .gap(6.0);
         port_block = port_block.child(
-            text(format!("{} *", t("settings.tunnels.test.targetPort")))
-                .font(TEXT_XS_MEDIUM)
-                .color(k.c.text_muted),
+            Label::new(
+                "tunnel-test-port-label",
+                t("settings.tunnels.test.targetPort"),
+            )
+            .required(true)
+            .build(self.dark),
         );
         {
             let port_edit = port_edit_of::<S>(&self.dialog_edit);
             let field = TextField::new("tunnel-test-port", &state.port)
-                .height(36.0)
+                .height(40.0)
+                .w_full()
+                .text_style(TextStyle::new(13.0, 500.0).lh(20.0).mono())
+                .fill(k.c.surface_base)
+                .border(1.0, k.c.border_base)
+                .radius(8.0)
+                .pad_x(12.0)
                 .placeholder("5432")
+                .label(t("settings.tunnels.test.targetPort"))
                 .on_edit::<S>(move |s: &mut S| port_edit(s));
             port_block = port_block.child(field.build(self.dark));
         }
@@ -344,20 +373,26 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         body = body.child(
             text(t(state.scope_key()).to_owned())
                 .key("tunnel-test-scope")
-                .font(TEXT_11)
-                .color(k.c.text_muted),
+                .font(TEXT_11.lh(16.5))
+                .color(k.c.text_muted)
+                .wrap(),
         );
         body = body.child(
             text(t("settings.tunnels.test.scope.general").to_owned())
                 .key("tunnel-test-scope-general")
-                .font(TEXT_11)
-                .color(k.c.text_muted),
+                .font(TEXT_11.lh(16.5))
+                .color(k.c.text_muted)
+                .wrap(),
         );
 
         if let Some(line) = state.success_line() {
             // React `role="status"`, `text-green-500`.
             body = body.child(
-                text(line).key("tunnel-test-success").font(TEXT_XS).color(k.c.success.fg),
+                text(line)
+                    .key("tunnel-test-success")
+                    .role("status")
+                    .font(TEXT_XS)
+                    .color(k.c.success.fg),
             );
         }
         if let Some(error) = &state.error {
@@ -375,65 +410,62 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
             body = body.child(
                 text(t(key).to_owned())
                     .key("tunnel-test-target-hint")
-                    .font(TEXT_11)
-                    .color(k.c.text_muted),
+                    .font(TEXT_11.lh(16.5))
+                    .color(k.c.text_muted)
+                    .wrap(),
             );
         }
         dialog = dialog.child(body);
 
         // The footer: the close + the run.
-        let mut close = Button::new(t("common.close"))
-            .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::Small)
-            .disabled(state.running);
-        if let Some(on_close) = &self.on_close {
-            let on_close = Rc::clone(on_close);
-            let running = state.running;
-            close = close.on_press(move |s: &mut S| {
-                if running {
-                    return;
+        let running = state.running;
+        let close_handler = self.on_close;
+        let close_press = close_handler.clone();
+        let close = Button::new(t("common.close"))
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Large)
+            .disabled(running)
+            .on_press(move |s: &mut S| {
+                if let Some(on_close) = close_press.as_ref().filter(|_| !running) {
+                    on_close(s);
                 }
+            })
+            .build(k)
+            .h(36.0)
+            .key("tunnel-test-close");
+        let close = focused_enter(close, "tunnel-test-close".into(), move |s, _| {
+            if let Some(on_close) = close_handler.as_ref().filter(|_| !running) {
                 on_close(s);
-            });
-        }
-        let mut run = Button::new(if state.running {
+            }
+        });
+
+        let request_probe = {
+            let on_run = self.on_run;
+            let edit = self.dialog_edit;
+            move |s: &mut S| {
+                let Some(on_run) = &on_run else { return };
+                let dialog = edit(s);
+                if let Some((id, host, port)) = dialog.run_request() {
+                    dialog.begin_run();
+                    on_run(s, &id, &host, port);
+                }
+            }
+        };
+        let run_press = request_probe.clone();
+        let run = Button::new(if running {
             t("settings.tunnels.test.running")
         } else {
             t("settings.tunnels.test.run")
         })
-        .control_size(ControlSize::Small)
-        .disabled(state.invalid() || state.running);
-        if let Some(on_run) = &self.on_run {
-            let on_run = Rc::clone(on_run);
-            let dialog_edit = Rc::clone(&self.dialog_edit);
-            run = run.on_press(move |s: &mut S| {
-                // `if (!tunnelId || invalid || running) return;
-                // setRunning(true); …`.
-                let request = {
-                    let dialog = dialog_edit(s);
-                    if !dialog.run_gate() {
-                        return;
-                    }
-                    let request = dialog.run_request();
-                    if request.is_some() {
-                        dialog.begin_run();
-                    }
-                    request
-                };
-                if let Some((id, host, port)) = request {
-                    on_run(s, &id, &host, port);
-                }
-            });
-        }
-        let footer = row()
-            .key("tunnel-test-footer")
-            .w_full()
-            .gap(8.0)
-            .justify_end()
-            .child(close.build(k).key("tunnel-test-close"))
-            .child(run.build(k).key("tunnel-test-run"));
-        dialog = dialog.footer(footer);
-
+        .variant(ButtonVariant::Submit)
+        .control_size(ControlSize::Large)
+        .disabled(state.invalid() || running)
+        .on_press(run_press)
+        .build(k)
+        .h(36.0)
+        .key("tunnel-test-run");
+        let run = focused_enter(run, "tunnel-test-run".into(), move |s, _| request_probe(s));
+        dialog = dialog.footer(close).footer(run);
         dialog.build(k, layer);
     }
 }
@@ -510,10 +542,16 @@ mod tests {
         let mut state = opened();
         state.host.text = "".to_owned();
         state.port.text = "5432".to_owned();
-        assert_eq!(state.target_hint(), Some("settings.tunnels.test.hostRequired"));
+        assert_eq!(
+            state.target_hint(),
+            Some("settings.tunnels.test.hostRequired")
+        );
         state.host.text = "db.internal".to_owned();
         state.port.text = "".to_owned();
-        assert_eq!(state.target_hint(), Some("settings.tunnels.test.portRequired"));
+        assert_eq!(
+            state.target_hint(),
+            Some("settings.tunnels.test.portRequired")
+        );
         state.port.text = "5432".to_owned();
         assert_eq!(state.target_hint(), None);
         // `invalid` is the same pair.
@@ -548,7 +586,10 @@ mod tests {
         let mut state = opened();
         state.host.text = "  10.0.0.9  ".to_owned();
         state.port.text = "5432".to_owned();
-        assert_eq!(state.run_request().map(|(_, h, p)| (h, p)), Some(("10.0.0.9".to_owned(), 5432)));
+        assert_eq!(
+            state.run_request().map(|(_, h, p)| (h, p)),
+            Some(("10.0.0.9".to_owned(), 5432))
+        );
         // React's Number(port): exponent forms are integers.
         state.port.text = "1e2".to_owned();
         assert_eq!(state.run_request().map(|(_, _, p)| p), Some(100));

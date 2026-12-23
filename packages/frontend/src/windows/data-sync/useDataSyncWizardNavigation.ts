@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { DataSyncComparison } from './useDataSyncComparison';
 import type { DataSyncEndpoints } from './useDataSyncEndpoints';
 import type { DataSyncRunState } from './useDataSyncRunState';
@@ -26,17 +26,19 @@ export function useDataSyncWizardNavigation({
   runState,
   comparison,
 }: UseDataSyncWizardNavigationOptions) {
+  const { step, setStep, syncState, inspectionComplete, mappingResults } = wizard;
   const {
-    step,
-    setStep,
-    syncState,
-    inspectionComplete,
-    mappingResults,
-  } = wizard;
-  const { sourceId, targetId, sourceDatabase, targetDatabase, activePairing, sourceSessionError, targetSessionError } =
-    endpoints;
+    sourceId,
+    targetId,
+    sourceDatabase,
+    targetDatabase,
+    activePairing,
+    sourceSessionError,
+    targetSessionError,
+  } = endpoints;
   const { scopeReconfirmationRequired } = runState;
   const { handleInspect, handleCompare, compared } = comparison;
+  const navigationGeneration = useRef(0);
 
   const busy = syncState === 'inspecting' || syncState === 'comparing' || syncState === 'executing';
   const compareDisabled = Boolean(sourceSessionError || targetSessionError);
@@ -81,17 +83,18 @@ export function useDataSyncWizardNavigation({
   const goNext = useCallback(async () => {
     const next = WIZARD_STEPS[stepIndex + 1];
     if (!next) return;
+    const generation = ++navigationGeneration.current;
 
     if (step === 'setup' && next === 'objects') {
       setStep(next);
       const ok = await handleInspect();
-      if (!ok) setStep(step);
+      if (!ok && navigationGeneration.current === generation) setStep(step);
       return;
     }
     if (step === 'objects' && next === 'compare') {
       setStep(next);
       const ok = await handleCompare();
-      if (!ok) setStep(step);
+      if (!ok && navigationGeneration.current === generation) setStep(step);
       return;
     }
     setStep(next);
@@ -100,7 +103,10 @@ export function useDataSyncWizardNavigation({
   const goBack = useCallback(() => {
     if (busy) return;
     const previous = WIZARD_STEPS[stepIndex - 1];
-    if (previous) setStep(previous);
+    if (previous) {
+      navigationGeneration.current++;
+      setStep(previous);
+    }
   }, [busy, stepIndex]);
 
   return { busy, compareDisabled, stepIndex, canNext, goNext, goBack };

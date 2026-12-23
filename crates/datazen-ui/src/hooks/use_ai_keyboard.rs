@@ -83,8 +83,15 @@ pub mod tests {
     fn plain_enter_submits_and_shift_enter_does_not() {
         let input = AiKeyboardInput::default();
         assert_eq!(input.on_key(&rune::Key::Enter, false, false), Some(()));
-        assert_eq!(input.on_key(&rune::Key::Enter, true, false), None, "Shift+Enter is a newline");
-        assert_eq!(input.on_key(&rune::Key::Text("a".to_owned()), false, false), None);
+        assert_eq!(
+            input.on_key(&rune::Key::Enter, true, false),
+            None,
+            "Shift+Enter is a newline"
+        );
+        assert_eq!(
+            input.on_key(&rune::Key::Text("a".to_owned()), false, false),
+            None
+        );
         assert_eq!(input.on_key(&rune::Key::Escape, false, false), None);
     }
 

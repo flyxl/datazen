@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use datazen_ui_api::{native_connection_folders::NativeNavigatorEntry, ConnectionProfile, WorkspaceApi};
+use datazen_ui_api::{
+    native_connection_folders::NativeNavigatorEntry, ConnectionProfile, WorkspaceApi,
+};
 use rune::{col, El, ScrollSpec};
 
 use super::build_flat_rows::deps::locator::{
@@ -61,10 +63,13 @@ fn grouped(state: &AppState, visible: &[ConnectionProfile]) -> Vec<GroupedSectio
     let (folders, ungrouped) = folder_live::group_rows(state, visible.to_vec(), "");
     let by_id: HashMap<_, _> = visible.iter().map(|p| (p.id.as_str(), p)).collect();
     let inventory = super::order_live::entries(state);
-    let entries: HashMap<_, _> = inventory.iter()
+    let entries: HashMap<_, _> = inventory
+        .iter()
         .map(|entry| (entry.id.as_str(), entry))
         .collect();
-    let positions: HashMap<_, _> = inventory.iter().enumerate()
+    let positions: HashMap<_, _> = inventory
+        .iter()
+        .enumerate()
         .map(|(i, entry)| (entry.id.as_str(), i))
         .collect();
     let memberships: HashMap<_, _> = folders
@@ -72,23 +77,41 @@ fn grouped(state: &AppState, visible: &[ConnectionProfile]) -> Vec<GroupedSectio
         .flat_map(|(group, members)| members.iter().map(move |p| (p.id.as_str(), group.as_str())))
         .collect();
     let snapshot = |id: &str| {
-        by_id.get(id).map(|profile| profile_snapshot(
-            profile, memberships.get(id).copied().unwrap_or(""), entries.get(id).copied(),
-        ))
+        by_id.get(id).map(|profile| {
+            profile_snapshot(
+                profile,
+                memberships.get(id).copied().unwrap_or(""),
+                entries.get(id).copied(),
+            )
+        })
     };
-    let pinned: Vec<_> = inventory.iter().filter(|entry| entry.pinned)
-        .filter_map(|entry| snapshot(&entry.id)).collect();
+    let pinned: Vec<_> = inventory
+        .iter()
+        .filter(|entry| entry.pinned)
+        .filter_map(|entry| snapshot(&entry.id))
+        .collect();
 
-    // The Native host records the current window's opens immediately. Merge
-    // previously saved timestamps to preserve Recent across a launch.
-    let mut persisted_recent: Vec<_> = inventory.iter().filter_map(|entry| {
-        let time = chrono::DateTime::parse_from_rfc3339(entry.last_connected_at.as_deref()?).ok()?;
-        let profile = by_id.get(entry.id.as_str())?;
-        Some((std::cmp::Reverse(time), profile.name.to_lowercase(), entry.id.as_str()))
-    }).collect();
+    // Keep successful opens from this window, then merge saved timestamps so
+    // Recent also survives a launch.
+    let mut persisted_recent: Vec<_> = inventory
+        .iter()
+        .filter_map(|entry| {
+            let time =
+                chrono::DateTime::parse_from_rfc3339(entry.last_connected_at.as_deref()?).ok()?;
+            let profile = by_id.get(entry.id.as_str())?;
+            Some((
+                std::cmp::Reverse(time),
+                profile.name.to_lowercase(),
+                entry.id.as_str(),
+            ))
+        })
+        .collect();
     persisted_recent.sort();
     let mut seen = std::collections::HashSet::new();
-    let recent: Vec<_> = state.recent_connection_ids.iter().map(String::as_str)
+    let recent: Vec<_> = state
+        .recent_connection_ids
+        .iter()
+        .map(String::as_str)
         .chain(persisted_recent.into_iter().map(|(_, _, id)| id))
         .filter(|id| seen.insert(*id))
         .filter_map(snapshot)
@@ -96,20 +119,29 @@ fn grouped(state: &AppState, visible: &[ConnectionProfile]) -> Vec<GroupedSectio
         .collect();
     let mut sections = Vec::new();
     if !pinned.is_empty() {
-        sections.push(GroupedSection { group: PINNED_GROUP_KEY.into(), connections: pinned });
+        sections.push(GroupedSection {
+            group: PINNED_GROUP_KEY.into(),
+            connections: pinned,
+        });
     }
     if !recent.is_empty() {
-        sections.push(GroupedSection { group: RECENT_GROUP_KEY.into(), connections: recent });
+        sections.push(GroupedSection {
+            group: RECENT_GROUP_KEY.into(),
+            connections: recent,
+        });
     }
     for (group, mut profiles) in folders
         .into_iter()
         .chain((!ungrouped.is_empty()).then_some((String::new(), ungrouped)))
     {
-        profiles.sort_by_key(|p| (
-            !entries.get(p.id.as_str()).is_some_and(|entry| entry.pinned),
-            positions.get(p.id.as_str()).copied().unwrap_or(usize::MAX),
-        ));
-        let connections = profiles.iter()
+        profiles.sort_by_key(|p| {
+            (
+                !entries.get(p.id.as_str()).is_some_and(|entry| entry.pinned),
+                positions.get(p.id.as_str()).copied().unwrap_or(usize::MAX),
+            )
+        });
+        let connections = profiles
+            .iter()
             .map(|p| profile_snapshot(p, &group, entries.get(p.id.as_str()).copied()))
             .collect();
         sections.push(GroupedSection { group, connections });
@@ -133,6 +165,15 @@ fn connection_branch<'a>(
                 .filter(contains)
                 .find(|section| &section.group == group)
         })
+        // Recent and pinned are shortcut rows. When a connection is opened
+        // from the home card, expand its durable folder/ungrouped branch just
+        // like React, whose connected-branch effect runs before Recent updates.
+        // Explicit user selection above still wins.
+        .or_else(|| {
+            sections.iter().filter(contains).find(|section| {
+                section.group != RECENT_GROUP_KEY && section.group != PINNED_GROUP_KEY
+            })
+        })
         .or_else(|| sections.iter().find(contains))
         .map(|section| section.group.as_str())
 }
@@ -153,11 +194,18 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     let selected = state
         .desktop_connection
         .as_deref()
-        .or_else(|| memory_session.map(|session| session.connection_id.as_str()));
+        .or_else(|| memory_session.map(|session| session.connection_id.as_str()))
+        .or_else(|| state.connecting_connection_id.as_deref())
+        .or_else(|| {
+            state
+                .failed_connection_open
+                .as_ref()
+                .map(|(id, _)| id.as_str())
+        });
     params.active_connection_id = selected.map(str::to_owned);
 
     if state.connect_loading.is_some() {
-        if let Some(id) = state.recent_connection_ids.first() {
+        if let Some(id) = state.connecting_connection_id.as_ref() {
             params.active_connections.insert(
                 id.clone(),
                 ActiveEntrySnapshot {
@@ -171,6 +219,15 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                     .insert(connection_expand_key(group, id));
             }
         }
+    }
+    if let Some((id, _)) = state.failed_connection_open.as_ref() {
+        params.active_connections.insert(
+            id.clone(),
+            ActiveEntrySnapshot {
+                db_session_id: None,
+                status: "error".into(),
+            },
+        );
     }
 
     let Some(id) = selected.or_else(|| {
@@ -229,7 +286,10 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
         for namespace in database.schemas.iter().filter(|namespace| {
             saved.is_none_or(|prefs| datazen_ui_api::should_show_schema(&namespace.name, prefs))
         }) {
-            params.db_schema_names.entry(format!("{key}::{db_name}")).or_default()
+            params
+                .db_schema_names
+                .entry(format!("{key}::{db_name}"))
+                .or_default()
                 .push(namespace.name.clone());
             let schema_key = format!("{db_key}::{}", namespace.name);
             if !state.collapsed.contains(&schema_key) {
@@ -256,7 +316,14 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                 items.extend(
                     names
                         .iter()
-                        .filter(|name| saved_object_filter::shows_relation(state, db_name, &namespace.name, name))
+                        .filter(|name| {
+                            saved_object_filter::shows_relation(
+                                state,
+                                db_name,
+                                &namespace.name,
+                                name,
+                            )
+                        })
                         .map(|name| TableInfo {
                             name: name.clone(),
                             schema: Some(namespace.name.clone()),
@@ -293,6 +360,38 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     params
 }
 
+#[cfg(test)]
+mod connection_branch_tests {
+    use super::*;
+
+    fn section(group: &str, id: &str) -> GroupedSection {
+        GroupedSection {
+            group: group.to_owned(),
+            connections: vec![ConnectionSnapshot::new(id, "tools", "redis")],
+        }
+    }
+
+    #[test]
+    fn active_connection_defaults_to_durable_branch_before_recent_shortcut() {
+        let state = AppState::default();
+        let sections = vec![section(RECENT_GROUP_KEY, "tools"), section("", "tools")];
+
+        assert_eq!(connection_branch(&state, "tools", &sections), Some(""));
+    }
+
+    #[test]
+    fn explicit_recent_branch_overrides_durable_default() {
+        let mut state = AppState::default();
+        state.navigator_connection_branch = Some(("tools".to_owned(), RECENT_GROUP_KEY.to_owned()));
+        let sections = vec![section(RECENT_GROUP_KEY, "tools"), section("", "tools")];
+
+        assert_eq!(
+            connection_branch(&state, "tools", &sections),
+            Some(RECENT_GROUP_KEY)
+        );
+    }
+}
+
 fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool) {
     let key = connection_expand_key(section, id);
     let expanded = state
@@ -306,21 +405,23 @@ fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool
     } else {
         state.collapsed.remove(&key);
     }
-    let already_connecting = state.connect_loading.is_some()
-        && state
-            .recent_connection_ids
-            .first()
-            .is_some_and(|pending| pending == id);
+    let already_connecting =
+        state.connect_loading.is_some() && state.connecting_connection_id.as_deref() == Some(id);
     if !state.connection_is_open(id) && !already_connecting {
         state.open_connection(id);
     }
 }
 
-pub(super) fn relation_paths<'a>(catalog: &'a datazen_ui_api::Catalog, table: &'a str)
-    -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+pub(super) fn relation_paths<'a>(
+    catalog: &'a datazen_ui_api::Catalog,
+    table: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
     catalog.databases.iter().flat_map(move |db| {
         db.schemas.iter().flat_map(move |schema| {
-            schema.tables.iter().chain(&schema.views)
+            schema
+                .tables
+                .iter()
+                .chain(&schema.views)
                 .filter(move |name| name.as_str() == table)
                 .map(move |_| (db.name.as_str(), schema.name.as_str()))
         })
@@ -328,20 +429,35 @@ pub(super) fn relation_paths<'a>(catalog: &'a datazen_ui_api::Catalog, table: &'
 }
 
 fn open_relation(state: &mut AppState, database: String, schema: &str, table: String) {
+    if native_objects::document::open(state, &database, &table) {
+        return;
+    }
     let scoped = state.desktop_catalog.as_ref().is_some_and(|catalog| {
         relation_paths(catalog, &table).nth(1).is_some()
-            || catalog.databases.iter().filter(|node| node.name == database)
-                .flat_map(|node| &node.schemas).filter(|node| node.name == schema)
+            || catalog
+                .databases
+                .iter()
+                .filter(|node| node.name == database)
+                .flat_map(|node| &node.schemas)
+                .filter(|node| node.name == schema)
                 .any(|node| node.views.contains(&table))
     });
     if !scoped {
         state.open_table_tab(&table);
         return;
     }
-    let Some(connection) = state.desktop_connection.clone() else { return };
-    let Some(session) = state.navigator_value_search_session_generation else { return };
+    let Some(connection) = state.desktop_connection.clone() else {
+        return;
+    };
+    let Some(session) = state.navigator_value_search_session_generation else {
+        return;
+    };
     state.open_bound_table_tab(datazen_ui_api::NativeStructureTarget {
-        connection, session, database, schema: schema.to_owned(), table,
+        connection,
+        session,
+        database,
+        schema: schema.to_owned(),
+        table,
     });
 }
 
@@ -418,12 +534,16 @@ fn bind_context(
                 el
             }
         }
-        NavigatorRow::Db { db_name, .. } => object_structure::bind_database(state, db_name, el, key.unwrap_or_default()),
+        NavigatorRow::Db { db_name, .. } => {
+            object_structure::bind_database(state, db_name, el, key.unwrap_or_default())
+        }
         NavigatorRow::Schema {
             db_name,
             schema_name,
             ..
-        } => object_structure::bind_schema(state, db_name, schema_name, el, key.unwrap_or_default()),
+        } => {
+            object_structure::bind_schema(state, db_name, schema_name, el, key.unwrap_or_default())
+        }
         NavigatorRow::Table {
             item,
             db_name,
@@ -437,11 +557,19 @@ fn bind_context(
             el,
             key.unwrap_or_default(),
         ),
-        NavigatorRow::Table { item, db_name, cat_id: "views", .. } => {
-            super::native_batch_export::bind(state, el, super::native_batch_export::Scope {
-                database: db_name.clone(), schema: item.schema.clone(), table: Some(item.name.clone()),
-            }, key.unwrap_or_default())
-        }
+        NavigatorRow::Table {
+            item,
+            db_name,
+            cat_id: "views",
+            ..
+        } => object_structure::bind(
+            state,
+            db_name,
+            item.schema.as_deref().unwrap_or_default(),
+            &item.name,
+            el,
+            key.unwrap_or_default(),
+        ),
         _ => el,
     }
 }
@@ -528,8 +656,9 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         let generation = state.navigator_value_search_session_generation;
         let object = native_objects::target(state, row);
         let object_category = match row {
-            NavigatorRow::Category { cat_id, db_name, .. } => datazen_ui_api::ObjectKind::from_id(cat_id)
-                .map(|kind| (db_name.clone(), kind)),
+            NavigatorRow::Category {
+                cat_id, db_name, ..
+            } => datazen_ui_api::ObjectKind::from_id(cat_id).map(|kind| (db_name.clone(), kind)),
             _ => None,
         };
         let host = TreeRowHostPort {
@@ -572,8 +701,9 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                         native_objects::open(state, attachment, target.clone());
                     }
                 }
-                RowAction::ToggleSchema(key)
-                | RowAction::ToggleNamespace(key) => state.toggle_expand(&key),
+                RowAction::ToggleSchema(key) | RowAction::ToggleNamespace(key) => {
+                    state.toggle_expand(&key)
+                }
                 RowAction::SelectTable {
                     name,
                     schema,

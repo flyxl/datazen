@@ -23,7 +23,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export type RightTab = 'detail' | 'console' | 'pubsub' | 'slowlog';
+export type RightTab = 'detail' | 'console' | 'monitor' | 'pubsub' | 'slowlog';
 
 const DEFAULT_TAB: RightTab = 'detail';
 

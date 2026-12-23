@@ -8,7 +8,7 @@
 //! Tester-written: every expectation below is re-derived from the JSX
 //! and its handlers.
 
-use rune::{col, Env, El, Runtime};
+use rune::{col, El, Env, Runtime};
 
 use datazen_ui::views::ai_tool_bridge_section::{
     toggle_tool_id, AiToolBridgeSection, AiToolBridgeSectionState, BridgeAiToolVm, BridgeWappVm,
@@ -65,27 +65,30 @@ impl AuditState {
 
 fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     let mut layer = Vec::new();
-    let section = AiToolBridgeSection::<AuditState>::new(
-        &s.bridge,
-        &s.wapps,
-        &s.plugin_ids,
-        &s.workflow_ids,
-    )
-    .on_toggle_plugin(|s: &mut AuditState, id: String, enabled: bool| {
-        s.plugin_ids = toggle_tool_id(&s.plugin_ids, &id, enabled);
-        s.plugin_toggles.push((id, enabled));
-    })
-    .on_toggle_workflow(|s: &mut AuditState, id: String, enabled: bool| {
-        s.workflow_ids = toggle_tool_id(&s.workflow_ids, &id, enabled);
-        s.workflow_toggles.push((id, enabled));
-    })
-    .build(s.dark, &mut layer);
+    let section =
+        AiToolBridgeSection::<AuditState>::new(&s.bridge, &s.wapps, &s.plugin_ids, &s.workflow_ids)
+            .on_toggle_plugin(|s: &mut AuditState, id: String, enabled: bool| {
+                s.plugin_ids = toggle_tool_id(&s.plugin_ids, &id, enabled);
+                s.plugin_toggles.push((id, enabled));
+            })
+            .on_toggle_workflow(|s: &mut AuditState, id: String, enabled: bool| {
+                s.workflow_ids = toggle_tool_id(&s.workflow_ids, &id, enabled);
+                s.workflow_toggles.push((id, enabled));
+            })
+            .build(s.dark, &mut layer);
     col().max_w(640.0).h_full().child(section).children(layer)
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    let mut rt =
-        Runtime::new(scene, view, (960.0, 640.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        (960.0, 640.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -153,7 +156,10 @@ fn only_wapps_with_tools_render_plugin_rows() {
     assert!(has(&rt, "ai-tool-bridge-section"));
     assert!(has(&rt, "ai-plugin-tool-with-tools"));
     assert!(has(&rt, "ai-plugin-tool-disabled-tools"));
-    assert!(!has(&rt, "ai-plugin-tool-no-tools"), "no declared tools, no row");
+    assert!(
+        !has(&rt, "ai-plugin-tool-no-tools"),
+        "no declared tools, no row"
+    );
     assert!(!has(&rt, "ai-tool-bridge-section-plugins-empty"));
 }
 
@@ -182,12 +188,12 @@ fn plugin_presses_toggle_the_setting() {
     let mut scene = AuditState::empty();
     scene.wapps = vec![wapp("w1", "Helper", true, &[("run_query", true)])];
     let mut rt = rt(scene);
-    press(&mut rt, "ai-plugin-tool-w1");
+    press(&mut rt, "ai-plugin-tool-w1-switch");
     let state = rt.state.clone();
     assert_eq!(state.plugin_ids, vec!["w1".to_owned()]);
     assert_eq!(state.plugin_toggles, vec![("w1".to_owned(), true)]);
     // Press again: off.
-    press(&mut rt, "ai-plugin-tool-w1");
+    press(&mut rt, "ai-plugin-tool-w1-switch");
     let state = rt.state.clone();
     assert!(state.plugin_ids.is_empty());
     assert_eq!(state.plugin_toggles.last(), Some(&("w1".to_owned(), false)));
@@ -207,14 +213,17 @@ fn workflow_rows_toggle_and_fall_back() {
     assert!(has(&rt, "ai-workflow-tool-wf-1"));
     assert!(has(&rt, "ai-workflow-tool-wf-2"));
     assert!(!has(&rt, "ai-tool-bridge-section-workflows-empty"));
-    press(&mut rt, "ai-workflow-tool-wf-1");
+    press(&mut rt, "ai-workflow-tool-wf-1-switch");
     let state = rt.state.clone();
     assert_eq!(state.workflow_ids, vec!["wf-1".to_owned()]);
     assert_eq!(state.workflow_toggles, vec![("wf-1".to_owned(), true)]);
-    press(&mut rt, "ai-workflow-tool-wf-2");
+    press(&mut rt, "ai-workflow-tool-wf-2-switch");
     let state = rt.state.clone();
     // Both switches are on: the list holds both ids (independent rows).
-    assert_eq!(state.workflow_ids, vec!["wf-1".to_owned(), "wf-2".to_owned()]);
+    assert_eq!(
+        state.workflow_ids,
+        vec!["wf-1".to_owned(), "wf-2".to_owned()]
+    );
 }
 
 /// The workflow load seam: a null answer is an empty list, a rejection
@@ -238,7 +247,9 @@ fn the_workflow_load_seam() {
 
     // The rendered halves: the error line replaces the empty line.
     let mut scene = AuditState::empty();
-    scene.bridge.note_workflow_error("backend unreachable".to_owned());
+    scene
+        .bridge
+        .note_workflow_error("backend unreachable".to_owned());
     let rt = rt(scene);
     assert!(has(&rt, "ai-tool-bridge-section-error"));
     assert_eq!(
@@ -248,40 +259,25 @@ fn the_workflow_load_seam() {
     assert!(!has(&rt, "ai-tool-bridge-section-workflows-empty"));
 }
 
-/// The plugin hint: enabled wapps spell `{id} · {tools}` with read-only
-/// markers; disabled wapps say the disabled line.
+/// Plugin descriptions are attached to the shared settings hint triggers;
+/// disabled wapps expose the disabled reason through the same hint.
 #[test]
-fn the_plugin_hint_spells_the_tool_list() {
+fn plugin_rows_use_the_shared_settings_hints() {
     let mut scene = AuditState::empty();
     scene.wapps = vec![
-        wapp("w1", "Helper", true, &[("run_query", true), ("list", false)]),
+        wapp(
+            "w1",
+            "Helper",
+            true,
+            &[("run_query", true), ("list", false)],
+        ),
         wapp("w2", "Sleepy", false, &[("dream", false)]),
     ];
     let rt = rt(scene);
-    // The hint rides the checkbox's description; the audit reads the
-    // hint text from the row's description node.
-    let hint = rt
-        .elements()
-        .into_iter()
-        .find(|e| {
-            !e.exiting
-                && e.text
-                    .as_deref()
-                    .is_some_and(|t| t.starts_with("w1 ·"))
-        })
-        .and_then(|e| e.text)
-        .unwrap_or_default();
-    assert_eq!(hint, "w1 · run_query (read-only), list");
-    // The disabled wapp's hint is the disabled line.
-    let disabled_hint = rt
-        .elements()
-        .into_iter()
-        .find(|e| {
-            !e.exiting && e.text.as_deref().is_some_and(|t| t == "请先启用该插件。")
-        })
-        .and_then(|e| e.text)
-        .unwrap_or_default();
-    assert_eq!(disabled_hint, "请先启用该插件。");
+    assert!(has(&rt, "ai-plugin-tool-w1-hint-tooltip-trigger"));
+    assert!(has(&rt, "ai-plugin-tool-w2-hint-tooltip-trigger"));
+    assert!(has(&rt, "ai-plugin-tool-w1-switch"));
+    assert!(has(&rt, "ai-plugin-tool-w2-switch"));
 }
 
 /// A stored id renders checked (absent from the list = unchecked).
@@ -292,6 +288,6 @@ fn stored_ids_render_checked() {
     scene.plugin_ids = vec!["w1".to_owned()];
     let mut rt = rt(scene);
     // Pressing the checked row flips it off.
-    press(&mut rt, "ai-plugin-tool-w1");
+    press(&mut rt, "ai-plugin-tool-w1-switch");
     assert!(rt.state.plugin_ids.is_empty());
 }

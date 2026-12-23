@@ -46,12 +46,17 @@ pub(super) async fn release(
         return Err(RuntimeError::SessionClosed(state.db_session_id.to_string()));
     };
 
-    // `RequireNoTransaction` 下有活事务就**直接拒绝关闭**，不做任何半途动作。
+    // `RequireNoTransaction` 下有未决事务就**直接拒绝关闭**，不做任何半途动作。
     // `Unknown` 不算「无事务」——只查句柄账本会被「执行从未交还事务状态」骗过：
     // 一次 `begin` 但从未登记句柄的会话会在 RequireNoTransaction 下被静默放行。
+    // `Unsupported` 是驱动明确声明没有可供宿主解决的事务流程，与 Unknown 不同。
     if mode == CloseMode::RequireNoTransaction
         && (!state.handles.is_empty()
-            || state.view.observed_context.transaction_state != TransactionState::None)
+            || state
+                .view
+                .observed_context
+                .transaction_state
+                .requires_resolution())
     {
         return Err(RuntimeError::CloseRejected("transactionInProgress"));
     }

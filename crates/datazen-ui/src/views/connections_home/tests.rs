@@ -62,6 +62,41 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
         assert_eq!(subtitle.text.as_deref(), Some(expected.as_str()));
     };
     rt.frame(0.0);
+    let elements = rt.elements();
+    let text_for = |key: &str| {
+        elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+            .and_then(|element| element.text.as_deref())
+    };
+    let connections_title = t("connWin.home.yourConnections");
+    let recent_title = t("connWin.home.recentQueries");
+    let recent_empty = t("connWin.home.noRecentQueries");
+    let new_connection = t("common.newConnection");
+    assert_eq!(
+        text_for("connections-section-title"),
+        Some(connections_title)
+    );
+    assert_eq!(text_for("connections-recent-title"), Some(recent_title));
+    assert_eq!(text_for("home-recent-empty-i18n"), Some(recent_empty));
+    assert!(elements.iter().any(|element| {
+        !element.exiting && element.key.as_deref() == Some("connections-recent-card")
+    }));
+    assert!(elements.iter().any(|element| {
+        !element.exiting && element.key.as_deref() == Some("connections-recent-empty")
+    }));
+    assert!(!elements.iter().any(|element| {
+        !element.exiting
+            && matches!(
+                element.text.as_deref(),
+                Some("Your connections" | "Recent queries" | "No recent queries")
+            )
+    }));
+    let create = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("connection-new") && !element.exiting)
+        .expect("new connection button");
+    assert_eq!(create.label.as_deref(), Some(new_connection));
     assert_groups(&rt, 2);
 
     let (x, y) = rt.find("home-connections-filter").expect("mounted filter");

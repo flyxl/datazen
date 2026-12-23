@@ -1,69 +1,100 @@
-//! Explicit scoped sampling; never scans or fetches raw values.
-use std::{collections::BTreeSet, time::Duration};
+//! Bounded, permission-aware Redis big-key sample for the connection overview.
+use std::time::Duration;
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 use datazen_ui_api::native_kv::{
-    KvOverviewBigKey, KvOverviewBigKeys, KvOverviewBigKeysSeed, KV_OVERVIEW_BIG_KEYS_LIMIT,
+    KvOverviewBigKey, KvOverviewBigKeys, KvOverviewBigKeysStatus, KV_OVERVIEW_BIG_KEYS_LIMIT,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::call;
 
-const INVALID: &str = "The Redis Big Keys sample is invalid.";
-const UNAVAILABLE: &str = "Redis key measurements are unavailable. Check the connection and read permissions.";
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MemorySampleReply {
+    samples: Vec<MemorySampleRow>,
+    truncated: bool,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ObjectInfo {
-    missing: bool,
+struct MemorySampleRow {
+    key: String,
+    bytes: u64,
     #[serde(rename = "type")]
     key_type: Option<String>,
-    memory_bytes: Option<u64>,
-    ttl_ms: i64,
+    ttl_ms: Option<i64>,
+    #[serde(default)]
+    missing: bool,
 }
 
-fn decode(key: &str, wire: Value) -> Result<Option<KvOverviewBigKey>, &'static str> {
-    let info: ObjectInfo = serde_json::from_value(wire).map_err(|_| INVALID)?;
-    let Some(bytes) = info.memory_bytes.filter(|bytes| *bytes > 0) else { return Ok(None) };
-    if info.missing || info.ttl_ms == -2 { return Ok(None) }
-    Ok(Some(KvOverviewBigKey {
-        key: key.to_owned(),
-        bytes,
-        key_type: info.key_type.filter(|kind| kind.len() <= 32 && !kind.chars().any(char::is_control)),
-        ttl_ms: (info.ttl_ms >= -1).then_some(info.ttl_ms),
-    }))
+fn unauthorized(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    [
+        "noperm",
+        "no permissions",
+        "not authorized",
+        "permission denied",
+        "forbidden",
+    ]
+    .iter()
+    .any(|pattern| error.contains(pattern))
 }
 
-fn checked_seed(seed: &KvOverviewBigKeysSeed) -> bool {
-    if !(1..=KV_OVERVIEW_BIG_KEYS_LIMIT).contains(&seed.keys.len()) {
-        return false;
+fn decode(db: u32, wire: Value) -> Result<KvOverviewBigKeys, ()> {
+    let reply: MemorySampleReply = serde_json::from_value(wire).map_err(|_| ())?;
+    if reply.samples.len() > KV_OVERVIEW_BIG_KEYS_LIMIT {
+        return Err(());
     }
-    let mut unique = BTreeSet::new();
-    seed.keys.iter().all(|key| !key.is_empty() && key.len() <= 1024
-        && !key.chars().any(char::is_control) && unique.insert(key))
+    let mut rows = Vec::with_capacity(reply.samples.len());
+    for sample in reply.samples {
+        if sample.key.is_empty()
+            || sample.key.len() > 4096
+            || sample.key.chars().any(char::is_control)
+        {
+            return Err(());
+        }
+        rows.push(KvOverviewBigKey {
+            key: sample.key,
+            bytes: sample.bytes,
+            key_type: sample
+                .key_type
+                .filter(|kind| kind.len() <= 32 && !kind.chars().any(char::is_control)),
+            ttl_ms: sample.ttl_ms.filter(|ttl| *ttl >= -2),
+            missing: sample.missing,
+        });
+    }
+    rows.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.key.cmp(&b.key)));
+    Ok(KvOverviewBigKeys {
+        db_index: db,
+        truncated: reply.truncated,
+        rows,
+    })
 }
 
 pub(super) async fn read(
-    driver: &dyn DatabaseDriver, handle: &ConnectionHandle, db: u32, seed: &KvOverviewBigKeysSeed,
-) -> Result<KvOverviewBigKeys, String> {
-    if !checked_seed(seed) { return Err(INVALID.into()) }
-    tokio::time::timeout(Duration::from_secs(3), async {
-        let mut rows = Vec::new();
-        let mut checked = 0;
-        for key in &seed.keys {
-            // One existing exact object-info operation for one loaded key.
-            // No SCAN, DBSIZE, MEMORY SAMPLE, wildcard or key value getter.
-            if let Ok(wire) = call(driver, handle, "key_object_info", json!({"dbIndex":db,"key":key})).await {
-                let measurement = decode(key, wire)?;
-                checked += 1;
-                rows.extend(measurement);
-            }
-        }
-        if checked == 0 { return Err(UNAVAILABLE.into()) }
-        rows.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.key.cmp(&b.key)));
-        Ok(KvOverviewBigKeys { db_index: db, requested: seed.keys.len(), checked, rows })
-    }).await.map_err(|_| "Redis Big Keys measurement timed out. Retry to measure again.".to_owned())?
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    db: u32,
+) -> KvOverviewBigKeysStatus {
+    let reply = tokio::time::timeout(
+        Duration::from_secs(3),
+        call(
+            driver,
+            handle,
+            "memory_sample",
+            json!({"dbIndex": db, "limit": KV_OVERVIEW_BIG_KEYS_LIMIT}),
+        ),
+    )
+    .await;
+    match reply {
+        Ok(Ok(wire)) => decode(db, wire)
+            .map(KvOverviewBigKeysStatus::Ready)
+            .unwrap_or(KvOverviewBigKeysStatus::Failed),
+        Ok(Err(error)) if unauthorized(&error) => KvOverviewBigKeysStatus::Unauthorized,
+        Ok(Err(_)) | Err(_) => KvOverviewBigKeysStatus::Failed,
+    }
 }
 
 #[cfg(test)]
@@ -71,23 +102,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seed_is_hard_bounded_and_unique() {
-        let seed = |keys: Vec<String>| KvOverviewBigKeysSeed { keys };
-        assert!(!checked_seed(&seed(vec!["same".into(), "same".into()])));
-        assert!(!checked_seed(&seed(vec!["bad\0".into()])));
-        assert!(checked_seed(&seed((0..5).map(|n| n.to_string()).collect())));
-        assert!(!checked_seed(&seed((0..6).map(|n| n.to_string()).collect())));
+    fn decodes_and_ranks_the_bounded_driver_sample() {
+        let sample = decode(
+            2,
+            json!({
+                "samples": [
+                    {"key":"small", "bytes":10, "type":"string", "ttlMs":-1, "missing":false},
+                    {"key":"large", "bytes":1024, "type":"hash", "ttlMs":1500, "missing":false}
+                ],
+                "truncated":true
+            }),
+        )
+        .unwrap();
+        assert_eq!(sample.db_index, 2);
+        assert!(sample.truncated);
+        assert_eq!(sample.rows[0].key, "large");
+        assert_eq!(sample.rows[0].key_type.as_deref(), Some("hash"));
+        assert_eq!(sample.rows[1].ttl_ms, Some(-1));
     }
 
     #[test]
-    fn absent_zero_and_disappeared_measurements_do_not_become_rows() {
-        for (missing, bytes, ttl) in [(false, None, -1), (false, Some(0), -1),
-                                     (true, Some(20), -2), (false, Some(20), -2)] {
-            assert!(decode("known", json!({"missing":missing,"memoryBytes":bytes,"ttlMs":ttl})).unwrap().is_none());
-        }
-        let row = decode("known", json!({"missing":false,"type":"string","memoryBytes":42,"ttlMs":200}))
-            .unwrap().unwrap();
-        assert_eq!((row.bytes, row.ttl_ms), (42, Some(200)));
-        assert!(!format!("{:?}", KvOverviewBigKeysSeed { keys: vec!["private-key".into()] }).contains("private-key"));
+    fn rejects_unbounded_or_unsafe_sample_payloads_without_exposing_errors() {
+        let too_many = json!({
+            "samples": (0..=KV_OVERVIEW_BIG_KEYS_LIMIT)
+                .map(|n| json!({"key":format!("k{n}"),"bytes":1}))
+                .collect::<Vec<_>>(),
+            "truncated":true
+        });
+        assert!(decode(0, too_many).is_err());
+        assert!(decode(
+            0,
+            json!({"samples":[{"key":"bad\nkey","bytes":1}],"truncated":false})
+        )
+        .is_err());
+        assert!(unauthorized("NOPERM this user has no permissions"));
+        assert!(!unauthorized("Connection reset"));
+        assert!(!format!(
+            "{:?}",
+            KvOverviewBigKeysStatus::Ready(KvOverviewBigKeys {
+                db_index: 0,
+                truncated: false,
+                rows: vec![KvOverviewBigKey {
+                    key: "private-key".into(),
+                    bytes: 1,
+                    key_type: None,
+                    ttl_ms: None,
+                    missing: false,
+                }],
+            })
+        )
+        .contains("private-key"));
     }
 }

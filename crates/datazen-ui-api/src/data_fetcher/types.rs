@@ -149,10 +149,19 @@ mod tests {
     #[test]
     fn table_source_and_result_shapes_are_distinct() {
         let table = FetchTableSource::Table;
-        let sql = FetchTableSource::Sql { sql: "SELECT 1".to_owned() };
+        let sql = FetchTableSource::Sql {
+            sql: "SELECT 1".to_owned(),
+        };
         assert_ne!(table, sql);
         assert_eq!(FetchResult::Saved(3), FetchResult::Saved(3));
         assert_eq!(FetchResult::Cancelled, FetchResult::Cancelled);
-        assert_eq!(FetchResult::Aborted { partial_deleted: true }, FetchResult::Aborted { partial_deleted: true });
+        assert_eq!(
+            FetchResult::Aborted {
+                partial_deleted: true
+            },
+            FetchResult::Aborted {
+                partial_deleted: true
+            }
+        );
     }
 }

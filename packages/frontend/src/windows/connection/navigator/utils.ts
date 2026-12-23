@@ -77,8 +77,10 @@ export function resolveDropDatabaseFallback(
   databases: string[],
   dropping: string,
   configuredDb?: string,
+  defaultDatabase?: string,
 ): string | null {
-  if (databases.includes('postgres') && dropping !== 'postgres') return 'postgres';
+  const defaultDb = defaultDatabase?.trim();
+  if (defaultDb && defaultDb !== dropping && databases.includes(defaultDb)) return defaultDb;
   const configured = configuredDb?.trim();
   if (configured && configured !== dropping && databases.includes(configured)) {
     return configured;

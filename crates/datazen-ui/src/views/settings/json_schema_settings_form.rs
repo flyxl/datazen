@@ -114,7 +114,10 @@ pub fn list_schema_property_entries(schema: &Value) -> Vec<SchemaPropertyEntry> 
         .map(|(key, prop)| SchemaPropertyEntry {
             key: key.clone(),
             title: prop.get("title").and_then(Value::as_str).map(str::to_owned),
-            description: prop.get("description").and_then(Value::as_str).map(str::to_owned),
+            description: prop
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             default_value: prop.get("default").cloned().filter(|v| !v.is_null()),
         })
         .collect()
@@ -148,7 +151,12 @@ pub struct JsonSchemaSettingsForm<'a, S: 'static> {
 
 impl<'a, S: 'static> JsonSchemaSettingsForm<'a, S> {
     pub fn new(schema: &'a Value, value: &'a Value) -> Self {
-        Self { key: "json-schema-settings-form", schema, value, on_change: None }
+        Self {
+            key: "json-schema-settings-form",
+            schema,
+            value,
+            on_change: None,
+        }
     }
 
     /// Override the key base (one form per driver entry: the caller
@@ -188,8 +196,8 @@ impl<'a, S: 'static> JsonSchemaSettingsForm<'a, S> {
             let checked = read_boolean_field(&current, &field.key, default_value);
             let label = field.title.clone().unwrap_or_else(|| field.key.clone());
 
-            let mut row = Checkbox::new(format!("{}-{}", self.key, field.key), checked)
-                .label(label.clone());
+            let mut row =
+                Checkbox::new(format!("{}-{}", self.key, field.key), checked).label(label.clone());
             if let Some(description) = field.description.clone() {
                 row = row.description(description);
             }
@@ -206,11 +214,7 @@ impl<'a, S: 'static> JsonSchemaSettingsForm<'a, S> {
 
 /// `handleFieldChange`: `onChange({ ...current, [key]: nextVal })` —
 /// the whole object, one toggle at a time.
-fn merged_toggle_value(
-    current: &serde_json::Map<String, Value>,
-    key: &str,
-    next: bool,
-) -> Value {
+fn merged_toggle_value(current: &serde_json::Map<String, Value>, key: &str, next: bool) -> Value {
     let mut merged = current.clone();
     merged.insert(key.to_owned(), Value::Bool(next));
     Value::Object(merged)
@@ -252,9 +256,21 @@ pub mod tests {
         }))
         .expect("a plain object");
         let merged = apply_schema_defaults(&schema, &raw);
-        assert_eq!(merged.get("cache"), Some(&json!(true)), "absent → the default");
-        assert_eq!(merged.get("verbose"), Some(&Value::Null), "a stored null stays null");
-        assert_eq!(merged.get("extra"), Some(&json!(7)), "unknown keys pass through");
+        assert_eq!(
+            merged.get("cache"),
+            Some(&json!(true)),
+            "absent → the default"
+        );
+        assert_eq!(
+            merged.get("verbose"),
+            Some(&Value::Null),
+            "a stored null stays null"
+        );
+        assert_eq!(
+            merged.get("extra"),
+            Some(&json!(7)),
+            "unknown keys pass through"
+        );
         // A present value is never overwritten by a default.
         let raw = serde_json::from_value::<serde_json::Map<String, Value>>(json!({
             "cache": false
@@ -314,7 +330,10 @@ pub mod tests {
         .expect("a plain object");
         assert!(read_boolean_field(&obj, "on", false));
         assert!(!read_boolean_field(&obj, "off", true));
-        assert!(read_boolean_field(&obj, "weird", true), "a non-boolean reads the default");
+        assert!(
+            read_boolean_field(&obj, "weird", true),
+            "a non-boolean reads the default"
+        );
         assert!(!read_boolean_field(&obj, "missing", false));
     }
 
@@ -339,7 +358,10 @@ pub mod tests {
         let schema = bool_schema();
         let array_value = json!([1, 2]);
         let form = JsonSchemaSettingsForm::<S>::new(&schema, &array_value);
-        assert!(form.build(false).is_some(), "the schema lists boolean properties");
+        assert!(
+            form.build(false).is_some(),
+            "the schema lists boolean properties"
+        );
         let raw = serde_json::Map::new();
         let current = apply_schema_defaults(&schema, &raw);
         assert_eq!(current.get("cache"), Some(&json!(true)));

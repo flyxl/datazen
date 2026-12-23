@@ -1,5 +1,5 @@
 use datazen_ui_api::native_transfer::TransferSide;
-use rune::{El, TextStyle, col, text};
+use rune::{col, text, El, TextStyle};
 
 use crate::{
     components::migration::migration_endpoints_bar::{
@@ -24,6 +24,7 @@ pub(super) fn view(
     let is_transfer = transfer.tool == NativeTool::Transfer;
     let profiles = super::available_profiles(state);
     let file = is_transfer && transfer.sql_file.active;
+    let is_sync = transfer.tool == NativeTool::SyncPreview;
     let labels = wizard_profiles::distinct_labels(
         profiles
             .iter()
@@ -34,31 +35,75 @@ pub(super) fn view(
     let options: Vec<_> = profiles
         .iter()
         .zip(labels)
-        .map(|(profile, label)| EndpointOption::new(&profile.id, label))
+        .map(|(profile, label)| {
+            EndpointOption::new(&profile.id, format!("{label} ({})", profile.engine))
+        })
+        .collect();
+    let sync_source = transfer
+        .source
+        .active
+        .as_ref()
+        .and_then(|choice| {
+            profiles
+                .iter()
+                .find(|profile| profile.id == choice.connection_id)
+        })
+        .filter(|_| is_sync);
+    let supported_target = |engine: &str| {
+        sync_source.is_none_or(|source| {
+            state
+                .desktop
+                .supports_native_data_sync_pair(&source.engine, engine)
+        })
+    };
+    let target_options: Vec<_> = profiles
+        .iter()
+        .zip(&options)
+        .map(|(profile, option)| option.clone().disabled(!supported_target(&profile.engine)))
         .collect();
     let endpoint = |side| {
-        let state = transfer.side(side);
-        let connection_id = state
+        let endpoint = transfer.side(side);
+        let connection_id = endpoint
             .active
             .as_ref()
             .map(|c| c.connection_id.clone())
             .unwrap_or_default();
-        let catalog = state.catalog.as_ref();
+        let catalog = endpoint.catalog.as_ref();
         let database = catalog.map(|c| {
             c.sql_scope
                 .as_ref()
                 .map_or("main", |scope| scope.database.as_str())
         });
+        let schema = catalog.and_then(|catalog| catalog.sql_scope.as_ref()?.schema.as_deref());
         EndpointVm {
+            options: if side == TransferSide::Target {
+                target_options.clone()
+            } else {
+                options.clone()
+            },
+            session_error: endpoint.error.clone().or_else(|| {
+                (side == TransferSide::Target
+                    && target_options
+                        .iter()
+                        .any(|option| option.value == connection_id && option.disabled))
+                .then(|| t("common.unsupportedPair").to_owned())
+            }),
             connection_id,
-            options: options.clone(),
             database: database.unwrap_or_default().to_owned(),
-            databases: database.into_iter().map(str::to_owned).collect(),
-            session_error: state.error.clone(),
-            read_only_hint: is_transfer
+            databases: catalog
+                .filter(|c| !c.scope_databases.is_empty())
+                .map_or_else(
+                    || database.into_iter().map(str::to_owned).collect(),
+                    |c| c.scope_databases.clone(),
+                ),
+            schema: schema.unwrap_or_default().to_owned(),
+            schemas: catalog.filter(|c| !c.scope_schemas.is_empty()).map_or_else(
+                || schema.into_iter().map(str::to_owned).collect(),
+                |c| c.scope_schemas.clone(),
+            ),
+            read_only_hint: (is_transfer || is_sync)
                 && side == TransferSide::Target
                 && catalog.is_some_and(|catalog| catalog.read_only),
-            ..Default::default()
         }
     };
     let (bar, overlays) = MigrationEndpointsBar::new(EndpointsBarVm {
@@ -92,8 +137,18 @@ pub(super) fn view(
             s.choose_migration_connection(TransferSide::Target, id);
         }
     })
-    .on_source_database_change(|s, _| s.native_transfer.endpoint_picker = None)
-    .on_target_database_change(|s, _| s.native_transfer.endpoint_picker = None)
+    .on_source_database_change(|s, database| {
+        s.choose_migration_namespace(TransferSide::Source, database, false)
+    })
+    .on_target_database_change(|s, database| {
+        s.choose_migration_namespace(TransferSide::Target, database, false)
+    })
+    .on_source_schema_change(|s, schema| {
+        s.choose_migration_namespace(TransferSide::Source, schema, true)
+    })
+    .on_target_schema_change(|s, schema| {
+        s.choose_migration_namespace(TransferSide::Target, schema, true)
+    })
     .build_inner(dark);
     layer.extend(overlays);
 

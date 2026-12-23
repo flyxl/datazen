@@ -52,7 +52,9 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
-    rt.update(|state, _| { state.open_query_tab("Query").unwrap(); });
+    rt.update(|state, _| {
+        state.open_query_tab("Query").unwrap();
+    });
     let b = rt.state.tabs.selected().unwrap().id;
     assert_ne!(a, b, "identical titles do not identify the document");
     rt.frame(0.0);
@@ -149,7 +151,11 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
         // scroll offset of the viewport on the viewport's element itself.
         rt.elements()
             .into_iter()
-            .find(|node| node.key.as_deref() == Some("input") && node.path.contains("/query-code-editor/") && !node.exiting)
+            .find(|node| {
+                node.key.as_deref() == Some("input")
+                    && node.path.contains("/query-code-editor/")
+                    && !node.exiting
+            })
             .expect("document is mounted in the editor viewport")
             .scrolled
     }
@@ -244,7 +250,10 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     rt.frame(0.05);
     let view = info(&rt, "sql-editor-scroll");
     let input = info(&rt, "code-pane").path + "/input";
-    let caret = rt.text_line(&input, expected.len()).expect("last pasted line").rect;
+    let caret = rt
+        .text_line(&input, expected.len())
+        .expect("last pasted line")
+        .rect;
     assert!(caret[1] >= view.rect[1] && caret[1] + caret[3] <= view.rect[1] + view.rect[3] + 0.1);
     assert_eq!(rt.state.sql.doc(), expected);
     assert_eq!(rt.state.sql.selection().main().head, expected.len());
@@ -383,14 +392,24 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
     rt.update(|_, tx| tx.focus("query-code-editor", false));
     rt.frame(0.05);
     assert!(rt.find("sql-find-bar").is_none(), "the dock is opt-in");
-    let gutter = rt.elements().into_iter()
+    let gutter = rt
+        .elements()
+        .into_iter()
         .find(|node| node.key.as_deref() == Some("gutter-numbers"))
         .expect("native line numbers");
     let numbers = gutter.text.as_deref().unwrap().lines().collect::<Vec<_>>();
-    let input = rt.elements().into_iter()
-        .find(|node| node.key.as_deref() == Some("input") && node.path.contains("/query-code-editor/"))
+    let input = rt
+        .elements()
+        .into_iter()
+        .find(|node| {
+            node.key.as_deref() == Some("input") && node.path.contains("/query-code-editor/")
+        })
         .expect("mounted SQL field");
-    assert_eq!(input.edit_range, Some([0, 6]), "the native field shows the SQL selection");
+    assert_eq!(
+        input.edit_range,
+        Some([0, 6]),
+        "the native field shows the SQL selection"
+    );
     let field = input.path;
     let first = rt.text_line(&field, 0).unwrap().rect;
     let starts: Vec<_> = std::iter::once(0)
@@ -402,18 +421,27 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
         assert_eq!(numbers[index], (index + 1).to_string());
         let line = rt.text_line(&field, starts[index]).unwrap().rect;
         let number_y = gutter.rect[1] + index as f32 * row_height;
-        assert!((line[1] - number_y).abs() < 1.0, "gutter row {index} aligns with its SQL line");
+        assert!(
+            (line[1] - number_y).abs() < 1.0,
+            "gutter row {index} aligns with its SQL line"
+        );
     }
     let (x, y) = rt.find("sql-editor-scroll").unwrap();
     rt.wheel_xy(x, y, -100.0, 0.0);
     rt.frame(0.15);
     assert_eq!(rt.presented("gutter-numbers").unwrap().0[0], gutter.rect[0]);
     let moved = rt.text_line(&field, 0).unwrap().rect;
-    assert!(moved[0] < first[0], "code actually scrolled under the gutter");
+    assert!(
+        moved[0] < first[0],
+        "code actually scrolled under the gutter"
+    );
     rt.wheel_xy(x, y, 0.0, -80.0);
     rt.frame(0.15);
     assert_eq!(moved[1] - rt.text_line(&field, 0).unwrap().rect[1], 80.0);
-    assert_eq!(gutter.rect[1] - rt.presented("gutter-numbers").unwrap().0[1], 80.0);
+    assert_eq!(
+        gutter.rect[1] - rt.presented("gutter-numbers").unwrap().0[1],
+        80.0
+    );
 }
 
 #[test]
@@ -1390,6 +1418,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
             .into()),
             execution_stats: None,
             artifact: None,
+            published: None,
             native_block_reason: None,
         });
         rt.frame(0.05);
@@ -1559,12 +1588,23 @@ fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() 
     let a = rt.state.open_query_tab("A").unwrap();
     rt.frame(0.0);
     tap(&mut rt, "sql-editor-scroll");
-    key(&mut rt, Key::Text("keep this draft".into()), Mods::default());
+    key(
+        &mut rt,
+        Key::Text("keep this draft".into()),
+        Mods::default(),
+    );
     let b = rt.state.open_query_tab("B").unwrap();
     rt.frame(0.0);
     tap(&mut rt, "sql-editor-scroll");
-    let primary = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
-    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let primary = Mods {
+        cmd: true,
+        ctrl: !cfg!(target_os = "macos"),
+        ..Mods::default()
+    };
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(rt.find("sql-completion").is_some());
     key(&mut rt, Key::Command('w'), primary);
@@ -1576,8 +1616,13 @@ fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() 
     assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == b));
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
     assert_eq!(rt.state.sql.doc(), "keep this draft");
-    assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key),
-               Some(format!("tab-{a}")));
+    assert_eq!(
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key),
+        Some(format!("tab-{a}"))
+    );
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Command('w'), primary);
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
@@ -1602,10 +1647,20 @@ fn primary_w_on_last_pristine_query_focuses_the_connected_home_new_query() {
     rt.frame(0.05);
     assert!(rt.find("home-quick-new-query").is_none());
     tap(&mut rt, "sql-editor-scroll");
-    let primary = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() };
+    let primary = Mods {
+        cmd: true,
+        ctrl: !cfg!(target_os = "macos"),
+        ..Mods::default()
+    };
     key(&mut rt, Key::Command('w'), primary);
     assert!(rt.state.tabs.tabs().is_empty());
     assert!(rt.find("home-quick-new-query").is_some());
-    assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).as_deref(),
-               Some("home-quick-new-query"));
+    assert_eq!(
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+            .as_deref(),
+        Some("home-quick-new-query")
+    );
 }

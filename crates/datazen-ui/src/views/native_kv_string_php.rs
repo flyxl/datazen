@@ -23,14 +23,21 @@ struct Parser<'a> {
 
 pub(super) fn preview(stored: &[u8]) -> Result<String, &'static str> {
     let value = parse(stored)?;
-    super::msgpack::pretty_bounded(&value, "PHP JSON exceeds the 4096-byte preview limit.", INVALID)
+    super::msgpack::pretty_bounded(
+        &value,
+        "PHP JSON exceeds the 4096-byte preview limit.",
+        INVALID,
+    )
 }
 
 fn parse(stored: &[u8]) -> Result<Value, &'static str> {
     if stored.len() > MAX_INPUT {
         return Err("PHP preview requires at most 256 complete stored bytes.");
     }
-    let mut parser = Parser { rest: stored, nodes: MAX_NODES };
+    let mut parser = Parser {
+        rest: stored,
+        nodes: MAX_NODES,
+    };
     let value = parser.value(0)?;
     if !parser.rest.is_empty() {
         return Err("PHP preview requires one value without trailing bytes.");
@@ -60,12 +67,18 @@ impl<'a> Parser<'a> {
     }
 
     fn expect(&mut self, expected: u8) -> Result<(), &'static str> {
-        if self.byte()? != expected { return Err(INVALID); }
+        if self.byte()? != expected {
+            return Err(INVALID);
+        }
         Ok(())
     }
 
     fn until(&mut self, delimiter: u8) -> Result<&'a [u8], &'static str> {
-        let end = self.rest.iter().position(|&b| b == delimiter).ok_or(INVALID)?;
+        let end = self
+            .rest
+            .iter()
+            .position(|&b| b == delimiter)
+            .ok_or(INVALID)?;
         let (token, tail) = self.rest.split_at(end);
         self.rest = &tail[1..];
         Ok(token)
@@ -73,11 +86,16 @@ impl<'a> Parser<'a> {
 
     fn size(&mut self) -> Result<usize, &'static str> {
         let raw = self.until(b':')?;
-        if raw.is_empty() || (raw.len() > 1 && raw[0] == b'0') || !raw.iter().all(u8::is_ascii_digit) {
+        if raw.is_empty()
+            || (raw.len() > 1 && raw[0] == b'0')
+            || !raw.iter().all(u8::is_ascii_digit)
+        {
             return Err(INVALID);
         }
         raw.iter().try_fold(0usize, |value, byte| {
-            value.checked_mul(10).and_then(|x| x.checked_add(usize::from(*byte - b'0')))
+            value
+                .checked_mul(10)
+                .and_then(|x| x.checked_add(usize::from(*byte - b'0')))
                 .ok_or(INVALID)
         })
     }
@@ -103,7 +121,11 @@ impl<'a> Parser<'a> {
         let raw = self.until(b';')?;
         // JSON's decimal grammar is a deliberately strict finite subset of
         // PHP double literals. Reject whitespace, overflow and special values.
-        if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit() || b"-+.eE".contains(b)) {
+        if raw.is_empty()
+            || !raw
+                .iter()
+                .all(|b| b.is_ascii_digit() || b"-+.eE".contains(b))
+        {
             return Err(INVALID);
         }
         let decimal: Number = serde_json::from_slice(raw).map_err(|_| INVALID)?;
@@ -141,7 +163,9 @@ impl<'a> Parser<'a> {
             b's' => {
                 let key = self.string()?;
                 if canonical_int(key.as_bytes()).is_ok() {
-                    return Err("PHP preview refuses numeric strings that could alias integer keys.");
+                    return Err(
+                        "PHP preview refuses numeric strings that could alias integer keys.",
+                    );
                 }
                 Ok(Key::String(key))
             }
@@ -155,8 +179,12 @@ impl<'a> Parser<'a> {
         self.expect(b'{')?;
         // Each pair consumes at least two nodes and at least six bytes
         // (e.g. i:0;N;). Never reserve or walk a declared impossible count.
-        if count > self.nodes / 2 { return Err(LIMIT); }
-        if count > self.rest.len() / 6 { return Err(INVALID); }
+        if count > self.nodes / 2 {
+            return Err(LIMIT);
+        }
+        if count > self.rest.len() / 6 {
+            return Err(INVALID);
+        }
 
         let mut unique = BTreeSet::new();
         let mut pairs = Vec::new();
@@ -177,15 +205,22 @@ impl<'a> Parser<'a> {
         }
         self.expect(b'}')?;
         if is_list {
-            return Ok(Value::Array(pairs.into_iter().map(|(_, value)| value).collect()));
+            return Ok(Value::Array(
+                pairs.into_iter().map(|(_, value)| value).collect(),
+            ));
         }
-        Ok(Value::Object(pairs.into_iter().map(|(key, value)| {
-            let key = match key {
-                Key::Integer(number) => number.to_string(),
-                Key::String(string) => string.to_owned(),
-            };
-            (key, value)
-        }).collect::<Map<_, _>>()))
+        Ok(Value::Object(
+            pairs
+                .into_iter()
+                .map(|(key, value)| {
+                    let key = match key {
+                        Key::Integer(number) => number.to_string(),
+                        Key::String(string) => string.to_owned(),
+                    };
+                    (key, value)
+                })
+                .collect::<Map<_, _>>(),
+        ))
     }
 }
 
@@ -201,21 +236,46 @@ mod tests {
         assert_eq!(parse(b"b:0;"), Ok(json!(false)));
         assert_eq!(parse(b"i:-9223372036854775808;"), Ok(json!(i64::MIN)));
         let sample = r#"a:2:{s:3:"雪";a:2:{i:0;N;i:1;b:1;}s:1:"n";d:-1.25E+2;}"#;
-        assert_eq!(parse(sample.as_bytes()), Ok(json!({"雪":[null,true],"n":-125.0})));
+        assert_eq!(
+            parse(sample.as_bytes()),
+            Ok(json!({"雪":[null,true],"n":-125.0}))
+        );
         assert_eq!(parse(b"a:0:{}"), Ok(json!([])));
-        assert_eq!(parse(b"a:2:{i:4;i:1;i:-1;N;}"), Ok(json!({"4":1,"-1":null})));
+        assert_eq!(
+            parse(b"a:2:{i:4;i:1;i:-1;N;}"),
+            Ok(json!({"4":1,"-1":null}))
+        );
     }
 
     #[test]
     fn guarded_tags_counts_numbers_and_key_types() {
         for bad in [
-            b"O:8:\"stdClass\":0:{}".as_slice(), b"C:1:\"X\":0:{}", b"r:1;", b"R:1;",
-            b"b:10;", b"b:2;", b"i:+1;", b"i:01;", b"i:-0;", b"i:9223372036854775808;",
-            b"d:INF;", b"d:NAN;", b"d:1e999;", b"d: 1;", b"N;N;",
-            b"s:1:\"\xff\";", "s:1:\"雪\";".as_bytes(), b"s:9000:\"a\";",
-            b"a:01:{i:0;N;}", b"a:2:{i:0;N;}", b"a:9999999999999999999999:{}",
-            br#"a:2:{i:0;N;s:1:"x";N;}"#, br#"a:1:{s:1:"0";N;}"#,
-            br#"a:2:{s:1:"a";N;s:1:"a";N;}"#, b"a:2:{i:0;N;i:0;N;}", b"a:1:{b:1;N;}",
+            b"O:8:\"stdClass\":0:{}".as_slice(),
+            b"C:1:\"X\":0:{}",
+            b"r:1;",
+            b"R:1;",
+            b"b:10;",
+            b"b:2;",
+            b"i:+1;",
+            b"i:01;",
+            b"i:-0;",
+            b"i:9223372036854775808;",
+            b"d:INF;",
+            b"d:NAN;",
+            b"d:1e999;",
+            b"d: 1;",
+            b"N;N;",
+            b"s:1:\"\xff\";",
+            "s:1:\"雪\";".as_bytes(),
+            b"s:9000:\"a\";",
+            b"a:01:{i:0;N;}",
+            b"a:2:{i:0;N;}",
+            b"a:9999999999999999999999:{}",
+            br#"a:2:{i:0;N;s:1:"x";N;}"#,
+            br#"a:1:{s:1:"0";N;}"#,
+            br#"a:2:{s:1:"a";N;s:1:"a";N;}"#,
+            b"a:2:{i:0;N;i:0;N;}",
+            b"a:1:{b:1;N;}",
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
@@ -223,10 +283,18 @@ mod tests {
 
     #[test]
     fn preview_routes_to_the_shared_bounded_writer() {
-        assert_eq!(preview(br#"a:1:{s:1:"a";i:1;}"#), Ok("{\n  \"a\": 1\n}".into()));
-        assert_eq!(super::super::msgpack::pretty_bounded(
-            &json!("x".repeat(4095)), "PHP JSON exceeds the 4096-byte preview limit.", INVALID,
-        ), Err("PHP JSON exceeds the 4096-byte preview limit."));
+        assert_eq!(
+            preview(br#"a:1:{s:1:"a";i:1;}"#),
+            Ok("{\n  \"a\": 1\n}".into())
+        );
+        assert_eq!(
+            super::super::msgpack::pretty_bounded(
+                &json!("x".repeat(4095)),
+                "PHP JSON exceeds the 4096-byte preview limit.",
+                INVALID,
+            ),
+            Err("PHP JSON exceeds the 4096-byte preview limit.")
+        );
     }
 
     #[test]

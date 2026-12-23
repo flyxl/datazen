@@ -87,7 +87,11 @@ pub fn build_row_limited_select(
     limit_text: &str,
 ) -> String {
     let shape = shape.unwrap_or(LIMIT_ROW_LIMIT);
-    let head = if distinct { "SELECT DISTINCT" } else { "SELECT" };
+    let head = if distinct {
+        "SELECT DISTINCT"
+    } else {
+        "SELECT"
+    };
     let joined = columns.join(", ");
     let clause = shape.clause(limit_text);
     if shape.placement == RowLimitPlacement::SelectList {
@@ -193,7 +197,8 @@ mod tests {
             let mut request = args("users", "status");
             request.limit = input;
             assert_eq!(normalized_limit(input), expected, "{input:?}");
-            let expected_sql = format!("SELECT DISTINCT \"status\" FROM \"users\" LIMIT {expected}");
+            let expected_sql =
+                format!("SELECT DISTINCT \"status\" FROM \"users\" LIMIT {expected}");
             assert_eq!(
                 build_distinct_candidates_sql(&request).as_deref(),
                 Some(expected_sql.as_str()),
@@ -305,6 +310,9 @@ mod tests {
         assert_eq!(LIMIT_ROW_LIMIT.clause("12"), "LIMIT 12");
         assert_eq!(TOP_ROW_LIMIT.placement, RowLimitPlacement::SelectList);
         assert_eq!(TOP_ROW_LIMIT.clause("12"), "TOP 12");
-        assert_eq!(FETCH_FIRST_ROW_LIMIT.clause("12"), "FETCH FIRST 12 ROWS ONLY");
+        assert_eq!(
+            FETCH_FIRST_ROW_LIMIT.clause("12"),
+            "FETCH FIRST 12 ROWS ONLY"
+        );
     }
 }

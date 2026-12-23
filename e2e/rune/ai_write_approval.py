@@ -5,6 +5,7 @@ import argparse
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import sqlite3
 from threading import Thread
@@ -66,6 +67,9 @@ class FixtureProvider(BaseHTTPRequestHandler):
 
 class AiWriteApprovalJourney(native.NativeJourneys):
     def test_native_agent_production_review_denial_and_apply(self):
+        theme_mode = os.environ.get("DATAZEN_RUNE_THEME_MODE", "all")
+        if theme_mode not in ("all", "light", "dark"):
+            self.fail("DATAZEN_RUNE_THEME_MODE must be all, light, or dark")
         fixture(self.store, self.db)
         self.write_theme("light")
         server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureProvider)
@@ -75,34 +79,71 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         self.addCleanup(server.shutdown)
         endpoint = f"http://127.0.0.1:{server.server_port}/v1"
         profile = [
-            tap(.5, "rail-settings"), tap(1.3, "settings-nav-ai"), tap(2.0, "add-ai-model-button"),
-            *fill(2.8, "ai-profile-form-name", "Local write approval fixture"),
-            *fill(3.6, "ai-profile-form-api-key", "fixture-model-key"),
-            *fill(4.4, "ai-profile-form-endpoint", endpoint),
-            *fill(5.2, "ai-profile-form-model", "fixture"),
-            tap(6.0, "ai-profile-form-tab-safety"),
-            tap(6.7, "ai-profile-form-preset-enterprise_balanced"),
-            tap(7.4, "ai-profile-form-tab-basic"),
-            tap(8.1, "ai-profile-save"),
+            tap(.5, "rail-settings"), tap(1.3, "settings-nav-ai"),
+            {"t": 1.8, "type": "wheel", "key": "settings-content", "dy": -1200},
+            tap(2.5, "add-ai-model-button"),
+            *fill(3.3, "ai-profile-form-name", "Local write approval fixture"),
+            *fill(4.1, "ai-profile-form-api-key", "fixture-model-key"),
+            *fill(4.9, "ai-profile-form-endpoint", endpoint),
+            *fill(5.7, "ai-profile-form-model", "fixture"),
+            tap(6.5, "ai-profile-form-tab-safety"),
+            tap(7.2, "ai-profile-form-preset-enterprise_balanced"),
+            tap(7.9, "ai-profile-form-tab-basic"),
+            tap(8.6, "ai-profile-save"),
+            {"t": 9.3, "type": "wheel", "key": "settings-content", "dy": -700},
         ]
-        saved = self.replay(profile, until=9.0)
+        saved = self.replay(profile, until=10.0)
         self.expect_rendered(saved, key="ai-models-list")
         self.assertNotIn(b"fixture-model-key", (self.root / "ai/profiles.enc").read_bytes())
 
         opened = [
-            tap(.5, "conn-open-e2e-sqlite"), tap(2.6, "conn-toolbar-new-query"),
+            tap(.5, "conn-open-e2e-sqlite"), tap(2.6, "home-quick-new-query"),
             tap(3.4, "conn-toolbar-ai"), tap(4.0, "ai-agent-mode-agent"),
             *fill(4.6, INPUT, "Prepare the customer change for review."),
             key(5.4, "Enter"),
         ]
         light = self.replay(opened, until=7.3, size="960x640", snap=snapshot("ai-write-light"))
         self.assert_review(light)
+        self.assert_layout(light, (960, 640))
         self.assertEqual(self.customer_ids(), [1, 2])
 
         denied = self.replay([*opened, key(7.4, "Escape")], until=8.3, size="960x640")
         self.assertFalse(visible(denied, key=DIALOG))
         self.assert_focused(denied, INPUT)
         self.assertEqual(self.customer_ids(), [1, 2])
+        if theme_mode == "light":
+            narrow_opened = [
+                *opened,
+                {"t": 5.9, "type": "resize", "dw": -320, "dh": -160, "dur": .4},
+            ]
+            profile_json = json.loads(self.store.read_text())
+            profile_json["connections"][0]["readOnly"] = True
+            self.store.write_text(json.dumps(profile_json), encoding="utf-8")
+            readonly = self.replay(narrow_opened, until=7.3, size="960x640",
+                                   snap=snapshot("ai-write-readonly-light-640x480"))
+            self.assert_review(readonly)
+            self.assert_layout(readonly, (640, 480))
+            self.expect_rendered(readonly, key="ai-write-proposal-readonly-warning", within=DIALOG)
+            blocked = self.replay([*narrow_opened, tap(7.4, ALLOW)], until=8.0, size="960x640")
+            self.assert_review(blocked)
+            self.expect_rendered(blocked, key="ai-write-proposal-readonly-warning", within=DIALOG)
+            self.assertEqual(self.customer_ids(), [1, 2])
+            cancelled_readonly = self.replay([*narrow_opened, key(7.4, "Escape")], until=8.3,
+                                             size="960x640")
+            self.assertFalse(visible(cancelled_readonly, key=DIALOG))
+            self.assert_focused(cancelled_readonly, INPUT)
+            self.assertEqual(self.customer_ids(), [1, 2])
+
+            profile_json["connections"][0]["readOnly"] = False
+            self.store.write_text(json.dumps(profile_json), encoding="utf-8")
+            applied_light = self.replay([*narrow_opened, key(7.3, "Tab"), key(7.6, "Enter")], until=8.9,
+                                        size="960x640",
+                                        snap=snapshot("ai-write-applied-light-640x480"))
+            self.assertFalse(visible(applied_light, key=DIALOG))
+            self.expect_rendered(applied_light, key="ai-write-applied-receipt")
+            self.assert_focused(applied_light, INPUT)
+            self.assertEqual(self.customer_ids(), [1, 2, 3])
+            return
 
         profile_json = json.loads(self.store.read_text())
         profile_json["connections"][0]["group"] = "preset:production"
@@ -144,6 +185,25 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         self.expect_rendered(tree, key=DENY, within=DIALOG)
         self.expect_rendered(tree, key=ALLOW, within=DIALOG)
         self.assert_focused(tree, DENY)
+
+    def assert_layout(self, tree, viewport):
+        self.assertEqual(tuple(tree["viewport"]), viewport)
+        nodes = {node.get("key"): node for node in tree["elements"] if not node.get("exiting")}
+        dialog = nodes[DIALOG]["rect"]
+        deny = nodes[DENY]["rect"]
+        allow = nodes[ALLOW]["rect"]
+        self.assertGreaterEqual(dialog[0], 0)
+        self.assertGreaterEqual(dialog[1], 0)
+        self.assertLessEqual(dialog[0] + dialog[2], viewport[0])
+        self.assertLessEqual(dialog[1] + dialog[3], viewport[1])
+        self.assertAlmostEqual(dialog[0] + dialog[2] / 2, viewport[0] / 2, delta=1)
+        self.assertAlmostEqual(dialog[1] + dialog[3] / 2, viewport[1] / 2, delta=1)
+        self.assertLess(deny[0], allow[0])
+        self.assertAlmostEqual(deny[1], allow[1], delta=1)
+        for button in (deny, allow):
+            self.assertGreaterEqual(button[0], dialog[0])
+            self.assertLessEqual(button[0] + button[2], dialog[0] + dialog[2])
+            self.assertLessEqual(button[1] + button[3], dialog[1] + dialog[3])
 
     def assert_focused(self, tree, target):
         paths = {node["path"] for node in tree["elements"]

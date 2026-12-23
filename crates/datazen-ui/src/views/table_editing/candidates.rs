@@ -185,9 +185,7 @@ pub fn enum_candidate_values(result: Option<&QueryResultVm>) -> Vec<String> {
 /// React `candidatesToPickerOptions`: statement order is kept and duplicates
 /// are kept; only a null first cell has no option.
 #[allow(dead_code)] // pure helper; drop with the FK picker.
-pub fn fk_candidate_values(
-    resolution: &FkResolutionVm,
-) -> Result<Vec<String>, FkCandidateErrorVm> {
+pub fn fk_candidate_values(resolution: &FkResolutionVm) -> Result<Vec<String>, FkCandidateErrorVm> {
     if !resolution.unique {
         return Err(NOT_UNIQUE_ERROR);
     }

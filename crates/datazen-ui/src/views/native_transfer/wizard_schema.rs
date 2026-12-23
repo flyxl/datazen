@@ -1,25 +1,31 @@
 use std::collections::HashMap;
 
 use datazen_ui_api::native_schema_deploy::{DeployStatus, Risk};
-use rune::{El, ScrollSpec, TextStyle, Tx, col, row, text, tok::Family};
+use rune::{col, row, text, tok::Family, El, ScrollSpec, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
+    commands::schema_diff::wire::{
+        PlanStatementVm, RollbackCompletenessVm, SchemaDiffPlanVm, StatementRiskVm,
+    },
     components::schema::schema_diff_panel::{SchemaDiffPanel, TableSchemaDiffVm},
     i18n::t,
     icons::ICON_COPY,
     native_transfer_state::MigrationStep,
     state_def::AppState,
-    ui::{
-        field::TextField, kit::kit, select::Select, theme::colors, toggle::Checkbox,
-    },
+    ui::{field::TextField, kit::kit, select::Select, theme::colors, toggle::Checkbox},
     views::schema_diff::{
+        schema_diff_execution_panels::{SchemaDiffExecutionPanels, SchemaDiffExecutionStep},
         schema_diff_table_list_panel::SchemaDiffTableListPanel,
         schema_diff_table_names::TablePickOriginVm,
     },
 };
 
-use super::{wizard::card, wizard_chrome::nav_button, wizard_profiles::distinct_labels};
+use super::{
+    wizard::card,
+    wizard_chrome::{nav_button, outline_button},
+    wizard_profiles::distinct_labels,
+};
 
 pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -> El {
     let c = colors(dark);
@@ -61,38 +67,45 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         .disabled(native.comparing_schema || picks.is_empty())
         .on_press_tx(|s: &mut AppState, tx| {
             let native = &s.native_transfer;
-            let summaries: Vec<_> = native
-                .selected_schema_tables()
-                .into_iter()
-                .filter_map(|pick| {
-                    let mut lines = vec![format!("-- Schema diff: {}", pick.name)];
-                    if pick.origin == TablePickOriginVm::TargetOnly {
-                        lines.push(t("schemaDiff.targetOnlyDetail").to_owned());
-                    } else {
-                        let diff = native.schema_tables.results.get(&pick.name)?;
-                        lines.extend(diff.missing_on_target.iter().map(|name| format!("+ {name}")));
-                        lines.extend(diff.extra_on_target.iter().map(|name| format!("- {name}")));
-                        lines.extend(diff.changed.iter().map(|(name, aspects)| {
-                            format!("~ {name}: {}", aspects.join(", "))
-                        }));
-                        if let Some(objects) = &diff.objects {
-                            for section in [&objects.checks, &objects.indexes] {
-                                lines.extend(section.expected_on_target.iter().map(|(name, definition)| {
-                                    format!("+ {name}: {definition}")
-                                }));
-                                lines.extend(section.unexpected_on_target.iter().map(|(name, definition)| {
-                                    format!("- {name}: {definition}")
-                                }));
+            let summaries: Vec<_> =
+                native
+                    .selected_schema_tables()
+                    .into_iter()
+                    .filter_map(|pick| {
+                        let mut lines = vec![format!("-- Schema diff: {}", pick.name)];
+                        if pick.origin == TablePickOriginVm::TargetOnly {
+                            lines.push(t("schemaDiff.targetOnlyDetail").to_owned());
+                        } else {
+                            let diff = native.schema_tables.results.get(&pick.name)?;
+                            lines.extend(
+                                diff.missing_on_target
+                                    .iter()
+                                    .map(|name| format!("+ {name}")),
+                            );
+                            lines.extend(
+                                diff.extra_on_target.iter().map(|name| format!("- {name}")),
+                            );
+                            lines.extend(diff.changed.iter().map(|(name, aspects)| {
+                                format!("~ {name}: {}", aspects.join(", "))
+                            }));
+                            if let Some(objects) = &diff.objects {
+                                for section in [&objects.checks, &objects.indexes] {
+                                    lines.extend(section.expected_on_target.iter().map(
+                                        |(name, definition)| format!("+ {name}: {definition}"),
+                                    ));
+                                    lines.extend(section.unexpected_on_target.iter().map(
+                                        |(name, definition)| format!("- {name}: {definition}"),
+                                    ));
+                                }
+                            }
+                            lines.extend(diff.unresolved.iter().cloned());
+                            if lines.len() == 1 {
+                                lines.push(format!("({})", t("schemaDiff.identical")));
                             }
                         }
-                        lines.extend(diff.unresolved.iter().cloned());
-                        if lines.len() == 1 {
-                            lines.push(format!("({})", t("schemaDiff.identical")));
-                        }
-                    }
-                    Some(lines.join("\n"))
-                })
-                .collect();
+                        Some(lines.join("\n"))
+                    })
+                    .collect();
             if !summaries.is_empty() {
                 tx.copy(summaries.join("\n\n"));
             }
@@ -132,7 +145,8 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
                 table: table.unwrap_or_default().to_owned(),
                 target_only: true,
                 ..Default::default()
-            }).build(dark),
+            })
+            .build(dark),
         );
     } else if let Some(diff) = active_diff {
         let mut groups: Vec<(&str, rune::Color, Vec<String>)> = vec![
@@ -233,131 +247,117 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         .border(1.0, c.edge)
         .border_layout()
         .child(table_list)
+        .child(col().key("schema-diff-table-list-resizer").w(4.0).h_full())
         .child(details)
 }
 
 pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
-    let c = colors(dark);
-    let k = kit(dark);
     let native = &state.native_transfer;
     let form = &native.schema_deployment;
     let options = &native.profiles.schema_options;
-    let ready =
-        state.desktop.supports_native_schema_deploy() && !form.busy() && !native.profiles.busy();
-    let toggles = row()
-        .key("schema-diff-plan-options")
-        .gap(16.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            Checkbox::new("schema-diff-allow-destructive", options.allow_destructive)
-                .label(t("schemaDiff.allowDestructive"))
-                .disabled(!ready)
-                .on_toggle(|s: &mut AppState| {
-                    s.native_transfer.profiles.schema_options.allow_destructive =
-                        !s.native_transfer.profiles.schema_options.allow_destructive;
-                    s.invalidate_schema_plan();
-                })
-                .build(k),
-        )
-        .child(
-            Checkbox::new("schema-diff-include-indexes", options.include_indexes)
-                .label(t("schemaDiff.includeIndexes"))
-                .disabled(!ready)
-                .on_toggle(|s: &mut AppState| {
-                    s.native_transfer.profiles.schema_options.include_indexes =
-                        !s.native_transfer.profiles.schema_options.include_indexes;
-                    s.invalidate_schema_plan();
-                })
-                .build(k),
-        )
-        .child(nav_button(
-            "schema-diff-generate-plan",
-            t(if form.review.is_some() {
-                "schemaDiff.regeneratePlan"
-            } else {
-                "schemaDiff.generatePlan"
-            }),
-            None,
-            false,
-            dark,
-            ready.then_some(
-                (|s: &mut AppState, _: &mut Tx| s.prepare_schema_plan())
-                    as fn(&mut AppState, &mut Tx),
-            ),
-        ));
-    let mut panel = schema_panel(dark).key("schema-diff-plan").child(toggles);
-    if form.busy() {
-        panel = panel.child(note(t("common.loading"), dark).role("status"));
-    } else if let Some(review) = &form.review {
-        let source = engine(&native.source);
-        let target = engine(&native.target);
-        panel = panel.child(note(
-            &format!(
-                "{source} → {target} · {} {}",
-                review.statements.len(),
-                t("schemaDiff.statements"),
-            ),
-            dark,
-        ));
-        for statement in &review.statements {
-            let (risk, ink) = match statement.risk {
-                Risk::Additive => ("ADDITIVE", c.success),
-                Risk::Rewrite => ("REWRITE", c.warning),
-                Risk::Destructive => ("DESTRUCTIVE", c.danger),
-            };
-            panel = panel.child(
-                col()
-                    .w_full()
-                    .gap(4.0)
-                    .padding(8.0)
-                    .radius(4.0)
-                    .border(1.0, c.edge)
-                    .child(
-                        row()
-                            .gap(8.0)
-                            .center_y()
-                            .child(note(risk, dark).color(ink))
-                            .child(note(&statement.summary, dark).color(c.fg)),
-                    )
-                    .child(
-                        text(&statement.sql)
-                            .font(TextStyle::new(11.0, 400.0).family(Family::Mono))
-                            .color(c.fg_secondary)
-                            .wrap(),
-                    ),
-            );
-        }
-        panel = panel
-            .children(
-                review
-                    .warnings
-                    .iter()
-                    .chain(&review.requirements)
-                    .map(|warning| note(warning, dark).color(c.warning).role("status")),
-            )
-            .child(
-                note(
-                    t(if review.rollback_complete {
-                        "schemaDiff.rollback.available"
-                    } else {
-                        "schemaDiff.rollback.none"
-                    }),
-                    dark,
-                )
-                .color(if review.rollback_complete {
-                    c.success
-                } else {
-                    c.warning
-                }),
-            );
-    }
+    let plan = form
+        .review
+        .as_ref()
+        .map(|review| reviewed_plan_vm(state, review));
+    let actions = plan_actions(state, dark, height, layer);
+    let empty_tables = Vec::new();
+    let panels = SchemaDiffExecutionPanels::<AppState>::new(
+        SchemaDiffExecutionStep::Plan,
+        form.busy(),
+        &[],
+        None,
+        &empty_tables,
+        None,
+        200.0,
+        plan.as_ref(),
+    )
+    .plan_actions(Some(actions))
+    .review_inputs(
+        options.allow_destructive,
+        options.include_indexes,
+        "",
+        !form.without_transaction,
+        options.require_rollback,
+        &form.confirmation,
+        None,
+    )
+    .on_allow_destructive(|s: &mut AppState| {
+        s.native_transfer.profiles.schema_options.allow_destructive =
+            !s.native_transfer.profiles.schema_options.allow_destructive;
+    })
+    .on_include_indexes(|s: &mut AppState| {
+        s.native_transfer.profiles.schema_options.include_indexes =
+            !s.native_transfer.profiles.schema_options.include_indexes;
+    })
+    .on_regenerate(|s: &mut AppState| s.prepare_schema_plan())
+    .build(dark);
     col()
+        .key("schema-diff-plan-root")
         .w_full()
-        .gap(12.0)
-        .child(plan_actions(state, dark, height, layer))
-        .child(panel)
+        .h((height - 279.0).max(0.0))
+        .min_h(0.0)
+        .child(panels)
         .children(error(state, dark))
+}
+
+fn reviewed_plan_vm(
+    state: &AppState,
+    review: &datazen_ui_api::native_schema_deploy::ReviewedPlan,
+) -> SchemaDiffPlanVm {
+    let native = &state.native_transfer;
+    let source_dialect = engine(&native.source).to_owned();
+    let target_dialect = engine(&native.target).to_owned();
+    let tables: Vec<_> = native
+        .selected_schema_tables()
+        .into_iter()
+        .map(|pick| pick.name)
+        .collect();
+    let mut warnings = review.warnings.clone();
+    // The native deploy adapter exposes requirements as messages. Preserve
+    // them as warnings until it exposes the structured React requirement DTO.
+    warnings.extend(review.requirements.iter().cloned());
+    let missing_rollbacks: Vec<_> = review
+        .statements
+        .iter()
+        .filter(|statement| statement.rollback_sql.is_none())
+        .map(|statement| statement.summary.clone())
+        .collect();
+    let rollback_missing = if review.rollback_complete {
+        Vec::new()
+    } else if missing_rollbacks.is_empty() {
+        vec![t("schemaDiff.rollback.none").to_owned()]
+    } else {
+        missing_rollbacks
+    };
+
+    SchemaDiffPlanVm {
+        table: tables.first().cloned().unwrap_or_default(),
+        tables,
+        source_dialect: source_dialect.clone(),
+        target_dialect: target_dialect.clone(),
+        same_dialect: source_dialect == target_dialect,
+        statements: review
+            .statements
+            .iter()
+            .map(|statement| PlanStatementVm {
+                sql: statement.sql.clone(),
+                risk: match statement.risk {
+                    Risk::Additive => StatementRiskVm::Additive,
+                    Risk::Rewrite => StatementRiskVm::Rewrite,
+                    Risk::Destructive => StatementRiskVm::Destructive,
+                },
+                rollback_sql: statement.rollback_sql.clone(),
+                summary: statement.summary.clone(),
+                requires_transaction: Some(statement.requires_transaction),
+            })
+            .collect(),
+        warnings,
+        rollback_completeness: RollbackCompletenessVm {
+            complete: review.rollback_complete,
+            missing: rollback_missing,
+        },
+        ..SchemaDiffPlanVm::default()
+    }
 }
 
 fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
@@ -431,22 +431,31 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
                 .flex_wrap()
                 .children(native.schema_deployment.review.as_ref().map(|_| copied))
                 .child(select)
-                .child(nav_button(
+                .children(native.schema_deployment.review.is_none().then(|| {
+                    nav_button(
+                        "schema-diff-generate-plan",
+                        t("schemaDiff.generatePlan"),
+                        None,
+                        false,
+                        dark,
+                        ready.then_some(
+                            (|s: &mut AppState, _: &mut Tx| s.prepare_schema_plan())
+                                as fn(&mut AppState, &mut Tx),
+                        ),
+                    )
+                }))
+                .child(outline_button(
                     "schema-diff-profile-load",
                     t("schemaDiff.profileLoad"),
-                    None,
-                    false,
                     dark,
                     (ready && selection.is_some()).then_some(
                         (|s: &mut AppState, _: &mut Tx| s.load_migration_profile())
                             as fn(&mut AppState, &mut Tx),
                     ),
                 ))
-                .child(nav_button(
+                .child(outline_button(
                     "schema-diff-profile-save",
                     t("schemaDiff.profileSave"),
-                    None,
-                    false,
                     dark,
                     ready.then_some(AppState::open_schema_profile as fn(&mut AppState, &mut Tx)),
                 ))
@@ -460,7 +469,9 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
                         AppState::delete_migration_profile as fn(&mut AppState, &mut Tx),
                     ),
                 ))
-                .children(super::wizard_schema_config::buttons(state, dark, height, layer)),
+                .children(super::wizard_schema_config::buttons(
+                    state, dark, height, layer,
+                )),
         )
         .children(super::wizard_schema_config::export_error(state, dark))
 }
@@ -474,9 +485,16 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
         .max_w(624.0)
         .min_h((height - 278.0).max(180.0));
     if let Some(review) = &form.review {
-        let tables: Vec<_> = native.selected_schema_tables().into_iter()
-            .map(|pick| pick.target_name.unwrap_or(pick.name)).collect();
-        let tables = if tables.is_empty() { "—".into() } else { tables.join(", ") };
+        let tables: Vec<_> = native
+            .selected_schema_tables()
+            .into_iter()
+            .map(|pick| pick.target_name.unwrap_or(pick.name))
+            .collect();
+        let tables = if tables.is_empty() {
+            "—".into()
+        } else {
+            tables.join(", ")
+        };
         let target = native.target.active.as_ref().and_then(|choice| {
             state
                 .visible_connections()
@@ -625,6 +643,11 @@ pub(super) fn job_status(state: &AppState, step: MigrationStep, dark: bool) -> O
         }
         _ => return None,
     };
+    let stage = if label == "schemaDiff.prepareJob" {
+        "prepare"
+    } else {
+        "apply"
+    };
     Some(
         col()
             .key("schema-diff-job-status")
@@ -638,7 +661,12 @@ pub(super) fn job_status(state: &AppState, step: MigrationStep, dark: bool) -> O
                     .min_h(40.0)
                     .center_y()
                     .gap(12.0)
-                    .child(note(&format!("{}: {}", t(label), t(status)), dark).color(c.fg)),
+                    .child(note(&format!("{}: {}", t(label), t(status)), dark).color(c.fg))
+                    .child(
+                        note(stage, dark)
+                            .key("schema-diff-job-status-stage")
+                            .color(c.fg_muted),
+                    ),
             )
             .children(form.result.as_ref().map(|result| {
                 row()

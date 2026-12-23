@@ -2,11 +2,25 @@
 //! local to one snapshot; do not persist them or use them to select a target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Source {
-    Workflow, Dashboard, MigrationPreset, MigrationCheckpoint, Favorite, NamedView,
-    McpPermission, OAuthGrant, AiContext, History, UiPreference,
+    Workflow,
+    Dashboard,
+    MigrationPreset,
+    MigrationCheckpoint,
+    Favorite,
+    NamedView,
+    McpPermission,
+    OAuthGrant,
+    AiContext,
+    History,
+    UiPreference,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Coverage { Inspected, Unavailable, Unsupported, NotApplicable }
+pub enum Coverage {
+    Inspected,
+    Unavailable,
+    Unsupported,
+    NotApplicable,
+}
 #[derive(Clone, PartialEq, Eq)]
 pub struct Point {
     pub source: Source,

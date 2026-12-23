@@ -46,7 +46,7 @@ function ContextDirSetting() {
   };
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2" data-testid="ai-context-directory">
       <PathInput
         value={localDir}
         onChange={setLocalDir}
@@ -54,8 +54,14 @@ function ContextDirSetting() {
         placeholder={defaultDir || t('context.dirSettingDesc')}
         dialogOptions={{ directory: true }}
         className="flex-1"
+        inputTestId="ai-context-dir-input"
       />
-      <Button variant="secondary" className="shrink-0 h-9" onClick={() => void handleSave()}>
+      <Button
+        variant="secondary"
+        className="shrink-0 h-9"
+        onClick={() => void handleSave()}
+        data-testid="ai-context-dir-save"
+      >
         {saved ? t('common.success') : t('common.save')}
       </Button>
       <Button
@@ -64,6 +70,7 @@ function ContextDirSetting() {
         onClick={() => void settingsCommands.openContextDir()}
         title={t('context.openDir')}
         aria-label={t('context.openDir')}
+        data-testid="ai-context-dir-open"
       >
         <FolderOpen className="h-4 w-4" />
       </Button>

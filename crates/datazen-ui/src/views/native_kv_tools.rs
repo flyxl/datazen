@@ -90,11 +90,17 @@ struct DeleteReview {
 
 const DELETE_REVIEW_ORIGIN: &str = "native-kv-review-marked";
 const DELETE_REVIEW_CANCEL: &str = "native-kv-cancel-marked";
+const DELETE_CONFIRMATION_ERROR: &str =
+    "Type the displayed DELETE followed by the exact number of marked keys.";
 
 fn delete_scope(vm: &KvWorkbench) -> Option<DeleteScope> {
-    if !vm.lease_confirmed || !vm.writable || vm.tools.section != Section::All
-        || vm.tools.request.is_some() || vm.pending_picker.is_some()
-        || vm.pane.scan_request.is_some() || !(2..=128).contains(&vm.tools.export_keys.len())
+    if !vm.lease_confirmed
+        || !vm.writable
+        || vm.tools.section != Section::All
+        || vm.tools.request.is_some()
+        || vm.pending_picker.is_some()
+        || vm.pane.scan_request.is_some()
+        || !(2..=128).contains(&vm.tools.export_keys.len())
     {
         return None;
     }
@@ -109,7 +115,8 @@ fn delete_scope(vm: &KvWorkbench) -> Option<DeleteScope> {
 }
 
 fn current_delete_scope(s: &AppState, expected: &DeleteScope) -> bool {
-    s.active == crate::types::Section::Workspace && s.connect_loading.is_none()
+    s.active == crate::types::Section::Workspace
+        && s.connect_loading.is_none()
         && s.desktop_connection.as_deref() == Some(expected.route.connection.as_str())
         && s.navigator_value_search_session_generation == Some(expected.route.generation)
         && s.native_kv.as_ref().and_then(delete_scope).as_ref() == Some(expected)
@@ -128,14 +135,19 @@ pub(super) fn open_loaded_delete_review(
     mode_epoch: u64,
     keys: &[String],
 ) {
-    let Some(vm) = s.native_kv.as_mut() else { return };
-    if !vm.writable || !vm.can_change_view() { return; }
-    if (!vm.tools.open || vm.tools.section != Section::All)
-        && !s.kv_show_tools(Some(Section::All))
+    let Some(vm) = s.native_kv.as_mut() else {
+        return;
+    };
+    if !vm.writable || !vm.can_change_view() {
+        return;
+    }
+    if (!vm.tools.open || vm.tools.section != Section::All) && !s.kv_show_tools(Some(Section::All))
     {
         return;
     }
-    let Some(scope) = s.native_kv.as_ref().and_then(delete_scope) else { return };
+    let Some(scope) = s.native_kv.as_ref().and_then(delete_scope) else {
+        return;
+    };
     if !same_loaded_identity(&scope, expected_route, db, scan_epoch, mode_epoch, keys)
         || !current_delete_scope(s, &scope)
     {
@@ -149,11 +161,20 @@ pub(super) fn open_loaded_delete_review(
 }
 
 fn same_loaded_identity(
-    scope: &DeleteScope, expected: &DatabaseToolRoute, db: u32, scan: u64, mode: u64, keys: &[String],
+    scope: &DeleteScope,
+    expected: &DatabaseToolRoute,
+    db: u32,
+    scan: u64,
+    mode: u64,
+    keys: &[String],
 ) -> bool {
-    scope.route.connection == expected.connection && scope.route.generation == expected.generation
-        && scope.route.pane_id == expected.pane_id && scope.db == db
-        && scope.scan_epoch == scan && scope.mode_epoch == mode && scope.keys.as_slice() == keys
+    scope.route.connection == expected.connection
+        && scope.route.generation == expected.generation
+        && scope.route.pane_id == expected.pane_id
+        && scope.db == db
+        && scope.scan_epoch == scan
+        && scope.mode_epoch == mode
+        && scope.keys.as_slice() == keys
 }
 
 impl ToolPanel {
@@ -230,19 +251,29 @@ impl ToolPanel {
     fn start_delete_review(&mut self, scope: DeleteScope, origin: &'static str) {
         self.retire_delete_review();
         self.delete_review_sequence = self.delete_review_sequence.wrapping_add(1);
-        self.delete_review = Some(DeleteReview { id: self.delete_review_sequence, scope, origin });
+        self.delete_review = Some(DeleteReview {
+            id: self.delete_review_sequence,
+            scope,
+            origin,
+        });
     }
 
     fn take_delete_review(&mut self, expected: &DeleteReview) -> Option<KvTool> {
-        if self.delete_review.as_ref() != Some(expected)
-            || self.delete_confirmation.text != format!("DELETE {}", expected.scope.keys.len())
-        {
+        if self.delete_review.as_ref() != Some(expected) {
+            return None;
+        }
+        if self.delete_confirmation.text != format!("DELETE {}", expected.scope.keys.len()) {
+            self.output = DELETE_CONFIRMATION_ERROR.into();
             return None;
         }
         let ticket = self.delete_review.take()?;
         let confirmation = std::mem::take(&mut self.delete_confirmation.text);
         self.delete_confirmation = TextEdit::new("");
-        Some(KvTool::DeleteMarked { keys: ticket.scope.keys, confirmation })
+        self.output.clear();
+        Some(KvTool::DeleteMarked {
+            keys: ticket.scope.keys,
+            confirmation,
+        })
     }
 
     fn recall(&mut self, older: bool) {
@@ -323,14 +354,15 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     // Cap fields against the actual right lane, not the application width.
     // A conservative first paint gives the scroll viewport time to measure.
     let all_width = if layout_all {
-        rune::memo::layout_size(ALL_SCROLL).map(|[width, _]| width).unwrap_or(160.0)
+        rune::memo::layout_size(ALL_SCROLL)
+            .map(|[width, _]| width)
+            .unwrap_or(160.0)
     } else {
         f32::INFINITY
     };
     let field_width = |preferred: f32| preferred.min((all_width - 12.0).max(1.0));
-    let pubsub_size = layout_pubsub.then(|| {
-        rune::memo::layout_size("native-kv-right-pane").unwrap_or([280.0, 440.0])
-    });
+    let pubsub_size = layout_pubsub
+        .then(|| rune::memo::layout_size("native-kv-right-pane").unwrap_or([280.0, 440.0]));
     let pubsub_wide = pubsub_size.is_some_and(|[width, _]| width >= PUBSUB_SPLIT_MIN);
     let pubsub_field = |preferred: f32| match pubsub_size {
         Some(_) if pubsub_wide => PUBSUB_FORM_WIDTH - 24.0,
@@ -431,18 +463,15 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             }
         }
     }
-    let queue = control("native-kv-console-queue", "Queue", theme).on_press(
-        |s: &mut AppState| {
-            if let Some(vm) = s.native_kv.as_mut() {
-                let command = vm.tools.command.text.trim();
-                if !command.is_empty() && command.len() <= 4096 && vm.tools.console_queue.len() < 8
-                {
-                    vm.tools.console_queue.push(command.to_owned());
-                    vm.tools.command = TextEdit::new("");
-                }
+    let queue = control("native-kv-console-queue", "Queue", theme).on_press(|s: &mut AppState| {
+        if let Some(vm) = s.native_kv.as_mut() {
+            let command = vm.tools.command.text.trim();
+            if !command.is_empty() && command.len() <= 4096 && vm.tools.console_queue.len() < 8 {
+                vm.tools.console_queue.push(command.to_owned());
+                vm.tools.command = TextEdit::new("");
             }
-        },
-    );
+        }
+    });
     if layout_console {
         footer_actions = footer_actions.child(queue);
     } else {
@@ -493,7 +522,8 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                 .unwrap_or(&mut s.native_kv_unused_input)
         })
         .build(dark);
-    let message = TextField::new("native-kv-message", &panel.message).label("Message")
+    let message = TextField::new("native-kv-message", &panel.message)
+        .label("Message")
         .height(28.0)
         .width(pubsub_field(if layout_pubsub { 200.0 } else { 300.0 }))
         .on_edit(|s: &mut AppState| {
@@ -510,26 +540,52 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         } else {
             row().w_full().gap(8.0).flex_wrap()
         };
-        (Some(fields
-            .child(col().gap(4.0).child(text("Channels").color(theme.text)).child(channel))
-            .child(col().gap(4.0).child(text("Patterns").color(theme.text)).child(patterns))),
-         controls)
+        (
+            Some(
+                fields
+                    .child(
+                        col()
+                            .gap(4.0)
+                            .child(text("Channels").color(theme.text))
+                            .child(channel),
+                    )
+                    .child(
+                        col()
+                            .gap(4.0)
+                            .child(text("Patterns").color(theme.text))
+                            .child(patterns),
+                    ),
+            ),
+            controls,
+        )
     } else {
-        (None, controls.child(text("Channels").color(theme.text)).child(channel)
-            .child(text("Patterns").color(theme.text)).child(patterns))
+        (
+            None,
+            controls
+                .child(text("Channels").color(theme.text))
+                .child(channel)
+                .child(text("Patterns").color(theme.text))
+                .child(patterns),
+        )
     };
-    pubsub = pubsub.child(
-        control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
-            let Some(vm) = &s.native_kv else { return; };
-            let channels = vm.tools.channel.text.clone();
-            let patterns = vm.tools.patterns.text.clone();
-            s.kv_pubsub(super::KvPubSubAction::Add { channels, patterns });
-        }),
-    ).child(
-        control("native-kv-read-messages", "Read messages", theme).on_press(|s: &mut AppState| {
-            s.kv_pubsub(super::KvPubSubAction::Read);
-        }),
-    );
+    pubsub = pubsub
+        .child(
+            control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
+                let Some(vm) = &s.native_kv else {
+                    return;
+                };
+                let channels = vm.tools.channel.text.clone();
+                let patterns = vm.tools.patterns.text.clone();
+                s.kv_pubsub(super::KvPubSubAction::Add { channels, patterns });
+            }),
+        )
+        .child(
+            control("native-kv-read-messages", "Read messages", theme).on_press(
+                |s: &mut AppState| {
+                    s.kv_pubsub(super::KvPubSubAction::Read);
+                },
+            ),
+        );
     if state.writable {
         pubsub =
             pubsub
@@ -773,18 +829,24 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         zip = zip.child(
             control(
                 "native-kv-export",
-                if panel.export_keys.is_empty() { "Export selected ZIP" } else { "Export marked keys ZIP" },
+                if panel.export_keys.is_empty() {
+                    "Export selected ZIP"
+                } else {
+                    "Export marked keys ZIP"
+                },
                 theme,
             )
             .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
                 if !s.native_kv.as_ref().is_some_and(|vm| {
-                    expected.is_some() && vm.database_tool_route() == expected
+                    expected.is_some()
+                        && vm.database_tool_route() == expected
                         && vm.pane.mark_scan_epoch == scan
                         && zip_export_keys(vm).as_deref() == Some(keys.as_slice())
                 }) {
                     return;
                 }
-                let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Export) else {
+                let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Export)
+                else {
                     return;
                 };
                 let keys = keys.clone();
@@ -803,7 +865,10 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                             })
                         {
                             if let Ok(Some(path)) = picked {
-                                s.kv_tool(KvTool::Export { keys: keys.clone(), path });
+                                s.kv_tool(KvTool::Export {
+                                    keys: keys.clone(),
+                                    path,
+                                });
                             }
                         }
                     },
@@ -850,7 +915,9 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
         zip = zip.child(
             control("native-kv-import", "Import ZIP without overwriting", theme).on_press_tx(
                 |s: &mut AppState, tx: &mut rune::Tx| {
-                    let Some(ticket) = s.begin_kv_database_picker(super::DatabasePickerKind::Import) else {
+                    let Some(ticket) =
+                        s.begin_kv_database_picker(super::DatabasePickerKind::Import)
+                    else {
                         return;
                     };
                     tx.open_file(
@@ -861,7 +928,10 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
                         }
                         .filter("Redis ZIP", &["zip"]),
                         move |s: &mut AppState, picked, _| {
-                            if s.finish_kv_database_picker(&ticket, super::DatabasePickerKind::Import) {
+                            if s.finish_kv_database_picker(
+                                &ticket,
+                                super::DatabasePickerKind::Import,
+                            ) {
                                 if let Ok(Some(path)) = picked {
                                     s.kv_tool(KvTool::Import { path });
                                 }
@@ -872,106 +942,197 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             ),
         );
     }
-    let zip = col().w_full().min_w(0.0).gap(4.0)
-        .child(text("Redis ZIP tools").key(ZIP_HEADING).color(theme.text).focusable(true))
-        .children((state.selected.is_none() && panel.export_keys.is_empty()).then(|| {
-            text(if state.writable {
-                "Select a key for selected export. Import does not overwrite existing keys."
-            } else {
-                "Select a key for selected export. Import is unavailable in read-only mode."
-            }).color(theme.text_secondary).wrap()
-        }))
+    let zip = col()
+        .w_full()
+        .min_w(0.0)
+        .gap(4.0)
+        .child(
+            text("Redis ZIP tools")
+                .key(ZIP_HEADING)
+                .color(theme.text)
+                .focusable(true),
+        )
+        .children(
+            (state.selected.is_none() && panel.export_keys.is_empty()).then(|| {
+                text(if state.writable {
+                    "Select a key for selected export. Import does not overwrite existing keys."
+                } else {
+                    "Select a key for selected export. Import is unavailable in read-only mode."
+                })
+                .color(theme.text_secondary)
+                .wrap()
+            }),
+        )
         .child(zip)
-        .children(super::zip_pattern::view(state, field_width(224.0), theme, dark));
+        .children(super::zip_pattern::view(
+            state,
+            field_width(224.0),
+            theme,
+            dark,
+        ));
     let mut review = col();
     if let Some(scope) = delete_scope(state) {
-        if let Some(ticket) = panel.delete_review.as_ref().filter(|ticket| ticket.scope == scope) {
+        if let Some(ticket) = panel
+            .delete_review
+            .as_ref()
+            .filter(|ticket| ticket.scope == scope)
+        {
             let label = format!(
                 "To delete these keys from DB {}, type DELETE {}.",
-                ticket.scope.db, ticket.scope.keys.len(),
+                ticket.scope.db,
+                ticket.scope.keys.len(),
             );
-            let names = ticket.scope.keys.iter().map(|key| format!("{key:?}"))
-                .collect::<Vec<_>>().join("\n");
+            let names = ticket
+                .scope
+                .keys
+                .iter()
+                .map(|key| format!("{key:?}"))
+                .collect::<Vec<_>>()
+                .join("\n");
             let field_ticket = ticket.clone();
             let submit_ticket = ticket.clone();
             let cancel_ticket = ticket.clone();
             review = review
                 .child(text(label).color(theme.text))
-                .child(col().h(80.0).scroll_xy()
-                    .child(text(names).key("native-kv-delete-preview")))
-                .child(row().gap(5.0).flex_wrap()
-                    .child(TextField::new("native-kv-delete-confirm", &panel.delete_confirmation)
-                        .height(28.0).width(field_width(170.0))
-                        .on_edit(move |s: &mut AppState| {
-                            if current_delete_scope(s, &field_ticket.scope)
-                                && s.native_kv.as_ref().is_some_and(|vm| {
-                                    vm.tools.delete_review.as_ref() == Some(&field_ticket)
+                .child(
+                    col()
+                        .h(80.0)
+                        .scroll_xy()
+                        .child(text(names).key("native-kv-delete-preview")),
+                )
+                .child(
+                    row()
+                        .gap(5.0)
+                        .flex_wrap()
+                        .child(
+                            TextField::new("native-kv-delete-confirm", &panel.delete_confirmation)
+                                .height(28.0)
+                                .width(field_width(170.0))
+                                .on_edit(move |s: &mut AppState| {
+                                    if current_delete_scope(s, &field_ticket.scope)
+                                        && s.native_kv.as_ref().is_some_and(|vm| {
+                                            vm.tools.delete_review.as_ref() == Some(&field_ticket)
+                                        })
+                                    {
+                                        return &mut s
+                                            .native_kv
+                                            .as_mut()
+                                            .expect("current review")
+                                            .tools
+                                            .delete_confirmation;
+                                    }
+                                    &mut s.native_kv_unused_input
                                 })
-                            {
-                                return &mut s.native_kv.as_mut().expect("current review").tools.delete_confirmation;
-                            }
-                            &mut s.native_kv_unused_input
-                        }).build(dark))
-                    .child(control("native-kv-delete-marked", "Delete reviewed keys", theme)
-                        .on_press(move |s: &mut AppState| {
-                            if !current_delete_scope(s, &submit_ticket.scope) { return; }
-                            let Some(vm) = s.native_kv.as_mut() else { return };
-                            if !vm.can_change_view() { return; }
-                            // Exact ticket is consumed before dispatch, including a
-                            // synchronous adapter rejection. Never retry implicitly.
-                            if let Some(tool) = vm.tools.take_delete_review(&submit_ticket) {
-                                s.kv_tool(tool);
-                            }
-                        }))
-                    .child({
-                        let cancel = move |s: &mut AppState, tx: &mut Tx| {
-                            if !current_delete_scope(s, &cancel_ticket.scope) { return; }
-                            if let Some(vm) = s.native_kv.as_mut() {
-                                if vm.tools.delete_review.as_ref() == Some(&cancel_ticket) {
-                                    vm.tools.retire_delete_review();
-                                    tx.focus(cancel_ticket.origin, tx.by_keys());
-                                }
-                            }
-                        };
-                        crate::ui::dialog::focused_enter(
-                            control(DELETE_REVIEW_CANCEL, "Cancel", theme).on_press_tx(cancel.clone()),
-                            DELETE_REVIEW_CANCEL.to_owned(), cancel,
+                                .build(dark),
                         )
-                    }));
+                        .child(
+                            control("native-kv-delete-marked", "Delete reviewed keys", theme)
+                                .on_press(move |s: &mut AppState| {
+                                    if !current_delete_scope(s, &submit_ticket.scope) {
+                                        return;
+                                    }
+                                    let Some(vm) = s.native_kv.as_mut() else {
+                                        return;
+                                    };
+                                    if !vm.can_change_view() {
+                                        return;
+                                    }
+                                    // Exact ticket is consumed before dispatch, including a
+                                    // synchronous adapter rejection. Never retry implicitly.
+                                    if let Some(tool) = vm.tools.take_delete_review(&submit_ticket)
+                                    {
+                                        s.kv_tool(tool);
+                                    }
+                                }),
+                        )
+                        .child({
+                            let cancel = move |s: &mut AppState, tx: &mut Tx| {
+                                if !current_delete_scope(s, &cancel_ticket.scope) {
+                                    return;
+                                }
+                                if let Some(vm) = s.native_kv.as_mut() {
+                                    if vm.tools.delete_review.as_ref() == Some(&cancel_ticket) {
+                                        vm.tools.retire_delete_review();
+                                        tx.focus(cancel_ticket.origin, tx.by_keys());
+                                    }
+                                }
+                            };
+                            crate::ui::dialog::focused_enter(
+                                control(DELETE_REVIEW_CANCEL, "Cancel", theme)
+                                    .on_press_tx(cancel.clone()),
+                                DELETE_REVIEW_CANCEL.to_owned(),
+                                cancel,
+                            )
+                        }),
+                );
         } else {
             review = review.child(
-                control(DELETE_REVIEW_ORIGIN, "Review marked keys for deletion", theme)
-                    .on_press(move |s: &mut AppState| {
-                        if !current_delete_scope(s, &scope) { return; }
-                        if let Some(vm) = s.native_kv.as_mut() {
-                            if !vm.tools.delete_review.as_ref().is_some_and(|r| r.scope == scope)
-                                && vm.can_change_view()
-                            {
-                                vm.tools.start_delete_review(scope.clone(), DELETE_REVIEW_ORIGIN);
-                            }
+                control(
+                    DELETE_REVIEW_ORIGIN,
+                    "Review marked keys for deletion",
+                    theme,
+                )
+                .on_press(move |s: &mut AppState| {
+                    if !current_delete_scope(s, &scope) {
+                        return;
+                    }
+                    if let Some(vm) = s.native_kv.as_mut() {
+                        if !vm
+                            .tools
+                            .delete_review
+                            .as_ref()
+                            .is_some_and(|r| r.scope == scope)
+                            && vm.can_change_view()
+                        {
+                            vm.tools
+                                .start_delete_review(scope.clone(), DELETE_REVIEW_ORIGIN);
                         }
-                    }),
+                    }
+                }),
             );
         }
     }
     let root = col().key("native-kv-tools").min_w(0.0).gap(8.0);
     // The All column is a natural-height child of a bounded scroll view.
     // Any grow(), even with zero weight, sets Rune's flex basis to zero.
-    let mut root = if layout_all { root } else { root.grow(1.0).min_h(0.0) };
+    let mut root = if layout_all {
+        root
+    } else {
+        root.grow(1.0).min_h(0.0)
+    };
     if layout_console {
         let kit = crate::ui::kit::kit(dark);
-        let header = row().key("native-kv-console-toolbar").w_full().min_w(0.0)
-            .gap(6.0).center_y().px(12.0).py(6.0).fill(kit.c.layer_01)
+        let header = row()
+            .key("native-kv-console-toolbar")
+            .w_full()
+            .min_w(0.0)
+            .gap(6.0)
+            .center_y()
+            .px(12.0)
+            .py(6.0)
+            .fill(kit.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
-            .child(text("Enter: run · ↑/↓: history · Tab: complete")
-                .key("native-kv-console-shortcuts").color(kit.c.text_muted)
-                .grow(1.0).min_w(0.0).wrap())
-            .child(text("Read-only console").key("native-kv-console-heading")
-                .color(kit.c.text_base));
+            .child(
+                text("Enter: run · ↑/↓: history · Tab: complete")
+                    .key("native-kv-console-shortcuts")
+                    .color(kit.c.text_muted)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .wrap(),
+            )
+            .child(
+                text("Read-only console")
+                    .key("native-kv-console-heading")
+                    .color(kit.c.text_base),
+            );
         let mut footer = col()
             .key("native-kv-console-footer")
-            .w_full().min_w(0.0)
-            .gap(4.0).px(12.0).py(6.0).fill(kit.c.layer_01)
+            .w_full()
+            .min_w(0.0)
+            .gap(4.0)
+            .px(12.0)
+            .py(6.0)
+            .fill(kit.c.layer_01)
             .border_sides([1.0, 0.0, 0.0, 0.0], kit.c.border_base);
         footer = footer.child(suggestions);
         if !panel.console_queue.is_empty() {
@@ -995,65 +1156,97 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     }
     if panel.section.shows(Section::Monitor) {
         let controls = row()
-                    .gap(6.0)
-                    .flex_wrap()
-                    .child(button("native-kv-overview", "Overview", KvTool::Overview))
-                    .child(button(
-                        "native-kv-memory-sample",
-                        "Sample large keys",
-                        KvTool::MemorySample,
-                    ))
-                    .child(button("native-kv-info", "Server INFO", KvTool::Info))
-                    .child(button("native-kv-slowlog", "Slow log", KvTool::SlowLog))
-                    .child(button(
-                        "native-kv-cluster-nodes",
-                        "Cluster nodes",
-                        KvTool::ClusterNodes,
-                    ))
-                    .child(button(
-                        "native-kv-monitor-start",
-                        "Start monitor",
-                        KvTool::MonitorStart,
-                    ))
-                    .child(button(
-                        "native-kv-monitor-read",
-                        "Read monitor",
-                        KvTool::MonitorRead,
-                    ))
-                    .child(button(
-                        "native-kv-monitor-stop",
-                        "Stop monitor",
-                        KvTool::MonitorStop,
-                    ));
+            .gap(6.0)
+            .flex_wrap()
+            .child(button("native-kv-overview", "Overview", KvTool::Overview))
+            .child(button(
+                "native-kv-memory-sample",
+                "Sample large keys",
+                KvTool::MemorySample,
+            ))
+            .child(button("native-kv-info", "Server INFO", KvTool::Info))
+            .child(button("native-kv-slowlog", "Slow log", KvTool::SlowLog))
+            .child(button(
+                "native-kv-cluster-nodes",
+                "Cluster nodes",
+                KvTool::ClusterNodes,
+            ))
+            .child(button(
+                "native-kv-monitor-start",
+                "Start monitor",
+                KvTool::MonitorStart,
+            ))
+            .child(button(
+                "native-kv-monitor-read",
+                "Read monitor",
+                KvTool::MonitorRead,
+            ))
+            .child(button(
+                "native-kv-monitor-stop",
+                "Stop monitor",
+                KvTool::MonitorStop,
+            ));
         let heading = text("Server and monitoring").color(theme.text);
         if panel.section == Section::Monitor {
             return root
                 .gap(0.0)
-                .child(tool_header("native-kv-monitor-toolbar", dark).child(heading).child(controls))
-                .child(tool_output(state, theme).key("native-kv-monitor-output-scroll").padding(12.0));
+                .child(
+                    tool_header("native-kv-monitor-toolbar", dark)
+                        .child(heading)
+                        .child(controls),
+                )
+                .child(
+                    tool_output(state, theme)
+                        .key("native-kv-monitor-output-scroll")
+                        .padding(12.0),
+                );
         }
         root = root.child(heading).child(controls);
     }
     if panel.section.shows(Section::PubSub) {
-        let heading = text("Pub/Sub: comma-separated channels or patterns").color(theme.text).wrap();
+        let heading = text("Pub/Sub: comma-separated channels or patterns")
+            .color(theme.text)
+            .wrap();
         if let Some([_, height]) = pubsub_size {
-            let groups = state.pubsub.groups.iter().fold(
-                col().gap(4.0).w_full(), |list, group| {
+            let groups = state
+                .pubsub
+                .groups
+                .iter()
+                .fold(col().gap(4.0).w_full(), |list, group| {
                     let id = group.id;
-                    let label = group.channels.iter().map(|name| format!("Channel: {name}"))
+                    let label = group
+                        .channels
+                        .iter()
+                        .map(|name| format!("Channel: {name}"))
                         .chain(group.patterns.iter().map(|name| format!("Pattern: {name}")))
-                        .collect::<Vec<_>>().join(", ");
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     let key = format!("native-kv-unsubscribe-{id}");
-                    list.child(col().w_full().gap(3.0)
-                        .child(text(label).color(theme.text).wrap())
-                        .child(control(&key, "Unsubscribe", theme).on_press(move |s: &mut AppState| {
-                            s.kv_pubsub(super::KvPubSubAction::Remove { group: id });
-                        })))
-                },
-            );
+                    list.child(
+                        col()
+                            .w_full()
+                            .gap(3.0)
+                            .child(text(label).color(theme.text).wrap())
+                            .child(control(&key, "Unsubscribe", theme).on_press(
+                                move |s: &mut AppState| {
+                                    s.kv_pubsub(super::KvPubSubAction::Remove { group: id });
+                                },
+                            )),
+                    )
+                });
             let form = tool_header("native-kv-pubsub-toolbar", dark)
-                .child(heading).children(inputs).child(pubsub).child(groups);
-            return root.gap(0.0).child(pubsub_layout(state, form, pubsub_wide, height, theme, dark));
+                .child(heading)
+                .children(inputs)
+                .child(pubsub)
+                .child(groups);
+            return root.gap(0.0).child(pubsub_layout(
+                state,
+                form,
+                pubsub_wide,
+                height,
+                theme,
+                dark,
+            ));
         }
         root = root.child(heading).child(
             control("native-kv-open-pubsub", "Open Pub/Sub", theme).on_press(|s: &mut AppState| {
@@ -1064,7 +1257,8 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     if layout_all {
         // The section tabs are a sibling above this viewport. Scroll the
         // entire legacy controls stack instead of only its last child.
-        let controls = root.w_full()
+        let controls = root
+            .w_full()
             .child(value_search)
             .child(management)
             .children(super::typed_create::tools_entry(state, theme))
@@ -1072,10 +1266,22 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
             .child(zip)
             .child(review)
             // Reserve real output height independently of the controls stack.
-            .child(col().key("native-kv-all-output").w_full().h(180.0)
-                .child(tool_output(state, theme)));
-        return col().key(ALL_SCROLL).w_full().grow(1.0).min_w(0.0).min_h(0.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .child(
+                col()
+                    .key("native-kv-all-output")
+                    .w_full()
+                    .h(180.0)
+                    .child(tool_output(state, theme)),
+            );
+        return col()
+            .key(ALL_SCROLL)
+            .w_full()
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
             .child(controls);
     }
     root.child(tool_output(state, theme))
@@ -1086,13 +1292,24 @@ const PUBSUB_FORM_WIDTH: f32 = 360.0;
 // switches layout. Leave at least 248 logical pixels for the message lane.
 const PUBSUB_SPLIT_MIN: f32 = PUBSUB_FORM_WIDTH + 248.0;
 
-fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: Theme, dark: bool) -> El {
-    let scroll = rune::ScrollSpec { stick_bottom: false };
+fn pubsub_layout(
+    state: &KvWorkbench,
+    form: El,
+    wide: bool,
+    height: f32,
+    theme: Theme,
+    dark: bool,
+) -> El {
+    let scroll = rune::ScrollSpec {
+        stick_bottom: false,
+    };
     let panel = &state.tools;
     let live = &state.pubsub;
     let kit = crate::ui::kit::kit(dark);
     let needle = pubsub_filter_needle(&live.filter.text);
-    let shown: Vec<_> = live.rows.iter()
+    let shown: Vec<_> = live
+        .rows
+        .iter()
         .filter(|message| pubsub_matches(message, &needle))
         .collect();
     let count = if needle.is_empty() {
@@ -1101,11 +1318,17 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
         format!("{} of {} messages", shown.len(), live.rows.len())
     };
     let search = TextField::new("native-kv-pubsub-filter", &live.filter)
-        .label("Filter messages").placeholder("Filter messages").height(28.0).width(144.0)
+        .label("Filter messages")
+        .placeholder("Filter messages")
+        .height(28.0)
+        .width(144.0)
         .on_edit(|s: &mut AppState| {
-            s.native_kv.as_mut().map(|vm| &mut vm.pubsub.filter)
+            s.native_kv
+                .as_mut()
+                .map(|vm| &mut vm.pubsub.filter)
                 .unwrap_or(&mut s.native_kv_unused_input)
-        }).build(dark);
+        })
+        .build(dark);
     let clear = rune_kit::Button::new("Clear")
         .control_size(rune_kit::ControlSize::Small)
         .disabled(live.rows.is_empty())
@@ -1113,12 +1336,36 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
             if let Some(vm) = &mut s.native_kv {
                 vm.pubsub.clear();
             }
-        }).build(kit).key("native-kv-pubsub-clear");
+        })
+        .build(kit)
+        .key("native-kv-pubsub-clear");
     let heading = tool_header("native-kv-pubsub-messages-heading", dark)
-        .child(row().gap(8.0).flex_wrap()
-            .child(text(if !live.groups.is_empty() { "Messages · Subscribed" } else { "Messages" }).color(theme.text))
-            .child(text(count).key("native-kv-pubsub-count").color(kit.c.text_muted)))
-        .child(row().center_y().gap(6.0).flex_wrap().child(search).child(clear));
+        .child(
+            row()
+                .gap(8.0)
+                .flex_wrap()
+                .child(
+                    text(if !live.groups.is_empty() {
+                        "Messages · Subscribed"
+                    } else {
+                        "Messages"
+                    })
+                    .color(theme.text),
+                )
+                .child(
+                    text(count)
+                        .key("native-kv-pubsub-count")
+                        .color(kit.c.text_muted),
+                ),
+        )
+        .child(
+            row()
+                .center_y()
+                .gap(6.0)
+                .flex_wrap()
+                .child(search)
+                .child(clear),
+        );
     let status = if panel.request.is_some() {
         Some("Working…")
     } else if panel.output.is_empty() {
@@ -1126,10 +1373,26 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
     } else {
         Some(panel.output.as_str())
     };
-    let mut output = col().key("native-kv-pubsub-output-scroll")
-        .grow(1.0).min_h(0.0).w_full().padding(12.0).gap(6.0).scroll_xy()
-        .children(status.map(|status| text(status).key("native-kv-pubsub-action-status").color(theme.text).wrap()))
-        .children(live.error.as_deref().map(|error| text(error).key("native-kv-pubsub-error").color(theme.text).wrap()));
+    let mut output = col()
+        .key("native-kv-pubsub-output-scroll")
+        .grow(1.0)
+        .min_h(0.0)
+        .w_full()
+        .padding(12.0)
+        .gap(6.0)
+        .scroll_xy()
+        .children(status.map(|status| {
+            text(status)
+                .key("native-kv-pubsub-action-status")
+                .color(theme.text)
+                .wrap()
+        }))
+        .children(live.error.as_deref().map(|error| {
+            text(error)
+                .key("native-kv-pubsub-error")
+                .color(theme.text)
+                .wrap()
+        }));
     if shown.is_empty() {
         let empty = if !live.rows.is_empty() {
             "No matching messages."
@@ -1138,78 +1401,127 @@ fn pubsub_layout(state: &KvWorkbench, form: El, wide: bool, height: f32, theme: 
         } else {
             "Subscribe to channels or patterns to see messages."
         };
-        output = output.child(text(empty).key("native-kv-pubsub-empty").color(kit.c.text_muted).wrap());
+        output = output.child(
+            text(empty)
+                .key("native-kv-pubsub-empty")
+                .color(kit.c.text_muted)
+                .wrap(),
+        );
     } else {
         for message in shown {
-            let time = i64::try_from(message.timestamp_ms).ok()
+            let time = i64::try_from(message.timestamp_ms)
+                .ok()
                 .and_then(chrono::DateTime::from_timestamp_millis)
-                .map_or_else(|| "Time unavailable".into(), |time| time.format("%H:%M:%S%.3f UTC").to_string());
-            output = output.child(col().key(format!("native-kv-pubsub-row-{}", message.id))
-                .w_full().min_w(0.0).gap(3.0).padding(6.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
-                .child(row().gap(8.0).flex_wrap()
-                    .child(text(time).color(kit.c.text_muted))
-                    .child(text(message.channel.as_str()).color(theme.text).wrap()))
-                .child(text(message.payload.as_str()).color(theme.text).wrap()));
+                .map_or_else(
+                    || "Time unavailable".into(),
+                    |time| time.format("%H:%M:%S%.3f UTC").to_string(),
+                );
+            output = output.child(
+                col()
+                    .key(format!("native-kv-pubsub-row-{}", message.id))
+                    .w_full()
+                    .min_w(0.0)
+                    .gap(3.0)
+                    .padding(6.0)
+                    .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .flex_wrap()
+                            .child(text(time).color(kit.c.text_muted))
+                            .child(text(message.channel.as_str()).color(theme.text).wrap()),
+                    )
+                    .child(text(message.payload.as_str()).color(theme.text).wrap()),
+            );
         }
     }
-    let messages = col().key("native-kv-pubsub-messages")
-        .min_w(0.0).min_h(0.0).grow(1.0).child(heading).child(output);
+    let messages = col()
+        .key("native-kv-pubsub-messages")
+        .min_w(0.0)
+        .min_h(0.0)
+        .grow(1.0)
+        .child(heading)
+        .child(output);
     if wide {
         let kit = crate::ui::kit::kit(dark);
-        row().key("native-kv-pubsub-split").w_full().min_h(0.0).grow(1.0).items_stretch()
-            .child(col().key("native-kv-pubsub-form-scroll")
-                .w(PUBSUB_FORM_WIDTH).min_h(0.0)
-                .border_sides([0.0, 1.0, 0.0, 0.0], kit.c.border_base)
-                .scroll(scroll).child(form))
+        row()
+            .key("native-kv-pubsub-split")
+            .w_full()
+            .min_h(0.0)
+            .grow(1.0)
+            .items_stretch()
+            .child(
+                col()
+                    .key("native-kv-pubsub-form-scroll")
+                    .w(PUBSUB_FORM_WIDTH)
+                    .min_h(0.0)
+                    .border_sides([0.0, 1.0, 0.0, 0.0], kit.c.border_base)
+                    .scroll(scroll)
+                    .child(form),
+            )
             .child(messages)
     } else {
         // Keep controls scrollable when the pane is short or the writable
         // Publish controls wrap. The shared section strip is 40 pixels high.
         let controls_max = ((height - 40.0) * 0.54).max(0.0);
-        col().key("native-kv-pubsub-stack").w_full().min_h(0.0).grow(1.0)
-            .child(col().key("native-kv-pubsub-form-scroll").w_full()
-                .max_h(controls_max).scroll(scroll).child(form))
+        col()
+            .key("native-kv-pubsub-stack")
+            .w_full()
+            .min_h(0.0)
+            .grow(1.0)
+            .child(
+                col()
+                    .key("native-kv-pubsub-form-scroll")
+                    .w_full()
+                    .max_h(controls_max)
+                    .scroll(scroll)
+                    .child(form),
+            )
             .child(messages)
     }
 }
 
 fn pubsub_filter_needle(query: &str) -> String {
-    if query.trim().is_empty() { String::new() } else { query.to_lowercase() }
+    if query.trim().is_empty() {
+        String::new()
+    } else {
+        query.to_lowercase()
+    }
 }
 
 fn pubsub_matches(message: &datazen_ui_api::native_kv::KvPubSubMessage, needle: &str) -> bool {
-    needle.is_empty() || message.channel.to_lowercase().contains(needle)
+    needle.is_empty()
+        || message.channel.to_lowercase().contains(needle)
         || message.payload.to_lowercase().contains(needle)
 }
 
 fn tool_header(key: &'static str, dark: bool) -> El {
     let kit = crate::ui::kit::kit(dark);
-    col().key(key).w_full().min_w(0.0).gap(8.0).padding(12.0)
+    col()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .padding(12.0)
         .fill(kit.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
 }
 
 fn tool_output(state: &KvWorkbench, theme: Theme) -> El {
     let panel = &state.tools;
-    col()
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
-        .scroll_xy()
-        .child(
-            text(if panel.request.is_some() {
-                "Working…".into()
+    col().grow(1.0).min_h(0.0).w_full().scroll_xy().child(
+        text(if panel.request.is_some() {
+            "Working…".into()
+        } else {
+            if panel.output == super::transcript::LATEST {
+                state.transcript.latest().to_owned()
             } else {
-                if panel.output == super::transcript::LATEST {
-                    state.transcript.latest().to_owned()
-                } else {
-                    panel.output.clone()
-                }
-            })
-            .key("native-kv-tool-output")
-            .color(theme.text),
-        )
+                panel.output.clone()
+            }
+        })
+        .key("native-kv-tool-output")
+        .color(theme.text),
+    )
 }
 
 #[cfg(test)]
@@ -1218,9 +1530,15 @@ mod database_tool_lease_tests {
 
     fn fixture_delete_scope() -> DeleteScope {
         DeleteScope {
-            route: DatabaseToolRoute { connection: "fixture".into(), generation: 2,
-                pane_id: "db0".into(), view_epoch: 3 },
-            db: 0, scan_epoch: 4, mode_epoch: 5,
+            route: DatabaseToolRoute {
+                connection: "fixture".into(),
+                generation: 2,
+                pane_id: "db0".into(),
+                view_epoch: 3,
+            },
+            db: 0,
+            scan_epoch: 4,
+            mode_epoch: 5,
             keys: vec!["a".into(), "b".into()],
         }
     }
@@ -1230,9 +1548,16 @@ mod database_tool_lease_tests {
         let before = fixture_delete_scope();
         let mut after = before.clone();
         after.route.view_epoch += 1;
-        let same = |target: &DeleteScope| same_loaded_identity(
-            target, &before.route, before.db, before.scan_epoch, before.mode_epoch, &before.keys,
-        );
+        let same = |target: &DeleteScope| {
+            same_loaded_identity(
+                target,
+                &before.route,
+                before.db,
+                before.scan_epoch,
+                before.mode_epoch,
+                &before.keys,
+            )
+        };
         assert!(same(&after));
         after.keys.push("new mark".into());
         assert!(!same(&after));
@@ -1254,13 +1579,20 @@ mod database_tool_lease_tests {
         let first = panel.delete_review.clone().unwrap();
         panel.delete_confirmation = TextEdit::new("delete 2");
         assert!(panel.take_delete_review(&first).is_none());
+        assert_eq!(panel.output, DELETE_CONFIRMATION_ERROR);
+        assert!(panel
+            .delete_review
+            .as_ref()
+            .is_some_and(|review| review == &first));
         panel.retire_delete_review();
         panel.start_delete_review(fixture_delete_scope(), DELETE_REVIEW_ORIGIN);
         let second = panel.delete_review.clone().unwrap();
         panel.delete_confirmation = TextEdit::new("DELETE 2");
         assert!(panel.take_delete_review(&first).is_none());
-        assert!(matches!(panel.take_delete_review(&second), Some(KvTool::DeleteMarked { keys, confirmation })
-            if keys == vec!["a", "b"] && confirmation == "DELETE 2"));
+        assert!(
+            matches!(panel.take_delete_review(&second), Some(KvTool::DeleteMarked { keys, confirmation })
+            if keys == vec!["a", "b"] && confirmation == "DELETE 2")
+        );
         assert!(panel.take_delete_review(&second).is_none());
         assert!(panel.delete_confirmation.text.is_empty());
     }

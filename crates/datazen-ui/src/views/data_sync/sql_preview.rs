@@ -177,7 +177,11 @@ impl<S: 'static> SqlPreview<S> {
                     .color(k.c.text_muted),
             );
         for (filter, key, label) in [
-            (OpFilter::All, "data-sync-preview-filter-all", t("sync.filter.all")),
+            (
+                OpFilter::All,
+                "data-sync-preview-filter-all",
+                t("sync.filter.all"),
+            ),
             (
                 OpFilter::Op(DataSyncOperation::Insert),
                 "data-sync-preview-filter-insert",

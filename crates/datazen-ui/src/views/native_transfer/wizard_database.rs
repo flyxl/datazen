@@ -8,11 +8,10 @@ use crate::{
     views::data_transfer::column_mapping_editor::ColumnMappingEditor,
 };
 use datazen_ui_api::{
-    native_database_transfer::Outcome,
-    native_migration_profiles::TransferWriteMode,
+    native_database_transfer::StatementKind, native_migration_profiles::TransferWriteMode,
     native_transfer::NativeSqlFileMode as Mode,
 };
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::{wizard, wizard_chrome::nav_button, wizard_transfer_ddl, wizard_transfer_source};
@@ -388,6 +387,7 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 
 pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let form = &state.native_transfer.database_transfer;
+    let c = colors(dark);
     let mut pane = col().key("data-transfer-preview").w_full().gap(12.0);
     if form.reviewing {
         pane = pane.child(muted(t("common.loading"), dark).role("status"));
@@ -398,16 +398,29 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 state,
                 dark,
                 layer,
-                review.tables.iter().map(|table| (table.source.as_str(), table.target.as_str())),
+                review
+                    .tables
+                    .iter()
+                    .map(|table| (table.source.as_str(), table.target.as_str())),
                 AppState::run_database_transfer,
             );
         }
+        // React's preview lists structural DDL here; destructive data write
+        // modes stay in the reviewed write plan and confirmation dialog.
         pane = pane.children(
             review
                 .statements
                 .iter()
+                .filter(|statement| {
+                    !matches!(
+                        statement.kind,
+                        StatementKind::DropTable | StatementKind::TruncateTable
+                    )
+                })
                 .enumerate()
-                .map(|(index, statement)| wizard_transfer_ddl::statement_card(state, statement, index, dark)),
+                .map(|(index, statement)| {
+                    wizard_transfer_ddl::statement_card(state, statement, index, dark)
+                }),
         );
         let mode = match state.native_transfer.profiles.transfer_options.write_mode {
             TransferWriteMode::Insert => "insert",
@@ -420,34 +433,53 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 .map_or_else(|| "—".to_owned(), |count| count.to_string());
             wizard::card(dark)
                 .padding(12.0)
-                .gap(4.0)
-                .child(label(
-                    format!("{} → {} ({mode})", table.source, table.target),
-                    dark,
-                ))
-                .child(muted(
-                    format!("{}: {estimated}", t("transfer.estimatedRows")),
-                    dark,
-                ))
+                .gap(0.0)
+                .child(
+                    label(
+                        format!("{} → {} ({mode})", table.source, table.target),
+                        dark,
+                    )
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                    .color(c.fg),
+                )
+                .child(
+                    muted(
+                        format!("{}: {estimated}", t("transfer.estimatedRows")),
+                        dark,
+                    )
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                    .color(c.fg_muted),
+                )
                 .children(table.source_filter.as_ref().map(|value| {
                     muted(
                         format!("{}: {value}", t("transfer.sourceFilterPreview")),
                         dark,
                     )
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .color(c.fg_muted)
+                    .mt(4.0)
                     .wrap()
                 }))
                 .children(table.recordset.as_ref().map(|value| {
-                    muted(format!("{}: {value}", t("transfer.recordsetPreview")), dark).wrap()
+                    muted(format!("{}: {value}", t("transfer.recordsetPreview")), dark)
+                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                        .color(c.fg_muted)
+                        .mt(4.0)
+                        .wrap()
                 }))
         }));
-        pane = pane.children(
-            review
-                .warnings
-                .iter()
-                .map(|warning| muted(warning, dark).wrap()),
-        );
+        pane = pane.children(review.warnings.iter().map(|warning| {
+            muted(warning, dark)
+                .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                .color(c.fg_muted)
+                .wrap()
+        }));
     }
-    if let Some(message) = form.error.as_ref().filter(|_| form.ddl.rejected_source.is_none()) {
+    if let Some(message) = form
+        .error
+        .as_ref()
+        .filter(|_| form.ddl.rejected_source.is_none())
+    {
         let mut status = wizard::card(dark).child(error(message, dark));
         if form.review.is_none() {
             status = status.child(nav_button(
@@ -465,109 +497,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 }
 
 pub(super) fn result(state: &AppState, dark: bool) -> El {
-    let form = &state.native_transfer.database_transfer;
-    let c = colors(dark);
-    let mut panel = wizard::card(dark).key("data-transfer-result").padding(24.0);
-    if form.running {
-        return panel.child(
-            muted(
-                if form.cancellation_requested {
-                    t("sync.cancellingExecution")
-                } else {
-                    t("transfer.executing")
-                },
-                dark,
-            )
-            .role("status"),
-        );
-    }
-    if let Some(message) = &form.error {
-        panel = panel.child(error(message, dark));
-    }
-    if let Some(result) = &form.applied {
-        let unknown = result
-            .tables
-            .iter()
-            .any(|table| table.outcome == Outcome::Unknown);
-        let completed = result
-            .tables
-            .iter()
-            .all(|table| table.outcome == Outcome::Committed);
-        let (verdict, tone) = if unknown {
-            ("transfer.runUnknownOutcome", c.danger)
-        } else if completed {
-            ("migration.verdict.ok", c.success)
-        } else if result.cancelled {
-            ("transfer.runCancelled", c.fg_muted)
-        } else {
-            ("transfer.runPartial", c.danger)
-        };
-        panel = panel
-            .child(
-                text(t(verdict))
-                    .font(TextStyle::new(16.0, 600.0).lh(24.0))
-                    .color(tone)
-                    .role("status"),
-            )
-            .child(muted(
-                t(if result.cancelled {
-                    "transfer.runCancelled"
-                } else {
-                    "migration.cancel.none"
-                }),
-                dark,
-            ))
-            .child(
-                label(
-                    format!(
-                        "{}: {}",
-                        t("migration.verdict.committedRows"),
-                        result.rows_inserted
-                    ),
-                    dark,
-                )
-                .key("native-transfer-success"),
-            )
-            .children(result.tables.iter().map(|table| {
-                let (outcome, color) = match table.outcome {
-                    Outcome::Committed => ("transfer.tableOutcome.committed", c.success),
-                    Outcome::RolledBack => ("transfer.tableOutcome.rolledBack", c.danger),
-                    Outcome::PartiallyApplied => {
-                        ("transfer.tableOutcome.partiallyApplied", c.danger)
-                    }
-                    Outcome::NotStarted => ("transfer.tableOutcome.notStarted", c.fg_muted),
-                    Outcome::Unknown => ("transfer.tableOutcome.unknown", c.danger),
-                };
-                row()
-                    .w_full()
-                    .min_w(0.0)
-                    .min_h(34.0)
-                    .px(8.0)
-                    .gap(8.0)
-                    .center_y()
-                    .justify_between()
-                    .fill(c.surface)
-                    .radius(4.0)
-                    .border(1.0, c.edge)
-                    .border_layout()
-                    .child(
-                        muted(format!("{} → {}", table.source, table.target), dark)
-                            .w(0.0)
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .truncate(),
-                    )
-                    .child(muted(t(outcome), dark).color(color))
-            }))
-            .children(unknown.then(|| muted(t("transfer.unknownOutcomeExplanation"), dark).wrap()))
-            .children((!result.history_saved).then(|| {
-                error(
-                    "The transfer finished, but its outcome could not be saved to history.",
-                    dark,
-                )
-            }));
-    }
-    panel
+    super::wizard_database_result::view(state, dark)
 }
 
 fn error(message: &str, dark: bool) -> El {

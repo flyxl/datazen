@@ -26,13 +26,31 @@ impl Keyword {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
-    Identifier { value: String, position: usize },
-    Literal { value: FilterExpressionValue, position: usize },
-    Operator { value: FilterExpressionOperator, position: usize },
-    Keyword { value: Keyword, position: usize },
-    LeftParen { position: usize },
-    RightParen { position: usize },
-    Eof { position: usize },
+    Identifier {
+        value: String,
+        position: usize,
+    },
+    Literal {
+        value: FilterExpressionValue,
+        position: usize,
+    },
+    Operator {
+        value: FilterExpressionOperator,
+        position: usize,
+    },
+    Keyword {
+        value: Keyword,
+        position: usize,
+    },
+    LeftParen {
+        position: usize,
+    },
+    RightParen {
+        position: usize,
+    },
+    Eof {
+        position: usize,
+    },
 }
 
 impl Token {
@@ -58,7 +76,10 @@ fn is_identifier_part(byte: u8) -> bool {
 }
 
 fn char_at(input: &str, index: usize) -> Option<(char, usize)> {
-    input[index..].chars().next().map(|character| (character, character.len_utf8()))
+    input[index..]
+        .chars()
+        .next()
+        .map(|character| (character, character.len_utf8()))
 }
 
 fn read_string(input: &str, start: usize) -> Result<(String, usize), ParseFailure> {
@@ -130,7 +151,10 @@ fn read_quoted_identifier(input: &str, start: usize) -> Result<(String, usize), 
 fn read_number(input: &str, start: usize) -> Result<Option<(f64, usize)>, ParseFailure> {
     let bytes = input.as_bytes();
     let mut index = start;
-    if bytes.get(index).is_some_and(|byte| *byte == b'+' || *byte == b'-') {
+    if bytes
+        .get(index)
+        .is_some_and(|byte| *byte == b'+' || *byte == b'-')
+    {
         index += 1;
     }
     let Some(first) = bytes.get(index).copied() else {
@@ -158,7 +182,10 @@ fn read_number(input: &str, start: usize) -> Result<Option<(f64, usize)>, ParseF
     let fraction_end = index;
     if matches!(bytes.get(index).copied(), Some(b'e' | b'E')) {
         let mut cursor = index + 1;
-        if bytes.get(cursor).is_some_and(|byte| *byte == b'+' || *byte == b'-') {
+        if bytes
+            .get(cursor)
+            .is_some_and(|byte| *byte == b'+' || *byte == b'-')
+        {
             cursor += 1;
         }
         if bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
@@ -191,12 +218,18 @@ fn tokenize(input: &str) -> Result<Vec<Token>, ParseFailure> {
         match byte {
             b'\'' => {
                 let (value, next) = read_string(input, index)?;
-                tokens.push(Token::Literal { value: FilterExpressionValue::Str(value), position: index });
+                tokens.push(Token::Literal {
+                    value: FilterExpressionValue::Str(value),
+                    position: index,
+                });
                 index = next;
             }
             b'"' => {
                 let (value, next) = read_quoted_identifier(input, index)?;
-                tokens.push(Token::Identifier { value, position: index });
+                tokens.push(Token::Identifier {
+                    value,
+                    position: index,
+                });
                 index = next;
             }
             b'(' => {
@@ -209,37 +242,61 @@ fn tokenize(input: &str) -> Result<Vec<Token>, ParseFailure> {
             }
             b'=' => {
                 if input.as_bytes().get(index + 1) == Some(&b'=') {
-                    return Err(ParseFailure::new("Only = is supported for equality.", index));
+                    return Err(ParseFailure::new(
+                        "Only = is supported for equality.",
+                        index,
+                    ));
                 }
-                tokens.push(Token::Operator { value: FilterExpressionOperator::Eq, position: index });
+                tokens.push(Token::Operator {
+                    value: FilterExpressionOperator::Eq,
+                    position: index,
+                });
                 index += 1;
             }
             b'!' => {
                 if input.as_bytes().get(index + 1) != Some(&b'=') {
                     return Err(ParseFailure::new("Only != is supported.", index));
                 }
-                tokens.push(Token::Operator { value: FilterExpressionOperator::Ne, position: index });
+                tokens.push(Token::Operator {
+                    value: FilterExpressionOperator::Ne,
+                    position: index,
+                });
                 index += 2;
             }
             b'<' => {
                 let next = input.as_bytes().get(index + 1).copied();
                 if next == Some(b'>') {
-                    return Err(ParseFailure::new("Only the supported comparison operators are allowed.", index));
+                    return Err(ParseFailure::new(
+                        "Only the supported comparison operators are allowed.",
+                        index,
+                    ));
                 }
                 if next == Some(b'=') {
-                    tokens.push(Token::Operator { value: FilterExpressionOperator::Lte, position: index });
+                    tokens.push(Token::Operator {
+                        value: FilterExpressionOperator::Lte,
+                        position: index,
+                    });
                     index += 2;
                 } else {
-                    tokens.push(Token::Operator { value: FilterExpressionOperator::Lt, position: index });
+                    tokens.push(Token::Operator {
+                        value: FilterExpressionOperator::Lt,
+                        position: index,
+                    });
                     index += 1;
                 }
             }
             b'>' => {
                 if input.as_bytes().get(index + 1) == Some(&b'=') {
-                    tokens.push(Token::Operator { value: FilterExpressionOperator::Gte, position: index });
+                    tokens.push(Token::Operator {
+                        value: FilterExpressionOperator::Gte,
+                        position: index,
+                    });
                     index += 2;
                 } else {
-                    tokens.push(Token::Operator { value: FilterExpressionOperator::Gt, position: index });
+                    tokens.push(Token::Operator {
+                        value: FilterExpressionOperator::Gt,
+                        position: index,
+                    });
                     index += 1;
                 }
             }
@@ -247,32 +304,70 @@ fn tokenize(input: &str) -> Result<Vec<Token>, ParseFailure> {
                 let Some((value, next)) = read_number(input, index)? else {
                     return Err(ParseFailure::new("Expected a numeric literal.", index));
                 };
-                tokens.push(Token::Literal { value: FilterExpressionValue::Num(value), position: index });
+                tokens.push(Token::Literal {
+                    value: FilterExpressionValue::Num(value),
+                    position: index,
+                });
                 index = next;
             }
             _ if is_identifier_start(byte) => {
                 let start = index;
                 index += 1;
-                while input.as_bytes().get(index).is_some_and(|byte| is_identifier_part(*byte)) {
+                while input
+                    .as_bytes()
+                    .get(index)
+                    .is_some_and(|byte| is_identifier_part(*byte))
+                {
                     index += 1;
                 }
                 let word = &input[start..index];
                 let upper = word.to_ascii_uppercase();
                 match upper.as_str() {
-                    "TRUE" => tokens.push(Token::Literal { value: FilterExpressionValue::Bool(true), position: start }),
-                    "FALSE" => tokens.push(Token::Literal { value: FilterExpressionValue::Bool(false), position: start }),
-                    "NULL" => tokens.push(Token::Literal { value: FilterExpressionValue::Null, position: start }),
-                    "AND" => tokens.push(Token::Keyword { value: Keyword::And, position: start }),
-                    "OR" => tokens.push(Token::Keyword { value: Keyword::Or, position: start }),
-                    "IS" => tokens.push(Token::Keyword { value: Keyword::Is, position: start }),
-                    "NOT" => tokens.push(Token::Keyword { value: Keyword::Not, position: start }),
-                    _ => tokens.push(Token::Identifier { value: word.to_owned(), position: start }),
+                    "TRUE" => tokens.push(Token::Literal {
+                        value: FilterExpressionValue::Bool(true),
+                        position: start,
+                    }),
+                    "FALSE" => tokens.push(Token::Literal {
+                        value: FilterExpressionValue::Bool(false),
+                        position: start,
+                    }),
+                    "NULL" => tokens.push(Token::Literal {
+                        value: FilterExpressionValue::Null,
+                        position: start,
+                    }),
+                    "AND" => tokens.push(Token::Keyword {
+                        value: Keyword::And,
+                        position: start,
+                    }),
+                    "OR" => tokens.push(Token::Keyword {
+                        value: Keyword::Or,
+                        position: start,
+                    }),
+                    "IS" => tokens.push(Token::Keyword {
+                        value: Keyword::Is,
+                        position: start,
+                    }),
+                    "NOT" => tokens.push(Token::Keyword {
+                        value: Keyword::Not,
+                        position: start,
+                    }),
+                    _ => tokens.push(Token::Identifier {
+                        value: word.to_owned(),
+                        position: start,
+                    }),
                 }
             }
-            _ => return Err(ParseFailure::new("Unsupported token in filter expression.", index)),
+            _ => {
+                return Err(ParseFailure::new(
+                    "Unsupported token in filter expression.",
+                    index,
+                ));
+            }
         }
     }
-    tokens.push(Token::Eof { position: input.len() });
+    tokens.push(Token::Eof {
+        position: input.len(),
+    });
     Ok(tokens)
 }
 
@@ -284,7 +379,10 @@ struct Parser {
 
 impl Parser {
     fn current(&self) -> Token {
-        self.tokens.get(self.index).cloned().unwrap_or(Token::Eof { position: 0 })
+        self.tokens
+            .get(self.index)
+            .cloned()
+            .unwrap_or(Token::Eof { position: 0 })
     }
 
     fn matches_left_paren(&mut self) -> bool {
@@ -325,7 +423,10 @@ impl Parser {
 
     fn expect_null(&mut self, message: &str) -> Result<(), ParseFailure> {
         match self.current() {
-            Token::Literal { value: FilterExpressionValue::Null, .. } => {
+            Token::Literal {
+                value: FilterExpressionValue::Null,
+                ..
+            } => {
                 self.index += 1;
                 Ok(())
             }
@@ -337,7 +438,10 @@ impl Parser {
         let expression = self.parse_or()?;
         let token = self.current();
         if !matches!(token, Token::Eof { .. }) {
-            return Err(ParseFailure::new("Unexpected token after the filter expression.", token.position()));
+            return Err(ParseFailure::new(
+                "Unexpected token after the filter expression.",
+                token.position(),
+            ));
         }
         Ok(expression)
     }
@@ -372,18 +476,28 @@ impl Parser {
     fn parse_condition(&mut self) -> Result<FilterExpression, ParseFailure> {
         let (column, position) = self.expect_identifier("Expected an allowed column name.")?;
         if !self.columns.contains(&column) {
-            return Err(ParseFailure::new(&format!("Unknown filter column: {column}."), position));
+            return Err(ParseFailure::new(
+                &format!("Unknown filter column: {column}."),
+                position,
+            ));
         }
         let operator = self.parse_operator()?;
         if !operator.is_comparison() {
-            return Ok(FilterExpression::condition(&column, operator, FilterExpressionValue::Null));
+            return Ok(FilterExpression::condition(
+                &column,
+                operator,
+                FilterExpressionValue::Null,
+            ));
         }
         match self.current() {
             Token::Literal { value, .. } => {
                 self.index += 1;
                 Ok(FilterExpression::condition(&column, operator, value))
             }
-            token => Err(ParseFailure::new("Expected a string, number, boolean, or NULL value.", token.position())),
+            token => Err(ParseFailure::new(
+                "Expected a string, number, boolean, or NULL value.",
+                token.position(),
+            )),
         }
     }
 
@@ -396,7 +510,11 @@ impl Parser {
             _ if self.matches_keyword(Keyword::Is) => {
                 let not = self.matches_keyword(Keyword::Not);
                 self.expect_null("Expected NULL after IS or IS NOT.")?;
-                Ok(if not { FilterExpressionOperator::IsNotNull } else { FilterExpressionOperator::IsNull })
+                Ok(if not {
+                    FilterExpressionOperator::IsNotNull
+                } else {
+                    FilterExpressionOperator::IsNull
+                })
             }
             token => Err(ParseFailure::new(
                 "Expected one of =, !=, >, >=, <, <=, IS NULL, or IS NOT NULL.",
@@ -412,7 +530,11 @@ pub fn parse_filter_expression(
 ) -> Result<FilterExpression, ParseFailure> {
     let allowed: BTreeSet<String> = columns.iter().cloned().collect();
     let tokens = tokenize(input)?;
-    let mut parser = Parser { tokens, columns: allowed, index: 0 };
+    let mut parser = Parser {
+        tokens,
+        columns: allowed,
+        index: 0,
+    };
     parser.parse()
 }
 
@@ -442,17 +564,26 @@ mod tests {
 
     #[test]
     fn and_binds_tighter_than_or() {
-        let tree = parse_filter_expression(
-            "a = 1 OR b = 2 AND c = 3",
-            &cols(&["a", "b", "c"]),
-        );
+        let tree = parse_filter_expression("a = 1 OR b = 2 AND c = 3", &cols(&["a", "b", "c"]));
         let expected = FilterExpression::logical(
             FilterExpressionLogic::Or,
-            FilterExpression::condition("a", FilterExpressionOperator::Eq, FilterExpressionValue::Num(1.0)),
+            FilterExpression::condition(
+                "a",
+                FilterExpressionOperator::Eq,
+                FilterExpressionValue::Num(1.0),
+            ),
             FilterExpression::logical(
                 FilterExpressionLogic::And,
-                FilterExpression::condition("b", FilterExpressionOperator::Eq, FilterExpressionValue::Num(2.0)),
-                FilterExpression::condition("c", FilterExpressionOperator::Eq, FilterExpressionValue::Num(3.0)),
+                FilterExpression::condition(
+                    "b",
+                    FilterExpressionOperator::Eq,
+                    FilterExpressionValue::Num(2.0),
+                ),
+                FilterExpression::condition(
+                    "c",
+                    FilterExpressionOperator::Eq,
+                    FilterExpressionValue::Num(3.0),
+                ),
             ),
         );
         assert_eq!(tree, Ok(expected));
@@ -461,22 +592,40 @@ mod tests {
     #[test]
     fn parentheses_override_precedence() {
         let tree = parse_filter_expression("(a = 1 OR b = 2) AND c = 3", &cols(&["a", "b", "c"]));
-        assert!(matches!(tree, Ok(FilterExpression::Logical { operator: FilterExpressionLogic::And, .. })));
+        assert!(matches!(
+            tree,
+            Ok(FilterExpression::Logical {
+                operator: FilterExpressionLogic::And,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn null_and_boolean_literals_are_data() {
         assert_eq!(
             parse_filter_expression("flag = TRUE", &cols(&["flag"])),
-            Ok(FilterExpression::condition("flag", FilterExpressionOperator::Eq, FilterExpressionValue::Bool(true)))
+            Ok(FilterExpression::condition(
+                "flag",
+                FilterExpressionOperator::Eq,
+                FilterExpressionValue::Bool(true)
+            ))
         );
         assert_eq!(
             parse_filter_expression("flag = false", &cols(&["flag"])),
-            Ok(FilterExpression::condition("flag", FilterExpressionOperator::Eq, FilterExpressionValue::Bool(false)))
+            Ok(FilterExpression::condition(
+                "flag",
+                FilterExpressionOperator::Eq,
+                FilterExpressionValue::Bool(false)
+            ))
         );
         assert_eq!(
             parse_filter_expression("flag = NULL", &cols(&["flag"])),
-            Ok(FilterExpression::condition("flag", FilterExpressionOperator::Eq, FilterExpressionValue::Null))
+            Ok(FilterExpression::condition(
+                "flag",
+                FilterExpressionOperator::Eq,
+                FilterExpressionValue::Null
+            ))
         );
     }
 
@@ -488,7 +637,11 @@ mod tests {
         ] {
             assert_eq!(
                 parse_filter_expression(text, &cols(&["name"])),
-                Ok(FilterExpression::condition("name", operator, FilterExpressionValue::Null))
+                Ok(FilterExpression::condition(
+                    "name",
+                    operator,
+                    FilterExpressionValue::Null
+                ))
             );
         }
     }
@@ -517,11 +670,19 @@ mod tests {
     fn numbers_accept_signs_decimals_and_exponents() {
         assert_eq!(
             parse_filter_expression("x = -12.5e+2", &cols(&["x"])),
-            Ok(FilterExpression::condition("x", FilterExpressionOperator::Eq, FilterExpressionValue::Num(-1250.0)))
+            Ok(FilterExpression::condition(
+                "x",
+                FilterExpressionOperator::Eq,
+                FilterExpressionValue::Num(-1250.0)
+            ))
         );
         assert_eq!(
             parse_filter_expression("x = 0", &cols(&["x"])),
-            Ok(FilterExpression::condition("x", FilterExpressionOperator::Eq, FilterExpressionValue::Num(0.0)))
+            Ok(FilterExpression::condition(
+                "x",
+                FilterExpressionOperator::Eq,
+                FilterExpressionValue::Num(0.0)
+            ))
         );
     }
 
@@ -533,7 +694,10 @@ mod tests {
         );
         assert_eq!(
             parse_filter_expression("a = ", &cols(&["a"])),
-            Err(ParseFailure::new("Expected a string, number, boolean, or NULL value.", 4))
+            Err(ParseFailure::new(
+                "Expected a string, number, boolean, or NULL value.",
+                4
+            ))
         );
         assert_eq!(
             parse_filter_expression("a IS 1", &cols(&["a"])),
@@ -543,25 +707,55 @@ mod tests {
 
     #[test]
     fn unsupported_operators_and_tokens_fail_at_their_position() {
-        assert_eq!(parse_filter_expression("a == 1", &cols(&["a"])), Err(ParseFailure::new("Only = is supported for equality.", 2)));
+        assert_eq!(
+            parse_filter_expression("a == 1", &cols(&["a"])),
+            Err(ParseFailure::new("Only = is supported for equality.", 2))
+        );
         assert!(parse_filter_expression("a != 1", &cols(&["a"])).is_ok());
-        assert_eq!(parse_filter_expression("a ! 1", &cols(&["a"])), Err(ParseFailure::new("Only != is supported.", 2)));
-        assert_eq!(parse_filter_expression("a <> 1", &cols(&["a"])), Err(ParseFailure::new("Only the supported comparison operators are allowed.", 2)));
-        assert_eq!(parse_filter_expression("a = 1 @", &cols(&["a"])), Err(ParseFailure::new("Unsupported token in filter expression.", 6)));
+        assert_eq!(
+            parse_filter_expression("a ! 1", &cols(&["a"])),
+            Err(ParseFailure::new("Only != is supported.", 2))
+        );
+        assert_eq!(
+            parse_filter_expression("a <> 1", &cols(&["a"])),
+            Err(ParseFailure::new(
+                "Only the supported comparison operators are allowed.",
+                2
+            ))
+        );
+        assert_eq!(
+            parse_filter_expression("a = 1 @", &cols(&["a"])),
+            Err(ParseFailure::new(
+                "Unsupported token in filter expression.",
+                6
+            ))
+        );
     }
 
     #[test]
     fn malformed_strings_and_identifiers_fail() {
-        assert_eq!(parse_filter_expression("a = 'oops", &cols(&["a"])), Err(ParseFailure::new("Unclosed string literal.", 4)));
-        assert_eq!(parse_filter_expression("a = 'x\\q'", &cols(&["a"])), Err(ParseFailure::new("Unsupported string escape.", 6)));
-        assert_eq!(parse_filter_expression("\"oops = 1", &cols(&["a"])), Err(ParseFailure::new("Unclosed quoted column name.", 0)));
+        assert_eq!(
+            parse_filter_expression("a = 'oops", &cols(&["a"])),
+            Err(ParseFailure::new("Unclosed string literal.", 4))
+        );
+        assert_eq!(
+            parse_filter_expression("a = 'x\\q'", &cols(&["a"])),
+            Err(ParseFailure::new("Unsupported string escape.", 6))
+        );
+        assert_eq!(
+            parse_filter_expression("\"oops = 1", &cols(&["a"])),
+            Err(ParseFailure::new("Unclosed quoted column name.", 0))
+        );
     }
 
     #[test]
     fn trailing_tokens_and_unclosed_parentheses_fail() {
         assert_eq!(
             parse_filter_expression("a = 1 b = 2", &cols(&["a", "b"])),
-            Err(ParseFailure::new("Unexpected token after the filter expression.", 6))
+            Err(ParseFailure::new(
+                "Unexpected token after the filter expression.",
+                6
+            ))
         );
         assert_eq!(
             parse_filter_expression("(a = 1", &cols(&["a"])),

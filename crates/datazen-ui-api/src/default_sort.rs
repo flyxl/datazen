@@ -27,7 +27,10 @@ mod tests {
             DefaultTableSort::PrimaryKeyDesc,
             DefaultTableSort::None,
         ] {
-            assert_eq!(resolve_default_table_sort(DefaultOrderOverride::Inherit, setting), setting);
+            assert_eq!(
+                resolve_default_table_sort(DefaultOrderOverride::Inherit, setting),
+                setting
+            );
         }
     }
 
@@ -44,7 +47,10 @@ mod tests {
                 DefaultTableSort::None,
             ] {
                 assert_eq!(
-                    resolve_default_table_sort(DefaultOrderOverride::Order(override_order), setting),
+                    resolve_default_table_sort(
+                        DefaultOrderOverride::Order(override_order),
+                        setting
+                    ),
                     override_order
                 );
             }

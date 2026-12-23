@@ -273,7 +273,11 @@ pub fn resolve_panel_count_strategy(
     threshold: Option<f64>,
     known_row_count: Option<f64>,
 ) -> Option<CountStrategy> {
-    resolve_count_strategy(mode, threshold.unwrap_or(DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD), known_row_count)
+    resolve_count_strategy(
+        mode,
+        threshold.unwrap_or(DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD),
+        known_row_count,
+    )
 }
 
 // ── Load target / reload options ──────────────────────────────────────────
@@ -301,7 +305,11 @@ pub struct LoadCall {
 }
 
 #[allow(dead_code)] // pure helper; remove when the table host wires actions.
-pub fn load_call(panel_id: &str, context: &TableLoadContext, known_row_count: Option<f64>) -> LoadCall {
+pub fn load_call(
+    panel_id: &str,
+    context: &TableLoadContext,
+    known_row_count: Option<f64>,
+) -> LoadCall {
     LoadCall {
         panel_id: panel_id.to_owned(),
         context: context.clone(),
@@ -320,7 +328,10 @@ pub struct ReloadOptions {
 
 #[allow(dead_code)] // pure helper; remove when the table host wires actions.
 pub fn exact_reload_options() -> ReloadOptions {
-    ReloadOptions { skip_count: false, count_strategy: CountStrategy::Exact }
+    ReloadOptions {
+        skip_count: false,
+        count_strategy: CountStrategy::Exact,
+    }
 }
 
 // ── Action plans ──────────────────────────────────────────────────────────
@@ -361,11 +372,18 @@ pub fn plan_action(action: TableAction, may_navigate: bool) -> ActionPlan {
 /// Plan all 40 bindings under one guard result, in declaration order.
 #[allow(dead_code)] // decision; remove when the table host wires actions.
 pub fn plan_all(may_navigate: bool) -> Vec<ActionPlan> {
-    TableAction::ALL.iter().map(|action| plan_action(*action, may_navigate)).collect()
+    TableAction::ALL
+        .iter()
+        .map(|action| plan_action(*action, may_navigate))
+        .collect()
 }
 
 /// The bindings that drop the insert notice (React `NOTICE_INVALIDATING`).
 #[allow(dead_code)] // pure projection; consumed by the parity tests.
 pub fn notice_invalidating() -> Vec<TableAction> {
-    TableAction::ALL.iter().copied().filter(|action| plan_action(*action, true).invalidate_notice).collect()
+    TableAction::ALL
+        .iter()
+        .copied()
+        .filter(|action| plan_action(*action, true).invalidate_notice)
+        .collect()
 }

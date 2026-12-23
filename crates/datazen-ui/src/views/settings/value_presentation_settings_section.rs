@@ -53,9 +53,8 @@
 //! `<button>`s are ghost kit buttons; the rules toggle's chevron
 //! folds into its label.
 
-// No production consumer yet (the table-data section's
-// value_presentation_section slot mounts it once a host wires it);
-// this crate's tests are the callers meanwhile.
+// Production consumer: Native Data Browsing wires this migrated section to
+// the host's path-scoped settings persistence adapter.
 #![allow(dead_code)]
 
 use std::rc::Rc;
@@ -70,15 +69,17 @@ use crate::support::value_presentation::contracts::{
 use crate::support::value_presentation::settings::{
     parse_stored_value_presentation_settings, StoredValuePresentationSettings,
 };
+use crate::support::value_presentation::temporal_math::is_valid_time_zone_name;
 use crate::support::value_presentation::timestamp_config::{
     validate_timestamp_options, FormatSerde, TimestampOptions, TimestampOptionsValidation,
 };
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
-use crate::support::value_presentation::temporal_math::is_valid_time_zone_name;
-use crate::support::value_presentation::timestamp_format::{is_valid_iana_time_zone_name, TimeZoneSpec};
+use crate::support::value_presentation::timestamp_format::{
+    is_valid_iana_time_zone_name, TimeZoneSpec,
+};
 use crate::support::value_presentation::value_presentation_rules::{
-    describe_rule_match, validate_value_presentation_rule, MAX_PATTERN_LENGTH,
-    MAX_VALUE_PRESENTATION_RULES, ValuePresentationRule, ValuePresentationRuleValidation,
+    describe_rule_match, validate_value_presentation_rule, ValuePresentationRule,
+    ValuePresentationRuleValidation, MAX_PATTERN_LENGTH, MAX_VALUE_PRESENTATION_RULES,
 };
 use crate::support::value_presentation::value_presentation_save::{
     with_timestamp_renderer, with_value_presentation_rules,
@@ -90,9 +91,8 @@ use crate::views::settings::value_presentation_rule_editor::{
     ValuePresentationRuleEditorState,
 };
 use crate::views::settings::value_presentation_section_helpers::{
-    build_preview_options, compute_timestamp_preview, draft_from_stored,
-    format_preview_sample, preview_sample_for, TimestampDisplayDraft, TimestampPreviewResult,
-    DEFAULT_TIMESTAMP_OPTIONS,
+    build_preview_options, compute_timestamp_preview, draft_from_stored, format_preview_sample,
+    preview_sample_for, TimestampDisplayDraft, TimestampPreviewResult, DEFAULT_TIMESTAMP_OPTIONS,
 };
 
 /// `text-sm font-semibold` — the section title.
@@ -136,7 +136,10 @@ pub struct SavePlan {
 
 impl SavePlan {
     /// The updater body: apply the dirty paths over `fresh`.
-    pub fn apply(&self, fresh: &StoredValuePresentationSettings) -> StoredValuePresentationSettings {
+    pub fn apply(
+        &self,
+        fresh: &StoredValuePresentationSettings,
+    ) -> StoredValuePresentationSettings {
         let mut next = fresh.clone();
         if self.format_dirty {
             let options_value =
@@ -182,9 +185,8 @@ fn stored_to_json(stored: &StoredValuePresentationSettings) -> String {
 }
 
 fn parse_stored_json(json: &str) -> StoredValuePresentationSettings {
-    serde_json::from_str(json).unwrap_or_else(|_| {
-        parse_stored_value_presentation_settings(&serde_json::Value::Null)
-    })
+    serde_json::from_str(json)
+        .unwrap_or_else(|_| parse_stored_value_presentation_settings(&serde_json::Value::Null))
 }
 
 fn iana_text_of(draft: &TimestampDisplayDraft) -> String {
@@ -272,16 +274,20 @@ impl ValuePresentationSettingsSectionState {
     /// The IANA name is syntactically invalid (the format error).
     pub fn iana_format_invalid(&self) -> bool {
         let name = self.iana_trimmed();
-        matches!(self.draft.options.display_time_zone, TimeZoneSpec::Iana { .. })
-            && !name.is_empty()
+        matches!(
+            self.draft.options.display_time_zone,
+            TimeZoneSpec::Iana { .. }
+        ) && !name.is_empty()
             && !is_valid_iana_time_zone_name(name)
     }
 
     /// The IANA name is well-formed but unknown (the zone error).
     pub fn iana_unknown(&self) -> bool {
         let name = self.iana_trimmed();
-        matches!(self.draft.options.display_time_zone, TimeZoneSpec::Iana { .. })
-            && !name.is_empty()
+        matches!(
+            self.draft.options.display_time_zone,
+            TimeZoneSpec::Iana { .. }
+        ) && !name.is_empty()
             && is_valid_iana_time_zone_name(name)
             && !is_valid_time_zone_name(name)
     }
@@ -432,7 +438,10 @@ impl ValuePresentationSettingsSectionState {
         &mut self,
         contribution: Option<&Rc<dyn ValuePresentationContribution>>,
     ) -> Option<TimestampOptions> {
-        if matches!(self.draft.options.display_time_zone, TimeZoneSpec::Iana { .. }) {
+        if matches!(
+            self.draft.options.display_time_zone,
+            TimeZoneSpec::Iana { .. }
+        ) {
             let name = self.iana_trimmed().to_owned();
             if name.is_empty() || !is_valid_iana_time_zone_name(&name) {
                 self.error = Some(t("settings.valuePresentation.ianaInvalid").to_owned());
@@ -446,7 +455,8 @@ impl ValuePresentationSettingsSectionState {
         let options = self.options_to_save();
         let options_value =
             serde_json::to_value(&options).unwrap_or_else(|_| serde_json::Value::Null);
-        if let TimestampOptionsValidation::Err(problems) = validate_timestamp_options(&options_value)
+        if let TimestampOptionsValidation::Err(problems) =
+            validate_timestamp_options(&options_value)
         {
             let joined = problems
                 .iter()
@@ -461,7 +471,8 @@ impl ValuePresentationSettingsSectionState {
             return None;
         }
         if let Some(contribution) = contribution {
-            if let ConfigValidationResult::Err(problems) = contribution.validate_config(&options_value)
+            if let ConfigValidationResult::Err(problems) =
+                contribution.validate_config(&options_value)
             {
                 let joined = problems
                     .iter()
@@ -673,7 +684,8 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
     pub fn new(
         state: &'a ValuePresentationSettingsSectionState,
         dark: bool,
-        section_edit: impl for<'b> Fn(&'b mut S) -> &'b mut ValuePresentationSettingsSectionState + 'static,
+        section_edit: impl for<'b> Fn(&'b mut S) -> &'b mut ValuePresentationSettingsSectionState
+            + 'static,
         contribution: Option<Rc<dyn ValuePresentationContribution>>,
         environment: PresentationEnvironment<'a>,
     ) -> Self {
@@ -706,7 +718,13 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             .key("value-presentation-settings")
             .w_full()
             .gap(16.0) // space-y-4
-            .child(row().key("value-presentation-divider").w_full().h(1.0).fill(k.c.border_base))
+            .child(
+                row()
+                    .key("value-presentation-divider")
+                    .w_full()
+                    .h(1.0)
+                    .fill(k.c.border_base),
+            )
             .pt(16.0);
 
         // The header.
@@ -887,23 +905,24 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
         ));
 
         // The IANA name (the iana arm only).
-        if matches!(state.draft.options.display_time_zone, TimeZoneSpec::Iana { .. }) {
+        if matches!(
+            state.draft.options.display_time_zone,
+            TimeZoneSpec::Iana { .. }
+        ) {
             let iana_edit = iana_edit_of::<S>(section_edit);
-            let field = crate::ui::field::TextField::new(
-                "value-presentation-iana-name",
-                &state.iana_name,
-            )
-            .height(36.0)
-            .placeholder("Asia/Shanghai")
-            .on_edit::<S>({
-                let lens = Rc::clone(&iana_edit);
-                move |s: &mut S| lens(s)
-            })
-            .on_change::<S>({
-                let section_edit = Rc::clone(section_edit);
-                move |s: &mut S, _tx: &mut rune::Tx| section_edit(s).iana_edit_landed()
-            })
-            .build(dark);
+            let field =
+                crate::ui::field::TextField::new("value-presentation-iana-name", &state.iana_name)
+                    .height(36.0)
+                    .placeholder("Asia/Shanghai")
+                    .on_edit::<S>({
+                        let lens = Rc::clone(&iana_edit);
+                        move |s: &mut S| lens(s)
+                    })
+                    .on_change::<S>({
+                        let section_edit = Rc::clone(section_edit);
+                        move |s: &mut S, _tx: &mut rune::Tx| section_edit(s).iana_edit_landed()
+                    })
+                    .build(dark);
             let mut block = col().key("value-presentation-iana-block").w_full().gap(4.0);
             block = block.child(field);
             if state.iana_format_invalid() {
@@ -1089,11 +1108,11 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             }
             rules_card = rules_card.child(
                 row()
-                    .key("value-presentation-rules-toggle")
+                    .key("value-presentation-rules-row")
                     .w_full()
                     .px(12.0)
                     .py(8.0)
-                    .child(toggle.build(k)),
+                    .child(toggle.build(k).key("value-presentation-rules-toggle")),
             );
         }
         if state.rules_open {
@@ -1191,7 +1210,9 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
                         let mut button = Button::new(t(label_key))
                             .variant(ButtonVariant::Ghost)
                             .control_size(ControlSize::Small)
-                            .disabled(editing || action.disabled_face(index, state.rule_drafts.len()));
+                            .disabled(
+                                editing || action.disabled_face(index, state.rule_drafts.len()),
+                            );
                         if danger {
                             button = button.variant(ButtonVariant::Danger);
                         }
@@ -1268,7 +1289,13 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
                     .w_full()
                     .px(12.0)
                     .py(8.0)
-                    .child(row().key("value-presentation-rules-open-divider").w_full().h(1.0).fill(k.c.border_base))
+                    .child(
+                        row()
+                            .key("value-presentation-rules-open-divider")
+                            .w_full()
+                            .h(1.0)
+                            .fill(k.c.border_base),
+                    )
                     .child(body),
             );
         }
@@ -1374,7 +1401,10 @@ mod tests {
     use crate::support::value_presentation::timestamp_contribution::timestamp_contribution;
     use serde_json::json;
 
-    fn stored_with_renderer(enabled: bool, options: serde_json::Value) -> StoredValuePresentationSettings {
+    fn stored_with_renderer(
+        enabled: bool,
+        options: serde_json::Value,
+    ) -> StoredValuePresentationSettings {
         parse_stored_value_presentation_settings(&json!({
             "version": 1,
             "renderers": {
@@ -1443,7 +1473,9 @@ mod tests {
         // buildPreviewOptions: unix drops the source zone; text
         // defaults it to UTC; native keeps the draft's.
         let mut draft_options = DEFAULT_TIMESTAMP_OPTIONS;
-        draft_options.source_time_zone = Some(TimeZoneSpec::Iana { name: "Asia/Shanghai".to_owned() });
+        draft_options.source_time_zone = Some(TimeZoneSpec::Iana {
+            name: "Asia/Shanghai".to_owned(),
+        });
         let unix = build_preview_options(&draft_options, InterpretationChoice::UnixSeconds);
         assert_eq!(unix.source_time_zone, None, "unix carries no source zone");
         assert!(matches!(
@@ -1453,9 +1485,18 @@ mod tests {
             }
         ));
         let text = build_preview_options(&draft_options, InterpretationChoice::Text);
-        assert_eq!(text.source_time_zone, Some(TimeZoneSpec::Iana { name: "Asia/Shanghai".to_owned() }));
+        assert_eq!(
+            text.source_time_zone,
+            Some(TimeZoneSpec::Iana {
+                name: "Asia/Shanghai".to_owned()
+            })
+        );
         let bare = build_preview_options(&DEFAULT_TIMESTAMP_OPTIONS, InterpretationChoice::Text);
-        assert_eq!(bare.source_time_zone, Some(TimeZoneSpec::Utc), "text defaults to UTC");
+        assert_eq!(
+            bare.source_time_zone,
+            Some(TimeZoneSpec::Utc),
+            "text defaults to UTC"
+        );
         let native = build_preview_options(&draft_options, InterpretationChoice::Native);
         assert_eq!(native.source_time_zone, draft_options.source_time_zone);
         // format_preview_sample.
@@ -1466,10 +1507,18 @@ mod tests {
 
     #[test]
     fn the_preview_walks_its_faces() {
-        let environment = PresentationEnvironment { locale: "en-US", local_time_zone: "Asia/Shanghai" };
+        let environment = PresentationEnvironment {
+            locale: "en-US",
+            local_time_zone: "Asia/Shanghai",
+        };
         // No contribution → unavailable.
         assert!(matches!(
-            compute_timestamp_preview(None, &DEFAULT_TIMESTAMP_OPTIONS, InterpretationChoice::Native, environment),
+            compute_timestamp_preview(
+                None,
+                &DEFAULT_TIMESTAMP_OPTIONS,
+                InterpretationChoice::Native,
+                environment
+            ),
             TimestampPreviewResult::Unavailable { .. }
         ));
         // A bad IANA zone in the options: the config validates
@@ -1477,7 +1526,9 @@ mod tests {
         // reason (the same road as the runtime — the typed options
         // cannot be structurally invalid here).
         let mut bad = DEFAULT_TIMESTAMP_OPTIONS;
-        bad.display_time_zone = TimeZoneSpec::Iana { name: "Nope/Nope".to_owned() };
+        bad.display_time_zone = TimeZoneSpec::Iana {
+            name: "Nope/Nope".to_owned(),
+        };
         match compute_timestamp_preview(
             Some(&timestamp_contribution()),
             &bad,
@@ -1525,7 +1576,9 @@ mod tests {
         state.iana_name.text = "  Asia/Shanghai  ".to_owned();
         assert_eq!(
             state.options_to_save().display_time_zone,
-            TimeZoneSpec::Iana { name: "Asia/Shanghai".to_owned() }
+            TimeZoneSpec::Iana {
+                name: "Asia/Shanghai".to_owned()
+            }
         );
         // The format-invalid / unknown gates.
         assert!(!state.iana_format_invalid(), "Asia/Shanghai is known");
@@ -1537,7 +1590,10 @@ mod tests {
         assert!(!state.iana_unknown());
         state.iana_name.text = "Nope/Nope".to_owned();
         assert!(!state.iana_format_invalid());
-        assert!(state.iana_unknown(), "the charset passes, the zone is unknown");
+        assert!(
+            state.iana_unknown(),
+            "the charset passes, the zone is unknown"
+        );
         // The saved marker's face needs !isDirty.
         assert!(!state.shows_saved());
     }
@@ -1550,13 +1606,19 @@ mod tests {
         state.set_time_zone_kind(TimeZoneKindChoice::Iana);
         state.iana_name.text = "Not A Zone".to_owned();
         assert!(state.begin_save(None).is_none());
-        assert_eq!(state.error.as_deref(), Some(t("settings.valuePresentation.ianaInvalid")));
+        assert_eq!(
+            state.error.as_deref(),
+            Some(t("settings.valuePresentation.ianaInvalid"))
+        );
         assert!(!state.saving);
         // A well-formed but unknown zone refuses with its own
         // sentence.
         state.iana_name.text = "Nope/Nope".to_owned();
         assert!(state.begin_save(None).is_none());
-        assert_eq!(state.error.as_deref(), Some(t("settings.valuePresentation.ianaUnknown")));
+        assert_eq!(
+            state.error.as_deref(),
+            Some(t("settings.valuePresentation.ianaUnknown"))
+        );
         assert!(!state.saving);
         // A valid form plans the write.
         state.set_time_zone_kind(TimeZoneKindChoice::Local);
@@ -1579,7 +1641,10 @@ mod tests {
             entry.options,
             serde_json::to_value(&plan.options).unwrap_or_else(|_| serde_json::Value::Null)
         );
-        assert!(next.renderers.contains_key("other.renderer"), "the untouched renderer survives");
+        assert!(
+            next.renderers.contains_key("other.renderer"),
+            "the untouched renderer survives"
+        );
         assert_eq!(next.rules, None, "the rules path did not write");
         // The answers settle.
         state.note_save_ok();
@@ -1587,7 +1652,10 @@ mod tests {
         assert!(!state.saving);
         state.note_save_error();
         assert!(!state.saved);
-        assert_eq!(state.error.as_deref(), Some(t("settings.valuePresentation.saveFailed")));
+        assert_eq!(
+            state.error.as_deref(),
+            Some(t("settings.valuePresentation.saveFailed"))
+        );
         assert!(!state.saving);
     }
 
@@ -1618,17 +1686,29 @@ mod tests {
         // The move with bounds.
         state.move_rule(0, -1);
         assert_eq!(
-            state.rule_drafts.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+            state
+                .rule_drafts
+                .iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>(),
             ["a", "b", "c"]
         );
         state.move_rule(0, 1);
         assert_eq!(
-            state.rule_drafts.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+            state
+                .rule_drafts
+                .iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>(),
             ["b", "a", "c"]
         );
         state.move_rule(2, 1);
         assert_eq!(
-            state.rule_drafts.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+            state
+                .rule_drafts
+                .iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>(),
             ["b", "a", "c"],
             "the last row cannot move down"
         );
@@ -1641,14 +1721,22 @@ mod tests {
         // The delete removes (same verbatim rule).
         state.delete_rule(0);
         assert_eq!(
-            state.rule_drafts.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+            state
+                .rule_drafts
+                .iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>(),
             ["a", "c"]
         );
         assert!(state.saved);
         // The editor arms per edit.
         state.set_editing_rule(Some(EditingRule::Index(0)));
         assert_eq!(state.editor.form.name.text, "a");
-        assert_eq!(state.editing_other_names(), vec!["c".to_owned()], "the other row");
+        assert_eq!(
+            state.editing_other_names(),
+            vec!["c".to_owned()],
+            "the other row"
+        );
         state.save_rule_draft(sample_rule("renamed"));
         assert_eq!(state.rule_drafts[0].name, "renamed");
         assert!(!state.saved, "a rule save clears the marker");
@@ -1656,7 +1744,10 @@ mod tests {
         // A new edit arms the blank editor and lists the others.
         state.set_editing_rule(Some(EditingRule::New));
         assert_eq!(state.editor.form.name.text, "");
-        assert_eq!(state.editing_other_names(), vec!["renamed".to_owned(), "c".to_owned()]);
+        assert_eq!(
+            state.editing_other_names(),
+            vec!["renamed".to_owned(), "c".to_owned()]
+        );
         // The add gate.
         assert!(!state.rules_add_gate(), "an edit in flight blocks the add");
         state.set_editing_rule(None);
@@ -1684,11 +1775,19 @@ mod tests {
         );
         state.note_stored(&other);
         assert!(state.external_update, "the pending edit only prompts");
-        assert_eq!(state.draft.options.format, FormatSerde::Locale, "the draft survives");
+        assert_eq!(
+            state.draft.options.format,
+            FormatSerde::Locale,
+            "the draft survives"
+        );
         // The reload button overwrites.
         state.reset_to_stored();
         assert!(!state.external_update);
-        assert_eq!(state.draft.options.format, FormatSerde::IsoTz, "the saved value lands");
+        assert_eq!(
+            state.draft.options.format,
+            FormatSerde::IsoTz,
+            "the saved value lands"
+        );
         assert!(state.draft.enabled);
         // A change the draft already echoes (our own save's echo)
         // rebuilds without prompting.

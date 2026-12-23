@@ -171,7 +171,7 @@ class SearchAllLight(run.NativeJourneys):
         def mark(t, name):
             return {"t": t, "type": "mark", "name": name}
 
-        actions = [tap(.55, "conn-open-search-all"), tap(2.7, "native-kv-overview-db-0"),
+        actions = [tap(.55, "conn-open-search-all"), tap(2.7, "native-kv-overview-browse"),
                    tap(4.25, "native-kv-search-mode-all"), tap(5, QUERY), type_text(5.26, NEEDLE),
                    mark(5.9, "before-start"), {"t": 6.15, "type": "key", "name": "Enter", "code": "Enter"},
                    mark(7.85, "after-start")]

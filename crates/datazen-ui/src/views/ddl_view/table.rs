@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
@@ -28,7 +28,8 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         .grow(1.0)
         .min_h(0.0);
     let result = if state.selected_bound_view() {
-        super::super::structure::bound_structure_result(state).map(|result| result.as_ref().map_err(String::as_str))
+        super::super::structure::bound_structure_result(state)
+            .map(|result| result.as_ref().map_err(String::as_str))
     } else {
         match state.structures.get(title) {
             Some(entry) if entry.loading => None,

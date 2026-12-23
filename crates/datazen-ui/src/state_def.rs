@@ -44,10 +44,17 @@ pub struct QueryResultTab {
     pub generation: Option<u32>,
     pub execution_stats: Option<datazen_ui_api::QueryExecutionStats>,
     pub(crate) executed_sql: String,
+    pub(crate) owner_editor_tab: Option<u32>,
+    pub(crate) owner_target: Option<datazen_ui_api::NativeQueryDatabase>,
     pub(crate) result_edits: crate::views::result_workspace::live_write::ResultEdits,
     pub error_key: Option<&'static str>,
+    pub(crate) error_message: Option<String>,
     pub error_copied_until: Option<f64>,
     pub(crate) artifact: Option<datazen_ui_api::NativeQueryArtifact>,
+    pub(crate) published_export_review: Option<String>,
+    pub(crate) published_results: Option<datazen_ui_api::NativePublishedQueryResults>,
+    pub(crate) published_export:
+        crate::components::query::query_artifact_export::ArtifactExportState,
     pub(crate) export_status: Option<NativeQueryExportStatus>,
     pub(crate) auto_chart: bool,
     pub(crate) chart: crate::views::result_workspace::live_chart::ChartState,
@@ -96,6 +103,8 @@ pub struct AppState {
     pub desktop_connections: Option<Vec<ConnectionProfile>>,
     /// The adapter's last error, displayed on the connections page.
     pub desktop_error: Option<String>,
+    /// A failed driver preference write, shown only in Settings → Extensions.
+    pub(crate) native_driver_settings_error: Option<String>,
     /// T020: the connection store's list-fetch error — React
     /// `useConnectionStore`'s `error`, read by the main window's load-failure
     /// gate (`MainPage.tsx:112`). Only the list fetch (the adapter sync)
@@ -109,6 +118,14 @@ pub struct AppState {
     pub value_presentation_registry:
         crate::support::value_presentation::registry::ValuePresentationRegistry,
     pub tabs: Tabs,
+    pub(crate) create_table: crate::native_create_table::CreateTable,
+    pub(crate) native_admin_create: crate::native_admin_create::AdminCreate,
+    pub(crate) native_create_user: crate::native_create_user::NativeCreateUser,
+    pub(crate) native_close_database: crate::native_close_database::NativeCloseDatabase,
+    pub(crate) native_drop_database: crate::native_drop_database::NativeDropDatabase,
+    pub(crate) native_drop_relation: crate::native_drop_relation::NativeDropRelation,
+    pub(crate) native_drop_schema: crate::native_drop_schema::NativeDropSchema,
+    pub(crate) native_truncate_table: crate::native_truncate_table::NativeTruncateTable,
     pub(crate) query_tool: crate::query_tool::QueryToolHost,
     pub query_database_picker_tab: Option<u32>,
     pub(crate) query_database_switch: crate::query_database_switch::DatabaseSwitch,
@@ -116,7 +133,8 @@ pub struct AppState {
     pub query_database_targets: std::collections::HashMap<u32, datazen_ui_api::NativeQueryDatabase>,
     /// The page the workspace last opened for the selected table tab.
     pub table_page: u32,
-    pub(crate) table_page_sizes: std::collections::BTreeMap<u32, (crate::workspace_state::TablePageSizeOwner, u32)>,
+    pub(crate) table_page_sizes:
+        std::collections::BTreeMap<u32, (crate::workspace_state::TablePageSizeOwner, u32)>,
     pub(crate) table_page_size_picker: Option<(u32, u32, u32)>,
     pub(crate) table_page_size_read: Option<(crate::workspace_state::TablePageSizeOwner, u32, u32)>,
     pub(crate) table_page_size_retry: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
@@ -126,8 +144,14 @@ pub struct AppState {
     /// No entry means use the existing unsorted/default driver path.
     pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
     pub(crate) table_detail: crate::data_grid::detail::TableDetail,
+    /// React `ContentView`'s detail drawer state for the selected Query panel.
+    pub(crate) query_detail_open: bool,
     pub(crate) table_freeze: crate::data_grid::freeze::TableFreeze,
+    pub(crate) table_binary_load: crate::data_grid::binary_load::State,
+    pub(crate) table_date_picker: crate::data_grid::date_picker::State,
     pub(crate) column_stats: crate::data_grid::native_column_stats::GridColumnStats,
+    pub(crate) column_presentation:
+        crate::data_grid::native_column_presentation::GridColumnPresentation,
     pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
     /// The filter the table page is opened with.
     pub filter: Option<ColumnFilter>,
@@ -141,14 +165,17 @@ pub struct AppState {
     pub(crate) navigator_saved_delete: crate::views::navigator_saved_delete::SavedDelete,
     pub(crate) navigator_saved_object_filter: crate::views::navigator_saved_object_filter::Slot,
     pub(crate) navigator_connection_menu: Option<crate::views::NavigatorConnectionMenuRequest>,
-    pub(crate) navigator_table_structure_menu: Option<crate::views::navigator_object_structure::Request>,
-    pub(crate) navigator_relation_action: Option<crate::views::navigator_object_structure::PendingAction>,
+    pub(crate) navigator_table_structure_menu:
+        Option<crate::views::navigator_object_structure::Request>,
+    pub(crate) navigator_relation_action:
+        Option<crate::views::navigator_object_structure::PendingAction>,
     pub navigator_filter: TextEdit,
     pub(crate) navigator_order_drag: crate::views::navigator::order_live::DragState,
     pub(crate) navigator_hidden: bool,
     pub(crate) navigator_revealed_row: Option<String>,
     pub(crate) native_batch_export: crate::views::navigator::native_batch_export::NativeBatchExport,
-    pub(crate) navigator_single_export: crate::views::navigator::native_batch_export::single::SingleExport,
+    pub(crate) navigator_single_export:
+        crate::views::navigator::native_batch_export::single::SingleExport,
     pub(crate) native_monitor: crate::views::navigator::native_monitor::NativeMonitor,
     pub(crate) navigator_objects: crate::views::navigator::native_objects::NavigatorObjects,
     pub(crate) navigator_connection_branch: Option<(String, String)>,
@@ -167,10 +194,12 @@ pub struct AppState {
     pub query_result_tabs: Vec<QueryResultTab>,
     pub selected_query_result: Option<u32>,
     pub next_query_result_id: u32,
-    pub(crate) query_chart_renderers: std::cell::RefCell<Option<(
-        u32,
-        crate::components::chart::renderers::NativeChartRenderers,
-    )>>,
+    pub(crate) query_chart_renderers: std::cell::RefCell<
+        Option<(
+            u32,
+            crate::components::chart::renderers::NativeChartRenderers,
+        )>,
+    >,
     pub(crate) query_export_dialog: Option<u32>,
     pub(crate) query_export_form: crate::components::data_table::data_export_dialog::DataExportVm,
     /// A3: favorites/history/snippets sidebar inside the query workspace.
@@ -186,6 +215,9 @@ pub struct AppState {
     pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
     /// A3: last honest notice from a toolbar action without a host capability.
     pub query_notice: Option<String>,
+    pub(crate) query_completion_refresh:
+        crate::views::query::toolbar::refresh_completion_button::RefreshCompletionVm,
+    pub(crate) query_completion_refresh_serial: u64,
     pub(crate) app_archive: crate::native_app_archive::ArchiveDialog,
     pub(crate) result_message: crate::native_result_message::NativeResultMessage,
     /// A5: table/chart presentation of the query result workspace.
@@ -194,7 +226,8 @@ pub struct AppState {
     pub result_find: TextEdit,
     pub(crate) result_find_replace: TextEdit,
     pub(crate) result_find_owner: Option<(u32, u32)>,
-    pub(crate) result_find_query: crate::views::result_workspace::result_find_bar::ResultFindQueryVm,
+    pub(crate) result_find_query:
+        crate::views::result_workspace::result_find_bar::ResultFindQueryVm,
     pub(crate) result_find_column_open: bool,
     pub(crate) result_find_operator_open: bool,
     /// The query generation: bumped by every run and every cancel. A result page
@@ -212,13 +245,22 @@ pub struct AppState {
     /// A commit job the host accepted and has not answered yet (N1). The
     /// dirty marks stay until the delivery lands.
     pub commit_loading: Option<u32>,
+    pub(crate) table_commit_error: Option<String>,
     pub(crate) edit_preview: crate::native_edit_preview::NativeEditPreview,
     /// A query job the host accepted and has not answered yet (N1).
     pub query_loading: Option<u32>,
     pub(crate) native_query: Option<crate::native_query_close::NativeQuery>,
+    pub(crate) native_query_transactions: crate::native_query_transactions::NativeQueryTransactions,
+    pub(crate) native_table_transactions:
+        crate::native_table_transactions::NativeTableTransactionState,
     /// An open job the host accepted and has not answered yet (N3): the
     /// connections page says so until the catalog or the failure lands.
     pub connect_loading: Option<u32>,
+    /// Saved connection whose host open job is still pending (N3).
+    pub(crate) connecting_connection_id: Option<String>,
+    /// The saved connection whose most recent open attempt failed, together
+    /// with the host's user-facing failure sentence.
+    pub(crate) failed_connection_open: Option<(String, String)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) onboarding_sample_open: Option<(u32, String, bool)>,
     pub(crate) sql_close_request: Option<datazen_ui_api::native_sql_close::Request>,
@@ -228,7 +270,8 @@ pub struct AppState {
     /// means the memory port's catalog is the truth (the demo path).
     pub desktop_catalog: Option<datazen_ui_api::Catalog>,
     pub(crate) native_kv: Option<crate::views::native_kv::KvWorkbench>,
-    pub(crate) parked_redis: std::collections::BTreeMap<String, crate::views::native_kv::KvWorkbench>,
+    pub(crate) parked_redis:
+        std::collections::BTreeMap<String, crate::views::native_kv::KvWorkbench>,
     pub(crate) native_kv_unused_input: rune::TextEdit,
     /// The live session's connection id (N3): the refresh path re-opens it.
     pub desktop_connection: Option<String>,
@@ -250,13 +293,15 @@ pub struct AppState {
     pub(crate) er_graph_epoch: u64,
     pub(crate) er_auto_fit_pending: bool,
     pub(crate) er_layered_cache: crate::views::er::mounted_layered::LayoutCache,
-    pub(crate) er_collapsed_overrides: std::collections::BTreeMap<String,bool>,
+    pub(crate) er_collapsed_overrides: std::collections::BTreeMap<String, bool>,
     pub er_graph_interaction: crate::graph_canvas::GraphInteraction,
     /// ER box positions per table, canvas points. UI state only, never the port.
     pub er_positions: std::collections::BTreeMap<String, (f32, f32)>,
     /// The box being dragged: its table and where the gesture started.
     /// Column-change drafts per table, kept until applied. UI state.
     pub column_drafts: std::collections::BTreeMap<String, Vec<ColumnDraft>>,
+    pub(crate) native_column_submission: crate::views::structure::ColumnSubmission,
+    pub(crate) connected_column_selection: Option<(u32, u32, String)>,
     pub draft_name: TextEdit,
     pub draft_type: TextEdit,
     /// The settings page's inputs and its last rejected write.
@@ -269,12 +314,31 @@ pub struct AppState {
     pub(crate) native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission,
     pub(crate) native_mcp_launch_saved: Option<bool>,
     pub(crate) mcp_stdio_editor: crate::views::mcp_stdio_editor::Editor,
-    pub(crate) native_mcp_inventory: Option<Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>>,
+    pub(crate) native_mcp_inventory: Option<
+        Result<
+            datazen_ui_api::NativeMcpClientInventory,
+            datazen_ui_api::NativeMcpClientInventoryError,
+        >,
+    >,
+    pub(crate) native_mcp_client:
+        crate::views::settings::mcp_client_section_state::McpClientSectionState,
+    pub(crate) native_mcp_settings:
+        crate::views::settings::mcp_settings_section_state::McpSettingsSectionState,
+    pub(crate) dropped_sql_document: Option<crate::app::dropped_sql::Owner>,
+    pub(crate) dropped_sql_retry: Option<crate::app::dropped_sql::Retry>,
+    pub(crate) dropped_sql_retry_confirm: bool,
+    pub(crate) dropped_sql: Option<crate::app::dropped_sql::Pending>,
+    pub(crate) workspace_sql_file: Option<crate::app::native_workspace_sql_file::Run>,
     pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
     pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     pub(crate) general_locale_entry: crate::settings_state::GeneralLocaleEntryWitness,
-    pub(crate) installed_language_packs: Option<Result<Vec<datazen_ui_api::NativeInstalledLanguagePack>, datazen_ui_api::NativeInstalledLanguagePacksError>>,
+    pub(crate) installed_language_packs: Option<
+        Result<
+            Vec<datazen_ui_api::NativeInstalledLanguagePack>,
+            datazen_ui_api::NativeInstalledLanguagePacksError,
+        >,
+    >,
     pub(crate) prompt_settings: crate::views::prompts_live::LivePromptSettings,
     pub(crate) appearance_select: Option<usize>,
     pub(crate) appearance_error: Option<String>,
@@ -297,6 +361,7 @@ pub struct AppState {
     pub home_slot: Option<ConnectionHomeSlotVm>,
     /// The connection form dialog is open over the home.
     pub connection_dialog_open: bool,
+    pub(crate) connection_edit: Option<crate::connections_io_state::ConnectionEdit>,
     pub(crate) connection_rename: Option<crate::connections_io_state::ConnectionRename>,
     /// The generation of a connection dialog open (`Dialog::open_epoch`):
     /// bumped by `open_connection_dialog`, so a reopened dialog's body starts
@@ -349,6 +414,9 @@ pub struct AppState {
     /// T072: the page's action error (React's `actionError` — a failed
     /// toggle or uninstall the page caught).
     pub wapp_action_error: Option<String>,
+    /// One confirmed host action at a time; stale worker receipts are ignored.
+    pub(crate) wapp_action_generation: u64,
+    pub(crate) wapp_action_pending: Option<u64>,
     /// T072: the uninstall confirmation's pending ask (React's
     /// `useConfirmDialog` `{options, resolve}` state; the root modal layer
     /// mounts the dialog while one is pending).
@@ -356,11 +424,27 @@ pub struct AppState {
     /// T072: the generation of a remove-confirm open (`Dialog::open_epoch`);
     /// see [`Self::connection_dialog_epoch`].
     pub wapp_remove_epoch: u64,
+    /// A Wapp page must receive an explicit host answer before a dedicated
+    /// stateful database session can open.
+    pub(crate) wapp_session_approval:
+        Option<crate::views::workspace::wapp_page_host::WappSessionApprovalRequest>,
+    /// Each approval prompt is a fresh modal body and focus origin.
+    pub(crate) wapp_session_approval_epoch: u64,
+    /// Open Workspace App pages and their preserved per-tab shell state.
+    pub(crate) workspace_tabs: crate::workspace_tabs_store::WorkspaceTabsStore,
+    pub(crate) workspace_shell_states:
+        std::collections::BTreeMap<String, crate::views::wapp_page_shell::WappPageShellState>,
+    pub(crate) workspace_entry_cache: crate::views::wapp_page_shell::WappEntryCache,
+    /// Platform-owned isolated page surfaces, installed only by a host that
+    /// can enforce the sandbox and bridge boundary.
+    pub(crate) wapp_page_surface_host:
+        Option<std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>>,
     /// Filters the driver list without changing the current form draft.
     pub(crate) connection_driver_query: TextEdit,
     pub connection_name: TextEdit,
     pub connection_engine: TextEdit,
-    pub(crate) connection_form_snapshots: std::collections::BTreeMap<String, crate::connections_io_state::ConnectionFormSnapshot>,
+    pub(crate) connection_form_snapshots:
+        std::collections::BTreeMap<String, crate::connections_io_state::ConnectionFormSnapshot>,
     pub(crate) redis_form_options: datazen_ui_api::native_kv::RedisConnectionOptions,
     pub(crate) redis_form_master: TextEdit,
     pub(crate) redis_form_nodes: TextEdit,
@@ -368,6 +452,7 @@ pub struct AppState {
     pub(crate) redis_form_cert: TextEdit,
     pub(crate) redis_form_key: TextEdit,
     pub connection_address: TextEdit,
+    pub(crate) connection_port: TextEdit,
     /// E5: the remote fields the live host maps onto its config; the
     /// memory port ignores them.
     pub connection_username: TextEdit,
@@ -380,6 +465,7 @@ pub struct AppState {
     pub(crate) redis_probe_pending: bool,
     pub(crate) redis_probe_result: Option<Result<(), String>>,
     /// UI-only SSH tunnel fields for A2 dialog alignment (not persisted; save uses draft only).
+    pub(crate) connection_ssh_preset: crate::views::connection_ssh_preset::Editor,
     pub connection_ssh_enabled: bool,
     pub connection_ssh_host: TextEdit,
     pub connection_ssh_port: TextEdit,
@@ -429,16 +515,28 @@ pub struct AppState {
     /// E1: the loaded structures, per table — the four-part answer the
     /// structure views and the outbound FK navigation read. Render
     /// functions read this map only, never the adapter.
-    pub(crate) bound_table_tabs: std::collections::BTreeMap<u32, datazen_ui_api::NativeStructureTarget>,
-    pub(crate) bound_value_filters: std::collections::BTreeMap<u32, datazen_ui_api::native_navigator_objects::ValuePredicate>,
-    pub(crate) bound_table: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::NativeTablePage, String>>)>,
-    pub(crate) bound_structure: Option<(u32, datazen_ui_api::NativeStructureTarget, Option<Result<datazen_ui_api::TableStructure, String>>)>,
+    pub(crate) bound_table_tabs:
+        std::collections::BTreeMap<u32, datazen_ui_api::NativeStructureTarget>,
+    pub(crate) bound_value_filters:
+        std::collections::BTreeMap<u32, datazen_ui_api::native_navigator_objects::ValuePredicate>,
+    pub(crate) bound_table: Option<(
+        u32,
+        datazen_ui_api::NativeStructureTarget,
+        Option<Result<datazen_ui_api::NativeTablePage, String>>,
+    )>,
+    pub(crate) bound_structure: Option<(
+        u32,
+        datazen_ui_api::NativeStructureTarget,
+        Option<Result<datazen_ui_api::TableStructure, String>>,
+    )>,
     pub structures: std::collections::BTreeMap<String, StructureState>,
+    pub(crate) native_index_dialog: crate::views::native_indexes::IndexDialog,
     pub(crate) connected_fk_actions: Option<crate::workspace_state::ConnectedFkActions>,
     /// E2: the widget-bars generation — bumped by every bars request (a
     /// dashboards open, a widget save, a manual refresh).
     pub widget_bars_generation: u32,
-    pub(crate) native_legacy_report_runs: crate::views::dashboard::native_legacy_report::LegacyReportRuns,
+    pub(crate) native_legacy_report_runs:
+        crate::views::dashboard::native_legacy_report::LegacyReportRuns,
     pub(crate) native_dashboard_selection: crate::views::dashboard::native_selected::Selection,
     /// E2: the loaded bars, per widget id — the bar chart's only read.
     /// Render never queries the widget's data live.
@@ -502,6 +600,13 @@ pub struct AppState {
     /// The detached Backup window's own view model, edit bindings, log
     /// pump, read-only session, and copy-feedback state. Only the child
     /// window's AppState initializes these; the main window's stay empty.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    pub(crate) restore_window: Option<crate::app::native_backup_window::OpenWindow>,
+    pub(crate) restore_confirm: Option<crate::views::backup_window::RestoreConfirm>,
+    pub(crate) restore_input: Option<std::path::PathBuf>,
+    pub(crate) restore_staging: Option<crate::views::backup_window::RestoreConfirm>,
+    pub(crate) restore_result: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    pub(crate) restore_confirm_epoch: u64,
     pub backup_window_vm: crate::views::BackupWindowVm,
     pub backup_window_edits: crate::views::BackupWindowEdits,
     pub backup_window_pump: crate::views::BackupLogPump,
@@ -512,7 +617,6 @@ pub struct AppState {
     pub backup_window_copied_at: Option<(f64, u64)>,
     /// How many of the backup job's log lines the window already replayed
     /// as progress events.
-    pub backup_window_log_seen: usize,
     /// The detached Backup window's lifetime guard, so cancellation and
     /// teardown stay visible even when on_close has no chance to run.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -536,16 +640,16 @@ pub struct AppState {
     /// A native SQL report draft is transient, including across Settings.
     pub(crate) dashboard_report_open: bool,
     pub(crate) stock_sql_prepare_failed: bool,
-    pub(crate) basic_dashboard_sql_draft: Option<crate::views::dashboard::native_basic_sql_draft::Draft>,
+    pub(crate) basic_dashboard_sql_draft:
+        Option<crate::views::dashboard::native_basic_sql_draft::Draft>,
     pub(crate) dashboard_sql_add: Option<crate::views::dashboard::native_stock_create::Draft>,
     /// The workflow page's YAML document, edited through the SQL editor's
     /// document model (T145: the edit panel's yaml mode and the lite editor
     /// before it — the surface the workspace-tabs tests pin).
     pub workflow_yaml: SqlEditor,
     /// Dormant editor documents, keyed by the live workflow panel id.
-    pub(crate) workflow_edit_snapshots: std::collections::BTreeMap<
-        String, crate::workflow_page_state::WorkflowEditSnapshot,
-    >,
+    pub(crate) workflow_edit_snapshots:
+        std::collections::BTreeMap<String, crate::workflow_page_state::WorkflowEditSnapshot>,
     /// The last workflow run's results.
     pub workflow_results: Vec<WorkflowStepResult>,
     /// T019: the same run as the ported execution-result panel's view model
@@ -652,15 +756,21 @@ pub struct AppState {
     pub workflow_chart_configs:
         std::collections::BTreeMap<String, crate::components::chart::chart_canvas::ChartConfig>,
     /// One active workflow chart's retained interaction state (panel id, step id).
-    pub(crate) workflow_chart_renderers: std::cell::RefCell<Option<(
-        (Option<String>, String),
-        crate::components::chart::renderers::NativeChartRenderers,
-    )>>,
+    pub(crate) workflow_chart_renderers: std::cell::RefCell<
+        Option<(
+            (Option<String>, String),
+            crate::components::chart::renderers::NativeChartRenderers,
+        )>,
+    >,
     /// T145: the page's per-step chart flags — the expanded overlay, the split
     /// view and the export dropdown (ChartView's own state, S-owned).
     pub workflow_chart_expanded: std::collections::BTreeSet<String>,
     pub workflow_chart_split: std::collections::BTreeSet<String>,
     pub workflow_chart_export_open: std::collections::BTreeSet<String>,
+    pub(crate) workflow_chart_axis_open: std::collections::HashMap<String, bool>,
+    pub(crate) workflow_chart_axes_collapsed: bool,
+    pub(crate) workflow_chart_export_id: u64,
+    pub(crate) workflow_chart_image_export: Option<crate::views::result_chart::ImageExport>,
     /// T145: the panel id counter (React's module-scope `panelCounter`).
     pub workflow_panel_counter: u32,
     /// Live size for the splitter being dragged (L2): (region key, points).
@@ -694,6 +804,12 @@ pub struct AppState {
     /// unmount cancel still fires on the transition (see
     /// `ai_chat_mounted`).
     pub ai_chat_open: bool,
+    /// Native SQL-generation panel state attached to the active query editor.
+    pub(crate) query_nl2sql: crate::query_nl2sql::State,
+    /// AI diagnosis panel state for the selected failed query result.
+    pub(crate) query_error_diagnosis: crate::workspace_state::query_error_diagnosis::State,
+    /// Context-validated retry confirmation for the selected failed query result.
+    pub(crate) query_error_retry: crate::workspace_state::query_error_retry::State,
     /// T009-S7: the assistant panel's owned state (S6's
     /// `AiChatPanelState`). Constructed with an empty db session id:
     /// the session key falls back to `'default'` exactly as React's
@@ -754,9 +870,18 @@ impl Default for AppState {
             desktop: Box::new(UnimplementedAdapter),
             desktop_connections: None,
             desktop_error: None,
+            native_driver_settings_error: None,
             connections_load_error: None,
             value_presentation_registry: Default::default(),
             tabs: Tabs::new(),
+            create_table: Default::default(),
+            native_admin_create: Default::default(),
+            native_create_user: Default::default(),
+            native_close_database: Default::default(),
+            native_drop_database: Default::default(),
+            native_drop_relation: Default::default(),
+            native_drop_schema: Default::default(),
+            native_truncate_table: Default::default(),
             query_tool: Default::default(),
             query_database_picker_tab: None,
             query_database_switch: Default::default(),
@@ -771,8 +896,12 @@ impl Default for AppState {
             time_display_read: Default::default(),
             manual_table_sorts: Default::default(),
             table_detail: Default::default(),
+            query_detail_open: false,
             table_freeze: Default::default(),
+            table_binary_load: Default::default(),
+            table_date_picker: Default::default(),
             column_stats: Default::default(),
+            column_presentation: Default::default(),
             table_field_filter: Default::default(),
             filter: None,
             filter_column: 0,
@@ -819,6 +948,8 @@ impl Default for AppState {
             workflow_format: Default::default(),
             native_query_format: Default::default(),
             query_notice: None,
+            query_completion_refresh: Default::default(),
+            query_completion_refresh_serial: 0,
             app_archive: Default::default(),
             result_message: Default::default(),
             result_view: ResultView::Table,
@@ -835,10 +966,15 @@ impl Default for AppState {
             native_grid_export: Default::default(),
             table_next_probe: None,
             commit_loading: None,
+            table_commit_error: None,
             edit_preview: Default::default(),
             query_loading: None,
             native_query: None,
+            native_query_transactions: Default::default(),
+            native_table_transactions: Default::default(),
             connect_loading: None,
+            connecting_connection_id: None,
+            failed_connection_open: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             onboarding_sample_open: None,
             sql_close_request: None,
@@ -868,6 +1004,8 @@ impl Default for AppState {
             er_graph_interaction: Default::default(),
             er_positions: std::collections::BTreeMap::new(),
             column_drafts: std::collections::BTreeMap::new(),
+            native_column_submission: Default::default(),
+            connected_column_selection: None,
             draft_name: TextEdit::new(String::new()),
             draft_type: TextEdit::new(String::new()),
             page_size_input: TextEdit::new(String::new()),
@@ -877,7 +1015,14 @@ impl Default for AppState {
             native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission::Unavailable,
             native_mcp_launch_saved: None,
             native_mcp_inventory: None,
+            native_mcp_client: Default::default(),
+            native_mcp_settings: Default::default(),
             mcp_stdio_editor: Default::default(),
+            dropped_sql_document: None,
+            dropped_sql_retry: None,
+            dropped_sql_retry_confirm: false,
+            dropped_sql: None,
+            workspace_sql_file: None,
             native_tunnels: Default::default(),
             language_pack_preview: Default::default(),
             #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
@@ -894,6 +1039,7 @@ impl Default for AppState {
             home_copied_until: None,
             home_slot: None,
             connection_dialog_open: false,
+            connection_edit: None,
             connection_rename: None,
             connection_dialog_epoch: 0,
             import_dialog_open: false,
@@ -915,8 +1061,16 @@ impl Default for AppState {
             wapp_search: TextEdit::new(String::new()),
             wapp_filter: WappFilter::Workspace,
             wapp_action_error: None,
+            wapp_action_generation: 0,
+            wapp_action_pending: None,
             wapp_remove_request: None,
             wapp_remove_epoch: 0,
+            wapp_session_approval: None,
+            wapp_session_approval_epoch: 0,
+            workspace_tabs: Default::default(),
+            workspace_shell_states: Default::default(),
+            workspace_entry_cache: Default::default(),
+            wapp_page_surface_host: None,
             connection_driver_query: TextEdit::new(""),
             connection_name: TextEdit::new(String::new()),
             connection_engine: TextEdit::new(String::new()),
@@ -928,6 +1082,7 @@ impl Default for AppState {
             redis_form_cert: TextEdit::new(""),
             redis_form_key: TextEdit::new(""),
             connection_address: TextEdit::new(String::new()),
+            connection_port: TextEdit::new(""),
             connection_username: TextEdit::new(String::new()),
             connection_password: TextEdit::new(String::new()),
             connection_database: TextEdit::new(String::new()),
@@ -937,6 +1092,7 @@ impl Default for AppState {
             connection_probe_result: None,
             redis_probe_pending: false,
             redis_probe_result: None,
+            connection_ssh_preset: Default::default(),
             connection_ssh_enabled: false,
             connection_ssh_host: TextEdit::new(String::new()),
             connection_ssh_port: TextEdit::new(String::from("22")),
@@ -970,6 +1126,7 @@ impl Default for AppState {
             bound_table: None,
             bound_structure: None,
             structures: std::collections::BTreeMap::new(),
+            native_index_dialog: Default::default(),
             connected_fk_actions: None,
             widget_bars_generation: 0,
             native_legacy_report_runs: Default::default(),
@@ -1018,6 +1175,13 @@ impl Default for AppState {
             native_sync_child_lifetime: None,
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             backup_window: None,
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            restore_window: None,
+            restore_confirm: None,
+            restore_input: None,
+            restore_staging: None,
+            restore_result: None,
+            restore_confirm_epoch: 0,
             backup_window_vm: crate::views::BackupWindowVm::new(false),
             backup_window_edits: Default::default(),
             backup_window_pump: Default::default(),
@@ -1026,7 +1190,6 @@ impl Default for AppState {
             backup_window_job: None,
             backup_window_picker_open: false,
             backup_window_copied_at: None,
-            backup_window_log_seen: 0,
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
             backup_window_child_lifetime: None,
             native_tools_backup_open: false,
@@ -1091,6 +1254,10 @@ impl Default for AppState {
             workflow_chart_expanded: std::collections::BTreeSet::new(),
             workflow_chart_split: std::collections::BTreeSet::new(),
             workflow_chart_export_open: std::collections::BTreeSet::new(),
+            workflow_chart_axis_open: Default::default(),
+            workflow_chart_axes_collapsed: false,
+            workflow_chart_export_id: 0,
+            workflow_chart_image_export: None,
             workflow_panel_counter: 0,
             splitter_preview: None,
             running_close_request: None,
@@ -1098,6 +1265,9 @@ impl Default for AppState {
             running_close_outcome: None,
             running_close_sql_copied_until: None,
             ai_chat_open: false,
+            query_nl2sql: Default::default(),
+            query_error_diagnosis: Default::default(),
+            query_error_retry: Default::default(),
             ai_chat_panel: AiChatPanelState::new(String::new()),
             native_ai_profiles: Default::default(),
             ai_workflow_history: Default::default(),
@@ -1135,11 +1305,15 @@ pub struct WidgetBarsState {
 }
 
 /// A4: one step in the FK navigation breadcrumb trail.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FkBreadcrumb {
     pub label: String,
     pub table: String,
     pub page: u32,
     pub sort: Option<datazen_ui_api::ColumnSort>,
     pub filter: Option<datazen_ui_api::ColumnFilter>,
+    pub(crate) structured_filter: Vec<datazen_ui_api::FilterCondition>,
+    pub(crate) structured_logic: datazen_ui_api::FilterConnector,
+    pub(crate) bound: Option<datazen_ui_api::NativeStructureTarget>,
+    pub(crate) bound_filter: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
 }

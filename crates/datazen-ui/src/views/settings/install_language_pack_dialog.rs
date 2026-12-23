@@ -42,7 +42,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::i18n::t;
 use crate::ui::badge::Badge;
 use crate::ui::copyable::CopyableError;
-use crate::ui::dialog::{Dialog, focused_enter};
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::kit::kit;
 
 /// React `InstallStep`.
@@ -173,7 +173,10 @@ impl InstallLanguagePackDialogState {
 pub struct InstallLanguagePackDialog<'a, S: 'static> {
     state: &'a InstallLanguagePackDialogState,
     open: bool,
-    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+    #[cfg(any(
+        test,
+        all(target_os = "linux", feature = "native-settings-locale-render-witness")
+    ))]
     locale_witness: Option<super::view_locale::ViewLocale<'a>>,
     on_close: Option<Action<S>>,
     on_pick: Option<Action<S>>,
@@ -184,19 +187,35 @@ pub struct InstallLanguagePackDialog<'a, S: 'static> {
 type Action<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 fn control<S: 'static>(
-    k: &Kit, key: &str, label: &str, variant: ButtonVariant, disabled: bool, action: Option<Action<S>>,
+    k: &Kit,
+    key: &str,
+    label: &str,
+    variant: ButtonVariant,
+    disabled: bool,
+    action: Option<Action<S>>,
 ) -> El {
     let label_text = label.to_owned();
     let mut button = Button::new(label)
-        .variant(variant).control_size(ControlSize::Large).disabled(disabled)
+        .variant(variant)
+        .control_size(ControlSize::Large)
+        .disabled(disabled)
         .label_with(move |_, ink| {
-            text(label_text).font(TextStyle::new(13.0, 600.0).lh(20.0)).color(ink)
+            text(label_text)
+                .font(TextStyle::new(13.0, 600.0).lh(20.0))
+                .color(ink)
         })
-        .build(k).key(key).h(36.0).px(18.0).radius(9.0);
+        .build(k)
+        .key(key)
+        .h(36.0)
+        .px(18.0)
+        .radius(9.0);
     if let Some(action) = action.filter(|_| !disabled) {
         let press = action.clone();
-        button = focused_enter(button.on_press_tx(move |s, tx| press(s, tx)), key.to_owned(),
-            move |s, tx| action(s, tx));
+        button = focused_enter(
+            button.on_press_tx(move |s, tx| press(s, tx)),
+            key.to_owned(),
+            move |s, tx| action(s, tx),
+        );
     }
     button
 }
@@ -204,14 +223,28 @@ fn control<S: 'static>(
 impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
     pub fn new(state: &'a InstallLanguagePackDialogState, open: bool) -> Self {
         Self {
-            state, open, on_close: None, on_pick: None, on_back: None, on_install: None,
-            #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+            state,
+            open,
+            on_close: None,
+            on_pick: None,
+            on_back: None,
+            on_install: None,
+            #[cfg(any(
+                test,
+                all(target_os = "linux", feature = "native-settings-locale-render-witness")
+            ))]
             locale_witness: None,
         }
     }
 
-    #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
-    pub(super) fn with_locale_witness(mut self, locale: super::view_locale::ViewLocale<'a>) -> Self {
+    #[cfg(any(
+        test,
+        all(target_os = "linux", feature = "native-settings-locale-render-witness")
+    ))]
+    pub(super) fn with_locale_witness(
+        mut self,
+        locale: super::view_locale::ViewLocale<'a>,
+    ) -> Self {
         self.locale_witness = Some(locale);
         self
     }
@@ -268,35 +301,66 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
         let k = &appearance;
         let state = self.state;
 
-        let mut dialog = Dialog::new("install-language-pack-dialog", t("settings.languagePacks.install.title"))
-            .open(true).fit().body_max_height(400.0)
-            .header_pad((21.0, 18.0)).body_pad((21.0, 17.0))
-            .footer_pad((21.0, 12.0)).footer_height(61.0)
-            .description(t("settings.languagePacks.install.description"));
+        let mut dialog = Dialog::new(
+            "install-language-pack-dialog",
+            t("settings.languagePacks.install.title"),
+        )
+        .open(true)
+        .fit()
+        .body_max_height(400.0)
+        .header_pad((21.0, 18.0))
+        .body_pad((21.0, 17.0))
+        .footer_pad((21.0, 12.0))
+        .footer_height(61.0)
+        .description(t("settings.languagePacks.install.description"));
         let caption = TextStyle::new(12.0, 400.0).lh(16.0);
 
         // The body: the review step's manifest panel or the select
         // step's pick button + error.
-        if let Some(preview) = state.preview.as_ref().filter(|_| state.step == InstallStep::Review) {
+        if let Some(preview) = state
+            .preview
+            .as_ref()
+            .filter(|_| state.step == InstallStep::Review)
+        {
             let mut review = col().key("language-pack-review").w_full().gap(12.0);
             review = review.child(
-                row().key("language-pack-review-head").gap(8.0).center_y().flex_wrap()
-                    .child(text(preview.manifest.label.clone()).key("language-pack-review-name")
-                        .font(TextStyle::new(14.0, 500.0).lh(20.0)).color(k.c.text_base).wrap())
-                    .child(Badge::new("language-pack-review-code", &preview.manifest.code).build(dark))
-                    .child(Badge::new("language-pack-review-version", format!("v{}", preview.manifest.version)).build(dark))
+                row()
+                    .key("language-pack-review-head")
+                    .gap(8.0)
+                    .center_y()
+                    .flex_wrap()
+                    .child(
+                        text(preview.manifest.label.clone())
+                            .key("language-pack-review-name")
+                            .font(TextStyle::new(14.0, 500.0).lh(20.0))
+                            .color(k.c.text_base)
+                            .wrap(),
+                    )
+                    .child(
+                        Badge::new("language-pack-review-code", &preview.manifest.code).build(dark),
+                    )
+                    .child(
+                        Badge::new(
+                            "language-pack-review-version",
+                            format!("v{}", preview.manifest.version),
+                        )
+                        .build(dark),
+                    )
                     .child(
                         text(
                             t("settings.languagePacks.install.messages")
                                 .replace("{count}", &preview.message_count.to_string()),
                         )
-                        .font(caption).color(k.c.text_muted),
+                        .font(caption)
+                        .color(k.c.text_muted),
                     ),
             );
             if let Some(author) = &preview.manifest.author {
                 review = review.child(
                     text(t("settings.languagePacks.install.author").replace("{author}", author))
-                        .font(caption).color(k.c.text_muted).wrap(),
+                        .font(caption)
+                        .color(k.c.text_muted)
+                        .wrap(),
                 );
             }
             let mut domains = col().key("language-pack-review-domains").gap(6.0);
@@ -305,11 +369,17 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                     .font(TextStyle::new(12.0, 500.0).lh(16.0))
                     .color(k.c.text_muted),
             );
-            let mut badges = row().key("language-pack-review-domain-list").gap(6.0).flex_wrap();
+            let mut badges = row()
+                .key("language-pack-review-domain-list")
+                .gap(6.0)
+                .flex_wrap();
             for stat in &preview.domains {
                 badges = badges.child(
-                    Badge::new(format!("language-pack-domain-{}", stat.domain),
-                        format!("{} · {}", stat.domain, stat.message_count)).build(dark),
+                    Badge::new(
+                        format!("language-pack-domain-{}", stat.domain),
+                        format!("{} · {}", stat.domain, stat.message_count),
+                    )
+                    .build(dark),
                 );
             }
             domains = domains.child(badges);
@@ -328,9 +398,14 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             } else {
                 t("settings.languagePacks.install.pick")
             };
-            let mut select = col().w_full().gap(8.0)
-                .child(row().w_full().child(control(k, "language-pack-install-pick",
-                    label, ButtonVariant::Submit, state.inspecting || state.installing, self.on_pick)));
+            let mut select = col().w_full().gap(8.0).child(row().w_full().child(control(
+                k,
+                "language-pack-install-pick",
+                label,
+                ButtonVariant::Submit,
+                state.inspecting || state.installing,
+                self.on_pick,
+            )));
             if let Some(error) = &state.error {
                 select = select.child(
                     CopyableError::new("language-pack-install-error", error)
@@ -344,25 +419,47 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
 
         // The footer: review offers back + confirm; select offers cancel.
         if state.step == InstallStep::Review {
-            dialog = dialog.footer(control(k, "language-pack-install-back",
-                t("settings.languagePacks.install.back"), ButtonVariant::GhostMuted,
-                state.installing, self.on_back));
-            let can_install = state.preview.is_some()
-                && state.pick_token.is_some()
-                && !state.installing;
+            dialog = dialog.footer(control(
+                k,
+                "language-pack-install-back",
+                t("settings.languagePacks.install.back"),
+                ButtonVariant::GhostMuted,
+                state.installing,
+                self.on_back,
+            ));
+            let can_install =
+                state.preview.is_some() && state.pick_token.is_some() && !state.installing;
             let label = if state.installing {
                 t("settings.languagePacks.install.installing")
             } else {
                 t("settings.languagePacks.install.confirm")
             };
-            dialog = dialog.footer(control(k, "language-pack-install-confirm",
-                label, ButtonVariant::Submit, !can_install, self.on_install));
+            dialog = dialog.footer(control(
+                k,
+                "language-pack-install-confirm",
+                label,
+                ButtonVariant::Submit,
+                !can_install,
+                self.on_install,
+            ));
         } else {
             let cancel_label = t("common.cancel");
-            #[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
-            let cancel_label = self.locale_witness.as_ref().map_or(cancel_label, |locale| locale.label("common.cancel"));
-            dialog = dialog.footer(control(k, "install-language-pack-cancel",
-                cancel_label, ButtonVariant::GhostMuted, state.inspecting, self.on_close.clone()));
+            #[cfg(any(
+                test,
+                all(target_os = "linux", feature = "native-settings-locale-render-witness")
+            ))]
+            let cancel_label = self
+                .locale_witness
+                .as_ref()
+                .map_or(cancel_label, |locale| locale.label("common.cancel"));
+            dialog = dialog.footer(control(
+                k,
+                "install-language-pack-cancel",
+                cancel_label,
+                ButtonVariant::GhostMuted,
+                state.inspecting,
+                self.on_close.clone(),
+            ));
         }
 
         if let Some(on_close) = &self.on_close {

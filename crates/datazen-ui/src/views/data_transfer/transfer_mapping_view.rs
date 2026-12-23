@@ -94,10 +94,7 @@ impl TransferTableVm {
     pub fn auto_match_sources(&self, mappings: &[TransferColumnMapping]) -> Vec<String> {
         match &self.source_columns {
             Some(columns) => columns.clone(),
-            None => mappings
-                .iter()
-                .map(|m| m.source_column.clone())
-                .collect(),
+            None => mappings.iter().map(|m| m.source_column.clone()).collect(),
         }
     }
 }

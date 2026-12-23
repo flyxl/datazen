@@ -90,10 +90,16 @@ pub fn export_editor_settings(settings: &EditorSettings, exported_at: &str) -> S
         editor.insert("fontFamily".to_owned(), Value::String(value.clone()));
     }
     if let Some(value) = &settings.completion_quote_policy {
-        editor.insert("completionQuotePolicy".to_owned(), Value::String(value.clone()));
+        editor.insert(
+            "completionQuotePolicy".to_owned(),
+            Value::String(value.clone()),
+        );
     }
     if let Some(value) = settings.completion_include_table_prefix {
-        editor.insert("completionIncludeTablePrefix".to_owned(), Value::Bool(value));
+        editor.insert(
+            "completionIncludeTablePrefix".to_owned(),
+            Value::Bool(value),
+        );
     }
     if let Some(value) = &settings.keymap_preset {
         editor.insert("keymapPreset".to_owned(), Value::String(value.clone()));
@@ -105,7 +111,10 @@ pub fn export_editor_settings(settings: &EditorSettings, exported_at: &str) -> S
         editor.insert("sqlFormatOptions".to_owned(), Value::Object(value.clone()));
     }
     if let Some(value) = &settings.sql_execution_strategy {
-        editor.insert("sqlExecutionStrategy".to_owned(), Value::String(value.clone()));
+        editor.insert(
+            "sqlExecutionStrategy".to_owned(),
+            Value::String(value.clone()),
+        );
     }
 
     let snippets: Vec<Value> = settings
@@ -116,9 +125,15 @@ pub fn export_editor_settings(settings: &EditorSettings, exported_at: &str) -> S
             row.insert("id".to_owned(), Value::String(snippet.id.clone()));
             row.insert("prefix".to_owned(), Value::String(snippet.prefix.clone()));
             if let Some(description) = &snippet.description_key {
-                row.insert("descriptionKey".to_owned(), Value::String(description.clone()));
+                row.insert(
+                    "descriptionKey".to_owned(),
+                    Value::String(description.clone()),
+                );
             }
-            row.insert("template".to_owned(), Value::String(snippet.template.clone()));
+            row.insert(
+                "template".to_owned(),
+                Value::String(snippet.template.clone()),
+            );
             Value::Object(row)
         })
         .collect();
@@ -136,8 +151,8 @@ pub fn export_editor_settings(settings: &EditorSettings, exported_at: &str) -> S
 /// safe editor/snippet fields. Everything else is silently dropped.
 #[allow(dead_code)] // helper; remove with the settings view.
 pub fn import_editor_settings(json_str: &str) -> Result<EditorSettingsPatch, SettingsImportError> {
-    let parsed: Value = serde_json::from_str(json_str)
-        .map_err(|_| SettingsImportError::InvalidJson)?;
+    let parsed: Value =
+        serde_json::from_str(json_str).map_err(|_| SettingsImportError::InvalidJson)?;
     // React's guard is `!parsed || typeof parsed !== 'object'`: arrays pass
     // (`typeof [] === 'object'`, `![] === false`) and simply have no named
     // fields. null/false/0/string still fail, as an empty object cannot stand
@@ -155,7 +170,10 @@ pub fn import_editor_settings(json_str: &str) -> Result<EditorSettingsPatch, Set
 
     let mut patch = EditorSettingsPatch::default();
     if let Some(editor) = root.get("editor").and_then(Value::as_object) {
-        if let Some(value) = editor.get("completionIncludeTablePrefix").and_then(Value::as_bool) {
+        if let Some(value) = editor
+            .get("completionIncludeTablePrefix")
+            .and_then(Value::as_bool)
+        {
             patch.completion_include_table_prefix = Some(value);
         }
         if let Some(value) = editor.get("fontSize").and_then(Value::as_number) {

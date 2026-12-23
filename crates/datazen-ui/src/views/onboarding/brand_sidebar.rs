@@ -64,9 +64,7 @@ use rune::{col, icon, row, text, Color, El, TextStyle};
 use rune_kit::Kit;
 
 use crate::i18n::t;
-use crate::icons::{
-    ICON_CONNECTIONS, ICON_DASHBOARDS, ICON_DOWNLOAD, ICON_SPARKLES,
-};
+use crate::icons::{ICON_CONNECTIONS, ICON_DASHBOARDS, ICON_DOWNLOAD, ICON_SPARKLES};
 use crate::ui::kit::kit;
 use crate::ui::palette;
 
@@ -106,7 +104,10 @@ impl BrandSidebar {
     /// React's `useState('…')` start.
     #[allow(dead_code)] // reusable port; wired by the onboarding wizard track
     pub fn new() -> Self {
-        Self { version: "…".to_owned(), width: None }
+        Self {
+            version: "…".to_owned(),
+            width: None,
+        }
     }
 
     /// The host-delivered app version (`hostSettings.getAppVersion()`).
@@ -129,9 +130,21 @@ impl BrandSidebar {
         let padding = if width < 240.0 { 16.0 } else { ASIDE_PAD_X };
 
         let features = [
-            (&ICON_DOWNLOAD, "onboarding.sidebar.importTitle", "onboarding.sidebar.importDesc"),
-            (&ICON_SPARKLES, "onboarding.sidebar.aiTitle", "onboarding.sidebar.aiDesc"),
-            (&ICON_DASHBOARDS, "onboarding.sidebar.dashboardTitle", "onboarding.sidebar.dashboardDesc"),
+            (
+                &ICON_DOWNLOAD,
+                "onboarding.sidebar.importTitle",
+                "onboarding.sidebar.importDesc",
+            ),
+            (
+                &ICON_SPARKLES,
+                "onboarding.sidebar.aiTitle",
+                "onboarding.sidebar.aiDesc",
+            ),
+            (
+                &ICON_DASHBOARDS,
+                "onboarding.sidebar.dashboardTitle",
+                "onboarding.sidebar.dashboardDesc",
+            ),
         ];
 
         col()
@@ -144,7 +157,10 @@ impl BrandSidebar {
             .radial_gradient(
                 [0.0, 0.0],
                 [width * 1.2, 504.0], // 120% / 70% of the standard viewport
-                &[(0.0, palette::brand_sidebar_radial_tint()), (0.55, Color::TRANSPARENT)],
+                &[
+                    (0.0, palette::brand_sidebar_radial_tint()),
+                    (0.55, Color::TRANSPARENT),
+                ],
             )
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base) // border-r border-edge
             .px(padding) // WIZARD_ASIDE_PX_CLASS
@@ -268,7 +284,8 @@ fn feature_item(
                 text(t(desc_key).to_owned())
                     .key(format!("onboarding-sidebar-feature-{index}-desc"))
                     .font(TextStyle::new(12.0, 400.0).lh(19.5)) // text-xs leading-relaxed
-                    .mt(1.0).wrap() // React mt-px
+                    .mt(1.0)
+                    .wrap() // React mt-px
                     .color(k.c.text_faint),
             ),
     )

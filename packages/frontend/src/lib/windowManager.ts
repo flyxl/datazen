@@ -70,8 +70,8 @@ export function openNewConnectionDialog(editId?: string, defaultGroup?: string) 
 
 // ── Singleton windows ───────────────────────────────────────────────
 
-export function openDataSyncWindow(prefill?: MigrationWindowPrefill) {
-  requirePlatform().windows.openSingletonWindow('data-sync-singleton', {
+export function openDataSyncWindow(prefill?: MigrationWindowPrefill): Promise<void> {
+  return requirePlatform().windows.openSingletonWindow('data-sync-singleton', {
     params: buildMigrationWindowUrlParams('data-sync', prefill),
     width: 1000,
     height: 700,
@@ -81,8 +81,8 @@ export function openDataSyncWindow(prefill?: MigrationWindowPrefill) {
   });
 }
 
-export function openDataTransferWindow(prefill?: MigrationWindowPrefill) {
-  requirePlatform().windows.openSingletonWindow('data-transfer-singleton', {
+export function openDataTransferWindow(prefill?: MigrationWindowPrefill): Promise<void> {
+  return requirePlatform().windows.openSingletonWindow('data-transfer-singleton', {
     params: buildMigrationWindowUrlParams('data-transfer', prefill),
     width: 1000,
     height: 720,
@@ -92,8 +92,8 @@ export function openDataTransferWindow(prefill?: MigrationWindowPrefill) {
   });
 }
 
-export function openSchemaDiffWindow(prefill?: MigrationWindowPrefill) {
-  requirePlatform().windows.openSingletonWindow('schema-diff-singleton', {
+export function openSchemaDiffWindow(prefill?: MigrationWindowPrefill): Promise<void> {
+  return requirePlatform().windows.openSingletonWindow('schema-diff-singleton', {
     params: buildMigrationWindowUrlParams('schema-diff', prefill),
     width: 900,
     height: 640,
@@ -106,10 +106,10 @@ export function openSchemaDiffWindow(prefill?: MigrationWindowPrefill) {
 export function openBackupWindow(
   mode: 'backup' | 'restore' = 'backup',
   prefill?: { connectionId?: string; database?: string },
-) {
+): Promise<void> {
   const restore = mode === 'restore';
   // URL param `connectionId` = persistent config connection id.
-  requirePlatform().windows.openSingletonWindow(
+  return requirePlatform().windows.openSingletonWindow(
     restore ? 'backup-restore-singleton' : 'backup-singleton',
     {
       params: {

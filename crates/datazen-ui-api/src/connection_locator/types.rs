@@ -1,5 +1,5 @@
-use crate::connection_types::{ConnectionConfig, DatabaseObject, TableInfo};
 use crate::build_editor_schema::SqlNamespace;
+use crate::connection_types::{ConnectionConfig, DatabaseObject, TableInfo};
 
 pub const RECENT_CONNECTION_LIMIT: usize = 5;
 pub const RECENT_GROUP_KEY: &str = "__recent__";
@@ -110,11 +110,17 @@ pub struct ConnectionLocatorUsageState {
 
 impl ConnectionLocatorUsageState {
     pub fn active(&self, id: &str) -> Option<&ActiveConnectionSlice> {
-        self.active_connections.iter().find(|(key, _)| key == id).map(|(_, value)| value)
+        self.active_connections
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, value)| value)
     }
 
     pub fn schema(&self, session_id: &str) -> Option<&SchemaSlice> {
-        self.schemas.iter().find(|(key, _)| key == session_id).map(|(_, value)| value)
+        self.schemas
+            .iter()
+            .find(|(key, _)| key == session_id)
+            .map(|(_, value)| value)
     }
 }
 
@@ -131,5 +137,8 @@ pub struct ExpandKey {
 }
 
 pub(crate) fn get<'a, V>(entries: &'a [(String, V)], key: &str) -> Option<&'a V> {
-    entries.iter().find(|(entry_key, _)| entry_key == key).map(|(_, value)| value)
+    entries
+        .iter()
+        .find(|(entry_key, _)| entry_key == key)
+        .map(|(_, value)| value)
 }

@@ -42,7 +42,9 @@ pub struct EditorMetadataSnapshot {
 #[allow(dead_code)] // T032 reusable API: remove once a SQL editor / VQB consumer lands.
 impl EditorMetadataSnapshot {
     /// Snapshot entries (the React `ReadonlyMap`).
-    pub fn relations(&self) -> &std::collections::BTreeMap<EditorRelationKey, EditorRelationMetadata> {
+    pub fn relations(
+        &self,
+    ) -> &std::collections::BTreeMap<EditorRelationKey, EditorRelationMetadata> {
         &self.relations
     }
 

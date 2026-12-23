@@ -158,11 +158,7 @@ pub struct CellRendererVm {
 #[allow(dead_code)] // Consumers: GridCell lands in a later task.
 impl CellRendererVm {
     /// A cell with React's defaults: nullable, not editing, no plan.
-    pub fn new(
-        key: impl Into<String>,
-        column_name: impl Into<String>,
-        value: Value,
-    ) -> Self {
+    pub fn new(key: impl Into<String>, column_name: impl Into<String>, value: Value) -> Self {
         Self {
             key: key.into(),
             column_name: column_name.into(),

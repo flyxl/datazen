@@ -46,8 +46,14 @@ pub enum CreateDialogKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdminCreateAction {
     Close,
-    Execute { kind: CreateDialogKind, name: String },
-    Created { kind: CreateDialogKind, name: String },
+    Execute {
+        kind: CreateDialogKind,
+        name: String,
+    },
+    Created {
+        kind: CreateDialogKind,
+        name: String,
+    },
 }
 
 /// The three `useState` values of `AdminCreateDialog`.
@@ -92,7 +98,10 @@ impl AdminCreateState {
                 let name = self.name.text.trim().to_owned();
                 self.reset();
                 vec![
-                    AdminCreateAction::Created { kind, name: name.clone() },
+                    AdminCreateAction::Created {
+                        kind,
+                        name: name.clone(),
+                    },
                     AdminCreateAction::Close,
                 ]
             }
@@ -236,7 +245,16 @@ pub fn build<S: 'static>(
     let enter = submit.clone();
     field = field.on_submit(move |s: &mut S, _tx: &mut rune::Tx| enter(s));
     let field_el = field.build(dark);
-    render::<S>(state, spec, field_el, None, Rc::new(submit), on_action, dark, layer);
+    render::<S>(
+        state,
+        spec,
+        field_el,
+        None,
+        Rc::new(submit),
+        on_action,
+        dark,
+        layer,
+    );
 }
 
 /// Snapshot entry point for the T223 dialog slot: the host there has no form
@@ -257,7 +275,13 @@ pub fn build_snapshot<S: 'static>(
         let name = state.name.text.trim().to_owned();
         move |s: &mut S| {
             if let Some(callback) = &on_action {
-                callback(s, AdminCreateAction::Execute { kind, name: name.clone() });
+                callback(
+                    s,
+                    AdminCreateAction::Execute {
+                        kind,
+                        name: name.clone(),
+                    },
+                );
             }
         }
     };
@@ -269,5 +293,14 @@ pub fn build_snapshot<S: 'static>(
         .label(t(spec.name_label_key))
         .disabled(true)
         .build(dark);
-    render::<S>(state, spec, field_el, context, Rc::new(submit), on_action, dark, layer);
+    render::<S>(
+        state,
+        spec,
+        field_el,
+        context,
+        Rc::new(submit),
+        on_action,
+        dark,
+        layer,
+    );
 }

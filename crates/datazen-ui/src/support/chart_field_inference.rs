@@ -249,11 +249,7 @@ pub fn js_string(value: &ChartValue) -> String {
         ChartValue::Bool(flag) => flag.to_string(),
         ChartValue::Number(number) => js_number_text(*number),
         ChartValue::String(text) => text.clone(),
-        ChartValue::Array(items) => items
-            .iter()
-            .map(js_string)
-            .collect::<Vec<_>>()
-            .join(","),
+        ChartValue::Array(items) => items.iter().map(js_string).collect::<Vec<_>>().join(","),
         ChartValue::Object => "[object Object]".to_owned(),
     }
 }
@@ -304,7 +300,10 @@ fn significand_from_debug(abs: f64) -> Option<(String, i32)> {
 fn normalize_debug(dbg: &str) -> Option<(String, i32)> {
     if let Some((mantissa, exponent)) = dbg.split_once(['e', 'E']) {
         let mut exp: i32 = exponent.parse().ok()?;
-        let digits: String = mantissa.chars().filter(|ch| *ch != '.' && *ch != '+').collect();
+        let digits: String = mantissa
+            .chars()
+            .filter(|ch| *ch != '.' && *ch != '+')
+            .collect();
         let lead = digits.len() - digits.trim_start_matches('0').len();
         let digits = digits.trim_start_matches('0');
         exp = exp.checked_sub(i32::try_from(lead).ok()?)?;
@@ -348,7 +347,10 @@ fn prefer_even_tie(abs: f64, sig: String, exp: i32) -> (String, i32) {
         if alt_text.parse::<f64>().ok().map(f64::to_bits) != Some(abs.to_bits()) {
             continue;
         }
-        match (scaled_distance(abs, &sig, exp), scaled_distance(abs, &alt, exp)) {
+        match (
+            scaled_distance(abs, &sig, exp),
+            scaled_distance(abs, &alt, exp),
+        ) {
             (Some(left), Some(right)) if left == right => return (alt, exp),
             _ => {}
         }
@@ -403,7 +405,12 @@ fn add_sig_digits(sig: &str, delta: i32) -> Option<String> {
             return None;
         }
     }
-    Some(digits.into_iter().map(|digit| char::from(b'0' + digit)).collect())
+    Some(
+        digits
+            .into_iter()
+            .map(|digit| char::from(b'0' + digit))
+            .collect(),
+    )
 }
 
 fn format_js_decimal(sig: &str, exp: i32) -> String {

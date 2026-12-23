@@ -36,13 +36,23 @@ impl SelectedDirectory {
         let current = open_exact(&self.path)?;
         let original = self.selected.metadata().ok()?;
         let refreshed = current.metadata().ok()?;
-        (original.dev() == refreshed.dev() && original.ino() == refreshed.ino())
-            .then_some(current)
+        (original.dev() == refreshed.dev() && original.ino() == refreshed.ino()).then_some(current)
     }
 }
 
 pub(super) fn open_exact(path: &Path) -> Option<File> {
-    if ["/run", "/proc", "/sys", "/dev"].iter().any(|root| path.starts_with(root)) {
+    let current = open_directory_path(path)?;
+    let metadata = current.metadata().ok()?;
+    // Durable context access keeps the narrow private-user cohort.
+    (metadata.uid() == rustix::process::geteuid().as_raw() && metadata.mode() & 0o7777 == 0o700)
+        .then_some(current)
+}
+
+fn open_directory_path(path: &Path) -> Option<File> {
+    if ["/run", "/proc", "/sys", "/dev"]
+        .iter()
+        .any(|root| path.starts_with(root))
+    {
         return None;
     }
     let bytes = path.as_os_str().as_bytes();
@@ -57,11 +67,7 @@ pub(super) fn open_exact(path: &Path) -> Option<File> {
         }
         current = File::from(openat(&current, OsStr::from_bytes(name), DIR, Mode::empty()).ok()?);
     }
-    let metadata = current.metadata().ok()?;
-    // Narrow private-user cohort, not arbitrary shared/symlinked paths.
-    (metadata.uid() == rustix::process::geteuid().as_raw()
-        && metadata.mode() & 0o7777 == 0o700)
-        .then_some(current)
+    Some(current)
 }
 
 #[cfg(test)]
@@ -72,13 +78,19 @@ mod tests {
         let fixture = tempfile::tempdir().unwrap();
         let path = fixture.path().canonicalize().unwrap().join("target");
         use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
         let live = SelectedDirectory::capture(path.clone()).unwrap();
         assert!(live.revalidate().is_some());
         assert!(SelectedDirectory::capture(path.join("..")).is_none());
         assert!(SelectedDirectory::capture("relative".into()).is_none());
         std::fs::rename(&path, path.with_extension("old")).unwrap();
-        std::fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
         assert!(live.revalidate().is_none());
     }
 }

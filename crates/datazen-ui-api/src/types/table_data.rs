@@ -119,13 +119,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     #[test]
@@ -182,7 +180,10 @@ mod tests {
 
     #[test]
     fn a_sort_condition_pins_its_two_fields() {
-        let condition = SortCondition { column: "id".into(), descending: true };
+        let condition = SortCondition {
+            column: "id".into(),
+            descending: true,
+        };
         assert_eq!(
             encode(&condition),
             serde_json::json!({ "column": "id", "descending": true })

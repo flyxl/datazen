@@ -28,9 +28,9 @@
 //!   请先启用该插件 (`settings.ai.toolsPluginDisabled`) and its row is
 //!   disabled (the value still displays). The workflow hint is
 //!   `description || id`.
-//! - `SectionTitle`/`ToggleRow` (settingsUi.tsx, T399) stand in as in
-//!   T172: the 13/600 muted title with the tooltip hint, kit
-//!   [`Checkbox`] rows with label + description.
+//! - `SectionTitle`/`ToggleRow` (settingsUi.tsx, T399) are reused: the
+//!   13/600 muted title with tooltip hint and the shared switch row with
+//!   the workflow/plugin description in its hint.
 //!
 //! Known deltas: `uppercase tracking-wide` renders without case or
 //! tracking (the zh-CN strings carry no case); the card's border/spacing
@@ -47,20 +47,19 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, tok, El};
-use rune_kit::{ControlSize, Kit};
+use rune::{col, icon, row, text, El, TextStyle};
+use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::icons::{ICON_BOT, ICON_WORKFLOWS};
 use crate::ui::kit::kit;
-use crate::ui::toggle::Checkbox;
-use crate::ui::tooltip::Tooltip;
 use crate::views::settings::ai_settings_section::section_title;
+use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
 
 /// One bridge-eligible wapp row (the `WappSummary` fields this section
 /// reads: the manifest's AI tools decide eligibility, `enabled` decides
 /// whether the row can toggle).
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeWappVm {
     pub id: String,
     pub name: String,
@@ -70,7 +69,7 @@ pub struct BridgeWappVm {
 
 /// One declared AI tool (`WappAiToolSummary`'s name + readOnly — the
 /// hint's currency).
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeAiToolVm {
     pub name: String,
     pub read_only: bool,
@@ -78,7 +77,7 @@ pub struct BridgeAiToolVm {
 
 /// One workflow row (`WorkflowListItem`'s id/name/description — the
 /// section's whole read of it).
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeWorkflowVm {
     pub id: String,
     pub name: String,
@@ -88,7 +87,11 @@ pub struct BridgeWorkflowVm {
 /// The toggle's set logic: enable = remove-then-append (deduped, the id
 /// moves to the end), disable = remove.
 pub fn toggle_tool_id(ids: &[String], id: &str, enabled: bool) -> Vec<String> {
-    let mut next: Vec<String> = ids.iter().filter(|existing| existing.as_str() != id).cloned().collect();
+    let mut next: Vec<String> = ids
+        .iter()
+        .filter(|existing| existing.as_str() != id)
+        .cloned()
+        .collect();
     if enabled {
         next.push(id.to_owned());
     }
@@ -166,20 +169,14 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
 
     /// A plugin switch's press (the host applies [`toggle_tool_id`] to
     /// `aiPluginToolIds`).
-    pub fn on_toggle_plugin(
-        mut self,
-        f: impl Fn(&mut S, String, bool) + 'static,
-    ) -> Self {
+    pub fn on_toggle_plugin(mut self, f: impl Fn(&mut S, String, bool) + 'static) -> Self {
         self.on_toggle_plugin = Some(Rc::new(f));
         self
     }
 
     /// A workflow switch's press (the host applies [`toggle_tool_id`] to
     /// `aiWorkflowToolIds`).
-    pub fn on_toggle_workflow(
-        mut self,
-        f: impl Fn(&mut S, String, bool) + 'static,
-    ) -> Self {
+    pub fn on_toggle_workflow(mut self, f: impl Fn(&mut S, String, bool) + 'static) -> Self {
         self.on_toggle_workflow = Some(Rc::new(f));
         self
     }
@@ -189,8 +186,11 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
         let k = kit(dark);
         let key = self.key;
 
-        let mut section =
-            col().key(key.to_owned()).w_full().gap(16.0).child(section_title(
+        let mut section = col()
+            .key(key.to_owned())
+            .w_full()
+            .gap(16.0)
+            .child(section_title(
                 &k,
                 layer,
                 format!("{key}-title"),
@@ -198,7 +198,15 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 t("settings.ai.toolsHint"),
             ));
 
-        let mut card = col().key(format!("{key}-card")).w_full().gap(12.0).px(16.0).py(16.0);
+        let mut card = col()
+            .key(format!("{key}-card"))
+            .w_full()
+            .gap(12.0)
+            .px(16.0)
+            .py(16.0)
+            .radius(k.radius.xl)
+            .border(1.0, k.c.border_base)
+            .fill(k.c.surface_base);
 
         // -- Plugins --
         card = card.child(
@@ -210,17 +218,20 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 .child(icon(&ICON_BOT, 14.0).color(k.c.text_muted))
                 .child(
                     text(t("settings.ai.toolsPlugins").to_owned())
-                        .font(tok::type_::LABEL)
+                        .font(TextStyle::new(12.0, 500.0).lh(16.0))
                         .color(k.c.text_muted),
                 ),
         );
 
-        let bridge_plugins: Vec<&BridgeWappVm> =
-            self.wapps.iter().filter(|wapp| !wapp.ai_tools.is_empty()).collect();
+        let bridge_plugins: Vec<&BridgeWappVm> = self
+            .wapps
+            .iter()
+            .filter(|wapp| !wapp.ai_tools.is_empty())
+            .collect();
         if bridge_plugins.is_empty() {
             card = card.child(
                 text(t("settings.ai.toolsNoPlugins").to_owned())
-                    .font(tok::type_::LABEL)
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
                     .color(k.c.text_muted)
                     .key(format!("{key}-plugins-empty")),
             );
@@ -243,16 +254,24 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 } else {
                     t("settings.ai.toolsPluginDisabled").to_owned()
                 };
-                let mut row_el = Checkbox::new(format!("ai-plugin-tool-{}", wapp.id), enabled)
-                    .label(wapp.name.clone())
-                    .description(hint)
-                    .disabled(!wapp.enabled);
-                if let Some(on_toggle) = &self.on_toggle_plugin {
-                    let on_toggle = Rc::clone(on_toggle);
-                    let id = wapp.id.clone();
-                    row_el = row_el.on_toggle(move |s: &mut S| on_toggle(s, id.clone(), !enabled));
-                }
-                card = card.child(row_el.build(&k));
+                let on_toggle = self.on_toggle_plugin.as_ref().map(Rc::clone);
+                let id = wapp.id.clone();
+                card = card.child(toggle_row::<S>(
+                    &k,
+                    layer,
+                    ToggleRowSpec {
+                        key: format!("ai-plugin-tool-{}", wapp.id),
+                        label: &wapp.name,
+                        hint: Some(&hint),
+                        checked: enabled,
+                        disabled: !wapp.enabled,
+                    },
+                    Rc::new(move |state, next| {
+                        if let Some(on_toggle) = &on_toggle {
+                            on_toggle(state, id.clone(), next);
+                        }
+                    }),
+                ));
             }
         }
 
@@ -263,12 +282,12 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .pt(12.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+                .pt(13.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base.alpha(0.6))
                 .child(icon(&ICON_WORKFLOWS, 14.0).color(k.c.text_muted))
                 .child(
                     text(t("settings.ai.toolsWorkflows").to_owned())
-                        .font(tok::type_::LABEL)
+                        .font(TextStyle::new(12.0, 500.0).lh(16.0))
                         .color(k.c.text_muted),
                 ),
         );
@@ -276,7 +295,7 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
         if let Some(error) = &self.state.workflow_error {
             card = card.child(
                 text(error.clone())
-                    .font(tok::type_::LABEL)
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
                     .color(k.c.danger.fg)
                     .selectable(true)
                     .key(format!("{key}-error")),
@@ -285,7 +304,7 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
         if self.state.workflows.is_empty() && self.state.workflow_error.is_none() {
             card = card.child(
                 text(t("settings.ai.toolsNoWorkflows").to_owned())
-                    .font(tok::type_::LABEL)
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
                     .color(k.c.text_muted)
                     .key(format!("{key}-workflows-empty")),
             );
@@ -297,15 +316,24 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 } else {
                     workflow.description.clone()
                 };
-                let mut row_el = Checkbox::new(format!("ai-workflow-tool-{}", workflow.id), enabled)
-                    .label(workflow.name.clone())
-                    .description(hint);
-                if let Some(on_toggle) = &self.on_toggle_workflow {
-                    let on_toggle = Rc::clone(on_toggle);
-                    let id = workflow.id.clone();
-                    row_el = row_el.on_toggle(move |s: &mut S| on_toggle(s, id.clone(), !enabled));
-                }
-                card = card.child(row_el.build(&k));
+                let on_toggle = self.on_toggle_workflow.as_ref().map(Rc::clone);
+                let id = workflow.id.clone();
+                card = card.child(toggle_row::<S>(
+                    &k,
+                    layer,
+                    ToggleRowSpec {
+                        key: format!("ai-workflow-tool-{}", workflow.id),
+                        label: &workflow.name,
+                        hint: Some(&hint),
+                        checked: enabled,
+                        disabled: false,
+                    },
+                    Rc::new(move |state, next| {
+                        if let Some(on_toggle) = &on_toggle {
+                            on_toggle(state, id.clone(), next);
+                        }
+                    }),
+                ));
             }
         }
 

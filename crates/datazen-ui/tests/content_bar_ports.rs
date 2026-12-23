@@ -6,6 +6,7 @@
 
 use rune::{col, tok, Cx, El, Env, Runtime};
 
+use datazen_ui::i18n::t;
 use datazen_ui::views::content_status_bar::{
     build as build_status_bar, format_row_count, CountStrategy, StatusBarVm,
 };
@@ -13,7 +14,6 @@ use datazen_ui::views::content_toolbar::{
     content_toolbar_expanded_min_width, estimate_expanded_toolbar_width, ContentToolbar,
     ContentToolbarVm, KvPanelState, TOOLBAR_HEIGHT,
 };
-use datazen_ui::i18n::t;
 
 const TOOLBAR: &str = "content-toolbar";
 const STATUS: &str = "content-status-bar";
@@ -135,6 +135,7 @@ fn all_actions() -> ContentToolbarVm {
             selected_key: Some("user:42".to_owned()),
         }),
         compact: true,
+        catalog_view_dark: None,
         title: "Workspace".to_owned(),
         new_query_label: t("common.newQuery").to_owned(),
         new_query_aria: t("common.newQuery").to_owned(),
@@ -164,7 +165,10 @@ fn toolbar_mounts_every_react_testid_key_when_all_flags_are_on() {
     ] {
         assert!(has_key(&rt, key), "React toolbar key mounted: {key}");
     }
-    assert!((element(&rt, TOOLBAR).rect[3] - TOOLBAR_HEIGHT).abs() < 1.0, "48pt band");
+    assert!(
+        (element(&rt, TOOLBAR).rect[3] - TOOLBAR_HEIGHT).abs() < 1.0,
+        "48pt band"
+    );
     assert_eq!(element(&rt, TOOLBAR).role, "toolbar");
 }
 
@@ -175,7 +179,10 @@ fn toolbar_ai_button_follows_the_kv_panel_state_machine() {
     probe.toolbar.show_ai = true;
     probe.toolbar.kv_panel = None;
     let rt = runtime(probe, (960.0, 640.0));
-    assert!(has_key(&rt, "conn-toolbar-ai"), "relational keeps the AI button");
+    assert!(
+        has_key(&rt, "conn-toolbar-ai"),
+        "relational keeps the AI button"
+    );
 
     // KV panel without a selected key: no affordance at all.
     let mut probe = Probe::default();
@@ -204,7 +211,10 @@ fn toolbar_ai_button_follows_the_kv_panel_state_machine() {
     assert!(has_key(&rt, "conn-toolbar-ai"), "keyed KV panel shows AI");
     let button = element(&rt, "conn-toolbar-ai");
     assert!(button.focusable, "AI button is enabled");
-    assert!(!has_key(&rt, "conn-toolbar-kv-context-bar"), "no KV slot here");
+    assert!(
+        !has_key(&rt, "conn-toolbar-kv-context-bar"),
+        "no KV slot here"
+    );
 }
 
 #[test]
@@ -214,13 +224,19 @@ fn toolbar_conditional_actions_and_compact_labels_follow_react() {
     probe.toolbar.show_new_query = false;
     probe.toolbar.show_batch_export = true;
     let rt = runtime(probe, (960.0, 640.0));
-    assert!(!has_key(&rt, "conn-toolbar-export"), "batch export alone is not enough");
+    assert!(
+        !has_key(&rt, "conn-toolbar-export"),
+        "batch export alone is not enough"
+    );
 
     let mut probe = Probe::default();
     probe.toolbar.show_new_query = false;
     probe.toolbar.show_batch_export = true;
     let rt = runtime(probe, (960.0, 640.0));
-    assert!(!has_key(&rt, "conn-toolbar-export"), "no new query, no export");
+    assert!(
+        !has_key(&rt, "conn-toolbar-export"),
+        "no new query, no export"
+    );
 
     // showObjects mounts both objects and privileges.
     let mut probe = Probe::default();
@@ -233,7 +249,11 @@ fn toolbar_conditional_actions_and_compact_labels_follow_react() {
     let mut probe = Probe::default();
     probe.toolbar.compact = true;
     let rt = runtime(probe, (960.0, 640.0));
-    let labels: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let labels: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect();
     assert!(
         !labels.iter().any(|label| label == t("common.newQuery")),
         "compact toolbar has no expanded labels: {labels:?}"
@@ -241,7 +261,11 @@ fn toolbar_conditional_actions_and_compact_labels_follow_react() {
     let mut probe = Probe::default();
     probe.toolbar.compact = false;
     let rt = runtime(probe, (960.0, 640.0));
-    let labels: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let labels: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect();
     assert!(labels.iter().any(|label| label == t("common.newQuery")));
 }
 
@@ -263,7 +287,11 @@ fn toolbar_presses_reach_every_host_callback() {
         ("content-toolbar-detail-toggle", "detail"),
     ] {
         click(&mut rt, key);
-        assert_eq!(rt.state.actions.last().copied(), Some(action), "{key} reached its callback");
+        assert_eq!(
+            rt.state.actions.last().copied(),
+            Some(action),
+            "{key} reached its callback"
+        );
     }
     assert_eq!(rt.state.actions.len(), 9, "each action fired exactly once");
 }
@@ -279,12 +307,20 @@ fn expanded_min_width_follows_the_react_button_arithmetic() {
     let mut one = base.clone();
     one.show_new_query = true;
     let with_query = content_toolbar_expanded_min_width(&one);
-    assert_eq!(with_query - none, 96.0, "one left button adds one expanded width");
+    assert_eq!(
+        with_query - none,
+        96.0,
+        "one left button adds one expanded width"
+    );
 
     let mut objects = base.clone();
     objects.show_objects = true;
     let with_objects = content_toolbar_expanded_min_width(&objects);
-    assert_eq!(with_objects - none, 2.0 * 96.0 + 8.0, "objects counts as two buttons");
+    assert_eq!(
+        with_objects - none,
+        2.0 * 96.0 + 8.0,
+        "objects counts as two buttons"
+    );
 
     let mut detail = base.clone();
     detail.detail_panel_applicable = true;
@@ -317,16 +353,27 @@ fn row_count_text_never_turns_unknown_into_zero() {
         total_rows: rows,
         ..Default::default()
     };
-    assert_eq!(vm(CountStrategy::Unsupported, 99).row_count_text(), Some(t("pagination.rowsUnknown").to_owned()));
+    assert_eq!(
+        vm(CountStrategy::Unsupported, 99).row_count_text(),
+        Some(t("pagination.rowsUnknown").to_owned())
+    );
     assert_eq!(
         vm(CountStrategy::Estimated, 1_200_000).row_count_text(),
-        Some(format!("{} {}", t("pagination.rowCountEstimated").replace("{count}", "1.2M"), t("connWin.rowCount")))
+        Some(format!(
+            "{} {}",
+            t("pagination.rowCountEstimated").replace("{count}", "1.2M"),
+            t("connWin.rowCount")
+        ))
     );
     assert_eq!(
         vm(CountStrategy::Exact, 1_234).row_count_text(),
         Some(format!("1,234 {}", t("connWin.rowCount")))
     );
-    assert_eq!(vm(CountStrategy::Exact, 0).row_count_text(), None, "zero rows shows nothing");
+    assert_eq!(
+        vm(CountStrategy::Exact, 0).row_count_text(),
+        None,
+        "zero rows shows nothing"
+    );
 }
 
 #[test]
@@ -354,7 +401,11 @@ fn status_bar_context_cluster_joins_only_present_facts() {
         total_rows: 0,
         ..Default::default()
     };
-    assert_eq!(sparse.context_text(), "orders", "empty parts are filtered out");
+    assert_eq!(
+        sparse.context_text(),
+        "orders",
+        "empty parts are filtered out"
+    );
 }
 
 #[test]
@@ -378,7 +429,10 @@ fn status_bar_shortcuts_follow_the_platform_modifier() {
         key_sep: "+".to_owned(),
         ..Default::default()
     };
-    assert!(other.shortcuts_text().starts_with("Ctrl+N "), "non-mac uses a separator");
+    assert!(
+        other.shortcuts_text().starts_with("Ctrl+N "),
+        "non-mac uses a separator"
+    );
     assert!(other.shortcuts_text().contains("Ctrl+W "));
 }
 
@@ -417,7 +471,10 @@ fn status_bar_keys_and_geometry_hold_at_both_sizes_in_both_themes() {
                 assert!(has_key(&rt, key), "key at {w}x{h} dark={dark}: {key}");
             }
             assert_eq!(element(&rt, STATUS).role, "status");
-            assert!((element(&rt, STATUS).rect[3] - 40.0).abs() < 1.0, "40pt status bar");
+            assert!(
+                (element(&rt, STATUS).rect[3] - 40.0).abs() < 1.0,
+                "40pt status bar"
+            );
             assert_eq!(
                 element(&rt, "status-connection-label").text.as_deref(),
                 Some(t("conn.connected"))

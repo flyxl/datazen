@@ -864,7 +864,7 @@ describe('DataSyncWindow wizard', () => {
       { sourceTable: 'users', targetTable: 'users', status: 'MATCHED' },
     ]);
     let resolveCompare: ((value: unknown) => void) | undefined;
-    compareDataSyncMock.mockImplementation(
+    compareDataSyncMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveCompare = resolve;
@@ -877,11 +877,31 @@ describe('DataSyncWindow wizard', () => {
     expect(screen.getByTestId('data-sync-window')).toHaveAttribute('data-sync-state', 'comparing');
     fireEvent.click(screen.getByTestId('data-sync-cancel'));
     await waitFor(() =>
-      expect(screen.getByTestId('data-sync-window')).toHaveAttribute('data-sync-state', 'compared'),
+      expect(screen.getByTestId('data-sync-window')).toHaveAttribute('data-sync-state', 'idle'),
     );
+    expect(screen.getByTestId('data-sync-objects-step')).toBeTruthy();
+    expect(screen.queryByTestId('data-sync-summary')).toBeNull();
     expect(cancelDataSyncMock).toHaveBeenCalled();
     expect(screen.getByTestId('data-sync-next')).not.toBeDisabled();
-    resolveCompare?.([]);
+    let resolveRetry: ((value: unknown) => void) | undefined;
+    compareDataSyncMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRetry = resolve;
+        }),
+    );
+    fireEvent.click(screen.getByTestId('data-sync-next'));
+    await waitFor(() => expect(resolveRetry).toBeDefined());
+    await act(async () => {
+      resolveCompare?.([]);
+    });
+    expect(screen.getByTestId('data-sync-window')).toHaveAttribute('data-sync-step', 'compare');
+    await act(async () => {
+      resolveRetry?.([
+        { sourceTable: 'users', targetTable: 'users', status: 'MATCHED', rows: [insertRow()] },
+      ]);
+    });
+    expect(await screen.findByTestId('data-sync-summary')).toBeTruthy();
   });
 
   it('keeps a completed no-change comparison reviewable without selecting a phantom row', async () => {
@@ -1201,8 +1221,7 @@ describe('DataSyncWindow wizard', () => {
     fireEvent.click(screen.getByTestId('data-sync-next'));
     fireEvent.click(await screen.findByTestId('data-sync-cancel'));
     await waitFor(() => expect(screen.queryByTestId('data-sync-cancel')).toBeNull());
-    fireEvent.click(screen.getByTestId('data-sync-next'));
-    await screen.findByTestId('data-sync-preview');
+    expect(screen.getByTestId('data-sync-objects-step')).toBeTruthy();
     expect(screen.queryByTestId('data-sync-start')).toBeNull();
     expect(screen.getByTestId('data-sync-window')).toHaveAttribute(
       'data-write-outcome-uncertain',
@@ -1210,8 +1229,6 @@ describe('DataSyncWindow wizard', () => {
     );
     expect(executeDataSyncMock).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByTestId('data-sync-back'));
-    fireEvent.click(screen.getByTestId('data-sync-back'));
     compareDataSyncMock.mockReset();
     compareDataSyncMock.mockResolvedValue([
       { sourceTable: 'users', targetTable: 'users', status: 'MATCHED', rows: [insertRow()] },

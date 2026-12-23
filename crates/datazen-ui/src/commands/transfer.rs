@@ -35,7 +35,7 @@
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 /// `TransferMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -493,10 +493,7 @@ pub fn get_profiles_request() -> (TransferMethod, Value) {
 
 /// `saveProfile(profile)`.
 pub fn save_profile_request(profile: &TransferProfile) -> (TransferMethod, Value) {
-    (
-        TransferMethod::SaveProfile,
-        json!({ "profile": profile }),
-    )
+    (TransferMethod::SaveProfile, json!({ "profile": profile }))
 }
 
 /// `deleteProfile(profileId)`.
@@ -599,11 +596,23 @@ mod tests {
 
     #[test]
     fn the_wire_names_are_the_legacy_commands() {
-        assert_eq!(TransferMethod::GetProfiles.wire_name(), "get_transfer_profiles");
-        assert_eq!(TransferMethod::PickSqlFile.wire_name(), "pick_data_transfer_sql_file");
-        assert_eq!(TransferMethod::ClassifyPair.wire_name(), "classify_transfer_pair");
+        assert_eq!(
+            TransferMethod::GetProfiles.wire_name(),
+            "get_transfer_profiles"
+        );
+        assert_eq!(
+            TransferMethod::PickSqlFile.wire_name(),
+            "pick_data_transfer_sql_file"
+        );
+        assert_eq!(
+            TransferMethod::ClassifyPair.wire_name(),
+            "classify_transfer_pair"
+        );
         assert_eq!(TransferMethod::Inspect.wire_name(), "inspect_data_transfer");
-        assert_eq!(TransferMethod::InspectSqlFile.wire_name(), "inspect_sql_file_transfer");
+        assert_eq!(
+            TransferMethod::InspectSqlFile.wire_name(),
+            "inspect_sql_file_transfer"
+        );
         assert_eq!(TransferMethod::Preview.wire_name(), "preview_data_transfer");
         assert_eq!(TransferMethod::Execute.wire_name(), "execute_data_transfer");
         assert_eq!(TransferMethod::Cancel.wire_name(), "cancel_data_transfer");
@@ -652,27 +661,14 @@ mod tests {
 
     #[test]
     fn the_explicit_null_call_sites_spell_null() {
-        let (_, payload) = inspect_request(
-            "s1",
-            "t1",
-            TransferMode::Data,
-            None,
-            None,
-            None,
-        );
+        let (_, payload) = inspect_request("s1", "t1", TransferMode::Data, None, None, None);
         assert_eq!(payload["sourceDatabase"], Value::Null);
         assert_eq!(payload["targetDatabase"], Value::Null);
         assert_eq!(payload["tables"], Value::Null);
         assert_eq!(payload["mode"], "data");
 
-        let (_, payload) = inspect_sql_file_request(
-            "s1",
-            TransferMode::Structure,
-            None,
-            None,
-            None,
-            None,
-        );
+        let (_, payload) =
+            inspect_sql_file_request("s1", TransferMode::Structure, None, None, None, None);
         assert_eq!(payload["sourceSchema"], Value::Null);
         assert_eq!(payload["targetDatabaseType"], Value::Null);
         // The SQL-file inspect has NO target session key at all.

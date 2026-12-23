@@ -25,8 +25,7 @@ pub const LINT_SOURCE: &str = "workflow-yaml";
 
 /// The one message this pass reports (React's literal): an opener that never
 /// met its closer.
-pub const UNCLOSED_PARAM_MESSAGE: &str =
-    "Unclosed parameter reference — missing \"}\"";
+pub const UNCLOSED_PARAM_MESSAGE: &str = "Unclosed parameter reference — missing \"}\"";
 
 /// One lint diagnostic: a byte range in the document plus the message leg.
 /// React's `Diagnostic` carries `severity`/`source` fields too; this pass
@@ -124,7 +123,10 @@ mod tests {
 
     #[test]
     fn accepts_balanced_references() {
-        assert_eq!(diag("sql: SELECT ${id} FROM t WHERE x=${name} AND y=${other}").len(), 0);
+        assert_eq!(
+            diag("sql: SELECT ${id} FROM t WHERE x=${name} AND y=${other}").len(),
+            0
+        );
     }
 
     #[test]

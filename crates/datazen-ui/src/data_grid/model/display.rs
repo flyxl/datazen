@@ -4,7 +4,9 @@ use super::{DataGrid, Selection};
 
 impl DataGrid {
     pub(in crate::data_grid) fn displayed_count(&self) -> u32 {
-        self.displayed.as_ref().map_or(self.cols, |columns| columns.len() as u32)
+        self.displayed
+            .as_ref()
+            .map_or(self.cols, |columns| columns.len() as u32)
     }
 
     pub(in crate::data_grid) fn displayed_raw(&self, position: u32) -> Option<u32> {
@@ -41,7 +43,8 @@ impl DataGrid {
     }
 
     pub(super) fn displayed_width(&self, position: u32) -> f32 {
-        self.displayed_raw(position).map_or(0.0, |raw| self.col_w(raw))
+        self.displayed_raw(position)
+            .map_or(0.0, |raw| self.col_w(raw))
     }
 
     pub(in crate::data_grid) fn is_primary_key(&self, column: &str) -> bool {
@@ -53,9 +56,12 @@ impl DataGrid {
     pub(in crate::data_grid) fn set_displayed_columns(&mut self, names: Option<&[String]>) -> bool {
         let next = names.map(|names| {
             let names: std::collections::HashSet<_> = names.iter().map(String::as_str).collect();
-            (0..self.cols).filter(|&raw| {
-                self.column_name(raw).is_some_and(|name| names.contains(name))
-            }).collect::<Vec<_>>()
+            (0..self.cols)
+                .filter(|&raw| {
+                    self.column_name(raw)
+                        .is_some_and(|name| names.contains(name))
+                })
+                .collect::<Vec<_>>()
         });
         if self.displayed == next {
             return false;
@@ -84,7 +90,11 @@ impl DataGrid {
     }
 
     pub(in crate::data_grid) fn projected_key_reveal(
-        &self, pinned: u32, gutter: f32, viewport: f32, current: f32,
+        &self,
+        pinned: u32,
+        gutter: f32,
+        viewport: f32,
+        current: f32,
     ) -> Option<f32> {
         if !self.is_projected() || viewport <= 0.0 {
             return None;
@@ -93,7 +103,11 @@ impl DataGrid {
         if position < pinned {
             return None;
         }
-        let visible_left = if pinned > 0 { gutter + self.x_of_col(pinned) } else { 0.0 };
+        let visible_left = if pinned > 0 {
+            gutter + self.x_of_col(pinned)
+        } else {
+            0.0
+        };
         let left = gutter + self.x_of_col(position);
         let right = left + self.displayed_width(position);
         if left < current + visible_left {

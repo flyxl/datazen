@@ -11,7 +11,7 @@ pub use hooks::{
 };
 pub use store::PanelResultEditStore;
 pub use types::{
-    grid_read_only_message_key, result_edit_key, GridReadOnlyReason, IdentityColumn,
-    PANEL_RESULT_EDIT_GAP, ResolveTicket, ResultEditabilityOptions, ResultOriginRequest,
-    ResultTableRef, ResultWritableError, ServerEditability, VerdictView,
+    grid_read_only_message_key, result_edit_key, GridReadOnlyReason, IdentityColumn, ResolveTicket,
+    ResultEditabilityOptions, ResultOriginRequest, ResultTableRef, ResultWritableError,
+    ServerEditability, VerdictView, PANEL_RESULT_EDIT_GAP,
 };

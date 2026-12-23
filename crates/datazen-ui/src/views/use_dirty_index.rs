@@ -124,7 +124,8 @@ pub fn dirty_cell_key(identity_key: &str, column_name: &str) -> String {
 pub fn values_equal(left: Option<&Value>, right: Option<&Value>) -> bool {
     let normalize = |value: Option<&Value>| value.cloned().unwrap_or(Value::Null);
     let (left, right) = (normalize(left), normalize(right));
-    serde_json::to_string(&left).unwrap_or_default() == serde_json::to_string(&right).unwrap_or_default()
+    serde_json::to_string(&left).unwrap_or_default()
+        == serde_json::to_string(&right).unwrap_or_default()
 }
 
 /// `JSON.stringify` for a string: escape quotes, backslashes and control
@@ -155,7 +156,9 @@ fn stable_serialize(value: &Value) -> Option<String> {
     match value {
         Value::Null => None,
         Value::Bool(value) => Some(value.to_string()),
-        Value::Number(value) if value.is_f64() && !value.as_f64().is_some_and(f64::is_finite) => None,
+        Value::Number(value) if value.is_f64() && !value.as_f64().is_some_and(f64::is_finite) => {
+            None
+        }
         Value::Number(value) => Some(value.to_string()),
         Value::String(value) => Some(json_string(value)),
         Value::Array(values) => {
@@ -216,7 +219,11 @@ fn duplicate_row_identity_keys(
             *counts.entry(row_identity_key(&identity)).or_insert(0) += 1;
         }
     }
-    counts.into_iter().filter(|(_, count)| *count > 1).map(|(key, _)| key).collect()
+    counts
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(key, _)| key)
+        .collect()
 }
 
 /// React `reallyChangedColumns`: a staged expression is a change even when its
@@ -294,8 +301,16 @@ fn row_entry(
             let expression = change.expression_values.get(column_name).cloned();
             DirtyCellVm {
                 column_name: column_name.clone(),
-                original: change.original_values.get(column_name).cloned().unwrap_or(Value::Null),
-                next: change.current_values.get(column_name).cloned().unwrap_or(Value::Null),
+                original: change
+                    .original_values
+                    .get(column_name)
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                next: change
+                    .current_values
+                    .get(column_name)
+                    .cloned()
+                    .unwrap_or(Value::Null),
                 expression,
             }
         })

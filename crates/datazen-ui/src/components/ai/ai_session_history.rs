@@ -73,8 +73,8 @@ use std::rc::Rc;
 use rune::{col, el, icon, row, text, El};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
-use crate::icons::{ICON_FILE_JSON, ICON_FILE_TEXT, ICON_PLUS, ICON_TRASH, ICON_X};
 use crate::i18n::t;
+use crate::icons::{ICON_FILE_JSON, ICON_FILE_TEXT, ICON_PLUS, ICON_TRASH, ICON_X};
 use crate::ui::kit::kit;
 
 /// React `max-h-56` on the list.
@@ -220,19 +220,13 @@ impl<S: 'static> AiSessionHistory<S> {
     }
 
     /// React `selectChatSession(id)` (the row press also closes).
-    pub fn on_select_session(
-        mut self,
-        f: impl Fn(&mut S, &str) + 'static,
-    ) -> Self {
+    pub fn on_select_session(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.on_select_session = Some(Rc::new(f));
         self
     }
 
     /// React `deleteChatSession(id)`.
-    pub fn on_delete_session(
-        mut self,
-        f: impl Fn(&mut S, &str) + 'static,
-    ) -> Self {
+    pub fn on_delete_session(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.on_delete_session = Some(Rc::new(f));
         self
     }
@@ -389,10 +383,12 @@ impl<S: 'static> AiSessionHistory<S> {
         if let Some(close) = self.on_close.clone() {
             button = button.on_press(move |s: &mut S| close(s));
         }
-        button
-            .build(k)
-            .key("ai-session-close")
-            .child(icon(&ICON_X, ICON_SIZE).key("ai-session-close-icon").color(k.c.text_muted).a11y_hidden())
+        button.build(k).key("ai-session-close").child(
+            icon(&ICON_X, ICON_SIZE)
+                .key("ai-session-close-icon")
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        )
     }
 
     /// One session row: the select button (two lines), the delete button,
@@ -411,7 +407,10 @@ impl<S: 'static> AiSessionHistory<S> {
             } else {
                 rune::Color::TRANSPARENT
             })
-            .child(el().key(format!("ai-session-row-{index}-id-{}", session.id)).a11y_hidden());
+            .child(
+                el().key(format!("ai-session-row-{index}-id-{}", session.id))
+                    .a11y_hidden(),
+            );
 
         // The select button: the primary + secondary lines. React's press
         // selects the session and closes the panel.

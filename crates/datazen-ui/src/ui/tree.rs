@@ -67,7 +67,9 @@ use std::borrow::Cow;
 use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, El, GrowthSpec, Icon, Key, KeyEvent, LoopSpec, ScrollSpec, Tx};
+use rune::{
+    col, el, icon, row, text, El, GrowthSpec, Icon, Key, KeyEvent, LoopSpec, ScrollSpec, Tx,
+};
 use rune_kit::{TreeKey, TreeModel, TreeRow, TreeStyle};
 
 use super::kit::kit;
@@ -94,13 +96,17 @@ fn last_seen_cursor(key: &str) -> Option<String> {
     TREE_LAST_SEEN_CURSOR.with(|m| m.borrow().get(key).cloned().flatten())
 }
 fn set_last_seen_cursor(key: &str, cursor: Option<String>) {
-    TREE_LAST_SEEN_CURSOR.with(|m| { m.borrow_mut().insert(key.to_owned(), cursor); });
+    TREE_LAST_SEEN_CURSOR.with(|m| {
+        m.borrow_mut().insert(key.to_owned(), cursor);
+    });
 }
 fn last_revealed_cursor(key: &str) -> Option<String> {
     TREE_LAST_REVEALED_CURSOR.with(|m| m.borrow().get(key).cloned().flatten())
 }
 fn set_last_revealed_cursor(key: &str, cursor: Option<String>) {
-    TREE_LAST_REVEALED_CURSOR.with(|m| { m.borrow_mut().insert(key.to_owned(), cursor); });
+    TREE_LAST_REVEALED_CURSOR.with(|m| {
+        m.borrow_mut().insert(key.to_owned(), cursor);
+    });
 }
 
 #[allow(dead_code)]
@@ -348,7 +354,8 @@ impl<S: 'static, T: 'static> DataTree<S, T> {
         let row_height = style.row_height;
         let viewport_key = format!("{key}-viewport");
 
-        let scroll_wired = read_scroll.is_some() && write_scroll.is_some() && read_viewport.is_some();
+        let scroll_wired =
+            read_scroll.is_some() && write_scroll.is_some() && read_viewport.is_some();
         let reveal_cursor = {
             let vp_key = viewport_key.clone();
             let track_key = key.clone();
@@ -356,9 +363,15 @@ impl<S: 'static, T: 'static> DataTree<S, T> {
             let read_scroll = read_scroll;
             let read_viewport = read_viewport;
             Rc::new(move |s: &mut S, tx: &mut Tx| -> bool {
-                let Some(read_vp) = read_viewport else { return false; };
-                let Some(read_sc) = read_scroll else { return false; };
-                let Some(write_sc) = &write_scroll else { return false; };
+                let Some(read_vp) = read_viewport else {
+                    return false;
+                };
+                let Some(read_sc) = read_scroll else {
+                    return false;
+                };
+                let Some(write_sc) = &write_scroll else {
+                    return false;
+                };
                 let viewport_h = read_vp(&*s);
                 if viewport_h <= 0.0 {
                     return false;
@@ -385,10 +398,14 @@ impl<S: 'static, T: 'static> DataTree<S, T> {
                 let cursor = get(s).cursor().map(str::to_owned);
                 match cursor {
                     None => {
-                        if last_revealed_cursor(&track_key).is_some() { set_last_revealed_cursor(&track_key, None); }
+                        if last_revealed_cursor(&track_key).is_some() {
+                            set_last_revealed_cursor(&track_key, None);
+                        }
                         false
                     }
-                    Some(c) if last_revealed_cursor(&track_key).as_deref() == Some(c.as_str()) => false,
+                    Some(c) if last_revealed_cursor(&track_key).as_deref() == Some(c.as_str()) => {
+                        false
+                    }
                     Some(_) => reveal(s, tx),
                 }
             })
@@ -493,8 +510,7 @@ impl<S: 'static, T: 'static> DataTree<S, T> {
             let track_key = key.clone();
             let reveal_beat = reveal_cursor.clone();
             Some(
-                el()
-                    .key(format!("{key}-cursor-heartbeat"))
+                el().key(format!("{key}-cursor-heartbeat"))
                     .absolute(0.0, 0.0)
                     .size(4.0, 4.0)
                     .a11y_hidden()

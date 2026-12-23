@@ -9,13 +9,34 @@ use super::strategy::{
 /// `PG_OPTIONS` (format-custom removed upstream: it requires pg_dump's
 /// binary format, not supported in-process).
 const PG_OPTIONS: &[BackupOption] = &[
-    BackupOption { id: "data-only", label: "--data-only" },
-    BackupOption { id: "clean", label: "--clean" },
-    BackupOption { id: "create", label: "--create" },
-    BackupOption { id: "no-owner", label: "--no-owner" },
-    BackupOption { id: "schema-only", label: "--schema-only" },
-    BackupOption { id: "routines", label: "--routines" },
-    BackupOption { id: "triggers", label: "--triggers" },
+    BackupOption {
+        id: "data-only",
+        label: "--data-only",
+    },
+    BackupOption {
+        id: "clean",
+        label: "--clean",
+    },
+    BackupOption {
+        id: "create",
+        label: "--create",
+    },
+    BackupOption {
+        id: "no-owner",
+        label: "--no-owner",
+    },
+    BackupOption {
+        id: "schema-only",
+        label: "--schema-only",
+    },
+    BackupOption {
+        id: "routines",
+        label: "--routines",
+    },
+    BackupOption {
+        id: "triggers",
+        label: "--triggers",
+    },
 ];
 
 /// `postgresqlDialect.ddl.getTableDdlQuery` — the column-list DDL from
@@ -109,7 +130,12 @@ pub static POSTGRESQL_DIALECT: SqlDialectStrategy = SqlDialectStrategy {
         view_ddl: Some(view_ddl_query),
     },
     index: DialectIndex {
-        supported_methods: &[IndexMethod::Btree, IndexMethod::Hash, IndexMethod::Gin, IndexMethod::Gist],
+        supported_methods: &[
+            IndexMethod::Btree,
+            IndexMethod::Hash,
+            IndexMethod::Gin,
+            IndexMethod::Gist,
+        ],
         drop_index: drop_index_sql,
         create_index: create_index_sql,
     },

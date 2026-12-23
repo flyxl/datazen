@@ -46,7 +46,12 @@ pub fn extract_workflow_yaml(text: &str) -> Vec<String> {
             (None, Some(b)) => b,
             (None, None) => break,
         };
-        let after_open = open + if rest[open..].starts_with("```yaml") { 7 } else { 6 };
+        let after_open = open
+            + if rest[open..].starts_with("```yaml") {
+                7
+            } else {
+                6
+            };
         let after_newline = match rest[after_open..].find('\n') {
             Some(index) => after_open + index + 1,
             None => break,
@@ -84,13 +89,18 @@ pub fn questions_visible(
 ) -> bool {
     !is_user(message)
         && !is_streaming
-        && message.questions.as_ref().is_some_and(|questions| !questions.is_empty())
+        && message
+            .questions
+            .as_ref()
+            .is_some_and(|questions| !questions.is_empty())
         && is_last_assistant
         && has_handler
 }
 
 pub fn is_last_assistant(messages: &[AiChatMessage], index: usize, is_streaming: bool) -> bool {
-    messages.get(index).is_some_and(|message| message.role == AiMessageRole::Assistant)
+    messages
+        .get(index)
+        .is_some_and(|message| message.role == AiMessageRole::Assistant)
         && index + 1 == messages.len()
         && !is_streaming
 }

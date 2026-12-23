@@ -236,7 +236,9 @@ impl ValueSearchDriver {
         while steps < max_steps && self.status == ValueSearchStatus::Running && self.advance_one() {
             steps += 1;
         }
-        if self.status == ValueSearchStatus::Running && self.next_target >= self.params.targets.len() {
+        if self.status == ValueSearchStatus::Running
+            && self.next_target >= self.params.targets.len()
+        {
             self.finish();
         }
         steps

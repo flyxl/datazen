@@ -64,20 +64,20 @@ pub mod runner;
 pub mod wire;
 
 pub use runner::{
-    DeployProfileRefVm, ExecuteDeployParamsVm, PreparePlanParamsVm, PrepareUnifiedParamsVm,
-    SchemaDiffEffect, SchemaDiffJobRun, SchemaDiffJobRunOutcome, SchemaDiffMethod,
-    SchemaDiffRunKind, SchemaDiffSubmissionTokenVm, cancel_deploy_request,
-    compare_table_schemas_request, delete_profile_request, execute_deploy_request,
-    get_job_details_request, get_profiles_request, list_jobs_request, prepare_plan_request,
-    prepare_unified_plan_request, save_profile_request, verify_recovery_request,
-    with_submission_token,
+    cancel_deploy_request, compare_table_schemas_request, delete_profile_request,
+    execute_deploy_request, get_job_details_request, get_profiles_request, list_jobs_request,
+    prepare_plan_request, prepare_unified_plan_request, save_profile_request,
+    verify_recovery_request, with_submission_token, DeployProfileRefVm, ExecuteDeployParamsVm,
+    PreparePlanParamsVm, PrepareUnifiedParamsVm, SchemaDiffEffect, SchemaDiffJobRun,
+    SchemaDiffJobRunOutcome, SchemaDiffMethod, SchemaDiffRunKind, SchemaDiffSubmissionTokenVm,
 };
 pub use wire::{
-    ColumnTypeOverrideVm, DeployStatusVm, PlanRequirementKindVm, PlanRequirementVm,
-    PlanStatementVm, RollbackCompletenessCountsVm, RollbackCompletenessVm, SchemaDiffDeployResultVm,
-    SchemaDiffJobAcceptedVm, SchemaDiffJobDetailsVm, SchemaDiffPlanVm, SchemaDiffProfileVm,
-    SchemaDiffPrepareEnvelopeVm, StatementExecResultVm, StatementRiskVm, TypeSuggestionVm,
     denormalize_plan_to_json, normalize_job_details, rollback_completeness_counts,
+    ColumnTypeOverrideVm, DeployStatusVm, PlanRequirementKindVm, PlanRequirementVm,
+    PlanStatementVm, RollbackCompletenessCountsVm, RollbackCompletenessVm,
+    SchemaDiffDeployResultVm, SchemaDiffJobAcceptedVm, SchemaDiffJobDetailsVm, SchemaDiffPlanVm,
+    SchemaDiffPrepareEnvelopeVm, SchemaDiffProfileVm, StatementExecResultVm, StatementRiskVm,
+    TypeSuggestionVm,
 };
 
 use std::rc::Rc;
@@ -93,7 +93,10 @@ pub const DESTRUCTIVE_CONFIRM_TOKEN: &str = "DEPLOY";
 /// `rewrite`.
 pub fn plan_has_destructive(plan: &SchemaDiffPlanVm) -> bool {
     plan.statements.iter().any(|s| {
-        matches!(s.risk, StatementRiskVm::Destructive | StatementRiskVm::Rewrite)
+        matches!(
+            s.risk,
+            StatementRiskVm::Destructive | StatementRiskVm::Rewrite
+        )
     })
 }
 

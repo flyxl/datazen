@@ -27,7 +27,7 @@ function minimalBindings(overrides?: Partial<Parameters<typeof configurePlatform
   return {
     services: {} as never,
     windows: {
-      openSingletonWindow: () => undefined,
+      openSingletonWindow: async () => undefined,
       openMultiInstanceWindow: () => undefined,
       focusMainWindow: async () => undefined,
       hasOpenChildWindows: async () => false,

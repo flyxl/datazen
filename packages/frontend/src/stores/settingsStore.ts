@@ -297,6 +297,8 @@ interface SettingsStore {
 }
 
 export const useSettingsStore = create<SettingsStore>((set, get) => {
+  let settingsUpdateQueue: Promise<void> = Promise.resolve();
+
   /**
    * 保存链路共用核心（T11 从 updateSettings 抽取）：调后端保存 →
    * 以权威响应更新本地 store（同窗口从权威响应更新，设计 §6）→
@@ -384,26 +386,32 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
       }
     },
 
-    updateSettings: async (partial) => {
-      const merged = { ...get().settings, ...partial };
-      const theme = partial.theme ? normalizeThemePreference(partial.theme) : merged.theme;
-      const next: AppSettings = {
-        ...merged,
-        language: normalizeSettingsLanguage(merged.language),
-        theme,
-      };
-      if (partial.theme) {
-        await applyTheme(theme.mode, theme.packId);
-        watchSystemTheme(theme.mode);
-      }
-      await persistSettings(next);
+    updateSettings: (partial) => {
+      const update = settingsUpdateQueue
+        .catch(() => {})
+        .then(async () => {
+          const merged = { ...get().settings, ...partial };
+          const theme = partial.theme ? normalizeThemePreference(partial.theme) : merged.theme;
+          const next: AppSettings = {
+            ...merged,
+            language: normalizeSettingsLanguage(merged.language),
+            theme,
+          };
+          if (partial.theme) {
+            await applyTheme(theme.mode, theme.packId);
+            watchSystemTheme(theme.mode);
+          }
+          await persistSettings(next);
 
-      if (partial.theme) {
-        void emitCrossWindow('datazen:theme-changed', theme.mode);
-      }
-      if (partial.language) {
-        void settingsCommands.syncLanguageMenu?.(get().settings.language).catch(() => {});
-      }
+          if (partial.theme) {
+            void emitCrossWindow('datazen:theme-changed', theme.mode);
+          }
+          if (partial.language) {
+            void settingsCommands.syncLanguageMenu?.(get().settings.language).catch(() => {});
+          }
+        });
+      settingsUpdateQueue = update.catch(() => {});
+      return update;
     },
 
     updateValuePresentationSettings: async (update) => {

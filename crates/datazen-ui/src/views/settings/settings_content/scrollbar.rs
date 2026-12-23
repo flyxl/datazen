@@ -38,7 +38,13 @@ impl Thumb {
 
 pub(super) fn attach(viewport: El, k: &Kit) -> El {
     let (area, key, outer, viewport) = viewport.wrap_scroll_area((file!(), line!(), column!()));
-    attach_to(outer, viewport, format!("{area}/{key}"), "settings-content-scrollbar", k)
+    attach_to(
+        outer,
+        viewport,
+        format!("{area}/{key}"),
+        "settings-content-scrollbar",
+        k,
+    )
 }
 
 /// Keep an intrinsic-height preview in flow: short text has no blank well,
@@ -102,7 +108,9 @@ fn attach_to(outer: El, viewport: El, target: String, track_key: &str, k: &Kit) 
 
 fn drag_bar(key: &str, at: ScrollPos, jumps: bool, drag: &mut Drag, tx: &mut Tx) {
     tx.live_only();
-    let Some(thumb) = Thumb::for_view(at) else { return };
+    let Some(thumb) = Thumb::for_view(at) else {
+        return;
+    };
     match drag.phase {
         Phase::Down => {
             if (thumb.top..=thumb.top + thumb.len).contains(&drag.y) {
@@ -111,7 +119,11 @@ fn drag_bar(key: &str, at: ScrollPos, jumps: bool, drag: &mut Drag, tx: &mut Tx)
                 return;
             }
             if jumps == tx.mods().alt {
-                drag.data = if drag.y < thumb.top { PAGE_UP } else { PAGE_DOWN };
+                drag.data = if drag.y < thumb.top {
+                    PAGE_UP
+                } else {
+                    PAGE_DOWN
+                };
                 tx.scroll_page(key, if drag.data == PAGE_UP { -1 } else { 1 });
                 tx.drag_repeat_after(Duration::from_millis(300));
                 return;

@@ -1,13 +1,13 @@
 /**
  * Right-panel tab bar journey test (post left-right split refactoring).
  *
- * The old top-level tabs (items/console/pubsub/monitor) are gone.  The new
- * layout has a right-panel tab bar with 4 tabs: 键详情/命令行/发布订阅/慢日志.
+ * The right-panel tab bar keeps detail, console, Monitor, Pub/Sub, and Slow log
+ * together while the key tree stays visible on the left.
  *
  * Journey: 默认落在键详情 ⇒ 点命令行 ⇒ 点慢日志 ⇒ 点回键详情，
  * 逐步断言 `data-active` 跃迁与卸载行为（切页签时旧 panel 卸载，新 panel 挂载）。
  *
- * 只断言 `data-*`（PRD §7-6：禁英文字面量）。四个重型面板被 stub 掉，页签条的
+ * 只断言 `data-*`（PRD §7-6：禁英文字面量）。重型面板被 stub 掉，页签条的
  * 路由行为与 IPC 无关。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,9 @@ vi.mock('../console/RedisConsole', () => ({
 vi.mock('../observe/SlowlogPanel', () => ({
   SlowlogPanel: () => <div data-testid="stub-slowlog" />,
 }));
+vi.mock('../observe/RealtimeMonitor', () => ({
+  RealtimeMonitor: () => <div data-testid="stub-monitor" />,
+}));
 vi.mock('../observe/PubSubPanel', () => ({
   PubSubPanel: () => <div data-testid="stub-pubsub" />,
 }));
@@ -76,11 +79,13 @@ function rightTabActive(tab: string): string | null {
 }
 
 function onlyActiveRight(): string[] {
-  return ['detail', 'console', 'pubsub', 'slowlog'].filter((tab) => rightTabActive(tab) === 'true');
+  return ['detail', 'console', 'monitor', 'pubsub', 'slowlog'].filter(
+    (tab) => rightTabActive(tab) === 'true',
+  );
 }
 
-describe('Journey: 右面板四枚页签（左右分栏后）', () => {
-  it('renders the four right-panel tabs in order', async () => {
+describe('Journey: 右面板页签（左右分栏后）', () => {
+  it('renders the five right-panel tabs', async () => {
     render(
       <RedisConnectionView
         panelId="panel-tabs"
@@ -99,6 +104,7 @@ describe('Journey: 右面板四枚页签（左右分栏后）', () => {
     // Tabs exist.
     expect(screen.getByTestId('redis-right-tab-detail')).toBeTruthy();
     expect(screen.getByTestId('redis-right-tab-console')).toBeTruthy();
+    expect(screen.getByTestId('redis-right-tab-monitor')).toBeTruthy();
     expect(screen.getByTestId('redis-right-tab-pubsub')).toBeTruthy();
     expect(screen.getByTestId('redis-right-tab-slowlog')).toBeTruthy();
   });
@@ -128,7 +134,14 @@ describe('Journey: 右面板四枚页签（左右分栏后）', () => {
     });
     expect(onlyActiveRight()).toEqual(['console']);
 
-    // 切到慢日志 ⇒ console 卸载，slowlog 挂载
+    // 切到 Monitor ⇒ console 卸载，Monitor 挂载
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('redis-right-tab-monitor'));
+    });
+    expect(onlyActiveRight()).toEqual(['monitor']);
+    expect(screen.getByTestId('stub-monitor')).toBeTruthy();
+
+    // 切到慢日志 ⇒ Monitor 卸载，slowlog 挂载
     await act(async () => {
       fireEvent.click(screen.getByTestId('redis-right-tab-slowlog'));
     });
@@ -149,6 +162,46 @@ describe('Journey: 右面板四枚页签（左右分栏后）', () => {
       fireEvent.click(screen.getByTestId('redis-right-tab-detail'));
     });
     expect(onlyActiveRight()).toEqual(['detail']);
+  });
+
+  it('routes overview Monitor and Slow log requests to their own tabs', async () => {
+    render(
+      <RedisConnectionView
+        panelId="panel-tabs"
+        onPanelClosed={panelClose.onPanelClosed}
+        dbSessionId="sess-tabs"
+        connectionId="cfg-tabs"
+        connectionName="local"
+        databaseType="redis"
+        initialDatabase="db2"
+        hideSidebar
+        isActive
+        pendingAction={{ tab: 'monitor', monitorSubPage: 'monitor' }}
+      />,
+    );
+    await act(async () => {});
+    expect(onlyActiveRight()).toEqual(['monitor']);
+    expect(screen.getByTestId('stub-monitor')).toBeTruthy();
+
+    cleanup();
+    resetRightTab('panel-tabs');
+    render(
+      <RedisConnectionView
+        panelId="panel-tabs"
+        onPanelClosed={panelClose.onPanelClosed}
+        dbSessionId="sess-tabs"
+        connectionId="cfg-tabs"
+        connectionName="local"
+        databaseType="redis"
+        initialDatabase="db2"
+        hideSidebar
+        isActive
+        pendingAction={{ tab: 'monitor', monitorSubPage: 'slowlog' }}
+      />,
+    );
+    await act(async () => {});
+    expect(onlyActiveRight()).toEqual(['slowlog']);
+    expect(screen.getByTestId('stub-slowlog')).toBeTruthy();
   });
 
   // The host fires `onPanelClosed` when a tab is closed, and that is the only

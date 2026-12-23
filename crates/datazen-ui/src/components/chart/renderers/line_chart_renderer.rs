@@ -132,13 +132,13 @@ use super::super::chart_canvas::{
 use super::super::log_scale_tooltip::{
     chart_payload, format_entry, LogScaleTooltip, LogScaleTooltipEntry,
 };
+/// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
+/// re-exported so the line engine's callers wire it through this module.
+pub use super::area_chart_renderer::FormatSeams;
 use super::area_chart_renderer::{
     build_overlap_dash_map, compute_log_scale_hint, dashed_segments, js_string, lean_y_domain,
     map_to_log_scale, series_palette, to_number, LogScaleHint, XTick, YTick,
 };
-/// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
-/// re-exported so the line engine's callers wire it through this module.
-pub use super::area_chart_renderer::FormatSeams;
 use crate::ui::kit::kit;
 use rune_kit::Kit;
 
@@ -300,37 +300,61 @@ fn present_runs(points: &[Option<[f32; 2]>]) -> Vec<Vec<[f32; 2]>> {
 /// extrema when ordinary finite double arithmetic cannot resolve the steps.
 fn categorical_linear_y_domain(values: &[f64]) -> Option<[f64; 2]> {
     let (&first, rest) = values.split_first()?;
-    let (lo, hi) = rest.iter().fold((first.min(0.0), first), |(l, h), &v| (l.min(v), h.max(v)));
+    let (lo, hi) = rest
+        .iter()
+        .fold((first.min(0.0), first), |(l, h), &v| (l.min(v), h.max(v)));
     let nice = if lo == hi {
-        if hi == 0.0 { return Some([0.0, 4.0]); }
-        let unit = if hi.abs() < 1.0 { 10.0_f64.powf(hi.abs().log10().floor()) } else { 1.0 };
+        if hi == 0.0 {
+            return Some([0.0, 4.0]);
+        }
+        let unit = if hi.abs() < 1.0 {
+            10.0_f64.powf(hi.abs().log10().floor())
+        } else {
+            1.0
+        };
         let middle = (hi / unit).floor() * unit;
         [middle - 2.0 * unit, middle + 2.0 * unit]
     } else {
         let rough = (hi - lo) / 4.0;
-        if !(1e-270..=1e270).contains(&rough) { return None; }
+        if !(1e-270..=1e270).contains(&rough) {
+            return None;
+        }
         let digits = rough.log10().floor() as i32 + 1;
         let quantum = 10.0_f64.powi(digits) * if digits == 1 { 0.1 } else { 0.05 };
         // Decimal arithmetic in the reference does not push exact integers a
         // tick up. Snap binary roundoff only within a few ulps of an integer.
         let near_integer = |v: f64| {
             let n = v.round();
-            if (v-n).abs() <= 8.0 * f64::EPSILON * v.abs().max(1.0) { n } else { v }
+            if (v - n).abs() <= 8.0 * f64::EPSILON * v.abs().max(1.0) {
+                n
+            } else {
+                v
+            }
         };
         let base = near_integer(rough / quantum).ceil();
         let mut found = None;
         for correction in 0..64 {
             let step = (base + f64::from(correction)) * quantum;
-            let middle = if hi >= 0.0 { 0.0 } else {
+            let middle = if hi >= 0.0 {
+                0.0
+            } else {
                 let units = (0.5 * lo + 0.5 * hi) / step;
-                if !units.is_finite() || units.abs() >= (1_u64 << 48) as f64 { return None; }
+                if !units.is_finite() || units.abs() >= (1_u64 << 48) as f64 {
+                    return None;
+                }
                 near_integer(units).trunc() * step
             };
             let mut down = near_integer((middle - lo) / step).ceil();
             let mut up = near_integer((hi - middle) / step).ceil();
             let extra = 4.0 - down - up;
-            if extra < 0.0 { continue; }
-            if hi > 0.0 { up += extra; } else { down += extra; }
+            if extra < 0.0 {
+                continue;
+            }
+            if hi > 0.0 {
+                up += extra;
+            } else {
+                down += extra;
+            }
             found = Some([middle - down * step, middle + up * step]);
             break;
         }
@@ -504,9 +528,9 @@ pub fn line_chart_plan(
                         labels.push((config.show_values).then(|| {
                             let slot_value = point.get(key).unwrap_or(&ChartValue::Null);
                             if log_hint.use_log {
-                                (seams.format_compact)(10.0_f64.powf(
-                                    to_number(slot_value).unwrap_or(f64::NAN),
-                                ))
+                                (seams.format_compact)(
+                                    10.0_f64.powf(to_number(slot_value).unwrap_or(f64::NAN)),
+                                )
                             } else {
                                 match slot_value {
                                     ChartValue::Text(s) => s.clone(),
@@ -595,8 +619,20 @@ fn grid_shape(plan: &LineChartPlan, k: &Kit, show_grid: bool) -> Shape {
 fn axes_shape(k: &Kit) -> Shape {
     Shape::new()
         .view_box(1.0, 1.0)
-        .line([0.0, 0.0], [0.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
-        .line([0.0, 1.0], [1.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
+        .line(
+            [0.0, 0.0],
+            [0.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
+        .line(
+            [0.0, 1.0],
+            [1.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
 }
 
 /// One series: the `strokeWidth: 2` line through the drawn points, dashed
@@ -639,7 +675,13 @@ fn active_dots_shape(plan: &LineChartPlan, index: usize) -> Shape {
     let mut shape = Shape::new().view_box(1.0, 1.0);
     for series in plan.series.iter().filter(|s| !s.hidden) {
         if let Some(point) = series.points.get(index).copied().flatten() {
-            shape = shape.line(point, point, 2.0 * ACTIVE_DOT_R, LineCap::Round, series.color);
+            shape = shape.line(
+                point,
+                point,
+                2.0 * ACTIVE_DOT_R,
+                LineCap::Round,
+                series.color,
+            );
         }
     }
     shape
@@ -712,13 +754,7 @@ fn plain_tooltip_box(entries: &[LogScaleTooltipEntry], k: &Kit) -> El {
 }
 
 /// The tooltip element, anchored at the hovered bucket's top-left.
-fn tooltip_el(
-    plan: &LineChartPlan,
-    index: usize,
-    seams: &FormatSeams,
-    dark: bool,
-    k: &Kit,
-) -> El {
+fn tooltip_el(plan: &LineChartPlan, index: usize, seams: &FormatSeams, dark: bool, k: &Kit) -> El {
     let entries = tooltip_entries(plan, index, seams);
     let body = if plan.log_hint.use_log {
         LogScaleTooltip::new(&entries).build(dark)
@@ -870,11 +906,7 @@ fn hit_cell<S: 'static>(
 /// labels stay aligned with their series (the slots are fractions of the
 /// parent, but the group is what stacks).
 fn values_overlay(plan: &LineChartPlan, k: &Kit) -> El {
-    let mut overlay = row()
-        .key(VALUES_KEY)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full();
+    let mut overlay = row().key(VALUES_KEY).absolute(0.0, 0.0).w_full().h_full();
     if plan.row_count == 0 || plan.series.is_empty() {
         return overlay;
     }
@@ -1001,7 +1033,7 @@ fn build_el<S: 'static>(
         .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 clear_state.borrow_mut().hovered = None; // the pointer left the chart
-                // recharts' tooltip has no exit animation: it unmounts at once.
+                                                         // recharts' tooltip has no exit animation: it unmounts at once.
                 tx.instant();
             }
         });
@@ -1064,11 +1096,7 @@ fn build_el<S: 'static>(
 /// The legend row: one pressable entry per series (recharts' default entry —
 /// a colour swatch and the series name; the name dims to 0.35 when hidden,
 /// React's formatter span).
-fn legend_row<S: 'static>(
-    plan: &LineChartPlan,
-    k: &Kit,
-    state: &Rc<RefCell<EngineState>>,
-) -> El {
+fn legend_row<S: 'static>(plan: &LineChartPlan, k: &Kit, state: &Rc<RefCell<EngineState>>) -> El {
     let mut bar = row()
         .key(LEGEND_KEY)
         .h(LEGEND_H)

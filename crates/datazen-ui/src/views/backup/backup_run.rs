@@ -74,6 +74,33 @@ pub fn begin_backup(vm: &mut BackupWindowVm, pump: &mut BackupLogPump) {
     vm.status_message = t("backup.progressPreparing").to_owned();
 }
 
+/// A host job reports percent, with no completed-object or writing phase.
+pub(crate) fn apply_host_backup_progress(
+    vm: &mut BackupWindowVm,
+    pump: &mut BackupLogPump,
+    percent: u32,
+) {
+    let current = u64::from(percent);
+    if current == 0
+        || vm
+            .progress
+            .as_ref()
+            .is_some_and(|previous| previous.current == current)
+    {
+        return;
+    }
+    let line = t("backup.inProgress");
+    vm.progress = Some(BackupProgress {
+        current,
+        total: 100,
+        object_name: String::new(),
+        phase: BackupProgressPhase::Object,
+    });
+    vm.status_message = line.to_owned();
+    pump.push(line);
+    apply_pump(vm, pump);
+}
+
 /// One `backup-progress` event: the formatted line becomes the
 /// status and is pushed to the log, and the payload becomes the
 /// progress bar's state.
@@ -197,4 +224,30 @@ pub fn fail_run(vm: &mut BackupWindowVm, pump: &mut BackupLogPump, message: &str
 /// formats before its `onProgress` call).
 pub fn restore_progress_line(payload: &BackupProgress) -> String {
     format_restore_progress(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::backup_progress::backup_progress_ratio;
+
+    #[test]
+    fn host_backup_progress_stays_indeterminate_until_reported() {
+        let mut vm = BackupWindowVm::new(false);
+        let mut pump = BackupLogPump::new();
+        begin_backup(&mut vm, &mut pump);
+
+        apply_host_backup_progress(&mut vm, &mut pump, 0);
+        assert!(vm.progress.is_none());
+        assert_eq!(vm.status_message, t("backup.progressPreparing"));
+
+        apply_host_backup_progress(&mut vm, &mut pump, 30);
+        assert_eq!(vm.progress.as_ref().map(backup_progress_ratio), Some(0.30));
+        assert_eq!(vm.status_message, t("backup.inProgress"));
+
+        apply_host_backup_progress(&mut vm, &mut pump, 30);
+        assert_eq!(vm.progress_log.len(), 2);
+        finish_backup(&mut vm, &mut pump, true);
+        assert_eq!(vm.progress.as_ref().map(backup_progress_ratio), Some(1.0));
+    }
 }

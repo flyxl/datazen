@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rune::{col, row, text, El};
 
 use super::{
-    emit, qb_is_open, qb_needs_rebind, qb_context_key, ActionFn, ExecutionStrategy,
+    emit, qb_context_key, qb_is_open, qb_needs_rebind, ActionFn, ExecutionStrategy,
     QueryEditorAction, QueryEditorSectionVm,
 };
 use crate::i18n::t;
@@ -83,7 +83,11 @@ pub(super) fn build<S: 'static>(
         "editor-nl2sql-button",
         t("nl2sql.title"),
         &ICON_SPARKLES,
-        if vm.nl2sql_visible { ToolbarButtonVariant::Secondary } else { ToolbarButtonVariant::Ghost },
+        if vm.nl2sql_visible {
+            ToolbarButtonVariant::Secondary
+        } else {
+            ToolbarButtonVariant::Ghost
+        },
         false,
         on_action,
         QueryEditorAction::ToggleNl2sql,
@@ -136,7 +140,9 @@ pub(super) fn build<S: 'static>(
 
     if vm.query_builder_available {
         let builder_action = if qb_is_open(vm) {
-            QueryEditorAction::CloseVisualBuilder { mode: "hide".to_owned() }
+            QueryEditorAction::CloseVisualBuilder {
+                mode: "hide".to_owned(),
+            }
         } else {
             QueryEditorAction::OpenVisualBuilder {
                 panel_id: vm.panel_id.clone(),
@@ -152,7 +158,11 @@ pub(super) fn build<S: 'static>(
             "editor-visual-builder-button",
             t("query.visualBuilder.title"),
             &ICON_SPARKLES,
-            if qb_is_open(vm) { ToolbarButtonVariant::Secondary } else { ToolbarButtonVariant::Ghost },
+            if qb_is_open(vm) {
+                ToolbarButtonVariant::Secondary
+            } else {
+                ToolbarButtonVariant::Ghost
+            },
             false,
             on_action,
             builder_action,
@@ -186,7 +196,11 @@ pub(super) fn build<S: 'static>(
             row()
                 .key("query-in-transaction")
                 .label(t("query.inTransaction"))
-                .child(text(if vm.compact_toolbar { "TX".to_owned() } else { t("query.inTransaction").to_owned() })),
+                .child(text(if vm.compact_toolbar {
+                    "TX".to_owned()
+                } else {
+                    t("query.inTransaction").to_owned()
+                })),
         );
     } else {
         children.push(button(
@@ -207,7 +221,11 @@ pub(super) fn build<S: 'static>(
             row()
                 .key("query-safe-mode")
                 .label(t("settings.safeMode"))
-                .child(text(if vm.compact_toolbar { "Safe".to_owned() } else { t("settings.safeMode").to_owned() })),
+                .child(text(if vm.compact_toolbar {
+                    "Safe".to_owned()
+                } else {
+                    t("settings.safeMode").to_owned()
+                })),
         );
     }
     if !vm.compact_toolbar {
@@ -245,7 +263,11 @@ pub(super) fn build<S: 'static>(
         "editor-history-toggle",
         t("query.history"),
         &ICON_CLOCK,
-        if vm.history_visible { ToolbarButtonVariant::Secondary } else { ToolbarButtonVariant::Ghost },
+        if vm.history_visible {
+            ToolbarButtonVariant::Secondary
+        } else {
+            ToolbarButtonVariant::Ghost
+        },
         false,
         on_action,
         QueryEditorAction::ToggleHistory,
@@ -255,7 +277,11 @@ pub(super) fn build<S: 'static>(
         "editor-favorites-toggle",
         t("query.favorites"),
         &ICON_STAR,
-        if vm.favorites_visible { ToolbarButtonVariant::Secondary } else { ToolbarButtonVariant::Ghost },
+        if vm.favorites_visible {
+            ToolbarButtonVariant::Secondary
+        } else {
+            ToolbarButtonVariant::Ghost
+        },
         false,
         on_action,
         QueryEditorAction::ToggleFavorites,
@@ -280,16 +306,19 @@ fn strategy_button<S: 'static>(
     dark: bool,
 ) -> El {
     let active = t(vm.execution_strategy.label_key()).to_owned();
-    row().key("execution-strategy-group").center_y().child(button(
-        "editor-execution-strategy-button",
-        active.as_str(),
-        &ICON_LOADER2,
-        ToolbarButtonVariant::Ghost,
-        vm.running,
-        on_action,
-        QueryEditorAction::ToggleExecutionStrategy,
-        dark,
-    ))
+    row()
+        .key("execution-strategy-group")
+        .center_y()
+        .child(button(
+            "editor-execution-strategy-button",
+            active.as_str(),
+            &ICON_LOADER2,
+            ToolbarButtonVariant::Ghost,
+            vm.running,
+            on_action,
+            QueryEditorAction::ToggleExecutionStrategy,
+            dark,
+        ))
 }
 
 /// The dropdown lives below the 36pt toolbar so its items are never clipped by
@@ -306,7 +335,10 @@ pub(super) fn strategy_menu<S: 'static>(
                 .key(format!("execution-strategy-{}", strategy.label_key()))
                 .role("menuitem")
                 .focusable(true)
-                .on_press(emit(on_action, QueryEditorAction::SetExecutionStrategy(strategy))),
+                .on_press(emit(
+                    on_action,
+                    QueryEditorAction::SetExecutionStrategy(strategy),
+                )),
         );
     }
     menu

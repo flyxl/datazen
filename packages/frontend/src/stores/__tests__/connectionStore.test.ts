@@ -109,6 +109,29 @@ describe('connectionStore actions', () => {
     expect(useConnectionStore.getState().connectionsLoaded).toBe(true);
   });
 
+  it('keeps the last load error while retrying and clears it only on success', async () => {
+    useConnectionStore.setState({ connectionsLoaded: true, error: 'first failure' });
+    let resolve: (connections: ConnectionConfig[]) => void = () => {};
+    mockConnectionCommands.getConnections.mockReturnValueOnce(
+      new Promise<ConnectionConfig[]>((accept) => {
+        resolve = accept;
+      }),
+    );
+
+    const retry = useConnectionStore.getState().fetchConnections();
+    expect(useConnectionStore.getState()).toMatchObject({
+      loading: true,
+      error: 'first failure',
+    });
+    resolve([makeConn()]);
+    await retry;
+    expect(useConnectionStore.getState()).toMatchObject({
+      loading: false,
+      error: null,
+      connections: [makeConn()],
+    });
+  });
+
   it('fetchGroups loads groups as-is without write-backs', async () => {
     mockConnectionCommands.getGroups.mockResolvedValueOnce(['开发环境', 'E2E 测试']);
     await useConnectionStore.getState().fetchGroups();

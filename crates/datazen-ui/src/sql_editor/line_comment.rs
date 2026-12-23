@@ -54,12 +54,23 @@ impl SqlEditor {
 
 /// Apply the same keyboard planner to Rune's bound single-selection editor.
 pub(crate) fn toggle_text_edit_line_comments(edit: &mut rune::TextEdit) -> bool {
-    if edit.is_composing() { return false; }
+    if edit.is_composing() {
+        return false;
+    }
     let (from, to) = edit.range();
-    let (anchor, head) = if edit.anchor > edit.focus { (to, from) } else { (from, to) };
-    let selection = Selection { main: 0, ranges: vec![Sel { anchor, head }] };
+    let (anchor, head) = if edit.anchor > edit.focus {
+        (to, from)
+    } else {
+        (from, to)
+    };
+    let selection = Selection {
+        main: 0,
+        ranges: vec![Sel { anchor, head }],
+    };
     let (edits, adding) = plan(&edit.text, &selection);
-    if edits.is_empty() { return false; }
+    if edits.is_empty() {
+        return false;
+    }
     let mapped = map_selection(&selection, &edits, adding);
     let (anchor, head) = (mapped.main().anchor, mapped.main().head);
     edit.undo_group(|edit| {
@@ -87,7 +98,10 @@ fn logical_lines(doc: &str) -> Vec<LogicalLine> {
             from += 1;
         }
     }
-    lines.push(LogicalLine { from, to: doc.len() });
+    lines.push(LogicalLine {
+        from,
+        to: doc.len(),
+    });
     lines
 }
 
@@ -101,24 +115,37 @@ pub(super) fn indent_char(value: char) -> bool {
 }
 
 fn indent_byte_at(line: &str, columns: usize) -> usize {
-    line.char_indices().nth(columns).map_or(line.len(), |(at, _)| at)
+    line.char_indices()
+        .nth(columns)
+        .map_or(line.len(), |(at, _)| at)
 }
 
 fn plan(doc: &str, selection: &Selection) -> (Vec<Edit>, bool) {
     let lines = logical_lines(doc);
-    let mut spans = selection.ranges().iter()
+    let mut spans = selection
+        .ranges()
+        .iter()
         .map(|range| (boundary(doc, range.from()), boundary(doc, range.to())))
         .collect::<Vec<_>>();
     spans.sort_by_key(|&(from, _)| from);
     let mut targets: Vec<LineTarget> = Vec::new();
 
     for (from, to) in spans {
-        let first = lines.partition_point(|line| line.from <= from).saturating_sub(1);
-        let after = if from == to { first + 1 } else { lines.partition_point(|line| line.from < to) };
+        let first = lines
+            .partition_point(|line| line.from <= from)
+            .saturating_sub(1);
+        let after = if from == to {
+            first + 1
+        } else {
+            lines.partition_point(|line| line.from < to)
+        };
         let own_targets_start = targets.len();
         let mut least_indent = usize::MAX;
         for &line in &lines[first..after] {
-            if targets.last().is_some_and(|previous| previous.line.from >= line.from) {
+            if targets
+                .last()
+                .is_some_and(|previous| previous.line.from >= line.from)
+            {
                 continue;
             }
             let text = &doc[line.from..line.to];
@@ -128,8 +155,16 @@ fn plan(doc: &str, selection: &Selection) -> (Vec<Edit>, bool) {
             if !blank {
                 least_indent = least_indent.min(indent);
             }
-            let comment_at = text[indent_byte..].starts_with(TOKEN).then_some(line.from + indent_byte);
-            targets.push(LineTarget { line, indent, comment_at, blank, single: false });
+            let comment_at = text[indent_byte..]
+                .starts_with(TOKEN)
+                .then_some(line.from + indent_byte);
+            targets.push(LineTarget {
+                line,
+                indent,
+                comment_at,
+                blank,
+                single: false,
+            });
         }
         let single = targets.len() == own_targets_start + 1;
         for target in &mut targets[own_targets_start..] {
@@ -140,20 +175,37 @@ fn plan(doc: &str, selection: &Selection) -> (Vec<Edit>, bool) {
         }
     }
 
-    let adding = targets.iter().any(|line| line.comment_at.is_none() && (!line.blank || line.single));
+    let adding = targets
+        .iter()
+        .any(|line| line.comment_at.is_none() && (!line.blank || line.single));
     let edits = if adding {
-        targets.into_iter().filter(|line| !line.blank || line.single).map(|target| {
-            let text = &doc[target.line.from..target.line.to];
-            let at = target.line.from + indent_byte_at(text, target.indent);
-            Edit { from: at, to: at, insert: PREFIX }
-        }).collect()
+        targets
+            .into_iter()
+            .filter(|line| !line.blank || line.single)
+            .map(|target| {
+                let text = &doc[target.line.from..target.line.to];
+                let at = target.line.from + indent_byte_at(text, target.indent);
+                Edit {
+                    from: at,
+                    to: at,
+                    insert: PREFIX,
+                }
+            })
+            .collect()
     } else {
-        targets.into_iter().filter_map(|target| {
-            let from = target.comment_at?;
-            let end = from + TOKEN.len();
-            let to = end + usize::from(doc.as_bytes().get(end) == Some(&b' '));
-            Some(Edit { from, to, insert: "" })
-        }).collect()
+        targets
+            .into_iter()
+            .filter_map(|target| {
+                let from = target.comment_at?;
+                let end = from + TOKEN.len();
+                let to = end + usize::from(doc.as_bytes().get(end) == Some(&b' '));
+                Some(Edit {
+                    from,
+                    to,
+                    insert: "",
+                })
+            })
+            .collect()
     };
     (edits, adding)
 }
@@ -177,32 +229,52 @@ fn map_position(position: usize, after_insert: bool, edits: &[Edit]) -> usize {
 }
 
 fn map_selection(selection: &Selection, edits: &[Edit], adding: bool) -> Selection {
-    let mut mapped = selection.ranges().iter().enumerate().map(|(at, range)| {
-        let from = map_position(range.from(), adding, edits);
-        let to = map_position(range.to(), false, edits);
-        // Existing non-empty endpoints associate inward. For deletion the
-        // association does not change the location, so only carets need the
-        // +1 association of the comment-insert transaction.
-        let mapped = if range.from() == range.to() {
-            Sel::caret(from)
-        } else if range.anchor > range.head {
-            Sel { anchor: to, head: from }
-        } else {
-            Sel { anchor: from, head: to }
-        };
-        (at == selection.main_index(), mapped)
-    }).collect::<Vec<_>>();
+    let mut mapped = selection
+        .ranges()
+        .iter()
+        .enumerate()
+        .map(|(at, range)| {
+            let from = map_position(range.from(), adding, edits);
+            let to = map_position(range.to(), false, edits);
+            // Existing non-empty endpoints associate inward. For deletion the
+            // association does not change the location, so only carets need the
+            // +1 association of the comment-insert transaction.
+            let mapped = if range.from() == range.to() {
+                Sel::caret(from)
+            } else if range.anchor > range.head {
+                Sel {
+                    anchor: to,
+                    head: from,
+                }
+            } else {
+                Sel {
+                    anchor: from,
+                    head: to,
+                }
+            };
+            (at == selection.main_index(), mapped)
+        })
+        .collect::<Vec<_>>();
     mapped.sort_by_key(|(_, range)| range.from());
     let mut joined: Vec<(bool, Sel)> = Vec::new();
     for (main, next) in mapped {
         if let Some((main_seen, last)) = joined.last_mut() {
-            let overlaps = next.from() < last.to()
-                || (next.anchor == next.head && next.from() == last.to());
+            let overlaps =
+                next.from() < last.to() || (next.anchor == next.head && next.from() == last.to());
             if overlaps {
                 let from = last.from();
                 let to = next.to().max(last.to());
-                *last = if next.anchor > next.head { Sel { anchor: to, head: from } }
-                    else { Sel { anchor: from, head: to } };
+                *last = if next.anchor > next.head {
+                    Sel {
+                        anchor: to,
+                        head: from,
+                    }
+                } else {
+                    Sel {
+                        anchor: from,
+                        head: to,
+                    }
+                };
                 *main_seen |= main;
                 continue;
             }
@@ -210,7 +282,10 @@ fn map_selection(selection: &Selection, edits: &[Edit], adding: bool) -> Selecti
         joined.push((main, next));
     }
     let main = joined.iter().position(|(is_main, _)| *is_main).unwrap_or(0);
-    Selection { main, ranges: joined.into_iter().map(|(_, range)| range).collect() }
+    Selection {
+        main,
+        ranges: joined.into_iter().map(|(_, range)| range).collect(),
+    }
 }
 
 #[cfg(test)]

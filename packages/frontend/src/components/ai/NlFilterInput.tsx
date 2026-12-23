@@ -98,14 +98,20 @@ export function NlFilterInput({ panelId, dbSessionId, database, tableName }: NlF
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
-        className={cn(iconBtnClass, 'w-auto max-w-full gap-1 px-1.5')}
+        className={cn(
+          iconBtnClass,
+          'w-auto max-w-full gap-1 px-1.5 @max-[480px]:w-7 @max-[480px]:px-0',
+        )}
         onClick={() => {
           void import('../../lib/windowManager').then((m) => m.openSettingsWindow('ai'));
         }}
+        aria-label={t('common.aiNotConfigured')}
         title={t('common.aiNotConfigured')}
       >
         <Sparkles className="h-3.5 w-3.5 shrink-0" />
-        <span className="max-w-[14rem] truncate text-[11px]">{t('common.aiNotConfigured')}</span>
+        <span className="max-w-[14rem] truncate text-[11px] @max-[480px]:hidden">
+          {t('common.aiNotConfigured')}
+        </span>
       </button>
     );
   }

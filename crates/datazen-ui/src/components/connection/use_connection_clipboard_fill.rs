@@ -122,7 +122,10 @@ pub fn handle_event<H: ClipboardFillHost>(
     }
     let (text, from_password_field, is_auto) = match event {
         ClipboardFillEvent::AutoRead(text) => (text, false, true),
-        ClipboardFillEvent::Paste { text, from_password_field } => (text, from_password_field, false),
+        ClipboardFillEvent::Paste {
+            text,
+            from_password_field,
+        } => (text, from_password_field, false),
     };
     if is_auto && !options.auto_read {
         return ClipboardFillOutcome::Ignored;

@@ -2,7 +2,12 @@ use crate::{AiChatMessage, AiMessageRole, ContextItem, ContextKind};
 
 use super::*;
 
-fn connection(id: &str, name: &str, db_type: &str, database: Option<&str>) -> WorkflowPanelConnection {
+fn connection(
+    id: &str,
+    name: &str,
+    db_type: &str,
+    database: Option<&str>,
+) -> WorkflowPanelConnection {
     WorkflowPanelConnection {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -41,7 +46,10 @@ fn constants_and_dom_gap_are_pinned() {
 #[test]
 fn db_session_requires_a_connected_entry_with_a_session() {
     let active = sessions(&[("c1", Some("s1")), ("c2", None), ("c3", Some(""))]);
-    assert_eq!(selected_db_session_id(Some("c1"), &active).as_deref(), Some("s1"));
+    assert_eq!(
+        selected_db_session_id(Some("c1"), &active).as_deref(),
+        Some("s1")
+    );
     assert_eq!(selected_db_session_id(Some("c2"), &active), None);
     assert_eq!(selected_db_session_id(Some("c3"), &active), None);
     assert_eq!(selected_db_session_id(Some("missing"), &active), None);
@@ -52,15 +60,23 @@ fn db_session_requires_a_connected_entry_with_a_session() {
 fn connection_options_and_validation_connections() {
     let connections = vec![connection("c1", "Local", "postgres", Some("db"))];
     let options = connection_options(&connections, "No connection");
-    assert_eq!(options, vec![
-        (String::new(), "No connection".to_owned()),
-        ("c1".to_owned(), "Local (postgres)".to_owned()),
-    ]);
+    assert_eq!(
+        options,
+        vec![
+            (String::new(), "No connection".to_owned()),
+            ("c1".to_owned(), "Local (postgres)".to_owned()),
+        ]
+    );
     let validated = validation_connections(&connections, &|_| true);
     assert_eq!(validated[0].id, "c1");
     assert!(validated[0].requires_explicit_database);
-    assert!(validation_connections(&connections, &|_| false)[0].requires_explicit_database == false);
-    assert_eq!(selected_database(&connections, Some("c1")).as_deref(), Some("db"));
+    assert!(
+        validation_connections(&connections, &|_| false)[0].requires_explicit_database == false
+    );
+    assert_eq!(
+        selected_database(&connections, Some("c1")).as_deref(),
+        Some("db")
+    );
     assert_eq!(selected_database(&connections, Some("none")), None);
     assert_eq!(selected_database(&connections, None), None);
     assert!(is_configured_gate(true));
@@ -70,8 +86,20 @@ fn connection_options_and_validation_connections() {
 #[test]
 fn send_request_splits_context_and_guards_empty_or_streaming() {
     let items = vec![
-        ContextItem { kind: ContextKind::Table, id: "t1".to_owned(), name: "t1".to_owned(), path: None, database: None },
-        ContextItem { kind: ContextKind::File, id: "f".to_owned(), name: "f".to_owned(), path: Some("/a.sql".to_owned()), database: None },
+        ContextItem {
+            kind: ContextKind::Table,
+            id: "t1".to_owned(),
+            name: "t1".to_owned(),
+            path: None,
+            database: None,
+        },
+        ContextItem {
+            kind: ContextKind::File,
+            id: "f".to_owned(),
+            name: "f".to_owned(),
+            path: Some("/a.sql".to_owned()),
+            database: None,
+        },
     ];
     let request = build_send_request("  hello  ", false, Some("s1".to_owned()), &items);
     assert!(request.should_send);
@@ -79,7 +107,10 @@ fn send_request_splits_context_and_guards_empty_or_streaming() {
     assert_eq!(request.params.db_session_id.as_deref(), Some("s1"));
     assert_eq!(request.params.include_schema, Some(true));
     assert_eq!(request.params.context_tables, Some(vec!["t1".to_owned()]));
-    assert_eq!(request.params.context_files, Some(vec!["/a.sql".to_owned()]));
+    assert_eq!(
+        request.params.context_files,
+        Some(vec!["/a.sql".to_owned()])
+    );
 
     let no_session = build_send_request("hi", false, None, &[]);
     assert!(no_session.should_send);
@@ -109,15 +140,28 @@ fn stop_collects_the_stream_into_an_assistant_message() {
     assert_eq!(state.messages[0].content, "answer");
     assert_eq!(state.messages[0].reasoning.as_deref(), Some("thought"));
 
-    let mut empty = WorkflowChatState { is_streaming: true, ..Default::default() };
+    let mut empty = WorkflowChatState {
+        is_streaming: true,
+        ..Default::default()
+    };
     handle_stop(&mut empty);
-    assert!(empty.messages.is_empty(), "no stream means no synthetic message");
+    assert!(
+        empty.messages.is_empty(),
+        "no stream means no synthetic message"
+    );
 }
 
 #[test]
 fn new_chat_reset_and_answer_params() {
     let reset = handle_new_chat_reset();
-    assert_eq!(reset, NewChatReset { clear_input: true, clear_save_ok: true, clear_save_error: true });
+    assert_eq!(
+        reset,
+        NewChatReset {
+            clear_input: true,
+            clear_save_ok: true,
+            clear_save_error: true
+        }
+    );
     let params = answer_questions_params("a,b", Some("s1".to_owned()));
     assert_eq!(params.content, "a,b");
     assert_eq!(params.include_schema, Some(true));
@@ -150,7 +194,10 @@ fn save_yaml_maps_success_and_each_failure() {
         Err(WorkflowSaveError::Invalid("bad shape".to_owned())),
         Ok(()),
     );
-    assert_eq!(save_yaml("x", &validation, &invalid).unwrap_err().message(), "bad shape");
+    assert_eq!(
+        save_yaml("x", &validation, &invalid).unwrap_err().message(),
+        "bad shape"
+    );
     let failed = ports(
         Vec::new(),
         Ok(serde_json::json!({"id": "w"})),
@@ -170,7 +217,10 @@ fn yaml_extraction_accepts_both_fence_spellings_and_checks_body() {
     assert!(blocks[0].contains("id: w"));
     assert!(blocks[1].contains("name: n"));
     assert!(extract_workflow_yaml("no fences").is_empty());
-    assert!(extract_workflow_yaml("```yaml\nsteps: []\n```").is_empty(), "no id/name is not a workflow");
+    assert!(
+        extract_workflow_yaml("```yaml\nsteps: []\n```").is_empty(),
+        "no id/name is not a workflow"
+    );
 }
 
 #[test]
@@ -188,8 +238,15 @@ fn bubble_visibility_and_copy_gating() {
     assert!(!is_user(&assistant));
     assert!(is_last_assistant(&[assistant.clone()], 0, false));
     assert!(!is_last_assistant(&[assistant.clone()], 0, true));
-    assert!(!is_last_assistant(&[user.clone(), assistant.clone()], 0, false));
-    assert!(!questions_visible(&assistant, false, true, true), "no questions");
+    assert!(!is_last_assistant(
+        &[user.clone(), assistant.clone()],
+        0,
+        false
+    ));
+    assert!(
+        !questions_visible(&assistant, false, true, true),
+        "no questions"
+    );
     let mut with_questions = assistant.clone();
     with_questions.questions = Some(vec![crate::AiQuestion {
         id: "q".to_owned(),

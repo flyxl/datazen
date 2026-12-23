@@ -65,7 +65,9 @@ impl MenuState {
 }
 
 /// React `NamedViewScope`.
-pub use datazen_ui_api::{NamedViewScope, PortFilterCondition as ViewFilter, SortCondition as ViewSort};
+pub use datazen_ui_api::{
+    NamedViewScope, PortFilterCondition as ViewFilter, SortCondition as ViewSort,
+};
 
 #[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +188,9 @@ pub fn sort_named_views(views: &[NamedView]) -> Vec<NamedView> {
 
 fn contains_name(taken: &[String], name: &str) -> bool {
     let key = normalized_name_key(name);
-    taken.iter().any(|existing| normalized_name_key(existing) == key)
+    taken
+        .iter()
+        .any(|existing| normalized_name_key(existing) == key)
 }
 
 /// `"Users"`, `"Users (2)"`, … for a name an import must not duplicate.
@@ -215,7 +219,9 @@ pub struct FilterReadout {
 pub fn read_view_filters(filters: &[ViewFilter]) -> FilterReadout {
     let mut unknown = Vec::new();
     for condition in filters {
-        if filter_operator_meta(&condition.operator).is_none() && !unknown.contains(&condition.operator) {
+        if filter_operator_meta(&condition.operator).is_none()
+            && !unknown.contains(&condition.operator)
+        {
             unknown.push(condition.operator.clone());
         }
     }
@@ -226,11 +232,7 @@ pub fn read_view_filters(filters: &[ViewFilter]) -> FilterReadout {
 
 /// A view of this state — a new view carries an empty id for the host to mint.
 #[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub fn view_from_state(
-    scope: &NamedViewScope,
-    state: &ViewState,
-    name: &str,
-) -> NamedView {
+pub fn view_from_state(scope: &NamedViewScope, state: &ViewState, name: &str) -> NamedView {
     NamedView {
         id: String::new(),
         name: name.to_owned(),
@@ -275,13 +277,8 @@ pub enum NamedViewEffect {
     Apply(NamedView),
     ApplyDraft,
     ConfirmDelete(String),
-    ConfirmOverwrite {
-        view: NamedView,
-        new_name: String,
-    },
-    WriteExport {
-        file_name: String,
-    },
+    ConfirmOverwrite { view: NamedView, new_name: String },
+    WriteExport { file_name: String },
     ReadImport,
 }
 
@@ -322,7 +319,9 @@ fn scoped(vm: &NamedViewVm) -> Vec<NamedView> {
 }
 
 fn is_name_taken(vm: &NamedViewVm, name: &str) -> bool {
-    scoped(vm).iter().any(|view| view_names_equal(&view.name, name))
+    scoped(vm)
+        .iter()
+        .any(|view| view_names_equal(&view.name, name))
 }
 
 /// Apply one action. Returns the effects the host must perform; the VM already
@@ -403,10 +402,7 @@ pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffec
                     new_name: name,
                 }];
             }
-            vec![NamedViewEffect::Save(NamedView {
-                name,
-                ..view
-            })]
+            vec![NamedViewEffect::Save(NamedView { name, ..view })]
         }
         NamedViewAction::Apply(id) => {
             let Some(view) = find_view(&vm.views, &id).cloned() else {
@@ -461,7 +457,9 @@ pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffec
                 let conflict = scoped(vm)
                     .into_iter()
                     .find(|entry| entry.id != view.id && view_names_equal(&entry.name, &name));
-                let takeover_id = conflict.map(|entry| entry.id).unwrap_or_else(|| view.id.clone());
+                let takeover_id = conflict
+                    .map(|entry| entry.id)
+                    .unwrap_or_else(|| view.id.clone());
                 return vec![
                     NamedViewEffect::Save(NamedView {
                         id: takeover_id,
@@ -557,8 +555,7 @@ pub fn on_import(vm: &mut NamedViewVm, incoming: Vec<NamedView>) -> Vec<NamedVie
         effects.push(NamedViewEffect::Save(record));
         imported += 1;
     }
-    vm.notice = t("filter.view.importDone")
-        .replace("{count}", &imported.to_string());
+    vm.notice = t("filter.view.importDone").replace("{count}", &imported.to_string());
     vm.state = MenuState::List;
     effects
 }

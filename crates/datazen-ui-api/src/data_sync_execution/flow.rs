@@ -10,7 +10,10 @@ fn plan(effects: Vec<ExecutionEffect>) -> ExecutionPlan {
 }
 
 fn error(message: String) -> ExecutionEffect {
-    ExecutionEffect::Error { message, open: true }
+    ExecutionEffect::Error {
+        message,
+        open: true,
+    }
 }
 
 pub fn plan_execution(
@@ -63,8 +66,7 @@ pub fn plan_execution(
                     selected.source_table == row.source_table
                         && selected.target_table == row.target_table
                 }) || input.table_selections.iter().any(|scope| {
-                    scope.source_table == row.source_table
-                        && scope.target_table == row.target_table
+                    scope.source_table == row.source_table && scope.target_table == row.target_table
                 }))
         })
         .collect();
@@ -91,10 +93,14 @@ pub fn plan_execution(
         None => return plan(effects),
     };
     effects.push(ExecutionEffect::RefreshJobs);
-    let outcome = execute
-        .outcome
-        .clone()
-        .unwrap_or_else(|| if execute.rolled_back { "rolled_back" } else { "committed" }.to_owned());
+    let outcome = execute.outcome.clone().unwrap_or_else(|| {
+        if execute.rolled_back {
+            "rolled_back"
+        } else {
+            "committed"
+        }
+        .to_owned()
+    });
     effects.push(ExecutionEffect::LastResult(Some(outcome.clone())));
     match outcome.as_str() {
         "not_started" => {
@@ -170,10 +176,7 @@ pub fn plan_execution(
         .into_iter()
         .map(|row| {
             if paged {
-                crate::ComparisonTableRow {
-                    rows: None,
-                    ..row
-                }
+                crate::ComparisonTableRow { rows: None, ..row }
             } else if let Some(rows) = row.rows.as_ref() {
                 crate::ComparisonTableRow {
                     rows: Some(apply_options_to_rows(rows, &input.sync_options)),
@@ -186,7 +189,9 @@ pub fn plan_execution(
         .collect::<Vec<_>>();
     effects.push(ExecutionEffect::MergeMappings(merged));
     if !paged {
-        effects.push(ExecutionEffect::SelectedRows(selected_rows_from_merged(&compared)));
+        effects.push(ExecutionEffect::SelectedRows(selected_rows_from_merged(
+            &compared,
+        )));
     }
     effects.push(ExecutionEffect::Uncertain(false));
     effects.push(ExecutionEffect::State(DataSyncSyncState::Done));

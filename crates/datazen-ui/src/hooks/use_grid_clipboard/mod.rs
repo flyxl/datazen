@@ -75,7 +75,7 @@ use serde_json::Value;
 
 use crate::hooks::confirm_dialog::ConfirmDialogState;
 use crate::hooks::grid_clipboard_helpers::{
-    paste_code, parse_clipboard_matrix, ClipboardParseResult, GridClipboardAnchor,
+    parse_clipboard_matrix, paste_code, ClipboardParseResult, GridClipboardAnchor,
     GridClipboardRange, PasteProblem, GRID_PASTE_CHUNK_CELLS, GRID_PASTE_CONFIRM_CELLS,
 };
 use crate::hooks::grid_paste_plan_helpers::{
@@ -136,7 +136,12 @@ enum PasteFlow {
     /// the user answers.
     ConfirmCellPaste { plan: PastePlan },
     /// Staging chunk by chunk (`await nextFrame()` between them).
-    ChunkedCellPaste { plan: PastePlan, next_chunk: usize, staged: usize, skipped: usize },
+    ChunkedCellPaste {
+        plan: PastePlan,
+        next_chunk: usize,
+        staged: usize,
+        skipped: usize,
+    },
     /// `await confirm(...)` for a cross-table "paste rows".
     ConfirmRowsPaste { payload: RowCopyPayload },
 }
@@ -245,7 +250,10 @@ impl GridClipboardHook {
     /// The frame clock: clears the native feedback window and drives
     /// the copy-feedback machine (the host's `wake_at`).
     pub fn tick(&mut self, now_ms: i64) {
-        if self.native_copied && self.native_clear_at_ms.is_some_and(|clear_at| now_ms >= clear_at)
+        if self.native_copied
+            && self
+                .native_clear_at_ms
+                .is_some_and(|clear_at| now_ms >= clear_at)
         {
             self.native_copied = false;
             self.native_clear_at_ms = None;
@@ -267,7 +275,8 @@ impl GridClipboardHook {
     /// The next frame's wake deadline, when one is armed (the feedback
     /// windows; the chunk pump is frame-driven by the host).
     pub fn wake_at_ms(&self) -> Option<i64> {
-        self.native_clear_at_ms.min(self.copy_feedback.clear_at_ms())
+        self.native_clear_at_ms
+            .min(self.copy_feedback.clear_at_ms())
     }
 
     /// `pasteText` (the paste flow itself): plan → confirm → stage.
@@ -311,7 +320,12 @@ impl GridClipboardHook {
                 matrix
             }
             ClipboardParseResult::Refused {
-                code, cells, row, expected, actual, ..
+                code,
+                cells,
+                row,
+                expected,
+                actual,
+                ..
             } => {
                 if code == paste_code::RAGGED_ROW {
                     self.report(
@@ -327,7 +341,10 @@ impl GridClipboardHook {
                                         &(row.map(|row| row + 1).unwrap_or_default()).to_string(),
                                     )
                                     .replace("{count}", &actual.unwrap_or_default().to_string())
-                                    .replace("{expected}", &expected.unwrap_or_default().to_string()),
+                                    .replace(
+                                        "{expected}",
+                                        &expected.unwrap_or_default().to_string(),
+                                    ),
                             ),
                         },
                     );
@@ -419,7 +436,12 @@ impl GridClipboardHook {
     /// Enter the chunked staging loop and stage the first chunk (React
     /// stages the first chunk synchronously inside `pasteText`).
     fn start_chunks(&mut self, env: &GridClipboardEnv<'_>, plan: PastePlan) {
-        self.flow = PasteFlow::ChunkedCellPaste { plan, next_chunk: 0, staged: 0, skipped: 0 };
+        self.flow = PasteFlow::ChunkedCellPaste {
+            plan,
+            next_chunk: 0,
+            staged: 0,
+            skipped: 0,
+        };
         self.pump(env);
     }
 
@@ -429,7 +451,10 @@ impl GridClipboardHook {
         // Snapshot the chunk first so `&mut self.flow` does not pin the
         // whole hook across the staging call and the reports.
         let (chunk, end, total_writes) = {
-            let PasteFlow::ChunkedCellPaste { plan, next_chunk, .. } = &self.flow else {
+            let PasteFlow::ChunkedCellPaste {
+                plan, next_chunk, ..
+            } = &self.flow
+            else {
                 return false;
             };
             let total = plan.writes.len();
@@ -442,7 +467,12 @@ impl GridClipboardHook {
         let result = (env.stage_paste_writes)(&chunk);
         let more = end < total_writes;
         {
-            let PasteFlow::ChunkedCellPaste { next_chunk, staged, skipped, .. } = &mut self.flow
+            let PasteFlow::ChunkedCellPaste {
+                next_chunk,
+                staged,
+                skipped,
+                ..
+            } = &mut self.flow
             else {
                 return false;
             };
@@ -465,7 +495,13 @@ impl GridClipboardHook {
         }
         if !more {
             let flow = std::mem::replace(&mut self.flow, PasteFlow::Idle);
-            let PasteFlow::ChunkedCellPaste { plan, staged, skipped, .. } = flow else {
+            let PasteFlow::ChunkedCellPaste {
+                plan,
+                staged,
+                skipped,
+                ..
+            } = flow
+            else {
                 return false;
             };
             self.last_paste = Some(self.chunked_summary(env, &plan, staged, skipped));
@@ -591,11 +627,7 @@ impl GridClipboardHook {
 
     /// The host's clipboard text (or `None`, when the platform answered
     /// nothing): verify the payload against it, then confirm or apply.
-    pub fn on_rows_clipboard_text(
-        &mut self,
-        env: &GridClipboardEnv<'_>,
-        text: Option<&str>,
-    ) {
+    pub fn on_rows_clipboard_text(&mut self, env: &GridClipboardEnv<'_>, text: Option<&str>) {
         let Some(payload) = text.and_then(row_copy_for_clipboard_text) else {
             self.report(env, PasteProblem::new(paste_code::PASTE_ROWS_NOT_ROW_DATA));
             return;
@@ -616,7 +648,10 @@ impl GridClipboardHook {
             .map(String::as_str)
             .collect();
         if matched_source.is_empty() {
-            self.report(env, PasteProblem::new(paste_code::PASTE_ROWS_NO_WRITABLE_COLUMN));
+            self.report(
+                env,
+                PasteProblem::new(paste_code::PASTE_ROWS_NO_WRITABLE_COLUMN),
+            );
             return;
         }
         let dropped_columns: Vec<&str> = payload

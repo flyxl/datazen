@@ -21,7 +21,10 @@ pub struct FkCandidateSourceIndex {
 
 impl FkCandidateSourceIndex {
     pub fn get(&self, column: &str) -> Option<&FkCandidateSource> {
-        self.entries.iter().find(|(key, _)| key == column).map(|(_, value)| value)
+        self.entries
+            .iter()
+            .find(|(key, _)| key == column)
+            .map(|(_, value)| value)
     }
 
     pub fn len(&self) -> usize {
@@ -72,7 +75,13 @@ fn js_string(value: &Value) -> String {
         Value::Null => "null".to_owned(),
         Value::Array(items) => items
             .iter()
-            .map(|item| if item.is_null() { String::new() } else { js_string(item) })
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_string(item)
+                }
+            })
             .collect::<Vec<_>>()
             .join(","),
         Value::Object(_) => "[object Object]".to_owned(),
@@ -116,38 +125,60 @@ mod tests {
     #[test]
     fn index_skips_composites_and_maps_empty_constraint_to_none() {
         let groups = vec![
-            ("composite".to_owned(), FkCandidateGroup {
-                local_columns: vec!["a".to_owned(), "b".to_owned()],
-                constraint_name: "fk_c".to_owned(),
-            }),
-            ("single".to_owned(), FkCandidateGroup {
-                local_columns: vec!["id".to_owned()],
-                constraint_name: String::new(),
-            }),
-            ("named".to_owned(), FkCandidateGroup {
-                local_columns: vec!["code".to_owned()],
-                constraint_name: "fk_n".to_owned(),
-            }),
+            (
+                "composite".to_owned(),
+                FkCandidateGroup {
+                    local_columns: vec!["a".to_owned(), "b".to_owned()],
+                    constraint_name: "fk_c".to_owned(),
+                },
+            ),
+            (
+                "single".to_owned(),
+                FkCandidateGroup {
+                    local_columns: vec!["id".to_owned()],
+                    constraint_name: String::new(),
+                },
+            ),
+            (
+                "named".to_owned(),
+                FkCandidateGroup {
+                    local_columns: vec!["code".to_owned()],
+                    constraint_name: "fk_n".to_owned(),
+                },
+            ),
         ];
         let index = index_fk_candidate_sources(&groups);
         assert_eq!(index.len(), 2);
         assert!(index.get("composite").is_none());
         assert_eq!(index.get("single").expect("present").local_column, "id");
         assert_eq!(index.get("single").expect("present").constraint_name, None);
-        assert_eq!(index.get("named").expect("present").constraint_name.as_deref(), Some("fk_n"));
+        assert_eq!(
+            index
+                .get("named")
+                .expect("present")
+                .constraint_name
+                .as_deref(),
+            Some("fk_n")
+        );
     }
 
     #[test]
     fn duplicate_column_uses_the_last_source() {
         let groups = vec![
-            ("col".to_owned(), FkCandidateGroup {
-                local_columns: vec!["first".to_owned()],
-                constraint_name: "a".to_owned(),
-            }),
-            ("col".to_owned(), FkCandidateGroup {
-                local_columns: vec!["second".to_owned()],
-                constraint_name: "b".to_owned(),
-            }),
+            (
+                "col".to_owned(),
+                FkCandidateGroup {
+                    local_columns: vec!["first".to_owned()],
+                    constraint_name: "a".to_owned(),
+                },
+            ),
+            (
+                "col".to_owned(),
+                FkCandidateGroup {
+                    local_columns: vec!["second".to_owned()],
+                    constraint_name: "b".to_owned(),
+                },
+            ),
         ];
         let index = index_fk_candidate_sources(&groups);
         assert_eq!(index.len(), 1);
@@ -158,11 +189,26 @@ mod tests {
     fn candidate_formatting_covers_null_scalars_and_nonscalars() {
         assert_eq!(format_fk_candidate(None), None);
         assert_eq!(format_fk_candidate(Some(&Value::Null)), None);
-        assert_eq!(format_fk_candidate(Some(&Value::String("s".into()))).as_deref(), Some("s"));
-        assert_eq!(format_fk_candidate(Some(&Value::from(42))).as_deref(), Some("42"));
-        assert_eq!(format_fk_candidate(Some(&Value::Bool(true))).as_deref(), Some("true"));
-        assert_eq!(format_fk_candidate(Some(&Value::Bool(false))).as_deref(), Some("false"));
-        assert_eq!(format_fk_candidate(Some(&serde_json::json!({"a": 1}))).as_deref(), Some("[object Object]"));
+        assert_eq!(
+            format_fk_candidate(Some(&Value::String("s".into()))).as_deref(),
+            Some("s")
+        );
+        assert_eq!(
+            format_fk_candidate(Some(&Value::from(42))).as_deref(),
+            Some("42")
+        );
+        assert_eq!(
+            format_fk_candidate(Some(&Value::Bool(true))).as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            format_fk_candidate(Some(&Value::Bool(false))).as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            format_fk_candidate(Some(&serde_json::json!({"a": 1}))).as_deref(),
+            Some("[object Object]")
+        );
     }
 
     #[test]

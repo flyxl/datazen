@@ -204,6 +204,133 @@ pub fn message(outcome: &SyncJobOutcome) -> String {
     outcome.message.clone().unwrap_or_default()
 }
 
+#[tokio::test]
+#[ignore = "requires a disposable loopback PostgreSQL fixture on DATAZEN_TEST_SYNC_PG_PORT"]
+async fn postgres_row_changed_after_preview_rolls_back_desktop_apply() {
+    use datazen_driver_api::Value;
+    use std::time::Duration;
+    use tauri::Manager;
+
+    // Both fixture databases use parity_rows(id integer primary key, name text not null).
+    // Seed datazen_sync_src with (1,a),(2,b),(3,c) and datazen_sync_tgt with (1,old),(3,c).
+    let port: u16 = std::env::var("DATAZEN_TEST_SYNC_PG_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let test = TestAppState::new().await;
+    let factory = datazen_driver_postgres::factories()
+        .into_iter()
+        .find(|factory| factory.driver_id() == "postgresql")
+        .unwrap();
+    let driver = factory.create();
+    test.registry
+        .register_test_driver("postgresql", driver.clone())
+        .await;
+    test.registry
+        .register_test_factory("postgresql", factory)
+        .await;
+
+    let profile = |database| {
+        serde_json::from_value(serde_json::json!({
+            "id":database, "name":database, "databaseType":"postgresql",
+            "host":"127.0.0.1", "port":port, "username":"datazen_e2e",
+            "database":database, "sslMode":"disable",
+        }))
+        .unwrap()
+    };
+    let source = profile("datazen_sync_src");
+    let target = profile("datazen_sync_tgt");
+    test.store.save_connection(source).await.unwrap();
+    test.store.save_connection(target.clone()).await.unwrap();
+    let source_session = test.open_runtime_session("datazen_sync_src").await;
+    let target_session = test.open_runtime_session("datazen_sync_tgt").await;
+    let (state, _keep) = test.into_state();
+    let app = tauri::test::mock_app();
+    app.manage(state);
+
+    let prepared = super::start_data_sync_prepare_job(
+        app.state(),
+        source_session.clone(),
+        target_session.clone(),
+        Some(vec!["parity_rows".into()]),
+        format!("data-sync-prepare-{}", uuid::Uuid::new_v4()),
+        Some("datazen_sync_src".into()),
+        Some("datazen_sync_tgt".into()),
+        Some("public".into()),
+        Some("public".into()),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let prepared = super::jobs::wait_for_durable_terminal(&app.state(), prepared.job_id.as_str())
+        .await
+        .unwrap();
+    assert_eq!(prepared.state, JobState::Succeeded, "{:?}", prepared.error);
+    let preview = super::get_data_sync_job_preview(prepared.job_id.as_str().into(), app.state())
+        .await
+        .unwrap();
+    let mut selection = insert_selection(preview.selection_revision);
+    selection.scopes[0].source_table = "parity_rows".into();
+    selection.scopes[0].target_table = "parity_rows".into();
+    selection.scopes[0].operations.push(ChangeOperation::Update);
+    let options = SyncOptions::default();
+    let sql = super::exec::generate_data_sync_sql_for_plan(
+        &app.state(),
+        preview.plan_id.clone(),
+        selection.clone(),
+        options.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sql.len(), 2);
+
+    let external = driver.connect(&target).await.unwrap();
+    assert_eq!(
+        driver
+            .execute(
+                &external,
+                "UPDATE parity_rows SET name='external' WHERE id=1"
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    let applying = super::start_data_sync_apply_job(
+        app.state(),
+        source_session,
+        target_session,
+        super::SyncRunRequest {
+            plan_id: preview.plan_id,
+            selection,
+            options,
+            job_id: Some(format!("data-sync-apply-{}", uuid::Uuid::new_v4())),
+        },
+    )
+    .await
+    .unwrap();
+    let terminal = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::jobs::wait_for_durable_terminal(&app.state(), applying.job_id.as_str()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(terminal.state, JobState::Failed);
+    assert_eq!(terminal.effect_outcome, Some(EffectOutcome::RolledBack));
+    assert_eq!(terminal.progress.committed.get(), 0);
+    let rows = driver
+        .query(
+            &external,
+            "SELECT string_agg(id::text || name, ',' ORDER BY id) FROM parity_rows",
+        )
+        .await
+        .unwrap()
+        .rows;
+    assert_eq!(rows, vec![vec![Some(Value::String("1external,3c".into()))]]);
+    driver.disconnect(external).await.unwrap();
+}
+
 // ---------------------------------------------------------------------------
 // Prepare through the command layer
 // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
+use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
 fn env() -> Env {
     Env {
@@ -38,64 +38,52 @@ struct SliderProbe {
 }
 
 fn slider_view(state: &SliderProbe, _cx: &mut Cx<SliderProbe>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .child(
-            datazen_ui::ui::slider::Slider::new("probe-slider", state.value)
-                .min(0.0)
-                .max(100.0)
-                .step(1.0)
-                .label("Volume")
-                .width(200.0)
-                .on_change(|s: &mut SliderProbe, v: f64| {
-                    s.value = v;
-                    s.changes.push(v);
-                })
-                .build(true),
-        )
+    col().w_full().h_full().padding(20.0).child(
+        datazen_ui::ui::slider::Slider::new("probe-slider", state.value)
+            .min(0.0)
+            .max(100.0)
+            .step(1.0)
+            .label("Volume")
+            .width(200.0)
+            .on_change(|s: &mut SliderProbe, v: f64| {
+                s.value = v;
+                s.changes.push(v);
+            })
+            .build(true),
+    )
 }
 
 fn slider_view_disabled(state: &SliderProbe, _cx: &mut Cx<SliderProbe>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .child(
-            datazen_ui::ui::slider::Slider::new("probe-slider", state.value)
-                .min(0.0)
-                .max(100.0)
-                .step(1.0)
-                .label("Volume")
-                .width(200.0)
-                .disabled(true)
-                .on_change(|s: &mut SliderProbe, v: f64| {
-                    s.value = v;
-                    s.changes.push(v);
-                })
-                .build(true),
-        )
+    col().w_full().h_full().padding(20.0).child(
+        datazen_ui::ui::slider::Slider::new("probe-slider", state.value)
+            .min(0.0)
+            .max(100.0)
+            .step(1.0)
+            .label("Volume")
+            .width(200.0)
+            .disabled(true)
+            .on_change(|s: &mut SliderProbe, v: f64| {
+                s.value = v;
+                s.changes.push(v);
+            })
+            .build(true),
+    )
 }
 
 fn slider_view_step10(state: &SliderProbe, _cx: &mut Cx<SliderProbe>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .child(
-            datazen_ui::ui::slider::Slider::new("probe-slider", state.value)
-                .min(0.0)
-                .max(100.0)
-                .step(10.0)
-                .label("Volume")
-                .width(200.0)
-                .on_change(|s: &mut SliderProbe, v: f64| {
-                    s.value = v;
-                    s.changes.push(v);
-                })
-                .build(true),
-        )
+    col().w_full().h_full().padding(20.0).child(
+        datazen_ui::ui::slider::Slider::new("probe-slider", state.value)
+            .min(0.0)
+            .max(100.0)
+            .step(10.0)
+            .label("Volume")
+            .width(200.0)
+            .on_change(|s: &mut SliderProbe, v: f64| {
+                s.value = v;
+                s.changes.push(v);
+            })
+            .build(true),
+    )
 }
 
 #[test]
@@ -122,7 +110,10 @@ fn slider_press_at_quarters_reports_snapped_value() {
 #[test]
 fn slider_drag_leaving_track_still_reports() {
     let mut rt = Runtime::new(
-        SliderProbe { value: 50.0, changes: Vec::new() },
+        SliderProbe {
+            value: 50.0,
+            changes: Vec::new(),
+        },
         slider_view,
         (400.0, 200.0),
         env(),
@@ -146,7 +137,10 @@ fn slider_drag_leaving_track_still_reports() {
     );
     // Drag far outside to the left.
     let mut rt = Runtime::new(
-        SliderProbe { value: 50.0, changes: Vec::new() },
+        SliderProbe {
+            value: 50.0,
+            changes: Vec::new(),
+        },
         slider_view,
         (400.0, 200.0),
         env(),
@@ -170,7 +164,10 @@ fn slider_drag_leaving_track_still_reports() {
 #[test]
 fn slider_keyboard_steps_by_step_and_clamps() {
     let mut rt = Runtime::new(
-        SliderProbe { value: 50.0, changes: Vec::new() },
+        SliderProbe {
+            value: 50.0,
+            changes: Vec::new(),
+        },
         slider_view_step10,
         (400.0, 200.0),
         env(),
@@ -178,7 +175,10 @@ fn slider_keyboard_steps_by_step_and_clamps() {
     rt.frame(0.0);
     // Focus the slider.
     click(&mut rt, "probe-slider");
-    assert_eq!(element(&rt, "probe-slider").focused || element(&rt, "probe-slider").focus_visible || true, true);
+    assert_eq!(
+        element(&rt, "probe-slider").focused || element(&rt, "probe-slider").focus_visible || true,
+        true
+    );
     // Ensure focus is on slider for keyboard events.
     let mut focused = false;
     for _ in 0..5 {
@@ -194,7 +194,11 @@ fn slider_keyboard_steps_by_step_and_clamps() {
     }
     let before = rt.state.value;
     press_key(&mut rt, Key::Right);
-    assert_eq!(rt.state.value, (before + 10.0).min(100.0), "Right steps by step");
+    assert_eq!(
+        rt.state.value,
+        (before + 10.0).min(100.0),
+        "Right steps by step"
+    );
     press_key(&mut rt, Key::Left);
     assert_eq!(rt.state.value, before.min(100.0), "Left steps back by step");
     press_key(&mut rt, Key::Home);
@@ -210,7 +214,10 @@ fn slider_keyboard_steps_by_step_and_clamps() {
 #[test]
 fn slider_disabled_reports_nothing_and_not_focusable() {
     let mut rt = Runtime::new(
-        SliderProbe { value: 50.0, changes: Vec::new() },
+        SliderProbe {
+            value: 50.0,
+            changes: Vec::new(),
+        },
         slider_view_disabled,
         (400.0, 200.0),
         env(),
@@ -234,7 +241,11 @@ fn slider_disabled_reports_nothing_and_not_focusable() {
 #[test]
 fn slider_thumb_center_sits_at_reported_fraction() {
     // Thumb center must sit at track.x + ratio*track.w (±1pt) for ratios 0, 0.25, 0.5, 1.
-    fn assert_thumb(rt: &Runtime<SliderProbe>, ratio: f64, label: &str) -> (rune::ElementInfo, rune::ElementInfo, f32) {
+    fn assert_thumb(
+        rt: &Runtime<SliderProbe>,
+        ratio: f64,
+        label: &str,
+    ) -> (rune::ElementInfo, rune::ElementInfo, f32) {
         let track = element(rt, "probe-slider");
         let thumb = element(rt, "probe-slider-thumb");
         assert!(
@@ -256,9 +267,17 @@ fn slider_thumb_center_sits_at_reported_fraction() {
     }
 
     let mut geoms: Vec<(String, [f32; 4], [f32; 4], f32, f64)> = Vec::new();
-    for (label, value, ratio) in [("0", 0.0, 0.0), ("0.25", 25.0, 0.25), ("0.5", 50.0, 0.5), ("1", 100.0, 1.0)] {
+    for (label, value, ratio) in [
+        ("0", 0.0, 0.0),
+        ("0.25", 25.0, 0.25),
+        ("0.5", 50.0, 0.5),
+        ("1", 100.0, 1.0),
+    ] {
         let mut rt = Runtime::new(
-            SliderProbe { value, changes: Vec::new() },
+            SliderProbe {
+                value,
+                changes: Vec::new(),
+            },
             slider_view,
             (400.0, 200.0),
             env(),
@@ -285,27 +304,25 @@ fn slider_thumb_center_sits_at_reported_fraction() {
 struct PathProbe {
     edit: TextEdit,
     browses: usize,
+    changes: Vec<String>,
     error: bool,
     disabled: bool,
 }
 
 fn path_view(state: &PathProbe, _cx: &mut Cx<PathProbe>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .child(
-            datazen_ui::ui::path_input::PathInput::new("probe-path", &state.edit)
-                .placeholder("Select a path")
-                .label("Path")
-                .error(state.error)
-                .disabled(state.disabled)
-                .on_browse(|s: &mut PathProbe| {
-                    s.browses += 1;
-                })
-                .on_edit(|s: &mut PathProbe| &mut s.edit)
-                .build(true),
-        )
+    col().w_full().h_full().padding(20.0).child(
+        datazen_ui::ui::path_input::PathInput::new("probe-path", &state.edit)
+            .placeholder("Select a path")
+            .label("Path")
+            .error(state.error)
+            .disabled(state.disabled)
+            .on_browse(|s: &mut PathProbe| {
+                s.browses += 1;
+            })
+            .on_edit(|s: &mut PathProbe| &mut s.edit)
+            .on_change(|s: &mut PathProbe, _tx| s.changes.push(s.edit.text.clone()))
+            .build(true),
+    )
 }
 
 #[test]
@@ -326,7 +343,16 @@ fn path_input_typing_updates_field_state() {
     }
     press_key(&mut rt, Key::Text("a".into()));
     press_key(&mut rt, Key::Text("b".into()));
-    assert_eq!(rt.state.edit.text.as_str(), "ab", "typing should update field state via on_edit");
+    assert_eq!(
+        rt.state.edit.text.as_str(),
+        "ab",
+        "typing should update field state via on_edit"
+    );
+    assert_eq!(
+        rt.state.changes,
+        ["a", "ab"],
+        "on_change follows each committed text edit"
+    );
 }
 
 #[test]
@@ -334,7 +360,10 @@ fn path_input_browse_press_reaches_picker_counter() {
     let mut rt = Runtime::new(PathProbe::default(), path_view, (500.0, 200.0), env());
     rt.frame(0.0);
     click(&mut rt, "probe-path-browse");
-    assert_eq!(rt.state.browses, 1, "browse press should reach picker counter");
+    assert_eq!(
+        rt.state.browses, 1,
+        "browse press should reach picker counter"
+    );
     click(&mut rt, "probe-path-browse");
     assert_eq!(rt.state.browses, 2);
 }
@@ -347,7 +376,10 @@ fn path_input_error_changes_border_colour_read_from_tree() {
     let normal_input = element(&normal, "probe-path-input");
 
     let mut errored = Runtime::new(
-        PathProbe { error: true, ..PathProbe::default() },
+        PathProbe {
+            error: true,
+            ..PathProbe::default()
+        },
         path_view,
         (500.0, 200.0),
         env(),
@@ -369,7 +401,10 @@ fn path_input_error_changes_border_colour_read_from_tree() {
 #[test]
 fn path_input_disabled_makes_field_and_browse_unfocusable() {
     let mut rt = Runtime::new(
-        PathProbe { disabled: true, ..PathProbe::default() },
+        PathProbe {
+            disabled: true,
+            ..PathProbe::default()
+        },
         path_view,
         (500.0, 200.0),
         env(),
@@ -377,13 +412,14 @@ fn path_input_disabled_makes_field_and_browse_unfocusable() {
     rt.frame(0.0);
     let input = element(&rt, "probe-path-input");
     let browse = element(&rt, "probe-path-browse");
-    assert!(!input.focusable, "disabled field must be unfocusable, got {:?}", input);
-    assert!(!browse.focusable, "disabled browse must be unfocusable, got {:?}", browse);
+    assert!(
+        !input.focusable,
+        "disabled field must be unfocusable, got {:?}",
+        input
+    );
+    assert!(
+        !browse.focusable,
+        "disabled browse must be unfocusable, got {:?}",
+        browse
+    );
 }
-
-
-
-
-
-
-

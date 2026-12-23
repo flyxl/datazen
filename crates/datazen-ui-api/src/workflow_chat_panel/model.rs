@@ -20,7 +20,10 @@ pub fn selected_db_session_id(
     }
 }
 
-pub fn connection_options(connections: &[WorkflowPanelConnection], no_connection_label: &str) -> Vec<(String, String)> {
+pub fn connection_options(
+    connections: &[WorkflowPanelConnection],
+    no_connection_label: &str,
+) -> Vec<(String, String)> {
     let mut options = vec![(String::new(), no_connection_label.to_owned())];
     options.extend(connections.iter().map(|connection| {
         (

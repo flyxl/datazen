@@ -50,7 +50,7 @@
 use std::collections::HashMap;
 
 use super::from_table_schema::PredictionTable;
-use super::predict_relations::{PredictionOptions, predict_relations};
+use super::predict_relations::{predict_relations, PredictionOptions};
 
 /// A table worth surfacing, and why (React `RelatedTableHint`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -270,7 +270,12 @@ mod tests {
         };
         assert_eq!(
             related_table_hints(&[orders, users()]),
-            vec![hint("users", RelatedTableOrigin::Declared, DECLARED_RELATION_BOOST, "orders")]
+            vec![hint(
+                "users",
+                RelatedTableOrigin::Declared,
+                DECLARED_RELATION_BOOST,
+                "orders"
+            )]
         );
     }
 
@@ -347,7 +352,12 @@ mod tests {
         // `users` is declared and must outrank anything inferred.
         assert_eq!(
             hints[0],
-            hint("users", RelatedTableOrigin::Declared, DECLARED_RELATION_BOOST, "orders")
+            hint(
+                "users",
+                RelatedTableOrigin::Declared,
+                DECLARED_RELATION_BOOST,
+                "orders"
+            )
         );
         // `invoices.order_id` names `orders`, so the inference points back
         // at the already-loaded `orders` — the caller decides whether that
@@ -395,8 +405,18 @@ mod tests {
         assert_eq!(
             related_table_hints(&[w, zeta, m, beta]),
             vec![
-                hint("beta", RelatedTableOrigin::Declared, DECLARED_RELATION_BOOST, "m"),
-                hint("zeta", RelatedTableOrigin::Declared, DECLARED_RELATION_BOOST, "w"),
+                hint(
+                    "beta",
+                    RelatedTableOrigin::Declared,
+                    DECLARED_RELATION_BOOST,
+                    "m"
+                ),
+                hint(
+                    "zeta",
+                    RelatedTableOrigin::Declared,
+                    DECLARED_RELATION_BOOST,
+                    "w"
+                ),
             ]
         );
     }
@@ -430,7 +450,12 @@ mod tests {
         };
         assert_eq!(
             related_table_hints(&[w, m, x]),
-            vec![hint("x", RelatedTableOrigin::Declared, DECLARED_RELATION_BOOST, "w")]
+            vec![hint(
+                "x",
+                RelatedTableOrigin::Declared,
+                DECLARED_RELATION_BOOST,
+                "w"
+            )]
         );
     }
 

@@ -359,6 +359,7 @@ export function McpSettingsSection({
         label={t('mcp.enabled')}
         hint={t('mcp.enabledHint')}
         checked={settings.mcpServerEnabled ?? false}
+        testId="mcp-stdio-toggle"
         onChange={(v) => {
           if (!toggling) void handleToggleEnabled(v);
         }}
@@ -369,11 +370,17 @@ export function McpSettingsSection({
           <span
             className={`inline-block h-2 w-2 rounded-full ${running ? 'bg-green-500' : 'bg-fg-muted'}`}
           />
-          <span className="text-sm text-fg">{running ? t('mcp.running') : t('mcp.stopped')}</span>
+          <span className="text-sm text-fg" data-testid="mcp-stdio-status">
+            {running ? t('mcp.running') : t('mcp.stopped')}
+          </span>
         </div>
       </SettingRow>
 
-      {toggleError && <p className="select-text text-xs text-red-500">{toggleError}</p>}
+      {toggleError && (
+        <p className="select-text text-xs text-red-500" data-testid="mcp-stdio-error">
+          {toggleError}
+        </p>
+      )}
 
       <SettingRow label={t('mcp.http.title')} hint={t('mcp.http.description')}>
         <div className="space-y-3 pt-1">
@@ -479,7 +486,11 @@ export function McpSettingsSection({
               </div>
             )}
           </div>
-          {httpError && <p className="select-text text-xs text-red-500">{httpError}</p>}
+          {httpError && (
+            <p className="select-text text-xs text-red-500" data-testid="mcp-http-error">
+              {httpError}
+            </p>
+          )}
         </div>
       </SettingRow>
 
@@ -518,9 +529,11 @@ export function McpSettingsSection({
       >
         <div className="space-y-2 pt-1">
           {connections.length === 0 ? (
-            <p className="text-xs text-fg-muted">{t('mcp.allowlist.empty')}</p>
+            <p className="text-xs text-fg-muted" data-testid="mcp-allowlist-empty">
+              {t('mcp.allowlist.empty')}
+            </p>
           ) : (
-            <div className="max-h-48 space-y-1 overflow-y-auto">
+            <div className="max-h-48 space-y-1 overflow-y-auto" data-testid="mcp-allowlist-list">
               {connections.map((c) => {
                 const checked = allowedIds.includes(c.id);
                 return (
@@ -530,6 +543,7 @@ export function McpSettingsSection({
                   >
                     <input
                       type="checkbox"
+                      data-testid={`mcp-allowlist-${c.id}`}
                       checked={checked}
                       onChange={() => toggleAllowed(c.id)}
                       className="accent-accent"
@@ -556,6 +570,8 @@ export function McpSettingsSection({
           <label className="block space-y-1">
             <span className="text-xs text-fg-muted">{t('mcp.scope.databases')}</span>
             <textarea
+              data-testid="mcp-database-scope"
+              aria-label={t('mcp.scope.databases')}
               value={databaseScope}
               onChange={(event) => setDatabaseScope(event.target.value)}
               placeholder={t('mcp.scope.placeholder')}
@@ -566,6 +582,8 @@ export function McpSettingsSection({
           <label className="block space-y-1">
             <span className="text-xs text-fg-muted">{t('mcp.scope.namespaces')}</span>
             <textarea
+              data-testid="mcp-namespace-scope"
+              aria-label={t('mcp.scope.namespaces')}
               value={namespaceScope}
               onChange={(event) => setNamespaceScope(event.target.value)}
               placeholder={t('mcp.scope.placeholder')}
@@ -578,6 +596,7 @@ export function McpSettingsSection({
             {!onSettingsChange && (
               <Button
                 variant="primary"
+                data-testid="mcp-scope-save"
                 disabled={!scopeDirty}
                 onClick={() => void handleSaveScope()}
               >
@@ -667,6 +686,7 @@ export function McpSettingsSection({
                     type="button"
                     role="switch"
                     aria-checked={enabled}
+                    data-testid={`mcp-tool-toggle-${tool}`}
                     onClick={() => toggleTool(tool)}
                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
                       enabled ? 'bg-accent' : 'bg-edge'
@@ -690,6 +710,7 @@ export function McpSettingsSection({
             {!onSettingsChange && (
               <Button
                 variant="primary"
+                data-testid="mcp-tools-save"
                 disabled={!toolsDirty}
                 onClick={() => void handleSaveTools()}
               >
@@ -706,7 +727,11 @@ export function McpSettingsSection({
             <span className="text-xs text-green-500">{t('mcp.saved')}</span>
           )}
           {!onSettingsChange && (
-            <Button variant="primary" onClick={() => void handleSaveTools()}>
+            <Button
+              variant="primary"
+              data-testid="mcp-tools-save"
+              onClick={() => void handleSaveTools()}
+            >
               {t('common.save')}
             </Button>
           )}

@@ -23,7 +23,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El};
+use rune::{col, icon, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
@@ -178,6 +178,16 @@ pub fn execute_sql_file_dialog<S: 'static>(
     layer: &mut Vec<El>,
     host: ExecuteSqlFileHostPort<S>,
 ) {
+    build_execute_sql_file_dialog(vm, dark, layer, host, None);
+}
+
+pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
+    vm: &ExecuteSqlFileVm,
+    dark: bool,
+    layer: &mut Vec<El>,
+    host: ExecuteSqlFileHostPort<S>,
+    ask: Option<fn(&mut S, &mut Tx)>,
+) {
     let k = kit(dark);
     let target_label = match vm.database.as_deref() {
         Some(database) => t("sqlFile.targetDatabase").replace("{database}", database),
@@ -285,10 +295,20 @@ pub fn execute_sql_file_dialog<S: 'static>(
             }
         });
     }
-    let execute_button = execute.build(k).key(EXECUTE_KEY);
+    if let Some(ask) = ask.filter(|_| !disabled) {
+        execute = execute.on_press_tx(ask);
+    }
+    let mut execute_button = execute.build(k).key(EXECUTE_KEY);
+    if let Some(ask) = ask.filter(|_| !disabled) {
+        execute_button = crate::ui::dialog::focused_enter(execute_button, EXECUTE_KEY.into(), ask);
+    }
     // The T223 slot also exposes a `-confirm` handle for the execute action;
     // wrap the same button so both keys stay stable for existing callers.
-    dialog = dialog.footer(row().key(format!("{DIALOG_KEY}-confirm")).child(execute_button));
+    dialog = dialog.footer(
+        row()
+            .key(format!("{DIALOG_KEY}-confirm"))
+            .child(execute_button),
+    );
 
     dialog.build(k, layer);
 }

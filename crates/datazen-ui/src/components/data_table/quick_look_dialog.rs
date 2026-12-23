@@ -48,7 +48,9 @@ const BLOB_TYPE_KEYWORDS: [&str; 5] = ["blob", "binary", "bytea", "image", "raw"
 /// substring test against [`BLOB_TYPE_KEYWORDS`]; the caller lowercases the
 /// name first, exactly as `DetailPanel.tsx` does).
 pub fn is_blob_type(type_name: &str) -> bool {
-    BLOB_TYPE_KEYWORDS.iter().any(|keyword| type_name.contains(keyword))
+    BLOB_TYPE_KEYWORDS
+        .iter()
+        .any(|keyword| type_name.contains(keyword))
 }
 
 /// React's `isJsonValue`: whether a *value* reads as JSON — an object or

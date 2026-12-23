@@ -132,10 +132,16 @@ export function Nl2SqlPanel({
 
   if (!isConfigured) {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 text-xs text-fg-muted border-b border-edge bg-surface-alt">
+      <div
+        data-testid="nl2sql-panel-not-configured"
+        className="flex items-center gap-2 px-3 py-2 text-xs text-fg-muted border-b border-edge bg-surface-alt"
+      >
         <Sparkles className="h-3.5 w-3.5" />
-        <span className="flex-1">{t('common.aiNotConfigured')}</span>
+        <span data-testid="nl2sql-panel-not-configured-text" className="flex-1">
+          {t('common.aiNotConfigured')}
+        </span>
         <Button
+          data-testid="nl2sql-panel-open-settings"
           variant="primary"
           className="h-6 gap-1 px-2 text-[11px]"
           onClick={() => openSettingsWindow('ai')}

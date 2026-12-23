@@ -29,7 +29,9 @@ pub(super) fn settings_content_pane(k: &Kit, section: &str, body: El, layer: Vec
         .items_center()
         .px(PADDING_X)
         .pr(PADDING_X + if overflowing { scrollbar::STRIP } else { 0.0 })
-        .scroll(rune::ScrollSpec { stick_bottom: false })
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
         // Rune's scroll extent ends at its last content box. Reserve the
         // actual bottom padding in that box so it remains visible at the end.
         .child(
@@ -63,7 +65,11 @@ mod settings_content_overflow_tests {
         } else {
             ("prompts", 1827.5)
         };
-        let direction = if state.rtl { Direction::Rtl } else { Direction::Ltr };
+        let direction = if state.rtl {
+            Direction::Rtl
+        } else {
+            Direction::Ltr
+        };
         col()
             .w_full()
             .h_full()
@@ -85,7 +91,9 @@ mod settings_content_overflow_tests {
     }
 
     fn rect(rt: &Runtime<Fixture>, key: &str) -> [f32; 4] {
-        rt.elements().into_iter().find(|element| element.key.as_deref() == Some(key))
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("missing {key}"))
             .rect
     }
@@ -94,7 +102,11 @@ mod settings_content_overflow_tests {
     fn gutter_tracks_actual_overflow_on_first_layout_resize_and_section_switch() {
         for dark in [false, true] {
             let mut rt = Runtime::new(
-                Fixture { short: false, rtl: false, dark },
+                Fixture {
+                    short: false,
+                    rtl: false,
+                    dark,
+                },
                 view,
                 (1440.0, 900.0),
                 Env::new(dark, 1.0),
@@ -107,7 +119,11 @@ mod settings_content_overflow_tests {
             rt.frame(1.0 / 60.0);
             let [x, y, _, h] = rect(&rt, "fixture-body");
             assert_eq!(x, 469.5, "scroll position does not recenter the body");
-            assert_eq!(y + h, 876.0, "24 points of real bottom padding at the scroll end");
+            assert_eq!(
+                y + h,
+                876.0,
+                "24 points of real bottom padding at the scroll end"
+            );
 
             rt.set_viewport((1440.0, 2000.0), 1.0);
             rt.frame(1.0 / 60.0);
@@ -127,7 +143,11 @@ mod settings_content_overflow_tests {
     fn classic_thumb_paints_at_idle_and_drags_the_real_settings_viewport() {
         let thumb = "settings-content-scrollbar-thumb";
         let mut rt = Runtime::new(
-            Fixture { short: false, rtl: false, dark: true },
+            Fixture {
+                short: false,
+                rtl: false,
+                dark: true,
+            },
             view,
             (1440.0, 900.0),
             Env::new(true, 1.0),
@@ -153,8 +173,7 @@ mod settings_content_overflow_tests {
         rt.pointer_up(1435.0, 45.0);
         rt.frame(1.0 / 60.0);
         assert!(
-            (y..64.0).contains(&rect(&rt, "fixture-body")[1])
-                && rect(&rt, "fixture-body")[1] > y,
+            (y..64.0).contains(&rect(&rt, "fixture-body")[1]) && rect(&rt, "fixture-body")[1] > y,
             "pressing the track pages toward the start",
         );
 
@@ -163,17 +182,29 @@ mod settings_content_overflow_tests {
         rt.pointer_down(1435.0, 45.0);
         rt.pointer_up(1435.0, 45.0);
         rt.frame(1.0 / 60.0);
-        assert_eq!(rect(&rt, "fixture-body")[1], 64.0, "jump preference is retained");
+        assert_eq!(
+            rect(&rt, "fixture-body")[1],
+            64.0,
+            "jump preference is retained"
+        );
 
         rt.update(|state, _| state.short = true);
         rt.frame(1.0 / 60.0);
-        assert_eq!(rect(&rt, thumb)[2..], [0.0, 0.0], "a fitting body has no thumb");
+        assert_eq!(
+            rect(&rt, thumb)[2..],
+            [0.0, 0.0],
+            "a fitting body has no thumb"
+        );
     }
 
     #[test]
     fn gutter_is_on_the_logical_end_and_counts_bottom_padding_in_the_fit() {
         let mut rt = Runtime::new(
-            Fixture { short: true, rtl: true, dark: false },
+            Fixture {
+                short: true,
+                rtl: true,
+                dark: false,
+            },
             view,
             (1440.0, 280.5),
             Env::new(false, 1.0),

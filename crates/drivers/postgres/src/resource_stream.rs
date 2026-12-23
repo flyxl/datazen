@@ -29,8 +29,14 @@ impl PostgresDriver {
         sink: &dyn ResultSink,
     ) -> Result<Vec<StatementResult>, ResourceError> {
         self.stream_resource_query_with_budget(
-            handle, execution_id, sql, limit.map(PublicationLimit::Legacy), parameters, sink,
-        ).await
+            handle,
+            execution_id,
+            sql,
+            limit.map(PublicationLimit::Legacy),
+            parameters,
+            sink,
+        )
+        .await
     }
 
     pub(crate) async fn stream_resource_query_with_budget(
@@ -90,16 +96,35 @@ impl PostgresDriver {
             .acquire()
             .await
             .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
-        self.stream_resource_on(
-            &mut conn,
-            handle,
-            execution_id,
-            sql,
-            limit,
-            parameters,
-            sink,
-        )
-        .await
+        let outcome = self
+            .stream_resource_on(
+                &mut conn,
+                handle,
+                execution_id,
+                sql,
+                limit,
+                parameters,
+                sink,
+            )
+            .await;
+        if matches!(
+            &outcome,
+            Err(ResourceError::Driver(DriverError::QueryCancelled))
+        ) && !matches!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                sqlx::Connection::ping(&mut *conn),
+            )
+            .await,
+            Ok(Ok(()))
+        ) {
+            conn.close_on_drop();
+            return Err(DriverError::ConnectionFailed(
+                "SessionLost: protocol drain could not be confirmed".into(),
+            )
+            .into());
+        }
+        outcome
     }
     async fn stream_resource_on(
         &self,
@@ -173,9 +198,18 @@ impl PostgresDriver {
                     Ok(None) => break,
                     Err(error) => {
                         if delivery_error.is_none() {
-                            delivery_error = Some(ResourceError::Driver(DriverError::QueryFailed(
-                                error.to_string(),
-                            )));
+                            // PostgreSQL also uses 57014 for statement_timeout and external
+                            // cancellation. Only this execution's accepted Stop is a user cancel.
+                            let stopped = error
+                                .as_database_error()
+                                .and_then(|error| error.code())
+                                .is_some_and(|code| code == "57014")
+                                && self.is_cancel_requested(handle, execution_id).await?;
+                            delivery_error = Some(ResourceError::Driver(if stopped {
+                                DriverError::QueryCancelled
+                            } else {
+                                DriverError::QueryFailed(error.to_string())
+                            }));
                         }
                         break;
                     }

@@ -9,23 +9,24 @@
 //! state mapping is the table in `workflow_page.rs`'s module docs.
 
 #![allow(unused_imports)]
-use crate::state_def::*;
-use crate::views::compact_history::HistorySurface;
-use crate::views::HistoryListItem;
-use crate::views::workflow_page::{
-    first_shown_index, parse_lite_workflow_yaml, workflow_definition_to_draft,
-    workflow_draft_to_steps, WorkflowConfirmKind, WorkflowConfirmRequest, WorkflowContextMenuRequest,
-    WorkflowEditPanel, WorkflowEditorMode, WorkflowHistoryPanel, WorkflowListItem, WorkflowPanel,
-    WorkflowRowMenuAction, WorkflowRunPanel, WorkflowSideTab, WorkflowStepOrder,
-};
-use crate::views::workflow_yaml;
-use crate::views::WorkflowConnectionOption;
 use crate::i18n::t;
 use crate::sql_editor::SqlEditor;
+use crate::state_def::*;
+use crate::views::compact_history::HistorySurface;
+use crate::views::workflow_page::{
+    first_shown_index, parse_lite_workflow_yaml, workflow_definition_to_draft,
+    workflow_draft_to_steps, WorkflowConfirmKind, WorkflowConfirmRequest,
+    WorkflowContextMenuRequest, WorkflowEditPanel, WorkflowEditorMode, WorkflowHistoryPanel,
+    WorkflowListItem, WorkflowPanel, WorkflowRowMenuAction, WorkflowRunPanel, WorkflowSideTab,
+    WorkflowStepOrder,
+};
+use crate::views::workflow_yaml;
+use crate::views::HistoryListItem;
+use crate::views::WorkflowConnectionOption;
 
-use rune::{TextEdit, Tx};
-use rune::el::PointerPress;
 use datazen_ui_api::{AdapterJob, WorkspaceApi};
+use rune::el::PointerPress;
+use rune::{TextEdit, Tx};
 
 pub(crate) struct WorkflowEditSnapshot {
     pub(crate) draft: crate::views::workflow_form::WorkflowDraft,
@@ -33,31 +34,36 @@ pub(crate) struct WorkflowEditSnapshot {
     mode: WorkflowEditorMode,
 }
 
-fn saved_edit_draft(document: &datazen_ui_api::native_workflow_edit::Document)
-    -> crate::views::workflow_form::WorkflowDraft
-{
-    use crate::views::workflow_form::{WorkflowDraft, WorkflowStepDraft, WorkflowVariableDraft};
+fn saved_edit_draft(
+    document: &datazen_ui_api::native_workflow_edit::Document,
+) -> crate::views::workflow_form::WorkflowDraft {
+    use crate::views::workflow_form::{WorkflowDraft, WorkflowVariableDraft};
     let mut draft = WorkflowDraft::empty();
     draft.id = TextEdit::new(document.id.clone());
     draft.name = TextEdit::new(document.title.clone());
-    let Some(saved) = &document.draft else { return draft; };
+    let Some(saved) = &document.draft else {
+        return draft;
+    };
     draft.name = TextEdit::new(saved.name.clone());
     draft.description = TextEdit::new(saved.description.clone());
     draft.connection = saved.connection.clone();
     draft.database = saved.database.clone();
     draft.create_database_text = TextEdit::new(saved.database.clone().unwrap_or_default());
-    draft.steps = saved.steps.iter().map(|saved| {
-        let mut step = WorkflowStepDraft::query(&saved.id);
-        step.sql = TextEdit::new(saved.sql.clone());
-        step.connection = saved.connection.clone();
-        step.database = saved.database.clone();
-        step.create_database_text = TextEdit::new(saved.database.clone().unwrap_or_default());
-        step
-    }).collect();
-    draft.variables = saved.variables.iter().map(|variable| WorkflowVariableDraft {
-        name: TextEdit::new(variable.name.clone()), var_type: variable.kind.clone(),
-        description: TextEdit::new(variable.description.clone()), required: variable.required,
-    }).collect();
+    draft.steps = saved
+        .steps
+        .iter()
+        .map(crate::views::native_edit_step::from_saved)
+        .collect();
+    draft.variables = saved
+        .variables
+        .iter()
+        .map(|variable| WorkflowVariableDraft {
+            name: TextEdit::new(variable.name.clone()),
+            var_type: variable.kind.clone(),
+            description: TextEdit::new(variable.description.clone()),
+            required: variable.required,
+        })
+        .collect();
     draft.schedule_enabled = saved.schedule_enabled;
     if let Some(interval) = saved.schedule_interval_secs {
         draft.schedule_interval = TextEdit::new(interval.to_string());
@@ -84,13 +90,17 @@ impl AppState {
         }
         self.retire_workflow_csv_picker();
         self.workflow_draft.retire_visual_mount();
+        self.workflow_chart_axis_open.clear();
         // React keeps the result detail's local chart state only while its
         // StepDetailView is mounted. Switching directly to another result
         // can reuse that view; a pane without retained steps cannot.
-        let had_detail = self.active_workflow_panel().and_then(WorkflowPanel::execution_result)
+        let had_detail = self
+            .active_workflow_panel()
+            .and_then(WorkflowPanel::execution_result)
             .zip(self.workflow_active_step)
             .is_some_and(|(result, index)| result.steps.get(index).is_some());
-        let next_can_show_detail = next.as_deref()
+        let next_can_show_detail = next
+            .as_deref()
             .and_then(|id| self.workflow_panels.iter().find(|panel| panel.id() == id))
             .and_then(WorkflowPanel::execution_result)
             .is_some_and(|result| !result.steps.is_empty());
@@ -100,15 +110,19 @@ impl AppState {
             self.workflow_chart_expanded.clear();
             self.workflow_chart_split.clear();
             self.workflow_chart_export_open.clear();
+            self.workflow_chart_axes_collapsed = false;
             *self.workflow_chart_renderers.get_mut() = None;
         }
         let old = self.workflow_active_panel.take();
-        if let Some(id) = old.filter(|id| self.workflow_panels.iter()
-            .any(|panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.id == *id)))
-        {
+        if let Some(id) = old.filter(|id| {
+            self.workflow_panels
+                .iter()
+                .any(|panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.id == *id))
+        }) {
             let snapshot = WorkflowEditSnapshot {
                 draft: std::mem::replace(
-                    &mut self.workflow_draft, crate::views::workflow_form::WorkflowDraft::empty(),
+                    &mut self.workflow_draft,
+                    crate::views::workflow_form::WorkflowDraft::empty(),
                 ),
                 yaml: std::mem::replace(&mut self.workflow_yaml, SqlEditor::new()),
                 mode: self.workflow_editor_mode,
@@ -117,7 +131,9 @@ impl AppState {
         }
         self.workflow_active_panel = next;
         self.reset_workflow_form_caches();
-        if let Some(snapshot) = self.workflow_active_panel.as_ref()
+        if let Some(snapshot) = self
+            .workflow_active_panel
+            .as_ref()
             .and_then(|id| self.workflow_edit_snapshots.remove(id))
         {
             self.workflow_draft = snapshot.draft;
@@ -139,9 +155,18 @@ impl AppState {
         self.workflow_list_loading = true;
         self.workflow_store_error = None;
         match self.desktop.native_workflow_list() {
-            Ok(flows) => self.workflow_list = flows.into_iter().map(WorkflowListItem::from_native).collect(),
+            Ok(flows) => {
+                self.workflow_list = flows
+                    .into_iter()
+                    .map(WorkflowListItem::from_native)
+                    .collect()
+            }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                self.workflow_list = self.host_workflows().iter().map(WorkflowListItem::from_workflow).collect();
+                self.workflow_list = self
+                    .host_workflows()
+                    .iter()
+                    .map(WorkflowListItem::from_workflow)
+                    .collect();
             }
             Err(error) => {
                 self.workflow_list.clear();
@@ -176,6 +201,22 @@ impl AppState {
                 database: None,
             })
             .collect();
+        self.workflow_form_commands.clear();
+        self.workflow_form_commands_loading.clear();
+        let mut definitions_by_driver = std::collections::BTreeMap::new();
+        for connection in &self.workflow_form_connections {
+            let definitions = definitions_by_driver
+                .entry(connection.database_type.clone())
+                .or_insert_with(|| {
+                    self.desktop
+                        .workflow_driver_command_definitions(&connection.database_type)
+                        .map(crate::views::native_command_catalog::from_driver_catalog)
+                        .unwrap_or_default()
+                })
+                .clone();
+            self.workflow_form_commands
+                .insert(connection.id.clone(), definitions);
+        }
     }
 
     /// React's `handleReload` press: `workflowReload()` (the host's dir
@@ -222,26 +263,36 @@ impl AppState {
         }
         let id = self.next_workflow_panel_id("wf");
         if let Some(saved_id) = workflow.saved_id.as_ref().filter(|id| !id.is_empty()) {
-            self.workflow_saved_panel_ids.insert(id.clone(), saved_id.clone());
+            self.workflow_saved_panel_ids
+                .insert(id.clone(), saved_id.clone());
         } else if workflow.saved_id.is_some() {
             // An invalid native identity is never converted to a demo/name job.
             self.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
             return;
         }
-        self.workflow_panels.push(WorkflowPanel::Run(WorkflowRunPanel {
-            workflow_id: workflow.id.clone(),
-            workflow_name: workflow.name.clone(),
-            // React's `new Date().toISOString()` at open time.
-            started_at: chrono::Local::now().to_rfc3339(),
-            result: None,
-            is_executing: false,
-            variables: workflow.variables.iter().cloned().map(|definition| {
-                let initial = TextEdit::new(definition.default.clone().unwrap_or_default());
-                (definition, initial)
-            }).collect(),
-            id,
-        }));
-        let active = self.workflow_panels.last().map(|panel| panel.id().to_owned());
+        self.workflow_panels
+            .push(WorkflowPanel::Run(WorkflowRunPanel {
+                workflow_id: workflow.id.clone(),
+                workflow_name: workflow.name.clone(),
+                // React's `new Date().toISOString()` at open time.
+                started_at: chrono::Local::now().to_rfc3339(),
+                result: None,
+                is_executing: false,
+                variables: workflow
+                    .variables
+                    .iter()
+                    .cloned()
+                    .map(|definition| {
+                        let initial = TextEdit::new(definition.default.clone().unwrap_or_default());
+                        (definition, initial)
+                    })
+                    .collect(),
+                id,
+            }));
+        let active = self
+            .workflow_panels
+            .last()
+            .map(|panel| panel.id().to_owned());
         self.activate_workflow_panel(active);
         self.workflow_active_step = None;
         // React's `clearWorkflowResult()` — the store's slot (the page's other
@@ -268,7 +319,8 @@ impl AppState {
             return;
         }
         let id = self.next_workflow_panel_id("ai");
-        self.workflow_panels.push(WorkflowPanel::AiCreate { id: id.clone() });
+        self.workflow_panels
+            .push(WorkflowPanel::AiCreate { id: id.clone() });
         self.activate_workflow_panel(Some(id));
     }
 
@@ -292,7 +344,12 @@ impl AppState {
     pub(crate) fn edit_saved_workflow_from_list(&mut self, saved_id: &str) {
         if self.active != crate::types::Section::Workflows
             || self.workflow_side_tab != WorkflowSideTab::Workflows
-            || self.workflow_list.iter().filter(|row| row.saved_id.as_deref() == Some(saved_id)).count() != 1
+            || self
+                .workflow_list
+                .iter()
+                .filter(|row| row.saved_id.as_deref() == Some(saved_id))
+                .count()
+                != 1
         {
             return;
         }
@@ -306,7 +363,9 @@ impl AppState {
         let original = match self.desktop.open_native_workflow_edit(saved_id) {
             Ok(document) if document.id == saved_id => document,
             Ok(_) => {
-                self.set_saved_edit_feedback(Some(Err(datazen_ui_api::native_workflow_edit::Error::Changed)));
+                self.set_saved_edit_feedback(Some(Err(
+                    datazen_ui_api::native_workflow_edit::Error::Changed,
+                )));
                 return;
             }
             Err(error) => {
@@ -315,16 +374,19 @@ impl AppState {
             }
         };
         let id = self.next_workflow_panel_id("edit");
-        self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
-            id: id.clone(),
-            editing_id: Some(saved_id.to_owned()),
-            native_create: false,
-            native_edit: Some(original.clone()),
-        }));
+        self.workflow_panels
+            .push(WorkflowPanel::Edit(WorkflowEditPanel {
+                id: id.clone(),
+                editing_id: Some(saved_id.to_owned()),
+                native_create: false,
+                native_edit: Some(original.clone()),
+            }));
         self.activate_workflow_panel(Some(id));
         self.workflow_yaml = SqlEditor::from_doc(original.yaml.clone());
         self.workflow_draft = saved_edit_draft(&original);
-        self.workflow_editor_mode = if original.draft.is_some() { WorkflowEditorMode::Visual } else {
+        self.workflow_editor_mode = if original.draft.is_some() {
+            WorkflowEditorMode::Visual
+        } else {
             WorkflowEditorMode::Yaml
         };
         self.set_saved_edit_feedback(None);
@@ -338,20 +400,24 @@ impl AppState {
         }
     }
 
-    fn saved_edit_input(&self, origin: &datazen_ui_api::native_workflow_edit::Document)
-        -> Result<datazen_ui_api::native_workflow_edit::Input, datazen_ui_api::native_workflow_edit::Error>
-    {
-        use datazen_ui_api::native_workflow_edit::{Draft, Error, Input, QueryStep, Variable};
-        use crate::views::workflow_form::WorkflowStepKind;
+    fn saved_edit_input(
+        &self,
+        origin: &datazen_ui_api::native_workflow_edit::Document,
+    ) -> Result<
+        datazen_ui_api::native_workflow_edit::Input,
+        datazen_ui_api::native_workflow_edit::Error,
+    > {
+        use datazen_ui_api::native_workflow_edit::{Draft, Error, Input, Variable};
         let opened = origin.draft.as_ref().ok_or(Error::Unsupported)?;
         if self.workflow_editor_mode == WorkflowEditorMode::Yaml {
             return Ok(Input::Yaml(self.workflow_yaml.doc().to_owned()));
         }
         let draft = &self.workflow_draft;
         let interval_text = opened.schedule_interval_secs.unwrap_or(3600).to_string();
-        if draft.id.text != origin.id || draft.schedule_enabled != opened.schedule_enabled ||
-            draft.schedule_interval.text != interval_text ||
-            draft.steps.iter().any(|step| step.kind != WorkflowStepKind::Query) {
+        if draft.id.text != origin.id
+            || draft.schedule_enabled != opened.schedule_enabled
+            || draft.schedule_interval.text != interval_text
+        {
             return Err(Error::Unsupported);
         }
         Ok(Input::Visual(Draft {
@@ -359,18 +425,23 @@ impl AppState {
             description: draft.description.text.clone(),
             connection: draft.connection.clone(),
             database: draft.database.clone(),
-            variables: draft.variables.iter().map(|v| Variable {
-                name: v.name.text.clone(), kind: v.var_type.clone(),
-                description: v.description.text.clone(), required: v.required,
-            }).collect(),
+            variables: draft
+                .variables
+                .iter()
+                .map(|v| Variable {
+                    name: v.name.text.clone(),
+                    kind: v.var_type.clone(),
+                    description: v.description.text.clone(),
+                    required: v.required,
+                })
+                .collect(),
             schedule_enabled: opened.schedule_enabled,
             schedule_interval_secs: opened.schedule_interval_secs,
-            steps: draft.steps.iter().map(|step| QueryStep {
-                id: step.id.text.clone(),
-                sql: step.sql.text.clone(),
-                connection: step.connection.clone(),
-                database: step.database.clone(),
-            }).collect(),
+            steps: draft
+                .steps
+                .iter()
+                .map(crate::views::native_edit_step::into_saved)
+                .collect(),
         }))
     }
 
@@ -378,31 +449,46 @@ impl AppState {
         matches!(self.active_workflow_panel(), Some(WorkflowPanel::Edit(edit)) if edit.native_create)
     }
 
-    fn native_create_input(&self) -> Result<datazen_ui_api::native_workflow_edit::CreateInput,
-                                            datazen_ui_api::native_workflow_edit::Error> {
-        use datazen_ui_api::native_workflow_edit::{CreateInput, Draft, Error, QueryStep, Variable};
-        use crate::views::workflow_form::WorkflowStepKind;
+    fn native_create_input(
+        &self,
+    ) -> Result<
+        datazen_ui_api::native_workflow_edit::CreateInput,
+        datazen_ui_api::native_workflow_edit::Error,
+    > {
+        use datazen_ui_api::native_workflow_edit::{CreateInput, Draft, Error, Variable};
         if self.workflow_editor_mode == WorkflowEditorMode::Yaml {
             return Ok(CreateInput::Yaml(self.workflow_yaml.doc().to_owned()));
         }
         let draft = &self.workflow_draft;
-        if draft.schedule_enabled
-            || draft.steps.iter().any(|step| step.kind != WorkflowStepKind::Query) {
+        if draft.schedule_enabled {
             return Err(Error::Unsupported);
         }
-        Ok(CreateInput::Visual { id: draft.id.text.clone(), draft: Draft {
-            name: draft.name.text.clone(), description: draft.description.text.clone(),
-            connection: draft.connection.clone(), database: draft.database.clone(),
-            variables: draft.variables.iter().map(|v| Variable {
-                name: v.name.text.clone(), kind: v.var_type.clone(),
-                description: v.description.text.clone(), required: v.required,
-            }).collect(),
-            schedule_enabled: false, schedule_interval_secs: None,
-            steps: draft.steps.iter().map(|step| QueryStep {
-                id: step.id.text.clone(), sql: step.sql.text.clone(),
-                connection: step.connection.clone(), database: step.database.clone(),
-            }).collect(),
-        }})
+        Ok(CreateInput::Visual {
+            id: draft.id.text.clone(),
+            draft: Draft {
+                name: draft.name.text.clone(),
+                description: draft.description.text.clone(),
+                connection: draft.connection.clone(),
+                database: draft.database.clone(),
+                variables: draft
+                    .variables
+                    .iter()
+                    .map(|v| Variable {
+                        name: v.name.text.clone(),
+                        kind: v.var_type.clone(),
+                        description: v.description.text.clone(),
+                        required: v.required,
+                    })
+                    .collect(),
+                schedule_enabled: false,
+                schedule_interval_secs: None,
+                steps: draft
+                    .steps
+                    .iter()
+                    .map(crate::views::native_edit_step::into_saved)
+                    .collect(),
+            },
+        })
     }
 
     /// React's `handleCreate` press — the create flow over `emptyDraft()`.
@@ -444,16 +530,21 @@ impl AppState {
         };
         // A live host's list can fail (e.g. corrupt storage). Only the explicit
         // not-implemented adapter can select the legacy create route.
-        let native_create = editing_id.is_none() && !matches!(self.desktop.native_workflow_list(),
+        let native_create = editing_id.is_none()
+            && !matches!(self.desktop.native_workflow_list(),
             Err(ref error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED);
         let id = self.next_workflow_panel_id("edit");
-        self.workflow_panels.push(WorkflowPanel::Edit(WorkflowEditPanel {
-            native_create,
-            editing_id: editing_id.map(str::to_owned),
-            id,
-            native_edit: None,
-        }));
-        let active = self.workflow_panels.last().map(|panel| panel.id().to_owned());
+        self.workflow_panels
+            .push(WorkflowPanel::Edit(WorkflowEditPanel {
+                native_create,
+                editing_id: editing_id.map(str::to_owned),
+                id,
+                native_edit: None,
+            }));
+        let active = self
+            .workflow_panels
+            .last()
+            .map(|panel| panel.id().to_owned());
         self.activate_workflow_panel(active);
         if native_create {
             self.workflow_editor_mode = WorkflowEditorMode::Visual;
@@ -497,18 +588,24 @@ impl AppState {
                 return;
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                let Some(item) = self.workflow_history_items.iter().find(|item| item.id == history_id)
+                let Some(item) = self
+                    .workflow_history_items
+                    .iter()
+                    .find(|item| item.id == history_id)
                 else {
                     self.workflow_feedback = format!("history entry not found: {history_id}");
                     return;
                 };
-                (item.created_at.clone(), crate::views::WorkflowExecutionResult {
-                    success: item.success,
-                    total_time_ms: item.total_time_ms,
-                    steps: Vec::new(),
-                    final_output: String::new(),
-                    error: None,
-                })
+                (
+                    item.created_at.clone(),
+                    crate::views::WorkflowExecutionResult {
+                        success: item.success,
+                        total_time_ms: item.total_time_ms,
+                        steps: Vec::new(),
+                        final_output: String::new(),
+                        error: None,
+                    },
+                )
             }
             Err(error) => {
                 self.workflow_operation_error = Some(error);
@@ -548,7 +645,11 @@ impl AppState {
         let closed = self.workflow_panels.remove(index);
         self.workflow_saved_panel_ids.remove(panel_id);
         self.workflow_add_dashboard.forget_panel(panel_id);
-        if self.workflow_pending_native_run.as_ref().is_some_and(|(pending, _)| pending == panel_id) {
+        if self
+            .workflow_pending_native_run
+            .as_ref()
+            .is_some_and(|(pending, _)| pending == panel_id)
+        {
             self.workflow_pending_native_run = None;
         }
         if was_active {
@@ -606,9 +707,12 @@ impl AppState {
         let panel_id = run.id.clone();
         let workflow_id = run.workflow_id.clone();
         let saved_id = self.workflow_saved_panel_ids.get(&panel_id).cloned();
-        if saved_id.is_none() && !matches!(self.desktop.native_workflow_list(),
-            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED) {
-            self.workflow_operation_error = Some("The selected workflow has no verified saved ID.".into());
+        if saved_id.is_none()
+            && !matches!(self.desktop.native_workflow_list(),
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED)
+        {
+            self.workflow_operation_error =
+                Some("The selected workflow has no verified saved ID.".into());
             return;
         }
         let mut variables = std::collections::BTreeMap::new();
@@ -620,7 +724,8 @@ impl AppState {
                 match edit.text.parse::<serde_json::Number>() {
                     Ok(number) => serde_json::Value::Number(number),
                     Err(_) => {
-                        self.workflow_operation_error = Some(format!("Invalid number: {}", definition.name));
+                        self.workflow_operation_error =
+                            Some(format!("Invalid number: {}", definition.name));
                         return;
                     }
                 }
@@ -630,7 +735,11 @@ impl AppState {
             variables.insert(definition.name.clone(), value);
         }
         self.workflow_operation_error = None;
-        if let Some(panel) = self.workflow_panels.iter_mut().find(|panel| panel.id() == panel_id) {
+        if let Some(panel) = self
+            .workflow_panels
+            .iter_mut()
+            .find(|panel| panel.id() == panel_id)
+        {
             if let WorkflowPanel::Run(run) = panel {
                 run.is_executing = true;
             }
@@ -651,7 +760,8 @@ impl AppState {
                 self.workflow_loading = Some(generation);
             } else {
                 self.clear_workflow_results();
-                self.workflow_operation_error = Some("Could not start the saved workflow by ID.".into());
+                self.workflow_operation_error =
+                    Some("Could not start the saved workflow by ID.".into());
             }
             return;
         }
@@ -692,7 +802,9 @@ impl AppState {
     }
 
     pub fn workflow_variable(&self, name: &str) -> Option<&str> {
-        self.active_workflow_run_panel()?.variables.iter()
+        self.active_workflow_run_panel()?
+            .variables
+            .iter()
             .find(|(definition, _)| definition.name == name)
             .map(|(_, edit)| edit.text.as_str())
     }
@@ -705,13 +817,21 @@ impl AppState {
         }
     }
 
-    pub(crate) fn edit_workflow_variable(&mut self, panel_id: &str, name: &str) -> Option<&mut TextEdit> {
-        self.workflow_panels.iter_mut().find_map(|panel| match panel {
-            WorkflowPanel::Run(run) if run.id == panel_id => {
-                run.variables.iter_mut().find(|(definition, _)| definition.name == name).map(|(_, edit)| edit)
-            }
-            _ => None,
-        })
+    pub(crate) fn edit_workflow_variable(
+        &mut self,
+        panel_id: &str,
+        name: &str,
+    ) -> Option<&mut TextEdit> {
+        self.workflow_panels
+            .iter_mut()
+            .find_map(|panel| match panel {
+                WorkflowPanel::Run(run) if run.id == panel_id => run
+                    .variables
+                    .iter_mut()
+                    .find(|(definition, _)| definition.name == name)
+                    .map(|(_, edit)| edit),
+                _ => None,
+            })
     }
 
     // ── the edit flow ─────────────────────────────────────────────────────────
@@ -729,18 +849,29 @@ impl AppState {
             return;
         }
         let preview = if self.creating_native_workflow() {
-            Some(self.native_create_input().and_then(|input| self.desktop.preview_native_workflow_create(input)))
+            Some(
+                self.native_create_input()
+                    .and_then(|input| self.desktop.preview_native_workflow_create(input)),
+            )
         } else {
-            self.saved_edit_origin().map(|origin| self.saved_edit_input(origin).and_then(|input|
-                self.desktop.preview_native_workflow_edit(&origin.id, &origin.revision, input)))
+            self.saved_edit_origin().map(|origin| {
+                self.saved_edit_input(origin).and_then(|input| {
+                    self.desktop
+                        .preview_native_workflow_edit(&origin.id, &origin.revision, input)
+                })
+            })
         };
         if let Some(result) = preview {
             match result {
                 Ok(document) => {
                     self.workflow_draft.retire_visual_mount();
                     match mode {
-                        WorkflowEditorMode::Yaml => self.workflow_yaml = SqlEditor::from_doc(document.yaml),
-                        WorkflowEditorMode::Visual => self.workflow_draft = saved_edit_draft(&document),
+                        WorkflowEditorMode::Yaml => {
+                            self.workflow_yaml = SqlEditor::from_doc(document.yaml)
+                        }
+                        WorkflowEditorMode::Visual => {
+                            self.workflow_draft = saved_edit_draft(&document)
+                        }
                     }
                     self.workflow_editor_mode = mode;
                     self.set_saved_edit_feedback(None);
@@ -768,13 +899,12 @@ impl AppState {
                         self.workflow_editor_mode = mode;
                     }
                     None => {
-                        self.workflow_operation_error = Some(
-                            t("workflows.editor.parseError").replace(
+                        self.workflow_operation_error =
+                            Some(t("workflows.editor.parseError").replace(
                                 "{error}",
                                 "the document is not the lite yaml writer's shape (T646's \
                                  parseWorkflowYaml lands the full grammar)",
-                            ),
-                        );
+                            ));
                     }
                 }
             }
@@ -801,11 +931,23 @@ impl AppState {
     /// a failure writes the feedback line (React's catch).
     pub fn save_workflow_edit_panel(&mut self) {
         let typed = if self.creating_native_workflow() {
-            Some(self.native_create_input().and_then(|input| self.desktop.create_native_workflow(input)))
+            Some(
+                self.native_create_input()
+                    .and_then(|input| self.desktop.create_native_workflow(input)),
+            )
         } else if let Some(origin) = self.saved_edit_origin() {
-            let (id, revision, input) = (origin.id.clone(), origin.revision.clone(), self.saved_edit_input(origin));
-            Some(input.and_then(|input| self.desktop.save_native_workflow_edit(&id, &revision, input)))
-        } else { None };
+            let (id, revision, input) = (
+                origin.id.clone(),
+                origin.revision.clone(),
+                self.saved_edit_input(origin),
+            );
+            Some(input.and_then(|input| {
+                self.desktop
+                    .save_native_workflow_edit(&id, &revision, input)
+            }))
+        } else {
+            None
+        };
         if let Some(result) = typed {
             match result {
                 Ok(()) => {
@@ -829,7 +971,10 @@ impl AppState {
                 Some((name, steps)) => (name, steps),
                 None => {
                     self.workflow_feedback = t("workflows.editor.parseError")
-                        .replace("{error}", "the document is not the lite yaml writer's shape")
+                        .replace(
+                            "{error}",
+                            "the document is not the lite yaml writer's shape",
+                        )
                         .to_owned();
                     return;
                 }
@@ -871,7 +1016,8 @@ impl AppState {
 
     pub(crate) fn ask_workflow_row_delete(&mut self, row_key: &str, expected_id: Option<&str>) {
         if self.active != crate::types::Section::Workflows
-            || self.workflow_side_tab != WorkflowSideTab::Workflows {
+            || self.workflow_side_tab != WorkflowSideTab::Workflows
+        {
             return;
         }
         match self.saved_workflow_menu_target(row_key) {
@@ -889,12 +1035,14 @@ impl AppState {
 
     fn report_unavailable_workflow_for_delete(&mut self) {
         // Delete actions run outside the view's render-language scope.
-        self.workflow_operation_error = Some(crate::i18n::with_language(self.builtin_language(), || {
-            t("workflows.operationFailed").replace("{error}", t("workflow.deleteTargetUnavailable"))
-        }));
+        self.workflow_operation_error =
+            Some(crate::i18n::with_language(self.builtin_language(), || {
+                t("workflows.operationFailed")
+                    .replace("{error}", t("workflow.deleteTargetUnavailable"))
+            }));
     }
 
-    fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
+    pub(crate) fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
             kind,
             title: t("workflows.delete").to_owned(),
@@ -946,7 +1094,11 @@ impl AppState {
                 }
             }
             WorkflowConfirmKind::DeleteSavedWorkflow { row_key, saved_id } => {
-                let valid = self.saved_workflow_menu_target(&row_key).ok().flatten().as_deref()
+                let valid = self
+                    .saved_workflow_menu_target(&row_key)
+                    .ok()
+                    .flatten()
+                    .as_deref()
                     == Some(saved_id.as_str());
                 if !valid {
                     self.report_unavailable_workflow_for_delete();
@@ -957,19 +1109,29 @@ impl AppState {
                         self.workflow_operation_error = None;
                         self.workflow_deleted(&row_key);
                     }
-                    Err(error) => self.workflow_operation_error = Some(
-                        t("workflows.operationFailed").replace("{error}", &error),
-                    ),
+                    Err(error) => {
+                        self.workflow_operation_error =
+                            Some(t("workflows.operationFailed").replace("{error}", &error))
+                    }
                 }
+            }
+            WorkflowConfirmKind::DeleteCompactWorkflow {
+                connection,
+                saved_id,
+                name,
+            } => {
+                self.delete_compact_workflow(&connection, &saved_id, &name);
             }
             WorkflowConfirmKind::ClearHistory(surface) => {
                 if surface.is_current(self) {
                     let permission = match &surface {
-                        HistorySurface::AiCompact { connection } =>
-                            self.desktop.check_native_ai_workflow_history(connection),
+                        HistorySurface::AiCompact { connection } => {
+                            self.desktop.check_native_ai_workflow_history(connection)
+                        }
                         HistorySurface::Standalone => Ok(()),
                     };
-                    let result = permission.and_then(|()| self.desktop.clear_native_workflow_history());
+                    let result =
+                        permission.and_then(|()| self.desktop.clear_native_workflow_history());
                     if result.is_ok() {
                         self.workflow_history_cleared();
                         self.ai_workflow_history.clear();
@@ -997,17 +1159,24 @@ impl AppState {
     /// The confirmed workflow's run panels close and the list reloads.
     pub fn workflow_deleted(&mut self, workflow_id: &str) {
         let active_id = self.workflow_active_panel.clone();
-        let retired: Vec<_> = self.workflow_panels.iter().filter_map(|panel| {
-            match panel {
+        let retired: Vec<_> = self
+            .workflow_panels
+            .iter()
+            .filter_map(|panel| match panel {
                 WorkflowPanel::Run(run) if run.workflow_id == workflow_id => Some(run.id.clone()),
                 _ => None,
-            }
-        }).collect();
-        self.workflow_panels.retain(|panel| !retired.iter().any(|id| id == panel.id()));
+            })
+            .collect();
+        self.workflow_panels
+            .retain(|panel| !retired.iter().any(|id| id == panel.id()));
         for id in retired {
             self.workflow_saved_panel_ids.remove(&id);
             self.workflow_add_dashboard.forget_panel(&id);
-            if self.workflow_pending_native_run.as_ref().is_some_and(|(pending, _)| pending == &id) {
+            if self
+                .workflow_pending_native_run
+                .as_ref()
+                .is_some_and(|(pending, _)| pending == &id)
+            {
                 self.workflow_pending_native_run = None;
             }
         }
@@ -1015,7 +1184,11 @@ impl AppState {
             .as_deref()
             .is_some_and(|id| self.workflow_panels.iter().all(|panel| panel.id() != id))
         {
-            self.activate_workflow_panel(self.workflow_panels.last().map(|panel| panel.id().to_owned()));
+            self.activate_workflow_panel(
+                self.workflow_panels
+                    .last()
+                    .map(|panel| panel.id().to_owned()),
+            );
         }
         self.fetch_workflow_list();
     }
@@ -1141,7 +1314,11 @@ impl AppState {
         }
         match self.desktop.native_workflow_list() {
             Ok(records) => {
-                let id = row.saved_id.as_ref().filter(|id| !id.is_empty()).ok_or(())?;
+                let id = row
+                    .saved_id
+                    .as_ref()
+                    .filter(|id| !id.is_empty())
+                    .ok_or(())?;
                 let mut exact = records.iter().filter(|record| &record.id == id);
                 let target = exact.next().ok_or(())?;
                 if id != row_key || target.name != row.name || exact.next().is_some() {
@@ -1149,7 +1326,11 @@ impl AppState {
                 }
                 Ok(Some(id.clone()))
             }
-            Err(error) if row.saved_id.is_none() && error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => Ok(None),
+            Err(error)
+                if row.saved_id.is_none() && error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED =>
+            {
+                Ok(None)
+            }
             Err(_) => Err(()),
         }
     }
@@ -1157,10 +1338,13 @@ impl AppState {
     pub fn open_workflow_context_menu(&mut self, workflow_id: &str, point: PointerPress) {
         self.workflow_context_menu = None;
         if self.active != crate::types::Section::Workflows
-            || self.workflow_side_tab != WorkflowSideTab::Workflows {
+            || self.workflow_side_tab != WorkflowSideTab::Workflows
+        {
             return;
         }
-        let Ok(saved_id) = self.saved_workflow_menu_target(workflow_id) else { return };
+        let Ok(saved_id) = self.saved_workflow_menu_target(workflow_id) else {
+            return;
+        };
         self.workflow_context_menu = Some(WorkflowContextMenuRequest {
             workflow_id: workflow_id.to_owned(),
             saved_id,
@@ -1170,7 +1354,8 @@ impl AppState {
     }
 
     fn owns_workflow_context_menu(&self, lease: &std::rc::Rc<()>) -> bool {
-        self.workflow_context_menu.as_ref()
+        self.workflow_context_menu
+            .as_ref()
             .is_some_and(|request| std::rc::Rc::ptr_eq(&request.lease, lease))
     }
 
@@ -1181,22 +1366,40 @@ impl AppState {
     }
 
     pub(crate) fn choose_workflow_context_action(
-        &mut self, row_key: &str, lease: &std::rc::Rc<()>, action: WorkflowRowMenuAction, tx: &mut Tx,
+        &mut self,
+        row_key: &str,
+        lease: &std::rc::Rc<()>,
+        action: WorkflowRowMenuAction,
+        tx: &mut Tx,
     ) {
-        if !self.owns_workflow_context_menu(lease) { return; }
-        let Some(request) = self.workflow_context_menu.take() else { return };
+        if !self.owns_workflow_context_menu(lease) {
+            return;
+        }
+        let Some(request) = self.workflow_context_menu.take() else {
+            return;
+        };
         if self.active != crate::types::Section::Workflows
             || self.workflow_side_tab != WorkflowSideTab::Workflows
             || request.workflow_id != row_key
-            || self.saved_workflow_menu_target(row_key) != Ok(request.saved_id.clone()) {
+            || self.saved_workflow_menu_target(row_key) != Ok(request.saved_id.clone())
+        {
             return;
         }
-        let Some(row) = self.workflow_list.iter().find(|row| row.id == row_key).cloned() else { return };
+        let Some(row) = self
+            .workflow_list
+            .iter()
+            .find(|row| row.id == row_key)
+            .cloned()
+        else {
+            return;
+        };
         match action {
             WorkflowRowMenuAction::Open => self.select_workflow_list_item(&row),
             WorkflowRowMenuAction::CopyName => tx.copy(row.name),
             WorkflowRowMenuAction::Delete => {
-                let Some(saved_id) = request.saved_id else { return };
+                let Some(saved_id) = request.saved_id else {
+                    return;
+                };
                 self.ask_workflow_delete_kind(WorkflowConfirmKind::DeleteSavedWorkflow {
                     row_key: row_key.to_owned(),
                     saved_id,
@@ -1211,8 +1414,11 @@ mod context_menu_tests {
     use super::*;
 
     #[test]
-    fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_through_legacy_save() {
-        use crate::test_support::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+    fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_through_legacy_save(
+    ) {
+        use crate::test_support::{
+            ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        };
         use crate::views::workflow_form::WorkflowVariableDraft;
         use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Draft, Error, Variable};
         use std::cell::RefCell;
@@ -1239,19 +1445,44 @@ mod context_menu_tests {
             preview: RefCell<Option<Draft>>,
         }
         impl DesktopAdapter for Adapter {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
-            fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>)
-                -> Result<TablePage, String> { panic!("create cannot read a table") }
-            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+                Ok(Vec::new())
+            }
+            fn read_table_page(
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>,
+            ) -> Result<TablePage, String> {
+                panic!("create cannot read a table")
+            }
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
                 panic!("create cannot write a table")
             }
-            fn native_workflow_list(&self) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
-                Ok(["peer-a", "peer-b"].into_iter().map(|id| datazen_ui_api::WorkflowListItem {
-                    id: id.into(), name: "same".into(), description: String::new(),
-                    variables: Vec::new(), scheduled: None,
-                }).collect())
+            fn native_workflow_list(
+                &self,
+            ) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
+                Ok(["peer-a", "peer-b"]
+                    .into_iter()
+                    .map(|id| datazen_ui_api::WorkflowListItem {
+                        id: id.into(),
+                        name: "same".into(),
+                        description: String::new(),
+                        variables: Vec::new(),
+                        scheduled: None,
+                    })
+                    .collect())
             }
-            fn preview_native_workflow_create(&self, input: CreateInput) -> Result<Document, Error> {
+            fn preview_native_workflow_create(
+                &self,
+                input: CreateInput,
+            ) -> Result<Document, Error> {
                 let draft = match input {
                     CreateInput::Visual { id, draft } => {
                         assert_eq!(id, "peer-a");
@@ -1270,12 +1501,17 @@ mod context_menu_tests {
                     title: "same".into(),
                     revision: String::new(),
                     draft: Some(draft),
-                    editable_variable_metadata: false, renamable_variable_rows: vec![], removable_variable_rows: vec![], can_append_variable: false,
+                    editable_variable_metadata: false,
+                    renamable_variable_rows: vec![],
+                    removable_variable_rows: vec![],
+                    can_append_variable: false,
                     yaml: YAML.into(),
                 })
             }
             fn create_native_workflow(&mut self, input: CreateInput) -> Result<(), Error> {
-                let CreateInput::Visual { id, draft } = input else { panic!("expected visual") };
+                let CreateInput::Visual { id, draft } = input else {
+                    panic!("expected visual")
+                };
                 assert_eq!(id, "peer-a");
                 assert_eq!(draft.connection.as_deref(), Some("default-profile"));
                 assert_eq!(draft.steps[0].database.as_deref(), Some("archive"));
@@ -1301,14 +1537,15 @@ mod context_menu_tests {
         state.workflow_draft.connection = Some("default-profile".into());
         state.workflow_draft.steps[0].sql = TextEdit::new("SELECT 1");
         state.workflow_draft.steps[0].database = Some("archive".into());
-        state.workflow_draft.variables = expected_variables().into_iter().map(|variable| {
-            WorkflowVariableDraft {
+        state.workflow_draft.variables = expected_variables()
+            .into_iter()
+            .map(|variable| WorkflowVariableDraft {
                 name: TextEdit::new(variable.name),
                 var_type: variable.kind,
                 description: TextEdit::new(variable.description),
                 required: variable.required,
-            }
-        }).collect();
+            })
+            .collect();
 
         state.set_workflow_editor_mode(WorkflowEditorMode::Yaml);
         assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Yaml);
@@ -1351,7 +1588,10 @@ mod context_menu_tests {
 
         state.dismiss_workflow_context_menu(&first_lease);
         state.choose_workflow_context_action(
-            "Same row", &first_lease, WorkflowRowMenuAction::Delete, &mut Tx::default(),
+            "Same row",
+            &first_lease,
+            WorkflowRowMenuAction::Delete,
+            &mut Tx::default(),
         );
         assert!(state.owns_workflow_context_menu(&second_lease));
         assert!(state.workflow_confirm_request.is_none());
@@ -1377,7 +1617,10 @@ mod visual_mount_lifecycle_tests {
         state.open_workflow_edit_panel(Some("other"));
         assert!(!first.owns(&state.workflow_draft));
         state.close_edit_panel();
-        assert_eq!(state.workflow_active_panel.as_deref(), Some(original.as_str()));
+        assert_eq!(
+            state.workflow_active_panel.as_deref(),
+            Some(original.as_str())
+        );
         assert!(!first.owns(&state.workflow_draft));
 
         let rail = WorkflowQueryStepOwner::capture(&state.workflow_draft, 0).unwrap();

@@ -35,7 +35,7 @@ use crate::table_data_connection_state::{
 };
 
 use super::grid_clipboard_helpers::{
-    paste_code, PasteProblem, ClipboardMatrix, GridClipboardRange, GRID_PASTE_MAX_BYTES,
+    paste_code, ClipboardMatrix, GridClipboardRange, PasteProblem, GRID_PASTE_MAX_BYTES,
     GRID_PASTE_MAX_CELLS,
 };
 
@@ -43,17 +43,16 @@ use super::grid_clipboard_helpers::{
 
 /// Column name → index in render order; `None` when not displayed.
 fn column_index_from_coord(coord: &CellCoord, column_order: &[String]) -> Option<usize> {
-    column_order.iter().position(|name| name == &coord.column_name)
+    column_order
+        .iter()
+        .position(|name| name == &coord.column_name)
 }
 
 /// `normalizeCellRange`: rows grow downwards, columns grow in render
 /// order — never lexicographic (`id` sorts before `name` while the grid
 /// may show the opposite). An unknown column has no position to compare,
 /// so the range is "not found".
-pub fn normalize_cell_range(
-    range: &CellRange,
-    column_order: &[String],
-) -> Option<CellRange> {
+pub fn normalize_cell_range(range: &CellRange, column_order: &[String]) -> Option<CellRange> {
     let start_column = column_index_from_coord(&range.start, column_order)?;
     let end_column = column_index_from_coord(&range.end, column_order)?;
     let top_row = range.start.row_index.min(range.end.row_index);
@@ -64,8 +63,14 @@ pub fn normalize_cell_range(
         (&range.end, &range.start)
     };
     Some(CellRange {
-        start: CellCoord { row_index: top_row, column_name: left.column_name.clone() },
-        end: CellCoord { row_index: bottom_row, column_name: right.column_name.clone() },
+        start: CellCoord {
+            row_index: top_row,
+            column_name: left.column_name.clone(),
+        },
+        end: CellCoord {
+            row_index: bottom_row,
+            column_name: right.column_name.clone(),
+        },
     })
 }
 
@@ -77,7 +82,13 @@ pub fn normalize_selection_range(
 ) -> Option<CellRange> {
     let anchor = selection.anchor.as_ref()?;
     let focus = selection.focus.as_ref()?;
-    normalize_cell_range(&CellRange { start: anchor.clone(), end: focus.clone() }, column_order)
+    normalize_cell_range(
+        &CellRange {
+            start: anchor.clone(),
+            end: focus.clone(),
+        },
+        column_order,
+    )
 }
 
 /// Row indices covered by the selection (unordered, de-duplicated). The
@@ -131,7 +142,10 @@ pub fn cell_coords_in_range(range: &CellRange, column_order: &[String]) -> Vec<C
     for row_index in normalized.start.row_index..=normalized.end.row_index {
         for column in left..=right {
             if let Some(column_name) = column_order.get(column) {
-                coords.push(CellCoord { row_index, column_name: column_name.clone() });
+                coords.push(CellCoord {
+                    row_index,
+                    column_name: column_name.clone(),
+                });
             }
         }
     }
@@ -172,11 +186,18 @@ pub struct ColumnWritability {
 /// perfectly writable columns read-only.
 pub fn column_writability(column: Option<&ColumnSchema>) -> ColumnWritability {
     match column {
-        None => ColumnWritability { writable: false, reason: Some("unknown-column") },
-        Some(column) if column.is_auto_increment => {
-            ColumnWritability { writable: false, reason: Some("auto-increment") }
-        }
-        Some(_) => ColumnWritability { writable: true, reason: None },
+        None => ColumnWritability {
+            writable: false,
+            reason: Some("unknown-column"),
+        },
+        Some(column) if column.is_auto_increment => ColumnWritability {
+            writable: false,
+            reason: Some("auto-increment"),
+        },
+        Some(_) => ColumnWritability {
+            writable: true,
+            reason: None,
+        },
     }
 }
 
@@ -353,10 +374,11 @@ pub fn clear_row_copy() {
 /// PostgreSQL and not in MySQL); `null` and `''` are the same table
 /// (`database` is null for SQLite).
 pub fn table_change_key(context: Option<&TableChangeContext>) -> String {
-    let Some(context) = context else { return String::new() };
-    let normalize = |value: Option<&str>| -> String {
-        value.unwrap_or_default().trim().to_lowercase()
+    let Some(context) = context else {
+        return String::new();
     };
+    let normalize =
+        |value: Option<&str>| -> String { value.unwrap_or_default().trim().to_lowercase() };
     let parts = [
         normalize(context.connection_id.as_deref()),
         normalize(context.database.as_deref()),
@@ -523,13 +545,20 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         let by_name: Vec<Option<&str>> = source_names
             .iter()
             .map(|name| {
-                options.column_order.iter().any(|target| target == name).then(|| name.as_str())
+                options
+                    .column_order
+                    .iter()
+                    .any(|target| target == name)
+                    .then(|| name.as_str())
             })
             .collect();
         let matched = by_name.iter().filter(|name| name.is_some()).count();
         if matched > 0 {
             alignment = PasteAlignment::ByName;
-            mapping = by_name.into_iter().map(|name| name.map(str::to_owned)).collect();
+            mapping = by_name
+                .into_iter()
+                .map(|name| name.map(str::to_owned))
+                .collect();
             matched_columns = matched;
             let mut dropped = std::collections::HashSet::new();
             for name in source_names {
@@ -546,10 +575,9 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
             .as_ref()
             .map(|region| region.left_column.as_str())
             .unwrap_or(options.anchor.column_name.as_str());
-        let Some(left_index) =
-            options.column_order.iter().position(|name| name == landing)
-        else {
-            plan.problems.push(PasteProblem::new(paste_code::NO_WRITABLE_CELL));
+        let Some(left_index) = options.column_order.iter().position(|name| name == landing) else {
+            plan.problems
+                .push(PasteProblem::new(paste_code::NO_WRITABLE_CELL));
             return plan;
         };
         mapping = (0..width)
@@ -561,7 +589,9 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
 
     // ── L1/L3: same-table proof and the confirmation gate ──────────────
     let source_key = options.source.map(|source| source.table_key.clone());
-    let target_key = options.context.map(|context| table_change_key(Some(context)));
+    let target_key = options
+        .context
+        .map(|context| table_change_key(Some(context)));
     let cross_table = match (source_key.as_deref(), target_key.as_deref()) {
         (Some(source_key), Some(target_key)) => Some(source_key != target_key),
         _ => None,
@@ -581,17 +611,24 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
 
     let row_start = options.anchor.row_index;
     if options.page_row_count == 0 {
-        plan.problems.push(PasteProblem::new(paste_code::OUT_OF_BOUNDS));
+        plan.problems
+            .push(PasteProblem::new(paste_code::OUT_OF_BOUNDS));
         return plan;
     }
 
-    let column_by_name: std::collections::HashMap<&str, &ColumnSchema> =
-        options.columns.iter().map(|column| (column.name.as_str(), column)).collect();
+    let column_by_name: std::collections::HashMap<&str, &ColumnSchema> = options
+        .columns
+        .iter()
+        .map(|column| (column.name.as_str(), column))
+        .collect();
     // `clip`'s right edge: the region's right column in render order.
     // `None` is React's `indexOf(...) === -1` — no displayed column
     // qualifies, so every position is "beyond" and nothing lands.
     let clip_right_edge: Option<usize> = options.region.as_ref().and_then(|region| {
-        options.column_order.iter().position(|name| *name == region.right_column)
+        options
+            .column_order
+            .iter()
+            .position(|name| *name == region.right_column)
     });
     let bottom_edge = if options.overflow == PasteOverflow::Clip {
         options
@@ -627,8 +664,10 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
                 skipped += 1;
                 continue;
             };
-            let Some(column_position) =
-                options.column_order.iter().position(|name| name == column_name)
+            let Some(column_position) = options
+                .column_order
+                .iter()
+                .position(|name| name == column_name)
             else {
                 skipped += 1;
                 continue;

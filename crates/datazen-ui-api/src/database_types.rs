@@ -131,7 +131,10 @@ impl PopularityValue for String {
 }
 
 fn popularity_rank(value: &str) -> usize {
-    DB_TYPE_POPULARITY_ORDER.iter().position(|entry| *entry == value).unwrap_or(usize::MAX)
+    DB_TYPE_POPULARITY_ORDER
+        .iter()
+        .position(|entry| *entry == value)
+        .unwrap_or(usize::MAX)
 }
 
 pub fn sort_db_types_by_popularity<T: PopularityValue + Clone>(items: &[T]) -> Vec<T> {
@@ -146,7 +149,9 @@ pub fn sort_db_types_by_popularity<T: PopularityValue + Clone>(items: &[T]) -> V
 
 pub fn escape_ident(name: &str, db_type: Option<&str>, registry: &DatabaseRegistry) -> String {
     let quote = match db_type.filter(|value| !value.is_empty()) {
-        Some(db_type) => registry.get(db_type).map_or("\"", |meta| meta.quote_char.as_str()),
+        Some(db_type) => registry
+            .get(db_type)
+            .map_or("\"", |meta| meta.quote_char.as_str()),
         None => "\"",
     };
     match quote {
@@ -202,7 +207,9 @@ pub fn get_escape_sql_value(db_type: Option<&str>, registry: &DatabaseRegistry) 
 }
 
 pub fn get_db_label(db_type: &str, registry: &DatabaseRegistry) -> String {
-    registry.get(db_type).map_or_else(|| db_type.to_owned(), |meta| meta.label.clone())
+    registry
+        .get(db_type)
+        .map_or_else(|| db_type.to_owned(), |meta| meta.label.clone())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,11 +270,17 @@ pub fn format_connection_addr(conn: &ConnectionAddrInput, registry: &DatabaseReg
             ConnectionMode::Server => (),
         }
     }
-    let has_ssh = conn.ssh_tunnel.as_ref().is_some_and(|tunnel| tunnel.enabled);
+    let has_ssh = conn
+        .ssh_tunnel
+        .as_ref()
+        .is_some_and(|tunnel| tunnel.enabled);
     let host = conn.host.as_deref().unwrap_or("");
     let database = conn.database.as_deref().unwrap_or("");
     if has_ssh {
-        let tunnel_host = conn.ssh_tunnel.as_ref().map_or("", |tunnel| tunnel.host.as_str());
+        let tunnel_host = conn
+            .ssh_tunnel
+            .as_ref()
+            .map_or("", |tunnel| tunnel.host.as_str());
         return format!("{tunnel_host} → {host} : {database}");
     }
     format!("{host} : {database}")
@@ -292,32 +305,47 @@ mod tests {
     fn registry() -> DatabaseRegistry {
         DatabaseRegistry::new(
             vec![
-                ("mysql".to_owned(), DatabaseTypeMeta {
-                    label: "MySQL".to_owned(),
-                    short_label: "My".to_owned(),
-                    icon_bg: "bg-orange".to_owned(),
-                    quote_char: "`".to_owned(),
-                    ..Default::default()
-                }),
-                ("sqlserver".to_owned(), DatabaseTypeMeta {
-                    label: "SQL Server".to_owned(),
-                    short_label: "Ms".to_owned(),
-                    icon_bg: "bg-red".to_owned(),
-                    quote_char: "[".to_owned(),
-                    ..Default::default()
-                }),
-                ("sqlite".to_owned(), DatabaseTypeMeta {
-                    connection_mode: ConnectionMode::File,
-                    ..meta("SQLite", "Sq", "bg-blue")
-                }),
-                ("redis".to_owned(), DatabaseTypeMeta {
-                    connection_mode: ConnectionMode::Server,
-                    ..meta("Redis", "Re", "bg-red")
-                }),
+                (
+                    "mysql".to_owned(),
+                    DatabaseTypeMeta {
+                        label: "MySQL".to_owned(),
+                        short_label: "My".to_owned(),
+                        icon_bg: "bg-orange".to_owned(),
+                        quote_char: "`".to_owned(),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "sqlserver".to_owned(),
+                    DatabaseTypeMeta {
+                        label: "SQL Server".to_owned(),
+                        short_label: "Ms".to_owned(),
+                        icon_bg: "bg-red".to_owned(),
+                        quote_char: "[".to_owned(),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "sqlite".to_owned(),
+                    DatabaseTypeMeta {
+                        connection_mode: ConnectionMode::File,
+                        ..meta("SQLite", "Sq", "bg-blue")
+                    },
+                ),
+                (
+                    "redis".to_owned(),
+                    DatabaseTypeMeta {
+                        connection_mode: ConnectionMode::Server,
+                        ..meta("Redis", "Re", "bg-red")
+                    },
+                ),
             ],
             vec![("db.mysql".to_owned(), "https://x/my.svg".to_owned())],
             vec![("mariadb".to_owned(), "mysql".to_owned())],
-            vec![("custom".to_owned(), Rc::new(|value: &Value| format!("CUSTOM({value})")) as Rc<SqlValueEscaper>)],
+            vec![(
+                "custom".to_owned(),
+                Rc::new(|value: &Value| format!("CUSTOM({value})")) as Rc<SqlValueEscaper>,
+            )],
         )
     }
 
@@ -344,13 +372,31 @@ mod tests {
     #[test]
     fn popularity_sort_ranks_known_then_unknown_alphabetically() {
         let items = vec![
-            OptionItem { value: "zzz".to_owned(), extra: 1 },
-            OptionItem { value: "sqlite".to_owned(), extra: 2 },
-            OptionItem { value: "aaa".to_owned(), extra: 3 },
-            OptionItem { value: "mysql".to_owned(), extra: 4 },
+            OptionItem {
+                value: "zzz".to_owned(),
+                extra: 1,
+            },
+            OptionItem {
+                value: "sqlite".to_owned(),
+                extra: 2,
+            },
+            OptionItem {
+                value: "aaa".to_owned(),
+                extra: 3,
+            },
+            OptionItem {
+                value: "mysql".to_owned(),
+                extra: 4,
+            },
         ];
         let sorted = sort_db_types_by_popularity(&items);
-        assert_eq!(sorted.iter().map(|item| item.value.as_str()).collect::<Vec<_>>(), vec!["mysql", "sqlite", "aaa", "zzz"]);
+        assert_eq!(
+            sorted
+                .iter()
+                .map(|item| item.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["mysql", "sqlite", "aaa", "zzz"]
+        );
         assert_eq!(items[0].value, "zzz", "the input is not mutated");
     }
 
@@ -359,7 +405,10 @@ mod tests {
         let registry = registry();
         assert_eq!(escape_ident("col", Some("mysql"), &registry), "`col`");
         assert_eq!(escape_ident("a`b", Some("mysql"), &registry), "`a``b`");
-        assert_eq!(escape_ident("a\"b", Some("postgres"), &registry), "\"a\"\"b\"");
+        assert_eq!(
+            escape_ident("a\"b", Some("postgres"), &registry),
+            "\"a\"\"b\""
+        );
         assert_eq!(escape_ident("a]b", Some("sqlserver"), &registry), "[a]]b]");
         assert_eq!(escape_ident("col", None, &registry), "\"col\"");
         assert_eq!(escape_ident("col", Some(""), &registry), "\"col\"");
@@ -381,10 +430,22 @@ mod tests {
     #[test]
     fn get_escape_sql_value_prefers_a_registered_custom_escaper() {
         let registry = registry();
-        assert_eq!(get_escape_sql_value(Some("custom"), &registry).escape(&json!(1)), "CUSTOM(1)");
-        assert_eq!(get_escape_sql_value(Some("mysql"), &registry).escape(&json!("x")), "'x'");
-        assert_eq!(get_escape_sql_value(None, &registry).escape(&Value::Null), "NULL");
-        assert_eq!(get_escape_sql_value(Some(""), &registry).escape(&json!(true)), "TRUE");
+        assert_eq!(
+            get_escape_sql_value(Some("custom"), &registry).escape(&json!(1)),
+            "CUSTOM(1)"
+        );
+        assert_eq!(
+            get_escape_sql_value(Some("mysql"), &registry).escape(&json!("x")),
+            "'x'"
+        );
+        assert_eq!(
+            get_escape_sql_value(None, &registry).escape(&Value::Null),
+            "NULL"
+        );
+        assert_eq!(
+            get_escape_sql_value(Some(""), &registry).escape(&json!(true)),
+            "TRUE"
+        );
     }
 
     #[test]
@@ -392,8 +453,20 @@ mod tests {
         let registry = registry();
         assert_eq!(get_db_label("mysql", &registry), "MySQL");
         assert_eq!(get_db_label("ghost", &registry), "ghost");
-        assert_eq!(get_db_icon("mysql", &registry), DbIconInfo { label: "My".to_owned(), bg: "bg-orange".to_owned() });
-        assert_eq!(get_db_icon("ghost", &registry), DbIconInfo { label: "DB".to_owned(), bg: "bg-gray-500".to_owned() });
+        assert_eq!(
+            get_db_icon("mysql", &registry),
+            DbIconInfo {
+                label: "My".to_owned(),
+                bg: "bg-orange".to_owned()
+            }
+        );
+        assert_eq!(
+            get_db_icon("ghost", &registry),
+            DbIconInfo {
+                label: "DB".to_owned(),
+                bg: "bg-gray-500".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -418,7 +491,10 @@ mod tests {
         assert_eq!(normalize_index_database_field_default(" 3 "), "3");
         assert_eq!(normalize_index_database_field_default("99"), "15");
         assert_eq!(crate::normalize_index_database_field("12", 9), "9");
-        assert_eq!(crate::normalize_index_database_field("999999999999999999999999", 15), "15");
+        assert_eq!(
+            crate::normalize_index_database_field("999999999999999999999999", 15),
+            "15"
+        );
         assert_eq!(crate::normalize_index_database_field("0", 15), "0");
     }
 
@@ -432,7 +508,13 @@ mod tests {
         };
         assert_eq!(format_connection_addr(&file, &registry), "/data/app.db");
         assert_eq!(
-            format_connection_addr(&ConnectionAddrInput { database: None, ..file }, &registry),
+            format_connection_addr(
+                &ConnectionAddrInput {
+                    database: None,
+                    ..file
+                },
+                &registry
+            ),
             "SQLite"
         );
 
@@ -444,19 +526,37 @@ mod tests {
         };
         assert_eq!(format_connection_addr(&host, &registry), "db.local : app");
         assert_eq!(
-            format_connection_addr(&ConnectionAddrInput { host: None, ..host.clone() }, &registry),
+            format_connection_addr(
+                &ConnectionAddrInput {
+                    host: None,
+                    ..host.clone()
+                },
+                &registry
+            ),
             " : app"
         );
         let ssh = ConnectionAddrInput {
-            ssh_tunnel: Some(SshTunnelAddr { enabled: true, host: "bastion".to_owned() }),
+            ssh_tunnel: Some(SshTunnelAddr {
+                enabled: true,
+                host: "bastion".to_owned(),
+            }),
             ..host
         };
-        assert_eq!(format_connection_addr(&ssh, &registry), "bastion → db.local : app");
+        assert_eq!(
+            format_connection_addr(&ssh, &registry),
+            "bastion → db.local : app"
+        );
         let disabled = ConnectionAddrInput {
-            ssh_tunnel: Some(SshTunnelAddr { enabled: false, host: "bastion".to_owned() }),
+            ssh_tunnel: Some(SshTunnelAddr {
+                enabled: false,
+                host: "bastion".to_owned(),
+            }),
             ..ssh.clone()
         };
-        assert_eq!(format_connection_addr(&disabled, &registry), "db.local : app");
+        assert_eq!(
+            format_connection_addr(&disabled, &registry),
+            "db.local : app"
+        );
     }
 
     #[test]
@@ -470,8 +570,16 @@ mod tests {
         assert_eq!(registry.len(), 5);
         assert_eq!(get_db_label("mysql", &registry), "MariaDB");
         assert_eq!(get_db_icon("new", &registry).label, "Ne");
-        assert_eq!(escape_ident("x", Some("mysql"), &registry), "\"x\"", "the replacement meta is used");
-        assert_eq!(get_driver_icon_map(&registry).len(), 1, "icons are unaffected");
+        assert_eq!(
+            escape_ident("x", Some("mysql"), &registry),
+            "\"x\"",
+            "the replacement meta is used"
+        );
+        assert_eq!(
+            get_driver_icon_map(&registry).len(),
+            1,
+            "icons are unaffected"
+        );
     }
 
     #[test]

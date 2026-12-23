@@ -37,9 +37,10 @@ use crate::ui::kit::kit;
 mod context;
 mod toolbar;
 
-pub use context::{qb_context_key, qb_is_open, qb_needs_rebind};
-#[allow(unused_imports)] // host/test seam; consumer: the query-panel host + tests; drop when the host reads the rebind action directly.
+#[allow(unused_imports)]
+// host/test seam; consumer: the query-panel host + tests; drop when the host reads the rebind action directly.
 pub use context::qb_rebind_action;
+pub use context::{qb_context_key, qb_is_open, qb_needs_rebind};
 
 /// React `SqlExecutionStrategy`.
 #[allow(dead_code)] // VM mirror; consumed by the dropdown and tests.
@@ -120,8 +121,13 @@ pub enum QueryEditorAction {
     Explain,
     RefreshCompletion,
     /// React `queryBuilder.openFor(panelId, contextKey)` (also the rebind path).
-    OpenVisualBuilder { panel_id: String, context_key: String },
-    CloseVisualBuilder { mode: String },
+    OpenVisualBuilder {
+        panel_id: String,
+        context_key: String,
+    },
+    CloseVisualBuilder {
+        mode: String,
+    },
     ToggleExecutionStrategy,
     SetExecutionStrategy(ExecutionStrategy),
     ToggleHistory,

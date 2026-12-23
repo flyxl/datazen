@@ -16,15 +16,15 @@
 //! `table-session-open-new`, `table-tx-controls`, `table-tx-begin`,
 //! `table-tx-commit` and `table-tx-rollback` are React's test ids.
 //!
-//! ## Consumer / removal stage
+//! ## Consumer
 //!
-//! No production host mounts these bars yet; the table-panel host owns the
-//! VMs, runs the platform commands and maps the intents. Until then every
-//! reusable item carries a per-item `#[allow(dead_code)]` with this stage.
+//! `data_grid::view` mounts both bars for Native table tabs. The transaction
+//! state bridge builds these VMs and maps their intents to the live host jobs;
+//! this component remains the shared React-compatible rendering layer.
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
+use rune::{col, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -44,7 +44,6 @@ pub const PENDING_COMMIT_KEY: &str = "pending-commit";
 pub const PENDING_ROLLBACK_KEY: &str = "pending-rollback";
 
 /// React `DirtyCounts` fields the bar reads.
-#[allow(dead_code)] // VM mirror; supplied by the host dirty index.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirtyCountsVm {
     pub total_cells: usize,
@@ -53,14 +52,12 @@ pub struct DirtyCountsVm {
 
 impl DirtyCountsVm {
     /// React `totalCells - cellsOnPage`, clamped at zero.
-    #[allow(dead_code)] // pure helper; consumed by the off-page segment and tests.
     pub fn cells_off_page(&self) -> usize {
         self.total_cells.saturating_sub(self.cells_on_page)
     }
 }
 
 /// React `TablePendingChangesBarProps` as a cloneable VM.
-#[allow(dead_code)] // VM surface; owned by the table-panel host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PendingChangesVm {
     pub pending_count: usize,
@@ -73,38 +70,32 @@ pub struct PendingChangesVm {
 
 impl PendingChangesVm {
     /// React `t('tableData.pendingChanges', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary and tests.
     pub fn summary_text(&self) -> String {
         t("tableData.pendingChanges").replace("{count}", &self.pending_count.to_string())
     }
 
     /// React `t('tableData.pendingInserts', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary and tests.
     pub fn inserts_text(&self) -> String {
         t("tableData.pendingInserts").replace("{count}", &self.insert_count.to_string())
     }
 
     /// React `t('tableData.pendingUpdates', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary and tests.
     pub fn updates_text(&self) -> String {
         t("tableData.pendingUpdates").replace("{count}", &self.update_count.to_string())
     }
 
     /// React `t('tableData.pendingDeletes', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary and tests.
     pub fn deletes_text(&self) -> String {
         t("tableData.pendingDeletes").replace("{count}", &self.delete_count.to_string())
     }
 
     /// React `t('tableData.pendingCells', { count })`, or None when absent/0.
-    #[allow(dead_code)] // pure helper; consumed by the summary and tests.
     pub fn cells_text(&self) -> Option<String> {
         let total = self.counts.as_ref()?.total_cells;
         (total > 0).then(|| t("tableData.pendingCells").replace("{count}", &total.to_string()))
     }
 
     /// React `t('tableData.pendingOffPage', { count })`, or None when absent/0.
-    #[allow(dead_code)] // pure helper; consumed by the summary and tests.
     pub fn offpage_text(&self) -> Option<String> {
         let off = self.counts.as_ref()?.cells_off_page();
         (off > 0).then(|| t("tableData.pendingOffPage").replace("{count}", &off.to_string()))
@@ -121,7 +112,6 @@ pub const TX_COMMIT_KEY: &str = "table-tx-commit";
 pub const TX_ROLLBACK_KEY: &str = "table-tx-rollback";
 
 /// React `TableTransactionControls` snapshot (session/controller state).
-#[allow(dead_code)] // VM surface; owned by the table-panel host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TransactionControlsVm {
     pub is_editable: bool,
@@ -134,7 +124,6 @@ pub struct TransactionControlsVm {
 
 // ── Host actions ────────────────────────────────────────────────────────────
 
-#[allow(dead_code)] // host port; remove when the table-panel host lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingAction {
     Preview,
@@ -147,8 +136,12 @@ pub enum PendingAction {
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, PendingAction) + 'static>;
+type TxActionFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: PendingAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: PendingAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -164,6 +157,7 @@ fn action_button<S: 'static>(
     disabled: bool,
     action: PendingAction,
     on_action: &Option<ActionFn<S>>,
+    on_press_tx: Option<TxActionFn<S>>,
     k: &Kit,
 ) -> El {
     let mut button = Button::new(label)
@@ -172,20 +166,44 @@ fn action_button<S: 'static>(
         .disabled(disabled);
     // A disabled button is inert: React's `disabled` blocks the click entirely.
     if !disabled {
-        button = button.on_press(emit(on_action, action));
+        if on_press_tx.is_none() {
+            button = button.on_press(emit(on_action, action));
+        }
     }
-    button.build(k).key(key)
+    let element = button.build(k).key(key);
+    if disabled {
+        element
+    } else if let Some(on_press_tx) = on_press_tx {
+        element.on_press_tx(move |state: &mut S, tx: &mut Tx| on_press_tx(state, tx))
+    } else {
+        element
+    }
 }
 
 /// Build the staged-change bar. React renders nothing when `pendingCount === 0`.
-#[allow(dead_code)] // view entry; remove when the table-panel host lands.
 pub fn build_pending<S: 'static>(
     vm: &PendingChangesVm,
     on_action: Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
+    build_pending_with_commit(vm, on_action, None, dark)
+}
+
+/// Build the staged-change bar with an optional host-specific commit action.
+/// Native live tables use this to keep destructive row commits on their
+/// confirmation and review path while sharing the React-compatible controls.
+pub(crate) fn build_pending_with_commit<S: 'static>(
+    vm: &PendingChangesVm,
+    on_action: Option<ActionFn<S>>,
+    on_commit: Option<TxActionFn<S>>,
+    dark: bool,
+) -> El {
     if vm.pending_count == 0 {
-        return col().key("pending-changes-none").w_full().h_full().a11y_hidden();
+        return col()
+            .key("pending-changes-none")
+            .w_full()
+            .h_full()
+            .a11y_hidden();
     }
     let k = kit(dark);
     let mut bar = row()
@@ -205,22 +223,52 @@ pub fn build_pending<S: 'static>(
             .color(k.c.text_accent),
     );
     if vm.insert_count > 0 {
-        bar = bar.child(text(vm.inserts_text()).key(PENDING_INSERTS_KEY).font(k.ty.text_xsmall).color(k.c.text_muted));
+        bar = bar.child(
+            text(vm.inserts_text())
+                .key(PENDING_INSERTS_KEY)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     }
     if vm.update_count > 0 {
-        bar = bar.child(text(vm.updates_text()).key(PENDING_UPDATES_KEY).font(k.ty.text_xsmall).color(k.c.text_muted));
+        bar = bar.child(
+            text(vm.updates_text())
+                .key(PENDING_UPDATES_KEY)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     }
     if vm.delete_count > 0 {
-        bar = bar.child(text(vm.deletes_text()).key(PENDING_DELETES_KEY).font(k.ty.text_xsmall).color(k.c.text_muted));
+        bar = bar.child(
+            text(vm.deletes_text())
+                .key(PENDING_DELETES_KEY)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     }
     if let Some(cells) = vm.cells_text() {
-        bar = bar.child(text(cells).key(PENDING_CELLS_KEY).font(k.ty.text_xsmall).color(k.c.text_muted));
+        bar = bar.child(
+            text(cells)
+                .key(PENDING_CELLS_KEY)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     }
     if let Some(offpage) = vm.offpage_text() {
-        bar = bar.child(text(offpage).key(PENDING_OFFPAGE_KEY).font(k.ty.text_xsmall).color(k.c.text_muted));
+        bar = bar.child(
+            text(offpage)
+                .key(PENDING_OFFPAGE_KEY)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     }
 
-    let mut actions = row().key("pending-actions").w_full().gap(6.0).center_y().justify_end();
+    let mut actions = row()
+        .key("pending-actions")
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .justify_end();
     actions = actions.child(action_button(
         PENDING_PREVIEW_KEY,
         t("tableData.preview").to_owned(),
@@ -228,6 +276,7 @@ pub fn build_pending<S: 'static>(
         vm.busy,
         PendingAction::Preview,
         &on_action,
+        None,
         k,
     ));
     actions = actions.child(action_button(
@@ -237,6 +286,7 @@ pub fn build_pending<S: 'static>(
         vm.busy,
         PendingAction::Commit,
         &on_action,
+        on_commit,
         k,
     ));
     actions = actions.child(action_button(
@@ -246,22 +296,33 @@ pub fn build_pending<S: 'static>(
         vm.busy,
         PendingAction::Rollback,
         &on_action,
+        None,
         k,
     ));
-    bar.child(row().key("pending-actions-wrap").w_full().min_w(0.0).grow(1.0).child(actions))
+    bar.child(
+        row()
+            .key("pending-actions-wrap")
+            .w_full()
+            .min_w(0.0)
+            .grow(1.0)
+            .child(actions),
+    )
 }
 
 /// Build the manual transaction toolbar. The error banner (with the optional
 /// open-new-session recovery) sits above the controls, which are mounted only
 /// for an editable panel.
-#[allow(dead_code)] // view entry; remove when the table-panel host lands.
 pub fn build_tx<S: 'static>(
     vm: &TransactionControlsVm,
     on_action: Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut root = col().key("table-transaction-controls").w_full().min_w(0.0).gap(0.0);
+    let mut root = col()
+        .key("table-transaction-controls")
+        .w_full()
+        .min_w(0.0)
+        .gap(0.0);
 
     if !vm.tx_error.is_empty() {
         let mut banner = row()
@@ -270,13 +331,21 @@ pub fn build_tx<S: 'static>(
             .min_w(0.0)
             .px(12.0)
             .py(4.0)
-            .child(text(vm.tx_error.clone()).font(k.ty.text_xsmall).color(k.c.text_accent));
+            .child(
+                text(vm.tx_error.clone())
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_accent),
+            );
         if vm.tx_lost {
             let mut open_new = row()
                 .key(TX_OPEN_NEW_KEY)
                 .focusable(true)
                 .label(t("query.session.openNew"))
-                .child(text(t("query.session.openNew")).font(k.ty.text_xsmall).color(k.c.text_accent));
+                .child(
+                    text(t("query.session.openNew"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_accent),
+                );
             open_new = open_new.on_press(emit(&on_action, PendingAction::OpenNewSession));
             banner = banner.child(row().key("tx-open-new-wrap").px(8.0).child(open_new));
         }
@@ -284,7 +353,11 @@ pub fn build_tx<S: 'static>(
     }
 
     if vm.is_editable {
-        let status = if vm.in_tx { t("tableData.inManualTx") } else { t("tableData.shortTxDefault") };
+        let status = if vm.in_tx {
+            t("tableData.inManualTx")
+        } else {
+            t("tableData.shortTxDefault")
+        };
         let mut controls = row()
             .key(TX_CONTROLS_KEY)
             .w_full()
@@ -292,8 +365,12 @@ pub fn build_tx<S: 'static>(
             .gap(8.0)
             .center_y()
             .px(12.0)
-            .py(4.0)
-            .child(text(status.to_owned()).font(k.ty.text_xsmall).color(k.c.text_muted));
+            .py(2.5)
+            .child(
+                text(status.to_owned())
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            );
 
         if vm.in_tx {
             controls = controls.child(action_button(
@@ -303,6 +380,7 @@ pub fn build_tx<S: 'static>(
                 vm.tx_busy || vm.loading,
                 PendingAction::CommitTx,
                 &on_action,
+                None,
                 k,
             ));
             controls = controls.child(action_button(
@@ -312,10 +390,14 @@ pub fn build_tx<S: 'static>(
                 vm.tx_busy || vm.loading,
                 PendingAction::RollbackTx,
                 &on_action,
+                None,
                 k,
             ));
             controls = controls.child(
-                text(t("tableData.txManualHint")).key("table-tx-hint").font(k.ty.text_xsmall).color(k.c.text_accent),
+                text(t("tableData.txManualHint"))
+                    .key("table-tx-hint")
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_accent),
             );
         } else {
             controls = controls.child(action_button(
@@ -325,6 +407,7 @@ pub fn build_tx<S: 'static>(
                 vm.tx_busy || vm.loading,
                 PendingAction::BeginTx,
                 &on_action,
+                None,
                 k,
             ));
         }

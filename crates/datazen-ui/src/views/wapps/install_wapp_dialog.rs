@@ -45,13 +45,13 @@
 //! | error (either step, React's `data-testid`) | `extension-install-error` |
 //! | footer back / confirm / cancel | `extension-install-back`, `extension-install-confirm`, `extension-install-cancel` |
 
-use crate::views::wapps::permission_labels::wapp_permission_label;
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::ui::badge::Badge;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
+use crate::views::wapps::permission_labels::wapp_permission_label;
 use rune::{col, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
@@ -115,19 +115,30 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
     let review =
         state.install_wapp_step == InstallWappStep::Review && state.install_wapp_preview.is_some();
 
-    let mut dialog = Dialog::new("install-wapp-dialog", t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.review" } else { "extensions.install.title" }))
-        .open(true)
-        .open_epoch(state.install_wapp_epoch)
-        .description(t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.reviewScope" } else { "extensions.install.description" }))
-        // React's panel: `w-full max-w-xl` (576pt), content-sized.
-        .width(576.0)
-        // React caps the body at `max-h-[70vh]`; 448 keeps that cap inside
-        // the 640pt minimum window (the import dialog's documented figure
-        // for the same React cap).
-        .fit()
-        .body_max_height(448.0)
-        // React's footer row: `py-3` (12pt) around the md button (`h-9`).
-        .footer_height(60.0);
+    let mut dialog = Dialog::new(
+        "install-wapp-dialog",
+        t(if state.desktop.wapp_listing_is_read_only() {
+            "extensions.native.review"
+        } else {
+            "extensions.install.title"
+        }),
+    )
+    .open(true)
+    .open_epoch(state.install_wapp_epoch)
+    .description(t(if state.desktop.wapp_listing_is_read_only() {
+        "extensions.native.reviewScope"
+    } else {
+        "extensions.install.description"
+    }))
+    // React's panel: `w-full max-w-xl` (576pt), content-sized.
+    .width(576.0)
+    // React caps the body at `max-h-[70vh]`; 448 keeps that cap inside
+    // the 640pt minimum window (the import dialog's documented figure
+    // for the same React cap).
+    .fit()
+    .body_max_height(448.0)
+    // React's footer row: `py-3` (12pt) around the md button (`h-9`).
+    .footer_height(60.0);
 
     if review {
         dialog = dialog.child(install_wapp_review_body(state, dark));
@@ -162,7 +173,11 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                 .control_size(ControlSize::ExtraLarge)
                 // React: `disabled={!manifest || !pickToken || installing}`.
                 .disabled(
-                    state.install_wapp_preview.as_ref().is_none_or(|p| p.pick_token.is_empty()) || state.install_wapp_installing,
+                    state
+                        .install_wapp_preview
+                        .as_ref()
+                        .is_none_or(|p| p.pick_token.is_empty())
+                        || state.install_wapp_installing,
                 )
                 .on_press(|state: &mut AppState| state.confirm_install_wapp())
                 .build(k)
@@ -192,7 +207,9 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
     }
 
     dialog.on_close(move |state: &mut AppState| {
-        if chooser_current(state, epoch) { state.close_install_wapp_dialog(); }
+        if chooser_current(state, epoch) {
+            state.close_install_wapp_dialog();
+        }
     })
 }
 
@@ -204,12 +221,16 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let mut body = col().key("extension-install-select").w_full().gap(12.0);
     body = body.child(
-        text(t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.pickZip" } else { "extensions.install.pickPrompt" }))
-            .key("extension-install-prompt")
-            // React: `text-xs text-fg-secondary`.
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
-            .wrap(),
+        text(t(if state.desktop.wapp_listing_is_read_only() {
+            "extensions.native.pickZip"
+        } else {
+            "extensions.install.pickPrompt"
+        }))
+        .key("extension-install-prompt")
+        // React: `text-xs text-fg-secondary`.
+        .font(k.ty.text_xsmall)
+        .color(k.c.text_muted)
+        .wrap(),
     );
     // React: `flex flex-wrap gap-2` around the two picks.
     let mut picks = row()

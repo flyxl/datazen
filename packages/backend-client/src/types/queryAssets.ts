@@ -110,6 +110,12 @@ export interface QueryHistoryDeleteRequest {
   id: string;
 }
 
+/** `clearQueryHistory`: absent filters clear the user's whole query history. */
+export interface QueryHistoryClearRequest {
+  connectionId?: string | null;
+  database?: string | null;
+}
+
 /** Which family of recorded history a purge addresses. */
 export type HistoryPurgeScope = 'query' | 'workflow' | 'all';
 

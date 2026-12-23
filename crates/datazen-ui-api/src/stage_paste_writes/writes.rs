@@ -1,8 +1,8 @@
 use crate::{compute_stage_cell_value_result, StageCellValueInput, Value};
 
 use super::identity::{
-    build_row_identity, find_pending_for_row, has_pending_identity_collision, row_identity_is_unique,
-    row_identity_key,
+    build_row_identity, find_pending_for_row, has_pending_identity_collision,
+    row_identity_is_unique, row_identity_key,
 };
 use super::types::{
     CellPasteWrite, GridErrorCode, PasteCellProblem, StagePasteWritesOutcome, StagedTableState,
@@ -50,7 +50,10 @@ pub fn stage_paste_writes_into(
         return unchanged(
             state,
             0,
-            writes.iter().map(|write| problem(write, GridErrorCode::CellNoRowIdentity)).collect(),
+            writes
+                .iter()
+                .map(|write| problem(write, GridErrorCode::CellNoRowIdentity))
+                .collect(),
         );
     }
 
@@ -77,7 +80,11 @@ pub fn stage_paste_writes_into(
         };
 
         let row_identity = match build_row_identity(&row_object, primary_key_columns) {
-            Some(identity) if row_identity_is_unique(&working, row_index, &identity, primary_key_columns) => identity,
+            Some(identity)
+                if row_identity_is_unique(&working, row_index, &identity, primary_key_columns) =>
+            {
+                identity
+            }
             _ => {
                 problems.push(problem(write, GridErrorCode::CellAmbiguousIdentity));
                 continue;
@@ -85,9 +92,10 @@ pub fn stage_paste_writes_into(
         };
 
         let matched = find_pending_for_row(&working, row_index, &row_object, primary_key_columns);
-        let identity = matched
-            .as_ref()
-            .map_or_else(|| row_identity.clone(), |entry| entry.1.row_identity.clone());
+        let identity = matched.as_ref().map_or_else(
+            || row_identity.clone(),
+            |entry| entry.1.row_identity.clone(),
+        );
         let existing = matched.as_ref().map(|entry| entry.1.clone());
         let original_value = existing
             .as_ref()
@@ -98,9 +106,10 @@ pub fn stage_paste_writes_into(
         let mut prospective_row = row_object.clone();
         prospective_row.insert(write.column_name.clone(), write.value.clone());
         let prospective_identity = build_row_identity(&prospective_row, primary_key_columns);
-        let key = matched
-            .as_ref()
-            .map_or_else(|| row_identity_key(&identity).unwrap_or_default(), |entry| entry.0.clone());
+        let key = matched.as_ref().map_or_else(
+            || row_identity_key(&identity).unwrap_or_default(),
+            |entry| entry.0.clone(),
+        );
         let prospective_state = StagedTableState {
             rows: rows
                 .iter()
@@ -118,8 +127,17 @@ pub fn stage_paste_writes_into(
         };
         let identity_broken = match prospective_identity.as_ref() {
             Some(candidate) => {
-                !row_identity_is_unique(&prospective_state, row_index, candidate, primary_key_columns)
-                    || has_pending_identity_collision(&working, Some(&key), candidate, primary_key_columns)
+                !row_identity_is_unique(
+                    &prospective_state,
+                    row_index,
+                    candidate,
+                    primary_key_columns,
+                ) || has_pending_identity_collision(
+                    &working,
+                    Some(&key),
+                    candidate,
+                    primary_key_columns,
+                )
             }
             None => true,
         };
@@ -160,5 +178,11 @@ pub fn stage_paste_writes_into(
     if !applied {
         return unchanged(state, staged, problems);
     }
-    StagePasteWritesOutcome { rows, pending_changes, row_identity_anchors, staged, problems }
+    StagePasteWritesOutcome {
+        rows,
+        pending_changes,
+        row_identity_anchors,
+        staged,
+        problems,
+    }
 }

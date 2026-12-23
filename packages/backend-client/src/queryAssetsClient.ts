@@ -20,6 +20,7 @@ import type {
   HistoryPurgeRequest,
   QueryFavoriteDeleteRequest,
   QueryFavoritesListRequest,
+  QueryHistoryClearRequest,
   QueryHistoryDeleteRequest,
   QueryHistoryPage,
   QueryHistoryPageRequest,
@@ -40,7 +41,7 @@ export interface QueryAssetsMethodMap {
     /** Rows removed; 0 means the id was already gone (the caller rejects no-ops). */
     response: number;
   };
-  clearQueryHistory: { request: SubmitRequest; response: void };
+  clearQueryHistory: { request: QueryHistoryClearRequest & SubmitRequest; response: void };
   purgeHistory: { request: HistoryPurgeRequest & SubmitRequest; response: number };
 }
 
@@ -54,7 +55,7 @@ export interface QueryAssetsClient {
   deleteQueryFavorite(request: QueryFavoriteDeleteRequest, token: SubmissionToken): Promise<void>;
   getQueryHistoryPage(request: QueryHistoryPageRequest): Promise<QueryHistoryPage>;
   deleteQueryHistory(request: QueryHistoryDeleteRequest, token: SubmissionToken): Promise<number>;
-  clearQueryHistory(token: SubmissionToken): Promise<void>;
+  clearQueryHistory(request: QueryHistoryClearRequest, token: SubmissionToken): Promise<void>;
   purgeHistory(request: HistoryPurgeRequest, token: SubmissionToken): Promise<number>;
 }
 
@@ -85,8 +86,10 @@ export function createQueryAssetsMethods(
         transport.call('deleteQueryHistory', { ...request, submissionToken }),
       ),
 
-    clearQueryHistory: (submissionToken) =>
-      guard('clearQueryHistory', () => transport.call('clearQueryHistory', { submissionToken })),
+    clearQueryHistory: (request, submissionToken) =>
+      guard('clearQueryHistory', () =>
+        transport.call('clearQueryHistory', { ...request, submissionToken }),
+      ),
 
     purgeHistory: (request, submissionToken) =>
       guard('purgeHistory', () => transport.call('purgeHistory', { ...request, submissionToken })),

@@ -10,6 +10,7 @@ use crate::{
     types::Section,
     views::appearance_section::ThemeMode,
 };
+use datazen_ui_api::native_transfer::TransferSide;
 use rune::{App, AppHandle, AppSpec, Cx, El, Titlebar, Tx, WindowHandle, WindowSpec};
 
 const POLL: Duration = Duration::from_millis(40);
@@ -29,7 +30,7 @@ impl Tool {
                 "data-sync-singleton",
                 "common.dataSyncTitle",
                 (1000.0, 700.0),
-                MINIMUM_CLIENT_SIZE,
+                (600.0, 480.0),
             ),
             Self::Schema => (
                 "schema-diff-singleton",
@@ -76,6 +77,7 @@ pub(crate) struct OpenWindow {
     app: AppHandle<AppState>,
     pub(crate) life: Rc<Cell<Life>>,
     origin: Section,
+    prefill: Option<SourcePrefill>,
 }
 
 pub(crate) struct Lifetime {
@@ -95,19 +97,86 @@ impl Drop for Lifetime {
 
 /// File/menu activation is blank by default. Existing children keep their endpoints and draft.
 pub(crate) fn open_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
-    open_tool(parent, tx, Tool::Sync)
+    open_tool(parent, tx, Tool::Sync, None)
+}
+
+pub(crate) fn open_sync_for_connection(parent: &mut AppState, tx: &mut Tx, connection: String) {
+    if !open_tool(
+        parent,
+        tx,
+        Tool::Sync,
+        Some(SourcePrefill::Saved(connection.clone())),
+    ) {
+        open_embedded(parent, Tool::Sync, Some(SourcePrefill::Saved(connection)));
+    }
 }
 
 pub(crate) fn open_schema_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
-    open_tool(parent, tx, Tool::Schema)
+    open_tool(parent, tx, Tool::Schema, None)
 }
 
 pub(crate) fn open_transfer_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
-    open_tool(parent, tx, Tool::Transfer)
+    open_tool(parent, tx, Tool::Transfer, None)
 }
 
-fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
-    if rune::is_headless() || !parent.desktop.supports_native_transfer() {
+fn apply_prefill(state: &mut AppState, prefill: Option<SourcePrefill>) {
+    match prefill {
+        Some(SourcePrefill::Context(source)) => state.prefill_migration_source(source),
+        Some(SourcePrefill::Saved(source))
+            if crate::views::native_transfer::supports_sync_source(state, &source) =>
+        {
+            state.choose_migration_connection(TransferSide::Source, source);
+        }
+        _ => {}
+    }
+}
+
+fn open_embedded(parent: &mut AppState, tool: Tool, prefill: Option<SourcePrefill>) {
+    use crate::views::shell_menu;
+    match tool {
+        Tool::Sync => shell_menu::open_embedded_data_sync(parent),
+        Tool::Schema => shell_menu::open_embedded_schema_diff(parent),
+        Tool::Transfer => shell_menu::open_embedded_data_transfer(parent),
+    }
+    if parent.active == Section::Tools && parent.native_transfer.tool == tool.body() {
+        apply_prefill(parent, prefill);
+    }
+}
+
+pub(crate) fn open_for_migration_context(
+    parent: &mut AppState,
+    tx: &mut Tx,
+    action: NativeTool,
+    source: crate::native_transfer_state::MigrationSource,
+) {
+    let tool = match action {
+        NativeTool::SyncPreview => Tool::Sync,
+        NativeTool::SchemaDiff => Tool::Schema,
+        NativeTool::Transfer => Tool::Transfer,
+    };
+    if !open_tool(
+        parent,
+        tx,
+        tool,
+        Some(SourcePrefill::Context(source.clone())),
+    ) {
+        open_embedded(parent, tool, Some(SourcePrefill::Context(source)));
+    }
+}
+
+#[derive(Clone)]
+enum SourcePrefill {
+    Saved(String),
+    Context(crate::native_transfer_state::MigrationSource),
+}
+
+fn open_tool(
+    parent: &mut AppState,
+    tx: &mut Tx,
+    tool: Tool,
+    prefill: Option<SourcePrefill>,
+) -> bool {
+    if !super::can_open_detached_window() || !parent.desktop.supports_native_transfer() {
         return false;
     }
     if let Some(window) = tool.slot(parent).as_ref() {
@@ -136,6 +205,7 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
         opener: parent.native_app_handle.clone(),
     };
     let ready = life.clone();
+    let child_prefill = prefill.clone();
     let app = App::new(AppSpec {
         min_size: Some(minimum),
         fonts: APP_FONTS,
@@ -153,7 +223,13 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
         state.active = Section::Tools;
         state.show_native_transfer_tool(tool.body());
         state.sync_desktop_connections();
+        apply_prefill(&mut state, child_prefill);
         state.list_migration_profiles();
+        if tool.body() == NativeTool::SyncPreview {
+            state
+                .desktop
+                .begin_job(datazen_ui_api::AdapterJob::ReadNativeDataSyncJobs);
+        }
         state
     })
     .on_quit(|state, _| {
@@ -190,6 +266,7 @@ fn open_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
         app: app_handle,
         life,
         origin,
+        prefill,
     });
     tx.wake_after(POLL);
     true
@@ -216,17 +293,14 @@ fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
     match window.life.get() {
         Life::Failed => {
             let origin = window.origin;
+            let prefill = window.prefill.clone();
             let restore_embedded = parent.active == origin
                 && !parent.connection_dialog_open
                 && !parent.import_dialog_open
                 && !parent.native_object_search_is_current();
             *tool.slot(parent) = None;
             if restore_embedded {
-                match tool {
-                    Tool::Sync => crate::views::shell_menu::open_embedded_data_sync(parent),
-                    Tool::Schema => crate::views::shell_menu::open_embedded_schema_diff(parent),
-                    Tool::Transfer => crate::views::shell_menu::open_embedded_data_transfer(parent),
-                }
+                open_embedded(parent, tool, prefill);
                 return true;
             }
         }
@@ -320,15 +394,15 @@ mod tests {
     }
 
     #[test]
-    fn detached_migration_windows_share_client_minimum_and_keep_default_sizes() {
-        for (tool, expected_default) in [
-            (Tool::Transfer, (1000.0, 720.0)),
-            (Tool::Sync, (1000.0, 700.0)),
-            (Tool::Schema, (900.0, 640.0)),
+    fn detached_migration_windows_keep_default_and_minimum_sizes() {
+        for (tool, expected_default, expected_minimum) in [
+            (Tool::Transfer, (1000.0, 720.0), (880.0, 600.0)),
+            (Tool::Sync, (1000.0, 700.0), (600.0, 480.0)),
+            (Tool::Schema, (900.0, 640.0), (880.0, 600.0)),
         ] {
             let (_, _, default_size, minimum) = tool.config();
             assert_eq!(default_size, expected_default);
-            assert_eq!(minimum, (880.0, 600.0));
+            assert_eq!(minimum, expected_minimum);
             assert!(default_size.0 >= minimum.0 && default_size.1 >= minimum.1);
         }
     }
@@ -407,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn detached_transfer_mounts_the_production_transfer_surface_and_history_at_both_sizes() {
+    fn detached_transfer_mounts_the_production_transfer_surface_and_history_when_resized() {
         let mut state = AppState::default();
         state.desktop = Box::new(EmbeddedOnly);
         assert!(!open_transfer_or_focus(&mut state, &mut Tx::default()));
@@ -419,7 +493,11 @@ mod tests {
         assert_ne!(key, Tool::Sync.config().0);
         assert_ne!(key, Tool::Schema.config().0);
         assert_eq!(wide, (1000.0, 720.0));
-        for (size, dark) in [(wide, false), (minimum, true)] {
+        for (size, dark, stacked) in [
+            (wide, false, false),
+            (minimum, true, false),
+            ((640.0, 480.0), true, true),
+        ] {
             let mut child = AppState::default();
             child.desktop = Box::new(EmbeddedOnly);
             child.active = Section::Tools;
@@ -449,7 +527,7 @@ mod tests {
             };
             let source = locate("data-transfer-source-connection-field-trigger").rect;
             let target = locate("data-transfer-target-connection-field-trigger").rect;
-            if size == minimum {
+            if stacked {
                 assert!(target[1] > source[1] + source[3]);
                 assert_eq!(source[0], target[0]);
             } else {

@@ -22,8 +22,8 @@ pub fn derive_uncertainty(
         return UncertaintyReason::RecoveryRejected;
     }
     if recovery_verdict == Some("notExecuted") {
-        let restart_before_dispatch =
-            effect_outcome == Some("notStarted") && recovery_reason == Some("notDispatchedAfterRestart");
+        let restart_before_dispatch = effect_outcome == Some("notStarted")
+            && recovery_reason == Some("notDispatchedAfterRestart");
         let no_committed_writes = matches!(effect_outcome, Some("notStarted" | "rolledBack"))
             && recovery_reason == Some("noCommittedWrites");
         if (!restart_before_dispatch && !no_committed_writes) || has_write_evidence {

@@ -26,6 +26,10 @@ async fn observing_a_client_reports_unknown_rather_than_a_guessed_context() {
         "§2.1 declares `contextObservation` Unsupported; anything stronger is a fabrication"
     );
     assert_eq!(
+        observation.context.transaction_state,
+        datazen_driver_api::session::TransactionState::Unsupported
+    );
+    assert_eq!(
         observation.transaction.state,
         datazen_driver_api::session::TransactionState::Unsupported
     );
@@ -171,7 +175,11 @@ async fn the_completion_of_a_write_claims_no_transaction_outcome() {
     );
     assert_eq!(
         completion.transaction_observation.state,
-        datazen_driver_api::session::TransactionState::Unknown
+        datazen_driver_api::session::TransactionState::Unsupported
+    );
+    assert_eq!(
+        completion.context_after.transaction_state,
+        datazen_driver_api::session::TransactionState::Unsupported
     );
     assert!(completion.session_handles.is_empty());
 }

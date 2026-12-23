@@ -1,21 +1,21 @@
 //! Render the native host's connection-scoped history without doing IO during a frame.
 use crate::i18n::t;
+use crate::query_history_state::HistoryMenu;
 use crate::state_def::AppState;
 use crate::support::formatters::{format_last_connected, parse_zoned_instant};
+use crate::views::query::query_sidebar_section::{
+    history::{group_history, history_entry_content, scope_row, search_row},
+    HistoryEntryVm, HistoryScope, HistorySection, QuerySidebarAction, QuerySidebarActionFn,
+    SearchEditFn, SidebarSectionVm,
+};
 use datazen_ui_api::{
     ToolbarQueryHistoryEffectiveScope, ToolbarQueryHistoryEntry, ToolbarQueryHistorySearchError,
 };
-use crate::views::query::query_sidebar_section::{
-    history::{group_history, scope_row, search_row},
-    HistoryEntryVm, HistoryScope, HistorySection, QuerySidebarAction, QuerySidebarActionFn, SearchEditFn,
-    SidebarSectionVm,
-};
 use rune::tok::{self, type_};
-use rune::{col, row, text, El, ScrollSpec, Tx};
-use crate::query_history_state::HistoryMenu;
+use rune::{col, row, text, El, Tx};
 use std::{collections::HashMap, rc::Rc};
 
-fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> String {
+fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> Vec<String> {
     let mut parts = vec![format!("{}ms", entry.execution_time_ms)];
     if let Some(rows) = entry.rows_affected {
         parts.push(t("query.historyRows").replace("{count}", &rows.to_string()));
@@ -24,20 +24,29 @@ fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> String {
     // The adapter emits RFC3339. Never let the legacy formatter's raw-string
     // fallback echo an unexpected path, message or unbounded text.
     if time.len() <= 40
-        && time.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b':' | b'.' | b'T' | b'Z'))
-        && parse_zoned_instant(time).and_then(chrono::DateTime::from_timestamp_millis).is_some()
+        && time
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b':' | b'.' | b'T' | b'Z'))
+        && parse_zoned_instant(time)
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .is_some()
     {
         parts.push(format_last_connected(Some(time)));
     }
-    parts.join(" · ")
+    parts
 }
 
 pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     panel_with_search_mode(state, theme, dark, state.uses_toolbar_history_search())
 }
 
-fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_search: bool) -> El {
-    let panel = col().key("query-history-panel").w_full().grow(1.0).gap(6.0);
+fn panel_with_search_mode(
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    host_search: bool,
+) -> El {
+    let panel = col().key("query-history-panel").w_full();
     let notice = |key, message: String| {
         text(message)
             .key(key)
@@ -56,13 +65,10 @@ fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_
         }
     }));
     let search: SearchEditFn<AppState> = Rc::new(|state| &mut state.query_history.search);
-    let mut panel = panel.child(search_row(
-        &vm,
-        &action,
-        Some(search),
-        dark,
-    )).child(scope_row(&vm, &action, dark))
-        .children(super::query_history_clear::controls(state, dark));
+    let mut panel = panel
+        .child(search_row(&vm, &action, Some(search), dark))
+        .child(scope_row(&vm, &action, dark))
+        .children(super::query_history_clear::feedback(state, dark));
     let as_vm = |entry: &ToolbarQueryHistoryEntry| HistoryEntryVm {
         id: entry.record.id.clone(),
         sql: entry.record.sql.clone(),
@@ -72,68 +78,125 @@ fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_
         execution_time_ms: entry.execution_time_ms,
         rows_affected: entry.rows_affected,
     };
-    let (entries, sections, total, current, fallback) =
-        if host_search {
-            let Some(response) = state.current_toolbar_history_search() else {
-                return panel.child(notice("query-history-loading", t("query.historyLoading").to_owned()));
-            };
-            let page = match response {
-                Ok(page) => page,
-                Err(error) => {
-                    let key = match error {
-                        ToolbarQueryHistorySearchError::SessionChanged => "query.historyOpenConnectionUnavailable",
-                        ToolbarQueryHistorySearchError::InvalidSearch
-                        | ToolbarQueryHistorySearchError::Unavailable => "query.historyLoadFailed",
-                    };
-                    return panel.child(notice("query-history-error", t(key).to_owned()));
-                }
-            };
-            if page.connection_total == 0 {
-                return panel.child(notice("query-history-empty", t("query.noHistory").to_owned()));
-            }
-            let (sections, current, fallback) = match &page.effective_scope {
-                ToolbarQueryHistoryEffectiveScope::Current(database) => (
-                    vec![HistorySection { key: "current".into(), label: None,
-                        items: page.entries.iter().map(as_vm).collect() }],
-                    Some(database.clone()), false,
-                ),
-                ToolbarQueryHistoryEffectiveScope::All | ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent => {
-                    // The worker already applied scope and search across the full
-                    // connection. Group only the returned entries in host order.
-                    let sections = page.groups.iter().enumerate().map(|(index, group)| HistorySection {
-                        key: format!("searched-{index}"),
-                        label: Some(group.database.as_deref().unwrap_or_else(|| t("query.historyUnknownDb")).to_owned()),
-                        items: page.entries.iter()
-                            .filter(|entry| entry.record.database == group.database)
-                            .map(as_vm).collect(),
-                    }).collect();
-                    (sections, None, matches!(&page.effective_scope, ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent))
-                }
-            };
-            (&page.entries, sections, page.matched_total, current, fallback)
-        } else {
-            if state.query_history.pending {
-                return panel.child(notice("query-history-loading", t("query.historyLoading").to_owned()));
-            }
-            let history = match &state.query_history.result {
-                Some(Ok(history)) if !history.entries.is_empty() => history,
-                Some(Err(error)) => return panel.child(notice("query-history-error", error.clone())),
-                _ => return panel.child(notice("query-history-empty", t("query.noHistory").to_owned())),
-            };
-            vm.selected_database = state.query_database_selection()
-                .map(|(_, context)| context.current.database)
-                .or_else(|| history.current_database.clone());
-            vm.history = history.entries.iter().map(as_vm).collect();
-            let groups = group_history(&vm.history, t("query.historyUnknownDb"));
-            let fallback = vm.scope_fallback(&groups);
-            let current = if vm.history_scope == HistoryScope::Current && !fallback {
-                vm.selected_database.clone()
-            } else { None };
-            (&history.entries, vm.sections(&groups), history.total, current, fallback)
+    let (entries, sections, total, current, fallback) = if host_search {
+        let Some(response) = state.current_toolbar_history_search() else {
+            return panel.child(notice(
+                "query-history-loading",
+                t("query.historyLoading").to_owned(),
+            ));
         };
+        let page = match response {
+            Ok(page) => page,
+            Err(error) => {
+                let key = match error {
+                    ToolbarQueryHistorySearchError::SessionChanged => {
+                        "query.historyOpenConnectionUnavailable"
+                    }
+                    ToolbarQueryHistorySearchError::InvalidSearch
+                    | ToolbarQueryHistorySearchError::Unavailable => "query.historyLoadFailed",
+                };
+                return panel.child(notice("query-history-error", t(key).to_owned()));
+            }
+        };
+        if page.connection_total == 0 {
+            return panel.child(notice(
+                "query-history-empty",
+                t("query.noHistory").to_owned(),
+            ));
+        }
+        let (sections, current, fallback) = match &page.effective_scope {
+            ToolbarQueryHistoryEffectiveScope::Current(database) => (
+                vec![HistorySection {
+                    key: "current".into(),
+                    label: None,
+                    items: page.entries.iter().map(as_vm).collect(),
+                }],
+                Some(database.clone()),
+                false,
+            ),
+            ToolbarQueryHistoryEffectiveScope::All
+            | ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent => {
+                // The worker already applied scope and search across the full
+                // connection. Group only the returned entries in host order.
+                let sections = page
+                    .groups
+                    .iter()
+                    .enumerate()
+                    .map(|(index, group)| HistorySection {
+                        key: format!("searched-{index}"),
+                        label: Some(
+                            group
+                                .database
+                                .as_deref()
+                                .unwrap_or_else(|| t("query.historyUnknownDb"))
+                                .to_owned(),
+                        ),
+                        items: page
+                            .entries
+                            .iter()
+                            .filter(|entry| entry.record.database == group.database)
+                            .map(as_vm)
+                            .collect(),
+                    })
+                    .collect();
+                (
+                    sections,
+                    None,
+                    matches!(
+                        &page.effective_scope,
+                        ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent
+                    ),
+                )
+            }
+        };
+        (
+            &page.entries,
+            sections,
+            page.matched_total,
+            current,
+            fallback,
+        )
+    } else {
+        if state.query_history.pending {
+            return panel.child(notice(
+                "query-history-loading",
+                t("query.historyLoading").to_owned(),
+            ));
+        }
+        let history = match &state.query_history.result {
+            Some(Ok(history)) if !history.entries.is_empty() => history,
+            Some(Err(error)) => return panel.child(notice("query-history-error", error.clone())),
+            _ => {
+                return panel.child(notice(
+                    "query-history-empty",
+                    t("query.noHistory").to_owned(),
+                ));
+            }
+        };
+        vm.selected_database = state
+            .query_database_selection()
+            .map(|(_, context)| context.current.database)
+            .or_else(|| history.current_database.clone());
+        vm.history = history.entries.iter().map(as_vm).collect();
+        let groups = group_history(&vm.history, t("query.historyUnknownDb"));
+        let fallback = vm.scope_fallback(&groups);
+        let current = if vm.history_scope == HistoryScope::Current && !fallback {
+            vm.selected_database.clone()
+        } else {
+            None
+        };
+        (
+            &history.entries,
+            vm.sections(&groups),
+            history.total,
+            current,
+            fallback,
+        )
+    };
     if fallback {
         panel = panel.child(notice(
-            "history-scope-fallback-hint", t("query.historyScopeFallbackHint").to_owned(),
+            "history-scope-fallback-hint",
+            t("query.historyScopeFallbackHint").to_owned(),
         ));
     }
     let with_truncation_notice = |panel: El| {
@@ -141,110 +204,119 @@ fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_
         if total > shown as u64 {
             panel.child(notice(
                 "query-history-truncated",
-                t("query.historyShowingOf").replace("{shown}", &shown.to_string())
+                t("query.historyShowingOf")
+                    .replace("{shown}", &shown.to_string())
                     .replace("{total}", &total.to_string()),
             ))
-        } else { panel }
+        } else {
+            panel
+        }
     };
     if sections.iter().all(|section| section.items.is_empty()) {
         return with_truncation_notice(panel).child(notice(
-            "query-no-history-match", t("query.noHistoryMatch").to_owned(),
+            "query-no-history-match",
+            t("query.noHistoryMatch").to_owned(),
         ));
     }
     if let Some(database) = current {
-        panel = panel.child(notice("history-current-db", format!("{}: {database}", t("query.database"))));
+        let k = crate::ui::kit::kit(dark);
+        panel = panel.child(
+            row()
+                .key("history-current-db")
+                .w_full()
+                .gap(4.0)
+                .px(12.0)
+                .py(5.5)
+                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+                .child(
+                    text(t("query.database"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                )
+                .child(text(":").font(k.ty.text_xsmall).color(k.c.text_muted))
+                .child(text(database).font(k.ty.text_xsmall).color(k.c.text_base)),
+        );
     }
     let indexed = entries
         .iter()
         .enumerate()
         .map(|(index, entry)| (entry.record.id.as_str(), (index, entry)))
         .collect::<HashMap<_, _>>();
-    let mut list = col()
-        .key("query-history-list")
-        .w_full()
-        .grow(1.0)
-        .gap(4.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+    let mut list = col().key("query-history-list").w_full();
     for (index, section) in sections
         .into_iter()
         .filter(|section| !section.items.is_empty())
         .enumerate()
     {
-        let mut group = col()
-            .key(format!("history-group-{index}"))
-            .w_full()
-            .gap(4.0);
+        let mut group = col().key(format!("history-group-{index}")).w_full();
         if let Some(label) = section.label {
-            group = group.child(notice("history-group-label", label));
+            let k = crate::ui::kit::kit(dark);
+            group = group.child(
+                row()
+                    .key("history-group-label")
+                    .w_full()
+                    .px(12.0)
+                    .py(4.0)
+                    .fill(k.c.layer_02)
+                    .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+                    .child(
+                        text(format!("{label} ({})", section.items.len()))
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_muted),
+                    ),
+            );
         }
-        for vm_entry in section.items {
+        for (item_at, vm_entry) in section.items.into_iter().enumerate() {
             let Some(&(index, toolbar_entry)) = indexed.get(vm_entry.id.as_str()) else {
                 continue;
             };
             let entry = &toolbar_entry.record;
             let preview = entry.sql.split_whitespace().collect::<Vec<_>>().join(" ");
-            let (status_key, status) = if entry.success {
-                ("query-history-success", t("query.historyStatusSuccess"))
-            } else {
-                ("query-history-failure", t("query.historyStatusFailed"))
-            };
-            let mut card = col()
-                .key(format!("query-history-entry-{index}"))
-                .role("button")
-                .focusable(true)
-                .label(entry.sql.clone())
-                .w_full()
-                .px(6.0)
-                .py(4.0)
-                .radius(6.0)
-                .fill(theme.bg)
-                .child(
-                    row().w_full().child(
-                        text(preview)
-                            .key(format!("query-history-sql-{index}"))
-                            .font(type_::LABEL)
-                            .color(theme.text)
-                            .w_full()
-                            .truncate(),
-                    ),
-                )
-                .child(
-                    row().w_full().min_w(0.0).gap(8.0)
-                        .child(text(status).key(status_key).font(type_::LABEL)
-                            .color(theme.text_secondary))
-                        .child(text(toolbar_metadata(toolbar_entry))
-                            .key(format!("query-history-meta-{index}"))
-                            .font(type_::LABEL).color(theme.text_secondary)
-                            .min_w(0.0).grow(1.0).wrap()),
-                );
-            if let (Some(owner), Some(connection)) =
-                (state.query_editor_viewport(), state.desktop_connection.clone())
-            {
+            let mut card = history_entry_content(
+                &preview,
+                entry.success,
+                &toolbar_metadata(toolbar_entry),
+                index,
+                item_at,
+                dark,
+            )
+            .key(format!("query-history-entry-{index}"))
+            .role("button")
+            .focusable(true)
+            .label(entry.sql.clone());
+            if let (Some(owner), Some(connection)) = (
+                state.query_editor_viewport(),
+                state.desktop_connection.clone(),
+            ) {
                 let id = entry.id.clone();
                 let generation = state.query_history.generation;
                 let (primary_owner, primary_connection, primary_id) =
                     (owner.clone(), connection.clone(), id.clone());
-                card = card.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.apply_toolbar_history(
-                        &primary_owner, &primary_connection, generation, &primary_id, tx,
-                    );
-                }).on_secondary_press(move |s: &mut AppState, point, _| {
-                    let request = HistoryMenu {
-                        owner: owner.clone(), connection: connection.clone(),
-                        generation, id: id.clone(), point,
-                    };
-                    if s.owns_history_row(&request) {
-                        s.dismiss_query_point_menus();
-                        s.set_query_snippet_menu_owner(None);
-                        s.query_history.row_epoch = s.query_history.row_epoch.wrapping_add(1);
-                        s.query_history.row_menu = Some(request);
-                    }
-                });
-            }
-            if let Some(error) = &entry.error_message {
-                card = card.child(notice("query-history-entry-error", error.clone()));
+                card = card
+                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                        s.apply_toolbar_history(
+                            &primary_owner,
+                            &primary_connection,
+                            generation,
+                            &primary_id,
+                            tx,
+                        );
+                    })
+                    .on_secondary_press(move |s: &mut AppState, point, _| {
+                        let request = HistoryMenu {
+                            owner: owner.clone(),
+                            connection: connection.clone(),
+                            generation,
+                            id: id.clone(),
+                            point,
+                        };
+                        if s.owns_history_row(&request) {
+                            s.dismiss_query_point_menus();
+                            s.set_query_snippet_menu_owner(None);
+                            s.query_history.row_epoch = s.query_history.row_epoch.wrapping_add(1);
+                            s.query_history.row_menu = Some(request);
+                        }
+                    });
             }
             group = group.child(card);
         }
@@ -255,10 +327,18 @@ fn panel_with_search_mode(state: &AppState, theme: tok::Theme, dark: bool, host_
 
 /// Look up the clicked database identity at dispatch; never use the list index or display text.
 fn select(state: &mut AppState, tx: &mut Tx, epoch: u64, copy: bool) {
-    if state.query_history.row_epoch != epoch { return }
-    let Some(request) = state.active_history_menu() else { return };
-    let (owner, connection, generation, id) =
-        (request.owner.clone(), request.connection.clone(), request.generation, request.id.clone());
+    if state.query_history.row_epoch != epoch {
+        return;
+    }
+    let Some(request) = state.active_history_menu() else {
+        return;
+    };
+    let (owner, connection, generation, id) = (
+        request.owner.clone(),
+        request.connection.clone(),
+        request.generation,
+        request.id.clone(),
+    );
     state.query_history.row_menu = None;
     if copy {
         if let Some(sql) = state.history_record_sql(&id) {
@@ -277,12 +357,20 @@ fn dismiss(state: &mut AppState, epoch: u64) {
 }
 
 pub(super) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(request) = state.active_history_menu() else { return };
+    let Some(request) = state.active_history_menu() else {
+        return;
+    };
     let epoch = state.query_history.row_epoch;
     let can_apply = state.can_apply_toolbar_history();
-    crate::views::query::query_sidebar_section::history_row_menu(request.point, can_apply,
-        move |s, tx| select(s, tx, epoch, false), move |s, tx| select(s, tx, epoch, true),
-        move |s: &mut AppState| dismiss(s, epoch), dark, layer);
+    crate::views::query::query_sidebar_section::history_row_menu(
+        request.point,
+        can_apply,
+        move |s, tx| select(s, tx, epoch, false),
+        move |s, tx| select(s, tx, epoch, true),
+        move |s: &mut AppState| dismiss(s, epoch),
+        dark,
+        layer,
+    );
 }
 
 #[cfg(test)]
@@ -314,19 +402,35 @@ mod tests {
         state.query_history.search = rune::TextEdit::new("absent statement");
         state.query_history.pending = false;
         state.query_history.result = Some(Ok(QueryHistorySnapshot {
-            current_database: None, entries: vec![record.clone()], total: 80,
+            current_database: None,
+            entries: vec![record.clone()],
+            total: 80,
         }));
 
         // Explicit legacy lane, including hosts without full-range search.
-        let mut rt = rune::Runtime::new(state, |s, _| panel_with_search_mode(s, tok::theme(false), false, false),
-            (960.0, 640.0), rune::Env { system_dark: false, scale: 1.0 });
+        let mut rt = rune::Runtime::new(
+            state,
+            |s, _| panel_with_search_mode(s, tok::theme(false), false, false),
+            (960.0, 640.0),
+            rune::Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.frame(0.0);
         assert!(rt.find("query-no-history-match").is_some());
         assert!(rt.find("query-history-truncated").is_some());
         assert!(rt.find("query-history-list").is_none());
 
         rt.update(|state, _| {
-            state.query_history.result.as_mut().unwrap().as_mut().unwrap().total = 1;
+            state
+                .query_history
+                .result
+                .as_mut()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .total = 1;
         });
         rt.frame(0.0);
         assert!(rt.find("query-no-history-match").is_some());
@@ -336,9 +440,14 @@ mod tests {
             let retired = state.query_history.generation;
             state.query_history.reset();
             state.query_history.pending = true;
-            state.query_history.deliver(retired, Ok(QueryHistorySnapshot {
-                current_database: None, entries: vec![record], total: 80,
-            }));
+            state.query_history.deliver(
+                retired,
+                Ok(QueryHistorySnapshot {
+                    current_database: None,
+                    entries: vec![record],
+                    total: 80,
+                }),
+            );
         });
         rt.frame(0.0);
         assert!(rt.find("query-history-loading").is_some());
@@ -354,7 +463,9 @@ mod tests {
 
         rt.update(|state, _| {
             state.query_history.result = Some(Ok(QueryHistorySnapshot {
-                current_database: None, entries: Vec::new(), total: 0,
+                current_database: None,
+                entries: Vec::new(),
+                total: 0,
             }));
         });
         rt.frame(0.0);
@@ -374,11 +485,23 @@ mod tests {
         state.query_history.search = rune::TextEdit::new("does not match");
         state.install_toolbar_history_search_fixture(Ok(ToolbarQueryHistorySearchPage {
             effective_scope: ToolbarQueryHistoryEffectiveScope::Current("main".into()),
-            groups: vec![ToolbarQueryHistoryGroup { database: Some("main".into()), total: 80 }],
-            connection_total: 80, matched_total: 0, entries: vec![],
+            groups: vec![ToolbarQueryHistoryGroup {
+                database: Some("main".into()),
+                total: 80,
+            }],
+            connection_total: 80,
+            matched_total: 0,
+            entries: vec![],
         }));
-        let mut rt = rune::Runtime::new(state, crate::view, (960.0, 640.0),
-            rune::Env { system_dark: false, scale: 1.0 });
+        let mut rt = rune::Runtime::new(
+            state,
+            crate::view,
+            (960.0, 640.0),
+            rune::Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.frame(0.0);
         assert!(rt.find("query-no-history-match").is_some());
         assert!(rt.find("query-history-truncated").is_none());
@@ -390,21 +513,30 @@ mod tests {
     fn metadata_preserves_reported_zero_and_omits_unknown_and_unexpected_timestamp() {
         let mut entry = ToolbarQueryHistoryEntry {
             record: QueryHistoryRecord {
-                id: "entry".into(), database: None, sql: String::new(),
-                executed_at: "/not/a/timestamp".into(), success: false,
+                id: "entry".into(),
+                database: None,
+                sql: String::new(),
+                executed_at: "/not/a/timestamp".into(),
+                success: false,
                 error_message: Some("existing legacy error".into()),
             },
             execution_time_ms: 0,
             rows_affected: None,
         };
-        assert_eq!(toolbar_metadata(&entry), "0ms");
+        assert_eq!(toolbar_metadata(&entry), vec!["0ms".to_owned()]);
         entry.rows_affected = Some(0);
         let reported = t("query.historyRows").replace("{count}", "0");
-        assert_eq!(toolbar_metadata(&entry), format!("0ms · {reported}"));
+        assert_eq!(
+            toolbar_metadata(&entry),
+            vec!["0ms".to_owned(), reported.clone()]
+        );
         entry.execution_time_ms = 372;
         entry.record.executed_at = "2026-01-01T00:00:00Z".into();
         let local = format_last_connected(Some(&entry.record.executed_at));
-        assert_eq!(toolbar_metadata(&entry), format!("372ms · {reported} · {local}"));
+        assert_eq!(
+            toolbar_metadata(&entry),
+            vec!["372ms".to_owned(), reported.clone(), local]
+        );
     }
 
     #[test]
@@ -416,12 +548,16 @@ mod tests {
         state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
         state.query_history.pending = false;
         state.query_history.result = Some(Ok(QueryHistorySnapshot {
-            current_database: None, total: 1,
+            current_database: None,
+            total: 1,
             entries: vec![ToolbarQueryHistoryEntry {
                 record: QueryHistoryRecord {
-                    id: "actual-history-id".into(), database: None,
-                    executed_at: "2026-01-01T00:00:00Z".into(), sql: "SELECT 1".into(),
-                    success: true, error_message: None,
+                    id: "actual-history-id".into(),
+                    database: None,
+                    executed_at: "2026-01-01T00:00:00Z".into(),
+                    sql: "SELECT 1".into(),
+                    success: true,
+                    error_message: None,
                 },
                 execution_time_ms: 0,
                 rows_affected: None,
@@ -430,8 +566,13 @@ mod tests {
         let point = PointerPress { x: 10.0, y: 20.0 };
         let owner = state.query_editor_viewport().unwrap();
         let generation = state.query_history.generation;
-        let request = || HistoryMenu { owner: owner.clone(), generation, point,
-            connection: "history-owner".into(), id: "actual-history-id".into() };
+        let request = || HistoryMenu {
+            owner: owner.clone(),
+            generation,
+            point,
+            connection: "history-owner".into(),
+            id: "actual-history-id".into(),
+        };
         state.query_history.row_epoch = 5;
         state.query_history.row_menu = Some(request());
         assert!(state.active_history_menu().is_some());

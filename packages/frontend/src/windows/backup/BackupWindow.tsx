@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Database, HardDrive } from 'lucide-react';
 import { WindowChromeSlot } from '@datazen/extension-points';
 import { Button } from '../../components/ui/Button';
+import { Checkbox } from '../../components/ui/Checkbox';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
 import { useSettings } from '../../hooks/useSettings';
 import { useI18n } from '../../hooks/useI18n';
 import { requirePlatform } from '../../platform/contracts';
-import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { groupConnections } from '../../stores/connectionStore';
 import { formatGroupLabel } from '../../lib/connectionGroups';
@@ -18,7 +19,11 @@ import {
   formatBackupProgress,
   type BackupProgressPayload,
 } from '../../lib/backupProgress';
-import { runSqlFileExecution } from '../../lib/sqlFileExecution';
+import {
+  restoreErrorMessage,
+  restoreStatusMessage,
+  runSqlFileExecution,
+} from '../../lib/sqlFileExecution';
 import { ProgressLog } from './ProgressLog';
 import { cn } from '../../lib/cn';
 import { emitCrossWindow, listenCrossWindow } from '../../lib/crossWindowBus';
@@ -35,7 +40,11 @@ interface DatabaseInfo {
 export function BackupWindow() {
   useSettings();
   const { t } = useI18n();
-  const [confirmRestore, confirmRestoreDialog] = useConfirmDialog();
+  const [restoreConfirmation, setRestoreConfirmation] = useState<{
+    target: string;
+    resolve: (choice: { overwrite: boolean } | null) => void;
+  } | null>(null);
+  const [restoreOverwrite, setRestoreOverwrite] = useState(false);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const isRestore = getUrlParam('mode') === 'restore';
 
@@ -55,12 +64,24 @@ export function BackupWindow() {
   const [optionDropdownOpen, setOptionDropdownOpen] = useState(false);
 
   const [backing, setBacking] = useState(false);
+  const restoreTargetLocked = isRestore && backing;
+  const restoreTriggerToRefocus = useRef<HTMLButtonElement | null>(null);
+  const [showRestoreReturnFocus, setShowRestoreReturnFocus] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [progress, setProgress] = useState<BackupProgressPayload | null>(null);
   const [progressLog, setProgressLog] = useState<string[]>([]);
   const logPumpRef = useRef(createProgressLogPump(setProgressLog));
   const [searchConn, setSearchConn] = useState('');
   const [searchDb, setSearchDb] = useState('');
+
+  useEffect(() => {
+    if (backing || !restoreTriggerToRefocus.current) return;
+    const trigger = restoreTriggerToRefocus.current;
+    restoreTriggerToRefocus.current = null;
+    if (trigger.disabled) return;
+    trigger.focus({ preventScroll: true });
+    setShowRestoreReturnFocus(document.activeElement === trigger);
+  }, [backing]);
 
   const selectedConn = useMemo(
     () => connections.find((c) => c.id === selectedConnId) ?? null,
@@ -192,7 +213,7 @@ export function BackupWindow() {
   }, []);
 
   const handleRestore = useCallback(async () => {
-    if (!dbSessionId || !selectedDb) return;
+    if (!dbSessionId || !selectedDb || !selectedConn) return;
     try {
       setBacking(true);
       setProgress(null);
@@ -204,35 +225,41 @@ export function BackupWindow() {
         database: selectedDb,
         t,
         logPump: logPumpRef.current,
-        confirmOverwrite: async (count) =>
-          confirmRestore({
-            title: t('common.restoreDatabase'),
-            message: t('backup.restoreOverwriteConfirm', {
-              database: selectedDb,
-              count,
-            }),
-            kind: 'warning',
+        confirmRestore: (fileName) =>
+          new Promise((resolve) => {
+            setRestoreOverwrite(false);
+            setRestoreConfirmation({
+              target: `${fileName} → ${selectedConn.name} / ${selectedDb}`,
+              resolve,
+            });
           }),
         onProgress: (payload, line) => {
           if (payload) setProgress(payload);
           setStatusMessage(line);
         },
       });
-      if (executed) {
-        await emitCrossWindow('datazen:refresh-connection', {
-          dbSessionId,
-        });
+      if (!executed) {
+        setStatusMessage('');
+        setProgress(null);
+        logPumpRef.current.reset([]);
+        return;
       }
+      await emitCrossWindow('datazen:refresh-connection', { dbSessionId });
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      setStatusMessage(message);
+      const message = restoreErrorMessage(e);
+      setStatusMessage(restoreStatusMessage(e));
       setProgress(null);
       logPumpRef.current.push(message);
       logPumpRef.current.flush();
     } finally {
       setBacking(false);
     }
-  }, [dbSessionId, selectedDb, confirmRestore, t]);
+  }, [dbSessionId, selectedDb, selectedConn, t]);
+
+  const finishRestoreConfirmation = (choice: { overwrite: boolean } | null) => {
+    restoreConfirmation?.resolve(choice);
+    setRestoreConfirmation(null);
+  };
 
   const handleBackup = useCallback(async () => {
     if (!dbSessionId || !selectedDb) return;
@@ -310,8 +337,11 @@ export function BackupWindow() {
 
       {!isRestore && (
         <div className="flex items-center gap-3 border-b border-edge px-4 py-2">
-          <span className="text-xs font-medium text-fg-secondary">{t('backup.fileName')}:</span>
+          <label htmlFor="backup-file-name" className="text-xs font-medium text-fg-secondary">
+            {t('backup.fileName')}:
+          </label>
           <Input
+            id="backup-file-name"
             value={fileName}
             onChange={(e) => setFileName(e.target.value)}
             className="h-7 w-48 text-xs"
@@ -364,8 +394,12 @@ export function BackupWindow() {
                             selectedConnId === conn.id && 'bg-accent/20 text-accent',
                             !canBackup && 'opacity-50',
                           )}
-                          onClick={() => void handleSelectConnection(conn)}
+                          onClick={() => {
+                            if (!restoreTargetLocked) void handleSelectConnection(conn);
+                          }}
+                          aria-disabled={restoreTargetLocked || undefined}
                           data-testid="backup-connection-row"
+                          data-connection-id={conn.id}
                         >
                           <DbTypeBadge databaseType={conn.databaseType} size={20} />
                           <div className="min-w-0 flex-1">
@@ -407,7 +441,12 @@ export function BackupWindow() {
                   'hover:bg-surface-raised',
                   selectedDb === db.name && 'bg-accent/20 text-accent',
                 )}
-                onClick={() => setSelectedDb(db.name)}
+                onClick={() => {
+                  if (!restoreTargetLocked) setSelectedDb(db.name);
+                }}
+                aria-disabled={restoreTargetLocked || undefined}
+                data-testid="backup-database-row"
+                data-database={db.name}
               >
                 <Database className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
                 <span className="truncate text-xs">{db.name}</span>
@@ -505,13 +544,18 @@ export function BackupWindow() {
             </>
           )}
 
-          {/* Status message — fixed-height single line so the progress bar never jumps */}
           {statusMessage && (
             <div
               className="mb-3 rounded border border-edge bg-surface-alt px-3 py-2 text-xs text-fg-secondary"
               data-testid="backup-status"
             >
-              <div className="copyable h-5 truncate leading-5" title={statusMessage}>
+              <div
+                className={cn(
+                  'copyable leading-5',
+                  isRestore && !backing ? 'min-h-5 break-words' : 'h-5 truncate',
+                )}
+                title={statusMessage}
+              >
                 {statusMessage}
               </div>
               {(backing || progress) && (
@@ -543,8 +587,23 @@ export function BackupWindow() {
           <div className="flex justify-end">
             <Button
               variant="primary"
+              className={cn(
+                isRestore && 'min-w-[120px] focus-visible:ring-accent',
+                isRestore &&
+                  showRestoreReturnFocus &&
+                  'ring-2 ring-accent ring-offset-2 ring-offset-surface',
+              )}
+              onBlur={isRestore ? () => setShowRestoreReturnFocus(false) : undefined}
               disabled={!dbSessionId || !selectedDb || backing}
-              onClick={() => void (isRestore ? handleRestore() : handleBackup())}
+              onClick={(event) => {
+                if (isRestore) {
+                  setShowRestoreReturnFocus(false);
+                  restoreTriggerToRefocus.current = event.currentTarget;
+                  void handleRestore();
+                } else {
+                  void handleBackup();
+                }
+              }}
               data-testid={isRestore ? 'backup-start-restore' : 'backup-start-backup'}
             >
               {backing
@@ -558,7 +617,25 @@ export function BackupWindow() {
           </div>
         </div>
       </div>
-      {confirmRestoreDialog}
+      {restoreConfirmation && (
+        <ConfirmDialog
+          open
+          title={t('common.restoreDatabase')}
+          message={restoreConfirmation.target}
+          kind={restoreOverwrite ? 'warning' : 'info'}
+          onConfirm={() => finishRestoreConfirmation({ overwrite: restoreOverwrite })}
+          onCancel={() => finishRestoreConfirmation(null)}
+        >
+          <label className="flex items-center gap-2 text-sm text-fg-secondary">
+            <Checkbox
+              checked={restoreOverwrite}
+              onChange={(event) => setRestoreOverwrite(event.target.checked)}
+              data-testid="backup-restore-overwrite"
+            />
+            {t('backup.restoreOverwriteOption')}
+          </label>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

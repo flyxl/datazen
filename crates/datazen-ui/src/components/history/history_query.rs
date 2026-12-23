@@ -45,10 +45,10 @@
 //! Known deltas: none behavioural — every branch is the React file's
 //! verbatim, pinned by the React test's cases.
 
+use crate::components::history::history_entry_card::HistoryEntryVm;
 use crate::components::history::history_filter_bar::{
     HistoryQueryState, HistoryRange, HistorySort, HistoryStatus,
 };
-use crate::components::history::history_entry_card::HistoryEntryVm;
 use crate::support::formatters::iso_from_epoch_millis;
 
 /// React `RANGE_DAYS` (the `all` arm is unbounded).
@@ -128,10 +128,7 @@ fn terminate_statement(sql: &str) -> String {
 /// React `buildSqlExport`: render selected history rows as one `.sql`
 /// file. Rows are emitted newest-first with a header each, so
 /// re-importing the file preserves the order a human reads them in.
-pub fn build_sql_export(
-    entries: &[HistoryEntryVm],
-    connection_name: Option<&str>,
-) -> String {
+pub fn build_sql_export(entries: &[HistoryEntryVm], connection_name: Option<&str>) -> String {
     if entries.is_empty() {
         return String::new();
     }
@@ -141,8 +138,14 @@ pub fn build_sql_export(
     }
     for e in entries {
         let status = if e.success { "ok" } else { "FAILED" };
-        let rows = e.rows_affected.map_or(String::new(), |n| format!(", {n} rows"));
-        let database = e.database.as_deref().filter(|d| !d.is_empty()).unwrap_or("default");
+        let rows = e
+            .rows_affected
+            .map_or(String::new(), |n| format!(", {n} rows"));
+        let database = e
+            .database
+            .as_deref()
+            .filter(|d| !d.is_empty())
+            .unwrap_or("default");
         parts.push(format!(
             "-- {} · {} · {}ms · {}{}",
             e.executed_at, database, e.execution_time_ms, status, rows
@@ -241,18 +244,35 @@ pub mod tests {
         assert_eq!(args["order"], serde_json::json!("slowest"));
         assert_eq!(args["since"], serde_json::json!("2026-06-08T12:00:00.000Z"));
         // Whitespace-only search drops to null.
-        let blank = HistoryQueryState { search: "   ".to_owned(), ..HistoryQueryState::default() };
-        assert_eq!(build_history_args(&blank, 10, NOW_MS)["search"], serde_json::json!(null));
+        let blank = HistoryQueryState {
+            search: "   ".to_owned(),
+            ..HistoryQueryState::default()
+        };
+        assert_eq!(
+            build_history_args(&blank, 10, NOW_MS)["search"],
+            serde_json::json!(null)
+        );
     }
 
     #[test]
     fn status_filter_keeps_successes_failures_or_everything() {
-        let rows = vec![entry("a"), HistoryEntryVm { success: false, ..entry("b") }, entry("c")];
-        assert_eq!(apply_status_filter(&rows, HistoryStatus::All, |e| e.success).len(), 3);
-        let success_sql: Vec<&str> = apply_status_filter(&rows, HistoryStatus::Success, |e| e.success)
-            .iter()
-            .map(|e| e.sql.as_str())
-            .collect();
+        let rows = vec![
+            entry("a"),
+            HistoryEntryVm {
+                success: false,
+                ..entry("b")
+            },
+            entry("c"),
+        ];
+        assert_eq!(
+            apply_status_filter(&rows, HistoryStatus::All, |e| e.success).len(),
+            3
+        );
+        let success_sql: Vec<&str> =
+            apply_status_filter(&rows, HistoryStatus::Success, |e| e.success)
+                .iter()
+                .map(|e| e.sql.as_str())
+                .collect();
         assert_eq!(success_sql, vec!["a", "c"]);
         let failed: Vec<&str> = apply_status_filter(&rows, HistoryStatus::Failed, |e| e.success)
             .iter()
@@ -275,8 +295,14 @@ pub mod tests {
     fn sql_export_terminates_annotates_and_preserves_order() {
         assert_eq!(build_sql_export(&[], None), "");
         let rows = vec![
-            HistoryEntryVm { executed_at: "2026-01-02T00:00:00Z".to_owned(), ..entry("SELECT 1") },
-            HistoryEntryVm { executed_at: "2026-01-01T00:00:00Z".to_owned(), ..entry("SELECT 2") },
+            HistoryEntryVm {
+                executed_at: "2026-01-02T00:00:00Z".to_owned(),
+                ..entry("SELECT 1")
+            },
+            HistoryEntryVm {
+                executed_at: "2026-01-01T00:00:00Z".to_owned(),
+                ..entry("SELECT 2")
+            },
         ];
         let sql = build_sql_export(&rows, Some("local-pg"));
         let lines: Vec<&str> = sql.split('\n').collect();
@@ -292,10 +318,16 @@ pub mod tests {
         // The inner `;?` only matches the very end: ` ;` keeps its space.
         assert!(build_sql_export(&[entry("SELECT 1 ;")], None).contains("SELECT 1 ;"));
         // A failed statement is marked, not dropped.
-        let failed = HistoryEntryVm { success: false, ..entry("SELECT bad") };
+        let failed = HistoryEntryVm {
+            success: false,
+            ..entry("SELECT bad")
+        };
         assert!(build_sql_export(&[failed], None).contains("FAILED"));
         // No database falls back to the named placeholder.
-        let no_db = HistoryEntryVm { database: Some(String::new()), ..entry("SELECT 1") };
+        let no_db = HistoryEntryVm {
+            database: Some(String::new()),
+            ..entry("SELECT 1")
+        };
         assert!(build_sql_export(&[no_db], None).contains("default"));
         // No connection name: the header line is the first entry's.
         assert!(build_sql_export(&[entry("SELECT 1")], None).starts_with("-- 2026-01-01"));

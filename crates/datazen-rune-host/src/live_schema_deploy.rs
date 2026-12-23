@@ -44,8 +44,14 @@ impl Prepared {
             && self.created.elapsed() < REVIEWED_PLAN_TTL
             && !self.visible.statements.is_empty()
             && self.visible.requirements.is_empty()
-            && (request.use_transaction || !self.visible.statements.iter().any(|s| s.requires_transaction))
-            && (!request.require_rollback || (request.use_transaction && self.visible.rollback_complete))
+            && (request.use_transaction
+                || !self
+                    .visible
+                    .statements
+                    .iter()
+                    .any(|s| s.requires_transaction))
+            && (!request.require_rollback
+                || (request.use_transaction && self.visible.rollback_complete))
             && (!plan_has_destructive(&self.plan)
                 || (self.request.allow_destructive
                     && request.confirmation == DESTRUCTIVE_CONFIRM_TOKEN))
@@ -252,28 +258,49 @@ async fn execute(
         .await
         .map_err(|_| "Could not open the source SQLite file.")?;
     let result = async {
-        let target_handle = driver.connect(&target).await.map_err(|_| "Could not open the target SQLite file for deployment.")?;
+        let target_handle = driver
+            .connect(&target)
+            .await
+            .map_err(|_| "Could not open the target SQLite file for deployment.")?;
         let kernel = execute_schema_diff_deploy_with_verification(
             driver.as_ref(),
             &target_handle,
             &prepared.plan,
-            DeployOptions { use_transaction, ..DeployOptions::default() },
+            DeployOptions {
+                use_transaction,
+                ..DeployOptions::default()
+            },
             None,
             SqlTarget::new(Some("main"), None),
             async || {
-                let (current_source, current_target) = read_profiles(service, &prepared.request).await?;
+                let (current_source, current_target) =
+                    read_profiles(service, &prepared.request).await?;
                 if profile_identity(&current_source) != profile_identity(&source)
                     || profile_identity(&current_target) != profile_identity(&target)
                 {
                     return Err(STALE.into());
                 }
-                verify_schema(driver.as_ref(), &source_handle, &pair.source, &prepared.source_schema).await?;
-                verify_schema(driver.as_ref(), &target_handle, &pair.target, &prepared.target_schema).await
+                verify_schema(
+                    driver.as_ref(),
+                    &source_handle,
+                    &pair.source,
+                    &prepared.source_schema,
+                )
+                .await?;
+                verify_schema(
+                    driver.as_ref(),
+                    &target_handle,
+                    &pair.target,
+                    &prepared.target_schema,
+                )
+                .await
             },
-        ).await;
+        )
+        .await;
         let _ = driver.disconnect(target_handle).await;
         Ok(deployment_result(kernel, STALE, READ_ONLY))
-    }.await;
+    }
+    .await;
     let _ = driver.disconnect(source_handle).await;
     result
 }
@@ -284,19 +311,24 @@ pub(super) fn deployment_result(
     read_only: &str,
 ) -> DeployResult {
     let status = match kernel.status {
-            KernelStatus::Committed => DeployStatus::Committed,
-            KernelStatus::RolledBack => DeployStatus::RolledBack,
-            KernelStatus::Failed | KernelStatus::Cancelled => DeployStatus::Failed,
-            KernelStatus::Mixed | KernelStatus::Unknown => DeployStatus::Unknown,
-        };
-        let error = match status {
+        KernelStatus::Committed => DeployStatus::Committed,
+        KernelStatus::RolledBack => DeployStatus::RolledBack,
+        KernelStatus::Failed | KernelStatus::Cancelled => DeployStatus::Failed,
+        KernelStatus::Mixed | KernelStatus::Unknown => DeployStatus::Unknown,
+    };
+    let error = match status {
             DeployStatus::Committed => None,
             DeployStatus::RolledBack if kernel.errors.first().is_some_and(|message| message == stale || message == read_only) => kernel.errors.first().cloned(),
             DeployStatus::RolledBack => Some("Deployment did not commit. The transaction was rolled back.".into()),
             DeployStatus::Failed => Some("Could not start schema deployment.".into()),
             DeployStatus::Unknown => Some("The commit or rollback outcome could not be confirmed. Compare again before deploying.".into()),
         };
-        DeployResult { status, error, executed_count: kernel.executed_count, statement_count: kernel.statement_count }
+    DeployResult {
+        status,
+        error,
+        executed_count: kernel.executed_count,
+        statement_count: kernel.statement_count,
+    }
 }
 
 pub(super) async fn save_history(
@@ -333,6 +365,9 @@ pub(super) async fn save_history(
         cancelled: false,
         rollback_outcome: rollback.into(),
         error_summary: None,
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     };
     if history.save_migration_run(&run).await.is_err() {
         tracing::warn!(run_id = %run.id, "Could not save terminal native schema deployment history");

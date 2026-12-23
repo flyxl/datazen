@@ -18,7 +18,9 @@ use super::super::inspect::inspect_data_transfer_impl;
 use super::super::AppState;
 use crate::commands::error::{CmdExt, CommandError};
 use crate::data_transfer::job::{TransferEndpoints, TransferFreezeBody};
-use crate::data_transfer::model::{Endpoint, TableInspectResult, TransferRunSelection};
+use crate::data_transfer::model::{
+    DdlPreviewItem, DdlPreviewKind, Endpoint, TableInspectResult, TransferRunSelection,
+};
 use crate::data_transfer::plan_store::{self as plans, StoredTransferPlan};
 use crate::data_transfer::{
     enforce_transfer_pairing, validate_no_self_table_overwrite, TransferJob, TransferMode,
@@ -132,6 +134,7 @@ fn derive_freeze(
     });
     let resumable = snapshot_proven
         && stable_key_columns.iter().all(|keys| !keys.is_empty())
+        && job.write_mode == WriteMode::Insert
         && job.source.db_session_id
             != job
                 .target
@@ -241,6 +244,28 @@ async fn resolve_database(
         TransferMode::Data | TransferMode::StructureAndData
     ) {
         validate_no_self_table_overwrite(job, &inspected).map_err(CommandError::from)?;
+    }
+    if for_apply && job.write_mode == WriteMode::DropCreateInsert {
+        let drop_plan = job
+            .tables
+            .iter()
+            .filter(|table| table.enabled)
+            .map(|table| DdlPreviewItem {
+                source_table: table.source_table.clone(),
+                target_table: table.target_table.clone(),
+                ddl: String::new(),
+                kind: DdlPreviewKind::DropTable,
+                depends_on: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        crate::data_transfer::structure::validate_drop_create_target_dependencies(
+            context.tgt_driver.as_ref(),
+            &context.tgt_handle,
+            target,
+            &drop_plan,
+        )
+        .await
+        .map_err(CommandError::from)?;
     }
     let mut source_schemas = load_schemas(
         context.src_driver.as_ref(),

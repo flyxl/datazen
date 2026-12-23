@@ -39,8 +39,8 @@
 
 use rune::{icon, row, El};
 
-use crate::icons::{ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN};
 use crate::i18n::t;
+use crate::icons::{ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN};
 use crate::ui::kit::kit;
 
 /// The 7-point (`h-7 w-7`) toggle button.
@@ -108,13 +108,11 @@ impl<S: 'static> DetailPanelToggle<S> {
         } else {
             &ICON_PANEL_RIGHT_OPEN
         };
-        button = button.child(
-            icon(glyph, 16.0).color(if self.open {
-                k.c.text_accent
-            } else {
-                k.c.text_muted
-            }),
-        );
+        button = button.child(icon(glyph, 16.0).color(if self.open {
+            k.c.text_accent
+        } else {
+            k.c.text_muted
+        }));
 
         if let Some(on_toggle) = self.on_toggle {
             button = button.on_press(move |state: &mut S| on_toggle(state));

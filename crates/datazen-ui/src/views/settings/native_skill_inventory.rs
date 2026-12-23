@@ -1,77 +1,239 @@
-//! Read-only, per-mount preview. No implicit reading or persisted grant.
-use super::{owns_model_settings, AppState, El, t};
+//! Native host wiring for the shared React-port SkillsSection.
+use super::{owns_model_settings, AppState, El};
+use crate::views::skills_section::{SkillsSection, SkillsSectionState};
+use datazen_ui_api::{AiSkillSummary, AiSkillsSettings};
+use rune::{TextEdit, Tx};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 #[derive(Default)]
 pub(super) struct Panel {
-    epoch: Option<u64>, sequence: u64, picking: bool,
-    pending: Option<Receiver<Result<Vec<String>, ()>>>,
-    result: Option<Result<Vec<String>, ()>>,
+    epoch: Option<u64>,
+    sequence: u64,
+    section: Option<SkillsSectionState>,
+    pending: Option<Receiver<Result<Vec<AiSkillSummary>, ()>>>,
 }
+
+impl Panel {
+    pub(super) fn sync_settings(&mut self, settings: Option<&AiSkillsSettings>) {
+        if let Some(section) = &mut self.section {
+            section.resync(settings);
+        }
+    }
+}
+
 fn active(s: &AppState) -> bool {
-    owns_model_settings(s) && s.desktop.supports_native_skill_inventory()
+    owns_model_settings(s)
+        && s.desktop.supports_native_skill_inventory()
         && s.native_ai_profiles.settings.is_some()
 }
+
 impl AppState {
     pub(crate) fn retire_native_skill_inventory(&mut self) -> bool {
         let panel = &mut self.native_ai_profiles.skills;
-        if panel.epoch.take().is_none() { return false; }
-        panel.picking = false; panel.pending = None; panel.result = None;
+        if panel.epoch.take().is_none() {
+            return false;
+        }
+        panel.section = None;
+        panel.pending = None;
         true
     }
-    pub(crate) fn poll_native_skill_inventory(&mut self, tx: &mut rune::Tx) -> bool {
-        let on = active(self);
-        if !on { return self.retire_native_skill_inventory(); }
+
+    pub(crate) fn poll_native_skill_inventory(&mut self, tx: &mut Tx) -> bool {
+        if !active(self) {
+            return self.retire_native_skill_inventory();
+        }
+        let Some(settings) = self.native_ai_profiles.settings.as_ref() else {
+            return self.retire_native_skill_inventory();
+        };
         let panel = &mut self.native_ai_profiles.skills;
         if panel.epoch.is_none() {
-            let Some(id) = panel.sequence.checked_add(1) else { return false; };
-            panel.sequence = id; panel.epoch = Some(id); return true;
+            let Some(epoch) = panel.sequence.checked_add(1) else {
+                return false;
+            };
+            panel.sequence = epoch;
+            panel.epoch = Some(epoch);
+            panel.section = Some(SkillsSectionState::new(settings.skills.as_ref()));
+            return true;
         }
-        let Some(rx) = &panel.pending else { return false; };
-        match rx.try_recv() {
-            Err(TryRecvError::Empty) => { tx.wake_after(std::time::Duration::from_millis(50)); false }
-            reply => { panel.result = Some(reply.unwrap_or(Err(()))); panel.pending = None; true }
+        if let Some(receiver) = &panel.pending {
+            match receiver.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    tx.wake_after(std::time::Duration::from_millis(50));
+                    return false;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    panel.pending = None;
+                    if let Some(section) = &mut panel.section {
+                        section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"));
+                    }
+                    return true;
+                }
+                Ok(Err(())) => {
+                    panel.pending = None;
+                    if let Some(section) = &mut panel.section {
+                        section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"));
+                    }
+                    return true;
+                }
+                Ok(Ok(rows)) => {
+                    panel.pending = None;
+                    if let Some(section) = &mut panel.section {
+                        section.note_listing(rows);
+                    }
+                    return true;
+                }
+            }
+        }
+        let due = panel
+            .section
+            .as_mut()
+            .is_some_and(SkillsSectionState::refresh_due);
+        if due {
+            begin_refresh(self);
+            return true;
+        }
+        false
+    }
+}
+
+fn persist(s: &mut AppState, next: AiSkillsSettings) {
+    if !active(s) {
+        return;
+    }
+    let Some(expected_skills) = s
+        .native_ai_profiles
+        .settings
+        .as_ref()
+        .map(|settings| settings.skills.clone())
+    else {
+        return;
+    };
+    if let Some(section) = &mut s.native_ai_profiles.skills.section {
+        section.persist(next.clone());
+    }
+    let saved = s.edit_native_ai_profiles(
+        datazen_ui_api::native_ai_profiles::NativeAiProfileEdit::SaveSkills {
+            expected_skills,
+            skills: next,
+        },
+    );
+    if !saved {
+        if let Some(section) = &mut s.native_ai_profiles.skills.section {
+            section.note_save_failed();
         }
     }
 }
-pub(super) fn view(s: &AppState, dark: bool) -> Option<El> {
-    if !active(s) { return None; }
+
+fn begin_refresh(s: &mut AppState) {
+    if !active(s) {
+        return;
+    }
+    let settings = {
+        let panel = &mut s.native_ai_profiles.skills;
+        if panel.pending.is_some() {
+            return;
+        }
+        let Some(section) = &mut panel.section else {
+            return;
+        };
+        if !section.begin_refresh() {
+            return;
+        }
+        section.skills.clone()
+    };
+    let pending = s.desktop.begin_native_skill_inventory(settings);
+    let Some(pending) = pending else {
+        if let Some(section) = &mut s.native_ai_profiles.skills.section {
+            section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"));
+        }
+        return;
+    };
+    s.native_ai_profiles.skills.pending = Some(pending);
+}
+
+fn custom_dir_edit(s: &mut AppState) -> &mut TextEdit {
+    let ui = &mut s.native_ai_profiles;
+    if let Some(section) = &mut ui.skills.section {
+        return &mut section.custom_dir;
+    }
+    ui.unmounted_skills_dir
+        .get_or_insert_with(|| TextEdit::new(String::new()))
+}
+
+pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> {
+    if !active(s) {
+        return None;
+    }
     let panel = &s.native_ai_profiles.skills;
     let epoch = panel.epoch?;
-    let mut button = rune_kit::Button::new(t("settings.ai.skills.inspectFolder"));
-    if !panel.picking && panel.pending.is_none() {
-        button = button.on_press_tx(move |s: &mut AppState, tx| {
-            if !active(s) { return; }
-            let p = &mut s.native_ai_profiles.skills;
-            if p.epoch != Some(epoch) || p.picking || p.pending.is_some() {return;}
-            p.picking = true;
-            tx.open_folder(rune::FileDialogOptions{title:t("settings.ai.skills.inspectFolder").to_owned(),..Default::default()},move |s: &mut AppState,outcome,tx|{
-                if !active(s) {return;}
-                let p = &mut s.native_ai_profiles.skills;
-                if p.epoch != Some(epoch) || !p.picking {return;}
-                p.picking=false;
-                match outcome {
-                    Ok(None)=>{},
-                    Err(_)=>p.result=Some(Err(())),
-                    Ok(Some(path))=>{
-                        p.result=None;
-                        p.pending=s.desktop.begin_native_skill_inventory(path);
-                        if p.pending.is_none(){p.result=Some(Err(()));}
-                        tx.wake_after(std::time::Duration::from_millis(25));
-                    }
+    let section = panel.section.as_ref()?;
+    Some(
+        SkillsSection::new(section, dark, custom_dir_edit)
+            .on_set_enabled(|s, enabled| {
+                let Some(section) = &s.native_ai_profiles.skills.section else {
+                    return;
+                };
+                let mut next = section.skills.clone();
+                next.enabled = enabled;
+                persist(s, next);
+            })
+            .on_set_auto_use(|s, auto_use| {
+                let Some(section) = &s.native_ai_profiles.skills.section else {
+                    return;
+                };
+                let mut next = section.skills.clone();
+                next.auto_use = auto_use;
+                persist(s, next);
+            })
+            .on_toggle_skill(|s, id| {
+                let Some(section) = &s.native_ai_profiles.skills.section else {
+                    return;
+                };
+                let mut state = section.clone();
+                let next = state.toggle_selected(&id, !state.skill_checked(&id));
+                persist(s, next);
+            })
+            .on_save_directory(|s| {
+                let Some(section) = &s.native_ai_profiles.skills.section else {
+                    return;
+                };
+                let next = section.directory_settings();
+                persist(s, next);
+                begin_refresh(s);
+            })
+            .on_refresh(begin_refresh)
+            .on_browse_tx(move |s, tx| {
+                if !active(s) || s.native_ai_profiles.skills.epoch != Some(epoch) {
+                    return;
                 }
-            });
-        });
-    }
-    let mut el=rune::col().w_full().gap(6.).key("ai-skills-preview")
-        .child(rune::text(t("settings.ai.skills.title")))
-        .child(button.build(&crate::ui::kit::kit(dark)).key("ai-skills-choose-folder"));
-    if panel.pending.is_some(){el=el.child(rune::text(t("settings.ai.skills.inspectPending")).key("ai-skills-loading"));}
-    match &panel.result {
-        Some(Err(()))=>el=el.child(rune::text(t("settings.ai.skills.inspectFailed")).key("ai-skills-unavailable")),
-        Some(Ok(names)) if names.is_empty()=>el=el.child(rune::text(t("settings.ai.skills.empty")).key("ai-skills-empty")),
-        Some(Ok(names))=>{for (i,n) in names.iter().enumerate(){el=el.child(rune::text(n.as_str()).key(format!("ai-skills-preview-row-{i}")));}},
-        None=>{}
-    }
-    Some(el)
+                tx.open_folder(
+                    rune::FileDialogOptions {
+                        title: crate::i18n::t("settings.ai.skills.customDir").to_owned(),
+                        ..Default::default()
+                    },
+                    move |s: &mut AppState, outcome, _tx| {
+                        if !active(s) || s.native_ai_profiles.skills.epoch != Some(epoch) {
+                            return;
+                        }
+                        match outcome {
+                            Ok(Some(path)) => {
+                                if let Some(section) = &mut s.native_ai_profiles.skills.section {
+                                    section.custom_dir =
+                                        TextEdit::new(path.to_string_lossy().into_owned());
+                                }
+                            }
+                            Err(_) => {
+                                if let Some(section) = &mut s.native_ai_profiles.skills.section {
+                                    section.note_refresh_error(&crate::i18n::t(
+                                        "settings.ai.skills.loadError",
+                                    ));
+                                }
+                            }
+                            Ok(None) => {}
+                        }
+                    },
+                );
+            })
+            .build(&crate::ui::kit::kit(dark), layer),
+    )
 }

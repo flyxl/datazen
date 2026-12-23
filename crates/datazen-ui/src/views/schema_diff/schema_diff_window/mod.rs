@@ -78,17 +78,17 @@ use crate::views::schema_diff::schema_diff_selection_steps::{
     SchemaDiffEndpointsVm, SchemaDiffSelectionSteps, SelectionConnectionOption, SelectionStep,
     UnifiedObjectsVm,
 };
-use crate::views::schema_diff::schema_diff_window_job_section::{
-    SchemaDiffWindowJobSection, schema_diff_window_job_section,
-};
-use crate::views::schema_diff::schema_diff_window_navigation::{
-    SchemaDiffWindowNavigation, schema_diff_window_navigation,
-};
 use crate::views::schema_diff::schema_diff_unified_objects_picker::{
     PickerSide, SchemaDiffUnifiedObjectsPicker,
 };
+use crate::views::schema_diff::schema_diff_window_job_section::{
+    schema_diff_window_job_section, SchemaDiffWindowJobSection,
+};
+use crate::views::schema_diff::schema_diff_window_navigation::{
+    schema_diff_window_navigation, SchemaDiffWindowNavigation,
+};
 use crate::views::schema_diff::schema_diff_wizard_progress::{
-    SCHEMA_DIFF_NARROW_STEPS, SchemaDiffWizardStep, schema_diff_wizard_progress,
+    schema_diff_wizard_progress, SchemaDiffWizardStep, SCHEMA_DIFF_NARROW_STEPS,
 };
 
 pub mod actions;
@@ -279,10 +279,7 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
     }
 
     /// The plan panel's type-override edit slots.
-    pub fn override_edits(
-        mut self,
-        edits: Option<&'a HashMap<String, TextEdit>>,
-    ) -> Self {
+    pub fn override_edits(mut self, edits: Option<&'a HashMap<String, TextEdit>>) -> Self {
         self.override_edits = edits;
         self
     }
@@ -564,21 +561,30 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
         // `max-w-2xl overflow-auto` on the narrow steps, `max-w-6xl`
         // on the rest (the centered column).
         if narrow {
-            body = body.max_w(BODY_MAX_NARROW).scroll(ScrollSpec { stick_bottom: false });
+            body = body.max_w(BODY_MAX_NARROW).scroll(ScrollSpec {
+                stick_bottom: false,
+            });
         } else {
             body = body.max_w(BODY_MAX_WIDE);
         }
 
-        if matches!(state.step, SchemaDiffWizardStep::Endpoints | SchemaDiffWizardStep::Objects) {
+        if matches!(
+            state.step,
+            SchemaDiffWizardStep::Endpoints | SchemaDiffWizardStep::Objects
+        ) {
             body = body.child(self.selection_steps(&k));
         }
-        if matches!(state.step, SchemaDiffWizardStep::Compare | SchemaDiffWizardStep::Plan | SchemaDiffWizardStep::Deploy) {
+        if matches!(
+            state.step,
+            SchemaDiffWizardStep::Compare
+                | SchemaDiffWizardStep::Plan
+                | SchemaDiffWizardStep::Deploy
+        ) {
             body = body.child(self.execution_panels(&k));
         }
         if let Some(error) = state.error.as_deref() {
             body = body.child(
-                CopyableError::new("schema-diff-window-error", error.to_owned())
-                    .build::<S>(&k),
+                CopyableError::new("schema-diff-window-error", error.to_owned()).build::<S>(&k),
             );
         }
 
@@ -621,9 +627,9 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
         }
         let mut docs = Button::new("")
             // React: `variant="secondary" className="h-6 w-6 !px-0"` —
-            // the kit's Regular control is the 24pt square; the glyph
-            // rides the kit's 16pt icon, a cosmetic delta.
-            .variant(ButtonVariant::Neutral)
+            // Outline preserves the transparent fill and edge; the kit's
+            // Regular control is the 24pt square.
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Regular)
             .icon(&ICON_BOOK_OPEN)
             .help(t("docs.openSchemaDiffHelp").to_owned());
@@ -670,7 +676,9 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
         }
         if let Some(on_verify) = &self.on_verify_job {
             let on_verify = Rc::clone(on_verify);
-            props.on_verify = Some(Rc::new(move |s: &mut S, job_id: String| on_verify(s, job_id)));
+            props.on_verify = Some(Rc::new(move |s: &mut S, job_id: String| {
+                on_verify(s, job_id)
+            }));
         }
         schema_diff_window_job_section::<S>(k, props)
     }
@@ -719,19 +727,23 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
         }
         if let Some(f) = &self.on_source_database_change {
             let f = Rc::clone(f);
-            steps = steps.on_source_database_change(move |s: &mut S, value: Option<String>| f(s, value));
+            steps = steps
+                .on_source_database_change(move |s: &mut S, value: Option<String>| f(s, value));
         }
         if let Some(f) = &self.on_target_database_change {
             let f = Rc::clone(f);
-            steps = steps.on_target_database_change(move |s: &mut S, value: Option<String>| f(s, value));
+            steps = steps
+                .on_target_database_change(move |s: &mut S, value: Option<String>| f(s, value));
         }
         if let Some(f) = &self.on_source_schema_change {
             let f = Rc::clone(f);
-            steps = steps.on_source_schema_change(move |s: &mut S, value: Option<String>| f(s, value));
+            steps =
+                steps.on_source_schema_change(move |s: &mut S, value: Option<String>| f(s, value));
         }
         if let Some(f) = &self.on_target_schema_change {
             let f = Rc::clone(f);
-            steps = steps.on_target_schema_change(move |s: &mut S, value: Option<String>| f(s, value));
+            steps =
+                steps.on_target_schema_change(move |s: &mut S, value: Option<String>| f(s, value));
         }
         if let Some(f) = &self.on_toggle_table {
             let f = Rc::clone(f);
@@ -772,15 +784,13 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
         );
         if let Some(f) = &self.on_toggle_unified_object {
             let f = Rc::clone(f);
-            picker = picker.on_toggle_source(move |s: &mut S, object| {
-                f(s, PickerSide::Source, object)
-            });
+            picker =
+                picker.on_toggle_source(move |s: &mut S, object| f(s, PickerSide::Source, object));
         }
         if let Some(f) = &self.on_toggle_unified_object {
             let f = Rc::clone(f);
-            picker = picker.on_toggle_target(move |s: &mut S, object| {
-                f(s, PickerSide::Target, object)
-            });
+            picker =
+                picker.on_toggle_target(move |s: &mut S, object| f(s, PickerSide::Target, object));
         }
         if let Some(f) = &self.on_select_all_unified {
             let f = Rc::clone(f);
@@ -863,9 +873,11 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
         }
         if let Some(f) = &self.on_override_edit {
             let f = Rc::clone(f);
-            panels = panels.on_override_edit(move |s: &mut S, table: &str, column: &str, target_type: &str| {
-                f(s, table, column, target_type)
-            });
+            panels = panels.on_override_edit(
+                move |s: &mut S, table: &str, column: &str, target_type: &str| {
+                    f(s, table, column, target_type)
+                },
+            );
         }
         if let Some(f) = &self.on_use_transaction {
             let f = Rc::clone(f);
@@ -909,7 +921,7 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
             } else {
                 t("common.copySql").to_owned()
             })
-            .variant(ButtonVariant::Neutral)
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Regular);
             if let Some(f) = &self.on_copy_sql {
                 let f = Rc::clone(f);
@@ -918,10 +930,18 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
             actions = actions.child(copy.build(k).key("schema-diff-copy-sql"));
         }
 
-        let labels: Vec<String> =
-            state.saved_setups.profiles.iter().map(|p| p.name.clone()).collect();
-        let values: Vec<String> =
-            state.saved_setups.profiles.iter().map(|p| p.id.clone()).collect();
+        let labels: Vec<String> = state
+            .saved_setups
+            .profiles
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let values: Vec<String> = state
+            .saved_setups
+            .profiles
+            .iter()
+            .map(|p| p.id.clone())
+            .collect();
         let current = state
             .saved_setups
             .profiles
@@ -957,7 +977,7 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
             k,
             "schema-diff-profile-load",
             t("schemaDiff.profileLoad").to_owned(),
-            ButtonVariant::Neutral,
+            ButtonVariant::Outline,
             disabled,
             &self.on_load_profile,
         ));
@@ -965,7 +985,7 @@ impl<'a, S: 'static> SchemaDiffWindow<'a, S> {
             k,
             "schema-diff-profile-save",
             t("schemaDiff.profileSave").to_owned(),
-            ButtonVariant::Neutral,
+            ButtonVariant::Outline,
             false,
             &self.on_open_profile_save,
         ));
@@ -1110,7 +1130,11 @@ fn endpoints_vm_from_state(state: &SchemaDiffWindowState) -> SchemaDiffEndpoints
         .endpoints
         .conn_options()
         .into_iter()
-        .map(|(value, label)| SelectionConnectionOption { value, label, disabled: false })
+        .map(|(value, label)| SelectionConnectionOption {
+            value,
+            label,
+            disabled: false,
+        })
         .collect::<Vec<_>>();
     let source = state.endpoints.source();
     let target = state.endpoints.target();
@@ -1188,8 +1212,14 @@ mod tests {
     #[test]
     fn the_i18n_keys_are_the_react_literals() {
         assert_eq!(actions::KEY_TABLE_REQUIRED, "schemaDiff.tableRequired");
-        assert_eq!(actions::KEY_SELECTION_REQUIRED, "schemaDiff.selectionRequired");
-        assert_eq!(actions::KEY_CROSS_DIALECT_BLOCKED, "schemaDiff.crossDialectObjectBlocked");
+        assert_eq!(
+            actions::KEY_SELECTION_REQUIRED,
+            "schemaDiff.selectionRequired"
+        );
+        assert_eq!(
+            actions::KEY_CROSS_DIALECT_BLOCKED,
+            "schemaDiff.crossDialectObjectBlocked"
+        );
         assert_eq!(actions::KEY_CLIPBOARD_FAILED, "schemaDiff.clipboardFailed");
         assert_eq!(
             actions::KEY_REPREPARE_ON_STALE_PLAN,
@@ -1223,7 +1253,9 @@ mod tests {
         let _ = state.endpoints.select_side(EndpointSide::Target, "c2");
         state.endpoints.select_database(EndpointSide::Source, "  ");
         state.endpoints.select_database(EndpointSide::Target, "tdb");
-        state.endpoints.select_schema(EndpointSide::Source, "sschema");
+        state
+            .endpoints
+            .select_schema(EndpointSide::Source, "sschema");
 
         let vm = endpoints_vm_from_state(&state);
         assert_eq!(vm.source_id, "c1");
@@ -1267,14 +1299,20 @@ mod tests {
         let (source_keys, target_keys) = unified_keys_from_state(&state);
         assert_eq!(source_keys.len(), 1);
         assert!(target_keys.is_empty());
-        assert!(source_keys[0].contains("\"view\""), "the key carries the kind");
+        assert!(
+            source_keys[0].contains("\"view\""),
+            "the key carries the kind"
+        );
         assert!(source_keys[0].contains("\"v\""), "the key carries the name");
     }
 
     #[test]
     fn the_job_section_target_gate_reads_the_target_side() {
         let mut state = SchemaDiffWindowState::default();
-        assert!(!state.endpoints.target().id.is_empty() || true, "vacuous by construction");
+        assert!(
+            !state.endpoints.target().id.is_empty() || true,
+            "vacuous by construction"
+        );
         state.endpoints.select_side(
             crate::views::schema_diff::use_schema_diff_endpoints::EndpointSide::Target,
             "c1",

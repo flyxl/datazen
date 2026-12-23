@@ -336,6 +336,9 @@ fn migration_run(id: &str, operation: &str, status: &str) -> MigrationRunRecord 
         cancelled: false,
         rollback_outcome: "none".to_owned(),
         error_summary: None,
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     }
 }
 

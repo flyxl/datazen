@@ -169,7 +169,8 @@ impl DefaultOrderSelect {
     /// The trigger's press: open or close the listbox.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.toggled = true;
-        self.binds.push(Box::new(move |select: Select| select.on_toggle(f)));
+        self.binds
+            .push(Box::new(move |select: Select| select.on_toggle(f)));
         self
     }
 
@@ -217,10 +218,7 @@ impl DefaultOrderSelect {
         } else {
             DefaultOrderOverride::ALL.to_vec()
         };
-        let labels: Vec<&str> = choices
-            .iter()
-            .map(|choice| t(choice.label_key()))
-            .collect();
+        let labels: Vec<&str> = choices.iter().map(|choice| t(choice.label_key())).collect();
         let values: Vec<&str> = choices.iter().map(|choice| choice.value()).collect();
         let mut select = Select::new(format!("{key}-field"), &labels)
             .values(&values)

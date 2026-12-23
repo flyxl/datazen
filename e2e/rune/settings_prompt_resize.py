@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional Light-only Native Prompt draft resizing journey."""
+"""Optional offscreen Native Prompt draft resizing journey."""
 import argparse
 import json
 import unittest
@@ -12,9 +12,11 @@ from sql_formatter import node
 
 
 class PromptResizeJourney(native.NativeJourneys):
-    def test_prompt_template_resizes_in_light_without_saving_or_losing_focus(self):
+    theme = "light"
+
+    def test_prompt_template_resizes_without_saving_or_losing_focus(self):
         prefs = self.root / "settings.json"
-        prefs.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        prefs.write_text(json.dumps({"ui": {"language": "en", "themeMode": self.theme}}), encoding="utf-8")
         prefs_before = prefs.read_bytes()
         overrides = self.root / "prompt_overrides.json"
         card = "prompt-card-nl2sql"
@@ -61,23 +63,65 @@ class PromptResizeJourney(native.NativeJourneys):
         self.assertEqual(prefs.read_bytes(), prefs_before)
 
 
+    def test_saves_and_resets_a_prompt_across_restarts(self):
+        prefs = self.root / "settings.json"
+        prefs.write_text(json.dumps({"ui": {"language": "en", "themeMode": self.theme}}), encoding="utf-8")
+        overrides = self.root / "prompt_overrides.json"
+        card = "prompt-card-nl2sql"
+        system = (
+            "Dark prompt round-trip — 中文.\n"
+            "Preserve {{db_type}} and {{schema}} verbatim.\n"
+            "Trailing marker: Ω."
+        )
+        scope_to_keep = {"driverType": "sqlite", "scenario": "nl2sql", "system": "Keep this driver override."}
+        overrides.write_text(json.dumps({"overrides": [scope_to_keep]}), encoding="utf-8")
+        route = [tap(.55, "rail-settings"), tap(1.45, "settings-nav-prompts")]
+
+        original = self.replay(route, until=2.9)
+        default = node(original, card + "-preview")["text"]
+        save = [*route, tap(3, card + "-edit"), tap(3.85, "prompt-edit-system"),
+                key(4.1, "a", cmd=True), {"t": 4.35, "type": "paste", "text": system},
+                tap(4.85, "prompt-edit-save")]
+        saved = self.replay(save, until=6.2)
+        self.expect_rendered(saved, key=card + "-preview", text=system)
+        self.assertEqual(json.loads(overrides.read_bytes())["overrides"],
+                         [scope_to_keep, {"driverType": "*", "scenario": "nl2sql", "system": system}])
+
+        reopened = self.replay(route, until=2.9)
+        self.expect_rendered(reopened, key=card + "-preview", text=system)
+        review_reset = [*route, tap(3, card + "-reset")]
+        cancelled = self.replay([*review_reset, key(4, "Escape")], until=4.9)
+        self.expect_rendered(cancelled, key=card + "-preview", text=system)
+        self.assertFalse(visible(cancelled, key="confirm-dialog"))
+
+        reset = self.replay([*review_reset, tap(4, "confirm-dialog-ok")], until=5.3)
+        self.expect_rendered(reset, key=card + "-preview", text=default)
+        self.assertEqual(json.loads(overrides.read_bytes()), {"overrides": [scope_to_keep]})
+        self.expect_rendered(self.replay(route, until=2.9), key=card + "-preview", text=default)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=Path)
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--list-tests", action="store_true")
+    parser.add_argument("--theme", choices=("light", "dark"), default="light")
     args = parser.parse_args()
-    name = "test_prompt_template_resizes_in_light_without_saving_or_losing_focus"
+    PromptResizeJourney.theme = args.theme
+    cases = (
+        "test_prompt_template_resizes_without_saving_or_losing_focus",
+        "test_saves_and_resets_a_prompt_across_restarts",
+    )
     if args.list_tests:
-        print(name)
+        print("\n".join(cases))
         return 0
     if not args.binary:
         parser.error("a Native executable is required")
     native.BINARY = args.binary.resolve(strict=True)
-    if args.artifacts:
-        native.ARTIFACTS = args.artifacts.resolve()
+    native.ARTIFACTS = args.artifacts.resolve() if args.artifacts else None
+    if native.ARTIFACTS:
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    suite = unittest.TestSuite([PromptResizeJourney(name)])
+    suite = unittest.TestSuite(PromptResizeJourney(name) for name in cases)
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 
 

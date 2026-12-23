@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{
-    AdapterJob,
     native_transfer::{
         NativeSqlFileCompression, NativeSqlFileDestination, NativeSqlFileEncoding,
-        NativeSqlFileMode, NativeSqlFileOptions, NativeSqlFileReview, NativeSqlFileTableMapping, NativeSqlFileTransferRequest,
-        NativeSqlFileWriteMode, TransferEndpoint, TransferSide,
+        NativeSqlFileMode, NativeSqlFileOptions, NativeSqlFileReview, NativeSqlFileTableMapping,
+        NativeSqlFileTransferRequest, NativeSqlFileWriteMode, TransferEndpoint, TransferSide,
     },
+    AdapterJob,
 };
 use rune::{FileDialogOptions, TextEdit, Tx};
 
@@ -95,14 +95,18 @@ impl Default for SqlFileForm {
 
 impl SqlFileForm {
     pub fn table_selected(&self, name: &str) -> bool {
-        self.selected_tables.as_ref().is_none_or(|selected| selected.contains(name))
+        self.selected_tables
+            .as_ref()
+            .is_none_or(|selected| selected.contains(name))
     }
 
     pub fn toggle_table(&mut self, available: &[String], name: &str) {
         if !available.iter().any(|table| table == name) {
             return;
         }
-        let selected = self.selected_tables.get_or_insert_with(|| available.iter().cloned().collect());
+        let selected = self
+            .selected_tables
+            .get_or_insert_with(|| available.iter().cloned().collect());
         if !selected.remove(name) {
             selected.insert(name.to_owned());
         }
@@ -146,49 +150,68 @@ impl SqlFileForm {
         }
     }
 
-    pub fn load_tables(&mut self, source: &datazen_ui_api::native_transfer::TransferCatalog,
-        tables: &[datazen_ui_api::native_migration_profiles::Table]) {
+    pub fn load_tables(
+        &mut self,
+        source: &datazen_ui_api::native_transfer::TransferCatalog,
+        tables: &[datazen_ui_api::native_migration_profiles::Table],
+    ) {
         self.clear_tables();
         if tables.is_empty() {
             return;
         }
-        self.selected_tables = Some(tables.iter().filter(|table| table.enabled)
-            .map(|table| table.source_table.clone()).collect());
+        self.selected_tables = Some(
+            tables
+                .iter()
+                .filter(|table| table.enabled)
+                .map(|table| table.source_table.clone())
+                .collect(),
+        );
         for table in tables {
             if source.choice.table.as_deref() == Some(&table.source_table) {
                 self.target_table = TextEdit::new(&table.target_table);
                 self.load_columns(&source.columns, &table.columns);
             } else {
-                self.table_edits.insert(table.source_table.clone(), FileTableEdit {
-                    target: TextEdit::new(&table.target_table),
-                    loaded_columns: (!table.columns.is_empty()).then(|| table.columns.clone()),
-                    ..Default::default()
-                });
+                self.table_edits.insert(
+                    table.source_table.clone(),
+                    FileTableEdit {
+                        target: TextEdit::new(&table.target_table),
+                        loaded_columns: (!table.columns.is_empty()).then(|| table.columns.clone()),
+                        ..Default::default()
+                    },
+                );
             }
         }
     }
 
-    pub fn table_mappings(&self, source: &datazen_ui_api::native_transfer::TransferCatalog)
-        -> Vec<NativeSqlFileTableMapping>
-    {
+    pub fn table_mappings(
+        &self,
+        source: &datazen_ui_api::native_transfer::TransferCatalog,
+    ) -> Vec<NativeSqlFileTableMapping> {
         let active = source.choice.table.as_deref();
-        source.tables.iter().filter(|name| self.table_selected(name)).map(|name| {
-            let columns = if active == Some(name) {
-                Some(self.column_pairs(&source.columns))
-            } else {
-                self.table_edits.get(name).and_then(|edit| {
-                    edit.loaded_columns.clone().or_else(|| {
-                        (!edit.source_columns.is_empty()).then(|| mapped_columns(&edit.source_columns, &edit.columns, &edit.skipped))
+        source
+            .tables
+            .iter()
+            .filter(|name| self.table_selected(name))
+            .map(|name| {
+                let columns = if active == Some(name) {
+                    Some(self.column_pairs(&source.columns))
+                } else {
+                    self.table_edits.get(name).and_then(|edit| {
+                        edit.loaded_columns.clone().or_else(|| {
+                            (!edit.source_columns.is_empty()).then(|| {
+                                mapped_columns(&edit.source_columns, &edit.columns, &edit.skipped)
+                            })
+                        })
                     })
-                })
-            };
-            NativeSqlFileTableMapping {
-                source_table: name.clone(),
-                target_table: self.target_for(active, name),
-                columns,
-                source_selection: Default::default(),
-            }
-        }).collect()
+                };
+                NativeSqlFileTableMapping {
+                    source_table: name.clone(),
+                    target_table: self.target_for(active, name),
+                    columns,
+                    source_selection: Default::default(),
+                }
+            })
+            .collect()
     }
 
     pub fn column_pairs(&self, source: &[String]) -> Vec<(String, String)> {
@@ -244,17 +267,22 @@ impl AppState {
         if !state.sql_file.active || state.sql_file.busy() || state.source.loading {
             return;
         }
-        let Some(catalog) = &state.source.catalog else { return };
-        if !state.sql_file.table_selected(table) || !catalog.tables.iter().any(|name| name == table)
+        let Some(catalog) = &state.source.catalog else {
+            return;
+        };
+        if !state.sql_file.table_selected(table)
+            || !catalog.tables.iter().any(|name| name == table)
             || catalog.choice.table.as_deref() == Some(table)
         {
             return;
         }
         let choice = datazen_ui_api::native_transfer::TransferChoice {
-            connection_id: catalog.choice.connection_id.clone(),
             table: Some(table.to_owned()),
+            ..catalog.choice.clone()
         };
-        state.sql_file.activate_table(catalog.choice.table.as_deref(), &catalog.columns, table);
+        state
+            .sql_file
+            .activate_table(catalog.choice.table.as_deref(), &catalog.columns, table);
         self.choose_transfer(TransferSide::Source, choice);
     }
 
@@ -356,6 +384,7 @@ impl AppState {
         };
         let request = NativeSqlFileTransferRequest {
             source: TransferEndpoint {
+                explicit_scope: false,
                 connection_id: source.choice.connection_id.clone(),
                 table: table.clone(),
                 identity: source.identity.clone(),
@@ -481,13 +510,19 @@ impl AppState {
     }
 }
 
-fn mapped_columns(source: &[String], edits: &BTreeMap<String, TextEdit>, skipped: &BTreeSet<String>)
-    -> Vec<(String, String)>
-{
-    source.iter().filter(|name| !skipped.contains(*name)).filter_map(|name| match edits.get(name) {
-        Some(edit) => optional(edit).map(|target| (name.clone(), target)),
-        None => Some((name.clone(), name.clone())),
-    }).collect()
+fn mapped_columns(
+    source: &[String],
+    edits: &BTreeMap<String, TextEdit>,
+    skipped: &BTreeSet<String>,
+) -> Vec<(String, String)> {
+    source
+        .iter()
+        .filter(|name| !skipped.contains(*name))
+        .filter_map(|name| match edits.get(name) {
+            Some(edit) => optional(edit).map(|target| (name.clone(), target)),
+            None => Some((name.clone(), name.clone())),
+        })
+        .collect()
 }
 
 fn optional(value: &TextEdit) -> Option<String> {

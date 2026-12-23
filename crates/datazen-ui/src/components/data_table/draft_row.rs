@@ -196,10 +196,7 @@ impl<S: 'static> DraftRow<S> {
 
     /// React `onDraftCellEditStart(draftId, column)` — the cell's
     /// double-press.
-    pub fn on_draft_cell_edit_start(
-        mut self,
-        f: impl Fn(&mut S, &str, &str) + 'static,
-    ) -> Self {
+    pub fn on_draft_cell_edit_start(mut self, f: impl Fn(&mut S, &str, &str) + 'static) -> Self {
         self.on_draft_cell_edit_start = Some(Rc::new(f));
         self
     }
@@ -328,16 +325,13 @@ impl<S: 'static> DraftRow<S> {
                 .px(8.0);
             if let Some(on_activate) = on_draft_row_activate.clone() {
                 let draft_id = draft.draft_id.clone();
-                cell = cell.on_press(move |state: &mut S| {
-                    on_activate(state, &draft_id)
-                });
+                cell = cell.on_press(move |state: &mut S| on_activate(state, &draft_id));
             }
             if let Some(on_start) = on_draft_cell_edit_start.clone() {
                 let draft_id = draft.draft_id.clone();
                 let column = col.name.clone();
-                cell = cell.on_double_press(move |state: &mut S| {
-                    on_start(state, &draft_id, &column)
-                });
+                cell =
+                    cell.on_double_press(move |state: &mut S| on_start(state, &draft_id, &column));
             }
 
             // React 129–160: the three contents.
@@ -388,9 +382,7 @@ impl<S: 'static> DraftRow<S> {
             .child(lead);
         if let Some(on_activate) = on_draft_row_activate.clone() {
             let draft_id = draft.draft_id.clone();
-            root = root.on_press(move |state: &mut S| {
-                on_activate(state, &draft_id)
-            });
+            root = root.on_press(move |state: &mut S| on_activate(state, &draft_id));
         }
         if cell_selection_enabled {
             root = root.role("row");

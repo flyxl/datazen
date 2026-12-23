@@ -20,18 +20,61 @@ let jobSequence = 0;
 /** saveSyncProfile / cancelDataSync 的用户资产令牌（域写面在传输层折叠）。 */
 const submissionToken = { idempotencyKey: 'idem-save-profile', expiresAt: 1_700_000_000_000 };
 
+function durableJob(
+  jobId: string,
+  overrides: Partial<{
+    kind: string;
+    state: string;
+    effectOutcome: string | null;
+    error: string | null;
+    progress: Partial<{
+      read: number;
+      converted: number;
+      attempted: number;
+      committed: number;
+      unknown: number;
+    }>;
+  }> = {},
+) {
+  return {
+    jobId,
+    kind: overrides.kind ?? 'dataSyncPrepare',
+    state: overrides.state ?? 'queued',
+    stage: null,
+    executionIds: [],
+    artifactIds: [],
+    createdAt: Date.parse('2026-01-01T00:00:00.000Z'),
+    updatedAt: Date.parse('2026-01-01T00:00:00.000Z'),
+    effectOutcome: overrides.effectOutcome ?? null,
+    cancelRequested: false,
+    pendingVerificationReason: null,
+    error: overrides.error ?? null,
+    progress: {
+      read: 0,
+      converted: 0,
+      attempted: 0,
+      committed: 0,
+      unknown: 0,
+      ...overrides.progress,
+    },
+  };
+}
+
+function durableJobDetails(job: ReturnType<typeof durableJob>) {
+  return {
+    job,
+    stateVersion: 0,
+    commitBoundaries: [],
+    domainResults: [],
+    recoveryTargets: [],
+  };
+}
+
 function queueDurableCompare(preview: unknown): void {
   const jobId = `sync-prepare-${++jobSequence}`;
-  const queued = {
-    jobId,
-    kind: 'dataSyncPrepare',
-    state: 'queued',
-    effectOutcome: null,
-    error: null,
-    progress: { committed: 0, unknown: 0 },
-  };
+  const queued = durableJob(jobId);
   invoke.mockResolvedValueOnce(queued);
-  invoke.mockResolvedValueOnce({ ...queued, state: 'succeeded' });
+  invoke.mockResolvedValueOnce(durableJob(jobId, { state: 'succeeded' }));
   invoke.mockResolvedValueOnce(preview);
 }
 
@@ -476,41 +519,35 @@ describe('Data Sync immutable plan IPC', () => {
   });
 
   it.each([
-    { state: 'succeeded', effect: 'completed', expected: 'committed' },
-    { state: 'failed', effect: 'partiallyApplied', expected: 'partially_applied' },
+    { state: 'succeeded', effect: 'completed', expected: 'committed', committed: 2 },
+    { state: 'failed', effect: 'partiallyApplied', expected: 'partially_applied', committed: 2 },
+    { state: 'failed', effect: 'rolledBack', expected: 'rolled_back', committed: 0 },
+    { state: 'cancelled', effect: 'rolledBack', expected: 'rolled_back', committed: 0 },
   ])(
     'preserves $effect through the durable apply lifecycle',
-    async ({ state, effect, expected }) => {
+    async ({ state, effect, expected, committed }) => {
       queueDurableCompare({ planId: 'apply-plan', selectionRevision: 4, tables: [] });
       await syncCommands.compareDataSync('source-session', 'target-session', ['users']);
 
-      invoke.mockResolvedValueOnce({
-        jobId: 'apply-job',
-        kind: 'dataSyncApply',
-        state: 'queued',
-        effectOutcome: null,
-        error: null,
-        progress: { committed: 0, unknown: 0 },
-      });
-      invoke.mockResolvedValueOnce({
-        jobId: 'apply-job',
-        kind: 'dataSyncApply',
-        state,
-        effectOutcome: effect,
-        error: null,
-        progress: { committed: 2, unknown: 0 },
-      });
-      invoke.mockResolvedValueOnce({
-        job: {
-          jobId: 'apply-job',
+      invoke.mockResolvedValueOnce(durableJob('apply-job', { kind: 'dataSyncApply' }));
+      invoke.mockResolvedValueOnce(
+        durableJob('apply-job', {
           kind: 'dataSyncApply',
           state,
           effectOutcome: effect,
-          error: null,
-          progress: { committed: 2, unknown: 0 },
-        },
-        recoveryTargets: [],
-        domainResults: [{ stageId: 'apply', counters: [{ code: 'committed', value: 2 }] }],
+          progress: { committed },
+        }),
+      );
+      invoke.mockResolvedValueOnce({
+        ...durableJobDetails(
+          durableJob('apply-job', {
+            kind: 'dataSyncApply',
+            state,
+            effectOutcome: effect,
+            progress: { committed },
+          }),
+        ),
+        domainResults: [{ stageId: 'apply', counters: [{ code: 'committed', value: committed }] }],
       });
 
       const result = await syncCommands.executeDataSyncJob(
@@ -521,10 +558,15 @@ describe('Data Sync immutable plan IPC', () => {
         [{ sourceTable: 'users', targetTable: 'users', operation: 'INSERT', key: [7] }],
       );
 
-      expect(result.applied).toBe(2);
+      expect(result.applied).toBe(committed);
       expect(result.outcome).toBe(expected);
-      expect(result.rolledBack).toBe(false);
+      expect(result.rolledBack).toBe(expected === 'rolled_back');
       expect(Boolean(result.error)).toBe(state !== 'succeeded');
+      if (state === 'cancelled') {
+        expect(result.rollbackReason).toBe('Data Sync apply job was cancelled.');
+      } else if (expected === 'rolled_back') {
+        expect(result.rollbackReason).toBeUndefined();
+      }
       expect(invoke).toHaveBeenCalledWith('startDataSyncApplyJob', {
         sourceDbSessionId: 'source-session',
         targetDbSessionId: 'target-session',
@@ -608,8 +650,9 @@ describe('Data Sync command-layer desktop-kept surfaces', () => {
   });
 
   it('listDataSyncJobs and verifyDataSyncRecovery ride the domain read faces verbatim', async () => {
-    invoke.mockResolvedValueOnce([{ job: { jobId: 'j-1' } }]);
-    await expect(syncCommands.listDataSyncJobs()).resolves.toEqual([{ job: { jobId: 'j-1' } }]);
+    const details = durableJobDetails(durableJob('j-1'));
+    invoke.mockResolvedValueOnce([details]);
+    await expect(syncCommands.listDataSyncJobs()).resolves.toEqual([details]);
     expect(invoke).toHaveBeenLastCalledWith('listDataSyncJobs', {});
 
     const recovery = {
@@ -619,7 +662,7 @@ describe('Data Sync command-layer desktop-kept surfaces', () => {
       sourceDatabase: 'db',
       targetDatabase: 'db',
     };
-    invoke.mockResolvedValueOnce({ job: { jobId: 'j-1' } });
+    invoke.mockResolvedValueOnce(details);
     await syncCommands.verifyDataSyncRecovery(recovery);
     expect(invoke).toHaveBeenLastCalledWith('verifyDataSyncRecovery', { request: recovery });
   });

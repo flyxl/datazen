@@ -53,7 +53,9 @@ impl SessionLocalStorage for MemoryStorage {
         if self.fail_set.get() {
             return Err("quota exceeded".to_string());
         }
-        self.cells.borrow_mut().insert(key.to_string(), value.to_string());
+        self.cells
+            .borrow_mut()
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
 
@@ -275,8 +277,7 @@ impl AiSessionBackend for MockBackend {
             // disables the filter.
             ListBehavior::Rows => {
                 let rows = self.rows.borrow().clone();
-                let want_connection =
-                    params.connection_id.as_deref().filter(|id| !id.is_empty());
+                let want_connection = params.connection_id.as_deref().filter(|id| !id.is_empty());
                 let want_database = params.database.as_deref().filter(|db| !db.is_empty());
                 let want_key = params.session_key.as_deref().filter(|key| !key.is_empty());
                 Ok(rows

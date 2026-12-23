@@ -24,12 +24,14 @@ import { useConnectionCommand, useConnectionCommands } from '../../hooks/useConn
 import { hasCommand } from '../../lib/commandSchema';
 import type { PrivilegeGrant } from '../../types';
 import { Spinner } from '../../components/ui/Spinner';
+import { usePrivilegeRevocation, type PrivilegeRevokeMode } from './usePrivilegeRevocation';
 
 // ─── Types ────────────────────────────────────────────────────────────
 
 interface PrivilegeViewProps {
   dbSessionId: string;
   databaseType?: string;
+  readOnly?: boolean;
   /** Active catalog for grant/revoke/SQL execution in multi-db sessions. */
   database?: string | null;
 }
@@ -393,6 +395,7 @@ function ByUserView({
   grants,
   dbSessionId,
   sessionDatabase,
+  revokeMode,
   supportsDropUser,
   onRefresh,
   actionError,
@@ -401,6 +404,7 @@ function ByUserView({
   grants: PrivilegeGrant[];
   dbSessionId: string;
   sessionDatabase?: string | null;
+  revokeMode: PrivilegeRevokeMode;
   supportsDropUser: boolean;
   onRefresh: () => void;
   actionError: string | null;
@@ -412,6 +416,7 @@ function ByUserView({
   const users = useMemo(() => Object.keys(userTree).sort(), [userTree]);
 
   const handleDropUser = async (username: string) => {
+    if (!supportsDropUser) return;
     const ok = await confirmAction({
       title: t('privileges.dropUser'),
       message: t('privileges.confirmDropUser', { name: username }),
@@ -428,46 +433,28 @@ function ByUserView({
     }
   };
 
-  const handleRevoke = async (grantee: string, privileges: string[], objectName: string) => {
-    const label = privileges.length === 1 ? privileges[0] : t('privileges.allPrivileges');
-    const ok = await confirmAction({
-      title: t('privileges.revokePrivilege'),
-      message: t('privileges.confirmRevoke', {
-        privilege: label,
-        user: grantee,
-        object: objectName || t('privileges.currentDb'),
-      }),
-      confirmLabel: t('privileges.revokePrivilege'),
-      kind: 'warning',
-    });
-    if (!ok) return;
-    setActionError(null);
-    try {
-      await driverCommands.execute({
-        dbSessionId,
-        command: 'revoke_privileges',
-        input: { username: grantee, database: objectName, privileges },
-        database: sessionDatabase ?? null,
-      });
-      onRefresh();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const { revoke, revokeDialog } = usePrivilegeRevocation({
+    dbSessionId,
+    database: sessionDatabase,
+    mode: revokeMode,
+    onRefresh,
+    setActionError,
+  });
 
-  const revokeAllBtn = (user: string, privs: string[], objectName: string) => (
-    <button
-      type="button"
-      className="rounded p-0.5 text-fg-muted hover:bg-red-500/20 hover:text-red-400"
-      title={t('privileges.revokeAll')}
-      onClick={(e) => {
-        e.stopPropagation();
-        void handleRevoke(user, privs, objectName);
-      }}
-    >
-      <Trash2 className="h-3 w-3" />
-    </button>
-  );
+  const revokeAllBtn = (user: string, privs: string[], objectName: string) =>
+    revokeMode === 'legacy' && (
+      <button
+        type="button"
+        className="rounded p-0.5 text-fg-muted hover:bg-red-500/20 hover:text-red-400"
+        title={t('privileges.revokeAll')}
+        onClick={(e) => {
+          e.stopPropagation();
+          void revoke(user, privs, objectName);
+        }}
+      >
+        <Trash2 className="h-3 w-3" />
+      </button>
+    );
 
   return (
     <div className="min-h-0 flex-1 overflow-auto" data-testid="privilege-view">
@@ -548,7 +535,11 @@ function ByUserView({
                           icon={<FolderOpen className="h-3 w-3" />}
                           label={schemaName}
                           privileges={tableEntries[0][1]}
-                          onRevoke={(priv) => void handleRevoke(user, [priv], schemaName)}
+                          onRevoke={
+                            revokeMode !== 'legacy'
+                              ? undefined
+                              : (priv) => void revoke(user, [priv], schemaName)
+                          }
                           trailing={revokeAllBtn(user, tableEntries[0][1], schemaName)}
                           depth={2}
                         />
@@ -571,7 +562,11 @@ function ByUserView({
                             icon={<Table2 className="h-3 w-3" />}
                             label={tableName === '*' ? t('privileges.allTables') : tableName}
                             privileges={privs}
-                            onRevoke={(priv) => void handleRevoke(user, [priv], tableName)}
+                            onRevoke={
+                              !revokeMode
+                                ? undefined
+                                : (priv) => void revoke(user, [priv], tableName, schemaName)
+                            }
                             trailing={
                               privs.length > 1 ? revokeAllBtn(user, privs, tableName) : undefined
                             }
@@ -588,6 +583,7 @@ function ByUserView({
         );
       })}
       {confirmDialog}
+      {revokeDialog}
     </div>
   );
 }
@@ -598,6 +594,7 @@ function ByObjectView({
   grants,
   dbSessionId,
   sessionDatabase,
+  revokeMode,
   onRefresh,
   actionError,
   setActionError,
@@ -605,54 +602,36 @@ function ByObjectView({
   grants: PrivilegeGrant[];
   dbSessionId: string;
   sessionDatabase?: string | null;
+  revokeMode: PrivilegeRevokeMode;
   onRefresh: () => void;
   actionError: string | null;
   setActionError: (e: string | null) => void;
 }) {
   const { t } = useI18n();
-  const [confirmAction, confirmDialog] = useConfirmDialog();
   const objectTree = useMemo(() => buildObjectTree(grants), [grants]);
 
-  const handleRevoke = async (grantee: string, privileges: string[], objectName: string) => {
-    const label = privileges.length === 1 ? privileges[0] : t('privileges.allPrivileges');
-    const ok = await confirmAction({
-      title: t('privileges.revokePrivilege'),
-      message: t('privileges.confirmRevoke', {
-        privilege: label,
-        user: grantee,
-        object: objectName || t('privileges.currentDb'),
-      }),
-      confirmLabel: t('privileges.revokePrivilege'),
-      kind: 'warning',
-    });
-    if (!ok) return;
-    setActionError(null);
-    try {
-      await driverCommands.execute({
-        dbSessionId,
-        command: 'revoke_privileges',
-        input: { username: grantee, database: objectName, privileges },
-        database: sessionDatabase ?? null,
-      });
-      onRefresh();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const { revoke, revokeDialog } = usePrivilegeRevocation({
+    dbSessionId,
+    database: sessionDatabase,
+    mode: revokeMode,
+    onRefresh,
+    setActionError,
+  });
 
-  const revokeAllBtn = (user: string, privs: string[], objectName: string) => (
-    <button
-      type="button"
-      className="rounded p-0.5 text-fg-muted hover:bg-red-500/20 hover:text-red-400"
-      title={t('privileges.revokeAll')}
-      onClick={(e) => {
-        e.stopPropagation();
-        void handleRevoke(user, privs, objectName);
-      }}
-    >
-      <Trash2 className="h-3 w-3" />
-    </button>
-  );
+  const revokeAllBtn = (user: string, privs: string[], objectName: string) =>
+    revokeMode === 'legacy' && (
+      <button
+        type="button"
+        className="rounded p-0.5 text-fg-muted hover:bg-red-500/20 hover:text-red-400"
+        title={t('privileges.revokeAll')}
+        onClick={(e) => {
+          e.stopPropagation();
+          void revoke(user, privs, objectName);
+        }}
+      >
+        <Trash2 className="h-3 w-3" />
+      </button>
+    );
 
   return (
     <div className="min-h-0 flex-1 overflow-auto">
@@ -715,7 +694,11 @@ function ByObjectView({
                           icon={<User className="h-3 w-3" />}
                           label={user}
                           privileges={privs}
-                          onRevoke={(priv) => void handleRevoke(user, [priv], schemaName)}
+                          onRevoke={
+                            revokeMode !== 'legacy'
+                              ? undefined
+                              : (priv) => void revoke(user, [priv], schemaName)
+                          }
                           trailing={
                             privs.length > 1 ? revokeAllBtn(user, privs, schemaName) : undefined
                           }
@@ -738,7 +721,11 @@ function ByObjectView({
                             icon={<User className="h-3 w-3" />}
                             label={user}
                             privileges={privs}
-                            onRevoke={(priv) => void handleRevoke(user, [priv], tableName)}
+                            onRevoke={
+                              !revokeMode
+                                ? undefined
+                                : (priv) => void revoke(user, [priv], tableName, schemaName)
+                            }
                             trailing={
                               privs.length > 1 ? revokeAllBtn(user, privs, tableName) : undefined
                             }
@@ -754,17 +741,28 @@ function ByObjectView({
           </TreeNode>
         );
       })}
-      {confirmDialog}
+      {revokeDialog}
     </div>
   );
 }
 
 // ─── Main Component ───────────────────────────────────────────────────
 
-export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewProps) {
+export function PrivilegeView({
+  dbSessionId,
+  database = null,
+  readOnly = false,
+}: PrivilegeViewProps) {
   const { t } = useI18n();
   const { definitions } = useConnectionCommands(dbSessionId);
-  const supportsDropUser = hasCommand(definitions, 'drop_user');
+  const supportsDropUser = !readOnly && hasCommand(definitions, 'drop_user');
+  const revokeMode: PrivilegeRevokeMode = readOnly
+    ? null
+    : hasCommand(definitions, 'revoke_table_privilege')
+      ? 'table'
+      : hasCommand(definitions, 'revoke_privileges')
+        ? 'legacy'
+        : null;
   const [grants, setGrants] = useState<PrivilegeGrant[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -780,21 +778,21 @@ export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewPro
     setLoading(true);
     setError(null);
     try {
-      setGrants(await databaseCommands.getPrivileges(dbSessionId));
+      setGrants(await databaseCommands.getPrivileges(dbSessionId, database));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setGrants([]);
     } finally {
       setLoading(false);
     }
-  }, [dbSessionId]);
+  }, [database, dbSessionId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const handleExecute = useCallback(async () => {
-    if (!sql.trim()) return;
+    if (readOnly || !sql.trim()) return;
     setRunning(true);
     setRunMessage(null);
     try {
@@ -806,7 +804,7 @@ export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewPro
     } finally {
       setRunning(false);
     }
-  }, [database, dbSessionId, load, sql, t]);
+  }, [database, dbSessionId, load, readOnly, sql, t]);
 
   const uniqueGrantees = useMemo(() => {
     return [...new Set(grants.map((g) => g.grantee))].sort();
@@ -847,14 +845,16 @@ export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewPro
             {t('privileges.byObject')}
           </button>
         </div>
-        <Button
-          variant="ghost"
-          className="h-7 w-7 !px-0"
-          title={t('common.grantPrivileges')}
-          onClick={() => openGrantDialog()}
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </Button>
+        {!readOnly && (
+          <Button
+            variant="ghost"
+            className="h-7 w-7 !px-0"
+            title={t('common.grantPrivileges')}
+            onClick={() => openGrantDialog()}
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+        )}
         <Button variant="ghost" className="h-7 w-7 !px-0" onClick={() => void load()}>
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
@@ -874,6 +874,7 @@ export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewPro
           grants={grants}
           dbSessionId={dbSessionId}
           sessionDatabase={database}
+          revokeMode={revokeMode}
           supportsDropUser={supportsDropUser}
           onRefresh={() => void load()}
           actionError={actionError}
@@ -885,6 +886,7 @@ export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewPro
           grants={grants}
           dbSessionId={dbSessionId}
           sessionDatabase={database}
+          revokeMode={revokeMode}
           onRefresh={() => void load()}
           actionError={actionError}
           setActionError={setActionError}
@@ -892,29 +894,31 @@ export function PrivilegeView({ dbSessionId, database = null }: PrivilegeViewPro
       )}
 
       {/* SQL Input */}
-      <div className="border-t border-edge p-3">
-        <div className="mb-1.5 text-[11px] text-fg-muted">{t('privileges.sqlHint')}</div>
-        <textarea
-          className="h-16 w-full resize-y rounded border border-edge bg-surface-alt px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
-          value={sql}
-          onChange={(e) => setSql(e.target.value)}
-        />
-        <div className="mt-2 flex items-center gap-2">
-          <Button
-            variant="run"
-            className="h-7 gap-1 px-2 text-xs"
-            disabled={running || !sql.trim()}
-            onClick={() => void handleExecute()}
-          >
-            <Play className="h-3.5 w-3.5" />
-            {t('query.execute')}
-          </Button>
-          {runMessage && <span className="text-[11px] text-fg-muted">{runMessage}</span>}
+      {!readOnly && (
+        <div className="border-t border-edge p-3">
+          <div className="mb-1.5 text-[11px] text-fg-muted">{t('privileges.sqlHint')}</div>
+          <textarea
+            className="h-16 w-full resize-y rounded border border-edge bg-surface-alt px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+            value={sql}
+            onChange={(e) => setSql(e.target.value)}
+          />
+          <div className="mt-2 flex items-center gap-2">
+            <Button
+              variant="run"
+              className="h-7 gap-1 px-2 text-xs"
+              disabled={running || !sql.trim()}
+              onClick={() => void handleExecute()}
+            >
+              <Play className="h-3.5 w-3.5" />
+              {t('query.execute')}
+            </Button>
+            {runMessage && <span className="text-[11px] text-fg-muted">{runMessage}</span>}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Grant Dialog */}
-      {showGrant && (
+      {!readOnly && showGrant && (
         <GrantDialog
           dbSessionId={dbSessionId}
           sessionDatabase={database}

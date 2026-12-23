@@ -220,9 +220,14 @@ fn start_restore(st: &mut Probe) {
         st.restore_confirm = Some(RestoreConfirm {
             title: t("common.restoreDatabase").to_owned(),
             message: t("backup.restoreOverwriteConfirm")
+                .replace(
+                    "{connection}",
+                    st.vm.selected_conn().map_or("", |conn| conn.name.as_str()),
+                )
                 .replace("{database}", &database)
                 .replace("{count}", &st.restore_tables.to_string()),
             epoch: st.confirm_epoch,
+            overwrite: false,
         });
         st.pending_restore = true;
         return;
@@ -497,6 +502,7 @@ fn the_i18n_keys_the_slice_asks_for_resolve() {
         "common.backupDatabase",
         "common.restoreDatabase",
         "backup.restoreOverwriteConfirm",
+        "backup.restoreOverwriteOption",
         "common.cancel",
         "common.confirm",
     ] {
@@ -901,6 +907,10 @@ fn chrome_title_and_three_columns_render_in_dark_and_light() {
         let mut probe = loaded_probe();
         probe.dark = dark;
         let rt = runtime(probe, DESIGN);
+        assert_eq!(element(&rt, "backup-window").fill, kit(dark).c.page);
+        let [chrome_x, _, chrome_width, _] = element(&rt, "backup-window-chrome").rect;
+        let [title_x, _, title_width, _] = element(&rt, "backup-window-title").rect;
+        assert!((title_x + title_width / 2.0 - chrome_x - chrome_width / 2.0).abs() < 1.0);
         assert_eq!(
             text_of(&rt, "backup-window-title"),
             t("common.backupDatabase")
@@ -1323,7 +1333,7 @@ fn restore_with_tables_confirms_then_emits_refresh() {
     );
     assert!(any_text(
         &rt,
-        "目标数据库「app」已有 3 个对象。继续将先删除现有表/视图，再写入备份内容。是否覆盖？"
+        "目标数据库「Main PG / app」已有 3 个对象。继续将删除并重建 SQL 文件中与现有对象同名的对象。是否替换？"
     ));
     assert!(rt.state.restore_calls.is_empty());
     assert!(rt.state.emitted_refresh.is_empty());

@@ -62,11 +62,11 @@ pub mod workflow;
 
 pub use mcp::*;
 pub use wire::{
-    AiRequest, CHAT_COMMAND, GENERATE_SQL_COMMAND, PromptInfo, PromptOverrideEntry,
-    PromptScenario, PromptSource, StreamChunkPayload, StreamErrorPayload, StreamUsage,
+    AiRequest, PromptInfo, PromptOverrideEntry, PromptScenario, PromptSource, StreamChunkPayload,
+    StreamErrorPayload, StreamUsage, CHAT_COMMAND, GENERATE_SQL_COMMAND,
 };
 pub use workflow::{
-    WorkflowMethod, save_workflow_yaml_request, with_submission_token, workflow_get_dir_request,
+    save_workflow_yaml_request, with_submission_token, workflow_get_dir_request, WorkflowMethod,
 };
 
 /// `onAiStreamChunk`'s channel (`requirePlatform().events.listenCrossWindow`).

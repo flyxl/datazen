@@ -7,9 +7,10 @@ vi.mock('../../../hooks/useI18n', () => ({
 }));
 
 vi.mock('../../../hooks/useConfirmDialog', () => ({
-  useConfirmDialog: () => [vi.fn().mockResolvedValue(true), null],
+  useConfirmDialog: () => [confirmAction, null],
 }));
 
+const confirmAction = vi.fn();
 const getPrivileges = vi.fn();
 const executeQuery = vi.fn();
 const driverExecute = vi.fn();
@@ -56,6 +57,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  confirmAction.mockResolvedValue(true);
   getConnectionCommands.mockResolvedValue(mockCommandDefinitions);
   getPrivileges.mockResolvedValue([
     { grantee: 'alice', objectSchema: 'public', objectName: 'users', privilege: 'SELECT' },
@@ -65,6 +67,69 @@ beforeEach(() => {
 });
 
 describe('PrivilegeView', () => {
+  it('keeps both permission catalogs available without mutation controls for read-only connections', async () => {
+    render(<PrivilegeView dbSessionId="c1" readOnly />);
+    await screen.findByText('alice');
+    for (const mode of ['privileges.byUser', 'privileges.byObject']) {
+      fireEvent.click(screen.getByText(mode));
+      expect(screen.getByText('SELECT')).toBeInTheDocument();
+      expect(screen.queryByTitle('Revoke SELECT')).toBeNull();
+      expect(screen.queryByTitle('privileges.revokeAll')).toBeNull();
+      expect(screen.queryByTitle('privileges.dropUser')).toBeNull();
+      expect(screen.queryByTitle('common.grantPrivileges')).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+    }
+    expect(executeQuery).not.toHaveBeenCalled();
+    expect(driverExecute).not.toHaveBeenCalled();
+  });
+
+  it('revokes one privilege on the selected schema when two tables share a name', async () => {
+    getConnectionCommands.mockResolvedValueOnce([
+      ...mockCommandDefinitions,
+      { id: 'revoke_table_privilege' },
+    ]);
+    getPrivileges.mockResolvedValue([
+      { grantee: 'alice', objectSchema: 'first', objectName: 'users', privilege: 'SELECT' },
+      { grantee: 'alice', objectSchema: 'second', objectName: 'users', privilege: 'SELECT' },
+    ]);
+    render(<PrivilegeView dbSessionId="c1" database="fixture" />);
+    const buttons = await screen.findAllByTitle('Revoke SELECT');
+    expect(getPrivileges).toHaveBeenCalledWith('c1', 'fixture');
+    expect(buttons).toHaveLength(2);
+    expect(screen.queryByTitle('privileges.revokeAll')).toBeNull();
+    fireEvent.click(buttons[1]);
+
+    await waitFor(() =>
+      expect(driverExecute).toHaveBeenCalledExactlyOnceWith({
+        dbSessionId: 'c1',
+        database: 'fixture',
+        command: 'revoke_table_privilege',
+        input: { username: 'alice', schema: 'second', table: 'users', privilege: 'SELECT' },
+      }),
+    );
+  });
+
+  it('keeps the selected role after cancelling its deletion and submits it only after confirmation', async () => {
+    confirmAction.mockResolvedValueOnce(false);
+    render(<PrivilegeView dbSessionId="c1" database="fixture" />);
+    const drop = await screen.findByTitle('privileges.dropUser');
+
+    fireEvent.click(drop);
+    await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+    expect(driverExecute).not.toHaveBeenCalled();
+    expect(screen.getByText('alice')).toBeInTheDocument();
+
+    fireEvent.click(drop);
+    await waitFor(() =>
+      expect(driverExecute).toHaveBeenCalledExactlyOnceWith({
+        dbSessionId: 'c1',
+        command: 'drop_user',
+        input: { username: 'alice' },
+      }),
+    );
+    await waitFor(() => expect(getPrivileges).toHaveBeenCalledTimes(2));
+  });
+
   it('executes grant SQL against the panel database pin', async () => {
     render(<PrivilegeView dbSessionId="c1" database="goecoride" />);
     await screen.findByText('alice');

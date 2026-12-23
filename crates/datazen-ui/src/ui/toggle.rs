@@ -13,9 +13,7 @@
 #![allow(dead_code)]
 
 use rune::{col, el, icon, row, text, El};
-use rune_kit::{
-    ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch,
-};
+use rune_kit::{ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch};
 
 type CheckboxBind = Box<dyn FnOnce(El) -> El>;
 type SwitchBind = Box<dyn FnOnce(KitSwitch) -> KitSwitch>;
@@ -25,8 +23,10 @@ type RadioBind = Box<dyn FnOnce(KitRadioItem) -> KitRadioItem>;
 pub struct Checkbox {
     key: String,
     checked: bool,
+    box_size: f32,
     indeterminate: bool,
     label: Option<String>,
+    labelled_by: Option<String>,
     description: Option<String>,
     disabled: bool,
     binds: Vec<CheckboxBind>,
@@ -37,12 +37,21 @@ impl Checkbox {
         Checkbox {
             key: key.into(),
             checked,
+            box_size: 13.0,
             indeterminate: false,
             label: None,
+            labelled_by: None,
             description: None,
             disabled: false,
             binds: Vec::new(),
         }
+    }
+
+    /// Set the square control dimensions. React-sized mapping rows use 14pt;
+    /// existing consumers keep the shared 13pt default.
+    pub fn box_size(mut self, size: f32) -> Checkbox {
+        self.box_size = size.max(0.0);
+        self
     }
 
     /// Partly on: the box draws a dash and the control reports `aria-checked="mixed"`
@@ -54,6 +63,12 @@ impl Checkbox {
 
     pub fn label(mut self, label: impl Into<String>) -> Checkbox {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Name the checkbox from an adjacent visible label.
+    pub fn labelled_by(mut self, key: impl Into<String>) -> Checkbox {
+        self.labelled_by = Some(key.into());
         self
     }
 
@@ -70,7 +85,8 @@ impl Checkbox {
 
     /// A press anywhere on the row (the box or the label) toggles it.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Checkbox {
-        self.binds.push(Box::new(move |control| control.on_press(f)));
+        self.binds
+            .push(Box::new(move |control| control.on_press(f)));
         self
     }
 
@@ -101,19 +117,49 @@ impl Checkbox {
         } else {
             icon(k.glyph.check, 10.0).color(ink)
         };
-        let box_el = el().key("control").size(13.0, 13.0).radius(2.5).center()
-            .fill(background).border(1.0, border).a11y_hidden()
+        let box_el = el()
+            .key("control")
+            .size(self.box_size, self.box_size)
+            .radius(2.5)
+            .center()
+            .fill(background)
+            .border(1.0, border)
+            .a11y_hidden()
             .children(active.then(|| mark.key("mark")));
-        let mut root = row().key(self.key).role("checkbox").gap(8.0).center_y()
-            .focusable(!self.disabled).disabled(self.disabled)
-            .focus_ring(2.0, 1.0, c.border_focus).child(box_el);
-        root = if self.indeterminate { root.checked_mixed() } else { root.checked(self.checked) };
+        let mut root = row()
+            .key(self.key)
+            .role("checkbox")
+            .gap(8.0)
+            .center_y()
+            .min_h(24.0)
+            .focusable(!self.disabled)
+            .disabled(self.disabled)
+            .focus_ring(2.0, 1.0, c.border_focus)
+            .child(box_el);
+        root = if self.indeterminate {
+            root.checked_mixed()
+        } else {
+            root.checked(self.checked)
+        };
+        if let Some(labelled_by) = self.labelled_by {
+            root = root.labelled_by(labelled_by);
+        }
         if let Some(label) = self.label {
             root = root.label(label.clone()).child(
-                col().key("content").a11y_hidden()
-                    .child(text(label).key("label").font(k.ty.text_xsmall).color(c.text_muted))
+                col()
+                    .key("content")
+                    .a11y_hidden()
+                    .child(
+                        text(label)
+                            .key("label")
+                            .font(k.ty.text_xsmall)
+                            .color(c.text_muted),
+                    )
                     .children(self.description.as_ref().map(|description| {
-                        text(description.as_str()).key("description").font(k.ty.text_xsmall).color(c.text_muted)
+                        text(description.as_str())
+                            .key("description")
+                            .font(k.ty.text_xsmall)
+                            .color(c.text_muted)
                     })),
             );
         }
@@ -123,7 +169,9 @@ impl Checkbox {
         if self.disabled {
             root
         } else {
-            self.binds.into_iter().fold(root, |control, bind| bind(control))
+            self.binds
+                .into_iter()
+                .fold(root, |control, bind| bind(control))
         }
     }
 }

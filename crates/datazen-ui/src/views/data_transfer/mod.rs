@@ -32,37 +32,55 @@ pub mod transfer_job_result_panel;
 pub mod transfer_job_run;
 pub mod transfer_limitation_keys;
 pub mod transfer_mapping_step;
-pub mod transfer_pairing_note;
 pub mod transfer_mapping_view;
+pub mod transfer_pairing_note;
 pub mod transfer_pairing_vm;
 
 #[allow(unused_imports)] // the editor shell (T023-S2) is the production consumer
-pub use column_mapping_editor::{
-    ColumnMappingEditor, ColumnMappingEditorState,
-};
+pub use column_mapping_editor::{ColumnMappingEditor, ColumnMappingEditorState};
 #[allow(unused_imports)] // the Data Transfer window track is the production consumer
 pub use data_transfer_attached_jobs::{
-    active_attached_jobs, cancel_sent, cancel_unknown, job_counter_or_zero,
-    job_state_label, progress_counts_text, read_job_counter, AttachedJob,
-    AttachedJobsState, DataTransferAttachedJobs, JobCounter, JobProgress, JobState,
+    active_attached_jobs, cancel_sent, cancel_unknown, job_counter_or_zero, job_state_label,
+    progress_counts_text, read_job_counter, AttachedJob, AttachedJobsState,
+    DataTransferAttachedJobs, JobCounter, JobProgress, JobState,
 };
 #[allow(unused_imports)] // the Data Transfer window track is the production consumer
 pub use data_transfer_terminal_results::{
     derive_migration_job_verdict, is_migration_job_in_flight, latest_apply_job, terminal_job,
-    DataTransferTerminalResults, JobRecoveryResult, MigrationJobVerdictInput,
-    TerminalJobDetails, TerminalJobView, TerminalResultsState,
+    DataTransferTerminalResults, JobRecoveryResult, MigrationJobVerdictInput, TerminalJobDetails,
+    TerminalJobView, TerminalResultsState,
+};
+#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
+pub use data_transfer_window::{
+    DataTransferWindow, DataTransferWindowEdits, MigrationJobsHydration,
+};
+#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
+pub use data_transfer_window_state::{
+    ConnectionOption, DataTransferWindowVm, DdlKind, DedicatedSessionVm, SqlFileCompression,
+    SqlFileEncoding, TransferConnectionVm, TransferDdlPreviewVm, TransferDestinationMode,
+    TransferEndpointVm, TransferJobVm, TransferMode, TransferOptionsVm, TransferPreviewVm,
+    TransferProfileVm, TransferSourceFilter, TransferSqlFileTargetVm, TransferTableMapping,
+    TransferTablePatch, TransferTableRow, TransferWritePlanVm, WizardStep, WriteMode,
+    DEFAULT_TRANSFER_OPTIONS, NARROW_STEPS, STEPS,
+};
+#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
+pub use mapping_gate_notice::MappingGateNotice;
+#[allow(unused_imports)]
+// the mapping editors (T023 shell + T336) are the production consumers
+pub use source_filter_editor::{
+    rebuild_filter, SourceFilterEditor, SourceFilterSelect, StructuredSourceFilter, ValueDrafts,
+    OPERATORS,
+};
+#[allow(unused_imports)] // the Data Transfer window wiring task is the consumer
+pub use transfer_mapping_step::{
+    enabled_tables, seed_editor_state, selected_table, selection_correction, structure_mode,
+    TransferMappingStep,
 };
 #[allow(unused_imports)] // T305 replaces this placeholder module with the real port
 pub use transfer_mapping_view::{
     auto_match_column_mappings, clear_unmapped_column_mappings, mapping_gate_allows_advance,
-    mapping_gate_block_reason, normalize_column_mappings, show_create_new_toggle,
-    show_target_type, unmapped_target_columns, ColumnMappingTablePatch, TransferMappingStatus,
-    TransferTableVm,
-};
-#[allow(unused_imports)] // the Data Transfer window wiring task is the consumer
-pub use transfer_mapping_step::{
-    enabled_tables, selection_correction, seed_editor_state, selected_table, structure_mode,
-    TransferMappingStep,
+    mapping_gate_block_reason, normalize_column_mappings, show_create_new_toggle, show_target_type,
+    unmapped_target_columns, ColumnMappingTablePatch, TransferMappingStatus, TransferTableVm,
 };
 #[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
 pub use transfer_pairing_vm::{
@@ -71,39 +89,7 @@ pub use transfer_pairing_vm::{
     resolve_transfer_pairing, sync_category, MigrationWindowPrefill, SyncCategory,
     TransferPairingResult, TransferPath,
 };
-#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
-pub use data_transfer_window_state::{
-    ConnectionOption, DdlKind, DedicatedSessionVm, NARROW_STEPS, SqlFileCompression,
-    SqlFileEncoding, TransferConnectionVm, TransferDdlPreviewVm, TransferDestinationMode,
-    TransferEndpointVm, TransferJobVm, TransferMode, TransferOptionsVm, TransferPreviewVm,
-    TransferProfileVm, TransferSourceFilter, TransferSqlFileTargetVm, TransferTableMapping,
-    TransferTablePatch, TransferTableRow, TransferWritePlanVm, WizardStep,
-    DataTransferWindowVm, WriteMode, STEPS, DEFAULT_TRANSFER_OPTIONS,
-};
-#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
-pub use data_transfer_window::{
-    DataTransferWindow, DataTransferWindowEdits, MigrationJobsHydration,
-};
-#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
-pub use mapping_gate_notice::MappingGateNotice;
-#[allow(unused_imports)] // the mapping editors (T023 shell + T336) are the production consumers
-pub use source_filter_editor::{
-    rebuild_filter, SourceFilterEditor, SourceFilterSelect, StructuredSourceFilter, ValueDrafts,
-    OPERATORS,
-};
 
-#[allow(unused_imports)] // the Data Transfer window is the production consumer
-pub use transfer_execute_confirm_dialog::TransferExecuteConfirmDialog;
-#[allow(unused_imports)] // the Data Transfer window wiring is the production consumer
-pub use transfer_job_result_panel::{
-    active_progress, plan_info, TransferJobResultPanel,
-};
-#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
-pub use transfer_job_run::{
-    classify_transfer_run_failure, is_ambiguous_apply_submission_error, TransferApplyInput,
-    TransferApplyJobViewVm, TransferApplyRequestVm, TransferJobRunVm, TransferPrepareJobViewVm,
-    TransferRunFailure, TransferRunFailureKind, TransferRunPhase,
-};
 #[allow(unused_imports)] // the editor shell (T023-S2) is the production consumer
 pub use column_mapping_row::{
     is_unmapped, target_options, ColumnMappingPatch, ColumnMappingRow, ColumnMappingRowVm,
@@ -111,9 +97,18 @@ pub use column_mapping_row::{
 };
 #[allow(unused_imports)] // the editor shell (T023-S2) is the production consumer
 pub use recordset_editor::{
-    apply_bound_update, apply_tuple_bound_update, default_order, effective_order,
-    enable_recordset, format_limit, order_options, parse_limit, BoundName,
-    RecordsetBoundPatch, RecordsetEditor, RecordsetEditorVm, RecordsetHost, RecordsetPatch,
-    RecordsetTupleBoundPatch, TransferRecordset, TransferRecordsetBound,
-    TransferRecordsetTupleBound, TransferRecordsetTupleRange,
+    apply_bound_update, apply_tuple_bound_update, default_order, effective_order, enable_recordset,
+    format_limit, order_options, parse_limit, BoundName, RecordsetBoundPatch, RecordsetEditor,
+    RecordsetEditorVm, RecordsetHost, RecordsetPatch, RecordsetTupleBoundPatch, TransferRecordset,
+    TransferRecordsetBound, TransferRecordsetTupleBound, TransferRecordsetTupleRange,
+};
+#[allow(unused_imports)] // the Data Transfer window is the production consumer
+pub use transfer_execute_confirm_dialog::TransferExecuteConfirmDialog;
+#[allow(unused_imports)] // the Data Transfer window wiring is the production consumer
+pub use transfer_job_result_panel::{active_progress, plan_info, TransferJobResultPanel};
+#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
+pub use transfer_job_run::{
+    classify_transfer_run_failure, is_ambiguous_apply_submission_error, TransferApplyInput,
+    TransferApplyJobViewVm, TransferApplyRequestVm, TransferJobRunVm, TransferPrepareJobViewVm,
+    TransferRunFailure, TransferRunFailureKind, TransferRunPhase,
 };

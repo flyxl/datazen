@@ -44,10 +44,7 @@ pub enum EscapeDecision {
 /// `exitMultiCursor`'s decision: `ranges.len() <= 1` declines; otherwise
 /// the main range's head becomes the single empty cursor (the user's
 /// last-moved range, so a Mod-d chain does not keep its highlight).
-pub fn exit_multi_cursor_decision(
-    range_count: usize,
-    main_head: usize,
-) -> EscapeDecision {
+pub fn exit_multi_cursor_decision(range_count: usize, main_head: usize) -> EscapeDecision {
     if range_count <= 1 {
         return EscapeDecision::Decline;
     }

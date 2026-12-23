@@ -9,11 +9,17 @@ use datazen_ui::{app_poll, start_shared_app_state, view, AppState};
 use rune::{Env, Runtime};
 
 fn mount(data: &Path) -> Runtime<AppState> {
-    let repository = Arc::new(FileConnectionRepository::open(&data.join("connections.json")).unwrap());
+    let repository =
+        Arc::new(FileConnectionRepository::open(&data.join("connections.json")).unwrap());
     let adapter = LiveAdapter::with_data_dir(repository, data);
     let mut rt = Runtime::new(
-        start_shared_app_state(Some(Box::new(adapter))), view, (1440.0, 900.0),
-        Env { system_dark: false, scale: 1.0 },
+        start_shared_app_state(Some(Box::new(adapter))),
+        view,
+        (1440.0, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
     );
     rt.poll = Some(app_poll);
     rt.frame(0.0);
@@ -25,7 +31,9 @@ fn mount(data: &Path) -> Runtime<AppState> {
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.settle_all();
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}: no mounted control"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key}: no mounted control"));
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x, y);
@@ -43,14 +51,24 @@ fn input(rt: &mut Runtime<AppState>, text: &str) {
 #[test]
 #[ignore = "requires explicit synthetic-only DATAZEN_NATIVE_KEYRING=file"]
 fn native_ai_context_mounts_saves_restarts_and_rejects_stale_window() {
-    assert_eq!(std::env::var("DATAZEN_NATIVE_KEYRING").as_deref(), Ok("file"));
+    assert_eq!(
+        std::env::var("DATAZEN_NATIVE_KEYRING").as_deref(),
+        Ok("file")
+    );
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path();
-    fs::write(path.join("settings.json"), br#"{"ui":{"language":"en","themeMode":"light"}}"#).unwrap();
+    fs::write(
+        path.join("settings.json"),
+        br#"{"ui":{"language":"en","themeMode":"light"}}"#,
+    )
+    .unwrap();
     let mut first = mount(path);
     let mut stale = mount(path);
     let encrypted = path.join("ai").join("profiles.enc");
-    assert!(!encrypted.exists(), "mount alone must not write configuration");
+    assert!(
+        !encrypted.exists(),
+        "mount alone must not write configuration"
+    );
     input(&mut first, "Synthetic instructions");
     press(&mut first, "ai-context-save");
     let written = fs::read(&encrypted).expect("saved ciphertext");

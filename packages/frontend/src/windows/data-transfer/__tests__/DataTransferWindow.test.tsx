@@ -59,7 +59,9 @@ const {
 import { setBackendClient } from '@datazen/backend-client';
 // form-split R6: the invoke wrappers ride the bound backend transport now.
 setBackendClient('test', {
-  transport: { call: (c: string, p?: unknown) => (p === undefined ? invokeMock(c) : invokeMock(c, p)) },
+  transport: {
+    call: (c: string, p?: unknown) => (p === undefined ? invokeMock(c) : invokeMock(c, p)),
+  },
 } as never);
 vi.mock('../../../hooks/useSettings', () => ({
   useSettings: () => undefined,
@@ -1925,8 +1927,8 @@ describe('DataTransferWindow', () => {
       effectOutcome: 'notStarted',
       progress: zero,
       commitBoundaries: [],
-      recoveryVerdict: null,
-      recoveryReason: null,
+      recoveryVerdict: 'notExecuted',
+      recoveryReason: 'noCommittedWrites',
     });
     getTransferJobMock
       .mockResolvedValueOnce(
@@ -1938,9 +1940,9 @@ describe('DataTransferWindow', () => {
       .mockResolvedValueOnce(
         genericTransferJob({
           state: 'cancelled',
-          effectOutcome: 'rolledBack',
+          effectOutcome: 'notStarted',
           cancelRequested: true,
-          progress: { ...zero, read: counter(2), converted: counter(2), attempted: counter(1) },
+          progress: { ...zero, read: counter(1), converted: counter(1), attempted: counter(1) },
         }),
       );
 
@@ -1977,7 +1979,11 @@ describe('DataTransferWindow', () => {
     });
     const verdict = screen.getByTestId('data-transfer-job-verdict');
     expect(verdict).toHaveAttribute('data-severity', 'failed');
-    expect(verdict).toHaveAttribute('data-cancel-disposition', 'settledRolledBack');
+    expect(verdict).toHaveAttribute('data-cancel-disposition', 'notStarted');
+    expect(verdict).toHaveAttribute('data-uncertainty', 'none');
+    expect(screen.getByTestId('data-transfer-job-cancel')).toHaveTextContent(
+      'migration.cancel.notStarted',
+    );
     expect(screen.getByTestId('data-transfer-job-verdict-status')).not.toHaveTextContent(
       'migration.verdict.ok',
     );
@@ -2184,9 +2190,13 @@ describe('DataTransferWindow', () => {
       'requireManualReview',
     );
     expect(screen.getByTestId('data-transfer-job-reconcile')).toBeTruthy();
-    // committed + unknown both unaccounted for: 1 + 2.
+    // Unknown rows remain separate; only the confirmed committed count is
+    // shown as committed so the UI never implies those writes are verified.
     expect(screen.getByTestId('data-transfer-job-rows')).toHaveTextContent(
-      'migration.verdict.committedRows: 3',
+      'migration.verdict.committedRows: 1',
+    );
+    expect(screen.getByTestId('data-transfer-job-progress')).toHaveTextContent(
+      'migration.progress.counts: 3 / 3 / 3 / 1 / 2',
     );
     expect(screen.queryByTestId('data-transfer-resume')).toBeNull();
     // The read-only verification of an unknown operation comes first.

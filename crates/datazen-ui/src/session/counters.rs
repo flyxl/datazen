@@ -108,7 +108,10 @@ impl Ord for BigCounter {
     fn cmp(&self, other: &Self) -> Ordering {
         // Canonical strings have no leading zeros: shorter means smaller, and
         // equal lengths compare digit by digit.
-        self.0.len().cmp(&other.0.len()).then_with(|| self.0.cmp(&other.0))
+        self.0
+            .len()
+            .cmp(&other.0.len())
+            .then_with(|| self.0.cmp(&other.0))
     }
 }
 

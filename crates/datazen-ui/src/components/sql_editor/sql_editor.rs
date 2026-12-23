@@ -68,7 +68,6 @@ use crate::sql_editor::{self, SqlEditor};
 use crate::ui::palette;
 use crate::ui::spinner::{Spinner, SpinnerVariant};
 
-
 // ---------------------------------------------------------------------------
 // Props (mirror of `contracts.ts` `SqlEditorProps`, minus seams listed above;
 // the vocabulary types moved to `contracts.rs` — their single source, T105)
@@ -219,12 +218,20 @@ impl SqlEditorState {
         let before = &doc[..target];
         let after = &doc[target..];
         let prefix = if !before.is_empty() && !before.ends_with("\n\n") {
-            if before.ends_with('\n') { "\n" } else { "\n\n" }
+            if before.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            }
         } else {
             ""
         };
         let suffix = if !after.is_empty() && !after.starts_with("\n\n") {
-            if after.starts_with('\n') { "\n" } else { "\n\n" }
+            if after.starts_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            }
         } else {
             ""
         };
@@ -264,9 +271,11 @@ impl SqlEditorState {
     /// T220's `format_editor_document` port (this method is the
     /// infallible-formatter shorthand — a formatter that cannot reject).
     pub fn format_document(&mut self, formatter: &dyn Fn(&str) -> String) -> bool {
-        self.format_document_with(None, super::format_editor_document::PartialSqlFormatOptions::default(), &|sql, _database_type, _options| {
-            Ok(formatter(sql))
-        })
+        self.format_document_with(
+            None,
+            super::format_editor_document::PartialSqlFormatOptions::default(),
+            &|sql, _database_type, _options| Ok(formatter(sql)),
+        )
     }
 
     /// The full `formatEditorDocument` seam: the dialect, the partial
@@ -278,7 +287,8 @@ impl SqlEditorState {
         options: super::format_editor_document::PartialSqlFormatOptions,
         format_sql: super::format_editor_document::FormatSql<'_>,
     ) -> bool {
-        self.editor.format_draft_with(database_type, options, format_sql)
+        self.editor
+            .format_draft_with(database_type, options, format_sql)
     }
 
     /// `insertSnippet(template)`: replace the selection with the template.
@@ -354,9 +364,8 @@ impl SqlEditorState {
 /// React `toggleLineComment` handle method.
 #[allow(dead_code)]
 fn line_bounds(doc: &str, from: usize, to: usize) -> (usize, usize) {
-    let line_start = |pos: usize| -> usize {
-        doc[..pos.min(doc.len())].rfind('\n').map_or(0, |i| i + 1)
-    };
+    let line_start =
+        |pos: usize| -> usize { doc[..pos.min(doc.len())].rfind('\n').map_or(0, |i| i + 1) };
     let line_end = |pos: usize| -> usize {
         let pos = pos.min(doc.len());
         doc[pos..].find('\n').map_or(doc.len(), |i| pos + i)
@@ -456,7 +465,12 @@ pub struct SqlEditorComponent<'a, S: 'static> {
 #[allow(dead_code)] // reusable port; wired by the workspace view wiring
 impl<'a, S: 'static> SqlEditorComponent<'a, S> {
     pub fn new(state: &'a SqlEditorState, props: &'a SqlEditorProps) -> Self {
-        Self { state, props, on_focus: None, on_completion_accept: None }
+        Self {
+            state,
+            props,
+            on_focus: None,
+            on_completion_accept: None,
+        }
     }
 
     /// Pressing the editing surface focuses the editor.
@@ -554,7 +568,11 @@ impl<'a, S: 'static> SqlEditorComponent<'a, S> {
                 .px(8.0)
                 .center_y()
                 .fill(if selected { sel_bg } else { bg })
-                .child(text(item.clone()).font(sql_editor::editor_font()).color(ink));
+                .child(
+                    text(item.clone())
+                        .font(sql_editor::editor_font())
+                        .color(ink),
+                );
             if let Some(accept) = &self.on_completion_accept {
                 let accept = accept.clone();
                 row_el = row_el.on_press(move |s: &mut S| accept(s, index));
@@ -620,7 +638,9 @@ fn slice_text(line: &str, abs: usize, from: usize, to: usize, spans: &[Span]) ->
         .iter()
         .filter_map(|span| clip_span(span, abs + from, abs + to))
         .collect();
-    text(&line[from..to]).font(sql_editor::editor_font()).spans(local)
+    text(&line[from..to])
+        .font(sql_editor::editor_font())
+        .spans(local)
 }
 
 #[allow(dead_code)]

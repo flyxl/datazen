@@ -218,7 +218,11 @@ pub mod tests {
         let table = scrolled(5000.0, 105.0, 0);
         let rows = table.virtual_rows();
         assert_eq!(rows.first().map(|r| r.index), Some(500));
-        assert_eq!(rows.last().map(|r| r.index), Some(510), "ceil includes the partial tail");
+        assert_eq!(
+            rows.last().map(|r| r.index),
+            Some(510),
+            "ceil includes the partial tail"
+        );
     }
 
     #[test]
@@ -257,7 +261,10 @@ pub mod tests {
         // A zero row height cannot place a row.
         let mut table = UseVirtualTable::new(10, 0.0);
         table.note_viewport(100.0);
-        assert!(table.virtual_rows().is_empty(), "zero row height mounts nothing");
+        assert!(
+            table.virtual_rows().is_empty(),
+            "zero row height mounts nothing"
+        );
     }
 
     #[test]
@@ -278,7 +285,11 @@ pub mod tests {
         let mut table = UseVirtualTable::new(10, 10.0);
         table.note_viewport(200.0);
         assert_eq!(table.scroll_to_row(0), None);
-        assert_eq!(table.scroll_to_row(5), None, "nothing to scroll when it fits");
+        assert_eq!(
+            table.scroll_to_row(5),
+            None,
+            "nothing to scroll when it fits"
+        );
     }
 
     #[test]
@@ -289,8 +300,16 @@ pub mod tests {
         assert_eq!(table.scroll_to_row(0), Some(0.0));
         assert_eq!(table.scroll_to_row(50), Some(500.0));
         // Row 999's top (9990) would pass the end; clamped to 9900.
-        assert_eq!(table.scroll_to_row(999), Some(9900.0), "clamped to max offset");
-        assert_eq!(table.scroll_to_row(2000), Some(9900.0), "past-the-end index clamps too");
+        assert_eq!(
+            table.scroll_to_row(999),
+            Some(9900.0),
+            "clamped to max offset"
+        );
+        assert_eq!(
+            table.scroll_to_row(2000),
+            Some(9900.0),
+            "past-the-end index clamps too"
+        );
     }
 
     #[test]
@@ -318,12 +337,19 @@ pub mod tests {
         // tanstack leaves the clamp to the scroll element, so the
         // host re-reports the clamped offset like a DOM would.
         table.set_rows_len(60);
-        assert!(table.virtual_rows().is_empty(), "a stale offset past the end mounts nothing");
+        assert!(
+            table.virtual_rows().is_empty(),
+            "a stale offset past the end mounts nothing"
+        );
         assert_eq!(table.total_height(), 600.0);
         table.on_scroll(500.0);
         let rows = table.virtual_rows();
         assert_eq!(rows.first().map(|r| r.index), Some(40));
-        assert_eq!(rows.last().map(|r| r.index), Some(59), "clamped to the new count");
+        assert_eq!(
+            rows.last().map(|r| r.index),
+            Some(59),
+            "clamped to the new count"
+        );
         // And a later resize of the row height re-derives offsets.
         table.set_row_height(20.0);
         assert_eq!(table.total_height(), 1200.0);

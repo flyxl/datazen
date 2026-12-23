@@ -7,7 +7,7 @@ use crate::{
         use_schema_diff_unified_objects::ObjectSide,
     },
 };
-use rune::{El, TextStyle, col, text};
+use rune::{col, text, El, TextStyle};
 
 pub(super) fn picker(state: &AppState, dark: bool, stacked: bool) -> El {
     let draft = &state.native_transfer;

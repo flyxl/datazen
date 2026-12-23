@@ -25,15 +25,108 @@ fn request(adapter: &mut LiveAdapter, read: ReadRequest) -> Result<ReadData, Rea
     reply.result
 }
 
-fn open(adapter: &mut LiveAdapter, generation: u32, id: &str) {
+fn open(adapter: &mut LiveAdapter, generation: u32, id: &str) -> Catalog {
     assert!(adapter.begin_job(AdapterJob::OpenConnection {
         generation,
         id: id.to_owned()
     }));
-    assert!(
-        poll_open(adapter).is_ok(),
-        "the real test database must open"
+    poll_open(adapter).expect("the real test database must open")
+}
+
+fn poll_completion_refresh(
+    adapter: &mut LiveAdapter,
+    serial: u64,
+    connection_id: &str,
+) -> Result<Catalog, String> {
+    for _ in 0..300 {
+        for delivery in adapter.poll_jobs() {
+            if let AdapterDelivery::QueryCompletionRefreshed {
+                serial: delivered_serial,
+                connection_id: delivered_connection,
+                result,
+            } = delivery
+            {
+                assert_eq!(delivered_serial, serial);
+                assert_eq!(delivered_connection, connection_id);
+                return result;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the catalog refresh job never answered");
+}
+
+#[test]
+fn completion_refresh_reads_external_tables_without_replacing_the_session() {
+    let dir = temp_dir("query-completion-refresh");
+    let database = dir.join("catalog.db");
+    create_sqlite_file(&database);
+    let store = dir.join("connections.json");
+    save_connection(
+        &store,
+        sqlite_config(
+            "completion-refresh",
+            Some(database.to_string_lossy().into_owned()),
+        ),
     );
+    let mut adapter = LiveAdapter::with_data_dir(
+        Arc::new(FileConnectionRepository::open(&store).unwrap()),
+        &dir,
+    );
+    let initial = open(&mut adapter, 41, "completion-refresh");
+    assert!(!initial.databases[0].schemas[0]
+        .tables
+        .iter()
+        .any(|table| table == "created_outside_datazen"));
+
+    let (handle_id, pool_id, generation) = {
+        let live = adapter.session.lock().expect("live session is available");
+        let handle = live.handle.as_ref().expect("the SQL handle remains open");
+        (handle.id.clone(), handle.pool_id.clone(), live.generation)
+    };
+    rusqlite::Connection::open(&database)
+        .expect("external connection opens the isolated test file")
+        .execute_batch("CREATE TABLE created_outside_datazen (id INTEGER PRIMARY KEY)")
+        .expect("the table is created outside DataZen");
+
+    let serial = 1;
+    assert!(adapter.begin_job(AdapterJob::RefreshQueryCompletion {
+        serial,
+        connection_id: "completion-refresh".into(),
+    }));
+    let refreshed = poll_completion_refresh(&mut adapter, serial, "completion-refresh")
+        .expect("catalog refresh succeeds over the existing connection");
+    assert!(refreshed.databases[0].schemas[0]
+        .tables
+        .iter()
+        .any(|table| table == "created_outside_datazen"));
+
+    let live = adapter
+        .session
+        .lock()
+        .expect("live session remains available");
+    let handle = live
+        .handle
+        .as_ref()
+        .expect("the original SQL handle remains open");
+    assert_eq!(live.connection.as_deref(), Some("completion-refresh"));
+    assert_eq!(
+        live.generation, generation,
+        "refresh does not replace the session"
+    );
+    assert_eq!(handle.id, handle_id, "refresh keeps the same driver handle");
+    assert_eq!(
+        handle.pool_id, pool_id,
+        "refresh keeps the same connection pool"
+    );
+    assert!(live
+        .table_targets
+        .resolve("created_outside_datazen")
+        .is_ok());
+
+    drop(live);
+    drop(adapter);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

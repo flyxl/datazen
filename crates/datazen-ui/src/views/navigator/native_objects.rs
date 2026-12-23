@@ -21,6 +21,10 @@ use crate::views::database_object_view::{
     self, DatabaseObjectVm, ObjectAction, ObjectIdentity, ObjectKind,
 };
 
+pub(crate) mod browser;
+pub(crate) mod document;
+pub(crate) mod privileges;
+
 const WORKER_STOPPED: &str = "The Navigator worker is unavailable.";
 
 #[derive(Default)]
@@ -34,6 +38,13 @@ pub(crate) struct NavigatorObjects {
     expanded: HashSet<String>,
     tabs: BTreeMap<u32, ObjectTab>,
     menu: Option<MenuRequest>,
+    browser: Option<browser::Browser>,
+    document: Option<document::Panel>,
+    document_filter: rune::TextEdit,
+    document_query: rune::TextEdit,
+    document_editor: rune::TextEdit,
+    privileges: Option<privileges::Panel>,
+    grant: crate::views::privilege_view::GrantDialogVm,
 }
 
 struct ObjectTab {
@@ -118,9 +129,17 @@ pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
         return;
     }
     refresh_counts(state);
-    if let Some(database) = state.navigator_objects.attachment.as_ref()
+    if let Some(database) = state
+        .navigator_objects
+        .attachment
+        .as_ref()
         .and_then(|owner| owner.default_database.as_ref())
-        .and_then(|name| catalog.databases.iter().find(|database| &database.name == name))
+        .and_then(|name| {
+            catalog
+                .databases
+                .iter()
+                .find(|database| &database.name == name)
+        })
     {
         refresh(state, &database.name, SchemaKind::Trigger);
     }
@@ -129,7 +148,33 @@ pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
 pub(crate) fn clear(state: &mut AppState) {
     super::native_monitor::clear(state);
     super::native_batch_export::clear(state);
-    let ids: Vec<_> = state.navigator_objects.tabs.keys().copied().collect();
+    let ids: Vec<_> = state
+        .navigator_objects
+        .tabs
+        .keys()
+        .copied()
+        .chain(
+            state
+                .navigator_objects
+                .browser
+                .as_ref()
+                .map(|browser| browser.tab),
+        )
+        .chain(
+            state
+                .navigator_objects
+                .privileges
+                .as_ref()
+                .map(|panel| panel.tab),
+        )
+        .chain(
+            state
+                .navigator_objects
+                .document
+                .as_ref()
+                .map(|panel| panel.tab),
+        )
+        .collect();
     state.navigator_objects = NavigatorObjects::default();
     for id in ids {
         state.tabs.close(id);
@@ -138,6 +183,58 @@ pub(crate) fn clear(state: &mut AppState) {
 
 pub(crate) fn close_tab(state: &mut AppState, id: u32) {
     state.navigator_objects.tabs.remove(&id);
+    if state
+        .navigator_objects
+        .document
+        .as_ref()
+        .is_some_and(|panel| panel.tab == id)
+    {
+        state.navigator_objects.document = None;
+    }
+    if state
+        .navigator_objects
+        .privileges
+        .as_ref()
+        .is_some_and(|panel| panel.tab == id)
+    {
+        state.navigator_objects.privileges = None;
+    }
+    if state
+        .navigator_objects
+        .browser
+        .as_ref()
+        .is_some_and(|browser| browser.tab == id)
+    {
+        state.navigator_objects.browser = None;
+    }
+}
+
+pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
+    let owns_tab = state.navigator_objects.tabs.contains_key(&id)
+        || state
+            .navigator_objects
+            .browser
+            .as_ref()
+            .is_some_and(|panel| panel.tab == id)
+        || state
+            .navigator_objects
+            .document
+            .as_ref()
+            .is_some_and(|panel| panel.tab == id)
+        || state
+            .navigator_objects
+            .privileges
+            .as_ref()
+            .is_some_and(|panel| panel.tab == id);
+    owns_tab
+        .then(|| {
+            state
+                .navigator_objects
+                .attachment
+                .as_ref()
+                .map(|attachment| attachment.connection.as_str())
+        })
+        .flatten()
 }
 
 fn refresh(state: &mut AppState, database: &str, kind: SchemaKind) {
@@ -174,7 +271,13 @@ pub(crate) fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
 
 pub(crate) fn has_pending(state: &AppState) -> bool {
     let navigator = &state.navigator_objects;
-    navigator.counts_pending.is_some()
+    navigator.browser.as_ref().is_some_and(browser::pending)
+        || navigator
+            .privileges
+            .as_ref()
+            .is_some_and(privileges::pending)
+        || navigator.document.as_ref().is_some_and(document::pending)
+        || navigator.counts_pending.is_some()
         || !navigator.lists_pending.is_empty()
         || navigator.tabs.values().any(|tab| tab.pending.is_some())
 }
@@ -192,6 +295,12 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
         clear(state);
         return true;
     }
+    let mut changed = false;
+    if let Some(browser) = &mut state.navigator_objects.browser {
+        changed |= browser::poll(browser);
+    }
+    changed |= privileges::poll(state);
+    changed |= document::poll(state);
     let NavigatorObjects {
         lists_pending,
         objects,
@@ -200,7 +309,6 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
         tabs,
         ..
     } = &mut state.navigator_objects;
-    let mut changed = false;
     if let Some(answer) = counts_pending.as_ref().and_then(receive) {
         *counts_pending = None;
         if let Ok(Reply::DatabaseCounts(updated)) = answer {
@@ -432,6 +540,12 @@ pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: Object
 pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     if state.active != Section::Workspace {
         return None;
+    }
+    if let Some(browser) = browser::view(state, dark)
+        .or_else(|| privileges::view(state, dark))
+        .or_else(|| document::view(state, dark))
+    {
+        return Some(browser);
     }
     let attachment = state.navigator_objects.current(state)?.clone();
     let id = state.tabs.selected()?.id;

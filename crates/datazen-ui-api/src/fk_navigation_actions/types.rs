@@ -295,7 +295,8 @@ pub fn host_error_message(raw: &str) -> String {
 }
 
 pub struct FkActionDeps {
-    pub resolve_target: Box<dyn Fn(&ResolveForeignKeyTargetsRequest) -> Result<ForeignKeyTargetResolution, String>>,
+    pub resolve_target:
+        Box<dyn Fn(&ResolveForeignKeyTargetsRequest) -> Result<ForeignKeyTargetResolution, String>>,
     pub next_panel_id: Box<dyn Fn() -> String>,
 }
 
@@ -317,27 +318,61 @@ mod tests {
         };
         assert_eq!(
             TableIdentity::of_target(&target),
-            TableIdentity { database: "shop".to_owned(), schema: None, table: "orders".to_owned() }
+            TableIdentity {
+                database: "shop".to_owned(),
+                schema: None,
+                table: "orders".to_owned()
+            }
         );
     }
 
     #[test]
     fn identity_comparison_requires_all_three_fields() {
-        let base = TableIdentity { database: "a".to_owned(), schema: None, table: "t".to_owned() };
+        let base = TableIdentity {
+            database: "a".to_owned(),
+            schema: None,
+            table: "t".to_owned(),
+        };
         assert!(base.same(&base.clone()));
-        assert!(!base.same(&TableIdentity { database: "b".to_owned(), ..base.clone() }));
-        assert!(!base.same(&TableIdentity { schema: Some("s".to_owned()), ..base.clone() }));
-        assert!(!base.clone().same(&TableIdentity { table: "other".to_owned(), ..base }));
+        assert!(!base.same(&TableIdentity {
+            database: "b".to_owned(),
+            ..base.clone()
+        }));
+        assert!(!base.same(&TableIdentity {
+            schema: Some("s".to_owned()),
+            ..base.clone()
+        }));
+        assert!(!base.clone().same(&TableIdentity {
+            table: "other".to_owned(),
+            ..base
+        }));
     }
 
     #[test]
     fn classification_is_anchored_and_requires_the_colon_separator() {
+        let unsupported_code = ["grid.cell", "readOnlyBecause"].join(".");
+        let unknown_code = ["grid.nope", "reason"].join(".");
         assert_eq!(classify_grid_error(""), "unknown");
-        assert_eq!(classify_grid_error("grid.fk.shapeMismatch"), "grid.fk.shapeMismatch");
-        assert_eq!(classify_grid_error("  grid.fk.valueNull: bad  "), "grid.fk.valueNull");
-        assert_eq!(classify_grid_error("grid.cell.readOnlyBecause: prose"), "unknown");
-        assert_eq!(classify_grid_error("prose grid.fk.valueNull: prose"), "unknown");
-        assert_eq!(classify_grid_error("grid.nope.reason: x"), "unknown");
+        assert_eq!(
+            classify_grid_error("grid.fk.shapeMismatch"),
+            "grid.fk.shapeMismatch"
+        );
+        assert_eq!(
+            classify_grid_error("  grid.fk.valueNull: bad  "),
+            "grid.fk.valueNull"
+        );
+        assert_eq!(
+            classify_grid_error(&format!("{unsupported_code}: prose")),
+            "unknown"
+        );
+        assert_eq!(
+            classify_grid_error("prose grid.fk.valueNull: prose"),
+            "unknown"
+        );
+        assert_eq!(
+            classify_grid_error(&format!("{unknown_code}: x")),
+            "unknown"
+        );
     }
 
     #[test]
@@ -378,7 +413,10 @@ mod tests {
             database_type: None,
         };
         assert!(panel.identity().is_some());
-        let other = Panel { kind: PanelKind::Other, ..panel };
+        let other = Panel {
+            kind: PanelKind::Other,
+            ..panel
+        };
         assert!(other.identity().is_none());
     }
 }

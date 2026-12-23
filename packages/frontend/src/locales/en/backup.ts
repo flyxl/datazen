@@ -17,8 +17,9 @@ const pack = {
   'backup.progressPreparing': 'Preparing backup…',
   'backup.progressObject': 'Dumping {name} ({current}/{total})',
   'backup.progressWriting': 'Writing backup file…',
+  'backup.restoreOverwriteOption': 'Replace objects recreated by this SQL file',
   'backup.restoreOverwriteConfirm':
-    'Target database “{database}” already has {count} objects. Continuing will drop existing tables/views and then apply the backup. Overwrite?',
+    'Target “{connection} / {database}” already has {count} objects. Continuing will drop and recreate matching objects from the SQL file. Replace them?',
   'backup.restorePreparing': 'Reading backup file…',
   'backup.restoreProgress': 'Restoring {name} ({current}/{total})',
   'backup.progressLog': 'Execution log',

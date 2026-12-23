@@ -18,7 +18,12 @@ mod tests;
 #[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum PlanRefusal {
-    Input, Unsupported, Degraded, InvalidCaret, NoStatement, Authority,
+    Input,
+    Unsupported,
+    Degraded,
+    InvalidCaret,
+    NoStatement,
+    Authority,
 }
 
 // Not an execution token. Keep all fields private to the helper.
@@ -43,17 +48,23 @@ pub(super) fn plan_for_review_model(
     if document.len() > 4096 || document.as_bytes().contains(&0) {
         return Err(PlanRefusal::Input);
     }
-    let prefix = document.get(..caret_byte).ok_or(PlanRefusal::InvalidCaret)?;
+    let prefix = document
+        .get(..caret_byte)
+        .ok_or(PlanRefusal::InvalidCaret)?;
     let caret = prefix.encode_utf16().count();
     let text: Vec<_> = document.encode_utf16().collect();
     let spans = base_ranges(&text).map_err(|_| PlanRefusal::Unsupported)?;
     let (tokens, _) = scan_boundary(&text);
-    let decision = resolve(&text, caret, &[], Strategy::Largest, &spans, &tokens).map_err(|e| match e {
-        Refusal::UnsupportedMetadata => PlanRefusal::Unsupported,
-        Refusal::DegradedRanges => PlanRefusal::Degraded,
-        Refusal::InvalidCaret => PlanRefusal::InvalidCaret,
-    })?;
-    let span = decision.chosen.and_then(|index| spans.get(index)).ok_or(PlanRefusal::NoStatement)?;
+    let decision =
+        resolve(&text, caret, &[], Strategy::Largest, &spans, &tokens).map_err(|e| match e {
+            Refusal::UnsupportedMetadata => PlanRefusal::Unsupported,
+            Refusal::DegradedRanges => PlanRefusal::Degraded,
+            Refusal::InvalidCaret => PlanRefusal::InvalidCaret,
+        })?;
+    let span = decision
+        .chosen
+        .and_then(|index| spans.get(index))
+        .ok_or(PlanRefusal::NoStatement)?;
     verified_identity(document, &text, span, authoritative)
         .map(ModelTarget)
         .map_err(|_| PlanRefusal::Authority)

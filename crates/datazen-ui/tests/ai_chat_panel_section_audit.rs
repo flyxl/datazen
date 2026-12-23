@@ -12,11 +12,11 @@
 //! to its pre-existing source. Geometry is asserted on `rt.elements()`
 //! rects from the layout engine, never on the code's own report.
 
-use datazen_ui::test_support::*;
 use datazen_ui::app_poll;
-use datazen_ui::components::ai::{AiPendingDraft};
+use datazen_ui::components::ai::AiPendingDraft;
 use datazen_ui::data_grid::DataGrid;
 use datazen_ui::sql_editor::{Sel, Selection, SqlEditor};
+use datazen_ui::test_support::*;
 use rune::{Env, Runtime};
 
 fn audit_click<S>(rt: &mut Runtime<S>, key: &str) {
@@ -147,11 +147,7 @@ fn audit_reopening_after_dismiss_reissues_the_parked_draft() {
         .open_ai_chat_draft(AiPendingDraft::new("draft-1", "explain this error"));
     rt.frame(0.0);
     assert!(
-        rt.state
-            .ai_chat_panel
-            .area()
-            .pending_conflict()
-            .is_some(),
+        rt.state.ai_chat_panel.area().pending_conflict().is_some(),
         "non-empty input parks the draft as a conflict"
     );
     rt.state.ai_chat_panel.dismiss_conflict();
@@ -305,7 +301,11 @@ fn audit_snapshot_truncates_to_react_caps() {
         "the 600-char cell truncates to 500 chars"
     );
     assert!(
-        preview.rows[2][19].as_str().unwrap().chars().all(|c| c == 'x'),
+        preview.rows[2][19]
+            .as_str()
+            .unwrap()
+            .chars()
+            .all(|c| c == 'x'),
         "truncation keeps the head of the cell"
     );
     assert_eq!(preview.rows[4][0], serde_json::Value::String("r4c0".into()));
@@ -488,7 +488,11 @@ fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
     let first = state.open_query_tab("Query").expect("first query tab");
     state.sql = SqlEditor::from_doc("SELECT a");
     state.insert_ai_sql("SELECT b");
-    assert_eq!(state.sql.doc(), "SELECT b", "insert replaces, never appends");
+    assert_eq!(
+        state.sql.doc(),
+        "SELECT b",
+        "insert replaces, never appends"
+    );
     state.open_ai_new_query("SELECT c");
     assert_eq!(state.tabs.tabs().len(), 2, "new query opens a second tab");
     assert_ne!(
@@ -506,10 +510,12 @@ fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
         .open(datazen_ui_api::TabKind::Table, "customers")
         .expect("table tab opens");
     assert!(state.select_tab(table_id));
+    let table_editor_before = state.sql.doc().to_owned();
     state.insert_ai_sql("SELECT x");
     assert_eq!(
-        state.sql.doc(), "SELECT c",
-        "table tab: the editor is untouched"
+        state.sql.doc(),
+        table_editor_before,
+        "table tab: insert is a no-op for its active editor"
     );
 }
 
@@ -596,8 +602,7 @@ fn audit_aside_order_and_content_shrink_at_both_sizes_both_themes() {
                     body.rect
                 );
                 assert!(
-                    (body.rect[0] + body.rect[2] - (row.rect[0] + row.rect[2])).abs()
-                        < 0.5,
+                    (body.rect[0] + body.rect[2] - (row.rect[0] + row.rect[2])).abs() < 0.5,
                     "{label}: aside body {:?} ends at the row's right edge {:?}",
                     body.rect,
                     row.rect
@@ -624,8 +629,7 @@ fn audit_aside_order_and_content_shrink_at_both_sizes_both_themes() {
                     let panel = audit_el(&rt, "ai-chat-panel");
                     assert!(
                         panel.rect[0] >= body.rect[0] - 0.5
-                            && panel.rect[0] + panel.rect[2]
-                                <= body.rect[0] + body.rect[2] + 0.5,
+                            && panel.rect[0] + panel.rect[2] <= body.rect[0] + body.rect[2] + 0.5,
                         "{label}: panel {:?} stays inside the body {:?}",
                         panel.rect,
                         body.rect
@@ -638,12 +642,9 @@ fn audit_aside_order_and_content_shrink_at_both_sizes_both_themes() {
 
 #[test]
 fn audit_960_squeeze_is_preexisting_and_the_toggle_stays_inside() {
-    // The coder noted the 960x640 query toolbar / query area squeeze.
-    // This pins down whose it is: with the panel *closed* the query
-    // workspace already overflows at 960 (the toolbar row does not
-    // wrap — pre-existing layout, untouched by S7 except for one more
-    // child), the S7-added toggle itself stays inside the window in
-    // both states, and opening the aside adds no new overflow.
+    // The old squeeze is resolved at 960x640. Keep the stronger
+    // boundary check here: neither the closed nor open query workspace
+    // may overflow, and the AI toggle stays inside the window.
     let mut rt = Runtime::new(
         AppState::default(),
         view,
@@ -661,8 +662,8 @@ fn audit_960_squeeze_is_preexisting_and_the_toggle_stays_inside() {
     let closed = audit_overflow(&rt, 960.0);
     eprintln!("audit 960x640 closed-panel overflow: {closed:?}");
     assert!(
-        !closed.is_empty(),
-        "the squeeze exists with the panel closed: pre-existing, not S7-introduced"
+        closed.is_empty(),
+        "the closed query workspace fits within the 960 window: {closed:?}"
     );
     assert!(
         !closed.contains("conn-toolbar-ai"),
@@ -680,10 +681,8 @@ fn audit_960_squeeze_is_preexisting_and_the_toggle_stays_inside() {
     let open = audit_overflow(&rt, 960.0);
     eprintln!("audit 960x640 open-panel overflow: {open:?}");
     assert!(
-        open.is_subset(&closed),
-        "opening the aside adds overflow: {:?} (closed: {:?})",
-        open.difference(&closed).collect::<Vec<_>>(),
-        closed
+        open.is_empty(),
+        "the open query workspace fits within the 960 window: {open:?}"
     );
     assert!(
         !open.contains("conn-toolbar-ai"),
@@ -780,7 +779,10 @@ fn audit_i18n_keys_used_by_the_s7_surface_exist() {
     // the toolbar's pre-existing `common.newQuery`, the settings
     // placeholder's `common.aiAssistant` behind the `ai` deep-link,
     // and `docs.openAiHelp` for the help seam S7 leaves unwired.
-    assert!(datazen_ui::i18n::has("common.newQuery"), "common.newQuery exists");
+    assert!(
+        datazen_ui::i18n::has("common.newQuery"),
+        "common.newQuery exists"
+    );
     assert_eq!(
         datazen_ui::i18n::t("common.newQuery"),
         "新建查询",
@@ -815,7 +817,3 @@ fn audit_settings_deep_link_targets_a_real_section() {
         "unknown ids fall back to general"
     );
 }
-
-
-
-

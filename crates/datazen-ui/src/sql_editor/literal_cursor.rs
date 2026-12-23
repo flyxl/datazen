@@ -40,7 +40,9 @@ impl<'a> LiteralDocument<'a> {
                     input.next();
                 }
             }
-            if whole_word && scalar == '\n' { newlines.push(units.len()); }
+            if whole_word && scalar == '\n' {
+                newlines.push(units.len());
+            }
             let mut encoded = [0; 2];
             let utf16 = scalar.encode_utf16(&mut encoded);
             units.extend_from_slice(utf16);
@@ -49,7 +51,13 @@ impl<'a> LiteralDocument<'a> {
             }
         }
         byte_boundary.push(raw.len());
-        Self { raw, units, byte_boundary, newlines, projected_breaks }
+        Self {
+            raw,
+            units,
+            byte_boundary,
+            newlines,
+            projected_breaks,
+        }
     }
 
     pub(super) fn offset(&self, byte: usize) -> Result<usize, UnrepresentableRange> {
@@ -59,9 +67,13 @@ impl<'a> LiteralDocument<'a> {
             if !self.raw.is_char_boundary(byte) {
                 return Err(UnrepresentableRange);
             }
-            self.byte_boundary.iter().position(|&b| b == byte).ok_or(UnrepresentableRange)
+            self.byte_boundary
+                .iter()
+                .position(|&b| b == byte)
+                .ok_or(UnrepresentableRange)
         } else {
-            self.raw.get(..byte)
+            self.raw
+                .get(..byte)
                 .map(|s| s.encode_utf16().count())
                 .ok_or(UnrepresentableRange)
         }
@@ -69,7 +81,9 @@ impl<'a> LiteralDocument<'a> {
 
     pub(super) fn bytes(&self, range: Range<usize>) -> Result<Range<usize>, UnrepresentableRange> {
         let at = |index: usize| {
-            self.byte_boundary.get(index).copied()
+            self.byte_boundary
+                .get(index)
+                .copied()
                 .filter(|offset| *offset != INSIDE_SCALAR)
                 .ok_or(UnrepresentableRange)
         };
@@ -84,8 +98,16 @@ impl<'a> LiteralDocument<'a> {
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let slot = self.byte_boundary[mid];
-            let mapped = if slot == INSIDE_SCALAR { self.byte_boundary[mid - 1] } else { slot };
-            if mapped < byte { lo = mid + 1; } else { hi = mid; }
+            let mapped = if slot == INSIDE_SCALAR {
+                self.byte_boundary[mid - 1]
+            } else {
+                slot
+            };
+            if mapped < byte {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
         (self.byte_boundary.get(lo) == Some(&byte)).then_some(lo)
     }
@@ -94,7 +116,11 @@ impl<'a> LiteralDocument<'a> {
         self.units.get(range)
     }
 
-    pub(super) fn word_at(&self, words: &mut whole_word::WordAt, at: usize) -> Option<Range<usize>> {
+    pub(super) fn word_at(
+        &self,
+        words: &mut whole_word::WordAt,
+        at: usize,
+    ) -> Option<Range<usize>> {
         words.at(&self.units, &self.newlines, at, false)
     }
 
@@ -140,7 +166,13 @@ impl LiteralQuery {
             }
             prefix_fallback[i] = matched;
         }
-        Some(Self { target, prefix_fallback, raw_len: raw.encode_utf16().count(), match_case, whole_word })
+        Some(Self {
+            target,
+            prefix_fallback,
+            raw_len: raw.encode_utf16().count(),
+            match_case,
+            whole_word,
+        })
     }
 
     /// Visit matches without allocating a normalized copy of the document.
@@ -161,21 +193,25 @@ impl LiteralQuery {
         let (mut written, mut matched) = (0, 0);
         while cursor < to {
             let original = doc.units[cursor];
-            let scalar_units =
-                if (0xd800..=0xdbff).contains(&original) && cursor + 1 < to
-                    && (0xdc00..=0xdfff).contains(&doc.units[cursor + 1])
-                {
-                    2
-                } else {
-                    1
-                };
+            let scalar_units = if (0xd800..=0xdbff).contains(&original)
+                && cursor + 1 < to
+                && (0xdc00..=0xdfff).contains(&doc.units[cursor + 1])
+            {
+                2
+            } else {
+                1
+            };
             let end = cursor + scalar_units;
             let source = &doc.units[cursor..end];
             let ascii;
             let normalized;
             let projection: &[u16] = if original <= 0x7f {
                 let unit = original as u8;
-                ascii = [u16::from(if self.match_case { unit } else { unit.to_ascii_lowercase() })];
+                ascii = [u16::from(if self.match_case {
+                    unit
+                } else {
+                    unit.to_ascii_lowercase()
+                })];
                 &ascii
             } else if let Ok(scalar) = String::from_utf16(source) {
                 normalized = normalize(&scalar, self.match_case);
@@ -202,9 +238,14 @@ impl LiteralQuery {
                     // last projected unit of this source scalar.
                     let candidate = starts[written]..end;
                     if i + 1 == projection.len()
-                        && (!self.whole_word || words.accepts(
-                            &doc.units, &doc.newlines, from..to, cursor, candidate.clone(),
-                        ))
+                        && (!self.whole_word
+                            || words.accepts(
+                                &doc.units,
+                                &doc.newlines,
+                                from..to,
+                                cursor,
+                                candidate.clone(),
+                            ))
                     {
                         if visit(candidate) {
                             return;
@@ -231,7 +272,12 @@ impl LiteralQuery {
         found
     }
 
-    fn latest(&self, doc: &LiteralDocument<'_>, from: usize, mut to: usize) -> Option<Range<usize>> {
+    fn latest(
+        &self,
+        doc: &LiteralDocument<'_>,
+        from: usize,
+        mut to: usize,
+    ) -> Option<Range<usize>> {
         loop {
             let start = from.max(to.saturating_sub(PREVIOUS_CHUNK.saturating_add(self.raw_len)));
             let mut found = None;
@@ -246,13 +292,27 @@ impl LiteralQuery {
         }
     }
 
-    pub(super) fn next(&self, doc: &LiteralDocument<'_>, cursor: Range<usize>) -> Option<Range<usize>> {
+    pub(super) fn next(
+        &self,
+        doc: &LiteralDocument<'_>,
+        cursor: Range<usize>,
+    ) -> Option<Range<usize>> {
         self.first(doc, cursor.end, doc.len())
-            .or_else(|| self.first(doc, 0, cursor.start.saturating_add(self.raw_len).min(doc.len())))
+            .or_else(|| {
+                self.first(
+                    doc,
+                    0,
+                    cursor.start.saturating_add(self.raw_len).min(doc.len()),
+                )
+            })
             .filter(|range| range != &cursor)
     }
 
-    pub(super) fn previous(&self, doc: &LiteralDocument<'_>, cursor: Range<usize>) -> Option<Range<usize>> {
+    pub(super) fn previous(
+        &self,
+        doc: &LiteralDocument<'_>,
+        cursor: Range<usize>,
+    ) -> Option<Range<usize>> {
         self.latest(doc, 0, cursor.start)
             .or_else(|| self.latest(doc, cursor.end.saturating_sub(self.raw_len), doc.len()))
             .filter(|range| range != &cursor)
@@ -261,24 +321,36 @@ impl LiteralQuery {
     /// The stock Select Next Occurrence cursor has directional ranges of its
     /// own, not the Find-next wrap length or dock's Whole Word predicate.
     pub(super) fn next_occurrence(
-        &self, doc: &LiteralDocument<'_>, words: &mut whole_word::WordAt,
-        main: Range<usize>, main_head: usize, last: Range<usize>,
+        &self,
+        doc: &LiteralDocument<'_>,
+        words: &mut whole_word::WordAt,
+        main: Range<usize>,
+        main_head: usize,
+        last: Range<usize>,
         has_start: impl Fn(usize) -> bool,
     ) -> Option<Range<usize>> {
         let full_word = doc.word_at(words, main_head).as_ref() == Some(&main);
-        for (cycle, extent) in [(false, last.end..doc.len()), (true, 0..last.start.saturating_sub(1))] {
+        for (cycle, extent) in [
+            (false, last.end..doc.len()),
+            (true, 0..last.start.saturating_sub(1)),
+        ] {
             let mut found = None;
             self.scan(doc, extent.start, extent.end, false, |matched| {
                 if (cycle && has_start(matched.start))
-                    || (full_word && words.at(&doc.units, &doc.newlines, matched.start, true)
-                        .as_ref() != Some(&matched))
+                    || (full_word
+                        && words
+                            .at(&doc.units, &doc.newlines, matched.start, true)
+                            .as_ref()
+                            != Some(&matched))
                 {
                     return false;
                 }
                 found = Some(matched);
                 true
             });
-            if found.is_some() { return found; }
+            if found.is_some() {
+                return found;
+            }
         }
         None
     }
@@ -287,7 +359,10 @@ impl LiteralQuery {
     /// of this viewport's search-length margin, not from document zero.
     /// Keep paint-only safe hits even when another range splits a surrogate.
     pub(super) fn visible_matches(
-        &self, doc: &LiteralDocument<'_>, window: Range<usize>, limit: usize,
+        &self,
+        doc: &LiteralDocument<'_>,
+        window: Range<usize>,
+        limit: usize,
     ) -> Option<Vec<Range<usize>>> {
         let from = doc.offset(window.start).ok()?;
         let to = doc.offset(window.end).ok()?;
@@ -296,8 +371,11 @@ impl LiteralQuery {
         }
         let mut out = Some(Vec::new());
         self.scan(
-            doc, from.saturating_sub(self.raw_len), to.saturating_add(self.raw_len).min(doc.len()),
-            false, |hit| {
+            doc,
+            from.saturating_sub(self.raw_len),
+            to.saturating_add(self.raw_len).min(doc.len()),
+            false,
+            |hit| {
                 if hit.end <= from || hit.start >= to {
                     return false;
                 }
@@ -319,11 +397,15 @@ impl LiteralQuery {
     /// limit is allowed. The next match aborts rather than truncating, as
     /// CodeMirror's StringQuery.matchAll does for Select All Matches.
     pub(super) fn all_up_to(
-        &self, doc: &LiteralDocument<'_>, limit: usize,
+        &self,
+        doc: &LiteralDocument<'_>,
+        limit: usize,
     ) -> Result<Option<Vec<Range<usize>>>, UnrepresentableRange> {
         let mut result = Ok(Some(Vec::new()));
         self.scan(doc, 0, doc.len(), false, |range| {
-            let Ok(Some(ranges)) = &mut result else { return true };
+            let Ok(Some(ranges)) = &mut result else {
+                return true;
+            };
             if ranges.len() == limit {
                 result = Ok(None);
                 return true;
@@ -342,7 +424,10 @@ impl LiteralQuery {
         result
     }
 
-    pub(super) fn all(&self, doc: &LiteralDocument<'_>) -> Result<Vec<Range<usize>>, UnrepresentableRange> {
+    pub(super) fn all(
+        &self,
+        doc: &LiteralDocument<'_>,
+    ) -> Result<Vec<Range<usize>>, UnrepresentableRange> {
         let mut ranges = Vec::new();
         let mut safe = true;
         self.scan(doc, 0, doc.len(), false, |range| match doc.bytes(range) {
@@ -355,6 +440,10 @@ impl LiteralQuery {
                 true
             }
         });
-        if safe { Ok(ranges) } else { Err(UnrepresentableRange) }
+        if safe {
+            Ok(ranges)
+        } else {
+            Err(UnrepresentableRange)
+        }
     }
 }

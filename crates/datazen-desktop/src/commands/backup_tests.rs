@@ -18,10 +18,16 @@ fn bootstrap_rs_registers_merged_commands_only() {
         BOOTSTRAP_RS.contains("commands::backup_database,"),
         "merged `backup_database` must stay registered"
     );
-    assert!(
-        BOOTSTRAP_RS.contains("commands::restore_sql_file,"),
-        "`restore_sql_file` must be registered"
-    );
+    for command in [
+        "restore_sql_file",
+        "pick_restore_sql_file",
+        "discard_restore_sql_file_pick",
+    ] {
+        assert!(
+            BOOTSTRAP_RS.contains(&format!("commands::{command},")),
+            "`{command}` must be registered"
+        );
+    }
     for gone in [
         "commands::backup_database_with_dialog,",
         "commands::restore_database,",
@@ -191,7 +197,11 @@ mod ipc_contract_guards {
 
     #[test]
     fn session_semantics_commands_take_db_session_id() {
-        for cmd in ["backup_database", "restore_sql_file"] {
+        for cmd in [
+            "backup_database",
+            "restore_sql_file",
+            "pick_restore_sql_file",
+        ] {
             let params = command_params(cmd);
             assert!(
                 params.contains("db_session_id"),
@@ -244,6 +254,9 @@ mod ipc_contract_guards {
         // → restore_sql_file(db_session_id, database, options, override_path)
         assert!(params.contains("database: Option<String>"));
         assert!(params.contains("options: Option<Vec<String>>"));
+        assert!(params.contains("pick_token: Option<String>"));
+        let pick_params = command_params("pick_restore_sql_file");
+        assert!(!pick_params.contains("override_path") && !pick_params.contains("input_path"));
         // The old entry points must be gone from this module. Needles are
         // assembled at runtime so this test's own source never contains them
         // (mirroring strict_session_lookups… below).

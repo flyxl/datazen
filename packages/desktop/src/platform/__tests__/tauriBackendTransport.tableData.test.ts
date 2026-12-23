@@ -390,6 +390,19 @@ describe('the desktop declaration against the host command registry', () => {
 
   const declared = createDesktopBackendTransport().unsupportedMethods ?? {};
 
+  it('routes Schema Compare profile listing to a registered command', async () => {
+    const hostBootstrap = fs.readFileSync(
+      path.join(ROOT, '../../crates/datazen-desktop/src/bootstrap/run.rs'),
+      'utf8',
+    );
+    mock.invoke.mockResolvedValueOnce([]);
+    const transport = createDesktopBackendTransport();
+
+    await expect(transport.call('listSchemaDiffProfiles', {})).resolves.toEqual([]);
+    expect(mock.invoke).toHaveBeenLastCalledWith('get_schema_diff_profiles', {});
+    expect(parseRegisteredCommands(hostBootstrap)).toContain('get_schema_diff_profiles');
+  });
+
   it('declares exactly the table-data commands the host does not register', () => {
     const hostBootstrap = fs.readFileSync(
       path.join(ROOT, '../../crates/datazen-desktop/src/bootstrap/run.rs'),

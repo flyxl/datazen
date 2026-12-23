@@ -22,7 +22,10 @@ pub struct NativeNavigatorEntry {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeNavigatorEdit {
-    Pin { id: String, pinned: bool },
+    Pin {
+        id: String,
+        pinned: bool,
+    },
     Move {
         id: String,
         group: Option<String>,
@@ -44,10 +47,19 @@ pub enum NativeFolderIntent {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeFolderOutcome { Applied, Unchanged, InvalidName, MissingSource, Stale }
+pub enum NativeFolderOutcome {
+    Applied,
+    Unchanged,
+    InvalidName,
+    MissingSource,
+    Stale,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeFolderError { Unavailable, MissingSource }
+pub enum NativeFolderError {
+    Unavailable,
+    MissingSource,
+}
 
 pub trait NativeConnectionFolders {
     /// Refreshing the navigator never invalidates or opens a dialog draft.
@@ -69,5 +81,6 @@ pub trait NativeConnectionFolders {
     fn confirm_delete(&self, _token: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
         Err(NativeFolderError::Unavailable)
     }
-    fn submit(&self, token: &str, new_name: &str) -> Result<NativeFolderOutcome, NativeFolderError>;
+    fn submit(&self, token: &str, new_name: &str)
+        -> Result<NativeFolderOutcome, NativeFolderError>;
 }

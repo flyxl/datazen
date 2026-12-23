@@ -66,7 +66,10 @@ impl BinaryCellEditor {
             .child(
                 text(reason)
                     .key("cell-editor-binary-text")
-                    .font(TextStyle { size: 10.0, ..k.ty.small })
+                    .font(TextStyle {
+                        size: 10.0,
+                        ..k.ty.small
+                    })
                     .color(k.c.text_muted)
                     .truncate(),
             );
@@ -74,11 +77,13 @@ impl BinaryCellEditor {
             row = row.child(
                 text(t("cellEditor.binaryNotEditable"))
                     .key("cell-editor-binary-sr")
-                    .font(TextStyle { size: 10.0, ..k.ty.small })
+                    .font(TextStyle {
+                        size: 10.0,
+                        ..k.ty.small
+                    })
                     .a11y_hidden(),
             );
         }
         row
     }
 }
-

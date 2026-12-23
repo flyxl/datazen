@@ -1,4 +1,8 @@
-use crate::{i18n::t, ui::{field::TextField, kit::kit}, AppState};
+use crate::{
+    i18n::t,
+    ui::{field::TextField, kit::kit},
+    AppState,
+};
 use datazen_ui_api::{
     flatten_to_connectors, parse_filter_for_apply, FilterConnector, FilterExpressionLogic,
 };
@@ -39,13 +43,18 @@ fn apply(state: &mut AppState, owner: (u32, u32)) {
         state.grid.quick_filter_error = Some(Error::NestedLogic);
         return;
     };
-    let conditions = parsed.conditions.into_iter().zip(flattened).map(|(mut condition, part)| {
-        condition.connector = part.connector.map(|connector| match connector {
-            FilterExpressionLogic::And => FilterConnector::And,
-            FilterExpressionLogic::Or => FilterConnector::Or,
-        });
-        condition
-    }).collect();
+    let conditions = parsed
+        .conditions
+        .into_iter()
+        .zip(flattened)
+        .map(|(mut condition, part)| {
+            condition.connector = part.connector.map(|connector| match connector {
+                FilterExpressionLogic::And => FilterConnector::And,
+                FilterExpressionLogic::Or => FilterConnector::Or,
+            });
+            condition
+        })
+        .collect();
     super::filter_sql::apply_toolbar_conditions(state, conditions);
 }
 
@@ -65,11 +74,21 @@ pub(crate) fn poll_blur(state: &mut AppState, tx: &rune::Tx) -> bool {
 
 pub(super) fn field(state: &AppState, owner: (u32, u32), dark: bool) -> El {
     let k = kit(dark);
-    let border = if state.grid.quick_filter_error.is_some() { k.c.danger.fg } else { k.c.border_base };
+    let border = if state.grid.quick_filter_error.is_some() {
+        k.c.danger.fg
+    } else {
+        k.c.border_base
+    };
     TextField::new(INPUT_KEY, &state.filter_editor)
         .text_style(super::view::label_style())
-        .height(28.0).grow().pad_x(8.0).radius(4.0).fill(k.c.surface_base).border(1.0, border)
-        .placeholder(t("filter.quickPlaceholder")).label(t("filter.quickPlaceholder"))
+        .height(28.0)
+        .grow()
+        .pad_x(8.0)
+        .radius(4.0)
+        .fill(k.c.surface_base)
+        .border(1.0, border)
+        .placeholder(t("filter.quickPlaceholder"))
+        .label(t("filter.quickPlaceholder"))
         .disabled(state.table_loading.is_some())
         .on_edit(|state: &mut AppState| &mut state.filter_editor)
         .on_change(move |state: &mut AppState, _| {
@@ -78,8 +97,11 @@ pub(super) fn field(state: &AppState, owner: (u32, u32), dark: bool) -> El {
         })
         .on_submit(move |state: &mut AppState, _| apply(state, owner))
         .on_key(move |state: &mut AppState, event, _| {
-            if event.key == Key::Tab && state.grid.quick_filter_pending_blur.is_some()
-                && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt
+            if event.key == Key::Tab
+                && state.grid.quick_filter_pending_blur.is_some()
+                && !event.mods.cmd
+                && !event.mods.ctrl
+                && !event.mods.alt
                 && !state.filter_editor.text.trim().is_empty()
             {
                 apply(state, owner);
@@ -96,10 +118,21 @@ pub(super) fn error(state: &AppState, dark: bool) -> Option<El> {
         Error::Expression(detail) => t("filter.invalidExpression").replace("{error}", detail),
         Error::NestedLogic => t("filter.nestedLogic").to_owned(),
     };
-    Some(row().key("table-quick-filter-error").role("alert").w_full().min_w(0.0)
-        .px(12.0).py(4.0)
-        .fill(k.c.danger.fg.alpha(0.10))
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.danger.fg.alpha(0.30))
-        .child(text(message)
-            .font(k.ty.text_xsmall).color(k.c.danger.fg).wrap()))
+    Some(
+        row()
+            .key("table-quick-filter-error")
+            .role("alert")
+            .w_full()
+            .min_w(0.0)
+            .px(12.0)
+            .py(4.0)
+            .fill(k.c.danger.fg.alpha(0.10))
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.danger.fg.alpha(0.30))
+            .child(
+                text(message)
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.danger.fg)
+                    .wrap(),
+            ),
+    )
 }

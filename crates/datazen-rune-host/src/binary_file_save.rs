@@ -1,24 +1,33 @@
 //! One explicitly selected destination with atomic no-clobber publication.
-use datazen_ui_api::{is_owned_binary_picker_destination, NativeBinaryFileSaveOutcome as Outcome, NATIVE_BINARY_PREVIEW_CELL_BYTES};
+use datazen_ui_api::{
+    is_owned_binary_picker_destination, NativeBinaryFileSaveOutcome as Outcome,
+    NATIVE_BINARY_PREVIEW_CELL_BYTES,
+};
 use rustix::fs::{open, openat, Mode, OFlags};
 use std::{
-    ffi::OsStr, fs::File, io::{self, Write},
-    path::{Component, Path, PathBuf}, sync::mpsc::{self, Receiver},
+    ffi::OsStr,
+    fs::File,
+    io::{self, Write},
+    path::{Component, Path, PathBuf},
+    sync::mpsc::{self, Receiver},
 };
 
 #[cfg(target_os = "macos")]
 mod macos;
 
 pub(crate) fn start(destination: PathBuf, bytes: Vec<u8>) -> io::Result<Receiver<Outcome>> {
-    if !is_owned_binary_picker_destination(&destination) || bytes.len() > NATIVE_BINARY_PREVIEW_CELL_BYTES
+    if !is_owned_binary_picker_destination(&destination)
+        || bytes.len() > NATIVE_BINARY_PREVIEW_CELL_BYTES
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let (send, receive) = mpsc::sync_channel(1);
-    std::thread::Builder::new().name("r39-binary-file-save".into()).spawn(move || {
-        let outcome = publish(&destination, &bytes).unwrap_or(Outcome::NotPublished);
-        let _ = send.send(outcome);
-    })?;
+    std::thread::Builder::new()
+        .name("r39-binary-file-save".into())
+        .spawn(move || {
+            let outcome = publish(&destination, &bytes).unwrap_or(Outcome::NotPublished);
+            let _ = send.send(outcome);
+        })?;
     Ok(receive)
 }
 
@@ -63,7 +72,11 @@ fn publish(path: &Path, bytes: &[u8]) -> io::Result<Outcome> {
     let parent_fd = File::from(fd);
     verify_directory(&parent_fd, parent)?;
     publish_in(&parent_fd, parent, leaf, bytes)?;
-    Ok(if parent_fd.sync_all().is_ok() { Outcome::Saved } else { Outcome::PublishedDurabilityUnknown })
+    Ok(if parent_fd.sync_all().is_ok() {
+        Outcome::Saved
+    } else {
+        Outcome::PublishedDurabilityUnknown
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -72,15 +85,25 @@ fn publish_in(parent_fd: &File, parent: &Path, leaf: &OsStr, bytes: &[u8]) -> io
 
     // O_TMPFILE never exposes a partially-written name. No named-temp
     // fallback, no racy cleanup and no filesystem type assumption.
-    let mut file = File::from(openat(parent_fd, ".", OFlags::WRONLY | OFlags::TMPFILE |
-        OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR)?);
+    let mut file = File::from(openat(
+        parent_fd,
+        ".",
+        OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )?);
     file.write_all(bytes)?;
     file.sync_all()?;
     verify_directory(parent_fd, parent)?;
     // Publish into the same verified directory inode; a concurrent rename
     // after validation could move that inode, never redirect us to a
     // replacement at the old path. Atomic no-clobber applies to its leaf.
-    linkat(CWD, fd_path(&file), parent_fd, leaf, AtFlags::SYMLINK_FOLLOW)?;
+    linkat(
+        CWD,
+        fd_path(&file),
+        parent_fd,
+        leaf,
+        AtFlags::SYMLINK_FOLLOW,
+    )?;
     Ok(())
 }
 

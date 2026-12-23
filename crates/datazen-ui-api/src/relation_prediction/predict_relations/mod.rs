@@ -85,13 +85,13 @@ use std::collections::{HashMap, HashSet};
 
 use super::from_table_schema::PredictionTable;
 use super::normalize::{
-    TypeFamily, is_generic_key_name, normalize_data_type, normalize_identifier, singularize,
-    type_family,
+    is_generic_key_name, normalize_data_type, normalize_identifier, singularize, type_family,
+    TypeFamily,
 };
 
-mod types;
 #[cfg(test)]
 mod tests;
+mod types;
 
 pub use types::{
     ColumnPair, PredictionEvidence, PredictionEvidenceCode, PredictionOptions, PredictionTier,
@@ -259,10 +259,7 @@ fn stem_suffixes(stem: &str) -> Vec<String> {
 /// - `{stemSuffix}_{key}` — a prefixed table (`app_user`) referenced by the
 ///   unprefixed word (`user_id`). Weaker, because two prefixed tables can
 ///   share that word — which is what the ambiguity check exists for.
-fn register_target_column(
-    index: &mut HashMap<String, Vec<IndexEntry>>,
-    target: &TargetColumnRef,
-) {
+fn register_target_column(index: &mut HashMap<String, Vec<IndexEntry>>, target: &TargetColumnRef) {
     let table = normalize_identifier(&target.table_name);
     let stem = normalize_identifier(&singularize(&target.table_name));
     let key = normalize_identifier(&target.column_name);
@@ -356,11 +353,9 @@ pub fn predict_relations(
                 let normalized_key_column = normalize_identifier(key_column);
                 // A key naming a column the table does not report cannot be
                 // targeted.
-                let Some(column) = table
-                    .columns
-                    .iter()
-                    .find(|candidate| normalize_identifier(&candidate.name) == normalized_key_column)
-                else {
+                let Some(column) = table.columns.iter().find(|candidate| {
+                    normalize_identifier(&candidate.name) == normalized_key_column
+                }) else {
                     continue;
                 };
                 register_target_column(
@@ -469,8 +464,7 @@ pub fn predict_relations(
             for (_, entry_pos, weight) in &best_per_key {
                 let entry = &entries[*entry_pos];
                 let target = &entry.target;
-                let Some(target_key) = keys_by_table[target.table_pos].get(target.key_index)
-                else {
+                let Some(target_key) = keys_by_table[target.table_pos].get(target.key_index) else {
                     // Unreachable — the ref was minted from this very key —
                     // but React guards the same lookup (`?.` + skip), so the
                     // shape is kept.
@@ -562,7 +556,10 @@ pub fn predict_relations(
     let mut by_source_column: HashMap<(usize, String), Vec<&PairMatch>> = HashMap::new();
     for matched in &matches {
         by_source_column
-            .entry((matched.source_pos, normalize_identifier(&matched.source_column)))
+            .entry((
+                matched.source_pos,
+                normalize_identifier(&matched.source_column),
+            ))
             .or_default()
             .push(matched);
     }

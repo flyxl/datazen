@@ -167,14 +167,18 @@ impl From<datazen_ui_api::AiWriteProposal> for AiWriteProposal {
             created_at: value.created_at,
             expires_at: value.expires_at,
             diff: value.diff,
-            statements: value.statements.into_iter().map(|statement| AiWriteStatement {
-                index: u32::try_from(statement.index).unwrap_or(u32::MAX),
-                verb: statement.verb,
-                table: statement.table,
-                has_where: statement.has_where,
-                destructive: statement.destructive,
-                sql_hash: statement.sql_hash,
-            }).collect(),
+            statements: value
+                .statements
+                .into_iter()
+                .map(|statement| AiWriteStatement {
+                    index: u32::try_from(statement.index).unwrap_or(u32::MAX),
+                    verb: statement.verb,
+                    table: statement.table,
+                    has_where: statement.has_where,
+                    destructive: statement.destructive,
+                    sql_hash: statement.sql_hash,
+                })
+                .collect(),
             impact: AiWriteImpact {
                 statement_count: u32::try_from(value.impact.statement_count).unwrap_or(u32::MAX),
                 tables: value.impact.tables,
@@ -365,12 +369,15 @@ impl AiWriteProposalHostState {
     }
 
     pub(crate) fn retire_proposal(&mut self, proposal_id: &str) -> bool {
-        let current = self.current().is_some_and(|item| item.proposal_id == proposal_id);
+        let current = self
+            .current()
+            .is_some_and(|item| item.proposal_id == proposal_id);
         self.drop_by_id(proposal_id);
         if current {
             self.responding = false;
             self.error = None;
-            self.apply_requests.retain(|item| item.proposal_id != proposal_id);
+            self.apply_requests
+                .retain(|item| item.proposal_id != proposal_id);
             self.deny_requests.retain(|id| id != proposal_id);
         }
         current

@@ -30,10 +30,37 @@
 use std::rc::Rc;
 
 use rune::tok::{self, type_};
-use rune::{col, row, text, El};
+use rune::{col, row, text, El, KeyEvent, Tx};
 
 use crate::i18n::t;
 use crate::state_def::AppState;
+
+pub(crate) fn query_detail_applicable(state: &AppState) -> bool {
+    state.active == crate::types::Section::Workspace && super::workspace::query_selected(state)
+}
+
+/// Match React's window-level Space Details shortcut. The owning page root
+/// receives preview events from siblings such as the navigator splitter too;
+/// attaching this to ContentView alone misses those focused targets.
+pub fn query_detail_key_preview(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if !matches!(&event.key, rune::Key::Text(value) if value == " ")
+        || tx.key_repeat()
+        || tx.text_focused()
+        || !query_detail_applicable(state)
+        || tx.focus_within("query-code-editor")
+        || tx.focus_within("content-toolbar")
+        || tx.focus_within("tab-strip")
+        || tx.focus_within("content-view-drawers")
+        || tx.focus_within("query-toolbar")
+        || tx.focus_within("query-history-list")
+        || tx.focus_within("query-error-actions")
+        || tx.focus_within("query-result-tabs")
+    {
+        return false;
+    }
+    state.query_detail_open = !state.query_detail_open;
+    true
+}
 
 /// The conditional structure of React `ContentView` that Rune can represent.
 #[allow(dead_code)] // VM surface; consumed by connection_page and the tests
@@ -86,11 +113,13 @@ impl ContentViewVm {
     pub fn from_host(state: &crate::state_def::AppState) -> Self {
         let has_active_panel = state.active == crate::types::Section::Workspace
             && state.connect_loading.is_none()
-            && (state.tabs.selected().is_some() || state.native_kv.is_some() || state.er_schema.is_some());
+            && (state.tabs.selected().is_some()
+                || state.native_kv.is_some()
+                || state.er_schema.is_some());
         Self {
             has_active_panel,
             is_kv_panel: false,
-            detail_open: false,
+            detail_open: query_detail_applicable(state) && state.query_detail_open,
             ai_chat_open: false,
             detail_panel_applicable: has_active_panel,
             split_secondary: false,
@@ -120,12 +149,14 @@ pub fn build(
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0);
-
     let plain_home = super::connection_page::plain_connections_home(state, vm);
     let connected_home = super::connection_page::plain_connected_sql_home(state, vm);
-    // A bound inspection tab doesn't expose connection-level actions.
+    // Catalog views use the workspace toolbar while the attached relation is
+    // current. Scoped inspection tabs opened from ER stay read-only.
     let scoped_table_inspection = state.active == crate::types::Section::Workspace
-        && state.selected_bound_table().is_some();
+        && state.selected_bound_table().is_some_and(|target| {
+            !state.selected_bound_view() || !state.bound_structure_is_current(target)
+        });
     // React mounts this toolbar only for a selected, non-KV panel.
     // On the empty SQL Home, the real New Query and ER actions live in its cards.
     if plain_home || connected_home || scoped_table_inspection {
@@ -133,21 +164,23 @@ pub fn build(
     } else if state.native_kv.is_some() && state.active == crate::types::Section::Workspace {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
     } else if vm.react_toolbar_gate && vm.show_toolbar() {
-        root = root.child(super::content_toolbar(state, theme));
+        root = root.child(super::content_toolbar(state, theme, dark));
     } else if vm.react_toolbar_gate {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
     } else {
-        root = root.child(super::content_toolbar(state, theme));
+        root = root.child(super::content_toolbar(state, theme, dark));
     }
 
     root = root
         .children(state.sql_close_notice.as_ref().map(|notice| {
-            text(notice.clone()).key("disconnect-notice").font(type_::LABEL)
+            text(notice.clone())
+                .key("disconnect-notice")
+                .font(type_::LABEL)
                 .color(theme.text_secondary)
         }))
         .children(super::navigation::saved_object_filter::status(state, theme));
 
-    root = root.child(if state.active != crate::types::Section::Workspace || connected_home {
+    root = root.child(if state.active != crate::types::Section::Workspace {
         row().key("tab-strip-absent").h(0.0)
     } else if state.native_kv.is_some() {
         super::native_kv::workbench_tab_strip(state, dark)
@@ -182,7 +215,13 @@ pub fn build(
 
     if vm.split_secondary {
         panes = panes
-            .child(row().key("content-view-split").w_full().h(1.0).fill(theme.text_secondary))
+            .child(
+                row()
+                    .key("content-view-split")
+                    .w_full()
+                    .h(1.0)
+                    .fill(theme.text_secondary),
+            )
             .child(
                 row()
                     .key("content-view-pane-secondary")
@@ -212,7 +251,11 @@ pub fn build(
             // flag as the gate so the old composition behavior is preserved.
             has_db_session: vm.ai_chat_open,
             panel_id: String::new(),
-            panel_kind: super::content_view_drawers::PanelKind::Other,
+            panel_kind: if query_detail_applicable(state) {
+                super::content_view_drawers::PanelKind::Query
+            } else {
+                super::content_view_drawers::PanelKind::Other
+            },
             focused_pane: None,
             panes: std::collections::HashMap::new(),
             editor_selection: String::new(),
@@ -230,7 +273,7 @@ pub fn build(
         let mut layer = Vec::new();
         super::content_view_drawers::build::<AppState>(
             &drawer_vm,
-            None::<std::rc::Rc<dyn Fn(&mut AppState, super::content_view_drawers::DrawerAction) + 'static>>,
+            None::<Rc<dyn Fn(&mut AppState, super::content_view_drawers::DrawerAction) + 'static>>,
             dark,
             &mut layer,
         );
@@ -256,8 +299,9 @@ pub fn build(
     // any key here.
     let mut dialog_layer = Vec::new();
     if let Some(dialogs) = vm.dialogs_vm.as_ref() {
-        let no_op: Rc<dyn Fn(&mut crate::state_def::AppState, super::content_view_dialogs::DialogAction)> =
-            Rc::new(|_state: &mut crate::state_def::AppState, _action| {});
+        let no_op: Rc<
+            dyn Fn(&mut crate::state_def::AppState, super::content_view_dialogs::DialogAction),
+        > = Rc::new(|_state: &mut crate::state_def::AppState, _action| {});
         super::content_view_dialogs::build::<crate::state_def::AppState>(
             dialogs,
             dark,

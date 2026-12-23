@@ -215,7 +215,10 @@ impl<'a> TextField<'a> {
         self
     }
 
-    pub fn on_submit<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> Self {
+    pub fn on_submit<S: 'static>(
+        mut self,
+        f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+    ) -> Self {
         let f1 = f.clone();
         self.on_submit_act = Some(Box::new(move |e| e.on_submit(f1)));
         self.on_submit_el = Some(Box::new(move |e: El| e.on_submit(f)));
@@ -275,8 +278,7 @@ impl<'a> TextField<'a> {
         // border / radius) or an explicit transparent fill means the caller
         // wants to own the surface — plain keeps the kit's default shell out
         // of the way and we apply the requested chrome after.
-        let embedded = self.border.is_none()
-            && self.fill.as_ref().map_or(true, |c| c.a == 0.0);
+        let embedded = self.border.is_none() && self.fill.as_ref().map_or(true, |c| c.a == 0.0);
 
         let mut ti = rune_kit::TextInput::new(self.edit)
             .text_style(self.style)
@@ -359,7 +361,11 @@ impl<'a> TextField<'a> {
         if let Some(text) = self.placeholder {
             // No caller-specified placeholder colour in the kit-delegated
             // contract; use a theme-aware hint colour.
-            let hint = if dark { Color::WHITE.alpha(0.45) } else { Color::BLACK.alpha(0.45) };
+            let hint = if dark {
+                Color::WHITE.alpha(0.45)
+            } else {
+                Color::BLACK.alpha(0.45)
+            };
             input = input.placeholder(text, hint);
         }
         if let Some(ink) = self.ink {
@@ -389,11 +395,7 @@ impl<'a> TextField<'a> {
         // Wrap in a full-height row that centres the editor line, so the whole
         // box remains a hit target (matching the kit's outer structure).
         use rune::row;
-        let mut e = row()
-            .key(self.key)
-            .h(self.height)
-            .center_y()
-            .child(input);
+        let mut e = row().key(self.key).h(self.height).center_y().child(input);
         if self.disabled {
             e = e.disabled(true).layer_opacity(0.5);
         }

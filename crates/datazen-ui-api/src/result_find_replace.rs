@@ -62,7 +62,11 @@ pub fn cell_matches(value: Option<&Value>, query: &ResultFindQuery) -> bool {
     let Some(text) = cell_text(value) else {
         return query.operator == ResultFindOperator::NotContains && !needle.is_empty();
     };
-    let hay = if query.match_case { text } else { text.to_ascii_lowercase() };
+    let hay = if query.match_case {
+        text
+    } else {
+        text.to_ascii_lowercase()
+    };
     match query.operator {
         ResultFindOperator::Contains => !needle.is_empty() && hay.contains(&needle),
         ResultFindOperator::NotContains => !hay.contains(&needle),
@@ -173,7 +177,10 @@ pub fn plan_result_replacements(
     plan
 }
 
-pub fn next_plan_item(plan: &[ResultReplacePlanItem], from: usize) -> Option<&ResultReplacePlanItem> {
+pub fn next_plan_item(
+    plan: &[ResultReplacePlanItem],
+    from: usize,
+) -> Option<&ResultReplacePlanItem> {
     plan.iter().find(|item| item.row >= from)
 }
 
@@ -197,7 +204,10 @@ mod tests {
         assert_eq!(ResultFindOperator::NotContains.as_str(), "notContains");
         assert_eq!(ResultFindOperator::Prefix.as_str(), "prefix");
         assert_eq!(ResultFindOperator::Suffix.as_str(), "suffix");
-        assert_eq!(*EMPTY_RESULT_FIND_QUERY, query("", ResultFindOperator::Contains, false));
+        assert_eq!(
+            *EMPTY_RESULT_FIND_QUERY,
+            query("", ResultFindOperator::Contains, false)
+        );
     }
 
     #[test]
@@ -216,18 +226,39 @@ mod tests {
         assert!(!cell_matches(None, &q));
         let not = query("x", ResultFindOperator::NotContains, false);
         assert!(cell_matches(None, &not));
-        assert!(!cell_matches(None, &query("", ResultFindOperator::NotContains, false)));
+        assert!(!cell_matches(
+            None,
+            &query("", ResultFindOperator::NotContains, false)
+        ));
     }
 
     #[test]
     fn operators_respect_case_and_empty_needles() {
         let text = Some(&json!("Hello World"));
-        assert!(cell_matches(text, &query("hello", ResultFindOperator::Contains, false)));
-        assert!(!cell_matches(text, &query("hello", ResultFindOperator::Contains, true)));
-        assert!(cell_matches(text, &query("hello", ResultFindOperator::Prefix, false)));
-        assert!(cell_matches(text, &query("world", ResultFindOperator::Suffix, false)));
-        assert!(!cell_matches(text, &query("", ResultFindOperator::Prefix, false)));
-        assert!(!cell_matches(text, &query("", ResultFindOperator::NotContains, false)));
+        assert!(cell_matches(
+            text,
+            &query("hello", ResultFindOperator::Contains, false)
+        ));
+        assert!(!cell_matches(
+            text,
+            &query("hello", ResultFindOperator::Contains, true)
+        ));
+        assert!(cell_matches(
+            text,
+            &query("hello", ResultFindOperator::Prefix, false)
+        ));
+        assert!(cell_matches(
+            text,
+            &query("world", ResultFindOperator::Suffix, false)
+        ));
+        assert!(!cell_matches(
+            text,
+            &query("", ResultFindOperator::Prefix, false)
+        ));
+        assert!(!cell_matches(
+            text,
+            &query("", ResultFindOperator::NotContains, false)
+        ));
     }
 
     #[test]
@@ -259,8 +290,22 @@ mod tests {
     fn an_empty_needle_keeps_every_row() {
         let rows = vec![vec![Some(json!("x"))], vec![None]];
         let columns = vec!["a".to_owned()];
-        assert_eq!(filter_result_rows(&rows, &columns, &query("", ResultFindOperator::Contains, false)), vec![0, 1]);
-        assert_eq!(filter_result_rows(&rows, &columns, &query("", ResultFindOperator::NotContains, false)), vec![0, 1]);
+        assert_eq!(
+            filter_result_rows(
+                &rows,
+                &columns,
+                &query("", ResultFindOperator::Contains, false)
+            ),
+            vec![0, 1]
+        );
+        assert_eq!(
+            filter_result_rows(
+                &rows,
+                &columns,
+                &query("", ResultFindOperator::NotContains, false)
+            ),
+            vec![0, 1]
+        );
     }
 
     #[test]
@@ -273,7 +318,14 @@ mod tests {
         let q = query("X", ResultFindOperator::Contains, true);
         let plan = plan_result_replacements(&rows, &columns, &q, "Y", None);
         assert_eq!(plan.len(), 1);
-        assert_eq!(plan[0], ResultReplacePlanItem { row: 0, column: "a".to_owned(), value: "aYbYc".to_owned() });
+        assert_eq!(
+            plan[0],
+            ResultReplacePlanItem {
+                row: 0,
+                column: "a".to_owned(),
+                value: "aYbYc".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -281,8 +333,18 @@ mod tests {
         let rows = vec![vec![Some(json!("x x"))]];
         let columns = vec!["a".to_owned()];
         let q = query("x", ResultFindOperator::Contains, false);
-        assert_eq!(plan_result_replacements(&rows, &columns, &q, "y", None)[0].value, "y y");
-        assert!(plan_result_replacements(&rows, &columns, &query("", ResultFindOperator::Contains, false), "y", None).is_empty());
+        assert_eq!(
+            plan_result_replacements(&rows, &columns, &q, "y", None)[0].value,
+            "y y"
+        );
+        assert!(plan_result_replacements(
+            &rows,
+            &columns,
+            &query("", ResultFindOperator::Contains, false),
+            "y",
+            None
+        )
+        .is_empty());
         assert!(plan_result_replacements(&rows, &columns, &q, "x", None).is_empty());
     }
 

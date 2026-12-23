@@ -107,7 +107,13 @@ pub fn build<S: 'static>(
         .px(12.0)
         .py(6.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(text(source).key("table-fk-breadcrumb-label").color(k.c.text_muted).truncate().min_w(0.0));
+        .child(
+            text(source)
+                .key("table-fk-breadcrumb-label")
+                .color(k.c.text_muted)
+                .truncate()
+                .min_w(0.0),
+        );
     if vm.truncated {
         bar = bar.child(
             text(t("fkNav.stackTruncated"))

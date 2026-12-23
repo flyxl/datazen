@@ -57,13 +57,27 @@ pub fn namespace_branch_child_names(tree: &NamespaceNode, segments: &[String]) -
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PathHierarchySelectorSegment {
-    Label { name: String },
-    Select { level_index: usize, options: Vec<String>, value: String },
+    Label {
+        name: String,
+    },
+    Select {
+        level_index: usize,
+        options: Vec<String>,
+        value: String,
+    },
 }
 
 pub const PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS: [PathHierarchySelectorSegment; 2] = [
-    PathHierarchySelectorSegment::Select { level_index: 0, options: Vec::new(), value: String::new() },
-    PathHierarchySelectorSegment::Select { level_index: 1, options: Vec::new(), value: String::new() },
+    PathHierarchySelectorSegment::Select {
+        level_index: 0,
+        options: Vec::new(),
+        value: String::new(),
+    },
+    PathHierarchySelectorSegment::Select {
+        level_index: 1,
+        options: Vec::new(),
+        value: String::new(),
+    },
 ];
 
 pub struct QueryContextResolveOpts<'a> {
@@ -76,7 +90,10 @@ mod tests {
     use super::*;
 
     fn path(segments: &[&str]) -> Vec<String> {
-        segments.iter().map(|segment| (*segment).to_owned()).collect()
+        segments
+            .iter()
+            .map(|segment| (*segment).to_owned())
+            .collect()
     }
 
     #[test]
@@ -87,8 +104,14 @@ mod tests {
             path(&["other"]),
         ]);
         assert_eq!(namespace_branch_child_names(&tree, &[]), vec!["hive"]);
-        assert_eq!(namespace_branch_child_names(&tree, &path(&["hive"])), vec!["ads", "snap"]);
-        assert_eq!(namespace_branch_child_names(&tree, &path(&["hive", "snap"])), Vec::<String>::new());
+        assert_eq!(
+            namespace_branch_child_names(&tree, &path(&["hive"])),
+            vec!["ads", "snap"]
+        );
+        assert_eq!(
+            namespace_branch_child_names(&tree, &path(&["hive", "snap"])),
+            Vec::<String>::new()
+        );
         assert!(is_leaf(tree.at(&path(&["other"])).unwrap_or(&tree)));
     }
 
@@ -104,11 +127,19 @@ mod tests {
     fn the_placeholder_has_two_empty_selects() {
         assert_eq!(
             PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS[0],
-            PathHierarchySelectorSegment::Select { level_index: 0, options: Vec::new(), value: String::new() }
+            PathHierarchySelectorSegment::Select {
+                level_index: 0,
+                options: Vec::new(),
+                value: String::new()
+            }
         );
         assert_eq!(
             PATH_HIERARCHY_PLACEHOLDER_SELECTOR_SEGMENTS[1],
-            PathHierarchySelectorSegment::Select { level_index: 1, options: Vec::new(), value: String::new() }
+            PathHierarchySelectorSegment::Select {
+                level_index: 1,
+                options: Vec::new(),
+                value: String::new()
+            }
         );
     }
 }

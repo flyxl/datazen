@@ -97,7 +97,9 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
         // to the end of the fence line.
         let mut j = i + 3;
         let lang_start = j;
-        while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'-') {
+        while j < bytes.len()
+            && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'-')
+        {
             j += 1;
         }
         let language = src[lang_start..j].to_ascii_lowercase();
@@ -133,7 +135,9 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
         };
         let after = code_end + 3;
         if text_start < i {
-            segments.push(MessageSegment::Text { content: src[text_start..i].to_owned() });
+            segments.push(MessageSegment::Text {
+                content: src[text_start..i].to_owned(),
+            });
         }
         let code = src[code_start..code_end].trim_end().to_owned();
         segments.push(MessageSegment::Code { language, code });
@@ -141,7 +145,9 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
         i = after;
     }
     if text_start < src.len() {
-        segments.push(MessageSegment::Text { content: src[text_start..].to_owned() });
+        segments.push(MessageSegment::Text {
+            content: src[text_start..].to_owned(),
+        });
     }
     segments
 }
@@ -316,7 +322,9 @@ fn bullet_item(line: &str) -> Option<&str> {
 
 /// `N. ` item text (GFM allows up to nine digits).
 fn ordered_item(line: &str) -> Option<(u64, &str)> {
-    let digits_end = line.find(|c: char| !c.is_ascii_digit()).unwrap_or(line.len());
+    let digits_end = line
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(line.len());
     if digits_end == 0 || digits_end > 9 {
         return None;
     }
@@ -362,7 +370,9 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
         }
         // Bold: `**` / `__`. The close must sit after non-empty content,
         // so an unclosed run stays literal (marked's behaviour).
-        if (b == b'*' && starts_with_at(bytes, i, b"**")) || (b == b'_' && starts_with_at(bytes, i, b"__")) {
+        if (b == b'*' && starts_with_at(bytes, i, b"**"))
+            || (b == b'_' && starts_with_at(bytes, i, b"__"))
+        {
             let marker = if b == b'*' { "**" } else { "__" };
             if let Some(end) = find_marker(bytes, i + 2, marker).filter(|&e| e > i + 2) {
                 let inner = &src[i + 2..end];
@@ -377,8 +387,8 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
         // an unclosed `**` must not eat the second star as an empty
         // italic).
         if b == b'*' || b == b'_' {
-            if let Some(end) = find_marker(bytes, i + 1, if b == b'*' { "*" } else { "_" })
-                .filter(|&e| e > i + 1)
+            if let Some(end) =
+                find_marker(bytes, i + 1, if b == b'*' { "*" } else { "_" }).filter(|&e| e > i + 1)
             {
                 let inner = &src[i + 1..end];
                 let start = out.len();
@@ -413,7 +423,9 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
             // Citation first (React links `[M1]` after the markdown render,
             // so bold inside a citation stays bold; here one range gets both).
             if let Some(reference) = citation_at(src, i) {
-                let allowed = ctx.citations.is_some_and(|refs| refs.iter().any(|r| r == &reference));
+                let allowed = ctx
+                    .citations
+                    .is_some_and(|refs| refs.iter().any(|r| r == &reference));
                 if allowed {
                     let start = out.len();
                     let label = format!("[{reference}]");
@@ -451,7 +463,11 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
         out.push_str(&src[i..end]);
         i = end;
     }
-    Inlined { content: out, spans, links }
+    Inlined {
+        content: out,
+        spans,
+        links,
+    }
 }
 
 /// Whether `b` is a marker character the backslash escape applies to.
@@ -638,10 +654,7 @@ impl<S: 'static> AiMessageContent<S> {
     }
 
     /// React `onRunCode?: (code, language) => void`.
-    pub fn on_run_code(
-        mut self,
-        f: impl Fn(&mut S, String, String) + 'static,
-    ) -> Self {
+    pub fn on_run_code(mut self, f: impl Fn(&mut S, String, String) + 'static) -> Self {
         self.on_run_code = Some(Rc::new(f));
         self
     }
@@ -654,10 +667,7 @@ impl<S: 'static> AiMessageContent<S> {
 
     /// The host's clipboard write starter for a code segment's copy
     /// button (`AiCodeBlock`'s `on_copy`).
-    pub fn on_copy_code(
-        mut self,
-        f: impl Fn(&mut S, String, u64) + 'static,
-    ) -> Self {
+    pub fn on_copy_code(mut self, f: impl Fn(&mut S, String, u64) + 'static) -> Self {
         self.on_copy_code = Some(Rc::new(f));
         self
     }
@@ -747,9 +757,10 @@ impl<S: 'static> AiMessageContent<S> {
                         });
                     }
                     if let Some(on_run_code) = self.on_run_code.clone() {
-                        block = block.on_run_code(move |s: &mut S, code: String, language: String| {
-                            on_run_code(s, code, language);
-                        });
+                        block =
+                            block.on_run_code(move |s: &mut S, code: String, language: String| {
+                                on_run_code(s, code, language);
+                            });
                     }
                     if let Some(on_new_query) = self.on_new_query.clone() {
                         block = block.on_new_query(move |s: &mut S, code: String| {
@@ -762,7 +773,7 @@ impl<S: 'static> AiMessageContent<S> {
                         });
                     }
                     let slot = slots.get(idx).cloned().unwrap_or_default();
-                    root = root.child(block.build_with_state(&slot, dark, layer));
+                    root = root.child(block.build_in_transcript(&slot, dark, layer));
                 }
             }
         }
@@ -797,7 +808,11 @@ impl<S: 'static> AiMessageContent<S> {
                 spans.push(Span::new(start, end).bold());
                 self.text_el(
                     k,
-                    Inlined { content: inlined.content, spans, links: inlined.links },
+                    Inlined {
+                        content: inlined.content,
+                        spans,
+                        links: inlined.links,
+                    },
                 )
                 .font(font)
                 .key(format!("{}-h{level}-{n}", self.key))
@@ -823,14 +838,8 @@ impl<S: 'static> AiMessageContent<S> {
                     // GFM: the numbers after the first increment, as the
                     // browser's <ol start> rendering does.
                     let number = first + item_n as u64;
-                    list = list.child(self.list_row(
-                        k,
-                        format!("{number}."),
-                        item,
-                        &ctx,
-                        n,
-                        item_n,
-                    ));
+                    list =
+                        list.child(self.list_row(k, format!("{number}."), item, &ctx, n, item_n));
                 }
                 list
             }

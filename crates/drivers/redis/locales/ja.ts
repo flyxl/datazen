@@ -304,6 +304,13 @@ const locale = {
   'redis.grp.bitmap': 'ビットマップ',
   // リアルタイム MONITOR
   'redis.monitorStart': 'モニターを開始',
+  'redis.monitor': 'モニター',
+  'redis.monitorBufferSize': 'イベントバッファー',
+  'redis.monitorAutoScroll': '自動スクロール',
+  'redis.monitorTime': '時刻',
+  'redis.monitorDatabase': 'データベース',
+  'redis.monitorClient': 'クライアント',
+  'redis.monitorCommand': 'コマンド',
   'redis.monitorStop': 'モニターを停止',
   'redis.monitorPause': '一時停止',
   'redis.monitorResume': '再開',

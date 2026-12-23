@@ -65,7 +65,7 @@ const testPlatform: PlatformBindings = {
     getOsPlatform: async () => 'unknown' as const,
   },
   windows: {
-    openSingletonWindow: () => undefined,
+    openSingletonWindow: async () => undefined,
     openMultiInstanceWindow: () => undefined,
     focusMainWindow: async () => undefined,
     hasOpenChildWindows: async () => false,

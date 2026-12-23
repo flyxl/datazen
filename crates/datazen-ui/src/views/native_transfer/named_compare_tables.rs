@@ -8,7 +8,9 @@ pub(super) fn mount(state: &AppState, side: TransferSide, theme: tok::Theme) -> 
     if tool == NativeTool::Transfer {
         return None;
     }
-    let (epoch, catalog) = state.native_transfer.named_sqlite_catalog_lease(tool, side)?;
+    let (epoch, catalog) = state
+        .native_transfer
+        .named_sqlite_catalog_lease(tool, side)?;
     if catalog.tables.is_empty() {
         return None;
     }
@@ -18,14 +20,21 @@ pub(super) fn mount(state: &AppState, side: TransferSide, theme: tok::Theme) -> 
         .max_h(96.0)
         .gap(2.0)
         .key(format!("native-compare-{prefix}-table-options"))
-        .scroll(ScrollSpec { stick_bottom: false });
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
     for table in &catalog.tables {
         let selected = catalog.choice.table.as_ref() == Some(table);
         let choice = TransferChoice {
+            requested_scope: None,
             connection_id: catalog.choice.connection_id.clone(),
             table: Some(table.clone()),
         };
-        let caption = if selected { format!("✓ {table}") } else { table.clone() };
+        let caption = if selected {
+            format!("✓ {table}")
+        } else {
+            table.clone()
+        };
         let identity = catalog.identity.clone();
         options = options.child(
             super::button(
@@ -44,8 +53,8 @@ pub(super) fn mount(state: &AppState, side: TransferSide, theme: tok::Theme) -> 
 mod tests {
     use super::*;
     use datazen_ui_api::{
-        native_transfer::TransferCatalog, AdapterJob, ColumnFilter, ColumnSort,
-        ConnectionProfile, DesktopAdapter, TablePage,
+        native_transfer::TransferCatalog, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile,
+        DesktopAdapter, TablePage,
     };
     use rune::{Cx, Env, Runtime};
     use std::{cell::RefCell, rc::Rc};
@@ -53,24 +62,38 @@ mod tests {
     struct CatalogOnly(Rc<RefCell<Vec<AdapterJob>>>);
 
     impl DesktopAdapter for CatalogOnly {
-        fn supports_native_transfer(&self) -> bool { true }
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
 
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
 
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> { panic!("no row reads") }
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("no row reads")
+        }
 
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("no writes")
         }
 
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(matches!(
-                job,
-                AdapterJob::ReadNamedSqliteTransferTable { .. }
-                    | AdapterJob::ReadSqliteSchemaCatalog { .. }
-            ), "named choice must never fall back to a bare read or start an operation");
+            assert!(
+                matches!(
+                    job,
+                    AdapterJob::ReadNamedSqliteTransferTable { .. }
+                        | AdapterJob::ReadSqliteSchemaCatalog { .. }
+                ),
+                "named choice must never fall back to a bare read or start an operation"
+            );
             self.0.borrow_mut().push(job);
             true
         }
@@ -78,20 +101,31 @@ mod tests {
 
     fn mounted_tools(state: &AppState, _: &mut Cx<AppState>) -> El {
         crate::views::tools_sync::tools_page(
-            state, crate::ui::theme::app_theme(false), false, &mut Vec::new(),
+            state,
+            crate::ui::theme::app_theme(false),
+            false,
+            &mut Vec::new(),
         )
     }
 
     fn choice(profile: &str, table: &str) -> TransferChoice {
-        TransferChoice { connection_id: profile.into(), table: Some(table.into()) }
+        TransferChoice {
+            requested_scope: None,
+            connection_id: profile.into(),
+            table: Some(table.into()),
+        }
     }
 
     fn catalog(choice: TransferChoice, identity: &str, tables: &[&str]) -> TransferCatalog {
         TransferCatalog {
+            scope_databases: Vec::new(),
+            scope_schemas: Vec::new(),
             choice,
             identity: identity.into(),
             tables: tables.iter().map(|table| (*table).into()).collect(),
-            columns: vec!["id".into()], column_types: Vec::new(), primary_keys: vec!["id".into()],
+            columns: vec!["id".into()],
+            column_types: Vec::new(),
+            primary_keys: vec!["id".into()],
             read_only: true,
             sql_scope: None,
         }
@@ -113,28 +147,74 @@ mod tests {
 
             state.native_transfer.source.active = Some(source);
             state.native_transfer.source.catalog = Some(source_catalog.clone());
-            let old_epoch = state.native_transfer.named_sqlite_catalog_lease(tool, Source).unwrap().0;
+            let old_epoch = state
+                .native_transfer
+                .named_sqlite_catalog_lease(tool, Source)
+                .unwrap()
+                .0;
             state.native_transfer.target.active = Some(target);
             state.native_transfer.target.catalog = Some(target_catalog.clone());
 
             state.set_native_tool(NativeTool::Transfer);
             state.set_native_tool(tool);
-            let epoch = state.native_transfer.named_sqlite_catalog_lease(tool, Source).unwrap().0;
+            let epoch = state
+                .native_transfer
+                .named_sqlite_catalog_lease(tool, Source)
+                .unwrap()
+                .0;
             assert_ne!(old_epoch, epoch);
-            state.choose_named_sqlite_table(tool, Source, old_epoch, "source-file", requested.clone());
-            state.choose_named_sqlite_table(tool, Source, epoch, "replaced-file", requested.clone());
-            state.choose_named_sqlite_table(tool, Source, epoch, "source-file", choice("source", "absent"));
-            state.choose_named_sqlite_table(tool, Source, epoch, "source-file", choice("other", "exact.table"));
-            state.choose_named_sqlite_table(NativeTool::Transfer, Source, epoch, "source-file", requested.clone());
-            assert!(jobs.borrow().is_empty(), "stale notices and invalid choices cannot start reads");
-            assert_eq!(state.native_transfer.source.catalog.as_ref(), Some(&source_catalog));
+            state.choose_named_sqlite_table(
+                tool,
+                Source,
+                old_epoch,
+                "source-file",
+                requested.clone(),
+            );
+            state.choose_named_sqlite_table(
+                tool,
+                Source,
+                epoch,
+                "replaced-file",
+                requested.clone(),
+            );
+            state.choose_named_sqlite_table(
+                tool,
+                Source,
+                epoch,
+                "source-file",
+                choice("source", "absent"),
+            );
+            state.choose_named_sqlite_table(
+                tool,
+                Source,
+                epoch,
+                "source-file",
+                choice("other", "exact.table"),
+            );
+            state.choose_named_sqlite_table(
+                NativeTool::Transfer,
+                Source,
+                epoch,
+                "source-file",
+                requested.clone(),
+            );
+            assert!(
+                jobs.borrow().is_empty(),
+                "stale notices and invalid choices cannot start reads"
+            );
+            assert_eq!(
+                state.native_transfer.source.catalog.as_ref(),
+                Some(&source_catalog)
+            );
 
             let mut rt = Runtime::new(state, mounted_tools, (900.0, 640.0), Env::new(false, 1.0));
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(0.0);
             assert!(jobs.borrow().is_empty(), "mounting the option must not act");
-            let (x, y) = rt.find("native-compare-source-pick-table-exact.table").expect("real Source option");
+            let (x, y) = rt
+                .find("native-compare-source-pick-table-exact.table")
+                .expect("real Source option");
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             rt.frame(0.0);
@@ -145,13 +225,19 @@ mod tests {
             let send_epoch = match (&dispatched[0], tool) {
                 (
                     AdapterJob::ReadSqliteSchemaCatalog {
-                        epoch, side: Source, choice, expected_file: Some(identity),
+                        epoch,
+                        side: Source,
+                        choice,
+                        expected_file: Some(identity),
                     },
                     NativeTool::SchemaDiff,
                 )
                 | (
                     AdapterJob::ReadNamedSqliteTransferTable {
-                        epoch, side: Source, choice, expected_identity: identity,
+                        epoch,
+                        side: Source,
+                        choice,
+                        expected_identity: identity,
                     },
                     NativeTool::SyncPreview,
                 ) => {
@@ -166,13 +252,22 @@ mod tests {
 
             let replacement = catalog(requested, "replaced-file", &["exact.table"]);
             if tool == NativeTool::SchemaDiff {
-                rt.state.native_transfer.schema_catalog_read_completed(send_epoch, Source, Ok(replacement));
+                rt.state.native_transfer.schema_catalog_read_completed(
+                    send_epoch,
+                    Source,
+                    Ok(replacement),
+                );
             } else {
-                rt.state.native_transfer.read_completed(send_epoch, Source, Ok(replacement));
+                rt.state
+                    .native_transfer
+                    .read_completed(send_epoch, Source, Ok(replacement));
             }
             assert!(rt.state.native_transfer.source.catalog.is_none());
             assert!(rt.state.native_transfer.source.error.is_some());
-            assert_eq!(rt.state.native_transfer.target.catalog.as_ref(), Some(&target_catalog));
+            assert_eq!(
+                rt.state.native_transfer.target.catalog.as_ref(),
+                Some(&target_catalog)
+            );
         }
     }
 }

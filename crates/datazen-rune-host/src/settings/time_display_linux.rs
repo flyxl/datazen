@@ -52,7 +52,9 @@ fn open_root(path: &Path) -> Result<File, TimeDisplayRefusal> {
                 {
                     return Err(Unavailable);
                 }
-                root = File::from(openat(&root, name, DIR_FLAGS, Mode::empty()).map_err(|_| Unavailable)?);
+                root = File::from(
+                    openat(&root, name, DIR_FLAGS, Mode::empty()).map_err(|_| Unavailable)?,
+                );
             }
             _ => return Err(Unavailable),
         }
@@ -81,7 +83,11 @@ impl Profile {
         if !owned_profile(&metadata) || fs::read_link(fd_path(&root)).map_err(|_| Stale)? != path {
             return Err(Stale);
         }
-        let profile = Self { path: path.to_path_buf(), root, node: node(&metadata) };
+        let profile = Self {
+            path: path.to_path_buf(),
+            root,
+            node: node(&metadata),
+        };
         profile.ensure_current()?;
         Ok(profile)
     }
@@ -119,21 +125,33 @@ impl Profile {
         self.ensure_current()?;
         let file = if let Some(pinned) = self.pin_leaf()? {
             let identity = Stamp::checked(&pinned)?;
-            let mut read = File::from(open(
-                fd_path(&pinned),
-                OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOATIME | OFlags::CLOEXEC,
-                Mode::empty(),
-            ).map_err(|_| Unavailable)?);
+            let mut read = File::from(
+                open(
+                    fd_path(&pinned),
+                    OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOATIME | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|_| Unavailable)?,
+            );
             if Stamp::checked(&read)? != identity {
                 return Err(Stale);
             }
             let mut bytes = Vec::with_capacity(identity.length as usize);
-            (&mut read).take(CAP + 1).read_to_end(&mut bytes).map_err(|_| Unavailable)?;
+            (&mut read)
+                .take(CAP + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| Unavailable)?;
             if bytes.len() as u64 != identity.length || Stamp::checked(&read)? != identity {
                 return Err(Stale);
             }
             let text = String::from_utf8(bytes).map_err(|_| TimeDisplayRefusal::Malformed)?;
-            SettingsFile { original: Some(Original { text, identity, pinned }) }
+            SettingsFile {
+                original: Some(Original {
+                    text,
+                    identity,
+                    pinned,
+                }),
+            }
         } else {
             SettingsFile { original: None }
         };
@@ -186,7 +204,11 @@ impl Profile {
         self.check_observed(observed)?;
         // Refuse replacing a read-only file by atomic rename, including
         // when the process euid could override the file's permissions.
-        if observed.original.as_ref().is_some_and(|file| file.identity.mode & 0o200 == 0) {
+        if observed
+            .original
+            .as_ref()
+            .is_some_and(|file| file.identity.mode & 0o200 == 0)
+        {
             return Err(Unavailable);
         }
         let pinned_root = fd_path(&self.root);
@@ -194,19 +216,27 @@ impl Profile {
             .prefix(".settings-time-display-")
             .tempfile_in(&pinned_root)
             .map_err(|_| Unavailable)?;
-        stage.write_all(updated.as_bytes()).map_err(|_| Unavailable)?;
+        stage
+            .write_all(updated.as_bytes())
+            .map_err(|_| Unavailable)?;
         if let Some(original) = &observed.original {
             // Open only the already verified inode.
-            let writable = File::from(open(
-                fd_path(&original.pinned),
-                OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                Mode::empty(),
-            ).map_err(|_| Unavailable)?);
+            let writable = File::from(
+                open(
+                    fd_path(&original.pinned),
+                    OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|_| Unavailable)?,
+            );
             if Stamp::checked(&writable)? != original.identity {
                 return Err(Stale);
             }
             let metadata = writable.metadata().map_err(|_| Unavailable)?;
-            stage.as_file().set_permissions(metadata.permissions()).map_err(|_| Unavailable)?;
+            stage
+                .as_file()
+                .set_permissions(metadata.permissions())
+                .map_err(|_| Unavailable)?;
         }
         stage.as_file().sync_all().map_err(|_| Unavailable)?;
 
@@ -244,12 +274,15 @@ impl Profile {
 
 fn verify_stage(root: &File, stage: &tempfile::NamedTempFile) -> Result<(), TimeDisplayRefusal> {
     let name = stage.path().file_name().ok_or(Unavailable)?;
-    let named = File::from(openat(
-        root,
-        name,
-        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    ).map_err(|_| Unavailable)?);
+    let named = File::from(
+        openat(
+            root,
+            name,
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| Unavailable)?,
+    );
     if Stamp::checked(&named)? != Stamp::checked(stage.as_file())? {
         return Err(Stale);
     }

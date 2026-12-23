@@ -196,6 +196,95 @@ function gridCentres(nodes: readonly Node[]): Map<string, { x: number; y: number
   );
 }
 
+function packDisconnectedTables(
+  nodes: readonly Node[],
+  edges: readonly Edge[],
+  options: ErLayoutOptions,
+): Map<string, { x: number; y: number }> {
+  const neighbours = new Map(nodes.map((node) => [node.id, new Set<string>()]));
+  for (const { source, target } of edges) {
+    if (neighbours.has(source) && neighbours.has(target)) {
+      neighbours.get(source)?.add(target);
+      neighbours.get(target)?.add(source);
+    }
+  }
+  const components: { nodes: Node[]; edges: Edge[] }[] = [];
+  const membership = new Map<string, number>();
+  const byName = new Map(nodes.map((node) => [node.id, node]));
+  for (const node of [...nodes].sort(byId)) {
+    if (membership.has(node.id)) continue;
+    const index = components.length;
+    const pending = [node.id];
+    membership.set(node.id, index);
+    const group: Node[] = [];
+    for (const id of pending) {
+      group.push(byName.get(id)!);
+      for (const adjacent of neighbours.get(id) ?? []) {
+        if (membership.has(adjacent)) continue;
+        membership.set(adjacent, index);
+        pending.push(adjacent);
+      }
+    }
+    components.push({ nodes: group, edges: [] });
+  }
+  if (components.length < 8) return layeredCentres(nodes, edges, options);
+
+  for (const edge of edges) {
+    const group = membership.get(edge.source);
+    if (group !== undefined && membership.get(edge.target) === group) {
+      components[group]?.edges.push(edge);
+    }
+  }
+  const down = options.direction === 'TB';
+  const blocks = components.map((component) => {
+    const centres =
+      component.nodes.length === 1
+        ? gridCentres(component.nodes)
+        : layeredCentres(component.nodes, component.edges, options);
+    const points = component.nodes.map((node) => {
+      const size = { x: node.width ?? 0, y: node.height ?? 0 };
+      const centre = centres.get(node.id) ?? { x: size.x / 2, y: size.y / 2 };
+      return {
+        id: node.id,
+        primary: down ? centre.y : centre.x,
+        cross: down ? centre.x : centre.y,
+        halfPrimary: (down ? size.y : size.x) / 2,
+        halfCross: (down ? size.x : size.y) / 2,
+      };
+    });
+    const start = Math.min(...points.map((p) => p.primary - p.halfPrimary));
+    const top = Math.min(...points.map((p) => p.cross - p.halfCross));
+    return {
+      points,
+      start,
+      top,
+      width: Math.max(...points.map((p) => p.primary + p.halfPrimary)) - start,
+      height: Math.max(...points.map((p) => p.cross + p.halfCross)) - top,
+    };
+  });
+  const area = blocks.reduce((sum, b) => sum + (b.width + NODE_SEP) * (b.height + NODE_SEP), 0);
+  const limit = Math.max(...blocks.map((b) => b.width), Math.sqrt(area * 1.6));
+  const centres = new Map<string, { x: number; y: number }>();
+  let primary = 0;
+  let cross = 0;
+  let shelfHeight = 0;
+  for (const block of blocks) {
+    if (primary > 0 && primary + block.width > limit) {
+      primary = 0;
+      cross += shelfHeight + NODE_SEP;
+      shelfHeight = 0;
+    }
+    for (const point of block.points) {
+      const p = ER_LAYOUT_MARGIN + primary + point.primary - block.start;
+      const c = ER_LAYOUT_MARGIN + cross + point.cross - block.top;
+      centres.set(point.id, down ? { x: c, y: p } : { x: p, y: c });
+    }
+    primary += block.width + NODE_SEP;
+    shelfHeight = Math.max(shelfHeight, block.height);
+  }
+  return centres;
+}
+
 /**
  * Position `nodes` and `edges` with a layered layout.
  *
@@ -215,7 +304,7 @@ export function layoutErGraph(
 
   let centres: Map<string, { x: number; y: number }>;
   try {
-    centres = layeredCentres(nodes, edges, options);
+    centres = packDisconnectedTables(nodes, edges, options);
   } catch (error) {
     // `layoutEdges` documents the shapes that used to throw here. Whatever dagre
     // trips over next, a grid is a poor diagram but still a diagram — the ER view

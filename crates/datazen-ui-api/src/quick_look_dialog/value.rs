@@ -6,7 +6,9 @@ const BASE64_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub fn is_blob_type(type_name: &str) -> bool {
-    BLOB_TYPE_KEYWORDS.iter().any(|keyword| type_name.contains(keyword))
+    BLOB_TYPE_KEYWORDS
+        .iter()
+        .any(|keyword| type_name.contains(keyword))
 }
 
 fn js_byte(number: f64) -> u8 {

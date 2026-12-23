@@ -13,9 +13,10 @@ use rune::{Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
-    DataTransferWindow, DataTransferWindowEdits, DataTransferWindowVm, DdlKind, MigrationJobsHydration,
-    STEPS, SqlFileCompression, SqlFileEncoding, TransferDdlPreviewVm, TransferDestinationMode,
-    TransferMode, TransferPreviewVm, TransferWritePlanVm, WizardStep, WriteMode,
+    DataTransferWindow, DataTransferWindowEdits, DataTransferWindowVm, DdlKind,
+    MigrationJobsHydration, SqlFileCompression, SqlFileEncoding, TransferDdlPreviewVm,
+    TransferDestinationMode, TransferMode, TransferPreviewVm, TransferWritePlanVm, WizardStep,
+    WriteMode, STEPS,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -74,7 +75,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         .hydration(s.hydration.clone())
         .build(s, s.dark)
 }
-
 
 fn runtime(probe: Probe, size: (f32, f32)) -> Runtime<Probe> {
     let dark = probe.dark;
@@ -423,7 +423,7 @@ fn preview_step_renders_the_cancel_disposition() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn result_step_renders_the_seam_and_the_blocked_re_review() {
+fn result_step_reuses_the_shared_verdict_panel_and_blocked_re_review() {
     let mut vm = endpoints_vm();
     vm.step = WizardStep::Result;
     vm.job_run.apply_view = Some(datazen_ui::views::TransferApplyJobViewVm {
@@ -440,17 +440,42 @@ fn result_step_renders_the_seam_and_the_blocked_re_review() {
         cancelled: false,
         partial: false,
         replayed: false,
-        error: None,
-        recovery_verdict: None,
+        error: Some("handler stage stopped before its result was saved".to_owned()),
+        recovery_verdict: Some("requireManualReview".to_owned()),
         recovery_resume_through: None,
-        recovery_reason: None,
+        recovery_reason: Some("handlerStageTerminated".to_owned()),
     });
+    vm.job_run.phase = datazen_ui::views::TransferRunPhase::Settled;
+    vm.job_run.cancel_requested = true;
+    vm.job_run.cancel_acknowledged = true;
     let rt = runtime(Probe::new(vm), DESIGN);
-    element(&rt, "data-transfer-result-seam");
+    element(&rt, "data-transfer-result");
+    element(&rt, "data-transfer-job-verdict");
+    element(&rt, "data-transfer-job-recovery-verdict");
+    element(&rt, "data-transfer-job-recovery-reason");
+    element(&rt, "data-transfer-job-error");
+    assert!(!has_key(&rt, "data-transfer-result-seam"));
     element(&rt, "data-transfer-rereview");
     // An unknown outcome is uncertain: the re-review is blocked with the
     // notice (React 1838-1846).
     element(&rt, "data-transfer-rereview-blocked");
+}
+
+#[test]
+fn result_step_routes_the_shared_panel_re_review_action() {
+    let mut vm = endpoints_vm();
+    vm.step = WizardStep::Result;
+    vm.job_run
+        .fail_apply("PlanAlreadyConsumed: re-review this transfer");
+    let mut rt = runtime(Probe::new(vm), DESIGN);
+    element(&rt, "data-transfer-job-failure");
+    let (x, y) = rt
+        .find("data-transfer-job-re-review")
+        .expect("the shared failure notice exposes re-review");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.pressed, vec!["re-review"]);
 }
 
 #[test]
@@ -466,22 +491,23 @@ fn footer_renders_the_step_appropriate_controls() {
     let mut vm = endpoints_vm();
     vm.step = WizardStep::Preview;
     vm.preview = Some(preview_vm());
-    vm.job_run.finish_prepare(datazen_ui::views::TransferPrepareJobViewVm {
-        job_id: "p1".to_owned(),
-        kind: "dataTransferPrepare".to_owned(),
-        state: datazen_ui::views::JobState::Succeeded,
-        effect_outcome: Some("completed".to_owned()),
-        plan_id: "plan-1".to_owned(),
-        plan_digest: "digest-1".to_owned(),
-        plan_version: 1,
-        handler_version: 1,
-        checkpoint_version: 1,
-        selection_revision: 1,
-        expires_at: String::new(),
-        can_execute: true,
-        block_reason: None,
-        review: TransferPreviewVm::default(),
-    });
+    vm.job_run
+        .finish_prepare(datazen_ui::views::TransferPrepareJobViewVm {
+            job_id: "p1".to_owned(),
+            kind: "dataTransferPrepare".to_owned(),
+            state: datazen_ui::views::JobState::Succeeded,
+            effect_outcome: Some("completed".to_owned()),
+            plan_id: "plan-1".to_owned(),
+            plan_digest: "digest-1".to_owned(),
+            plan_version: 1,
+            handler_version: 1,
+            checkpoint_version: 1,
+            selection_revision: 1,
+            expires_at: String::new(),
+            can_execute: true,
+            block_reason: None,
+            review: TransferPreviewVm::default(),
+        });
     let rt = runtime(Probe::new(vm), DESIGN);
     element(&rt, "data-transfer-execute");
     element(&rt, "data-transfer-cancel");

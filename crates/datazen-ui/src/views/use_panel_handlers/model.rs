@@ -160,7 +160,10 @@ pub enum PanelEffect {
     /// Add a new query panel and seed its SQL in the same turn.
     AddSql { panel: PanelVm, sql: String },
     /// Open the query history for a connection, optionally activating a tab.
-    ActivateHistory { panel_id: Option<String>, connection_id: String },
+    ActivateHistory {
+        panel_id: Option<String>,
+        connection_id: String,
+    },
     /// Close the given panel ids (in store order).
     Close { panel_ids: Vec<String> },
     /// Invalidate cached data and reload for a session (tables vs connection).

@@ -20,11 +20,7 @@
 //! [`ArtifactExportState::finish_export`] /
 //! [`ArtifactExportState::fail_export`] on the same state slot.
 //!
-//! This component has no production consumer yet; it will be wired by the
-//! query-view track (React mounts it in
-//! `windows/connection/query/QueryTransactionModals.tsx:425`, keyed by
-//! execution id). Reusable API items carry per-item `#[allow(dead_code)]`
-//! (not a module-wide blanket) until that caller lands.
+//! The result workspace mounts the component for a retained published result.
 //!
 //! ## Keys (prefix defaults to `query-artifact-export`)
 //!
@@ -220,7 +216,7 @@ pub type BeginExportFn<S> = fn(&mut S) -> bool;
 /// Starts the host-owned async export of one artifact id (the
 /// `export_artifact` IPC). Only called after [`BeginExportFn`] allowed it.
 #[allow(dead_code)] // reusable component; wired by the query-view track
-pub type ExportArtifactFn<S> = fn(&mut S, String);
+pub type ExportArtifactFn<S> = fn(&mut S, String, &mut rune::Tx);
 
 /// The export bar. `read_state` and `begin_export` locate the state slot in
 /// the app's `S`; `on_export` is the host's async export starter.
@@ -373,9 +369,9 @@ impl<S: 'static> QueryArtifactExport<S> {
         } else if let Some(on_export) = self.on_export {
             let id = artifact_id.to_owned();
             let begin = self.begin_export;
-            button = button.on_press(move |s: &mut S| {
+            button = button.on_press_tx(move |s: &mut S, tx| {
                 if begin(s) {
-                    on_export(s, id.clone());
+                    on_export(s, id.clone(), tx);
                 }
             });
         }

@@ -12,8 +12,15 @@ const TRIGGER: &str = "settings-log-level-trigger";
 fn runtime(data: &Path) -> Runtime<AppState> {
     let repository = FileConnectionRepository::open(&data.join("connections.json")).unwrap();
     let adapter = LiveAdapter::with_data_dir(Arc::new(repository), data);
-    let mut rt = Runtime::new(start_shared_app_state(Some(Box::new(adapter))), view,
-        (1440.0, 900.0), Env { system_dark: false, scale: 1.0 });
+    let mut rt = Runtime::new(
+        start_shared_app_state(Some(Box::new(adapter))),
+        view,
+        (1440.0, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
     rt.poll = Some(app_poll);
     rt.frame(0.0);
     rt
@@ -21,7 +28,9 @@ fn runtime(data: &Path) -> Runtime<AppState> {
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.settle_all();
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}: missing live hit"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key}: missing live hit"));
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x, y);
@@ -36,7 +45,9 @@ fn page(rt: &mut Runtime<AppState>) {
 }
 
 fn control(rt: &Runtime<AppState>) -> ElementInfo {
-    rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(TRIGGER))
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(TRIGGER))
         .expect("real logging selector")
 }
 
@@ -44,18 +55,31 @@ fn assert_value(rt: &Runtime<AppState>, label: &str) {
     let trigger = control(rt);
     assert_eq!(trigger.role, "combobox");
     assert!(trigger.focusable);
-    assert!(rt.elements().iter().any(|e| !e.exiting
-        && e.path.starts_with(&format!("{}/", trigger.path))
-        && e.text.as_deref() == Some(label)), "selector did not display {label}");
+    assert!(
+        rt.elements().iter().any(|e| !e.exiting
+            && e.path.starts_with(&format!("{}/", trigger.path))
+            && e.text.as_deref() == Some(label)),
+        "selector did not display {label}"
+    );
 }
 
 fn choose(rt: &mut Runtime<AppState>, label: &str) {
     press(rt, TRIGGER);
-    let root = rt.elements().into_iter().find(|e| !e.exiting
-        && e.key.as_deref() == Some("settings-log-level-content")).expect("select opened");
-    let choice = rt.elements().into_iter().find(|e| !e.exiting && e.role == "option"
-        && e.path.starts_with(&format!("{}/", root.path))
-        && e.label.as_deref() == Some(label)).expect("real Log Level option");
+    let root = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("settings-log-level-content"))
+        .expect("select opened");
+    let choice = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            !e.exiting
+                && e.role == "option"
+                && e.path.starts_with(&format!("{}/", root.path))
+                && e.label.as_deref() == Some(label)
+        })
+        .expect("real Log Level option");
     press(rt, &choice.path);
     assert!(rt.find("settings-log-level-content").is_none());
 }
@@ -71,24 +95,42 @@ fn native_log_level_persists_only_its_field_and_reloads_in_a_fresh_adapter() {
     assert_eq!(rt.state.desktop.native_log_level(), Some(LogLevel::Info));
     assert_value(&rt, "Info");
     let field = control(&rt);
-    let content = rt.elements().into_iter()
+    let content = rt
+        .elements()
+        .into_iter()
         .find(|el| !el.exiting && el.key.as_deref() == Some("settings-log-level-row-content"))
         .expect("logging control column");
-    assert_eq!(field.rect, content.rect, "use the complete responsive value column");
+    assert_eq!(
+        field.rect, content.rect,
+        "use the complete responsive value column"
+    );
     assert_eq!(&field.rect[2..], &[496.0, 36.0], "reference 1440px layout");
-    for key in ["settings-log-path-row", "settings-view-logs-button", "data-cleanup-section"] {
-        assert!(rt.find(key).is_none(), "{key} is not a native Logging capability");
+    for key in [
+        "settings-log-path-row",
+        "settings-view-logs-button",
+        "data-cleanup-section",
+    ] {
+        assert!(
+            rt.find(key).is_none(),
+            "{key} is not a native Logging capability"
+        );
     }
     choose(&mut rt, "Debug");
     assert_value(&rt, "Debug");
     let mut expected = original;
     expected["logLevel"] = json!("debug");
-    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), expected);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+        expected
+    );
     drop(rt);
 
     let mut restarted = runtime(profile.path());
     page(&mut restarted);
-    assert_eq!(restarted.state.desktop.native_log_level(), Some(LogLevel::Debug));
+    assert_eq!(
+        restarted.state.desktop.native_log_level(),
+        Some(LogLevel::Debug)
+    );
     assert_value(&restarted, "Debug");
 }
 
@@ -104,17 +146,32 @@ fn light_log_level_popup_tracks_trigger_width_and_escape_does_not_save() {
 
     let check = |rt: &Runtime<AppState>, viewport_width: f32| {
         let trigger = control(rt);
-        let popup = rt.elements().into_iter()
+        let popup = rt
+            .elements()
+            .into_iter()
             .find(|e| !e.exiting && e.key.as_deref() == Some("settings-log-level-content"))
             .expect("Log Level listbox");
         let [x, y, width, height] = trigger.rect;
-        assert!((popup.rect[0] - x).abs() <= 0.5, "left edge follows trigger");
-        assert!((popup.rect[2] - width).abs() <= 0.5, "listbox follows trigger width");
-        assert!((popup.rect[1] - (y + height + 4.0)).abs() <= 0.5, "four point gap under trigger");
-        assert!(popup.rect[0] >= 0.0 && popup.rect[0] + popup.rect[2] <= viewport_width,
-            "listbox stays within a narrowed viewport");
+        assert!(
+            (popup.rect[0] - x).abs() <= 0.5,
+            "left edge follows trigger"
+        );
+        assert!(
+            (popup.rect[2] - width).abs() <= 0.5,
+            "listbox follows trigger width"
+        );
+        assert!(
+            (popup.rect[1] - (y + height + 4.0)).abs() <= 0.5,
+            "four point gap under trigger"
+        );
+        assert!(
+            popup.rect[0] >= 0.0 && popup.rect[0] + popup.rect[2] <= viewport_width,
+            "listbox stays within a narrowed viewport"
+        );
         let list_prefix = format!("{}/", popup.path);
-        let labels: Vec<_> = rt.elements().into_iter()
+        let labels: Vec<_> = rt
+            .elements()
+            .into_iter()
             .filter(|e| !e.exiting && e.role == "option" && e.path.starts_with(&list_prefix))
             .filter_map(|e| e.label)
             .collect();
@@ -127,9 +184,15 @@ fn light_log_level_popup_tracks_trigger_width_and_escape_does_not_save() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
-    assert!(check(&rt, 780.0) < wide, "resize does not leave a stale popup width");
+    assert!(
+        check(&rt, 780.0) < wide,
+        "resize does not leave a stale popup width"
+    );
 
-    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(rt.find("settings-log-level-content").is_none());
@@ -177,17 +240,32 @@ fn normal_native_process_uses_the_profile_level_on_stderr_without_a_gui_fixture(
     // from starting a renderer. No production test argument or probe path.
     fs::write(&connections, "{ unreadable").unwrap();
     for (level, expect_debug) in [("warn", false), ("debug", true)] {
-        fs::write(&settings, serde_json::to_vec(&json!({"logLevel": level})).unwrap()).unwrap();
+        fs::write(
+            &settings,
+            serde_json::to_vec(&json!({"logLevel": level})).unwrap(),
+        )
+        .unwrap();
         let run = Command::new(env!("CARGO_BIN_EXE_datazen-native"))
             .env_remove("RUST_LOG")
             .env("DATAZEN_NATIVE_CONNECTIONS", &connections)
-            .output().expect("normal native binary launch");
+            .output()
+            .expect("normal native binary launch");
         assert_eq!(run.status.code(), Some(1));
         assert!(run.stdout.is_empty());
         let stderr = String::from_utf8(run.stderr).unwrap();
-        assert!(stderr.contains("the connection store did not open"), "{stderr}");
-        assert_eq!(stderr.contains("Opening the native profile"), expect_debug, "{stderr}");
-        assert!(!stderr.contains("Native GUI is starting"), "did not start the GUI");
+        assert!(
+            stderr.contains("the connection store did not open"),
+            "{stderr}"
+        );
+        assert_eq!(
+            stderr.contains("Opening the native profile"),
+            expect_debug,
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains("Native GUI is starting"),
+            "did not start the GUI"
+        );
     }
 }
 
@@ -202,11 +280,21 @@ fn mounted_log_level_save_preserves_latest_peer_preference_and_restarts() {
     page(&mut rt);
     assert_value(&rt, "Info");
     press(&mut rt, TRIGGER);
-    let menu = rt.elements().into_iter().find(|e| !e.exiting
-        && e.key.as_deref() == Some("settings-log-level-content")).expect("select opened");
-    let choice = rt.elements().into_iter().find(|e| !e.exiting && e.role == "option"
-        && e.path.starts_with(&format!("{}/", menu.path))
-        && e.label.as_deref() == Some("Debug")).expect("real Debug option");
+    let menu = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("settings-log-level-content"))
+        .expect("select opened");
+    let choice = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            !e.exiting
+                && e.role == "option"
+                && e.path.starts_with(&format!("{}/", menu.path))
+                && e.label.as_deref() == Some("Debug")
+        })
+        .expect("real Debug option");
 
     let mut latest = original;
     latest["ui"]["tablePageSize"] = json!(50);
@@ -218,13 +306,19 @@ fn mounted_log_level_save_preserves_latest_peer_preference_and_restarts() {
     press(&mut rt, &choice.path);
     assert_value(&rt, "Debug");
     latest["logLevel"] = json!("debug");
-    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+        latest
+    );
     drop(rt);
 
     let mut reopened = runtime(profile.path());
     page(&mut reopened);
     assert_value(&reopened, "Debug");
-    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), latest);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+        latest
+    );
 }
 
 #[test]
@@ -236,7 +330,11 @@ fn mounted_native_logging_unreadable_has_status_without_file_or_level_actions() 
         let mut rt = runtime(profile.path());
         page(&mut rt);
         assert!(rt.find("settings-logging-unavailable").is_some());
-        for key in [TRIGGER, "settings-log-path-row", "settings-view-logs-button"] {
+        for key in [
+            TRIGGER,
+            "settings-log-path-row",
+            "settings-view-logs-button",
+        ] {
             assert!(rt.find(key).is_none(), "{key} must not appear");
         }
         assert_eq!(fs::read(&path).unwrap(), malformed);

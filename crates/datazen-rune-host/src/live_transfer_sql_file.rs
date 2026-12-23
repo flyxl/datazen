@@ -27,9 +27,8 @@ use datazen_driver_api::{
 };
 use datazen_ui_api::native_transfer::{
     NativeSqlFileCompression, NativeSqlFileDestination, NativeSqlFileEncoding, NativeSqlFileMode,
-    NativeSqlFileReview, NativeSqlFileTableMapping, NativeSqlFileTransferRequest,
-    NativeSqlFileWriteMode, TransferEndpoint,
-    NativeSqlFileTableReview,
+    NativeSqlFileReview, NativeSqlFileTableMapping, NativeSqlFileTableReview,
+    NativeSqlFileTransferRequest, NativeSqlFileWriteMode, TransferEndpoint, TransferSide,
 };
 use sha2::{Digest, Sha256};
 
@@ -212,7 +211,9 @@ async fn open_source(
     destination: &Path,
 ) -> Result<Source, String> {
     if picked.sql_scope.is_some() {
-        let connection = super::live_sql_transfer::Side::load(service, registry, picked).await?;
+        let connection =
+            super::live_sql_transfer::Side::load(service, registry, picked, TransferSide::Source)
+                .await?;
         let handle = connection.open(picked, true).await?;
         return Ok(Source {
             driver: Arc::clone(&connection.driver),
@@ -353,7 +354,9 @@ async fn prepare(
     };
     sql_file::validate_target_dialect_job(&job).map_err(|error| error.to_string())?;
     for mapping in &job.tables {
-        let schema = schemas.get(&mapping.source_table).ok_or("Source table structure is unavailable.")?;
+        let schema = schemas
+            .get(&mapping.source_table)
+            .ok_or("Source table structure is unavailable.")?;
         super::live_transfer_scope::validate(mapping, schema, driver)?;
     }
 
@@ -624,25 +627,40 @@ pub(super) async fn review(
         let mut plan = prepare(registry, &source, &request, &destination).await?;
         if plan.job.mode != TransferMode::Structure {
             for mapping in &plan.job.tables {
-                let schema = plan.schemas.get(&mapping.source_table).ok_or("Source table structure is unavailable.")?;
+                let schema = plan
+                    .schemas
+                    .get(&mapping.source_table)
+                    .ok_or("Source table structure is unavailable.")?;
                 let driver = source.driver.as_ref();
                 let scope = super::live_transfer_scope::validate(mapping, schema, driver)?;
-                let approximate = plan.inspected.iter().find(|table| table.source_table == mapping.source_table)
+                let approximate = plan
+                    .inspected
+                    .iter()
+                    .find(|table| table.source_table == mapping.source_table)
                     .and_then(|table| table.source_row_count);
-                let source_selection = super::live_transfer_scope::summarize(driver, &source.handle,
-                    &plan.job.source, mapping, scope, approximate).await?;
+                let source_selection = super::live_transfer_scope::summarize(
+                    driver,
+                    &source.handle,
+                    &plan.job.source,
+                    mapping,
+                    scope,
+                    approximate,
+                )
+                .await?;
                 plan.review.tables.push(NativeSqlFileTableReview {
                     source_table: mapping.source_table.clone(),
                     target_table: mapping.target_table.clone(),
                     source_selection,
                 });
             }
-            plan.review.estimated_rows = plan.review.tables.iter().try_fold(0_u64, |total, table| {
-                total.checked_add(table.source_selection.estimated_rows?)
-            });
+            plan.review.estimated_rows =
+                plan.review.tables.iter().try_fold(0_u64, |total, table| {
+                    total.checked_add(table.source_selection.estimated_rows?)
+                });
         }
         Ok(plan.review)
-    }.await;
+    }
+    .await;
     let _ = source.driver.disconnect(source.handle).await;
     result
 }
@@ -750,6 +768,9 @@ pub(super) async fn run(
         }
         .to_owned(),
         error_summary: result.as_ref().err().cloned(),
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     };
     if history.save_migration_run(&record).await.is_err() {
         tracing::warn!(run_id = %record.id, "Could not save terminal SQL file transfer history");

@@ -125,6 +125,7 @@ pub struct QueryExecutionStatusVm {
 pub struct QueryExecutionStatus<S: 'static> {
     vm: QueryExecutionStatusVm,
     show_cancel: bool,
+    stop_key: &'static str,
     on_cancel: Option<Rc<dyn Fn(&mut S) + 'static>>,
 }
 
@@ -141,6 +142,7 @@ impl<S: 'static> QueryExecutionStatus<S> {
         Self {
             vm: QueryExecutionStatusVm::default(),
             show_cancel: true,
+            stop_key: "editor-stop-button",
             on_cancel: None,
         }
     }
@@ -156,6 +158,13 @@ impl<S: 'static> QueryExecutionStatus<S> {
     #[allow(dead_code)] // wired with the editor host task
     pub fn show_cancel(mut self, show: bool) -> Self {
         self.show_cancel = show;
+        self
+    }
+
+    /// Preserve a host-specific key when the same status control has an
+    /// established native automation contract.
+    pub fn stop_key(mut self, key: &'static str) -> Self {
+        self.stop_key = key;
         self
     }
 
@@ -268,11 +277,11 @@ impl<S: 'static> QueryExecutionStatus<S> {
         };
 
         let mut button = row()
-            .key("editor-stop-button")
+            .key(self.stop_key)
             .role("button")
             .gap(4.0)
             .px(6.0)
-            .py(2.0)
+            .py(4.0)
             .radius(k.radius.sm)
             .items_center()
             // React's `disabled:opacity-50` on an inert control.
@@ -284,9 +293,7 @@ impl<S: 'static> QueryExecutionStatus<S> {
         }
         if can_cancel {
             // A disabled control is not focusable and has no press path.
-            button = button
-                .focusable(true)
-                .focus_ring(2.0, 2.0, c.border_focus);
+            button = button.focusable(true).focus_ring(2.0, 2.0, c.border_focus);
             if let Some(on_cancel) = &self.on_cancel {
                 let on_cancel = Rc::clone(on_cancel);
                 button = button.on_press(move |s: &mut S| on_cancel(s));
@@ -299,11 +306,6 @@ impl<S: 'static> QueryExecutionStatus<S> {
                     .key("editor-stop-button-icon")
                     .color(c.danger.fg),
             )
-            .child(
-                text(label)
-                    .key("label")
-                    .font(k.ty.small)
-                    .color(c.danger.fg),
-            )
+            .child(text(label).key("label").font(k.ty.small).color(c.danger.fg))
     }
 }

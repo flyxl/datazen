@@ -119,7 +119,9 @@ mod tests {
         };
         assert_eq!(extract_host_error_message(&error), "Error:   ");
         assert_eq!(
-            extract_host_error_message(&HostError::Object { message: Some("   ".to_owned()) }),
+            extract_host_error_message(&HostError::Object {
+                message: Some("   ".to_owned())
+            }),
             "[object Object]"
         );
         assert_eq!(

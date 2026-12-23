@@ -138,51 +138,53 @@ impl<'a, S: 'static> FilterTokenInput<'a, S> {
             .disabled(self.disabled);
         if !self.disabled {
             let tokens = self.tokens.clone();
-            field = field.on_edit(bind).on_key(
-                move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| match event.key {
-                    Key::Enter => {
-                        let token = bind(s).text.trim().to_owned();
-                        if token.is_empty() {
-                            return true;
+            field = field
+                .on_edit(bind)
+                .on_key(
+                    move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| match event.key {
+                        Key::Enter => {
+                            let token = bind(s).text.trim().to_owned();
+                            if token.is_empty() {
+                                return true;
+                            }
+                            bind(s).replace_text(String::new());
+                            let mut next = tokens.clone();
+                            next.push(token);
+                            if let Some(commit) = &commit {
+                                commit(s, next);
+                            }
+                            if let Some(complete) = &complete {
+                                complete(s);
+                            }
+                            true
                         }
-                        bind(s).replace_text(String::new());
-                        let mut next = tokens.clone();
-                        next.push(token);
-                        if let Some(commit) = &commit {
-                            commit(s, next);
+                        Key::Text(ref value) if value.as_str() == "," => {
+                            let token = bind(s).text.trim().to_owned();
+                            if token.is_empty() {
+                                return true;
+                            }
+                            bind(s).replace_text(String::new());
+                            let mut next = tokens.clone();
+                            next.push(token);
+                            if let Some(commit) = &commit {
+                                commit(s, next);
+                            }
+                            true
                         }
-                        if let Some(complete) = &complete {
-                            complete(s);
+                        Key::Backspace if bind(s).text.is_empty() => {
+                            if tokens.is_empty() {
+                                return false;
+                            }
+                            let mut next = tokens.clone();
+                            next.pop();
+                            if let Some(commit) = &commit {
+                                commit(s, next);
+                            }
+                            true
                         }
-                        true
-                    }
-                    Key::Text(ref value) if value.as_str() == "," => {
-                        let token = bind(s).text.trim().to_owned();
-                        if token.is_empty() {
-                            return true;
-                        }
-                        bind(s).replace_text(String::new());
-                        let mut next = tokens.clone();
-                        next.push(token);
-                        if let Some(commit) = &commit {
-                            commit(s, next);
-                        }
-                        true
-                    }
-                    Key::Backspace if bind(s).text.is_empty() => {
-                        if tokens.is_empty() {
-                            return false;
-                        }
-                        let mut next = tokens.clone();
-                        next.pop();
-                        if let Some(commit) = &commit {
-                            commit(s, next);
-                        }
-                        true
-                    }
-                    _ => false,
-                },
-            );
+                        _ => false,
+                    },
+                );
         }
         list.child(
             row()
@@ -247,5 +249,8 @@ fn chip<S: 'static>(
         )
         .child(remove)
         .child(el().key(format!("filter-token-{position}")).a11y_hidden())
-        .child(el().key(format!("filter-token-remove-{position}")).a11y_hidden())
+        .child(
+            el().key(format!("filter-token-remove-{position}"))
+                .a11y_hidden(),
+        )
 }

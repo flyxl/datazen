@@ -10,8 +10,16 @@ pub enum ScopeResult {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Reviewed { nonce: Option<Nonce>, cutoff_utc: Option<String>, query_count: u64, workflow_count: u64 },
-    Completed { query: ScopeResult, workflow: ScopeResult },
+    Reviewed {
+        nonce: Option<Nonce>,
+        cutoff_utc: Option<String>,
+        query_count: u64,
+        workflow_count: u64,
+    },
+    Completed {
+        query: ScopeResult,
+        workflow: ScopeResult,
+    },
     Canceled,
 }
 

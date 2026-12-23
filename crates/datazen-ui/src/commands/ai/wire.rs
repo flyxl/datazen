@@ -4,7 +4,7 @@
 //! `undefined` keys dropped).
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 // ---- the request envelope -----------------------------------------------------
 
@@ -34,7 +34,11 @@ pub struct AiRequest {
 impl AiRequest {
     /// A plain (non-stub-capturable) legacy call.
     pub fn native(command: &'static str, value: Value) -> Self {
-        Self { command, value, stub: E2eStubPolicy::NativeOnly }
+        Self {
+            command,
+            value,
+            stub: E2eStubPolicy::NativeOnly,
+        }
     }
 }
 
@@ -45,7 +49,9 @@ pub const GENERATE_SQL_COMMAND: &str = "ai_generate_sql";
 
 // ---- the prompt vocabulary (ai.ts's own exported types) ------------------------
 
-pub use datazen_ui_api::native_prompts::{PromptInfo, PromptOverrideEntry, PromptScenario, PromptSource};
+pub use datazen_ui_api::native_prompts::{
+    PromptInfo, PromptOverrideEntry, PromptScenario, PromptSource,
+};
 
 // ---- the stream event payloads -------------------------------------------------
 
@@ -306,7 +312,10 @@ pub struct DiagnoseErrorParams {
 
 /// `diagnoseError(params)` → `ai_diagnose_error`.
 pub fn diagnose_error_request(params: &DiagnoseErrorParams) -> AiRequest {
-    AiRequest::native("ai_diagnose_error", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_diagnose_error",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 /// `analyzeExplain`'s param bag.
@@ -322,7 +331,10 @@ pub struct AnalyzeExplainParams {
 
 /// `analyzeExplain(params)` → `ai_analyze_explain`.
 pub fn analyze_explain_request(params: &AnalyzeExplainParams) -> AiRequest {
-    AiRequest::native("ai_analyze_explain", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_analyze_explain",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 /// `chat`'s param bag — the non-scalar members (`messages`, `targetClaim`,
@@ -383,7 +395,10 @@ pub fn chat_request(params: &ChatParams) -> AiRequest {
 
 /// `connectionNotesGet(connectionId)` → `ai_connection_notes_get`.
 pub fn connection_notes_get_request(connection_id: &str) -> AiRequest {
-    AiRequest::native("ai_connection_notes_get", json!({ "connectionId": connection_id }))
+    AiRequest::native(
+        "ai_connection_notes_get",
+        json!({ "connectionId": connection_id }),
+    )
 }
 
 /// `connectionNotesSet(connectionId, content)` → `ai_connection_notes_set`.
@@ -396,7 +411,10 @@ pub fn connection_notes_set_request(connection_id: &str, content: &str) -> AiReq
 
 /// `connectionContextCounts(connectionId)` → `ai_connection_context_counts`.
 pub fn connection_context_counts_request(connection_id: &str) -> AiRequest {
-    AiRequest::native("ai_connection_context_counts", json!({ "connectionId": connection_id }))
+    AiRequest::native(
+        "ai_connection_context_counts",
+        json!({ "connectionId": connection_id }),
+    )
 }
 
 /// `parseFilter`'s param bag.
@@ -412,7 +430,10 @@ pub struct ParseFilterParams {
 
 /// `parseFilter(params)` → `ai_parse_filter`.
 pub fn parse_filter_request(params: &ParseFilterParams) -> AiRequest {
-    AiRequest::native("ai_parse_filter", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_parse_filter",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 // ---- the write face --------------------------------------------------------------
@@ -431,7 +452,10 @@ pub struct ProposeWriteParams {
 
 /// `aiProposeWrite(params)` → `ai_propose_write`.
 pub fn ai_propose_write_request(params: &ProposeWriteParams) -> AiRequest {
-    AiRequest::native("ai_propose_write", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_propose_write",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 /// `aiApplyWrite`'s param bag.
@@ -447,7 +471,10 @@ pub struct ApplyWriteParams {
 
 /// `aiApplyWrite(params)` → `ai_apply_write`.
 pub fn ai_apply_write_request(params: &ApplyWriteParams) -> AiRequest {
-    AiRequest::native("ai_apply_write", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_apply_write",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 /// `aiDenyWrite(proposalId)` → `ai_deny_write`.
@@ -472,7 +499,10 @@ pub struct GenerateSchemaDocParams {
 
 /// `generateSchemaDoc(params)` → `ai_generate_schema_doc`.
 pub fn generate_schema_doc_request(params: &GenerateSchemaDocParams) -> AiRequest {
-    AiRequest::native("ai_generate_schema_doc", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_generate_schema_doc",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 /// `diagnoseConnection`'s param bag.
@@ -486,7 +516,10 @@ pub struct DiagnoseConnectionParams {
 
 /// `diagnoseConnection(params)` → `ai_diagnose_connection`.
 pub fn diagnose_connection_request(params: &DiagnoseConnectionParams) -> AiRequest {
-    AiRequest::native("ai_diagnose_connection", serde_json::to_value(params).unwrap_or_default())
+    AiRequest::native(
+        "ai_diagnose_connection",
+        serde_json::to_value(params).unwrap_or_default(),
+    )
 }
 
 /// `analyzeQueries({ dbSessionId? })` → `ai_analyze_queries`; the params

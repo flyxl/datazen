@@ -1,6 +1,22 @@
 use super::*;
 use crate::testing::{app_state_test_support::TestAppState, mock_driver::MockDriverOptions};
 
+#[test]
+fn approval_message_names_the_requested_schema() {
+    let message =
+        session_approval_message("acme.billing", "prod-postgres", "ledger", Some("finance"));
+
+    assert!(message.contains("acme.billing"));
+    assert!(message.contains("prod-postgres / ledger / schema finance"));
+}
+
+#[test]
+fn approval_message_names_the_default_schema_when_omitted() {
+    let message = session_approval_message("acme.billing", "prod-postgres", "ledger", None);
+
+    assert!(message.contains("prod-postgres / ledger / schema default"));
+}
+
 async fn instance(test: &TestAppState) -> Arc<Instance> {
     let adapter = test.state.platform_require().unwrap().clone();
     let identity = adapter.identity();

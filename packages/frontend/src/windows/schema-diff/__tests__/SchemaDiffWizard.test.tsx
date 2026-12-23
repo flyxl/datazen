@@ -26,7 +26,11 @@ const state = vi.hoisted(() => ({
     sourceSchema: '',
     targetSchema: '',
     sourceDatabases: ['source'],
+    sourceSession: { connectionId: 'src', database: 'source', dbSessionId: 'source-session' },
+    restoreSourceScope: vi.fn(),
+    restoreTargetScope: vi.fn(),
     targetDatabases: ['target'],
+    targetSession: { connectionId: 'tgt', database: 'target', dbSessionId: 'target-session' },
     sourceSchemas: [],
     targetSchemas: [],
     connOptions: [],
@@ -548,6 +552,20 @@ describe('complete schema migration wizard journeys', () => {
     fireEvent.change(text, { target: { value: '{"version":1}' } });
     fireEvent.click(screen.getByTestId('schema-diff-import-config-confirm'));
     await screen.findByText('schemaDiff.invalidConfig');
+    fireEvent.change(text, {
+      target: {
+        value: JSON.stringify({
+          version: 2,
+          sourceConnectionId: 'src',
+          targetConnectionId: 'tgt',
+          sourceDatabase: 'unavailable_scope',
+          tables: ['users'],
+        }),
+      },
+    });
+    fireEvent.click(screen.getByTestId('schema-diff-import-config-confirm'));
+    await screen.findByText('schemaDiff.invalidConfig');
+    expect(state.endpoints.restoreSourceScope).not.toHaveBeenCalled();
     const duplicateRoutine = {
       kind: 'function',
       schema: 'public',
@@ -646,6 +664,8 @@ describe('complete schema migration wizard journeys', () => {
     const exportedText = vi.mocked(fileCommands.saveTextWithDialog).mock.calls[0]?.[0];
     const exported = JSON.parse(exportedText ?? '{}');
     expect(exported).toMatchObject({
+      sourceDatabase: 'source',
+      targetDatabase: 'target',
       sourceObjects: [
         {
           kind: 'function',

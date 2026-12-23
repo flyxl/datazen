@@ -1,22 +1,19 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use rune::{col, text, El, FileDialogOptions, Tx};
+use rune::{col, El, Tx};
 
 use crate::components::chart::{
-    axis_configurator::{AxisConfigurator, AxisRecommendation},
-    chart_canvas::{
-        AggregationType, ChartConfig, ChartField, ChartSort, ChartValue, InferredFieldType,
-    },
+    axis_configurator::AxisConfigurator,
+    chart_canvas::{AggregationType, ChartConfig, ChartSort},
     chart_toolbar::ExportFormat,
     chart_view::{
-        render_config, sync_config, ChartPipeline, ChartRecommendation, ChartView, ColumnInfo,
-        StatementCell, StatementResult, TransformResult, MAX_CHART_ROWS,
+        sync_config, ChartPipeline, ChartView, ColumnInfo, StatementCell, StatementResult,
+        MAX_CHART_ROWS,
     },
-    transform::transform_data,
+    native_export::{prepare, save_destination, settle, ChartExportStatus},
+    native_pipeline::NativeChartPipeline,
 };
 use crate::{data_grid::DataGrid, types::ResultView, AppState};
-
-use crate::support::{chart_field_inference as inference, chart_recommend::recommend_chart};
 
 #[derive(Debug, Default)]
 pub(crate) struct ChartState {
@@ -35,20 +32,6 @@ impl ChartState {
         self.expanded = false;
         self.export_open = false;
         self.axis_open.clear();
-    }
-}
-
-#[derive(Debug)]
-enum ChartExportStatus {
-    ChoosingFile,
-    Saving,
-    Saved,
-    Failed(String),
-}
-
-impl ChartExportStatus {
-    fn busy(&self) -> bool {
-        matches!(self, Self::ChoosingFile | Self::Saving)
     }
 }
 
@@ -92,83 +75,14 @@ fn statement(grid: &DataGrid, max_rows: usize) -> StatementResult {
 }
 
 pub(crate) fn available(grid: &DataGrid) -> bool {
-    grid.total_rows() > 0 && inference::is_chartable_result(&inference_input(&statement(grid, 50)))
-}
-
-fn inference_input(result: &StatementResult) -> inference::ChartResult {
-    inference::ChartResult {
-        columns: result
-            .columns
-            .iter()
-            .map(|column| inference::ChartColumn {
-                name: column.name.clone(),
-                data_type: column.data_type.clone(),
-            })
-            .collect(),
-        rows: result
-            .rows
-            .iter()
-            .take(50)
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match cell {
-                        StatementCell::Text(value) => inference::ChartValue::String(value.clone()),
-                        StatementCell::Number(value) => inference::ChartValue::Number(*value),
-                        StatementCell::Bool(value) => inference::ChartValue::Bool(*value),
-                        StatementCell::Null => inference::ChartValue::Null,
-                        StatementCell::NonScalar => inference::ChartValue::Object,
-                    })
-                    .collect()
-            })
-            .collect(),
-    }
-}
-
-struct QueryChartPipeline(Vec<inference::ChartField>);
-
-impl ChartPipeline for QueryChartPipeline {
-    fn infer_fields(&self, _: &StatementResult) -> Vec<ChartField> {
-        self.0
-            .iter()
-            .map(|field| ChartField {
-                name: field.name.clone(),
-                data_type: field.data_type.clone(),
-                inferred_type: match field.inferred_type {
-                    inference::InferredFieldType::Numeric => InferredFieldType::Numeric,
-                    inference::InferredFieldType::Datetime => InferredFieldType::Datetime,
-                    inference::InferredFieldType::Categorical => InferredFieldType::Categorical,
-                    inference::InferredFieldType::Boolean => InferredFieldType::Boolean,
-                    inference::InferredFieldType::Unknown => InferredFieldType::Unknown,
-                },
-                distinct_count: Some(field.distinct_count as u64),
-                sample_values: field
-                    .sample_values
-                    .iter()
-                    .cloned()
-                    .map(ChartValue::Text)
-                    .collect(),
-            })
-            .collect()
-    }
-
-    fn recommend(&self, _: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {
-        let rec = recommend_chart(&self.0, row_count)?;
-        Some(ChartRecommendation {
-            chart_type: rec.chart_type,
-            x_axis: rec.xAxis,
-            y_axes: rec.yAxes,
-            group_by: rec.group_by,
-            aggregation: rec.aggregation,
-        })
-    }
-
-    fn transform(&self, result: &StatementResult, config: &ChartConfig) -> TransformResult {
-        transform_data(result, config)
-    }
+    grid.total_rows() > 0 && NativeChartPipeline::is_chartable(&statement(grid, 50))
 }
 
 pub(crate) fn build(
-    state: &AppState, grid: &DataGrid, dark: bool, layer: &mut Vec<El>,
+    state: &AppState,
+    grid: &DataGrid,
+    dark: bool,
+    layer: &mut Vec<El>,
 ) -> (El, Option<El>) {
     let id = state.selected_query_result;
     let tab = state
@@ -178,13 +92,10 @@ pub(crate) fn build(
     let defaults = ChartState::default();
     let chart = tab.map_or(&defaults, |tab| &tab.chart);
     let result = statement(grid, MAX_CHART_ROWS);
-    let pipeline = QueryChartPipeline(inference::infer_all_fields(&inference_input(&result)));
+    let pipeline = NativeChartPipeline::new(&result);
     let fields = pipeline.infer_fields(&result);
     let recommendation = pipeline.recommend(&fields, grid.total_rows() as usize);
-    let axis_recommendation =
-        recommend_chart(&pipeline.0, grid.total_rows() as usize).map(|rec| AxisRecommendation {
-            reason: rec.reason.to_owned(),
-        });
+    let axis_recommendation = pipeline.axis_recommendation(grid.total_rows() as usize);
     let config = sync_config(chart.config.as_ref(), recommendation.as_ref(), &fields).config;
     let renderers = {
         let mut current = state.query_chart_renderers.borrow_mut();
@@ -240,23 +151,16 @@ pub(crate) fn build(
                 return;
             }
             chart.export_open = false;
-            let transform = transform_data(&export_result, &export_config);
-            let render = render_config(&export_config, &transform.series_keys);
-            let configs = if is_split {
-                export_config
-                    .y_axes
-                    .iter()
-                    .map(|key| ChartConfig {
-                        y_axes: vec![key.clone()],
-                        ..render.clone()
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                vec![render]
-            };
-            let svg = width_and_height
-                .and_then(|size| export_renderers.export_svg(&configs, &transform.data, dark, size))
-                .filter(|svg| svg.len() <= 16 * 1024 * 1024);
+            let svg = width_and_height.and_then(|size| {
+                prepare(
+                    &export_renderers,
+                    &export_result,
+                    &export_config,
+                    is_split,
+                    dark,
+                    size,
+                )
+            });
             if let Some(svg) = svg {
                 chart.export = Some(ChartExportStatus::ChoosingFile);
                 choose_export_path(tx, id, format, svg);
@@ -338,84 +242,36 @@ pub(crate) fn build(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .children(export_status(chart, dark))
+        .children(chart.export.as_ref().and_then(|status| status.view(dark)))
         .child(body);
     (surface, action)
 }
 
-fn export_status(chart: &ChartState, dark: bool) -> Option<El> {
-    let (key, message) = match chart.export.as_ref()? {
-        ChartExportStatus::ChoosingFile => return None,
-        ChartExportStatus::Saving => (
-            "chart-export-saving",
-            crate::i18n::t("export.exporting").to_owned(),
-        ),
-        ChartExportStatus::Saved => (
-            "chart-export-saved",
-            crate::i18n::t("export.success").to_owned(),
-        ),
-        ChartExportStatus::Failed(error) => ("chart-export-error", error.clone()),
-    };
-    let kit = crate::ui::kit::kit(dark);
-    Some(
-        text(message)
-            .font(kit.ty.text_xsmall)
-            .color(kit.c.text_muted)
-            .role("status")
-            .key(key),
-    )
-}
-
 fn choose_export_path(tx: &mut Tx, id: u32, format: ExportFormat, svg: String) {
-    let png = format == ExportFormat::Png;
-    let extension = if png { "png" } else { "svg" };
-    let name = format!(
-        "chart-{}.{extension}",
-        chrono::Utc::now().timestamp_millis()
-    );
-    let picker = FileDialogOptions {
-        title: crate::i18n::t("export.export").into(),
-        file_name: Some(name),
-        ..Default::default()
-    }
-    .filter(format.menu_label(), &[extension]);
-    tx.save_file(picker, move |state: &mut AppState, result, _| {
-        let Some(chart) = active_chart(state, id) else {
-            if let Some(tab) = state.retained_query_result_mut(id) {
-                tab.chart.export = None;
-            }
-            return;
-        };
-        if !matches!(chart.export, Some(ChartExportStatus::ChoosingFile)) {
-            return;
-        }
-        let status = match result {
-            Ok(Some(destination)) => {
-                if state
-                    .desktop
-                    .begin_job(datazen_ui_api::AdapterJob::SaveNativeChart {
-                        result_id: id,
-                        png,
-                        svg,
-                        destination,
-                    })
-                {
-                    Some(ChartExportStatus::Saving)
-                } else {
-                    Some(ChartExportStatus::Failed(
-                        "The chart export did not start.".into(),
-                    ))
+    tx.save_file(
+        save_destination(format),
+        move |state: &mut AppState, result, _| {
+            let Some(chart) = active_chart(state, id) else {
+                if let Some(tab) = state.retained_query_result_mut(id) {
+                    tab.chart.export = None;
                 }
+                return;
+            };
+            if !matches!(chart.export, Some(ChartExportStatus::ChoosingFile)) {
+                return;
             }
-            Ok(None) => None,
-            Err(_) => Some(ChartExportStatus::Failed(
-                "The file picker was unavailable.".into(),
-            )),
-        };
-        if let Some(chart) = active_chart(state, id) {
-            chart.export = status;
-        }
-    });
+            let status = settle(
+                state,
+                datazen_ui_api::NativeChartExportOwner::Query(id),
+                format,
+                svg,
+                result,
+            );
+            if let Some(chart) = active_chart(state, id) {
+                chart.export = status;
+            }
+        },
+    );
 }
 
 pub(crate) fn finish_export(state: &mut AppState, id: u32, result: Result<(), String>) {

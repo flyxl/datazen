@@ -33,8 +33,8 @@ use datazen_driver_api::resource::{
     ResourceError, ResourceHandle, ResultSink,
 };
 use datazen_driver_api::session::{
-    CompletionStatus, EffectOutcome, ExecutionCompletion, ResourceHealth, SessionContext,
-    SessionHandleKind, SessionHandleRef, TransactionObservation, TransactionState,
+    CompletionStatus, EffectOutcome, ExecutionCompletion, ExecutionErrorCode, ResourceHealth,
+    SessionContext, SessionHandleKind, SessionHandleRef, TransactionObservation, TransactionState,
 };
 use datazen_driver_api::{ConnectionHandle, DriverError};
 use sqlx::PgPool;
@@ -578,6 +578,9 @@ impl PostgresResourceProvider {
                     | "execute"
                     | "explain"
                     | "get_table_schema"
+                    // The shared privilege catalog command calls `query`, whose
+                    // PostgreSQL implementation honors this retained session.
+                    | "list_privileges"
                     | "backup_dump"
             )
         {
@@ -608,6 +611,7 @@ impl PostgresResourceProvider {
         // The pre-execution state is a snapshot, deliberately: what the caller
         // sees as "before" is what was true when the statement was sent.
         let context_before = self.context_of(resource).await?;
+        let mut completion_status = CompletionStatus::Succeeded;
         let statement_results = if call.command == "backup_dump" {
             self.driver
                 .retained_backup(&resource.connection, execution_id, &call.input, sink)
@@ -633,17 +637,25 @@ impl PostgresResourceProvider {
                     if call.input.get("limit").is_some() {
                         return Err(DriverError::InvalidConfig(
                             "Specify a fetch limit or a publication limit, not both".into(),
-                        ).into());
+                        )
+                        .into());
                     }
                     // The Rune UI allows at most 10,000 visible rows plus one
                     // extra proof row. Reject malformed/oversized budgets.
-                    let rows = value.as_u64().filter(|n| (1..=10_001).contains(n))
-                        .ok_or_else(|| DriverError::InvalidConfig(
-                            "Published row limit must be 1..=10001".into(),
-                        ))?;
+                    let rows = value
+                        .as_u64()
+                        .filter(|n| (1..=10_001).contains(n))
+                        .ok_or_else(|| {
+                            DriverError::InvalidConfig(
+                                "Published row limit must be 1..=10001".into(),
+                            )
+                        })?;
                     Some(PublicationLimit::OutputOnly(rows as u32))
                 }
-                None => call.input.get("limit").and_then(serde_json::Value::as_u64)
+                None => call
+                    .input
+                    .get("limit")
+                    .and_then(serde_json::Value::as_u64)
                     .map(|n| PublicationLimit::Legacy(n.min(u32::MAX as u64) as u32)),
             };
             let parameters: Option<Vec<datazen_driver_api::Value>> = call
@@ -652,7 +664,8 @@ impl PostgresResourceProvider {
                 .map(|value| serde_json::from_value(value.clone()))
                 .transpose()
                 .map_err(|_| DriverError::InvalidConfig("invalid bound parameters".into()))?;
-            self.driver
+            match self
+                .driver
                 .stream_resource_query_with_budget(
                     &resource.connection,
                     execution_id,
@@ -661,7 +674,17 @@ impl PostgresResourceProvider {
                     parameters.as_deref(),
                     sink,
                 )
-                .await?
+                .await
+            {
+                Ok(statements) => statements,
+                Err(ResourceError::Driver(DriverError::QueryCancelled)) => {
+                    completion_status = CompletionStatus::Cancelled {
+                        code: ExecutionErrorCode::Cancelled,
+                    };
+                    Vec::new()
+                }
+                Err(error) => return Err(error),
+            }
         } else {
             let result = self
                 .driver
@@ -737,20 +760,24 @@ impl PostgresResourceProvider {
             None => Vec::new(),
         };
 
-        sink.complete().await?;
+        let effect_outcome = if completion_status.is_success() {
+            sink.complete().await?;
+            EffectOutcome::Completed
+        } else {
+            EffectOutcome::Unknown
+        };
         Ok(ExecutionCompletion {
-            completion_status: CompletionStatus::Succeeded,
-            effect_outcome: EffectOutcome::Completed,
+            completion_status,
+            effect_outcome,
             statement_results,
             context_before,
             context_after,
             transaction_observation,
             session_handles,
-            // Every SQLx result was consumed before completion; no row buffer
-            // is duplicated in statement_results.
+            // Successful streams reach EOF. Cancelled streams confirm drain
+            // on the same connection before returning QueryCancelled.
             protocol_drained: true,
-            // The command returned, which is the evidence for `Healthy`; a
-            // failure above is an `Err`, never a completion.
+            // The context observation confirms that the resource still answers.
             resource_health: ResourceHealth::Healthy,
         })
     }

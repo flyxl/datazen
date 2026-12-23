@@ -168,9 +168,15 @@ pub struct ApplyChunkResult {
 #[allow(dead_code)] // consumer: AI chat panel (not landed). Delete when it lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StreamEvent {
-    Started { entry: StreamEntry },
-    Streaming { entry: StreamEntry },
-    Cancelling { entry: StreamEntry },
+    Started {
+        entry: StreamEntry,
+    },
+    Streaming {
+        entry: StreamEntry,
+    },
+    Cancelling {
+        entry: StreamEntry,
+    },
     Settled {
         entry: StreamEntry,
         terminal_kind: StreamTerminalKind,
@@ -280,7 +286,8 @@ impl StreamRegistry {
         }
 
         let generation = self.generations.get(conversation_id).copied().unwrap_or(0) + 1;
-        self.generations.insert(conversation_id.to_owned(), generation);
+        self.generations
+            .insert(conversation_id.to_owned(), generation);
         self.current_request
             .insert(conversation_id.to_owned(), request_id.to_owned());
 
@@ -315,18 +322,18 @@ impl StreamRegistry {
     }
 
     /// React `applyChunk(requestId, chunk)`.
-    pub fn apply_chunk(
-        &mut self,
-        request_id: &str,
-        chunk: ApplyChunkInput,
-    ) -> ApplyChunkResult {
+    pub fn apply_chunk(&mut self, request_id: &str, chunk: ApplyChunkInput) -> ApplyChunkResult {
         let entry = match self.gate(request_id) {
             Ok(entry) => entry,
             Err(drop) => return drop,
         };
 
         // React checks `chunk.error` (truthy) before `chunk.done`.
-        if chunk.error.as_deref().is_some_and(|message| !message.is_empty()) {
+        if chunk
+            .error
+            .as_deref()
+            .is_some_and(|message| !message.is_empty())
+        {
             return self.settle_entry(request_id, StreamTerminalKind::Error);
         }
         if chunk.done {

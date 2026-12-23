@@ -1142,7 +1142,7 @@ export function DataTransferWindow() {
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         <div
           className={cn(
-            'mx-auto w-full flex-1 px-6 py-8',
+            'mx-auto flex min-h-0 w-full flex-1 flex-col px-6 py-8',
             NARROW_STEPS.includes(step) ? 'max-w-2xl' : 'max-w-6xl',
           )}
         >
@@ -1156,7 +1156,7 @@ export function DataTransferWindow() {
                     onChange={(event) => setProfileName(event.target.value)}
                     placeholder={t('transfer.profile.namePlaceholder')}
                     data-testid="data-transfer-profile-name"
-                    className="h-8 text-xs"
+                    className="h-9 text-xs"
                   />
                 </label>
                 <Button

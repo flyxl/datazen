@@ -396,7 +396,10 @@ fn round_fixed_up(int_digits: &mut Vec<u8>, frac: &mut [u8]) {
 }
 
 fn assemble_fixed(int_digits: &[u8], frac: &[u8]) -> String {
-    let mut text: String = int_digits.iter().map(|digit| char::from(b'0' + *digit)).collect();
+    let mut text: String = int_digits
+        .iter()
+        .map(|digit| char::from(b'0' + *digit))
+        .collect();
     if frac.is_empty() {
         return text;
     }

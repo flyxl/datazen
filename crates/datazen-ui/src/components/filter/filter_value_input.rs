@@ -142,49 +142,52 @@ impl<'a, S: 'static> FilterValueInput<'a, S> {
         // IME discipline: Rune's runtime keeps Return/Escape away from a field
         // while a composition is open, which is React's `composingRef` guard.
         if !self.disabled {
-            field = field.on_edit(bind).on_key(
-                move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| match event.key {
-                    Key::Enter => {
-                        let value = bind(s).text.clone();
-                        // React `flush` skips `onCommit` when `next === value`.
-                        // `BASELINES` holds the value this edit was first given
-                        // and is updated on each real commit, so a repeated Enter
-                        // on an untouched draft is a no-op. An empty baseline
-                        // still commits (React commits `""` into a set filter).
-                        let should_commit = BASELINES.with(|map| {
-                            let mut map = map.borrow_mut();
-                            if map.len() > 256 {
-                                map.clear();
-                            }
-                            let baseline = map
-                                .entry(baseline_key.clone())
-                                .or_insert_with(|| value.clone())
-                                .clone();
-                            let commit_it = commit_unchanged || baseline.is_empty() || value != baseline;
-                            if commit_it {
-                                if let Some(slot) = map.get_mut(&baseline_key) {
-                                    *slot = value.clone();
+            field = field
+                .on_edit(bind)
+                .on_key(
+                    move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| match event.key {
+                        Key::Enter => {
+                            let value = bind(s).text.clone();
+                            // React `flush` skips `onCommit` when `next === value`.
+                            // `BASELINES` holds the value this edit was first given
+                            // and is updated on each real commit, so a repeated Enter
+                            // on an untouched draft is a no-op. An empty baseline
+                            // still commits (React commits `""` into a set filter).
+                            let should_commit = BASELINES.with(|map| {
+                                let mut map = map.borrow_mut();
+                                if map.len() > 256 {
+                                    map.clear();
+                                }
+                                let baseline = map
+                                    .entry(baseline_key.clone())
+                                    .or_insert_with(|| value.clone())
+                                    .clone();
+                                let commit_it =
+                                    commit_unchanged || baseline.is_empty() || value != baseline;
+                                if commit_it {
+                                    if let Some(slot) = map.get_mut(&baseline_key) {
+                                        *slot = value.clone();
+                                    }
+                                }
+                                commit_it
+                            });
+                            if should_commit {
+                                if let Some(commit) = &commit {
+                                    commit(s, value.clone());
                                 }
                             }
-                            commit_it
-                        });
-                        if should_commit {
-                            if let Some(commit) = &commit {
-                                commit(s, value.clone());
+                            // React calls `onEnterComplete` for any non-empty draft,
+                            // even when the value was unchanged and flush skipped.
+                            if !value.trim().is_empty() {
+                                if let Some(complete) = &complete {
+                                    complete(s);
+                                }
                             }
+                            true
                         }
-                        // React calls `onEnterComplete` for any non-empty draft,
-                        // even when the value was unchanged and flush skipped.
-                        if !value.trim().is_empty() {
-                            if let Some(complete) = &complete {
-                                complete(s);
-                            }
-                        }
-                        true
-                    }
-                    _ => false,
-                },
-            );
+                        _ => false,
+                    },
+                );
         }
         let field = field.build(dark);
 

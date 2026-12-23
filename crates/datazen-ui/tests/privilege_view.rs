@@ -30,7 +30,7 @@ fn grantee(user: &str, schema: Option<&str>, object: &str, privilege: &str) -> P
 }
 
 fn probe() -> Probe {
-    Probe {
+    let mut probe = Probe {
         vm: PrivilegeVm {
             db_session_id: "s1".to_owned(),
             database: Some("app".to_owned()),
@@ -40,18 +40,15 @@ fn probe() -> Probe {
                 grantee("bob", None, "", "SELECT"),
             ],
             supports_drop_user: true,
-            // The host owns expansion; seed the default-open nodes React would show.
-            expanded: ["user-alice", "user-bob", "db-current", "db-*", "schema-public"]
-                .iter()
-                .map(|key| (*key).to_owned())
-                .collect(),
             ..PrivilegeVm::default()
         },
         grant: None,
         options: vec!["SELECT".to_owned(), "INSERT".to_owned()],
         dark: true,
         events: Vec::new(),
-    }
+    };
+    probe.vm.reset_expansion();
+    probe
 }
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
@@ -60,12 +57,17 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let options = s.options.clone();
     let dark = s.dark;
     let host = PrivilegeHostPort {
-        on_action: Some(Rc::new(move |st: &mut Probe, action| st.events.push(action))),
+        on_action: Some(Rc::new(move |st: &mut Probe, action| {
+            st.events.push(action)
+        })),
     };
     privilege_view(
         &vm,
         grant.as_ref(),
-        &options,
+        &[datazen_ui_api::native_navigator_objects::PrivilegeGroup {
+            label: String::new(),
+            privileges: options,
+        }],
         dark,
         &host,
         Some(Rc::new(|st: &mut Probe| &mut st.vm.sql)),
@@ -80,13 +82,23 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 fn runtime(p: Probe, size: (f32, f32)) -> Runtime<Probe> {
     let dark = p.dark;
-    let mut rt = Runtime::new(p, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        p,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -97,7 +109,9 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out before click"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out before click"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0);
@@ -117,8 +131,12 @@ fn tree_builders_group_by_user_and_by_object() {
     assert!(users[0].default_open, "<=5 users default open");
     let bob = &users[1];
     assert_eq!(bob.label, "bob");
-    assert!(bob.children.iter().any(|db| db.label == "privileges.roleLevel"),
-        "schema '*' + table '*' becomes a role-level node");
+    assert!(
+        bob.children
+            .iter()
+            .any(|db| db.label == "privileges.roleLevel"),
+        "schema '*' + table '*' becomes a role-level node"
+    );
 
     let objects = build_object_tree(&grants);
     assert_eq!(objects.len(), 2, "current-db and role-level groups");
@@ -126,7 +144,10 @@ fn tree_builders_group_by_user_and_by_object() {
         .iter()
         .find(|node| node.label == "privileges.currentDb")
         .expect("current-db object group");
-    assert!(current.children.iter().any(|schema| schema.label == "public"));
+    assert!(current
+        .children
+        .iter()
+        .any(|schema| schema.label == "public"));
 }
 
 #[test]
@@ -150,7 +171,11 @@ fn header_and_tree_keys_are_pinned() {
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
-    let rendered: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let rendered: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect();
     for key in [
         "privileges.title",
         "privileges.byUser",
@@ -158,17 +183,29 @@ fn header_and_tree_keys_are_pinned() {
         "privileges.sqlHint",
         "query.execute",
     ] {
-        assert!(rendered.iter().any(|text| text == t(key)), "{key}: exact translated text");
+        assert!(
+            rendered.iter().any(|text| text == t(key)),
+            "{key}: exact translated text"
+        );
     }
-    assert!(rendered.iter().any(|text| text == "alice"), "grantee is shown");
-    assert!(rendered.iter().any(|text| text == "users"), "object is shown");
+    assert!(
+        rendered.iter().any(|text| text == "alice"),
+        "grantee is shown"
+    );
+    assert!(
+        rendered.iter().any(|text| text == "users"),
+        "object is shown"
+    );
 }
 
 #[test]
 fn view_mode_refresh_and_toggle_dispatch() {
     let mut rt = runtime(probe(), (1440.0, 816.0));
     click(&mut rt, "priv-mode-by-object");
-    assert_eq!(rt.state.events, [PrivilegeAction::SetViewMode(ViewMode::ByObject)]);
+    assert_eq!(
+        rt.state.events,
+        [PrivilegeAction::SetViewMode(ViewMode::ByObject)]
+    );
 
     let mut rt = runtime(probe(), (1440.0, 816.0));
     click(&mut rt, "priv-refresh");
@@ -176,17 +213,24 @@ fn view_mode_refresh_and_toggle_dispatch() {
 
     let mut rt = runtime(probe(), (1440.0, 816.0));
     click(&mut rt, "priv-tree-node-user-alice");
-    assert!(rt.state.events.iter().any(|a| matches!(a, PrivilegeAction::ToggleNode(key) if key == "user-alice")));
+    assert!(rt
+        .state
+        .events
+        .iter()
+        .any(|a| matches!(a, PrivilegeAction::ToggleNode(key) if key == &["user-alice"])));
 }
 
 #[test]
 fn sql_execute_uses_the_panel_database_and_reports_result() {
     let mut rt = runtime(probe(), (1440.0, 816.0));
     click(&mut rt, "priv-sql-execute");
-    assert!(rt.state.events.iter().any(|a| matches!(a,
-        PrivilegeAction::ExecuteSql { sql, database }
-            if sql.contains("GRANT SELECT") && database.as_deref() == Some("app")
-    )), "the SQL is pinned to the panel database");
+    assert!(
+        rt.state.events.iter().any(|a| matches!(a,
+            PrivilegeAction::ExecuteSql { sql, database }
+                if sql.contains("GRANT SELECT") && database.as_deref() == Some("app")
+        )),
+        "the SQL is pinned to the panel database"
+    );
 }
 
 #[test]
@@ -208,7 +252,11 @@ fn loading_error_and_empty_states() {
     p.vm.grants.clear();
     let rt = runtime(p, (960.0, 640.0));
     assert!(has(&rt, "priv-empty"));
-    let rendered: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let rendered: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect();
     assert!(rendered.iter().any(|text| text == t("privileges.empty")));
 }
 
@@ -225,9 +273,14 @@ fn grant_dialog_actions_are_host_owned() {
     assert!(has(&rt, "priv-grant-user"));
     assert!(has(&rt, "priv-grant-option-SELECT"));
     click(&mut rt, "priv-grant-submit");
-    assert!(rt.state.events.iter().any(|a| matches!(a, PrivilegeAction::Grant { username, privileges, .. }
-        if username == "carol" && privileges.as_slice() == ["SELECT"]
-    )), "the host receives the grant request");
+    assert!(
+        rt.state.events.iter().any(
+            |a| matches!(a, PrivilegeAction::Grant { username, privileges, .. }
+                if username == "carol" && privileges.as_slice() == ["SELECT"]
+            )
+        ),
+        "the host receives the grant request"
+    );
 }
 
 #[test]
@@ -237,10 +290,15 @@ fn panel_fits_both_windows_in_both_palettes() {
             let mut p = probe();
             p.dark = dark;
             let rt = runtime(p, size);
-            let outside: Vec<String> = rt.elements().iter()
+            let outside: Vec<String> = rt
+                .elements()
+                .iter()
                 .filter(|e| {
                     let r = e.rect;
-                    r[0] < -0.5 || r[1] < -0.5 || r[0] + r[2] > size.0 + 0.5 || r[1] + r[3] > size.1 + 0.5
+                    r[0] < -0.5
+                        || r[1] < -0.5
+                        || r[0] + r[2] > size.0 + 0.5
+                        || r[1] + r[3] > size.1 + 0.5
                 })
                 .map(|e| format!("{} {:?}", e.key.as_deref().unwrap_or(&e.path), e.rect))
                 .collect();
@@ -251,10 +309,6 @@ fn panel_fits_both_windows_in_both_palettes() {
 
 // ── T495 independent audit (appended; reuses this module's Probe) ────────
 
-fn expanded_keys(keys: &[&str]) -> std::collections::BTreeSet<String> {
-    keys.iter().map(|k| (*k).to_owned()).collect()
-}
-
 /// React `ByObjectView` gives each privilege leaf a revoke button
 /// (`PrivilegeView.tsx:718-721`, `:741-744`) carrying the table/schema as the
 /// revoke object. The port's `privilege_tree` never gives a revoke target to
@@ -264,9 +318,12 @@ fn audit_by_object_view_offers_revoke() {
     let mut p = probe();
     p.vm.view_mode = ViewMode::ByObject;
     p.vm.grants = vec![grantee("alice", Some("public"), "users", "SELECT")];
-    p.vm.expanded = expanded_keys(&["db-current", "schema-public", "table-users"]);
+    p.vm.reset_expansion();
     let mut rt = runtime(p, (1440.0, 816.0));
-    assert!(has(&rt, "priv-revoke-SELECT"), "by-object leaves must offer a revoke button");
+    assert!(
+        has(&rt, "priv-revoke-SELECT"),
+        "by-object leaves must offer a revoke button"
+    );
     click(&mut rt, "priv-revoke-SELECT");
     assert!(
         rt.state.events.iter().any(|a| matches!(a,
@@ -285,7 +342,7 @@ fn audit_by_object_view_offers_revoke() {
 fn audit_by_user_table_revoke_pins_the_table_name() {
     let mut p = probe();
     p.vm.grants = vec![grantee("alice", Some("public"), "users", "SELECT")];
-    p.vm.expanded = expanded_keys(&["user-alice", "db-current", "schema-public"]);
+    p.vm.reset_expansion();
     let mut rt = runtime(p, (1440.0, 816.0));
     assert!(has(&rt, "priv-revoke-SELECT"));
     click(&mut rt, "priv-revoke-SELECT");
@@ -305,7 +362,7 @@ fn audit_by_user_table_revoke_pins_the_table_name() {
 fn audit_role_level_leaf_has_no_revoke() {
     let mut p = probe();
     p.vm.grants = vec![grantee("bob", None, "", "USAGE")];
-    p.vm.expanded = expanded_keys(&["user-bob", "db-*", "role-level"]);
+    p.vm.reset_expansion();
     let rt = runtime(p, (1440.0, 816.0));
     assert!(
         !has(&rt, "priv-revoke-USAGE"),
@@ -321,10 +378,28 @@ fn audit_by_object_view_has_no_drop_user() {
     let mut p = probe();
     p.vm.view_mode = ViewMode::ByObject;
     p.vm.grants = vec![grantee("alice", Some("public"), "users", "SELECT")];
-    p.vm.expanded = expanded_keys(&["db-current", "schema-public", "table-users"]);
+    p.vm.reset_expansion();
     let rt = runtime(p, (1440.0, 816.0));
     assert!(
         !has(&rt, "priv-drop-user-alice"),
         "by-object user nodes must not offer drop-user"
     );
+}
+
+#[test]
+fn folding_one_users_schema_does_not_fold_the_same_schema_for_another_user() {
+    let mut p = probe();
+    p.vm.grants = vec![
+        grantee("alice", Some("public"), "orders", "SELECT"),
+        grantee("bob", Some("public"), "orders", "UPDATE"),
+    ];
+    p.vm.reset_expansion();
+    assert!(p.vm.expanded.remove(&vec![
+        "user-alice".into(),
+        "db-current".into(),
+        "schema-public".into()
+    ]));
+    let rt = runtime(p, (960.0, 640.0));
+    assert!(!has(&rt, "priv-pill-SELECT"));
+    assert!(has(&rt, "priv-pill-UPDATE"));
 }

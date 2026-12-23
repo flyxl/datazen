@@ -20,10 +20,16 @@ use serde_json::{json, Value};
 use crate::schema::application::error::SchemaError as CommandError;
 use crate::schema::SchemaCache;
 
+#[cfg(test)]
+mod tests;
+
 pub fn is_metadata_command(command: &str) -> bool {
     matches!(
         command,
-        "list_catalog"
+        "list_databases"
+            | "list_tables"
+            | "get_table_schema"
+            | "list_catalog"
             | "read_relation_columns"
             | "read_relation_schema"
             | "refresh_schema_metadata"
@@ -33,6 +39,15 @@ pub fn is_metadata_command(command: &str) -> bool {
 }
 
 pub fn command_definitions() -> Vec<DriverCommandDefinition> {
+    let mut definitions = datazen_driver_api::schema_catalog_command_definitions()
+        .into_iter()
+        .filter(|definition| {
+            matches!(
+                definition.id.as_str(),
+                "list_databases" | "list_tables" | "get_table_schema"
+            )
+        })
+        .collect::<Vec<_>>();
     let relation = json!({
         "type": "object",
         "properties": {
@@ -42,63 +57,65 @@ pub fn command_definitions() -> Vec<DriverCommandDefinition> {
         },
         "required": ["database", "schema", "name"]
     });
-    [
-        (
-            "list_catalog",
-            json!({
-                "type": "object", "properties": {
-                    "database": { "type": "string" },
-                    "schema": { "type": ["string", "null"] }
-                }, "required": ["database", "schema"]
-            }),
-        ),
-        (
-            "read_relation_columns",
-            json!({
-                "type": "object", "properties": {
-                    "relations": { "type": "array", "items": relation.clone() }
-                }, "required": ["relations"]
-            }),
-        ),
-        (
-            "read_relation_schema",
-            json!({
-                "type": "object", "properties": { "relation": relation },
-                "required": ["relation"]
-            }),
-        ),
-        (
-            "refresh_schema_metadata",
-            json!({
-                "type": "object", "properties": { "scope": { "type": "object" } },
-                "required": ["scope"]
-            }),
-        ),
-        (
-            "get_structure_capabilities",
-            json!({"type":"object","properties":{}}),
-        ),
-        (
-            "plan_table_structure_changes",
-            json!({
-                "type":"object",
-                "properties":{"request":{"type":"object"}},
-                "required":["request"]
-            }),
-        ),
-    ]
-    .into_iter()
-    .map(|(id, input_schema)| DriverCommandDefinition {
-        id: id.into(),
-        name: id.into(),
-        description: None,
-        input_schema,
-        output_schema: None,
-        permissions: vec!["driver.query".into()],
-        metadata: DriverCommandMetadata::new(CommandCategory::Query, CommandAccessLevel::Read)
-            .hide_from_workflow(),
-    })
-    .collect()
+    definitions.extend(
+        [
+            (
+                "list_catalog",
+                json!({
+                    "type": "object", "properties": {
+                        "database": { "type": "string" },
+                        "schema": { "type": ["string", "null"] }
+                    }, "required": ["database", "schema"]
+                }),
+            ),
+            (
+                "read_relation_columns",
+                json!({
+                    "type": "object", "properties": {
+                        "relations": { "type": "array", "items": relation.clone() }
+                    }, "required": ["relations"]
+                }),
+            ),
+            (
+                "read_relation_schema",
+                json!({
+                    "type": "object", "properties": { "relation": relation },
+                    "required": ["relation"]
+                }),
+            ),
+            (
+                "refresh_schema_metadata",
+                json!({
+                    "type": "object", "properties": { "scope": { "type": "object" } },
+                    "required": ["scope"]
+                }),
+            ),
+            (
+                "get_structure_capabilities",
+                json!({"type":"object","properties":{}}),
+            ),
+            (
+                "plan_table_structure_changes",
+                json!({
+                    "type":"object",
+                    "properties":{"request":{"type":"object"}},
+                    "required":["request"]
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(id, input_schema)| DriverCommandDefinition {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+            input_schema,
+            output_schema: None,
+            permissions: vec!["driver.query".into()],
+            metadata: DriverCommandMetadata::new(CommandCategory::Query, CommandAccessLevel::Read)
+                .hide_from_workflow(),
+        }),
+    );
+    definitions
 }
 
 #[derive(Deserialize)]
@@ -106,6 +123,14 @@ pub fn command_definitions() -> Vec<DriverCommandDefinition> {
 struct CatalogInput {
     database: String,
     schema: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableSchemaCommandInput {
+    database: String,
+    schema: Option<String>,
+    table: String,
 }
 
 #[derive(Deserialize)]
@@ -135,6 +160,62 @@ struct StructurePlanInput {
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CommandError> {
     serde_json::from_value(value)
         .map_err(|e| CommandError::Validation(format!("Invalid metadata request: {e}")))
+}
+
+async fn execute_catalog_command(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    command: &str,
+    input: Value,
+) -> Result<Option<Value>, CommandError> {
+    let catalog = datazen_driver_api::LegacyCatalogReader::new(driver);
+    let data = match command {
+        "list_databases" => json!({ "databases": catalog.get_databases(handle).await? }),
+        "list_tables" => {
+            let input: CatalogInput = decode(input)?;
+            if input.database.trim().is_empty() {
+                return Err(CommandError::Validation("Database is required".into()));
+            }
+            validate_schema_target(
+                driver,
+                &input.database,
+                input.schema.as_deref(),
+                SchemaScope::AnySchema,
+            )?;
+            json!({
+                "tables": catalog
+                    .get_tables(handle, &input.database, input.schema.as_deref())
+                    .await?
+            })
+        }
+        "get_table_schema" => {
+            let input: TableSchemaCommandInput = decode(input)?;
+            if input.database.trim().is_empty() {
+                return Err(CommandError::Validation("Database is required".into()));
+            }
+            if input.table.trim().is_empty() {
+                return Err(CommandError::Validation("Table is required".into()));
+            }
+            validate_schema_target(
+                driver,
+                &input.database,
+                input.schema.as_deref(),
+                SchemaScope::ExactSchema,
+            )?;
+            json!({
+                "schema": catalog
+                    .get_table_schema(
+                        handle,
+                        &input.table,
+                        &input.database,
+                        input.schema.as_deref(),
+                    )
+                    .await?
+            })
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(data))
 }
 
 fn validate_relation(
@@ -173,6 +254,11 @@ pub async fn execute(
     command: &str,
     input: Value,
 ) -> Result<CommandResult, CommandError> {
+    if let Some(data) =
+        execute_catalog_command(driver.as_ref(), handle, command, input.clone()).await?
+    {
+        return Ok(CommandResult::new(data));
+    }
     let data = match command {
         "refresh_schema_metadata" => {
             let input: RefreshInput = decode(input)?;
@@ -304,6 +390,11 @@ pub async fn execute_on_runtime_resource(
     command: &str,
     input: Value,
 ) -> Result<CommandResult, CommandError> {
+    if let Some(data) =
+        execute_catalog_command(driver.as_ref(), handle, command, input.clone()).await?
+    {
+        return Ok(CommandResult::new(data));
+    }
     // 目录读取走窄契约，而不是整块驱动。
     let catalog = datazen_driver_api::LegacyCatalogReader::new(driver.as_ref());
     let data = match command {

@@ -117,12 +117,11 @@ async function focusSingletonWindow(label: string): Promise<boolean> {
 export function openSingletonWindow(
   label: string,
   options: import('@datazen/frontend').OpenWindowOptions,
-) {
+): Promise<void> {
   const inflight = singletonOpenInFlight.get(label);
   if (inflight) {
-    void inflight.catch(() => {});
     void focusSingletonWindow(label).catch(() => {});
-    return;
+    return inflight;
   }
 
   const task = (async () => {
@@ -138,6 +137,7 @@ export function openSingletonWindow(
 
   singletonOpenInFlight.set(label, task);
   void task.catch(() => {});
+  return task;
 }
 
 /** Multi-instance opener — browser tabs / future web routes. */

@@ -142,6 +142,7 @@ export type {
   HistorySort,
   QueryFavoriteDeleteRequest,
   QueryFavoritesListRequest,
+  QueryHistoryClearRequest,
   QueryHistoryDeleteRequest,
   QueryHistoryEntry,
   QueryHistoryPage,

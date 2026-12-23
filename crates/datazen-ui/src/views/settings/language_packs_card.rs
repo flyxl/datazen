@@ -56,7 +56,7 @@ use rune::{col, row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::commands::language_packs::{
-    LanguagePackRequest, LanguagePackSummary, list_language_packs_request,
+    list_language_packs_request, LanguagePackRequest, LanguagePackSummary,
 };
 use crate::hooks::use_i18n::{I18nParams, UseI18n};
 use crate::i18n::t;
@@ -120,7 +120,10 @@ pub struct LanguagePacksCardState {
 impl LanguagePacksCardState {
     /// React's start: English, nothing fetched, nothing pending.
     pub fn new() -> Self {
-        Self { active_language: "en".to_owned(), ..Default::default() }
+        Self {
+            active_language: "en".to_owned(),
+            ..Default::default()
+        }
     }
 
     /// The mount effect: the fetch request the host runs (settings can
@@ -369,14 +372,20 @@ impl<'a, S: 'static> LanguagePacksCard<'a, S> {
                         .font(TextStyle::new(14.0, 400.0))
                         .color(k.c.text_base),
                 );
-                head = head.child(Badge::new(
-                    format!("language-pack-code-{}", pack.code),
-                    pack.code.clone(),
-                ).build(dark));
-                head = head.child(Badge::new(
-                    format!("language-pack-version-{}", pack.code),
-                    format!("v{}", pack.version),
-                ).build(dark));
+                head = head.child(
+                    Badge::new(
+                        format!("language-pack-code-{}", pack.code),
+                        pack.code.clone(),
+                    )
+                    .build(dark),
+                );
+                head = head.child(
+                    Badge::new(
+                        format!("language-pack-version-{}", pack.code),
+                        format!("v{}", pack.version),
+                    )
+                    .build(dark),
+                );
                 if pack.code == state.active_language {
                     head = head.child(
                         Badge::new(
@@ -411,9 +420,11 @@ impl<'a, S: 'static> LanguagePacksCard<'a, S> {
                     let code = pack.code.clone();
                     remove = remove.on_press(move |s: &mut S| f(s, code.clone()));
                 }
-                row_el = row_el
-                    .child(meta.grow(1.0).min_w(0.0))
-                    .child(remove.build(&k).key(format!("language-pack-remove-{}", pack.code)));
+                row_el = row_el.child(meta.grow(1.0).min_w(0.0)).child(
+                    remove
+                        .build(&k)
+                        .key(format!("language-pack-remove-{}", pack.code)),
+                );
                 list = list.child(row_el);
             }
             body = body.child(list);
@@ -422,8 +433,7 @@ impl<'a, S: 'static> LanguagePacksCard<'a, S> {
         // The error strip: the flow's error, else the store's.
         if let Some(message) = state.error_display() {
             body = body.child(
-                CopyableError::new("language-pack-card-error", message.to_owned())
-                    .build::<S>(&k),
+                CopyableError::new("language-pack-card-error", message.to_owned()).build::<S>(&k),
             );
         }
 
@@ -466,11 +476,14 @@ impl<'a, S: 'static> LanguagePacksCard<'a, S> {
             )
             .open(true)
             .description(description)
-            .child(SettingHint::new(
-                "language-pack-remove-hint",
-                t("settings.languagePacks.removeTitle"),
-                t("settings.languagePacks.removeHint"),
-            ).build(k, layer));
+            .child(
+                SettingHint::new(
+                    "language-pack-remove-hint",
+                    t("settings.languagePacks.removeTitle"),
+                    t("settings.languagePacks.removeHint"),
+                )
+                .build(k, layer),
+            );
             // The footer: cancel + the danger confirm, both disabled
             // while removing; the confirm's label swaps to "removing".
             let mut footer = row().gap(8.0);
@@ -577,13 +590,20 @@ mod tests {
             })
         );
         state.request_removal("ja", "日本語");
-        assert_eq!(state.pending_removal.as_ref().map(|p| p.is_active), Some(false));
+        assert_eq!(
+            state.pending_removal.as_ref().map(|p| p.is_active),
+            Some(false)
+        );
     }
 
     #[test]
     fn the_removal_plan_persists_english_first_for_the_active_pack() {
         let mut state = state();
-        assert_eq!(state.begin_remove(), RemovalPlan::Refused, "nothing pending");
+        assert_eq!(
+            state.begin_remove(),
+            RemovalPlan::Refused,
+            "nothing pending"
+        );
         state.active_language = "zh-CN".to_owned();
         state.request_removal("zh-CN", "简体中文");
         // A second confirm while removing refuses (React's gate).
@@ -593,7 +613,9 @@ mod tests {
 
         assert_eq!(
             state.begin_remove(),
-            RemovalPlan::SwitchToEnglishThenRemove { code: "zh-CN".to_owned() },
+            RemovalPlan::SwitchToEnglishThenRemove {
+                code: "zh-CN".to_owned()
+            },
             "the active pack switches the UI to English BEFORE the dictionary drops"
         );
         assert!(state.removing);
@@ -604,7 +626,12 @@ mod tests {
         assert!(state.pending_removal.is_none());
         assert!(!state.removing);
         state.request_removal("ja", "日本語");
-        assert_eq!(state.begin_remove(), RemovalPlan::Remove { code: "ja".to_owned() });
+        assert_eq!(
+            state.begin_remove(),
+            RemovalPlan::Remove {
+                code: "ja".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -615,7 +642,10 @@ mod tests {
         state.note_remove_error("boom".to_owned());
         assert_eq!(state.error.as_deref(), Some("boom"));
         assert!(!state.removing, "the finally ends the flag");
-        assert!(state.pending_removal.is_some(), "the subject stays for a retry");
+        assert!(
+            state.pending_removal.is_some(),
+            "the subject stays for a retry"
+        );
         state.note_remove_ok();
         assert!(state.pending_removal.is_none());
     }
@@ -672,15 +702,15 @@ mod tests {
         }
         // The `{count}` / `{label}` tokens interpolate.
         let i18n = UseI18n::new();
-        let count = i18n.t_with_params(
-            "settings.languagePacks.messageCount",
-            &[("count", "3800")],
-        );
+        let count = i18n.t_with_params("settings.languagePacks.messageCount", &[("count", "3800")]);
         assert!(count.contains("3800"), "the count token rides: {count}");
         let described = i18n.t_with_params(
             "settings.languagePacks.removeDescription",
             &[("label", "简体中文")],
         );
-        assert!(described.contains("简体中文"), "the label token rides: {described}");
+        assert!(
+            described.contains("简体中文"),
+            "the label token rides: {described}"
+        );
     }
 }

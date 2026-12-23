@@ -130,7 +130,10 @@ pub fn resolve_save(model: &QuickLookModel, local: &str) -> SaveOutcome {
         };
     }
     let type_name = model.type_lower.as_str();
-    let commit = if type_name.contains("int") || type_name.contains("serial") || type_name.contains("bigint") {
+    let commit = if type_name.contains("int")
+        || type_name.contains("serial")
+        || type_name.contains("bigint")
+    {
         CommitValue::Number(js_number(local))
     } else if type_name.contains("bool") {
         CommitValue::Bool(local == "true")
@@ -152,7 +155,11 @@ pub fn resolve_save(model: &QuickLookModel, local: &str) -> SaveOutcome {
 
 pub fn save_blob_request(bytes: &[u8], suggested_name: &str) -> BlobSaveRequest {
     let extension = if suggested_name.contains('.') {
-        suggested_name.rsplit('.').next().unwrap_or("bin").to_owned()
+        suggested_name
+            .rsplit('.')
+            .next()
+            .unwrap_or("bin")
+            .to_owned()
     } else {
         "bin".to_owned()
     };

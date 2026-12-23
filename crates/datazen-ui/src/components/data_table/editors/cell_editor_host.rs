@@ -310,7 +310,11 @@ impl CellEditorHostState {
         match key {
             "Enter" => self.commit(None),
             "Escape" => self.cancel(),
-            "Tab" => self.commit(Some(if shift { EditMove::Prev } else { EditMove::Next })),
+            "Tab" => self.commit(Some(if shift {
+                EditMove::Prev
+            } else {
+                EditMove::Next
+            })),
             _ => EditAction::None,
         }
     }
@@ -536,28 +540,26 @@ impl<'a, S: 'static> CellEditorHost<'a, S> {
             | CellEditorKind::Number
             | CellEditorKind::Enum
             | CellEditorKind::Date
-            | CellEditorKind::Json) => {
-                row()
-                    .key(format!("cell-editor-seam-{}", kind.as_str()))
-                    .w_full()
-                    .h(28.0)
-                    .center_y()
-                    .child(
-                        text(state.draft.clone())
-                            .key(format!("cell-editor-seam-{}-text", kind.as_str()))
-                            .font(k.ty.small)
-                            .color(k.c.text_muted)
-                            .truncate(),
-                    )
-                    .label(format!(
-                        "{}|draft={:?}|nullable={}|invalid={}|candidates={:?}",
-                        kind.as_str(),
-                        state.draft,
-                        state.nullable,
-                        state.error.is_some(),
-                        state.candidates.as_ref().map(Vec::len).unwrap_or(0)
-                    ))
-            }
+            | CellEditorKind::Json) => row()
+                .key(format!("cell-editor-seam-{}", kind.as_str()))
+                .w_full()
+                .h(28.0)
+                .center_y()
+                .child(
+                    text(state.draft.clone())
+                        .key(format!("cell-editor-seam-{}-text", kind.as_str()))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .truncate(),
+                )
+                .label(format!(
+                    "{}|draft={:?}|nullable={}|invalid={}|candidates={:?}",
+                    kind.as_str(),
+                    state.draft,
+                    state.nullable,
+                    state.error.is_some(),
+                    state.candidates.as_ref().map(Vec::len).unwrap_or(0)
+                )),
         }
     }
 }

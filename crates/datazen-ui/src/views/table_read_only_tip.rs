@@ -112,11 +112,7 @@ pub fn build<S: 'static>(
                 .color(k.c.warning.fg),
         );
     if vm.dismissible {
-        line = line.child(
-            row()
-                .grow(1.0)
-                .min_w(0.0),
-        ).child(
+        line = line.child(row().grow(1.0).min_w(0.0)).child(
             rune::icon(&ICON_X, 14.0)
                 .key("table-read-only-tip-dismiss")
                 .role("button")

@@ -302,6 +302,13 @@ const locale = {
   'redis.grp.bitmap': 'битовая карта',
   // MONITOR в реальном времени
   'redis.monitorStart': 'Запустить монитор',
+  'redis.monitor': 'Монитор',
+  'redis.monitorBufferSize': 'Буфер событий',
+  'redis.monitorAutoScroll': 'Автопрокрутка',
+  'redis.monitorTime': 'Время',
+  'redis.monitorDatabase': 'База данных',
+  'redis.monitorClient': 'Клиент',
+  'redis.monitorCommand': 'Команда',
   'redis.monitorStop': 'Остановить монитор',
   'redis.monitorPause': 'Пауза',
   'redis.monitorResume': 'Продолжить',

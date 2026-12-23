@@ -76,16 +76,20 @@ const pack = {
   'query.historyShowingOf': 'Showing {shown} of {total} — narrow the filters to see the rest',
   'query.historyLoading': 'Loading…',
   'query.historyOpenConnectionUnavailable': 'This query’s saved connection is no longer available.',
-  'query.historyOpenTargetUnsupported': 'This query’s saved database or schema cannot be opened here.',
+  'query.historyOpenTargetUnsupported':
+    'This query’s saved database or schema cannot be opened here.',
   'query.historyLoadFailed': 'Could not read query history.',
   'query.historyClearConfirm': 'Delete all query history?',
   'query.historyClear': 'Clear all',
   'query.historyClearTitle': 'Clear query history',
   'query.toolbarHistoryClear': 'Clear history',
-  'query.toolbarHistoryClearConfirmCurrent': 'Delete {count} history entries for database {database} on this connection?',
-  'query.toolbarHistoryClearConfirmConnection': 'Delete {count} history entries across all databases on this connection?',
+  'query.toolbarHistoryClearConfirmCurrent':
+    'Delete {count} history entries for database {database} on this connection?',
+  'query.toolbarHistoryClearConfirmConnection':
+    'Delete {count} history entries across all databases on this connection?',
   'query.toolbarHistoryClearNothing': 'There is no history to clear in this scope.',
-  'query.toolbarHistoryClearChanged': 'The history or scope changed. Review it again before deleting.',
+  'query.toolbarHistoryClearChanged':
+    'The history or scope changed. Review it again before deleting.',
   'query.toolbarHistoryClearUnavailable': 'Could not clear history. Try again.',
   'query.toolbarHistoryClearDone': 'Deleted {count} history entries.',
   'query.historyConfirm': 'Delete',
@@ -117,7 +121,8 @@ const pack = {
   'query.session.switchFailed': 'Could not switch database: {message}',
   'query.session.closeTabActiveExecution': 'This tab has a running query. Close it anyway?',
   'query.session.closeTabActiveExecutionTitle': 'Close a tab with a running query?',
-  'query.session.closeWindowActiveExecution': 'A query is still running. Stop it and close this window?',
+  'query.session.closeWindowActiveExecution':
+    'A query is still running. Stop it and close this window?',
   'query.session.closeWindowActiveExecutionTitle': 'Close the window with a running query?',
   'query.session.closeWindowStopFailed': 'The query could not be stopped.',
   'query.session.closeTabActiveExecutionConfirm': 'Stop and close',
@@ -616,7 +621,8 @@ const pack = {
   'filter.anyColumnScope':
     'Searches {searchable} column(s); {skipped} skipped (cannot be searched as text)',
   'filter.rawPlaceholder': "WHERE predicate, e.g. total > 100 AND status = 'paid'",
-  'filter.rawPreviewOnly': 'Preview only. Nothing runs and the table is unchanged. Enter comparisons or NULL checks joined by AND, OR, or NOT.',
+  'filter.rawPreviewOnly':
+    'Preview only. Nothing runs and the table is unchanged. Enter comparisons or NULL checks joined by AND, OR, or NOT.',
   'filter.rawHint':
     'Advanced: one boolean WHERE expression. Validated and assembled by the server; no DML/DDL, no multi-statement, no ORDER BY/LIMIT.',
   'filter.rawBadge': 'SQL',
@@ -771,6 +777,7 @@ const pack = {
     'The filtered export statement could not be built; the page or the entire table remain available.',
   'export.selectColumns': 'Select Columns',
   'export.willExport': 'Will export {rows} rows, {cols} columns',
+  'export.willExportAllRows': 'Will export all rows, {cols} columns',
   'export.formatAs': 'as',
   'export.exporting': 'Exporting…',
   'export.export': 'Export',

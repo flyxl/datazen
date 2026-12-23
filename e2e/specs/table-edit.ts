@@ -1,10 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { expect, browser, $, $$ } from '@wdio/globals';
 import { t } from '../i18n.js';
 import { closeWorkspacePanels } from '../lib/testDataLifecycle.js';
 import {
+  E2E_PG_CONNECTION_ID,
   connectSeededPgInWorkspace,
   closeExtraWindows,
   executeSQLChecked,
+  invokeBackend,
   openQueryTab,
   clickTableInSidebar,
   switchSubTab,
@@ -30,6 +33,52 @@ import {
  */
 
 const TEST_TABLE = '_e2e_edit_test';
+
+async function readFixtureValue(sql: string): Promise<string> {
+  const connections =
+    await invokeBackend<Array<{ id: string; database?: string }>>('get_connections');
+  const database = connections.find(
+    (connection) => connection.id === E2E_PG_CONNECTION_ID,
+  )?.database;
+  if (!database) throw new Error('The isolated table-edit worker database is unavailable');
+  return execFileSync(
+    'psql',
+    [
+      '-h',
+      process.env.E2E_PG_HOST || '127.0.0.1',
+      '-p',
+      process.env.E2E_PG_PORT || '5432',
+      '-U',
+      process.env.E2E_PG_USER || process.env.PG_USER || 'wuxiaolong',
+      '-d',
+      database,
+      '-qAt',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      sql,
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PGPASSWORD: process.env.E2E_PG_PASSWORD || process.env.PG_PASSWORD || '',
+      },
+    },
+  ).trim();
+}
+
+async function visibleCellValue(column: string): Promise<string> {
+  return browser.execute((columnName: string) => {
+    const cell = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="data-table-cell"]'),
+    ).find(
+      (element) =>
+        element.getAttribute('data-dt-col') === columnName && element.offsetParent !== null,
+    );
+    return (cell?.textContent ?? '').trim();
+  }, column);
+}
 
 async function commitInlineValue(value: string) {
   const input = await waitForEditInput();
@@ -84,7 +133,7 @@ describe('表数据编辑 (DE-002~DE-005)', () => {
       `CREATE TABLE ${TEST_TABLE} (
         id SERIAL PRIMARY KEY,
         name VARCHAR(100) NOT NULL,
-        score INT NOT NULL DEFAULT 0
+        score INT NOT NULL DEFAULT 0 CHECK (score >= 0)
       )`,
     );
     await executeSQLChecked(
@@ -238,6 +287,152 @@ describe('表数据编辑 (DE-002~DE-005)', () => {
     await activateFixtureQuery();
     await executeSQLChecked(`SELECT name FROM ${TEST_TABLE} WHERE id = 1`);
     expect(await $('body').getText()).toContain('AliceCommitted');
+  });
+
+  it('手动事务应在事务结束时对外可见，并保留约束失败草稿直到回滚', async () => {
+    let manualTransactionOpen = false;
+    try {
+      await clickTableInSidebar(TEST_TABLE);
+      await switchSubTab('data');
+      const initialName = String(
+        await readFixtureValue(`SELECT name FROM ${TEST_TABLE} WHERE id = 1`),
+      );
+
+      // A table edit and its staged commit must use the table's retained Runtime
+      // session. An independently opened Runtime session therefore continues to
+      // see the previously committed value until the manual transaction ends.
+      await $('[data-testid="table-tx-begin"]').click();
+      manualTransactionOpen = true;
+      await $('[data-testid="table-tx-commit"]').waitForDisplayed({ timeout: 10000 });
+      await doubleClickCellByText(initialName);
+      await commitInlineValue('AliceRolledBack');
+      await $('[data-testid="pending-commit"]').click();
+      await confirmWebDialog();
+      await $('[data-testid="pending-changes-bar"]').waitForDisplayed({
+        reverse: true,
+        timeout: 10000,
+      });
+      expect(await readFixtureValue(`SELECT name FROM ${TEST_TABLE} WHERE id = 1`)).toBe(
+        initialName,
+      );
+
+      await clickTableInSidebar(TEST_TABLE);
+      await $('[data-testid="table-tx-rollback"]').click();
+      await $('[data-testid="table-tx-begin"]').waitForDisplayed({ timeout: 10000 });
+      manualTransactionOpen = false;
+      await browser.waitUntil(async () => (await visibleCellValue('name')) === initialName, {
+        timeout: 10000,
+        timeoutMsg: 'Manual transaction rollback did not reload the committed table value',
+      });
+      expect(await readFixtureValue(`SELECT name FROM ${TEST_TABLE} WHERE id = 1`)).toBe(
+        initialName,
+      );
+
+      // A successful table write stays invisible to the independent session
+      // after the staged batch applies, then becomes visible after Tx Commit.
+      await $('[data-testid="table-tx-begin"]').click();
+      manualTransactionOpen = true;
+      await $('[data-testid="table-tx-commit"]').waitForDisplayed({ timeout: 10000 });
+      await doubleClickCellByText(initialName);
+      await commitInlineValue('AliceManualCommitted');
+      await $('[data-testid="pending-commit"]').click();
+      await confirmWebDialog();
+      await $('[data-testid="pending-changes-bar"]').waitForDisplayed({
+        reverse: true,
+        timeout: 10000,
+      });
+      expect(await readFixtureValue(`SELECT name FROM ${TEST_TABLE} WHERE id = 1`)).toBe(
+        initialName,
+      );
+      await clickTableInSidebar(TEST_TABLE);
+      await $('[data-testid="table-tx-commit"]').click();
+      await $('[data-testid="table-tx-begin"]').waitForDisplayed({ timeout: 10000 });
+      manualTransactionOpen = false;
+      expect(await readFixtureValue(`SELECT name FROM ${TEST_TABLE} WHERE id = 1`)).toBe(
+        'AliceManualCommitted',
+      );
+
+      // A constraint error leaves the staged value visible, while the database
+      // and its independent reader still show the committed score.
+      await $('[data-testid="table-tx-begin"]').click();
+      manualTransactionOpen = true;
+      await $('[data-testid="table-tx-commit"]').waitForDisplayed({ timeout: 10000 });
+      await doubleClickCellByText('100');
+      await commitInlineValue('-1');
+      const pendingBar = await $('[data-testid="pending-changes-bar"]');
+      await $('[data-testid="pending-commit"]').click();
+      await confirmWebDialog();
+      await $('[data-testid="copyable-error-message"]').waitForDisplayed({ timeout: 10000 });
+      await expect(pendingBar).toBeDisplayed();
+      expect(await readFixtureValue(`SELECT score FROM ${TEST_TABLE} WHERE id = 1`)).toBe('100');
+
+      await clickTableInSidebar(TEST_TABLE);
+      await $('[data-testid="table-tx-rollback"]').click();
+      await $('[data-testid="table-tx-begin"]').waitForDisplayed({ timeout: 10000 });
+      manualTransactionOpen = false;
+      const pendingRollback = await $('[data-testid="pending-rollback"]');
+      if (await pendingRollback.isDisplayed().catch(() => false)) {
+        await pendingRollback.waitForEnabled({ timeout: 10000 });
+        await pendingRollback.click();
+        await $('[data-testid="pending-changes-bar"]').waitForDisplayed({
+          reverse: true,
+          timeout: 10000,
+        });
+      }
+      expect(await readFixtureValue(`SELECT score FROM ${TEST_TABLE} WHERE id = 1`)).toBe('100');
+    } finally {
+      if (manualTransactionOpen) {
+        await clickTableInSidebar(TEST_TABLE).catch(() => {});
+        const rollback = await $('[data-testid="table-tx-rollback"]');
+        if (await rollback.isDisplayed().catch(() => false)) {
+          await rollback.click().catch(() => {});
+          await $('[data-testid="table-tx-begin"]')
+            .waitForDisplayed({ timeout: 5000 })
+            .catch(() => {});
+        }
+      }
+      const pendingRollback = await $('[data-testid="pending-rollback"]');
+      if (await pendingRollback.isDisplayed().catch(() => false)) {
+        await pendingRollback.click().catch(() => {});
+      }
+    }
+  });
+
+  it('约束拒绝更新后保留草稿，并且回滚不写入数据库', async () => {
+    await clickTableInSidebar(TEST_TABLE);
+    await switchSubTab('data');
+    await doubleClickCellByText('100');
+    await commitInlineValue('-1');
+
+    const pendingBar = await $('[data-testid="pending-changes-bar"]');
+    await pendingBar.waitForDisplayed({ timeout: 8000 });
+    await $('[data-testid="pending-commit"]').click();
+    await confirmWebDialog();
+
+    await $('[data-testid="copyable-error-message"]').waitForDisplayed({ timeout: 10000 });
+    expect(await $('body').getText()).toContain(t('tableData.errorPendingHint'));
+    await expect(pendingBar).toBeDisplayed();
+
+    await activateFixtureQuery();
+    await executeSQLChecked(`SELECT score FROM ${TEST_TABLE} WHERE id = 1`);
+    expect(await $('body').getText()).toContain('100');
+
+    await clickTableInSidebar(TEST_TABLE);
+    await switchSubTab('data');
+    await $('[data-testid="pending-rollback"]').click();
+    await pendingBar.waitForDisplayed({ reverse: true, timeout: 10000 });
+    await browser.waitUntil(
+      async () =>
+        (await browser.execute(() => {
+          const cell = Array.from(
+            document.querySelectorAll<HTMLElement>(
+              '[data-testid="data-table-cell"][data-dt-col="score"]',
+            ),
+          ).find((element) => element.offsetParent !== null);
+          return (cell?.textContent ?? '').trim();
+        })) === '100',
+      { timeout: 10000, timeoutMsg: 'Rollback did not restore the constrained value' },
+    );
   });
 
   it('通过 SQL 更新后刷新应在 UI 中显示新值 (DE-003)', async () => {

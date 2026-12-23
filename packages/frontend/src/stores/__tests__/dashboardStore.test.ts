@@ -222,9 +222,15 @@ describe('dashboardStore', () => {
   });
 
   it('refreshWidget error path clears busy and sets error', async () => {
+    const previous = makeRun('dash-a', 'widget-a', 'run-before-error');
     useDashboardStore.setState({
       dashboardsById: {
-        'dash-a': { dashboard: null, runs: {}, busyWidgets: {}, refCount: 1 },
+        'dash-a': {
+          dashboard: makeDashboard('dash-a', 'widget-a'),
+          runs: { 'widget-a': previous },
+          busyWidgets: {},
+          refCount: 1,
+        },
       },
     });
     mockDashboardCommands.runDashboardWidget.mockRejectedValue(new Error('run failed'));
@@ -235,7 +241,31 @@ describe('dashboardStore', () => {
 
     const entry = useDashboardStore.getState().dashboardsById['dash-a'];
     expect(entry?.busyWidgets['widget-a']).toBeUndefined();
+    expect(entry?.runs['widget-a']).toBeNull();
     expect(entry?.error).toBe('run failed');
+  });
+
+  it('clears a previous page error after a confirmed widget run', async () => {
+    const previous = makeRun('dash-a', 'widget-a', 'run-previous');
+    const recovered = makeRun('dash-a', 'widget-a', 'run-recovered');
+    useDashboardStore.setState({
+      dashboardsById: {
+        'dash-a': {
+          dashboard: makeDashboard('dash-a', 'widget-a'),
+          runs: { 'widget-a': previous },
+          busyWidgets: {},
+          error: 'Database endpoint is unavailable',
+          refCount: 1,
+        },
+      },
+    });
+    mockDashboardCommands.runDashboardWidget.mockResolvedValue(recovered);
+
+    await useDashboardStore.getState().refreshWidget('dash-a', 'widget-a');
+
+    const entry = useDashboardStore.getState().dashboardsById['dash-a'];
+    expect(entry?.runs['widget-a']).toEqual(recovered);
+    expect(entry?.error).toBeNull();
   });
 
   it('refreshAllWidgets refreshes only enabled widgets', async () => {

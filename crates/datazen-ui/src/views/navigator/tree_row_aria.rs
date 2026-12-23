@@ -110,9 +110,17 @@ pub fn navigator_row_aria(row: &NavigatorRow) -> Option<VirtualTreeItemAria> {
 /// one is correct by construction instead of by a fourth spelling of the rule.
 fn branch_aria(row: &NavigatorRow, level: usize, expanded: bool) -> VirtualTreeItemAria {
     if !is_navigator_branch(row) {
-        return VirtualTreeItemAria { role: "treeitem", level, expanded: None };
+        return VirtualTreeItemAria {
+            role: "treeitem",
+            level,
+            expanded: None,
+        };
     }
-    VirtualTreeItemAria { role: "treeitem", level, expanded: Some(expanded) }
+    VirtualTreeItemAria {
+        role: "treeitem",
+        level,
+        expanded: Some(expanded),
+    }
 }
 
 /// React `connectionExpandedState` — whether a connection row may announce a
@@ -123,7 +131,10 @@ fn branch_aria(row: &NavigatorRow, level: usize, expanded: bool) -> VirtualTreeI
 /// user a disclosure that does nothing. The chevron button and the treeitem
 /// both read this, which is why it is a function and not an inline ternary.
 pub fn connection_expanded_state(row: &NavigatorRow) -> Option<bool> {
-    let NavigatorRow::Connection { status, expanded, .. } = row else {
+    let NavigatorRow::Connection {
+        status, expanded, ..
+    } = row
+    else {
         return None;
     };
     if status == "connected" || status == "connecting" {

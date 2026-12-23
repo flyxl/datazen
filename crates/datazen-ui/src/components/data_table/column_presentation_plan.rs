@@ -208,9 +208,7 @@ pub fn resolve_presentation_semantic_kind(
 /// 不以位数自动决定）；instant → `'2026-01-15T14:30:00Z'`；
 /// local-datetime → `'2026-01-15 14:30:00'`；date → `'2026-01-15'`；
 /// time → `'14:30:00'`；text / other → `None`（无可预览的时间样本）。
-pub fn fallback_sample_for_column(
-    column: &PresentationPlanColumn,
-) -> Option<PresentationValue> {
+pub fn fallback_sample_for_column(column: &PresentationPlanColumn) -> Option<PresentationValue> {
     let kind =
         resolve_presentation_semantic_kind(column.data_type.as_deref(), column.hints.as_ref());
     match kind {

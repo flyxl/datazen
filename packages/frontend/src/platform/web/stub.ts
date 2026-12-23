@@ -129,7 +129,7 @@ export function createWebPlatformServices() {
 /** The web-shaped window router: no child windows, no chrome. */
 export function createWebWindowRouter(): PlatformBindings['windows'] {
   return {
-    openSingletonWindow() {
+    async openSingletonWindow() {
       // No multi-window topology in a browser tab.
     },
     openMultiInstanceWindow() {

@@ -18,6 +18,7 @@ const TABLE_ROW_HEIGHT = 32; // ResultTableView rowHeight
 const TABLE_STATUS_BAR_HEIGHT = 29; // `py-1.5` + text-xs line-height + 1px border
 const TABLE_EMPTY_BODY_HEIGHT = 112; // DataTable's empty placeholder (`min-h-28`)
 const TABLE_NO_ROWS_HINT_HEIGHT = 44; // ResultTableView's extra "no rows" footer
+const TABLE_RESULT_WORKSPACE_CHROME_HEIGHT = 80; // Published export, view actions, read-only notice
 const RESULT_TAB_STRIP_HEIGHT = 29; // one row of "结果 N" tabs + border
 const CHART_CONTENT_HEIGHT = 320; // a chart needs a real plotting area
 const SUMMARY_CONTENT_HEIGHT = 320; // ExecutionSummaryCard
@@ -74,17 +75,24 @@ export function estimateQueryResultPaneHeight({
   if (view === 'chart') return chrome + CHART_CONTENT_HEIGHT;
 
   const rowCount = result.rows.length;
-  const body =
-    rowCount === 0
-      ? TABLE_EMPTY_BODY_HEIGHT + TABLE_NO_ROWS_HINT_HEIGHT
-      : rowCount * TABLE_ROW_HEIGHT;
+  if (rowCount === 0) {
+    return (
+      chrome +
+      TABLE_STATUS_BAR_HEIGHT +
+      TABLE_HEADER_HEIGHT +
+      TABLE_EMPTY_BODY_HEIGHT +
+      TABLE_NO_ROWS_HINT_HEIGHT
+    );
+  }
+
+  const body = rowCount * TABLE_ROW_HEIGHT;
 
   // `Math.max` here (rather than a CSS `min-height` on the host) is deliberate:
   // the floor has to give way when the panel itself is smaller than it, so the
   // pane never overflows the query content area.
-  return Math.max(
-    RESULT_PANE_MIN_HEIGHT,
-    chrome + TABLE_STATUS_BAR_HEIGHT + TABLE_HEADER_HEIGHT + body,
+  return (
+    TABLE_RESULT_WORKSPACE_CHROME_HEIGHT +
+    Math.max(RESULT_PANE_MIN_HEIGHT, chrome + TABLE_STATUS_BAR_HEIGHT + TABLE_HEADER_HEIGHT + body)
   );
 }
 

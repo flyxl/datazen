@@ -82,7 +82,11 @@ pub struct ObjectViewState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectAction {
     LoadDdl,
-    Execute { sql: String, database: String, schema: Option<String> },
+    Execute {
+        sql: String,
+        database: String,
+        schema: Option<String>,
+    },
 }
 
 /// Host answers fed back into the view state.
@@ -149,7 +153,10 @@ pub struct DatabaseObjectVm {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectAction) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ObjectAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: ObjectAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -189,7 +196,13 @@ fn build_view<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = col().key("db-object-view").w_full().h_full().min_w(0.0).min_h(0.0).gap(0.0);
+    let mut root = col()
+        .key("db-object-view")
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .gap(0.0);
 
     // Header: `kindLabel · schema.name`, then refresh and run actions.
     let title = match &identity.object_schema {
@@ -222,7 +235,11 @@ fn build_view<S: 'static>(
                 if let Some(callback) = &callback {
                     callback(
                         s,
-                        ObjectAction::Execute { sql: sql.clone(), database: database.clone(), schema: schema.clone() },
+                        ObjectAction::Execute {
+                            sql: sql.clone(),
+                            database: database.clone(),
+                            schema: schema.clone(),
+                        },
                     );
                 }
             }
@@ -278,17 +295,13 @@ fn build_view<S: 'static>(
     }
     if !state.message.is_empty() {
         root = root.child(
-            row()
-                .key("db-object-message")
-                .w_full()
-                .min_w(0.0)
-                .child(
-                    text(state.message.clone())
-                        .key("db-object-message-text")
-                        .w_full()
-                        .min_w(0.0)
-                        .wrap_anywhere(),
-                ),
+            row().key("db-object-message").w_full().min_w(0.0).child(
+                text(state.message.clone())
+                    .key("db-object-message-text")
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap_anywhere(),
+            ),
         );
     }
     layer.push(root);

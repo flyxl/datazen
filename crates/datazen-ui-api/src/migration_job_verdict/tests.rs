@@ -1,5 +1,5 @@
-use super::*;
 use super::counters::{is_migration_job_in_flight, read_job_counter, sum_job_counters};
+use super::*;
 
 fn num(value: f64) -> JobCounterValue {
     JobCounterValue::Number(value)
@@ -42,46 +42,142 @@ fn in_flight_is_only_queued_or_running() {
 
 #[test]
 fn cancel_disposition_distinguishes_the_races() {
-    assert_eq!(derive_cancel_disposition(None, false, 0, false), CancelDisposition::None);
-    assert_eq!(derive_cancel_disposition(None, true, 0, true), CancelDisposition::RequestedInFlight);
-    assert_eq!(derive_cancel_disposition(Some("completed"), true, 1, false), CancelDisposition::SettledCompleted);
-    assert_eq!(derive_cancel_disposition(Some("rolledBack"), true, 0, false), CancelDisposition::SettledRolledBack);
-    assert_eq!(derive_cancel_disposition(Some("partiallyApplied"), true, 0, false), CancelDisposition::SettledPartially);
-    assert_eq!(derive_cancel_disposition(Some("unknown"), true, 0, false), CancelDisposition::SettledUnknown);
-    assert_eq!(derive_cancel_disposition(None, true, 0, false), CancelDisposition::NotStarted);
-    assert_eq!(derive_cancel_disposition(None, true, 1, false), CancelDisposition::SettledPartially);
-    assert_eq!(derive_cancel_disposition(Some("notStarted"), true, 0, false), CancelDisposition::NotStarted);
+    assert_eq!(
+        derive_cancel_disposition(None, false, 0, false),
+        CancelDisposition::None
+    );
+    assert_eq!(
+        derive_cancel_disposition(None, true, 0, true),
+        CancelDisposition::RequestedInFlight
+    );
+    assert_eq!(
+        derive_cancel_disposition(Some("completed"), true, 1, false),
+        CancelDisposition::SettledCompleted
+    );
+    assert_eq!(
+        derive_cancel_disposition(Some("rolledBack"), true, 0, false),
+        CancelDisposition::SettledRolledBack
+    );
+    assert_eq!(
+        derive_cancel_disposition(Some("partiallyApplied"), true, 0, false),
+        CancelDisposition::SettledPartially
+    );
+    assert_eq!(
+        derive_cancel_disposition(Some("unknown"), true, 0, false),
+        CancelDisposition::SettledUnknown
+    );
+    assert_eq!(
+        derive_cancel_disposition(None, true, 0, false),
+        CancelDisposition::NotStarted
+    );
+    assert_eq!(
+        derive_cancel_disposition(None, true, 1, false),
+        CancelDisposition::SettledPartially
+    );
+    assert_eq!(
+        derive_cancel_disposition(Some("notStarted"), true, 0, false),
+        CancelDisposition::NotStarted
+    );
 }
 
 #[test]
 fn uncertainty_fails_closed_on_the_explicit_conditions() {
-    assert_eq!(derive_uncertainty(Some("unknown"), None, None, 0, false, false), UncertaintyReason::EffectOutcomeUnknown);
-    assert_eq!(derive_uncertainty(None, Some("requireManualReview"), None, 0, false, false), UncertaintyReason::ManualReviewRequired);
-    assert_eq!(derive_uncertainty(None, Some("reject"), None, 0, false, false), UncertaintyReason::RecoveryRejected);
-    assert_eq!(derive_uncertainty(None, Some("bogus"), None, 0, false, false), UncertaintyReason::RecoveryRejected);
-    assert_eq!(derive_uncertainty(Some("completed"), Some("resumeAfterVerify"), None, 0, false, false), UncertaintyReason::None);
-    assert_eq!(derive_uncertainty(None, None, Some("No checkpoint was recorded"), 0, false, false), UncertaintyReason::NoCheckpoint);
-    assert_eq!(derive_uncertainty(None, None, None, 0, true, false), UncertaintyReason::MissingEvidence);
-    assert_eq!(derive_uncertainty(None, None, None, 1, false, false), UncertaintyReason::MissingEvidence);
-    assert_eq!(derive_uncertainty(None, None, None, 0, false, false), UncertaintyReason::None);
+    assert_eq!(
+        derive_uncertainty(Some("unknown"), None, None, 0, false, false),
+        UncertaintyReason::EffectOutcomeUnknown
+    );
+    assert_eq!(
+        derive_uncertainty(None, Some("requireManualReview"), None, 0, false, false),
+        UncertaintyReason::ManualReviewRequired
+    );
+    assert_eq!(
+        derive_uncertainty(None, Some("reject"), None, 0, false, false),
+        UncertaintyReason::RecoveryRejected
+    );
+    assert_eq!(
+        derive_uncertainty(None, Some("bogus"), None, 0, false, false),
+        UncertaintyReason::RecoveryRejected
+    );
+    assert_eq!(
+        derive_uncertainty(
+            Some("completed"),
+            Some("resumeAfterVerify"),
+            None,
+            0,
+            false,
+            false
+        ),
+        UncertaintyReason::None
+    );
+    assert_eq!(
+        derive_uncertainty(
+            None,
+            None,
+            Some("No checkpoint was recorded"),
+            0,
+            false,
+            false
+        ),
+        UncertaintyReason::NoCheckpoint
+    );
+    assert_eq!(
+        derive_uncertainty(None, None, None, 0, true, false),
+        UncertaintyReason::MissingEvidence
+    );
+    assert_eq!(
+        derive_uncertainty(None, None, None, 1, false, false),
+        UncertaintyReason::MissingEvidence
+    );
+    assert_eq!(
+        derive_uncertainty(None, None, None, 0, false, false),
+        UncertaintyReason::None
+    );
 }
 
 #[test]
 fn not_executed_needs_a_clear_receipt_and_no_write_evidence() {
     assert_eq!(
-        derive_uncertainty(Some("notStarted"), Some("notExecuted"), Some("notDispatchedAfterRestart"), 0, false, false),
+        derive_uncertainty(
+            Some("notStarted"),
+            Some("notExecuted"),
+            Some("notDispatchedAfterRestart"),
+            0,
+            false,
+            false
+        ),
         UncertaintyReason::None
     );
     assert_eq!(
-        derive_uncertainty(Some("notStarted"), Some("notExecuted"), Some("notDispatchedAfterRestart"), 0, false, true),
+        derive_uncertainty(
+            Some("notStarted"),
+            Some("notExecuted"),
+            Some("notDispatchedAfterRestart"),
+            0,
+            false,
+            true
+        ),
         UncertaintyReason::RecoveryRejected
     );
     assert_eq!(
-        derive_uncertainty(Some("rolledBack"), Some("notExecuted"), Some("noCommittedWrites"), 0, false, false),
+        derive_uncertainty(
+            Some("rolledBack"),
+            Some("notExecuted"),
+            Some("noCommittedWrites"),
+            0,
+            false,
+            false
+        ),
         UncertaintyReason::None
     );
     assert_eq!(
-        derive_uncertainty(Some("completed"), Some("notExecuted"), Some("noCommittedWrites"), 0, false, false),
+        derive_uncertainty(
+            Some("completed"),
+            Some("notExecuted"),
+            Some("noCommittedWrites"),
+            0,
+            false,
+            false
+        ),
         UncertaintyReason::RecoveryRejected
     );
 }
@@ -91,7 +187,9 @@ fn a_clean_completed_write_is_ok_and_settled() {
     let input = MigrationJobVerdictInput {
         state: "succeeded".to_owned(),
         effect_outcome: Some("completed".to_owned()),
-        commit_boundaries: Some(vec![CommitBoundaryFacts { evidence: vec!["EVIDENCE_OK".to_owned()] }]),
+        commit_boundaries: Some(vec![CommitBoundaryFacts {
+            evidence: vec!["EVIDENCE_OK".to_owned()],
+        }]),
         ..Default::default()
     };
     let verdict = derive_migration_job_verdict(&input);
@@ -126,8 +224,12 @@ fn unverified_boundaries_are_counted_and_raise_uncertainty() {
         state: "succeeded".to_owned(),
         effect_outcome: Some("completed".to_owned()),
         commit_boundaries: Some(vec![
-            CommitBoundaryFacts { evidence: vec!["EVIDENCE_OK".to_owned()] },
-            CommitBoundaryFacts { evidence: Vec::new() },
+            CommitBoundaryFacts {
+                evidence: vec!["EVIDENCE_OK".to_owned()],
+            },
+            CommitBoundaryFacts {
+                evidence: Vec::new(),
+            },
         ]),
         ..Default::default()
     };
@@ -149,7 +251,10 @@ fn in_flight_jobs_are_partial_and_need_reconcile() {
     };
     let verdict = derive_migration_job_verdict(&input);
     assert_eq!(verdict.severity, VerdictSeverity::Partial);
-    assert_eq!(verdict.cancel_disposition, CancelDisposition::RequestedInFlight);
+    assert_eq!(
+        verdict.cancel_disposition,
+        CancelDisposition::RequestedInFlight
+    );
     assert!(!verdict.completed);
     assert!(verdict.requires_reconcile);
 }
@@ -176,7 +281,10 @@ fn settled_unknown_needs_reconcile_even_when_severity_is_uncertain() {
         ..Default::default()
     };
     let verdict = derive_migration_job_verdict(&input);
-    assert_eq!(verdict.cancel_disposition, CancelDisposition::SettledUnknown);
+    assert_eq!(
+        verdict.cancel_disposition,
+        CancelDisposition::SettledUnknown
+    );
     assert_eq!(verdict.severity, VerdictSeverity::Uncertain);
     assert!(verdict.requires_reconcile);
 }
@@ -228,9 +336,15 @@ fn crate_root_surface_is_reexported() {
     let _ = crate::is_pipeline_budget_interception;
     let _ = crate::is_plan_consumed_rejection;
     let _ = crate::is_backend_scope_rejection;
-    assert_eq!(crate::CancelDisposition::SettledUnknown.as_str(), "settledUnknown");
+    assert_eq!(
+        crate::CancelDisposition::SettledUnknown.as_str(),
+        "settledUnknown"
+    );
     assert_eq!(crate::VerdictSeverity::Uncertain.as_str(), "uncertain");
-    assert_eq!(crate::UncertaintyReason::NoCheckpoint.as_str(), "noCheckpoint");
+    assert_eq!(
+        crate::UncertaintyReason::NoCheckpoint.as_str(),
+        "noCheckpoint"
+    );
     let _: Option<crate::MigrationJobVerdict> = None;
     let _: Option<crate::MigrationJobVerdictInput> = None;
     let _: Option<crate::CommitBoundaryFacts> = None;

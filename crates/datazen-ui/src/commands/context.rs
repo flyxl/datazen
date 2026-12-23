@@ -58,7 +58,10 @@ pub mod tests {
     fn get_dir_sends_no_payload() {
         assert_eq!(
             get_dir_request(),
-            ContextRequest { command: "context_get_dir", value: json!({}) }
+            ContextRequest {
+                command: "context_get_dir",
+                value: json!({})
+            }
         );
     }
 
@@ -67,18 +70,27 @@ pub mod tests {
         // Absent -> null (the "list everything" filter).
         assert_eq!(
             list_files_request(None),
-            ContextRequest { command: "context_list_files", value: json!({ "query": null }) }
+            ContextRequest {
+                command: "context_list_files",
+                value: json!({ "query": null })
+            }
         );
         // Empty string -> null too (React's `query ?? null` keeps '' but
         // the wire collapses empties; an empty filter is no filter).
         assert_eq!(
             list_files_request(Some("")),
-            ContextRequest { command: "context_list_files", value: json!({ "query": null }) }
+            ContextRequest {
+                command: "context_list_files",
+                value: json!({ "query": null })
+            }
         );
         // A real filter passes through.
         assert_eq!(
             list_files_request(Some("schema")),
-            ContextRequest { command: "context_list_files", value: json!({ "query": "schema" }) }
+            ContextRequest {
+                command: "context_list_files",
+                value: json!({ "query": "schema" })
+            }
         );
     }
 

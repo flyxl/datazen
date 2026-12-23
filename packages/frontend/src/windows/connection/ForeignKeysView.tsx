@@ -62,72 +62,112 @@ export function ForeignKeysView({ dbSessionId, tableName, database }: ForeignKey
 
   if (foreignKeys.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center text-sm text-fg-muted">
+      <div
+        data-testid="foreign-keys-empty"
+        className="flex min-h-[88px] items-center justify-center px-3 text-sm text-fg-muted"
+      >
         {t('fk.noForeignKeys')}
       </div>
     );
   }
 
+  const hasUpdate = foreignKeys.some((fk) => Boolean(fk.onUpdate));
+  const hasDelete = foreignKeys.some((fk) => Boolean(fk.onDelete));
+  const columns = [
+    { id: 'name', title: t('fk.constraintName'), grow: 1 },
+    { id: 'local', title: t('fk.localColumn'), grow: 1.3 },
+    { id: 'table', title: t('fk.refTable'), grow: 1.2 },
+    { id: 'referenced', title: t('fk.refColumn'), grow: 1.3 },
+    ...(hasUpdate ? [{ id: 'on-update', title: 'ON UPDATE', grow: 1 }] : []),
+    ...(hasDelete ? [{ id: 'on-delete', title: 'ON DELETE', grow: 1 }] : []),
+  ];
+  const gridTemplateColumns =
+    hasUpdate && hasDelete
+      ? 'calc(14.708333% + 2.8px) calc(19.125% - 3.6px) calc(17.645833% - 1.36px) calc(19.125% - 3.6px) calc(14.708333% + 2.8px) calc(14.708333% + 2.8px)'
+      : columns.map((column) => `minmax(0, ${column.grow}fr)`).join(' ');
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-baseline gap-2 px-4 py-3">
-        <span className="text-base font-semibold text-fg">{tableName}</span>
+      <div className="flex h-10 items-center gap-2 px-3">
+        <span className="text-sm text-fg">{tableName}</span>
         <span className="text-sm text-fg-muted">
-          · {t('common.foreignKeyCount', { count: foreignKeys.length })}
+          {t('common.foreignKeyCount', { count: foreignKeys.length })}
         </span>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-[13px]">
-          <thead className="sticky top-0 z-10">
-            <tr className="bg-surface-alt text-left text-xs font-medium text-fg-secondary">
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
-                {t('fk.constraintName')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
-                {t('fk.localColumn')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">{t('fk.refTable')}</th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">{t('fk.refColumn')}</th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">ON UPDATE</th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">ON DELETE</th>
-            </tr>
-          </thead>
-          <tbody>
+        <div
+          role="table"
+          aria-label={`${tableName} · ${t('common.foreignKeyCount', { count: foreignKeys.length })}`}
+          data-testid="foreign-keys-table"
+          className="w-full text-sm"
+        >
+          <div role="rowgroup" className="sticky top-0 z-10">
+            <div
+              role="row"
+              className="grid h-[34px] bg-surface-alt text-left text-xs font-medium text-fg-secondary"
+              style={{ gridTemplateColumns }}
+            >
+              {columns.map((column) => (
+                <div
+                  key={column.id}
+                  role="columnheader"
+                  className="flex min-w-0 items-center overflow-hidden border-b border-edge px-3 font-medium"
+                >
+                  <span className="truncate" title={column.title}>
+                    {column.title}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div role="rowgroup">
             {foreignKeys.map((fk) => (
-              <tr key={fk.name} className="border-b border-edge bg-surface hover:bg-surface-alt/50">
-                <td className="px-4 py-2.5 font-mono text-fg">{fk.name}</td>
-                <td className="px-4 py-2.5">
-                  <div className="flex flex-wrap gap-1">
-                    {fk.columns.map((col) => (
-                      <span
-                        key={col}
-                        className="inline-flex items-center rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-400"
-                      >
-                        {col}
-                      </span>
-                    ))}
+              <div
+                key={fk.name}
+                role="row"
+                data-fk-name={fk.name}
+                className="group grid h-[34px] border-b border-edge bg-surface hover:bg-surface-alt/50"
+                style={{ gridTemplateColumns }}
+              >
+                <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                  <span className="truncate" title={fk.name}>
+                    {fk.name}
+                  </span>
+                </div>
+                <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                  <span className="truncate" title={fk.columns.join(', ')}>
+                    {fk.columns.join(', ')}
+                  </span>
+                </div>
+                <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                  <span className="truncate" title={fk.referencedTable}>
+                    {fk.referencedTable}
+                  </span>
+                </div>
+                <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                  <span className="truncate" title={fk.referencedColumns.join(', ')}>
+                    {fk.referencedColumns.join(', ')}
+                  </span>
+                </div>
+                {hasUpdate && (
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                    <span className="truncate" title={fk.onUpdate || '—'}>
+                      {fk.onUpdate || '—'}
+                    </span>
                   </div>
-                </td>
-                <td className="px-4 py-2.5 font-mono text-accent">{fk.referencedTable}</td>
-                <td className="px-4 py-2.5">
-                  <div className="flex flex-wrap gap-1">
-                    {fk.referencedColumns.map((col) => (
-                      <span
-                        key={col}
-                        className="inline-flex items-center rounded bg-accent/10 px-1.5 py-0.5 text-[11px] text-accent"
-                      >
-                        {col}
-                      </span>
-                    ))}
+                )}
+                {hasDelete && (
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                    <span className="truncate" title={fk.onDelete || '—'}>
+                      {fk.onDelete || '—'}
+                    </span>
                   </div>
-                </td>
-                <td className="px-4 py-2.5 text-fg-secondary">{fk.onUpdate}</td>
-                <td className="px-4 py-2.5 text-fg-secondary">{fk.onDelete}</td>
-              </tr>
+                )}
+              </div>
             ))}
-          </tbody>
-        </table>
+          </div>
+        </div>
       </div>
     </div>
   );

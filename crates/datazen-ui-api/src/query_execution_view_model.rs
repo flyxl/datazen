@@ -219,7 +219,10 @@ pub fn is_cancellation_error(message: Option<&str>) -> bool {
         return false;
     };
     let lower = message.to_lowercase();
-    lower.contains("cancel") || lower.contains("abort") || lower.contains("interrupt") || contains_user_request(&lower)
+    lower.contains("cancel")
+        || lower.contains("abort")
+        || lower.contains("interrupt")
+        || contains_user_request(&lower)
 }
 
 fn terminal_phase(terminal: Option<QueryTerminalState>, error: Option<&str>) -> Option<QueryPhase> {
@@ -366,21 +369,30 @@ mod tests {
     #[test]
     fn cancel_transitions_only_apply_while_running() {
         let running = exec_state();
-        let requested = reduce_query_execution_state(&running, &QueryExecutionTransition::CancelRequested);
+        let requested =
+            reduce_query_execution_state(&running, &QueryExecutionTransition::CancelRequested);
         assert_eq!(requested.cancel_state, QueryCancelState::Requested);
         let failed = reduce_query_execution_state(
             &running,
-            &QueryExecutionTransition::CancelFailed { error: "nope".to_owned() },
+            &QueryExecutionTransition::CancelFailed {
+                error: "nope".to_owned(),
+            },
         );
         assert_eq!(failed.cancel_state, QueryCancelState::Failed);
         assert_eq!(failed.cancel_error.as_deref(), Some("nope"));
 
-        let settled = QueryExecState { running: false, ..running };
-        let ignored = reduce_query_execution_state(&settled, &QueryExecutionTransition::CancelRequested);
+        let settled = QueryExecState {
+            running: false,
+            ..running
+        };
+        let ignored =
+            reduce_query_execution_state(&settled, &QueryExecutionTransition::CancelRequested);
         assert_eq!(ignored, settled);
         let ignored = reduce_query_execution_state(
             &settled,
-            &QueryExecutionTransition::CancelFailed { error: "nope".to_owned() },
+            &QueryExecutionTransition::CancelFailed {
+                error: "nope".to_owned(),
+            },
         );
         assert_eq!(ignored, settled);
     }
@@ -389,10 +401,20 @@ mod tests {
     fn terminal_transitions_settle_and_clear_the_handle() {
         let running = exec_state();
         for (transition, terminal, error) in [
-            (QueryExecutionTransition::Succeeded, QueryTerminalState::Succeeded, None),
-            (QueryExecutionTransition::Cancelled, QueryTerminalState::Cancelled, None),
             (
-                QueryExecutionTransition::Failed { error: "boom".to_owned() },
+                QueryExecutionTransition::Succeeded,
+                QueryTerminalState::Succeeded,
+                None,
+            ),
+            (
+                QueryExecutionTransition::Cancelled,
+                QueryTerminalState::Cancelled,
+                None,
+            ),
+            (
+                QueryExecutionTransition::Failed {
+                    error: "boom".to_owned(),
+                },
                 QueryTerminalState::Failed,
                 Some("boom"),
             ),
@@ -411,13 +433,22 @@ mod tests {
         let mut exec = exec_state();
         exec.error = Some("original".to_owned());
         exec.cancel_error = Some("cancel note".to_owned());
-        let next = reduce_query_execution_state(&exec, &QueryExecutionTransition::OutcomeUnknown { error: None });
+        let next = reduce_query_execution_state(
+            &exec,
+            &QueryExecutionTransition::OutcomeUnknown { error: None },
+        );
         assert_eq!(next.error.as_deref(), Some("original"));
-        assert_eq!(next.cancel_error.as_deref(), Some("cancel note"), "cancelError is untouched here");
+        assert_eq!(
+            next.cancel_error.as_deref(),
+            Some("cancel note"),
+            "cancelError is untouched here"
+        );
         assert_eq!(next.terminal_state, Some(QueryTerminalState::Unknown));
         let next = reduce_query_execution_state(
             &exec,
-            &QueryExecutionTransition::OutcomeUnknown { error: Some("new".to_owned()) },
+            &QueryExecutionTransition::OutcomeUnknown {
+                error: Some("new".to_owned()),
+            },
         );
         assert_eq!(next.error.as_deref(), Some("new"));
     }
@@ -427,12 +458,21 @@ mod tests {
         assert_eq!(get_cancel_capability(None), CancelCapability::Unknown);
         let mut caps = capabilities();
         caps.supports_cancel_query = false;
-        assert_eq!(get_cancel_capability(Some(&caps)), CancelCapability::Unsupported);
+        assert_eq!(
+            get_cancel_capability(Some(&caps)),
+            CancelCapability::Unsupported
+        );
         caps.supports_cancel_query = true;
         caps.supports_query_execution_cancel = false;
-        assert_eq!(get_cancel_capability(Some(&caps)), CancelCapability::Unknown);
+        assert_eq!(
+            get_cancel_capability(Some(&caps)),
+            CancelCapability::Unknown
+        );
         caps.supports_query_execution_cancel = true;
-        assert_eq!(get_cancel_capability(Some(&caps)), CancelCapability::Supported);
+        assert_eq!(
+            get_cancel_capability(Some(&caps)),
+            CancelCapability::Supported
+        );
     }
 
     #[test]
@@ -452,7 +492,10 @@ mod tests {
         ] {
             assert!(is_cancellation_error(Some(message)), "{message}");
         }
-        assert!(!is_cancellation_error(Some("user   request")), "only one separator char is allowed");
+        assert!(
+            !is_cancellation_error(Some("user   request")),
+            "only one separator char is allowed"
+        );
         assert!(!is_cancellation_error(Some("syntax error")));
     }
 
@@ -465,7 +508,10 @@ mod tests {
         assert_eq!(view.execution_id.as_deref(), Some("e1"));
         assert_eq!(view.elapsed_ms, Some(12.5));
 
-        let requested = QueryExecState { cancel_state: QueryCancelState::Requested, ..exec };
+        let requested = QueryExecState {
+            cancel_state: QueryCancelState::Requested,
+            ..exec
+        };
         let view = to_query_execution_view_model(&requested, Some(&capabilities()));
         assert_eq!(view.phase, QueryPhase::CancelRequested);
         assert_eq!(view.cancel_state, CancelActionState::Requested);
@@ -531,19 +577,31 @@ mod tests {
         };
         assert_eq!(get_cancel_action_state(&base), CancelActionState::Available);
         assert_eq!(
-            get_cancel_action_state(&QueryExecutionViewModel { cancel_state: CancelActionState::Failed, ..base.clone() }),
+            get_cancel_action_state(&QueryExecutionViewModel {
+                cancel_state: CancelActionState::Failed,
+                ..base.clone()
+            }),
             CancelActionState::Failed
         );
         assert_eq!(
-            get_cancel_action_state(&QueryExecutionViewModel { execution_id: None, ..base.clone() }),
+            get_cancel_action_state(&QueryExecutionViewModel {
+                execution_id: None,
+                ..base.clone()
+            }),
             CancelActionState::Unavailable
         );
         assert_eq!(
-            get_cancel_action_state(&QueryExecutionViewModel { phase: QueryPhase::Succeeded, ..base.clone() }),
+            get_cancel_action_state(&QueryExecutionViewModel {
+                phase: QueryPhase::Succeeded,
+                ..base.clone()
+            }),
             CancelActionState::Unavailable
         );
         assert_eq!(
-            get_cancel_action_state(&QueryExecutionViewModel { cancel_capability: CancelCapability::Unknown, ..base }),
+            get_cancel_action_state(&QueryExecutionViewModel {
+                cancel_capability: CancelCapability::Unknown,
+                ..base
+            }),
             CancelActionState::Unavailable
         );
     }
@@ -555,7 +613,10 @@ mod tests {
         let _ = crate::is_cancellation_error;
         let _ = crate::get_cancel_action_state;
         let _ = crate::to_query_execution_view_model;
-        assert_eq!(crate::QueryPhase::CancelRequested.as_str(), "cancel_requested");
+        assert_eq!(
+            crate::QueryPhase::CancelRequested.as_str(),
+            "cancel_requested"
+        );
         assert_eq!(crate::CancelCapability::Supported.as_str(), "supported");
         assert_eq!(crate::CancelActionState::Requested.as_str(), "requested");
         let _: Option<crate::QueryExecState> = None;

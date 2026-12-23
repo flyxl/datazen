@@ -121,9 +121,15 @@ mod tests {
         let map = build_host_lucide_by_id();
         assert_eq!(map.len(), 46);
         assert_eq!(map.get("ai.chat").map(String::as_str), Some("Bot"));
-        assert_eq!(map.get("settings.general").map(String::as_str), Some("Globe"));
+        assert_eq!(
+            map.get("settings.general").map(String::as_str),
+            Some("Globe")
+        );
         assert_eq!(map.get("settings.ai"), None);
-        assert_eq!(map.get("settings.extensions").map(String::as_str), Some("Puzzle"));
+        assert_eq!(
+            map.get("settings.extensions").map(String::as_str),
+            Some("Puzzle")
+        );
     }
 
     #[test]

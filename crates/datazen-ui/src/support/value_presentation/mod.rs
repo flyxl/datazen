@@ -19,20 +19,20 @@
 //! registry keyed by contribution id is the whole surface.
 
 pub mod temporal_math;
-pub mod timestamp_format; // T272: the three output formats
 pub mod timestamp_config; // T230: persisted options + full validation
+pub mod timestamp_format; // T272: the three output formats
 pub mod value_presentation_rules; // T291: rules, restricted regex, matching
-// The extension-points valuePresentation slice (contracts + registry) —
-// ported beside their first in-tree consumer (T251).
-pub mod contracts;
-pub mod registry;
-pub mod timestamp_contribution; // T251: the datazen.timestamp contribution
-pub mod presentation_plan; // T155: column plans, override keys, cache keys
+                                  // The extension-points valuePresentation slice (contracts + registry) —
+                                  // ported beside their first in-tree consumer (T251).
 pub mod column_presentation; // T085: the column panel's pure logic
-pub mod column_presentation_session; // T123: session overrides + the merge point
-// T037 brings the shared persistence shapes; their own logic lands with
-// T182/T310 (documented two-step split in each file's header).
-pub mod settings;
-pub mod value_presentation_save;
+pub mod column_presentation_session;
+pub mod contracts;
+pub mod presentation_plan; // T155: column plans, override keys, cache keys
+pub mod registry;
+pub mod timestamp_contribution; // T251: the datazen.timestamp contribution // T123: session overrides + the merge point
+                                // T037 brings the shared persistence shapes; their own logic lands with
+                                // T182/T310 (documented two-step split in each file's header).
 pub mod column_overrides; // T037: override persistence
-pub mod register_bundled_contributions; // T182: startup registration
+pub mod register_bundled_contributions;
+pub mod settings;
+pub mod value_presentation_save; // T182: startup registration

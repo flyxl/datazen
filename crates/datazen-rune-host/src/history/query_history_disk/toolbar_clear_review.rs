@@ -7,7 +7,10 @@ use super::{
 };
 use crate::history::{history_database_label, FileQueryHistory, HistoryError};
 use sha2::{Digest, Sha256};
-use std::{fs::File, path::{Path, PathBuf}};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 const INVALID_SCOPE: &str = "The requested query history scope is unavailable.";
 const IDENTITY_BYTES: usize = 512;
@@ -53,12 +56,16 @@ pub(crate) struct ToolbarHistoryClearReview {
 }
 
 impl ToolbarHistoryClearReview {
-    pub(crate) fn count(&self) -> u64 { self.count }
+    pub(crate) fn count(&self) -> u64 {
+        self.count
+    }
 }
 
 impl FileQueryHistory {
     pub(crate) fn preview_toolbar_history_clear(
-        &self, connection_id: &str, scope: ToolbarHistoryClearScope,
+        &self,
+        connection_id: &str,
+        scope: ToolbarHistoryClearScope,
     ) -> Result<ToolbarHistoryClearReview> {
         self.require_started()?;
         preview(&self.path, connection_id, scope)
@@ -67,10 +74,13 @@ impl FileQueryHistory {
     /// Read-only freshness check, not an authorization to erase. A mutation
     /// independently compares the proof inside the disk lock.
     pub(crate) fn verify_toolbar_history_clear_review(
-        &self, review: &ToolbarHistoryClearReview,
+        &self,
+        review: &ToolbarHistoryClearReview,
     ) -> Result<()> {
         self.require_started()?;
-        if self.path != review.path { return Err(err(STALE)); }
+        if self.path != review.path {
+            return Err(err(STALE));
+        }
         let parent = directory(&self.path)?.ok_or_else(|| err(STALE))?;
         same_parent(&review.parent, &parent)?;
         current_parent(&self.path, &parent)?;
@@ -97,21 +107,33 @@ impl FileQueryHistory {
         review: ToolbarHistoryClearReview,
         authorize_rename: impl FnOnce() -> Option<Authorization>,
     ) -> std::result::Result<u64, ToolbarHistoryClearCommitError> {
-        if review.count == 0 { return Err(ToolbarHistoryClearCommitError::NothingToClear); }
-        self.verify_toolbar_history_clear_review(&review).map_err(commit_error)?;
-        let mut cache = self.state.lock().map_err(|_| ToolbarHistoryClearCommitError::Unavailable)?;
+        if review.count == 0 {
+            return Err(ToolbarHistoryClearCommitError::NothingToClear);
+        }
+        self.verify_toolbar_history_clear_review(&review)
+            .map_err(commit_error)?;
+        let mut cache = self
+            .state
+            .lock()
+            .map_err(|_| ToolbarHistoryClearCommitError::Unavailable)?;
         let (removed, postimage) = anchored_transaction_with_revision(
             &self.path,
             Some(&review.parent),
             |dir, revision, rows| {
                 same_parent(&review.parent, dir)?;
                 apply_reviewed_scope(
-                    rows, &review.connection_id, &review.scope, revision, review.revision,
-                    review.candidate_digest, review.count,
+                    rows,
+                    &review.connection_id,
+                    &review.scope,
+                    revision,
+                    review.revision,
+                    review.candidate_digest,
+                    review.count,
                 )
             },
             || authorize_rename().ok_or_else(|| err(AUTHORIZATION)),
-        ).map_err(commit_error)?;
+        )
+        .map_err(commit_error)?;
         let postimage = postimage.ok_or(ToolbarHistoryClearCommitError::Unavailable)?;
         *cache = postimage;
         Ok(removed)
@@ -123,7 +145,9 @@ fn is_identity(text: &str) -> bool {
 }
 
 fn validate_scope(connection_id: &str, scope: &ToolbarHistoryClearScope) -> Result<()> {
-    if !is_identity(connection_id) { return Err(err(INVALID_SCOPE)); }
+    if !is_identity(connection_id) {
+        return Err(err(INVALID_SCOPE));
+    }
     if let ToolbarHistoryClearScope::CurrentExactDb(database) = scope {
         // Refuse paths / unknown labels under the existing policy; don't let
         // display normalization silently change the authoritative identity.
@@ -135,10 +159,13 @@ fn validate_scope(connection_id: &str, scope: &ToolbarHistoryClearScope) -> Resu
 }
 
 fn matches_scope(row: &Row, connection_id: &str, scope: &ToolbarHistoryClearScope) -> bool {
-    row.entry.connection_id == connection_id && match scope {
-        ToolbarHistoryClearScope::CurrentExactDb(database) => row.entry.database.as_str() == database.as_str(),
-        ToolbarHistoryClearScope::AllForConnection => true,
-    }
+    row.entry.connection_id == connection_id
+        && match scope {
+            ToolbarHistoryClearScope::CurrentExactDb(database) => {
+                row.entry.database.as_str() == database.as_str()
+            }
+            ToolbarHistoryClearScope::AllForConnection => true,
+        }
 }
 
 fn apply_reviewed_scope(
@@ -150,7 +177,8 @@ fn apply_reviewed_scope(
     expected_digest: [u8; 32],
     expected_count: u64,
 ) -> Result<(u64, bool)> {
-    if expected_count == 0 || revision != expected_revision
+    if expected_count == 0
+        || revision != expected_revision
         || candidates(rows, connection_id, scope)? != (expected_digest, expected_count)
     {
         return Err(err(STALE));
@@ -160,16 +188,23 @@ fn apply_reviewed_scope(
     let previous = rows.len();
     rows.retain(|row| !matches_scope(row, connection_id, scope));
     let removed = (previous - rows.len()) as u64;
-    if removed != expected_count { return Err(err(STALE)); }
+    if removed != expected_count {
+        return Err(err(STALE));
+    }
     Ok((removed, true))
 }
 
 fn scoped_rows<'a>(
-    rows: &'a [Row], connection_id: &str, scope: &ToolbarHistoryClearScope,
+    rows: &'a [Row],
+    connection_id: &str,
+    scope: &ToolbarHistoryClearScope,
 ) -> Result<Vec<&'a Row>> {
     validate_scope(connection_id, scope)?;
     let mut selected = Vec::new();
-    for row in rows.iter().filter(|row| row.entry.connection_id == connection_id) {
+    for row in rows
+        .iter()
+        .filter(|row| row.entry.connection_id == connection_id)
+    {
         if let ToolbarHistoryClearScope::CurrentExactDb(database) = scope {
             let persisted = row.entry.database.as_str();
             if persisted != database.as_str() {
@@ -190,7 +225,9 @@ fn scoped_rows<'a>(
 }
 
 fn candidates(
-    rows: &[Row], connection_id: &str, scope: &ToolbarHistoryClearScope,
+    rows: &[Row],
+    connection_id: &str,
+    scope: &ToolbarHistoryClearScope,
 ) -> Result<([u8; 32], u64)> {
     fn bytes(hash: &mut Sha256, input: &[u8]) {
         hash.update((input.len() as u64).to_be_bytes());
@@ -228,7 +265,9 @@ fn read_review_rows(parent: &File, name: &Path) -> Result<(Option<Revision>, Vec
 }
 
 fn preview(
-    path: &Path, connection_id: &str, scope: ToolbarHistoryClearScope,
+    path: &Path,
+    connection_id: &str,
+    scope: ToolbarHistoryClearScope,
 ) -> Result<ToolbarHistoryClearReview> {
     validate_scope(connection_id, &scope)?;
     let parent = directory(path)?.ok_or_else(|| err(IO))?;
@@ -239,8 +278,13 @@ fn preview(
     exact(&parent, name, revision)?;
     current_parent(path, &parent)?;
     Ok(ToolbarHistoryClearReview {
-        parent, path: path.to_owned(), revision, connection_id: connection_id.to_owned(),
-        scope, candidate_digest, count,
+        parent,
+        path: path.to_owned(),
+        revision,
+        connection_id: connection_id.to_owned(),
+        scope,
+        candidate_digest,
+        count,
     })
 }
 
@@ -252,13 +296,23 @@ mod tests {
 
     fn row(id: &str, owner: &str, database: &str, opaque: &str) -> Row {
         let entry = QueryHistoryEntry {
-            id: id.into(), connection_id: owner.into(), database: database.into(), schema: None,
-            sql: "synthetic SQL".into(), executed_at: DateTime::from_timestamp(0, 0).unwrap(),
-            execution_time_ms: 0, rows_affected: None, success: true, error_message: None,
+            id: id.into(),
+            connection_id: owner.into(),
+            database: database.into(),
+            schema: None,
+            sql: "synthetic SQL".into(),
+            executed_at: DateTime::from_timestamp(0, 0).unwrap(),
+            execution_time_ms: 0,
+            rows_affected: None,
+            success: true,
+            error_message: None,
         };
         let mut wire = serde_json::to_value(&entry).unwrap();
         wire["untouchedUnknownField"] = opaque.into();
-        Row { entry, raw: serde_json::to_vec(&wire).unwrap() }
+        Row {
+            entry,
+            raw: serde_json::to_vec(&wire).unwrap(),
+        }
     }
 
     #[test]
@@ -280,7 +334,10 @@ mod tests {
         rows[0] = row("a", "ours", "main", "opaque replaced");
         let replaced = candidates(&rows, "ours", &current).unwrap();
         assert_eq!(replaced.1, first.1);
-        assert_ne!(replaced.0, first.0, "proof covers complete selected row bytes");
+        assert_ne!(
+            replaced.0, first.0,
+            "proof covers complete selected row bytes"
+        );
     }
 
     #[test]
@@ -295,30 +352,84 @@ mod tests {
         let before: Vec<_> = rows.iter().map(|r| r.raw.clone()).collect();
         let scope = CurrentExactDb("main".into());
         let (digest, count) = candidates(&rows, "ours", &scope).unwrap();
-        assert!(apply_reviewed_scope(&mut rows, "ours", &scope, None, revision, digest, count).is_err());
-        assert!(apply_reviewed_scope(&mut rows, "ours", &AllForConnection, revision, revision, digest, count).is_err());
-        assert_eq!(rows.iter().map(|r| &r.raw).collect::<Vec<_>>(), before.iter().collect::<Vec<_>>());
+        assert!(
+            apply_reviewed_scope(&mut rows, "ours", &scope, None, revision, digest, count).is_err()
+        );
+        assert!(apply_reviewed_scope(
+            &mut rows,
+            "ours",
+            &AllForConnection,
+            revision,
+            revision,
+            digest,
+            count
+        )
+        .is_err());
+        assert_eq!(
+            rows.iter().map(|r| &r.raw).collect::<Vec<_>>(),
+            before.iter().collect::<Vec<_>>()
+        );
 
         rows[1] = row("remove-only", "ours", "main", "opaque revision drift");
-        assert!(apply_reviewed_scope(&mut rows, "ours", &scope, revision, revision, digest, count).is_err());
+        assert!(
+            apply_reviewed_scope(&mut rows, "ours", &scope, revision, revision, digest, count)
+                .is_err()
+        );
         assert_eq!(rows.len(), 3);
 
         let (confirmed_digest, confirmed_count) = candidates(&rows, "ours", &scope).unwrap();
-        assert_eq!(apply_reviewed_scope(&mut rows, "ours", &scope, revision, revision, confirmed_digest, confirmed_count).unwrap(), (1, true));
-        assert_eq!(rows.iter().map(|r| &r.raw).collect::<Vec<_>>(), vec![&before[0], &before[2]]);
+        assert_eq!(
+            apply_reviewed_scope(
+                &mut rows,
+                "ours",
+                &scope,
+                revision,
+                revision,
+                confirmed_digest,
+                confirmed_count
+            )
+            .unwrap(),
+            (1, true)
+        );
+        assert_eq!(
+            rows.iter().map(|r| &r.raw).collect::<Vec<_>>(),
+            vec![&before[0], &before[2]]
+        );
 
         let (all_digest, all_count) = candidates(&rows, "ours", &AllForConnection).unwrap();
-        assert_eq!(apply_reviewed_scope(&mut rows, "ours", &AllForConnection, revision, revision, all_digest, all_count).unwrap(), (1, true));
-        assert_eq!(rows[0].raw, before[0], "explicit All never removes another connection");
+        assert_eq!(
+            apply_reviewed_scope(
+                &mut rows,
+                "ours",
+                &AllForConnection,
+                revision,
+                revision,
+                all_digest,
+                all_count
+            )
+            .unwrap(),
+            (1, true)
+        );
+        assert_eq!(
+            rows[0].raw, before[0],
+            "explicit All never removes another connection"
+        );
     }
 
     #[test]
     fn current_absence_never_widens_and_ambiguous_current_refuses() {
         use ToolbarHistoryClearScope::*;
-        let rows = [row("a", "ours", "main", "kept"),
-                    row("b", "ours", " main ", "legacy ambiguous"),
-                    row("c", "theirs", "archive", "other owner")];
-        assert_eq!(candidates(&rows, "ours", &CurrentExactDb("archive".into())).unwrap().1, 0);
+        let rows = [
+            row("a", "ours", "main", "kept"),
+            row("b", "ours", " main ", "legacy ambiguous"),
+            row("c", "theirs", "archive", "other owner"),
+        ];
+        assert_eq!(
+            candidates(&rows, "ours", &CurrentExactDb("archive".into()))
+                .unwrap()
+                .1,
+            0
+        );
         assert!(candidates(&rows, "ours", &CurrentExactDb("main".into())).is_err());
         assert!(candidates(&rows, "ours", &CurrentExactDb(" main ".into())).is_err());
         assert!(candidates(&rows, "ours", &CurrentExactDb("/a/profile.sqlite".into())).is_err());

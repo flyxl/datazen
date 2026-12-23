@@ -4,13 +4,25 @@ pub const EDITABLE_TARGET_SELECTOR: &str =
     "input, textarea, select, [contenteditable=\"true\"], [data-dt-editing=\"true\"]";
 
 fn tag(element: &DomElement) -> &str {
-    element.attributes.get("tag").map(String::as_str).unwrap_or("")
+    element
+        .attributes
+        .get("tag")
+        .map(String::as_str)
+        .unwrap_or("")
 }
 
 fn matches_editable(element: &DomElement) -> bool {
     matches!(tag(element), "input" | "textarea" | "select")
-        || element.attributes.get("contenteditable").map(String::as_str) == Some("true")
-        || element.attributes.get("data-dt-editing").map(String::as_str) == Some("true")
+        || element
+            .attributes
+            .get("contenteditable")
+            .map(String::as_str)
+            == Some("true")
+        || element
+            .attributes
+            .get("data-dt-editing")
+            .map(String::as_str)
+            == Some("true")
 }
 
 pub fn is_editable_target(target: Option<&DomElement>) -> bool {
@@ -84,8 +96,14 @@ mod tests {
     #[test]
     fn false_attributes_and_plain_elements_are_not_editable() {
         assert!(!is_editable_target(Some(&el(vec![("tag", "div")]))));
-        assert!(!is_editable_target(Some(&el(vec![("contenteditable", "false")]))));
-        assert!(!is_editable_target(Some(&el(vec![("data-dt-editing", "false")]))));
+        assert!(!is_editable_target(Some(&el(vec![(
+            "contenteditable",
+            "false"
+        )]))));
+        assert!(!is_editable_target(Some(&el(vec![(
+            "data-dt-editing",
+            "false"
+        )]))));
     }
 
     #[test]
@@ -162,7 +180,10 @@ mod tests {
             native_event: Some(Box::new(native)),
             ..Default::default()
         };
-        assert!(!is_composing_event(&synthetic), "only one native level is unwrapped");
+        assert!(
+            !is_composing_event(&synthetic),
+            "only one native level is unwrapped"
+        );
     }
 
     #[test]

@@ -346,7 +346,14 @@ pub fn build_target_and_mapping<S: 'static>(
         .w_full()
         .min_w(0.0)
         .gap(8.0)
-        .child(build_target_controls(vm, on_action, vm_edit, target_field, dark, layer));
+        .child(build_target_controls(
+            vm,
+            on_action,
+            vm_edit,
+            target_field,
+            dark,
+            layer,
+        ));
 
     if vm.targets.loading {
         section = section.child(
@@ -595,7 +602,11 @@ fn build_mapping_table<S: 'static>(
             )
             .collect();
         let mut values = vec!["__none__".to_owned()];
-        values.extend(targets.iter().map(|column| format!("column:{}", column.name)));
+        values.extend(
+            targets
+                .iter()
+                .map(|column| format!("column:{}", column.name)),
+        );
         let current = vm
             .override_target(&entry.source)
             .unwrap_or_else(|| entry.target.clone())

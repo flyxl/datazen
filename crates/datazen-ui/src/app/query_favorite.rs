@@ -3,14 +3,15 @@
 
 use std::rc::Rc;
 
+use datazen_ui_api::KeymapAction;
 use rune::{El, KeyEvent, TextEdit, Tx};
 
 use crate::{
     query_editor_tabs::QueryEditorViewport,
     state_def::AppState,
     views::query::query_transaction_modals::{
-        build_live_favorite, can_save_favorite, FavoriteNameDialogVm,
-        QueryTransactionHostPort, QueryTransactionModalAction,
+        build_live_favorite, can_save_favorite, FavoriteNameDialogVm, QueryTransactionHostPort,
+        QueryTransactionModalAction,
     },
 };
 
@@ -46,7 +47,10 @@ impl AppState {
     }
 
     pub(crate) fn native_query_favorite_active(&self) -> bool {
-        self.native_query_favorite.pending.as_ref().is_some_and(|draft| draft.still_current(self))
+        self.native_query_favorite
+            .pending
+            .as_ref()
+            .is_some_and(|draft| draft.still_current(self))
     }
 
     pub(super) fn retire_stale_query_favorite(&mut self) -> bool {
@@ -112,7 +116,12 @@ impl AppState {
         }
     }
 
-    fn handle_query_favorite_action(&mut self, epoch: u64, action: QueryTransactionModalAction, tx: &mut Tx) {
+    fn handle_query_favorite_action(
+        &mut self,
+        epoch: u64,
+        action: QueryTransactionModalAction,
+        tx: &mut Tx,
+    ) {
         use QueryTransactionModalAction::{FavoriteCancel, FavoriteSave};
 
         // Don't let a late callback from a removed/previous modal write,
@@ -123,9 +132,13 @@ impl AppState {
         let closed = match action {
             FavoriteCancel => true,
             FavoriteSave if can_save_favorite(&self.native_query_favorite.name.text) => {
-                let Some(draft) = self.native_query_favorite.pending.as_ref() else { return };
+                let Some(draft) = self.native_query_favorite.pending.as_ref() else {
+                    return;
+                };
                 let result = self.desktop.save_favorite(
-                    &draft.connection, self.native_query_favorite.name.text.trim(), &draft.sql,
+                    &draft.connection,
+                    self.native_query_favorite.name.text.trim(),
+                    &draft.sql,
                 );
                 if result.is_ok() {
                     crate::views::workspace::query_favorite_ui::refresh(self);
@@ -139,15 +152,17 @@ impl AppState {
             }
             _ => false,
         };
-        if !closed { return; }
+        if !closed {
+            return;
+        }
 
         // Both production openers capture an exact Query draft, and dispatch
         // above checked its epoch, attachment, and selected viewport. Do not
         // steal an unrelated focus that already left the live modal.
         let restore = !self.result_focused
-            && tx.focused().is_none_or(|key| {
-                key == "input" || key.starts_with("query-favorite-")
-            });
+            && tx
+                .focused()
+                .is_none_or(|key| key == "input" || key.starts_with("query-favorite-"));
         self.close_query_favorite();
         if restore {
             self.sql.focus();
@@ -157,7 +172,7 @@ impl AppState {
 }
 
 pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &Tx) -> bool {
-    if !super::query_shortcuts::SAVE_QUERY.matches_tx(ev, tx)
+    if !state.native_editor_shortcut_matches(KeymapAction::SaveQuery, ev, tx)
         || !state.has_query_favorite_shortcut_context()
         || !state.owns_query_document_shortcut(tx)
     {
@@ -173,7 +188,13 @@ pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &Tx) -> bool {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let form = &state.native_query_favorite;
-    let Some(draft) = form.pending.as_ref().filter(|draft| draft.still_current(state)) else { return };
+    let Some(draft) = form
+        .pending
+        .as_ref()
+        .filter(|draft| draft.still_current(state))
+    else {
+        return;
+    };
     let epoch = form.epoch;
     let favorite = FavoriteNameDialogVm {
         open: true,
@@ -182,9 +203,19 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let host = QueryTransactionHostPort {
         on_action: None,
-        favorite_name_edit: Some(Rc::new(|s: &mut AppState| &mut s.native_query_favorite.name)),
+        favorite_name_edit: Some(Rc::new(|s: &mut AppState| {
+            &mut s.native_query_favorite.name
+        })),
     };
-    build_live_favorite(&favorite, &host, epoch, form.save_failed, dark, layer, Some(Rc::new(
-        move |s: &mut AppState, action, tx| s.handle_query_favorite_action(epoch, action, tx),
-    )));
+    build_live_favorite(
+        &favorite,
+        &host,
+        epoch,
+        form.save_failed,
+        dark,
+        layer,
+        Some(Rc::new(move |s: &mut AppState, action, tx| {
+            s.handle_query_favorite_action(epoch, action, tx)
+        })),
+    );
 }

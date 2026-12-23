@@ -6,6 +6,11 @@ import { WorkflowForm, emptyDraft } from '../WorkflowForm';
 import type { WorkflowDraft } from '../WorkflowForm';
 import { listDatabasesDedicated } from '../../../lib/dedicatedDbSession';
 import { DB_REGISTRY } from '../../../lib/databaseTypes';
+import type { DriverCommandDefinition } from '../../../types';
+
+const getDriverCommandsMock = vi.hoisted(() =>
+  vi.fn<(driverType: string) => Promise<DriverCommandDefinition[]>>(),
+);
 
 vi.mock('../../../lib/dedicatedDbSession', () => ({
   listDatabasesDedicated: vi.fn(),
@@ -65,6 +70,13 @@ vi.mock('../../../components/ui/Select', () => ({
   ),
 }));
 
+vi.mock('../../../commands/driver', () => ({
+  driverCommands: {
+    getDriverCommands: getDriverCommandsMock,
+    getConnectionCommands: vi.fn<(dbSessionId: string) => Promise<DriverCommandDefinition[]>>(),
+  },
+}));
+
 const connections = [{ id: 'c1', name: 'PG', databaseType: 'postgresql' }];
 
 function StatefulForm({
@@ -73,12 +85,14 @@ function StatefulForm({
   conns = connections,
   onSave = vi.fn<() => void>(),
   onCancel = vi.fn<() => void>(),
+  onDraftChange = vi.fn<(draft: WorkflowDraft) => void>(),
 }: {
   initialDraft: WorkflowDraft;
   editingId?: string | null;
   conns?: typeof connections;
   onSave?: Mock<() => void>;
   onCancel?: Mock<() => void>;
+  onDraftChange?: Mock<(draft: WorkflowDraft) => void>;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   return (
@@ -86,7 +100,10 @@ function StatefulForm({
       draft={draft}
       editingId={editingId}
       connections={conns}
-      onDraftChange={setDraft}
+      onDraftChange={(next) => {
+        setDraft(next);
+        onDraftChange(next);
+      }}
       onSave={onSave}
       onCancel={onCancel}
     />
@@ -115,6 +132,7 @@ function renderForm(
         conns={opts.conns ?? connections}
         onSave={onSave}
         onCancel={onCancel}
+        onDraftChange={onDraftChange}
       />,
     );
   } else {
@@ -141,6 +159,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getDriverCommandsMock.mockResolvedValue([]);
   vi.mocked(listDatabasesDedicated).mockResolvedValue({ databases: [], dbSessionId: null });
 });
 
@@ -231,6 +250,70 @@ describe('WorkflowForm', () => {
     const secondStepConnection = selectsAfterTypeChange[3];
     fireEvent.change(secondStepConnection, { target: { value: 'c1' } });
     expect(secondStepConnection).toHaveValue('c1');
+  });
+
+  it('loads the driver catalog and edits a saved Query step as a Command', async () => {
+    const definition: DriverCommandDefinition = {
+      id: 'query',
+      name: 'Query',
+      inputSchema: {
+        type: 'object',
+        properties: { sql: { type: 'string', title: 'SQL' } },
+        required: ['sql'],
+      },
+      permissions: [],
+      metadata: {
+        category: 'query',
+        workflow: true,
+        ui: true,
+        deprecated: false,
+        requiresConnection: true,
+      },
+    };
+    getDriverCommandsMock.mockResolvedValue([definition]);
+    const onDraftChange = vi.fn<(draft: WorkflowDraft) => void>();
+    const draft: WorkflowDraft = {
+      ...emptyDraft(),
+      id: 'command-step-fixture',
+      name: 'Command step fixture',
+      connection: 'c1',
+      steps: [{ type: 'query', id: 'original-step', sql: 'SELECT 1' }],
+    };
+    renderForm(draft, { stateful: true, onDraftChange });
+
+    const typeSelect = screen.getAllByRole('combobox').find((select) => {
+      const values = Array.from((select as HTMLSelectElement).options).map(
+        (option) => option.value,
+      );
+      return values.includes('query') && values.includes('command') && values.includes('ai');
+    });
+    expect(typeSelect).toBeTruthy();
+    fireEvent.change(typeSelect!, { target: { value: 'command' } });
+
+    await waitFor(() => expect(getDriverCommandsMock).toHaveBeenCalledWith('postgresql'));
+    let commandSelect: HTMLSelectElement | undefined;
+    await waitFor(() => {
+      commandSelect = screen
+        .getAllByRole('combobox')
+        .map((select) => select as HTMLSelectElement)
+        .find(
+          (select) =>
+            select.value === '' &&
+            Array.from(select.options).some(
+              (option) => option.value === 'query' && option.textContent?.includes('Query · query'),
+            ),
+        );
+      expect(commandSelect).toBeTruthy();
+    });
+
+    fireEvent.change(commandSelect!, { target: { value: 'query' } });
+    const sql = 'SELECT 23 AS command_value';
+    fireEvent.change(screen.getByTestId('sql-editor'), { target: { value: sql } });
+    expect(onDraftChange.mock.calls.at(-1)?.[0].steps[0]).toMatchObject({
+      type: 'command',
+      command: 'query',
+      input: { sql },
+    });
   });
 
   it('edits query SQL and ai prompt textareas', () => {

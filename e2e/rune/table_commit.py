@@ -9,6 +9,8 @@ from scenarios import fixture, tap, type_text, visible
 
 
 class TableCommitJourney:
+    table_commit_theme = "light"
+
     def test_table_commit_confirmation_standard(self):
         self.check_table_commit_confirmation("960x640")
 
@@ -18,7 +20,7 @@ class TableCommitJourney:
     def check_table_commit_confirmation(self, size):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": self.table_commit_theme}}), encoding="utf-8",
         )
         with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.executescript("""

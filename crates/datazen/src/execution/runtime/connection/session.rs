@@ -80,6 +80,16 @@ pub enum TransactionState {
     Unsupported,
 }
 
+impl TransactionState {
+    /// Whether a close request must stop for an explicit transaction decision.
+    ///
+    /// `Unsupported` is an explicit driver capability result, distinct from
+    /// `Unknown`: there is no transaction flow for the host to resolve.
+    pub const fn requires_resolution(self) -> bool {
+        matches!(self, Self::Active | Self::Aborted | Self::Unknown)
+    }
+}
+
 /// 上下文观测置信度。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,6 +257,15 @@ mod tests {
         assert_eq!(ctx.confidence, ContextConfidence::Confirmed);
         assert_eq!(ctx.transaction_state, TransactionState::None);
         assert!(ctx.autocommit);
+    }
+
+    #[test]
+    fn unsupported_transaction_state_does_not_require_resolution() {
+        assert!(!TransactionState::None.requires_resolution());
+        assert!(!TransactionState::Unsupported.requires_resolution());
+        assert!(TransactionState::Active.requires_resolution());
+        assert!(TransactionState::Aborted.requires_resolution());
+        assert!(TransactionState::Unknown.requires_resolution());
     }
 
     #[test]

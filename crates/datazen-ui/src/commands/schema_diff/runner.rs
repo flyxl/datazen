@@ -13,9 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::wire::{
-    ColumnTypeOverrideVm, SchemaDiffDeployResultVm, SchemaDiffJobAcceptedVm,
-    SchemaDiffJobDetailsVm, SchemaDiffPlanVm, SchemaDiffPrepareEnvelopeVm,
-    denormalize_plan_to_json, parse_job_accepted,
+    denormalize_plan_to_json, parse_job_accepted, ColumnTypeOverrideVm, SchemaDiffDeployResultVm,
+    SchemaDiffJobAcceptedVm, SchemaDiffJobDetailsVm, SchemaDiffPlanVm, SchemaDiffPrepareEnvelopeVm,
 };
 use crate::views::data_transfer::data_transfer_attached_jobs::JobState;
 use crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm;
@@ -275,11 +274,19 @@ pub fn prepare_unified_plan_request(params: &PrepareUnifiedParamsVm) -> serde_js
     }
     map.insert(
         "sourceObjects".to_owned(),
-        json!(params.source_objects.iter().map(exact_identity).collect::<Vec<_>>()),
+        json!(params
+            .source_objects
+            .iter()
+            .map(exact_identity)
+            .collect::<Vec<_>>()),
     );
     map.insert(
         "targetObjects".to_owned(),
-        json!(params.target_objects.iter().map(exact_identity).collect::<Vec<_>>()),
+        json!(params
+            .target_objects
+            .iter()
+            .map(exact_identity)
+            .collect::<Vec<_>>()),
     );
     request
 }
@@ -347,7 +354,10 @@ pub fn execute_deploy_request(params: &ExecuteDeployParamsVm) -> serde_json::Val
         map.insert("targetSchema".to_owned(), json!(value));
     }
     if let Some(profile) = &params.profile {
-        map.insert("profile".to_owned(), json!({ "id": profile.id, "revision": profile.revision }));
+        map.insert(
+            "profile".to_owned(),
+            json!({ "id": profile.id, "revision": profile.revision }),
+        );
     }
     if let Some(plan_id) = &params.plan_id {
         map.insert("planId".to_owned(), json!(plan_id));
@@ -379,7 +389,10 @@ pub enum SchemaDiffEffect {
     /// `userAssetToken()`: mint the `saveUserAsset` submission token.
     IssueUserAssetToken,
     /// One domain-client call: the method and its exact wire payload.
-    Call { method: SchemaDiffMethod, request: serde_json::Value },
+    Call {
+        method: SchemaDiffMethod,
+        request: serde_json::Value,
+    },
     /// The poll wait: `tx.wake_at(until_ms / 1000)`.
     Wait { until_ms: i64 },
     /// `publishSchemaDiffJobUpdate` — route to the observer bus.
@@ -471,7 +484,9 @@ impl SchemaDiffJobRun {
         let job_id = accepted.job_id.clone();
         match std::mem::replace(&mut self.phase, RunPhase::Done(None)) {
             RunPhase::AwaitingAccepted => {
-                self.phase = RunPhase::Polling { job_id: job_id.clone() };
+                self.phase = RunPhase::Polling {
+                    job_id: job_id.clone(),
+                };
                 self.armed = PollArmed::InFlight;
                 vec![
                     SchemaDiffEffect::Publish(super::SchemaDiffJobUpdateVm::Accepted(accepted)),
@@ -529,12 +544,17 @@ impl SchemaDiffJobRun {
     /// terminal resolves the run (prepare → `result.prepared` or the
     /// plan-unavailable error; apply → `detail.deployResult` or the apply
     /// error), non-terminal re-arms the 400ms wait.
-    pub fn on_details(&mut self, now_ms: i64, details: SchemaDiffJobDetailsVm) -> Vec<SchemaDiffEffect> {
+    pub fn on_details(
+        &mut self,
+        now_ms: i64,
+        details: SchemaDiffJobDetailsVm,
+    ) -> Vec<SchemaDiffEffect> {
         if !matches!(self.phase, RunPhase::Polling { .. }) {
             return Vec::new();
         }
-        let mut effects =
-            vec![SchemaDiffEffect::Publish(super::SchemaDiffJobUpdateVm::Details(details.clone()))];
+        let mut effects = vec![SchemaDiffEffect::Publish(
+            super::SchemaDiffJobUpdateVm::Details(details.clone()),
+        )];
         if details.job_terminal() {
             let settled = self.settle(&details);
             self.phase = RunPhase::Done(Some(settled));
@@ -548,7 +568,11 @@ impl SchemaDiffJobRun {
 
     /// The details receipt from its raw wire JSON — the domain client's
     /// `getJobDetails` path (fold the tagged requirements, then continue).
-    pub fn on_details_json(&mut self, now_ms: i64, raw: serde_json::Value) -> Vec<SchemaDiffEffect> {
+    pub fn on_details_json(
+        &mut self,
+        now_ms: i64,
+        raw: serde_json::Value,
+    ) -> Vec<SchemaDiffEffect> {
         match super::wire::normalize_job_details(raw) {
             Ok(details) => self.on_details(now_ms, details),
             Err(error) => {
@@ -600,7 +624,7 @@ impl SchemaDiffJobRun {
                 }
                 if details.plan_unavailable_after_restart {
                     return Err(
-                        "PlanUnavailableAfterRestart: compare again before applying".to_owned(),
+                        "PlanUnavailableAfterRestart: compare again before applying".to_owned()
                     );
                 }
                 let reason = details

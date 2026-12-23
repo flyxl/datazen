@@ -64,9 +64,7 @@ impl PasswordPolicy {
             Some(i) => base[i + 1..].to_ascii_lowercase(),
             None => String::new(),
         };
-        if ext == "datazenconnection"
-            || ext == "datazenconnections"
-            || ext == "tableplusconnection"
+        if ext == "datazenconnection" || ext == "datazenconnections" || ext == "tableplusconnection"
         {
             PasswordPolicy::Required
         } else {
@@ -194,10 +192,7 @@ impl<S: 'static> ConnectionImportFields<S> {
 
     /// Accessor for the mutable VM in `S`. Without it the two password/path
     /// fields are inert (honest stand-ins, never focusable dead controls).
-    pub fn on_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static,
-    ) -> Self {
+    pub fn on_vm(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static) -> Self {
         self.on_vm = Some(Rc::new(f));
         self
     }
@@ -206,7 +201,10 @@ impl<S: 'static> ConnectionImportFields<S> {
         self.on_action_tx(move |state, action, _| f(state, action))
     }
 
-    pub(crate) fn on_action_tx(mut self, f: impl Fn(&mut S, ImportAction, &mut Tx) + 'static) -> Self {
+    pub(crate) fn on_action_tx(
+        mut self,
+        f: impl Fn(&mut S, ImportAction, &mut Tx) + 'static,
+    ) -> Self {
         self.on_action = Some(Rc::new(f));
         self
     }
@@ -218,7 +216,12 @@ impl<S: 'static> ConnectionImportFields<S> {
 
     /// Renders the import body. `dark` selects the kit palette.
     pub fn build(self, dark: bool) -> El {
-        let ConnectionImportFields { vm, on_vm, fields, on_action } = self;
+        let ConnectionImportFields {
+            vm,
+            on_vm,
+            fields,
+            on_action,
+        } = self;
         let k = kit(dark);
         // React: `inline ? 'space-y-2.5' : 'space-y-2'` and a 12.5px/12px label.
         // kit has no 12.5pt type token, so both label sizes map to `text_xsmall`;
@@ -291,7 +294,8 @@ impl<S: 'static> ConnectionImportFields<S> {
                 match data_edit.as_ref() {
                     Some(edit) => {
                         let edit = edit.clone();
-                        path_field = path_field.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
+                        path_field =
+                            path_field.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
                     }
                     None => path_field = path_field.disabled(true),
                 }

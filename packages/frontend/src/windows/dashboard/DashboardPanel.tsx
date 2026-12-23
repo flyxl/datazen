@@ -29,6 +29,8 @@ import type { Dashboard, DashboardWidget, ViewMode } from '../../types/dashboard
 import type { WorkflowListItem } from '../../types';
 import { DEFAULT_REFRESH } from '../../types/dashboard';
 import { ChartWidgetTile } from './ChartWidgetTile';
+import { DashboardLayoutGrid } from './DashboardLayoutGrid';
+import { moveDashboardWidget, moveDashboardWidgetBy, resizeDashboardWidget } from './layout';
 import { RunHistoryDrawer } from './RunHistoryDrawer';
 import { WidgetEditorDrawer } from './WidgetEditorDrawer';
 import { Spinner } from '../../components/ui/Spinner';
@@ -384,6 +386,33 @@ export function DashboardPanel({
     [current, saveDashboard],
   );
 
+  const handleMoveWidget = useCallback(
+    async (widgetId: string, targetId: string) => {
+      if (!current) return;
+      const widgets = moveDashboardWidget(current.widgets, widgetId, targetId);
+      if (widgets !== current.widgets) await saveDashboard({ ...current, widgets });
+    },
+    [current, saveDashboard],
+  );
+
+  const handleMoveWidgetBy = useCallback(
+    async (widgetId: string, offset: number) => {
+      if (!current) return;
+      const widgets = moveDashboardWidgetBy(current.widgets, widgetId, offset);
+      if (widgets !== current.widgets) await saveDashboard({ ...current, widgets });
+    },
+    [current, saveDashboard],
+  );
+
+  const handleResizeWidget = useCallback(
+    async (widgetId: string, widthDelta: number, heightDelta: number) => {
+      if (!current) return;
+      const widgets = resizeDashboardWidget(current.widgets, widgetId, widthDelta, heightDelta);
+      if (widgets !== current.widgets) await saveDashboard({ ...current, widgets });
+    },
+    [current, saveDashboard],
+  );
+
   const handleRename = useCallback(async () => {
     if (!current || !nameDraft.trim()) return;
     await saveDashboard({ ...current, name: nameDraft.trim() });
@@ -439,17 +468,18 @@ export function DashboardPanel({
         </div>
       )}
       {error && (
-        <div className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
+        <div
+          className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400"
+          data-testid="dashboard-page-error"
+        >
           {error}
         </div>
       )}
       {current && (
-        <div
-          className="grid gap-3"
-          data-testid="dashboard-grid"
-          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))' }}
-        >
-          {current.widgets.map((widget) => (
+        <DashboardLayoutGrid
+          widgets={current.widgets}
+          onMove={handleMoveWidget}
+          renderWidget={(widget, index) => (
             <ChartWidgetTile
               key={widget.id}
               widget={widget}
@@ -465,19 +495,30 @@ export function DashboardPanel({
               onViewModeChange={(mode) => void handleViewModeChange(widget.id, mode)}
               onChartTypeChange={(type) => void handleChartTypeChange(widget.id, type)}
               onChartConfigChange={(cfg) => void handleChartConfigChange(widget.id, cfg)}
+              onMoveUp={index > 0 ? () => void handleMoveWidgetBy(widget.id, -1) : undefined}
+              onMoveDown={
+                index < current.widgets.length - 1
+                  ? () => void handleMoveWidgetBy(widget.id, 1)
+                  : undefined
+              }
+              onResize={(widthDelta, heightDelta) =>
+                void handleResizeWidget(widget.id, widthDelta, heightDelta)
+              }
             />
-          ))}
-          <button
-            type="button"
-            className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-edge/60 text-fg-muted transition-colors hover:border-accent/40 hover:bg-accent/5 hover:text-accent"
-            data-testid="dashboard-add-widget"
-            onClick={handleAddWidget}
-            disabled={loading}
-          >
-            <Plus className="h-8 w-8 opacity-60" />
-            <span className="text-sm">{t('dashboard.addWidget')}</span>
-          </button>
-        </div>
+          )}
+          addWidget={
+            <button
+              type="button"
+              className="flex min-h-[320px] w-full flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-edge/60 text-fg-muted transition-colors hover:border-accent/40 hover:bg-accent/5 hover:text-accent"
+              data-testid="dashboard-add-widget"
+              onClick={handleAddWidget}
+              disabled={loading}
+            >
+              <Plus className="h-8 w-8 opacity-60" />
+              <span className="text-sm">{t('dashboard.addWidget')}</span>
+            </button>
+          }
+        />
       )}
     </div>
   );

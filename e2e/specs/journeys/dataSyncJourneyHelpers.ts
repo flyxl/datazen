@@ -288,7 +288,12 @@ export async function selectDataSyncFixtureTable(tableName: string) {
   expect(found).toBe(true);
 }
 
-export async function runCompare(f: SyncJourneyFixture) {
+export type DataSyncParityStage = 'setup' | 'objects' | 'compare';
+
+export async function runCompare(
+  f: SyncJourneyFixture,
+  captureStage?: (stage: DataSyncParityStage) => Promise<void> | void,
+) {
   await advanceDataSyncToSetup();
 
   const insertOpt = await $('[data-testid="data-sync-option-insert"]');
@@ -301,6 +306,7 @@ export async function runCompare(f: SyncJourneyFixture) {
     await updateOpt.click();
     await browser.pause(200);
   }
+  await captureStage?.('setup');
 
   await inspectDataSyncObjects();
   await selectDataSyncFixtureTable(f.table);
@@ -309,10 +315,12 @@ export async function runCompare(f: SyncJourneyFixture) {
     return Array.from(els).some((el) => (el.textContent || '').includes(tableName));
   }, f.table);
   expect(rows).toBe(true);
+  await captureStage?.('objects');
 
   await compareDataSyncObjects();
   await browser.pause(500);
   await expect(await $('[data-testid="data-sync-summary"]')).toBeDisplayed();
+  await captureStage?.('compare');
 }
 
 export async function runPostCompareReviewBranches(f: SyncJourneyFixture) {

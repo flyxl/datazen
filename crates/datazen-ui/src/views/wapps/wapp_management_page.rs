@@ -12,7 +12,7 @@
 //!
 //! | React | Rune |
 //! |---|---|
-//! | `useWappStore` (`wapps`/`loaded`/`error`) | The adapter's read-only snapshot, plus the store's last successful list and error |
+//! | `useWappStore` (`wapps`/`loaded`/`error`) | The adapter's validated snapshot and lifecycle actions, plus the store's last successful list and error |
 //! | Wapp page mount | The rail requests the native profile's registry once on entry, or refreshes the last snapshot on re-entry |
 //! | `search`/`filter` restored from the `workspacePanelStateStore` snapshot on mount, saved on unmount | the two live in `AppState::wapp_search`/`AppState::wapp_filter` and simply persist — the section switch that unmounts React's page and remounts it cannot drop Rune state, so the snapshot round-trip is a no-op of the same observable behaviour |
 //! | `filtered`/`counts`/`allGroups` `useMemo`s | the functions of them in `wapp_summary.rs` |
@@ -23,10 +23,11 @@
 //!
 //! ## Honest seams (each belongs to its own later task)
 //!
-//! - The native adapter can list validated local metadata only. Opening,
-//!   enabling, removing, loading icons, and activating themes are unavailable.
-//!   The install button still opens the existing picker dialog; choosing a
-//!   package does not inspect or install it in this build.
+//! - On Unix the Native adapter validates the installed registry, reviews and
+//!   installs local packages after confirmation, toggles and removes packages.
+//!   Opening contributed pages is still unavailable because the Native host has
+//!   no isolated Wapp page surface. Package icons and theme activation remain
+//!   separate host integrations.
 //! - `PERMISSION_LABELS` (`permissionLabels.ts`, T484) — see the card's own
 //!   seams.
 //! - `ensureWappsChangedListener` (`wapps:changed` cross-window refresh,
@@ -92,8 +93,11 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     let _ = theme; // the kit tokens carry the page's paint; tok::Theme stays in the shell's type
     let k = kit(dark);
     let filtered = filtered_wapps(state);
-    let read_only = state.desktop.wapp_listing_is_read_only();
-    let show_counts = !read_only || state.wapps_snapshot_known;
+    let read_only =
+        state.desktop.wapp_listing_is_read_only() || !state.desktop.supports_wapp_management();
+    let busy = state.wapp_action_pending.is_some();
+    let can_open_pages = state.can_open_wapp_pages();
+    let show_counts = state.wapps_snapshot_known;
     let counts = show_counts.then(|| wapp_counts(&state.wapps));
 
     // React: `min-h-0 flex-1 overflow-y-auto` — the page fills its slot in
@@ -104,7 +108,9 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         .grow(1.0)
         .min_h(0.0)
         .w_full()
-        .scroll(ScrollSpec { stick_bottom: false });
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
 
     // React: `mx-auto max-w-5xl px-6 py-6` — the centered column the blocks
     // stack inside (`mt-4`/`mt-3`/`mt-4` between them, spelled as margins so
@@ -121,22 +127,18 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     let search = search_row(state, k, dark, counts);
     content = content.child(if read_only {
         let refreshing = state.wapps_pending.is_some();
-        col()
-            .gap(8.0)
-            .mt(16.0)
-            .child(search)
-            .child(
-                Button::new(t(if refreshing {
-                    "extensions.page.nativeRefreshing"
-                } else {
-                    "extensions.page.nativeRefresh"
-                }))
-                .variant(ButtonVariant::Outline)
-                .disabled(refreshing)
-                .on_press(|state: &mut AppState| state.fetch_wapps())
-                .build(k)
-                .key("extension-refresh-installed"),
-            )
+        col().gap(8.0).mt(16.0).child(search).child(
+            Button::new(t(if refreshing {
+                "extensions.page.nativeRefreshing"
+            } else {
+                "extensions.page.nativeRefresh"
+            }))
+            .variant(ButtonVariant::Outline)
+            .disabled(refreshing)
+            .on_press(|state: &mut AppState| state.fetch_wapps())
+            .build(k)
+            .key("extension-refresh-installed"),
+        )
     } else {
         search.mt(16.0)
     });
@@ -147,10 +149,15 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         .wapp_action_error
         .clone()
         .or_else(|| state.wapps_error.clone())
-        .or_else(|| state.wapps_list_problem.map(|problem| t(match problem {
-            WappListError::Unavailable => "extensions.page.nativeListUnavailable",
-            WappListError::Unreadable => "extensions.page.nativeListUnreadable",
-        }).to_owned()))
+        .or_else(|| {
+            state.wapps_list_problem.map(|problem| {
+                t(match problem {
+                    WappListError::Unavailable => "extensions.page.nativeListUnavailable",
+                    WappListError::Unreadable => "extensions.page.nativeListUnreadable",
+                })
+                .to_owned()
+            })
+        })
     {
         content = content.child(
             text(error)
@@ -169,14 +176,17 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
 
     if state.wapps_pending.is_some() {
         content = content.child(
-            text(t("common.loading")).key("extension-page-loading").color(k.c.text_muted).mt(12.0),
+            text(t("common.loading"))
+                .key("extension-page-loading")
+                .color(k.c.text_muted)
+                .mt(12.0),
         );
     }
 
     if filtered.is_empty() {
         // A failed or unknown stock snapshot does not establish an empty
         // registry. Leave any verified rows intact above/below the warning.
-        if !read_only || (state.wapps_snapshot_known && state.wapps_list_problem.is_none()) {
+        if state.wapps_snapshot_known && state.wapps_list_problem.is_none() {
             content = content.child(empty_state(k).mt(40.0));
         }
     } else if let Some(groups) = all_wapp_groups(&filtered, state.wapp_filter) {
@@ -210,13 +220,30 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
                             .w_full()
                             .mb(8.0),
                     )
-                    .child(wapp_grid(&format!("extension-grid-{group_key}"), &items, dark, read_only)),
+                    .child(wapp_grid(
+                        &format!("extension-grid-{group_key}"),
+                        &items,
+                        dark,
+                        read_only,
+                        busy,
+                        can_open_pages,
+                    )),
             );
         }
         content = content.child(group_stack);
     } else {
         // The single-kind views keep React's flat grid without headers.
-        content = content.child(wapp_grid("extension-grid", &filtered, dark, read_only).mt(16.0));
+        content = content.child(
+            wapp_grid(
+                "extension-grid",
+                &filtered,
+                dark,
+                read_only,
+                busy,
+                can_open_pages,
+            )
+            .mt(16.0),
+        );
     }
 
     // Keep the read-only disclosure without moving the React-compatible grid.
@@ -240,7 +267,11 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
 /// opens the T022 dialog over the window.
 fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool) -> El {
     let _ = dark; // the kit build below already carries the appearance
-    let mut header = row().key("extension-page-header").w_full().items_start().gap(16.0);
+    let mut header = row()
+        .key("extension-page-header")
+        .w_full()
+        .items_start()
+        .gap(16.0);
     let mut title = row()
         .key("extension-page-title-row")
         .w_full()
@@ -248,18 +279,24 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
         .gap(8.0)
         .child(
             text(t("extensions.page.title"))
-                .key("extension-page-title").font(TextStyle::new(16.0, 600.0).lh(24.0))
+                .key("extension-page-title")
+                .font(TextStyle::new(16.0, 600.0).lh(24.0))
                 .color(k.c.text_base),
         );
     if show_counts {
         title = title.child(
             text(t("extensions.page.count").replace("{count}", &state.wapps.len().to_string()))
-                .key("extension-page-count").font(k.ty.text_xsmall).color(k.c.text_faint),
+                .key("extension-page-count")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_faint),
         );
     }
     header = header.child(
         col()
-            .key("extension-page-heading").grow(1.0).min_w(0.0).child(title)
+            .key("extension-page-heading")
+            .grow(1.0)
+            .min_w(0.0)
+            .child(title)
             .child(
                 text(t("extensions.page.subtitle"))
                     .key("extension-page-subtitle")
@@ -277,7 +314,11 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
     if state.desktop.wapp_listing_is_read_only() && !state.desktop.supports_wapp_zip_review() {
         return header;
     }
-    let action_label = t(if state.desktop.wapp_listing_is_read_only() { "extensions.native.review" } else { "extensions.page.install" });
+    let action_label = t(if state.desktop.wapp_listing_is_read_only() {
+        "extensions.native.review"
+    } else {
+        "extensions.page.install"
+    });
     header = header.child(
         row()
             .key("extension-install-button")
@@ -321,7 +362,12 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
 
 /// The search row (React: `mt-4 flex flex-wrap items-center gap-2`) — the
 /// search input and the three filter chips with their counts.
-fn search_row(state: &AppState, k: &'static Kit, dark: bool, counts: Option<(usize, usize, usize)>) -> El {
+fn search_row(
+    state: &AppState,
+    k: &'static Kit,
+    dark: bool,
+    counts: Option<(usize, usize, usize)>,
+) -> El {
     let _ = dark; // the TextField build carries the appearance
     let mut search = row()
         .key("extension-page-search")
@@ -344,11 +390,13 @@ fn search_row(state: &AppState, k: &'static Kit, dark: bool, counts: Option<(usi
             .on_edit(|state: &mut AppState| &mut state.wapp_search)
             .build(dark),
     );
-    let count_for = |filter: WappFilter| counts.map(|counts| match filter {
-        WappFilter::All => counts.0,
-        WappFilter::Workspace => counts.1,
-        WappFilter::Theme => counts.2,
-    });
+    let count_for = |filter: WappFilter| {
+        counts.map(|counts| match filter {
+            WappFilter::All => counts.0,
+            WappFilter::Workspace => counts.1,
+            WappFilter::Theme => counts.2,
+        })
+    };
     for filter in WappFilter::ALL {
         let selected = state.wapp_filter == filter;
         // React: selected `border-accent/60 bg-accent/15 text-accent`; else
@@ -362,7 +410,9 @@ fn search_row(state: &AppState, k: &'static Kit, dark: bool, counts: Option<(usi
         } else {
             (Color::TRANSPARENT, k.c.border_base, k.c.text_muted)
         };
-        let count = count_for(filter).map(|count| count.to_string()).unwrap_or_else(|| "—".into());
+        let count = count_for(filter)
+            .map(|count| count.to_string())
+            .unwrap_or_else(|| "—".into());
         let label = t(filter.label_key()).replace("{count}", &count);
         search = search.child(
             row()
@@ -426,7 +476,14 @@ fn empty_state(k: &'static Kit) -> El {
 /// Match CSS auto-fill, not auto-fit: a short last row (even a single card)
 /// keeps the same track width as a full row. Explicit rows avoid flex-wrap
 /// moving the last card when the fractional track widths round differently.
-fn wapp_grid(key: &str, items: &[&WappSummaryVm], dark: bool, read_only: bool) -> El {
+fn wapp_grid(
+    key: &str,
+    items: &[&WappSummaryVm],
+    dark: bool,
+    read_only: bool,
+    busy: bool,
+    can_open_pages: bool,
+) -> El {
     use super::grid_tracks::{tracks, GAP};
     let measured = rune::memo::layout_with(key, |rect| rect[2]);
     let (columns, width) = tracks(measured);
@@ -438,7 +495,14 @@ fn wapp_grid(key: &str, items: &[&WappSummaryVm], dark: bool, read_only: bool) -
             .items_stretch()
             .gap(GAP);
         for wapp in chunk {
-            line = line.child(wapp_card(wapp, dark, read_only, width));
+            line = line.child(wapp_card(
+                wapp,
+                dark,
+                read_only,
+                busy,
+                can_open_pages,
+                width,
+            ));
         }
         grid = grid.child(line);
     }

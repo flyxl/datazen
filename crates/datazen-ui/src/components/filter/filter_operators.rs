@@ -268,39 +268,151 @@ const DIALECT_OPERATORS_BY_CELL_TYPE: [&[&str]; 11] = [
 /// operator that needs two boxes or a chip list.
 const FILTER_OPERATOR_META: [FilterOperatorMeta; 22] = [
     // ── comparison ──────────────────────────────────────────────────────────
-    meta("eq", FilterValueInputKind::Single, FilterOperatorGroup::Compare, false),
-    meta("ne", FilterValueInputKind::Single, FilterOperatorGroup::Compare, false),
-    meta("gt", FilterValueInputKind::Single, FilterOperatorGroup::Compare, false),
-    meta("lt", FilterValueInputKind::Single, FilterOperatorGroup::Compare, false),
-    meta("gte", FilterValueInputKind::Single, FilterOperatorGroup::Compare, false),
-    meta("lte", FilterValueInputKind::Single, FilterOperatorGroup::Compare, false),
-    meta("between", FilterValueInputKind::Pair, FilterOperatorGroup::Compare, false),
-    meta("notBetween", FilterValueInputKind::Pair, FilterOperatorGroup::Compare, false),
+    meta(
+        "eq",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "ne",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "gt",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "lt",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "gte",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "lte",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "between",
+        FilterValueInputKind::Pair,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
+    meta(
+        "notBetween",
+        FilterValueInputKind::Pair,
+        FilterOperatorGroup::Compare,
+        false,
+    ),
     // ── patterns ───────────────────────────────────────────────────────────
     // `like` takes the wildcards from the user; the four below escape them.
-    meta("like", FilterValueInputKind::Single, FilterOperatorGroup::Pattern, false),
-    meta("contains", FilterValueInputKind::Single, FilterOperatorGroup::Pattern, true),
-    meta("notContains", FilterValueInputKind::Single, FilterOperatorGroup::Pattern, true),
-    meta("startsWith", FilterValueInputKind::Single, FilterOperatorGroup::Pattern, true),
-    meta("endsWith", FilterValueInputKind::Single, FilterOperatorGroup::Pattern, true),
+    meta(
+        "like",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Pattern,
+        false,
+    ),
+    meta(
+        "contains",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Pattern,
+        true,
+    ),
+    meta(
+        "notContains",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Pattern,
+        true,
+    ),
+    meta(
+        "startsWith",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Pattern,
+        true,
+    ),
+    meta(
+        "endsWith",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Pattern,
+        true,
+    ),
     // ── membership ─────────────────────────────────────────────────────────
-    meta("in", FilterValueInputKind::Tokens, FilterOperatorGroup::Set, false),
-    meta("notIn", FilterValueInputKind::Tokens, FilterOperatorGroup::Set, false),
+    meta(
+        "in",
+        FilterValueInputKind::Tokens,
+        FilterOperatorGroup::Set,
+        false,
+    ),
+    meta(
+        "notIn",
+        FilterValueInputKind::Tokens,
+        FilterOperatorGroup::Set,
+        false,
+    ),
     // ── null / empty ───────────────────────────────────────────────────────
-    meta("isNull", FilterValueInputKind::None, FilterOperatorGroup::Null, false),
-    meta("isNotNull", FilterValueInputKind::None, FilterOperatorGroup::Null, false),
-    meta("isEmpty", FilterValueInputKind::None, FilterOperatorGroup::Empty, false),
-    meta("isNotEmpty", FilterValueInputKind::None, FilterOperatorGroup::Empty, false),
+    meta(
+        "isNull",
+        FilterValueInputKind::None,
+        FilterOperatorGroup::Null,
+        false,
+    ),
+    meta(
+        "isNotNull",
+        FilterValueInputKind::None,
+        FilterOperatorGroup::Null,
+        false,
+    ),
+    meta(
+        "isEmpty",
+        FilterValueInputKind::None,
+        FilterOperatorGroup::Empty,
+        false,
+    ),
+    meta(
+        "isNotEmpty",
+        FilterValueInputKind::None,
+        FilterOperatorGroup::Empty,
+        false,
+    ),
     // ── dialect specific ───────────────────────────────────────────────────
-    meta("regex", FilterValueInputKind::Single, FilterOperatorGroup::Dialect, false),
-    meta("notRegex", FilterValueInputKind::Single, FilterOperatorGroup::Dialect, false),
-    meta("jsonContains", FilterValueInputKind::Single, FilterOperatorGroup::Dialect, false),
+    meta(
+        "regex",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Dialect,
+        false,
+    ),
+    meta(
+        "notRegex",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Dialect,
+        false,
+    ),
+    meta(
+        "jsonContains",
+        FilterValueInputKind::Single,
+        FilterOperatorGroup::Dialect,
+        false,
+    ),
 ];
 
 /// The row of the table that describes `operator`.
 #[allow(dead_code)] // T513 moves this port to support/filter_operators.rs.
 pub fn filter_operator_meta(operator: &str) -> Option<&'static FilterOperatorMeta> {
-    FILTER_OPERATOR_META.iter().find(|entry| entry.id == operator)
+    FILTER_OPERATOR_META
+        .iter()
+        .find(|entry| entry.id == operator)
 }
 
 /// The one static operator id that spells `name`.

@@ -4,7 +4,8 @@ use datazen_ui_api::{
     build_safe_table_sql_template, generate_table_sql_with_fallbacks,
     native_navigator_objects::{Attachment, Operation, Pending, Reply},
     DatabaseRegistry, DatabaseTypeMeta, GenerateFallbackOptions, GeneratedSqlType,
-    NativeQueryDatabase, NativeStructureTarget, TableContext, TableSqlActionKind,
+    NativeQueryDatabase, NativeRelationKind, NativeStructureTarget, TableContext,
+    TableSqlActionKind,
 };
 use rune::Tx;
 
@@ -45,21 +46,21 @@ fn relation_registry(owner: &Attachment) -> DatabaseRegistry {
     registry
 }
 
-fn query_target(
+pub(crate) fn query_target(
     state: &AppState,
     owner: &Attachment,
-    target: &NativeStructureTarget,
+    database: &str,
 ) -> Option<Option<NativeQueryDatabase>> {
     if let Some(mut context) = state.desktop.native_query_database_context() {
-        if context.current.connection_id != target.connection
-            || !context.choices.contains(&target.database)
+        if context.current.connection_id != owner.connection
+            || !context.choices.iter().any(|choice| choice == database)
         {
             return None;
         }
-        context.current.database.clone_from(&target.database);
+        context.current.database = database.to_owned();
         return Some(Some(context.current));
     }
-    (owner.default_database.as_deref() == Some(target.database.as_str())).then_some(None)
+    (owner.default_database.as_deref() == Some(database)).then_some(None)
 }
 
 pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppState>> {
@@ -69,7 +70,7 @@ pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppSt
     let Some(owner) = state.navigator_objects.current(state) else {
         return Vec::new();
     };
-    if query_target(state, owner, relation).is_none() {
+    if query_target(state, owner, &relation.database).is_none() {
         return Vec::new();
     }
     let mut children: Vec<_> = [
@@ -125,6 +126,201 @@ pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppSt
 
 pub(super) fn copy_ddl_item(request: &Request) -> Item<AppState> {
     item("common.copyDdl", request, Action::CopyDdl)
+}
+
+pub(crate) fn live_relation_attachment(
+    state: &AppState,
+    target: &NativeStructureTarget,
+) -> Option<Attachment> {
+    let (current, Authority::Live(token)) =
+        super::target(state, &target.database, &target.schema, &target.table)?
+    else {
+        return None;
+    };
+    if current != *target {
+        return None;
+    }
+    let attachment = state.navigator_objects.current(state)?.clone();
+    (attachment.attachment_token == token
+        && attachment.connection == target.connection
+        && attachment.generation == target.session
+        && attachment.relation_reads)
+        .then_some(attachment)
+}
+
+pub(crate) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
+    if state.desktop.read_native_safe_mode() != Ok(false) {
+        return None;
+    }
+    let Target::Table(target) = &request.target else {
+        return None;
+    };
+    let attachment = live_relation_attachment(state, target)?;
+    let kind = state.desktop.native_drop_relation_kind(target)?;
+    let is_view = matches!(
+        kind,
+        NativeRelationKind::View | NativeRelationKind::MaterializedView
+    );
+
+    // Reuse the migrated React menu builder for the destructive item identity,
+    // localized label and final danger section placement.
+    let labels = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeContextMenuLabels {
+        drop: t("schemaTree.drop").to_owned(),
+        drop_view: t("schemaTree.dropView").to_owned(),
+        ..Default::default()
+    };
+    let mut handlers = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeMenuSlots::empty();
+    handlers.on_drop = Some(());
+    let entries = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::build_schema_tree_context_menu_items(
+        crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::BuildSchemaTreeMenuArgs {
+            kind: if is_view {
+                crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::View
+            } else {
+                crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::Table
+            },
+            labels: &labels,
+            handlers,
+            read_only: false,
+            safe_mode: false,
+            show_open_structure: false,
+            show_er_focus: false,
+            show_export: Some(false),
+            show_batch_export: Some(false),
+            show_new_table: false,
+            category_id: None,
+            features: Default::default(),
+        },
+    );
+    let (id, label) = entries.into_iter().find_map(|entry| {
+        match entry {
+        crate::views::navigator::use_navigator_context_menus::deps::native_menu::MenuNode::Item {
+            id,
+            label,
+            ..
+        } if id == if is_view { "drop-view" } else { "drop" } => Some((id, label)),
+        _ => None,
+    }
+    })?;
+    let lease = Rc::clone(&request.lease);
+    let opener = request.opener.clone();
+    let expected = target.clone();
+    let expected_owner = request.owner.clone();
+    Some(
+        Item::new(label).on_select_tx(move |state: &mut AppState, tx| {
+            let Some(request) = consume(state, &lease).filter(|request| current(state, request))
+            else {
+                return;
+            };
+            let (Target::Table(current_target), Authority::Live(token)) =
+                (request.target, request.owner)
+            else {
+                return;
+            };
+            if current_target != expected
+                || Authority::Live(token.clone()) != expected_owner
+                || state.desktop.native_drop_relation_kind(&expected) != Some(kind)
+                || !state
+                    .navigator_objects
+                    .current(state)
+                    .is_some_and(|current| {
+                        current.attachment_token == token && current == &attachment
+                    })
+            {
+                return;
+            }
+            crate::native_drop_relation::open(
+                state,
+                expected.clone(),
+                kind,
+                attachment.attachment_token.clone(),
+                opener.clone(),
+                tx.by_keys() || tx.focus_visible(),
+                tx,
+            );
+        }),
+    )
+}
+
+pub(crate) fn truncate_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
+    if state.desktop.read_native_safe_mode() != Ok(false) {
+        return None;
+    }
+    let Target::Table(target) = &request.target else {
+        return None;
+    };
+    let attachment = live_relation_attachment(state, target)?;
+    if !state.desktop.native_truncate_table_available(target) {
+        return None;
+    }
+    let labels = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeContextMenuLabels {
+        truncate: t("schemaTree.truncate").to_owned(),
+        ..Default::default()
+    };
+    let mut handlers = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeMenuSlots::empty();
+    handlers.on_truncate = Some(());
+    let entries = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::build_schema_tree_context_menu_items(
+        crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::BuildSchemaTreeMenuArgs {
+            kind: crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::Table,
+            labels: &labels,
+            handlers,
+            read_only: false,
+            safe_mode: false,
+            show_open_structure: false,
+            show_er_focus: false,
+            show_export: Some(false),
+            show_batch_export: Some(false),
+            show_new_table: false,
+            category_id: None,
+            features: Default::default(),
+        },
+    );
+    let (id, label) = entries.into_iter().find_map(|entry| {
+        match entry {
+        crate::views::navigator::use_navigator_context_menus::deps::native_menu::MenuNode::Item {
+            id,
+            label,
+            ..
+        } if id == "truncate" => Some((id, label)),
+        _ => None,
+    }
+    })?;
+    let lease = Rc::clone(&request.lease);
+    let opener = request.opener.clone();
+    let expected = target.clone();
+    let expected_owner = request.owner.clone();
+    Some(
+        Item::new(label).on_select_tx(move |state: &mut AppState, tx| {
+            let Some(request) = consume(state, &lease).filter(|request| current(state, request))
+            else {
+                return;
+            };
+            let (Target::Table(current_target), Authority::Live(token)) =
+                (request.target, request.owner)
+            else {
+                return;
+            };
+            if current_target != expected
+                || Authority::Live(token.clone()) != expected_owner
+                || !state.desktop.native_truncate_table_available(&expected)
+                || !state
+                    .navigator_objects
+                    .current(state)
+                    .is_some_and(|current| {
+                        current.attachment_token == token && current == &attachment
+                    })
+            {
+                return;
+            }
+            crate::native_truncate_table::open(
+                state,
+                expected.clone(),
+                attachment.attachment_token.clone(),
+                opener.clone(),
+                tx.by_keys() || tx.focus_visible(),
+                tx,
+            );
+        }),
+    )
 }
 
 fn item(label: &str, request: &Request, action: Action) -> Item<AppState> {
@@ -246,16 +442,27 @@ fn open_query(
     by_keys: bool,
     tx: &mut Tx,
 ) {
-    let Some(database) = query_target(state, owner, target) else {
+    let Some(database) = query_target(state, owner, &target.database) else {
         return;
     };
+    open_sql_draft(state, &target.database, database, sql, by_keys, tx);
+}
+
+pub(crate) fn open_sql_draft(
+    state: &mut AppState,
+    database_name: &str,
+    database: Option<NativeQueryDatabase>,
+    sql: String,
+    by_keys: bool,
+    tx: &mut Tx,
+) {
     let Some(tab) = state.open_query_tab("Query") else {
         return;
     };
     if let Some(database) = database {
         state.query_database_targets.insert(tab, database);
     }
-    state.set_navigator_search_database(&target.database);
+    state.set_navigator_search_database(database_name);
     state.sql = crate::sql_editor::SqlEditor::from_doc(sql);
     state.sql.focus();
     tx.focus("sql-editor-scroll", by_keys);

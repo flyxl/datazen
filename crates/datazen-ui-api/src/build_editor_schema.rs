@@ -125,12 +125,18 @@ mod tests {
 
     fn branch(entries: &[(&str, SqlNamespace)]) -> SqlNamespace {
         SqlNamespace::Branch(
-            entries.iter().map(|(name, node)| ((*name).to_owned(), node.clone())).collect(),
+            entries
+                .iter()
+                .map(|(name, node)| ((*name).to_owned(), node.clone()))
+                .collect(),
         )
     }
 
     fn map(entries: &[(&str, Vec<String>)]) -> BTreeMap<String, Vec<String>> {
-        entries.iter().map(|(name, columns)| ((*name).to_owned(), columns.clone())).collect()
+        entries
+            .iter()
+            .map(|(name, columns)| ((*name).to_owned(), columns.clone()))
+            .collect()
     }
 
     fn columns(names: &[&str]) -> Vec<String> {
@@ -220,14 +226,7 @@ mod tests {
         let views = [];
         let column_map = BTreeMap::new();
         assert_eq!(
-            build_editor_schema(&input(
-                tree,
-                &tables,
-                &views,
-                &column_map,
-                None,
-                None
-            )),
+            build_editor_schema(&input(tree, &tables, &views, &column_map, None, None)),
             branch(&[
                 ("orders", SqlNamespace::table(&[])),
                 ("public", branch(&[("users", SqlNamespace::table(&["id"]))])),
@@ -240,18 +239,24 @@ mod tests {
     fn hoisting_the_current_database_copies_its_children_without_overwriting() {
         let tree = branch(&[
             ("users", SqlNamespace::table(&["root_col"])),
-            ("main", branch(&[
-                ("orders", SqlNamespace::table(&["id"])),
-                ("users", SqlNamespace::table(&["db_col"])),
-            ])),
+            (
+                "main",
+                branch(&[
+                    ("orders", SqlNamespace::table(&["id"])),
+                    ("users", SqlNamespace::table(&["db_col"])),
+                ]),
+            ),
         ]);
         assert_eq!(
             hoist_namespace_child(&tree, Some("main")),
             branch(&[
-                ("main", branch(&[
-                    ("orders", SqlNamespace::table(&["id"])),
-                    ("users", SqlNamespace::table(&["db_col"])),
-                ])),
+                (
+                    "main",
+                    branch(&[
+                        ("orders", SqlNamespace::table(&["id"])),
+                        ("users", SqlNamespace::table(&["db_col"])),
+                    ])
+                ),
                 ("orders", SqlNamespace::table(&["id"])),
                 ("users", SqlNamespace::table(&["root_col"])),
             ])
@@ -285,12 +290,18 @@ mod tests {
 
     #[test]
     fn hoisting_a_path_applies_each_segment_in_order() {
-        let tree = branch(&[("cat", branch(&[("sch", branch(&[("t", SqlNamespace::table(&["id"]))]))]))]);
+        let tree = branch(&[(
+            "cat",
+            branch(&[("sch", branch(&[("t", SqlNamespace::table(&["id"]))]))]),
+        )]);
         let path = [String::from("cat"), String::from("sch")];
         assert_eq!(
             hoist_namespace_path(&tree, Some(&path)),
             branch(&[
-                ("cat", branch(&[("sch", branch(&[("t", SqlNamespace::table(&["id"]))]))])),
+                (
+                    "cat",
+                    branch(&[("sch", branch(&[("t", SqlNamespace::table(&["id"]))]))])
+                ),
                 ("sch", branch(&[("t", SqlNamespace::table(&["id"]))])),
                 ("t", SqlNamespace::table(&["id"])),
             ])
@@ -302,19 +313,25 @@ mod tests {
     #[test]
     fn nested_table_leaves_are_hoisted_at_any_depth_with_their_columns() {
         let tree = branch(&[
-            ("cat", branch(&[
-                ("sch", branch(&[("deep", SqlNamespace::table(&["a"]))])),
-                ("shallow", SqlNamespace::table(&["b"])),
-            ])),
+            (
+                "cat",
+                branch(&[
+                    ("sch", branch(&[("deep", SqlNamespace::table(&["a"]))])),
+                    ("shallow", SqlNamespace::table(&["b"])),
+                ]),
+            ),
             ("deep", SqlNamespace::table(&["root_wins"])),
         ]);
         assert_eq!(
             hoist_nested_table_leaves(&tree),
             branch(&[
-                ("cat", branch(&[
-                    ("sch", branch(&[("deep", SqlNamespace::table(&["a"]))])),
-                    ("shallow", SqlNamespace::table(&["b"])),
-                ])),
+                (
+                    "cat",
+                    branch(&[
+                        ("sch", branch(&[("deep", SqlNamespace::table(&["a"]))])),
+                        ("shallow", SqlNamespace::table(&["b"])),
+                    ])
+                ),
                 ("deep", SqlNamespace::table(&["root_wins"])),
                 ("shallow", SqlNamespace::table(&["b"])),
             ])
@@ -354,7 +371,10 @@ mod tests {
 
     #[test]
     fn the_full_pipeline_hoists_db_and_path_then_overlays_columns() {
-        let tree = branch(&[("cat", branch(&[("sch", branch(&[("nested", SqlNamespace::table(&["n"]))]))]))]);
+        let tree = branch(&[(
+            "cat",
+            branch(&[("sch", branch(&[("nested", SqlNamespace::table(&["n"]))]))]),
+        )]);
         let tables = [table("users"), table("orders")];
         let views = [view("v")];
         let column_map = map(&[
@@ -373,10 +393,19 @@ mod tests {
                 Some(&path)
             )),
             branch(&[
-                ("cat", branch(&[("sch", branch(&[("nested", SqlNamespace::table(&["overridden"]))]))])),
+                (
+                    "cat",
+                    branch(&[(
+                        "sch",
+                        branch(&[("nested", SqlNamespace::table(&["overridden"]))])
+                    )])
+                ),
                 ("nested", SqlNamespace::table(&["overridden"])),
                 ("orders", SqlNamespace::table(&[])),
-                ("sch", branch(&[("nested", SqlNamespace::table(&["overridden"]))])),
+                (
+                    "sch",
+                    branch(&[("nested", SqlNamespace::table(&["overridden"]))])
+                ),
                 ("users", SqlNamespace::table(&["id", "name"])),
                 ("v", SqlNamespace::table(&[])),
             ])

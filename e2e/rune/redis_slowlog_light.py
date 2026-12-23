@@ -107,7 +107,7 @@ class SlowLog(sup.SearchAllLight):
         if SIZE == "960x640":
             # Measure both the scrolled tab and its clipping boundary; a keyed
             # tap can target a mounted tab that is physically offscreen.
-            base = [tap(.65,"conn-open-rows-a"),tap(2.8,"native-kv-overview-db-0")]
+            base = [tap(.65,"conn-open-rows-a"),tap(2.8,"native-kv-overview-browse")]
             raw = sup.settled(self.replay(base,until=4,size=SIZE,theme="light"))
             rx, ry, rw, rh = raw["native-kv-section-tabs"]["rect"]
             ox, oy = rx+30, ry+rh/2
@@ -135,7 +135,7 @@ class SlowLog(sup.SearchAllLight):
                 actual = {}
                 callbacks = {label:lambda label=label:actual.update({label:count()})
                              for label in ["before-open","after-open","before-refresh","after-refresh"]}
-                tape = [tap(.65,"conn-open-"+name), tap(2.8,"native-kv-overview-db-0"),
+                tape = [tap(.65,"conn-open-"+name), tap(2.8,"native-kv-overview-browse"),
                         marker(4.8,"before-open"),
                         *open_tape(4.25,5.3), marker(7,"after-open"),
                         marker(7.3,"before-refresh"),tap(7.8,"native-kv-slowlog-refresh"),

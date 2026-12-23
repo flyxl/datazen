@@ -87,10 +87,7 @@ pub fn build_grid_cell_view(input: &GridCellInput, text: &FkTextFn<'_>) -> GridC
     let mut children = Vec::new();
     if let Some(sticky) = &input.sticky {
         children.push(CellChild::StickyOverlay {
-            classes: vec![
-                CLASS_STICKY_OVERLAY.to_owned(),
-                sticky.bg_class.clone(),
-            ],
+            classes: vec![CLASS_STICKY_OVERLAY.to_owned(), sticky.bg_class.clone()],
         });
     }
 
@@ -107,7 +104,10 @@ pub fn build_grid_cell_view(input: &GridCellInput, text: &FkTextFn<'_>) -> GridC
         cell_type: input.cell_type.clone(),
         nullable,
         integer_only,
-        panel_id: input.editor.as_ref().and_then(|editor| editor.panel_id.clone()),
+        panel_id: input
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.panel_id.clone()),
         has_load_candidates: input
             .editor
             .as_ref()

@@ -145,7 +145,9 @@ impl TableSchemaDiffVm {
 
     /// `diff.missingCheckConstraints ?? []`.
     pub fn missing_checks(&self) -> &[CheckConstraintDiffVm] {
-        self.missing_check_constraints.as_deref().unwrap_or_default()
+        self.missing_check_constraints
+            .as_deref()
+            .unwrap_or_default()
     }
 
     /// `diff.extraCheckConstraints ?? []`.
@@ -206,12 +208,7 @@ fn header(k: &rune_kit::Kit, key: &str, label: &str, color: Color) -> El {
 }
 
 fn section(key: &str, head: El, rows: Vec<El>) -> El {
-    let mut el = col()
-        .key(key)
-        .w_full()
-        .min_w(0.0)
-        .gap(2.0)
-        .child(head);
+    let mut el = col().key(key).w_full().min_w(0.0).gap(2.0).child(head);
     for row in rows {
         el = el.child(row);
     }
@@ -298,11 +295,7 @@ impl SchemaDiffPanel {
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let diff = self.diff;
-        let mut root = col()
-            .key("schema-diff-panel")
-            .w_full()
-            .min_w(0.0)
-            .gap(16.0);
+        let mut root = col().key("schema-diff-panel").w_full().min_w(0.0).gap(16.0);
 
         // `targetOnly` → danger-tinted box with the React data-testid key.
         if diff.target_only {
@@ -330,12 +323,7 @@ impl SchemaDiffPanel {
                     mono_row(
                         k,
                         &format!("schema-diff-missing-row-{}", col.name),
-                        format!(
-                            "+ {} ({}{})",
-                            col.name,
-                            col.data_type,
-                            column_suffix(col)
-                        ),
+                        format!("+ {} ({}{})", col.name, col.data_type, column_suffix(col)),
                     )
                 })
                 .collect();
@@ -360,12 +348,7 @@ impl SchemaDiffPanel {
                     mono_row(
                         k,
                         &format!("schema-diff-extra-row-{}", col.name),
-                        format!(
-                            "- {} ({}{})",
-                            col.name,
-                            col.data_type,
-                            column_suffix(col)
-                        ),
+                        format!("- {} ({}{})", col.name, col.data_type, column_suffix(col)),
                     )
                 })
                 .collect();
@@ -542,7 +525,8 @@ fn col_block(k: &rune_kit::Kit, base: &str, change: &ChangedColumnDiffVm) -> El 
         .min_w(0.0)
         .wrap_anywhere();
 
-    col().key(base)
+    col()
+        .key(base)
         .w_full()
         .min_w(0.0)
         .gap(4.0)

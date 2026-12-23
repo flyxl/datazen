@@ -27,7 +27,7 @@ interface IndexesViewProps {
 
 function TypeBadge({ type: t }: { type: string }) {
   return (
-    <span className="inline-flex items-center rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] text-fg-secondary">
+    <span className="inline-flex items-center rounded bg-surface-raised px-1.5 py-[1px] font-mono text-[11px] text-fg-secondary">
       {t}
     </span>
   );
@@ -50,6 +50,9 @@ const INDEX_METHOD_LABELS: Record<'btree' | 'hash' | 'gin' | 'gist', string> = {
   gin: 'GIN',
   gist: 'GiST',
 };
+
+const INDEX_GRID_TEMPLATE_COLUMNS =
+  'calc(39.393939% - 109.09px) calc(60.606061% - 180.85px) 74px 72px 76px 68px';
 
 function CreateIndexDialog({
   columns,
@@ -386,7 +389,7 @@ export function IndexesView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex items-center gap-2 px-4 py-3">
+      <div className="flex items-center gap-2 px-3 py-2">
         <span className="text-base font-semibold text-fg">{tableName}</span>
         <span className="text-sm text-fg-muted">
           · {t('common.indexCount', { count: indexes.length })}
@@ -440,39 +443,72 @@ export function IndexesView({
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full border-collapse text-[13px]">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-surface-alt text-left text-xs font-medium text-fg-secondary">
-                <th className="border-b border-edge px-4 py-2.5 font-medium">
-                  {t('indexes.colName')}
-                </th>
-                <th className="border-b border-edge px-4 py-2.5 font-medium">
-                  {t('indexes.colColumns')}
-                </th>
-                <th className="border-b border-edge px-4 py-2.5 font-medium">
-                  {t('indexes.colType')}
-                </th>
-                <th className="border-b border-edge px-4 py-2.5 font-medium">
-                  {t('indexes.colUnique')}
-                </th>
-                <th className="border-b border-edge px-4 py-2.5 font-medium">
-                  {t('indexes.colPrimary')}
-                </th>
-                <th className="border-b border-edge px-4 py-2.5 font-medium w-16">
-                  {t('indexes.colActions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {indexes.map((idx) => (
-                <tr
-                  key={idx.name}
-                  data-index-name={idx.name}
-                  className="group border-b border-edge bg-surface hover:bg-surface-alt/50"
+          <div
+            role="table"
+            aria-label={`${tableName} · ${t('common.indexCount', { count: indexes.length })}`}
+            className="w-full text-[13px]"
+          >
+            <div role="rowgroup" className="sticky top-0 z-10">
+              <div
+                role="row"
+                className="grid h-[34px] bg-surface-alt text-left text-xs font-medium text-fg-secondary"
+                style={{ gridTemplateColumns: INDEX_GRID_TEMPLATE_COLUMNS }}
+              >
+                <div
+                  role="columnheader"
+                  className="flex min-w-0 items-center border-b border-edge px-3 font-medium"
                 >
-                  <td className="px-4 py-2.5 font-mono text-fg">{idx.name}</td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex flex-wrap gap-1">
+                  {t('indexes.colName')}
+                </div>
+                <div
+                  role="columnheader"
+                  className="flex min-w-0 items-center border-b border-edge px-3 font-medium"
+                >
+                  {t('indexes.colColumns')}
+                </div>
+                <div
+                  role="columnheader"
+                  className="flex min-w-0 items-center border-b border-edge px-3 font-medium"
+                >
+                  {t('indexes.colType')}
+                </div>
+                <div
+                  role="columnheader"
+                  className="flex min-w-0 items-center border-b border-edge px-3 font-medium"
+                >
+                  {t('indexes.colUnique')}
+                </div>
+                <div
+                  role="columnheader"
+                  className="flex min-w-0 items-center border-b border-edge px-3 font-medium"
+                >
+                  {t('indexes.colPrimary')}
+                </div>
+                <div
+                  role="columnheader"
+                  className="flex min-w-0 items-center border-b border-edge px-3 font-medium"
+                >
+                  {t('indexes.colActions')}
+                </div>
+              </div>
+            </div>
+            <div role="rowgroup">
+              {indexes.map((idx) => (
+                <div
+                  key={idx.name}
+                  role="row"
+                  data-index-name={idx.name}
+                  className="group grid h-[34px] border-b border-edge bg-surface hover:bg-surface-alt/50"
+                  style={{ gridTemplateColumns: INDEX_GRID_TEMPLATE_COLUMNS }}
+                >
+                  <div
+                    role="cell"
+                    className="flex min-w-0 items-center overflow-hidden px-3 font-mono text-fg"
+                  >
+                    <span className="truncate">{idx.name}</span>
+                  </div>
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
+                    <div className="flex flex-nowrap gap-1 overflow-hidden">
                       {idx.columns.map((col) => (
                         <span
                           key={col}
@@ -482,21 +518,21 @@ export function IndexesView({
                         </span>
                       ))}
                     </div>
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </div>
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
                     <TypeBadge type={idx.indexType ?? 'btree'} />
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </div>
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
                     <span className={cn(idx.isUnique ? 'text-green-400' : 'text-fg-muted')}>
                       {idx.isUnique ? 'YES' : 'NO'}
                     </span>
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </div>
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
                     <span className={cn(idx.isPrimary ? 'text-accent' : 'text-fg-muted')}>
                       {idx.isPrimary ? 'YES' : 'NO'}
                     </span>
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </div>
+                  <div role="cell" className="flex min-w-0 items-center overflow-hidden px-3">
                     {!idx.isPrimary && !safeMode && (
                       <button
                         className="rounded p-1 text-fg-muted opacity-0 transition hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100"
@@ -507,11 +543,11 @@ export function IndexesView({
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
-                  </td>
-                </tr>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
         </div>
       )}
 

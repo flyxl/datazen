@@ -355,7 +355,7 @@ pub async fn resolve_foreign_key_targets(
         ));
     }
 
-    let (target_table, target_schema, target_meta) = resolve_target_table(
+    let (target_database, target_table, target_schema, target_meta) = resolve_target_table(
         &driver,
         &binding,
         &database,
@@ -383,7 +383,7 @@ pub async fn resolve_foreign_key_targets(
         browse_target(
             &driver,
             &binding,
-            &database,
+            &target_database,
             target_schema.as_deref(),
             &target_table,
             &referenced_columns,
@@ -394,7 +394,7 @@ pub async fn resolve_foreign_key_targets(
         probe_target(
             &driver,
             &binding,
-            &database,
+            &target_database,
             target_schema.as_deref(),
             &target_table,
             &referenced_columns,
@@ -414,7 +414,7 @@ pub async fn resolve_foreign_key_targets(
 
     Ok(ForeignKeyTargetResolution {
         target: ForeignKeyTargetRef {
-            database,
+            database: target_database,
             schema: target_schema,
             table: target_table,
             columns: fk.referenced_columns.clone(),
@@ -538,15 +538,35 @@ fn target_namespace(referenced_table: &str, source_schema: Option<&str>) -> Opti
 /// 2. the referenced table split at its **last** `.`, so a driver that folds
 ///    the namespace into the table name still resolves.
 ///
-/// There is no database-name branch here: a cross-database foreign key simply
-/// fails to resolve, which is safer than jumping into the wrong database.
+/// In a flat multi-database catalog, a qualified reference instead names
+/// another database. Both the metadata read and the row probe must use it.
 async fn resolve_target_table(
     driver: &Arc<dyn DatabaseDriver>,
     binding: &FkSessionBinding,
     database: &str,
     source_schema: Option<&str>,
     referenced_table: &str,
-) -> Result<(String, Option<String>, TableSchema), FkNavigationError> {
+) -> Result<(String, String, Option<String>, TableSchema), FkNavigationError> {
+    if !driver.has_schema_level() && driver.has_multi_database() {
+        if let Some((target_db, table)) = referenced_table.rsplit_once('.') {
+            let target_db = target_db.trim().trim_matches('"');
+            let table = table.trim().trim_matches('"');
+            if !target_db.is_empty() && !table.is_empty() {
+                let meta = driver
+                    .get_table_schema(&binding.handle, table, target_db, None)
+                    .await
+                    .ok()
+                    .filter(|meta| !meta.columns.is_empty())
+                    .ok_or_else(|| {
+                        FkNavigationError::coded(
+                            FkErrorCode::TargetUnresolved,
+                            "the referenced database and table have no readable column metadata",
+                        )
+                    })?;
+                return Ok((target_db.to_owned(), meta.table_name.clone(), None, meta));
+            }
+        }
+    }
     // The namespace the referenced table names itself comes first; the source
     // table's namespace is only the fallback.
     let namespace = target_namespace(referenced_table, source_schema);
@@ -581,7 +601,12 @@ async fn resolve_target_table(
                 // The **driver's** name for the table, not the raw reference:
                 // a driver that reports `public.parents` answers with the bare
                 // `parents`, and the probe has to address it by that name.
-                return Ok((meta.table_name.clone(), namespace, meta));
+                return Ok((
+                    database.to_owned(),
+                    meta.table_name.clone(),
+                    namespace,
+                    meta,
+                ));
             }
             Ok(_) => last_note = "the driver returned no column metadata".to_string(),
             Err(error) => {

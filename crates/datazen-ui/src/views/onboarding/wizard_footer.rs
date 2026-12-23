@@ -271,7 +271,11 @@ impl<S: 'static> WizardFooter<S> {
             if let Some(on_continue) = on_continue {
                 continue_ = continue_.on_press(move |s: &mut S| on_continue(s));
             }
-            actions = actions.child(continue_.build(&super::onboarding_layout::primary_kit(k)).key("onboarding-continue"));
+            actions = actions.child(
+                continue_
+                    .build(&super::onboarding_layout::primary_kit(k))
+                    .key("onboarding-continue"),
+            );
         }
         // Finish — S2, gated by the AI draft's saving state.
         if show_finish {
@@ -282,7 +286,11 @@ impl<S: 'static> WizardFooter<S> {
             if let Some(on_finish) = on_finish {
                 finish = finish.on_press(move |s: &mut S| on_finish(s));
             }
-            actions = actions.child(finish.build(&super::onboarding_layout::primary_kit(k)).key("onboarding-finish"));
+            actions = actions.child(
+                finish
+                    .build(&super::onboarding_layout::primary_kit(k))
+                    .key("onboarding-finish"),
+            );
         }
 
         // React <footer>: `flex shrink-0 items-center gap-4 border-t
@@ -336,7 +344,11 @@ fn skip_button<S: 'static>(k: &Kit, on_skip: Option<ActionFn<S>>) -> El {
         .py(10.0) // py-2.5
         .shrink() // the row never yields to the spacer
         // <X className="h-3 w-3" /> in the button's muted ink.
-        .child(icon(&ICON_X, 12.0).key("onboarding-footer-skip-icon").color(k.c.text_faint))
+        .child(
+            icon(&ICON_X, 12.0)
+                .key("onboarding-footer-skip-icon")
+                .color(k.c.text_faint),
+        )
         .child(
             text(t("onboarding.common.skip").to_owned())
                 .font(TextStyle::new(12.0, 400.0).lh(18.0)) // text-[12px]

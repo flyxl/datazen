@@ -64,9 +64,8 @@ pub const COMMON_MYSQL_TEXT_TYPES: [&str; 7] = [
 
 /// The host's per-suggestion edit slot: `(table, column, initial)` → the
 /// mutable [`TextEdit`] the input binds to (entry-or-insert).
-pub(super) type OverrideEditFn<S> = Rc<
-    dyn for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit,
->;
+pub(super) type OverrideEditFn<S> =
+    Rc<dyn for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit>;
 
 /// The notice builder.
 pub(super) struct TypeSuggestionsNotice<'a, S: 'static> {
@@ -95,10 +94,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
 
     /// The host-mirrored edit slots (keyed `{table}.{column}`), carrying
     /// the derived `override ?? current ?? suggested` value.
-    pub(super) fn override_edits(
-        mut self,
-        edits: Option<&'a HashMap<String, TextEdit>>,
-    ) -> Self {
+    pub(super) fn override_edits(mut self, edits: Option<&'a HashMap<String, TextEdit>>) -> Self {
         self.override_edits = edits;
         self
     }
@@ -230,14 +226,16 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
             }
             apply = apply.hover(k.alpha(k.c.warning.fg, 0.30)); // hover:bg-yellow-500/30
         }
-        Some(card.child(
-            col()
-                .key("schema-diff-type-suggestions-actions")
-                .w_full()
-                .mt(7.5) // React mt-2.5
-                .center_y() // justify-end on a column's cross axis → right
-                .child(apply),
-        ))
+        Some(
+            card.child(
+                col()
+                    .key("schema-diff-type-suggestions-actions")
+                    .w_full()
+                    .mt(7.5) // React mt-2.5
+                    .center_y() // justify-end on a column's cross axis → right
+                    .child(apply),
+            ),
+        )
     }
 
     /// One suggestion row: mono column, mono source, the target input, the
@@ -280,14 +278,12 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                 // Clone the Rc before the move closure (the match arm's
                 // reference borrows self).
                 let accessor = Rc::clone(accessor);
-                let mut field = TextField::new(
-                    format!("type-suggestion-input-{}", sug.column),
-                    edit,
-                )
-                .height(21.0) // React h-7
-                .width(96.0) // React w-32
-                .pad_x(6.0) // React px-2
-                .text_style(type_xs());
+                let mut field =
+                    TextField::new(format!("type-suggestion-input-{}", sug.column), edit)
+                        .height(21.0) // React h-7
+                        .width(96.0) // React w-32
+                        .pad_x(6.0) // React px-2
+                        .text_style(type_xs());
                 let table = sug.table.clone();
                 let column = sug.column.clone();
                 let initial = self.current_override(sug);
@@ -333,7 +329,11 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
         let k = kit(dark);
         let (fill, color, font) = if sug.is_key_or_indexed {
             // bg-yellow-500/20 text-yellow-300 font-medium
-            (k.alpha(k.c.warning.fg, 0.20), k.c.warning.icon, type_ten_medium())
+            (
+                k.alpha(k.c.warning.fg, 0.20),
+                k.c.warning.icon,
+                type_ten_medium(),
+            )
         } else {
             // bg-surface-alt text-fg-muted (text-[10px] default weight)
             (k.c.layer_01, k.c.text_muted, type_ten())

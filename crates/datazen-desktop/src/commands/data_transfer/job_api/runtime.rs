@@ -361,6 +361,7 @@ pub(crate) async fn drive(
                 &ctx,
                 &job_id,
                 plan.handler.as_ref(),
+                result.state,
                 result.progress,
                 result.effect_outcome,
             )
@@ -399,6 +400,7 @@ pub(crate) async fn drive(
                         &ctx,
                         &job_id,
                         plan.handler.as_ref(),
+                        JobState::Cancelled,
                         current.view.progress,
                         current
                             .view
@@ -438,9 +440,20 @@ async fn persist_recovery(
     ctx: &RequestContext,
     job_id: &JobId,
     handler: &DataTransferHandler,
+    state: JobState,
     progress: JobProgress,
     effect: EffectOutcome,
 ) -> Result<(), CommandError> {
+    // Recovery adjudication is for interrupted or uncertain work. A completed
+    // Job has no restart path to authorize, and a destructive plan's
+    // `forbidAutoResume` policy must not turn its verified success into a
+    // rejection shown to the user.
+    if state == JobState::Succeeded
+        && effect == EffectOutcome::Completed
+        && handler.recovery_policy() != "resumeAfterVerify"
+    {
+        return Ok(());
+    }
     let repository = host.repository();
     let mut boundaries = repository
         .committed_boundaries(ctx, job_id)

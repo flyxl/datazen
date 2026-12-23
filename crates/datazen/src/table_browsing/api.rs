@@ -55,8 +55,8 @@ use super::paging::{keyset_decision, resolve_order_spec_multi, KeysetDecision, K
 mod sqlite_retained_main;
 #[cfg(feature = "sqlite-retained-main")]
 pub use sqlite_retained_main::{
-    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page, RetainedSqliteMainPage,
-    RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
+    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page,
+    RetainedSqliteMainPage, RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
 };
 
 /// Optional default order for the native host's interactive table reads.
@@ -227,7 +227,9 @@ pub struct TargetBinding {
 #[async_trait::async_trait]
 pub trait TargetCommandRunner: Send + Sync {
     /// Only the in-process Native SQLite table runner opts into this sidecar.
-    fn accepts_verified_sql_nulls(&self) -> bool { false }
+    fn accepts_verified_sql_nulls(&self) -> bool {
+        false
+    }
 
     /// Execute `command` with `input` under `binding`, returning every output
     /// chunk the execution published.
@@ -383,7 +385,9 @@ fn resolve_read_paging(
         // order. Do not silently order an explicitly unordered native read.
         KeysetDecision {
             order,
-            seek: KeysetSeek::Unavailable { reason: KeysetUnavailableReason::NoStableOrder },
+            seek: KeysetSeek::Unavailable {
+                reason: KeysetUnavailableReason::NoStableOrder,
+            },
         }
     } else {
         keyset_decision(order, &schema.columns)
@@ -537,13 +541,9 @@ async fn fetch_table_schema(
 
 /// The row sets of every statement a read executed, keyed by statement index.
 ///
-/// Two shapes reach this code and both are real. A resource that streams rows
-/// publishes them as `rows` chunks, one per block, each tagged with the
-/// statement it came from; a resource that answers the command in one piece
-/// publishes a single `commandResult` whose `data.results` holds one entry per
-/// statement in batch order. Reading only the streaming shape is not a
-/// narrower version of this helper — it is an empty page for every driver that
-/// answers in one piece.
+/// Three shapes reach this code: tagged `rows` chunks, Runtime row chunks that
+/// omit the `kind` tag, and a single `commandResult` whose `data.results` holds
+/// one entry per statement in batch order.
 fn statement_row_sets(
     outputs: Vec<Json>,
 ) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
@@ -554,37 +554,59 @@ fn statement_row_sets(
 /// Never attach metadata from another chunk or accept a true bit over non-null data.
 fn restore_verified_sql_nulls(result: &Json, rows: &mut [Vec<Option<Value>>]) {
     let field = datazen_driver_api::VERIFIED_SQL_NULLS;
-    let Some(bitmap) = result.get(field)
-        .and_then(|value| serde_json::from_value::<Vec<Vec<bool>>>(value.clone()).ok()) else { return };
-    let Some(width) = result["columns"].as_array().map(Vec::len) else { return };
-    if width == 0 || bitmap.len() != rows.len() || !bitmap.iter().zip(rows.iter()).all(|(bits, row)| {
-        bits.len() == width && row.len() == width && bits.iter().zip(row)
-            .all(|(&is_null, cell)| !is_null || cell.is_none())
-    }) { return; }
+    let Some(bitmap) = result
+        .get(field)
+        .and_then(|value| serde_json::from_value::<Vec<Vec<bool>>>(value.clone()).ok())
+    else {
+        return;
+    };
+    let Some(width) = result["columns"].as_array().map(Vec::len) else {
+        return;
+    };
+    if width == 0
+        || bitmap.len() != rows.len()
+        || !bitmap.iter().zip(rows.iter()).all(|(bits, row)| {
+            bits.len() == width
+                && row.len() == width
+                && bits
+                    .iter()
+                    .zip(row)
+                    .all(|(&is_null, cell)| !is_null || cell.is_none())
+        })
+    {
+        return;
+    }
     for (bits, row) in bitmap.into_iter().zip(rows) {
         for (is_null, cell) in bits.into_iter().zip(row) {
-            if is_null { *cell = Some(Value::Null); }
+            if is_null {
+                *cell = Some(Value::Null);
+            }
         }
     }
 }
 
 fn statement_row_sets_with_null_provenance(
-    outputs: Vec<Json>, restore_nulls: bool,
+    outputs: Vec<Json>,
+    restore_nulls: bool,
 ) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
     let mut statements: std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>> =
         std::collections::BTreeMap::new();
     for output in outputs {
-        match output["kind"].as_str() {
-            Some("rows") => {
-                let index = output["statementIndex"].as_u64().ok_or_else(|| {
-                    TableReadError::Validation("Result statement identity unavailable".into())
-                })?;
-                let chunk: Vec<Vec<Option<Value>>> = serde_json::from_value(output["rows"].clone())
-                    .map_err(|_| TableReadError::Validation("Invalid table result rows".into()))?;
-                // Drivers publish a final empty result chunk after each
-                // statement; appending it keeps the row data and adds nothing.
-                statements.entry(index).or_default().extend(chunk);
-            }
+        let kind = output["kind"].as_str();
+        let streamed_rows = kind == Some("rows")
+            || (kind.is_none() && output.get("rows").is_some_and(serde_json::Value::is_array));
+        if streamed_rows {
+            let index = output["statementIndex"].as_u64().ok_or_else(|| {
+                TableReadError::Validation("Result statement identity unavailable".into())
+            })?;
+            let chunk: Vec<Vec<Option<Value>>> = serde_json::from_value(output["rows"].clone())
+                .map_err(|_| TableReadError::Validation("Invalid table result rows".into()))?;
+            // Drivers publish a final empty result chunk after each statement;
+            // appending it keeps the row data and adds nothing.
+            statements.entry(index).or_default().extend(chunk);
+            continue;
+        }
+        match kind {
             Some("commandResult") => {
                 let results = output["data"]["results"]
                     .as_array()
@@ -595,7 +617,9 @@ fn statement_row_sets_with_null_provenance(
                         serde_json::from_value(result["rows"].clone()).map_err(|_| {
                             TableReadError::Validation("Invalid table result rows".into())
                         })?;
-                    if restore_nulls { restore_verified_sql_nulls(&result, &mut rows); }
+                    if restore_nulls {
+                        restore_verified_sql_nulls(&result, &mut rows);
+                    }
                     statements.entry(index as u64).or_default().extend(rows);
                 }
             }
@@ -710,8 +734,17 @@ pub async fn read_native_table_page(
     runner: &dyn TargetCommandRunner,
     native_default_order: NativeTableDefaultOrder,
 ) -> Result<TableDataResult, TableReadError> {
-    read_native_table_page_with_plan(driver, request, revision, context, runner, native_default_order, false)
-        .await.map(|(result, _)| result)
+    read_native_table_page_with_plan(
+        driver,
+        request,
+        revision,
+        context,
+        runner,
+        native_default_order,
+        false,
+    )
+    .await
+    .map(|(result, _)| result)
 }
 
 /// Optionally retain the plan assembled for this very native page read.
@@ -772,7 +805,8 @@ pub async fn read_native_table_page_with_plan(
     )?;
     let applied_plan = retain_plan.then(|| {
         let target = datazen_driver_api::sql_target::SqlTarget::new(
-            Some(database), request.context.schema.as_deref(),
+            Some(database),
+            request.context.schema.as_deref(),
         );
         let qualify = |sql: &str| driver.qualified_sql(sql, target);
         TableReadPreviewSql {
@@ -855,9 +889,8 @@ pub async fn read_native_table_page_with_plan(
         _ => None,
     };
     let rows_at = u64::from(count_at.is_some());
-    let statements = statement_row_sets_with_null_provenance(
-        outputs, runner.accepts_verified_sql_nulls(),
-    )?;
+    let statements =
+        statement_row_sets_with_null_provenance(outputs, runner.accepts_verified_sql_nulls())?;
     let mut rows = Vec::new();
     let mut total_rows = None;
     for (index, result_rows) in &statements {
@@ -986,7 +1019,15 @@ pub async fn preview_table_read(
     context: RequestContext,
     runner: &dyn TargetCommandRunner,
 ) -> Result<TableReadPreviewSql, TableReadError> {
-    preview_table_read_with_order(driver, request, revision, context, runner, NativeTableDefaultOrder::Driver).await
+    preview_table_read_with_order(
+        driver,
+        request,
+        revision,
+        context,
+        runner,
+        NativeTableDefaultOrder::Driver,
+    )
+    .await
 }
 
 /// Assemble the next read using the native table's default ordering policy.
@@ -1001,8 +1042,15 @@ pub async fn preview_table_read_with_order(
     native_default_order: NativeTableDefaultOrder,
 ) -> Result<TableReadPreviewSql, TableReadError> {
     preview_table_read_with_projection(
-        driver, request, revision, context, runner, native_default_order, None,
-    ).await
+        driver,
+        request,
+        revision,
+        context,
+        runner,
+        native_default_order,
+        None,
+    )
+    .await
 }
 
 /// Assemble an unbounded export using the table read's filter and sort plan,
@@ -1047,9 +1095,10 @@ pub async fn preview_table_read_with_projection(
     // SQLite's table-info PRAGMA returns an empty schema, not an error,
     // when a previously loaded table was renamed or removed.
     if driver.driver_type() == "sqlite" && schema.columns.is_empty() {
-        return Err(TableReadError::Validation(
-            format!("SQLite table no longer exists: {}", request.context.table),
-        ));
+        return Err(TableReadError::Validation(format!(
+            "SQLite table no longer exists: {}",
+            request.context.table
+        )));
     }
     let dialect = LegacySqlDialect::new(driver);
     let shape = ReadQueryShape {
@@ -1081,12 +1130,27 @@ pub async fn preview_table_read_with_projection(
     let data_sql = if request.unbounded.unwrap_or(false) {
         let projected_columns;
         let columns = match projection {
-            Some([]) => return Err(TableReadError::Validation("No export columns selected".into())),
+            Some([]) => {
+                return Err(TableReadError::Validation(
+                    "No export columns selected".into(),
+                ))
+            }
             Some(names) => {
-                projected_columns = names.iter().map(|name| {
-                    schema.columns.iter().find(|column| &column.name == name).cloned()
-                        .ok_or_else(|| TableReadError::Validation("A selected export column no longer exists".into()))
-                }).collect::<Result<Vec<_>, _>>()?;
+                projected_columns = names
+                    .iter()
+                    .map(|name| {
+                        schema
+                            .columns
+                            .iter()
+                            .find(|column| &column.name == name)
+                            .cloned()
+                            .ok_or_else(|| {
+                                TableReadError::Validation(
+                                    "A selected export column no longer exists".into(),
+                                )
+                            })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
                 projected_columns.as_slice()
             }
             None => schema.columns.as_slice(),
@@ -1237,54 +1301,93 @@ mod tests {
 
     #[test]
     fn validated_sql_null_bitmap_is_local_to_the_exact_statement_and_fails_closed() {
-        let make = |mask: Json| json!({"kind": "commandResult", "data": {"results": [
-            {"columns": [{}], "rows": [[null]]},
-            {"columns": [{}, {}, {}], "rows": [[null, "", null]], "verifiedSqlNulls": mask}
-        ]}});
+        let make = |mask: Json| {
+            json!({"kind": "commandResult", "data": {"results": [
+                {"columns": [{}], "rows": [[null]]},
+                {"columns": [{}, {}, {}], "rows": [[null, "", null]], "verifiedSqlNulls": mask}
+            ]}})
+        };
         let expected = vec![None, Some(Value::String(String::new())), None];
         let bitmap = json!([[true, false, false]]);
         let legacy = statement_row_sets(vec![make(bitmap.clone())]).unwrap();
         assert_eq!(legacy[&1][0], expected);
         let with_mask = statement_row_sets_with_null_provenance(vec![make(bitmap)], true).unwrap();
         assert_eq!(with_mask[&0][0], vec![None]);
-        assert_eq!(with_mask[&1][0], vec![Some(Value::Null), Some(Value::String(String::new())), None]);
-        for invalid in [json!([[true, false]]), json!([[true, false, false], [false, false, false]]),
-                        json!([[true, true, false]]), json!([[true, "not-a-bit", false]])] {
-            let restored = statement_row_sets_with_null_provenance(vec![make(invalid)], true).unwrap();
+        assert_eq!(
+            with_mask[&1][0],
+            vec![Some(Value::Null), Some(Value::String(String::new())), None]
+        );
+        for invalid in [
+            json!([[true, false]]),
+            json!([[true, false, false], [false, false, false]]),
+            json!([[true, true, false]]),
+            json!([[true, "not-a-bit", false]]),
+        ] {
+            let restored =
+                statement_row_sets_with_null_provenance(vec![make(invalid)], true).unwrap();
             assert_eq!(restored[&1][0], expected);
         }
     }
 
     #[test]
     fn native_unordered_cannot_be_resorted_by_keyset_or_a_reused_cursor() {
-        let driver = MockDriver::new("postgres", MockDriverOptions {
-            supports_keyset_pagination: true,
-            ..MockDriverOptions::default()
-        });
+        let driver = MockDriver::new(
+            "postgres",
+            MockDriverOptions {
+                supports_keyset_pagination: true,
+                ..MockDriverOptions::default()
+            },
+        );
         let dialect = LegacySqlDialect::new(driver.as_ref());
         let schema = schema();
-        let prepare = |shape| assemble_statements(
-            driver.as_ref(), &dialect, &schema, "app", None, "users", shape,
-        );
+        let prepare = |shape| {
+            assemble_statements(
+                driver.as_ref(),
+                &dialect,
+                &schema,
+                "app",
+                None,
+                "users",
+                shape,
+            )
+        };
         let none = NativeTableDefaultOrder::Unordered;
-        let legacy = prepare(ReadQueryShape { default_order_columns: Some(&[]), ..shape() })
-            .expect("legacy transport stays byte-compatible, even for its empty override");
+        let legacy = prepare(ReadQueryShape {
+            default_order_columns: Some(&[]),
+            ..shape()
+        })
+        .expect("legacy transport stays byte-compatible, even for its empty override");
         assert!(legacy.select.contains("ORDER BY"), "{}", legacy.select);
 
         for page in [0, 2] {
-            let read = prepare(ReadQueryShape { native_default_order: none, page, ..shape() })
-                .expect("the native page is readable without an order");
+            let read = prepare(ReadQueryShape {
+                native_default_order: none,
+                page,
+                ..shape()
+            })
+            .expect("the native page is readable without an order");
             assert!(!read.select.contains("ORDER BY"), "{}", read.select);
-            assert_eq!(read.plan.mode, datazen_driver_api::keyset::PagingMode::Offset);
+            assert_eq!(
+                read.plan.mode,
+                datazen_driver_api::keyset::PagingMode::Offset
+            );
             assert!(read.plan.seek_order.is_none());
             assert!(read.plan.predicate.is_none());
         }
         assert!(matches!(
-            prepare(ReadQueryShape { native_default_order: none, after_key: Some(&[]), ..shape() }),
+            prepare(ReadQueryShape {
+                native_default_order: none,
+                after_key: Some(&[]),
+                ..shape()
+            }),
             Err(TableReadError::Validation(_)),
         ));
         assert!(matches!(
-            prepare(ReadQueryShape { native_default_order: none, require_keyset: true, ..shape() }),
+            prepare(ReadQueryShape {
+                native_default_order: none,
+                require_keyset: true,
+                ..shape()
+            }),
             Err(TableReadError::Validation(_)),
         ));
     }
@@ -1294,35 +1397,75 @@ mod tests {
         let driver = driver();
         let dialect = LegacySqlDialect::new(driver.as_ref());
         let prepare = |schema: &TableSchema, shape| {
-            assemble_statements(driver.as_ref(), &dialect, schema, "app", None, "users", shape)
-                .expect("assembly")
+            assemble_statements(
+                driver.as_ref(),
+                &dialect,
+                schema,
+                "app",
+                None,
+                "users",
+                shape,
+            )
+            .expect("assembly")
         };
         let desc = NativeTableDefaultOrder::SinglePrimaryKeyDescending;
         let mut target = schema();
         target.columns[0].is_primary_key = false;
         // A stale column flag must not override the normalized scoped key.
-        let pk = prepare(&target, ReadQueryShape { native_default_order: desc, ..shape() });
+        let pk = prepare(
+            &target,
+            ReadQueryShape {
+                native_default_order: desc,
+                ..shape()
+            },
+        );
         assert_eq!(pk.plan.order.columns.len(), 1);
         assert_eq!(pk.plan.order.columns[0].column, "id");
         assert!(pk.plan.order.columns[0].descending);
 
-        let user = [SortCondition { column: "name".into(), descending: false }];
-        let manual = prepare(&target, ReadQueryShape { sorts: Some(&user), ..shape() });
+        let user = [SortCondition {
+            column: "name".into(),
+            descending: false,
+        }];
+        let manual = prepare(
+            &target,
+            ReadQueryShape {
+                sorts: Some(&user),
+                ..shape()
+            },
+        );
         for policy in [desc, NativeTableDefaultOrder::Unordered] {
-            let combined = prepare(&target, ReadQueryShape {
-                native_default_order: policy, sorts: Some(&user), ..shape()
-            });
+            let combined = prepare(
+                &target,
+                ReadQueryShape {
+                    native_default_order: policy,
+                    sorts: Some(&user),
+                    ..shape()
+                },
+            );
             assert_eq!(manual.select, combined.select);
         }
 
         target.primary_keys.push("name".into());
         let composite_default = prepare(&target, shape());
-        let composite_desc = prepare(&target, ReadQueryShape { native_default_order: desc, ..shape() });
+        let composite_desc = prepare(
+            &target,
+            ReadQueryShape {
+                native_default_order: desc,
+                ..shape()
+            },
+        );
         assert_eq!(composite_default.select, composite_desc.select);
 
         target.primary_keys.clear();
         let keyless_default = prepare(&target, shape());
-        let keyless_desc = prepare(&target, ReadQueryShape { native_default_order: desc, ..shape() });
+        let keyless_desc = prepare(
+            &target,
+            ReadQueryShape {
+                native_default_order: desc,
+                ..shape()
+            },
+        );
         assert_eq!(keyless_default.select, keyless_desc.select);
     }
 
@@ -1419,11 +1562,13 @@ mod tests {
             json!({"kind": "rows", "statementIndex": 0, "rows": [[{"v": 1}]]}),
             json!({"kind": "rows", "statementIndex": 0, "rows": []}),
             json!({"kind": "rows", "statementIndex": 1, "rows": [[{"v": 2}]]}),
+            json!({"statementIndex": 2, "rows": [[{"v": 3}]], "rowsAffected": 1}),
         ];
         let sets = statement_row_sets(streamed).expect("rows");
-        assert_eq!(sets.len(), 2);
+        assert_eq!(sets.len(), 3);
         assert_eq!(sets[&0].len(), 1);
         assert_eq!(sets[&1].len(), 1);
+        assert_eq!(sets[&2].len(), 1);
 
         // The one-piece shape: a single `commandResult` with per-statement
         // results in batch order.
@@ -1438,10 +1583,11 @@ mod tests {
 
     #[test]
     fn a_missing_statement_identity_is_a_validation_fault() {
-        let bad = vec![json!({"kind": "rows", "rows": []})];
-        let error = statement_row_sets(bad).expect_err("no statementIndex");
-        assert!(matches!(error, TableReadError::Validation(_)));
-        assert_eq!(error.to_string(), "Result statement identity unavailable");
+        for bad in [json!({"kind": "rows", "rows": []}), json!({"rows": []})] {
+            let error = statement_row_sets(vec![bad]).expect_err("no statementIndex");
+            assert!(matches!(error, TableReadError::Validation(_)));
+            assert_eq!(error.to_string(), "Result statement identity unavailable");
+        }
     }
 
     /// A runner that answers from a script, so the use cases can be driven

@@ -21,6 +21,7 @@ mod grid_tracks;
 pub mod install_wapp_dialog;
 // T484: the permission badges' tooltip texts.
 pub mod permission_labels;
+pub mod session_approval_dialog;
 pub mod wapp_card;
 pub mod wapp_management_page;
 pub mod wapp_summary;

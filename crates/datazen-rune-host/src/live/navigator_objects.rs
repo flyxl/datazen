@@ -39,11 +39,16 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
     let database_counts = session.kv.is_some() && has("db_sizes");
     let batch_export = QueuedSqlAdmission::snapshot(session).is_some();
     let server_status = has("server_status_snapshot");
+    let document_reads = has("find_documents");
     let process_list = has("list_processes");
     let terminate_process = process_list && !session.read_only && has("kill_process");
+    let mut privileges = false;
     let mut object_databases = Vec::new();
     let mut object_kinds = Vec::new();
     if let Some(provider) = driver.schema_object_sql() {
+        privileges = session.database.is_some()
+            && has("list_privileges")
+            && provider.list_privileges_sql().is_some();
         object_kinds.extend(
             OBJECT_KINDS
                 .into_iter()
@@ -60,7 +65,9 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
     }
     if object_kinds.is_empty()
         && !database_counts
+        && !privileges
         && !server_status
+        && !document_reads
         && !process_list
         && !batch_export
     {
@@ -75,6 +82,41 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
     };
     let attachment_token = QueuedSqlAdmission::ExactSql(Some(owner))
         .attachment_digest(b"datazen-native-navigator-objects-v1")?;
+    let grant_options = if privileges && !session.read_only {
+        definitions
+            .iter()
+            .find(|definition| definition.id == "grant_privileges")
+            .and_then(|definition| {
+                definition.input_schema["x-datazen"]["privilegeGroups"].as_array()
+            })
+            .into_iter()
+            .flatten()
+            .filter_map(|group| {
+                let privileges: Vec<_> = group["privileges"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|value| value.as_str().map(str::to_owned))
+                    .collect();
+                if privileges.is_empty() {
+                    return None;
+                }
+                Some(datazen_ui_api::native_navigator_objects::PrivilegeGroup {
+                    label: group["label"].as_str().unwrap_or_default().to_owned(),
+                    privileges,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let revoke_table_privilege = privileges && !session.read_only && has("revoke_table_privilege");
+    let drop_privilege_role = privileges
+        && !session.read_only
+        && definitions.iter().any(|definition| {
+            definition.id == "drop_user"
+                && definition.input_schema["x-datazen"]["roleDropReassignsOwnership"].as_bool()
+                    == Some(true)
+        });
     Some(Attachment {
         connection,
         generation: session.generation,
@@ -91,6 +133,12 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
         server_status,
         process_list,
         terminate_process,
+        privileges,
+        grant_options,
+        revoke_table_privilege,
+        drop_privilege_role,
+        document_reads,
+        document_writes: document_reads && !session.read_only && has("mutate_document"),
     })
 }
 
@@ -119,6 +167,80 @@ fn owner_for_request(
             attachment.relation_reads && bound_structure::resolve(target, &session).is_some()
         }
         Operation::DatabaseCounts => attachment.database_counts,
+        Operation::Privileges { database } => {
+            attachment.privileges
+                && attachment.default_database.as_deref() == Some(database.as_str())
+        }
+        Operation::GrantPrivileges {
+            database,
+            username,
+            privileges,
+            grant_option,
+        } => {
+            let supports_grant_option = session.driver.as_ref().is_some_and(|driver| {
+                driver.command_definitions().into_iter().any(|definition| {
+                    definition.id == "grant_privileges"
+                        && definition.input_schema["properties"]["grantOption"]["type"].as_str()
+                            == Some("boolean")
+                })
+            });
+            attachment.privileges
+                && !session.read_only
+                && (!grant_option || supports_grant_option)
+                && attachment.default_database.as_deref() == Some(database.as_str())
+                && !username.trim().is_empty()
+                && !privileges.is_empty()
+                && privileges.iter().all(|privilege| {
+                    attachment
+                        .grant_privileges()
+                        .any(|allowed| allowed == privilege)
+                })
+        }
+        Operation::RevokeTablePrivilege { database, grant } => {
+            attachment.revoke_table_privilege
+                && attachment.default_database.as_deref() == Some(database.as_str())
+                && grant
+                    .object_schema
+                    .as_deref()
+                    .is_some_and(|schema| !schema.is_empty() && schema != "*")
+                && !grant.object_name.is_empty()
+                && grant.object_name != "*"
+        }
+        Operation::DropPrivilegeRole { database, username } => {
+            attachment.drop_privilege_role
+                && attachment.default_database.as_deref() == Some(database.as_str())
+                && !username.trim().is_empty()
+        }
+        Operation::FindDocuments {
+            database,
+            collection,
+            ..
+        } => {
+            let relation = datazen_ui_api::native_batch_export::Relation {
+                schema: database.clone(),
+                name: collection.clone(),
+            };
+            attachment.document_reads
+                && session
+                    .table_targets
+                    .export_relation(database, &relation)
+                    .is_some()
+        }
+        Operation::MutateDocument {
+            database,
+            collection,
+            ..
+        } => {
+            let relation = datazen_ui_api::native_batch_export::Relation {
+                schema: database.clone(),
+                name: collection.clone(),
+            };
+            attachment.document_writes
+                && session
+                    .table_targets
+                    .export_relation(database, &relation)
+                    .is_some()
+        }
         Operation::ServerStatus => attachment.server_status,
         Operation::ProcessList => attachment.process_list,
         Operation::TerminateProcess { pid } => attachment.terminate_process && *pid > 0,
@@ -314,6 +436,122 @@ pub(super) async fn read(session: &Mutex<LiveSession>, request: Request) -> Resu
                 })
                 .collect();
             Ok(Reply::DatabaseCounts(counts))
+        }
+        Operation::Privileges { .. } => {
+            let result = read_command("list_privileges", json!({})).await?;
+            let grants = result
+                .get("grants")
+                .ok_or("The privilege catalog was missing.")?;
+            serde_json::from_value(grants.clone())
+                .map(Reply::Privileges)
+                .map_err(|_| "The privilege catalog could not be read.".into())
+        }
+        Operation::GrantPrivileges {
+            database,
+            username,
+            privileges,
+            grant_option,
+        } => {
+            let supports_grant_option =
+                driver.command_definitions().into_iter().any(|definition| {
+                    definition.id == "grant_privileges"
+                        && definition.input_schema["properties"]["grantOption"]["type"].as_str()
+                            == Some("boolean")
+                });
+            if grant_option && !supports_grant_option {
+                return Err(
+                    "This driver does not support granting privileges with grant option.".into(),
+                );
+            }
+            let mut input =
+                json!({ "database": database, "username": username, "privileges": privileges });
+            if supports_grant_option {
+                input["grantOption"] = json!(grant_option);
+            }
+            command(
+                driver.as_ref(),
+                &handle,
+                "grant_privileges",
+                input,
+                CommandAccessLevel::HighRisk,
+            )
+            .await?;
+            Ok(Reply::PrivilegesGranted)
+        }
+        Operation::RevokeTablePrivilege { grant, .. } => {
+            command(
+                driver.as_ref(),
+                &handle,
+                "revoke_table_privilege",
+                json!({
+                    "username": grant.grantee, "schema": grant.object_schema,
+                    "table": grant.object_name, "privilege": grant.privilege
+                }),
+                CommandAccessLevel::HighRisk,
+            )
+            .await?;
+            Ok(Reply::PrivilegeRevoked)
+        }
+        Operation::DropPrivilegeRole { username, .. } => {
+            command(
+                driver.as_ref(),
+                &handle,
+                "drop_user",
+                json!({ "username": username }),
+                CommandAccessLevel::HighRisk,
+            )
+            .await?;
+            Ok(Reply::PrivilegeRoleDropped)
+        }
+        Operation::FindDocuments {
+            database,
+            collection,
+            filter,
+            pipeline,
+            limit,
+        } => {
+            let mut input = json!({ "database": database, "collection": collection, "filter": filter, "limit": limit });
+            if let Some(pipeline) = pipeline {
+                input["pipeline"] = json!(pipeline);
+            }
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                read_command("find_documents", input),
+            )
+            .await
+            .map_err(|_| "The document read timed out.")??;
+            let columns = serde_json::from_value(result["columns"].clone())
+                .map_err(|_| "The driver returned invalid document columns.")?;
+            let rows = serde_json::from_value(result["rows"].clone())
+                .map_err(|_| "The driver returned invalid document rows.")?;
+            Ok(Reply::Documents { columns, rows })
+        }
+        Operation::MutateDocument {
+            database,
+            collection,
+            change,
+        } => {
+            use datazen_ui_api::native_navigator_objects::DocumentChange;
+            let input = match change {
+                DocumentChange::Insert(document) => {
+                    json!({"action":"insert", "database":database, "collection":collection, "document":document})
+                }
+                DocumentChange::Update { id, fields } => {
+                    json!({"action":"update", "database":database, "collection":collection, "id":id, "document":fields})
+                }
+                DocumentChange::Delete { id } => {
+                    json!({"action":"delete", "database":database, "collection":collection, "id":id})
+                }
+            };
+            command(
+                driver.as_ref(),
+                &handle,
+                "mutate_document",
+                input,
+                CommandAccessLevel::HighRisk,
+            )
+            .await?;
+            Ok(Reply::DocumentChanged)
         }
         Operation::ServerStatus => read_command("server_status_snapshot", json!({}))
             .await

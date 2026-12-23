@@ -6,8 +6,13 @@ use datazen_ui_api::{
 };
 use rune::{col, text, El, TextEdit, Tx};
 
-use super::prompt_settings_section::{scenario_key, PromptSettingsSection, PromptSettingsSectionState};
-use crate::{hooks::confirm_dialog::ConfirmDialogHost, i18n::t, state_def::AppState, types::Section, ui::kit::kit};
+use super::prompt_settings_section::{
+    scenario_key, PromptSettingsSection, PromptSettingsSectionState,
+};
+use crate::{
+    hooks::confirm_dialog::ConfirmDialogHost, i18n::t, state_def::AppState, types::Section,
+    ui::kit::kit,
+};
 
 const UNAVAILABLE: &str = "Local prompt settings are unavailable.";
 
@@ -49,7 +54,12 @@ impl AppState {
             }
             return true;
         }
-        if self.prompt_settings.editor.feedback_until.is_some_and(|until| now >= until) {
+        if self
+            .prompt_settings
+            .editor
+            .feedback_until
+            .is_some_and(|until| now >= until)
+        {
             self.prompt_settings.editor.feedback_until = None;
             return true;
         }
@@ -82,22 +92,34 @@ impl AppState {
             NativePromptChange::Save { scenario, .. } => Pending::Save(*scenario),
             NativePromptChange::Reset { scenario } => Pending::Reset(*scenario),
         };
-        let request = NativePromptRequest { driver: ui.editor.driver_type.clone(), change };
+        let request = NativePromptRequest {
+            driver: ui.editor.driver_type.clone(),
+            change,
+        };
         ui.editor.feedback_until = None;
         ui.error = None;
-        if self.desktop.begin_job(AdapterJob::NativePrompts { epoch, request }) {
+        if self
+            .desktop
+            .begin_job(AdapterJob::NativePrompts { epoch, request })
+        {
             ui.pending = Some(pending);
         } else {
             ui.error = Some(UNAVAILABLE.into());
         }
     }
 
-    pub(crate) fn receive_native_prompts(&mut self, epoch: u64, result: Result<NativePromptView, String>) {
+    pub(crate) fn receive_native_prompts(
+        &mut self,
+        epoch: u64,
+        result: Result<NativePromptView, String>,
+    ) {
         let ui = &mut self.prompt_settings;
         if !ui.mounted || ui.epoch != epoch {
             return;
         }
-        let Some(pending) = ui.pending.take() else { return };
+        let Some(pending) = ui.pending.take() else {
+            return;
+        };
         match result {
             Ok(answer) => {
                 ui.editor.deliver_prompts(answer.prompts);
@@ -115,27 +137,40 @@ impl AppState {
                     }
                 };
                 ui.editor.feedback_key = key;
-                ui.editor.feedback_until = key.map(|_| ui.clock + super::prompt_settings_section::PROMPT_FEEDBACK_WINDOW);
+                ui.editor.feedback_until =
+                    key.map(|_| ui.clock + super::prompt_settings_section::PROMPT_FEEDBACK_WINDOW);
             }
             Err(_) => ui.error = Some(UNAVAILABLE.into()),
         }
     }
 
     pub(crate) fn restore_native_prompt_focus(&mut self, tx: &mut Tx) {
-        let Some(scenario) = self.prompt_settings.edit_focus.take() else { return; };
+        let Some(scenario) = self.prompt_settings.edit_focus.take() else {
+            return;
+        };
         let key = scenario_key(scenario);
         if tx.focused().is_none_or(|focused| {
-            matches!(focused, "prompt-edit-system" | "prompt-edit-save" | "confirm-dialog-ok")
-                || focused == format!("prompt-card-{key}-reset")
+            matches!(
+                focused,
+                "prompt-edit-system" | "prompt-edit-save" | "confirm-dialog-ok"
+            ) || focused == format!("prompt-card-{key}-reset")
         }) {
-            tx.return_focus(format!("prompt-card-{key}-edit"), tx.by_keys() || tx.focus_visible());
+            tx.return_focus(
+                format!("prompt-card-{key}-edit"),
+                tx.by_keys() || tx.focus_visible(),
+            );
         }
     }
 
     fn save_native_prompt(&mut self) {
         let editor = &self.prompt_settings.editor;
-        let Some(prompt) = editor.editing_idx.and_then(|idx| editor.prompts.get(idx)) else { return };
-        let change = NativePromptChange::Save { scenario: prompt.scenario, system: editor.edit_system.text.clone() };
+        let Some(prompt) = editor.editing_idx.and_then(|idx| editor.prompts.get(idx)) else {
+            return;
+        };
+        let change = NativePromptChange::Save {
+            scenario: prompt.scenario,
+            system: editor.edit_system.text.clone(),
+        };
         self.start_prompt_change(change);
     }
 
@@ -145,7 +180,9 @@ impl AppState {
         if ui.pending.is_some() || ui.editor.confirm.is_open() {
             return;
         }
-        let Some(scenario) = ui.editor.prompts.get(idx).map(|prompt| prompt.scenario) else { return };
+        let Some(scenario) = ui.editor.prompts.get(idx).map(|prompt| prompt.scenario) else {
+            return;
+        };
         if !ui.editor.can_reset(scenario) {
             return;
         }
@@ -184,8 +221,11 @@ impl AppState {
 /// The window modal layer owns reset geometry and native Escape/focus handling.
 pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let ui = &state.prompt_settings;
-    if state.active != Section::Settings || state.settings_section() != "prompts"
-        || !ui.mounted || ui.pending.is_some() || ui.reset_plan.is_none()
+    if state.active != Section::Settings
+        || state.settings_section() != "prompts"
+        || !ui.mounted
+        || ui.pending.is_some()
+        || ui.reset_plan.is_none()
         || !ui.editor.confirm.is_open()
     {
         return;
@@ -200,11 +240,15 @@ pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
     let ui = &state.prompt_settings;
-    let mut options: Vec<_> = state.desktop.available_engines().into_iter()
+    let mut options: Vec<_> = state
+        .desktop
+        .available_engines()
+        .into_iter()
         .map(|key| {
             let label = crate::views::engine_label(&key);
             (key, label)
-        }).collect();
+        })
+        .collect();
     let mut label_counts = std::collections::BTreeMap::new();
     for (_, label) in &options {
         *label_counts.entry(label.clone()).or_insert(0usize) += 1;
@@ -220,58 +264,81 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     }
     let expected = ui.epoch;
     let ready = move |state: &AppState| {
-        state.active == Section::Settings && state.settings_section() == "prompts"
-            && state.prompt_settings.epoch == expected && state.prompt_settings.pending.is_none()
+        state.active == Section::Settings
+            && state.settings_section() == "prompts"
+            && state.prompt_settings.epoch == expected
+            && state.prompt_settings.pending.is_none()
     };
     let mut layer = Vec::new();
-    let section = PromptSettingsSection::<AppState>::new(
-        &ui.editor, dark, ui.clock, &options,
-        |state| &mut state.prompt_settings.editor.edit_system,
-    )
-    .busy(ui.pending.is_some())
-    .without_inline_reset_confirmation()
-    .on_set_driver_type(move |state, value| {
-        if ready(state) { state.choose_prompt_driver(&value); }
-    })
-    .on_toggle_driver_select(move |state| {
-        if ready(state) {
-            state.prompt_settings.editor.open_driver_select = !state.prompt_settings.editor.open_driver_select;
-        }
-    })
-    .on_close_driver_select(move |state| {
-        if ready(state) { state.prompt_settings.editor.open_driver_select = false; }
-    })
-    .on_begin_edit(move |state, idx| {
-        if ready(state) {
-            state.prompt_settings.error = None;
-            state.prompt_settings.editor.begin_edit(idx);
-        }
-    })
-    .on_cancel(move |state| {
-        if ready(state) {
-            state.prompt_settings.error = None;
-            state.prompt_settings.editor.cancel_edit();
-            state.prompt_settings.editor.edit_system = TextEdit::new("");
-        }
-    })
-    .on_resize_draft(move |state, idx, height| {
-        if ready(state) { state.prompt_settings.editor.resize_draft(idx, height); }
-    })
-    .on_save(move |state| {
-        if ready(state) { state.save_native_prompt(); }
-    })
-    .on_begin_reset(move |state, idx| {
-        if ready(state) { state.ask_native_prompt_reset(idx); }
-    })
-    .build(&mut layer);
+    let section =
+        PromptSettingsSection::<AppState>::new(&ui.editor, dark, ui.clock, &options, |state| {
+            &mut state.prompt_settings.editor.edit_system
+        })
+        .busy(ui.pending.is_some())
+        .without_inline_reset_confirmation()
+        .on_set_driver_type(move |state, value| {
+            if ready(state) {
+                state.choose_prompt_driver(&value);
+            }
+        })
+        .on_toggle_driver_select(move |state| {
+            if ready(state) {
+                state.prompt_settings.editor.open_driver_select =
+                    !state.prompt_settings.editor.open_driver_select;
+            }
+        })
+        .on_close_driver_select(move |state| {
+            if ready(state) {
+                state.prompt_settings.editor.open_driver_select = false;
+            }
+        })
+        .on_begin_edit(move |state, idx| {
+            if ready(state) {
+                state.prompt_settings.error = None;
+                state.prompt_settings.editor.begin_edit(idx);
+            }
+        })
+        .on_cancel(move |state| {
+            if ready(state) {
+                state.prompt_settings.error = None;
+                state.prompt_settings.editor.cancel_edit();
+                state.prompt_settings.editor.edit_system = TextEdit::new("");
+            }
+        })
+        .on_resize_draft(move |state, idx, height| {
+            if ready(state) {
+                state.prompt_settings.editor.resize_draft(idx, height);
+            }
+        })
+        .on_save(move |state| {
+            if ready(state) {
+                state.save_native_prompt();
+            }
+        })
+        .on_begin_reset(move |state, idx| {
+            if ready(state) {
+                state.ask_native_prompt_reset(idx);
+            }
+        })
+        .build(&mut layer);
     let k = kit(dark);
     let mut content = col().key("settings-section-prompts").w_full().gap(8.0);
     if let Some(error) = ui.error.as_ref() {
-        content = content.child(text(error.clone()).key("native-prompts-error").color(k.c.danger.fg).w_full().wrap());
+        content = content.child(
+            text(error.clone())
+                .key("native-prompts-error")
+                .color(k.c.danger.fg)
+                .w_full()
+                .wrap(),
+        );
     }
     content = content.child(section);
     if matches!(ui.pending, Some(Pending::List)) {
-        content = content.child(text(t("common.loading")).key("native-prompts-loading").color(k.c.text_faint));
+        content = content.child(
+            text(t("common.loading"))
+                .key("native-prompts-loading")
+                .color(k.c.text_faint),
+        );
     }
     content.children(layer)
 }
@@ -315,7 +382,10 @@ mod tests {
         state.prompt_settings.epoch = 8;
         state.receive_native_prompts(8, Ok(reply("chosen")));
         assert_eq!(state.prompt_settings.editor.prompts[0].system, "chosen");
-        assert_eq!(state.prompt_settings.editor.feedback(2.0), Some("settings.prompts.saved"));
+        assert_eq!(
+            state.prompt_settings.editor.feedback(2.0),
+            Some("settings.prompts.saved")
+        );
         assert!(state.tick_native_prompts(4.1));
         assert_eq!(state.prompt_settings.editor.feedback_until, None);
 
@@ -333,17 +403,28 @@ mod tests {
 
         struct RecordingPort(Rc<RefCell<Vec<NativePromptRequest>>>);
         impl DesktopAdapter for RecordingPort {
-            fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+            fn list_connections(
+                &mut self,
+            ) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
                 Ok(Vec::new())
             }
 
             fn read_table_page(
-                &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>,
             ) -> Result<TablePage, String> {
                 Err("not a table fixture".into())
             }
 
-            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
                 Err("not a table fixture".into())
             }
 
@@ -371,9 +452,14 @@ mod tests {
         ui.epoch = 12;
         let mut answer = reply("first fixture preview");
         for scenario in [
-            PromptScenario::Diagnose, PromptScenario::NlFilter, PromptScenario::SchemaDoc,
-            PromptScenario::SchemaDocSelectTables, PromptScenario::ConnectionDiagnose,
-            PromptScenario::QuerySummary, PromptScenario::ExplainAnalysis, PromptScenario::Chat,
+            PromptScenario::Diagnose,
+            PromptScenario::NlFilter,
+            PromptScenario::SchemaDoc,
+            PromptScenario::SchemaDocSelectTables,
+            PromptScenario::ConnectionDiagnose,
+            PromptScenario::QuerySummary,
+            PromptScenario::ExplainAnalysis,
+            PromptScenario::Chat,
             PromptScenario::WorkflowGenerate,
         ] {
             answer.prompts.push(PromptInfo {
@@ -387,15 +473,26 @@ mod tests {
         ui.editor = PromptSettingsSectionState::new();
         ui.editor.deliver_prompts(answer.prompts);
         ui.editor.resettable = Some(answer.resettable);
-        let mut rt = Runtime::new(state, crate::app::view, (1440.0, 900.0), Env {
-            system_dark: false, scale: 1.0,
-        });
+        let mut rt = Runtime::new(
+            state,
+            crate::app::view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         let settle = |rt: &mut Runtime<AppState>| {
-            for _ in 0..24 { rt.frame(1.0 / 60.0); }
+            for _ in 0..24 {
+                rt.frame(1.0 / 60.0);
+            }
         };
         let press = |rt: &mut Runtime<AppState>, key: &str| {
             let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            assert!((0.0..1440.0).contains(&x) && (0.0..900.0).contains(&y), "{key} outside viewport");
+            assert!(
+                (0.0..1440.0).contains(&x) && (0.0..900.0).contains(&y),
+                "{key} outside viewport"
+            );
             rt.pointer_move(x, y);
             rt.frame(1.0 / 60.0);
             rt.pointer_down(x, y);
@@ -406,18 +503,32 @@ mod tests {
         press(&mut rt, ASK);
         let nodes = rt.elements();
         for key in [CANCEL, OK] {
-            let node = nodes.iter().find(|node| node.key.as_deref() == Some(key) && !node.exiting).unwrap();
-            assert!(!node.path.contains("settings-content"), "dialog must not ride the settings scroll");
+            let node = nodes
+                .iter()
+                .find(|node| node.key.as_deref() == Some(key) && !node.exiting)
+                .unwrap();
+            assert!(
+                !node.path.contains("settings-content"),
+                "dialog must not ride the settings scroll"
+            );
             let [x, y, w, h] = node.visible;
-            assert!(w > 0.0 && h > 0.0 && x >= 0.0 && y >= 0.0 && x + w <= 1440.0 && y + h <= 900.0);
+            assert!(
+                w > 0.0 && h > 0.0 && x >= 0.0 && y >= 0.0 && x + w <= 1440.0 && y + h <= 900.0
+            );
         }
-        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
         settle(&mut rt);
         assert!(requests.borrow().is_empty(), "no default Enter may reset");
         if rt.find(OK).is_none() {
             press(&mut rt, ASK);
         }
-        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
         settle(&mut rt);
         assert!(rt.find(OK).is_none() && requests.borrow().is_empty());
         press(&mut rt, ASK);
@@ -438,10 +549,14 @@ mod tests {
         assert!(requests.borrow().is_empty());
         press(&mut rt, OK);
         rt.state.answer_native_prompt_reset(12, current, true);
-        assert_eq!(requests.borrow().as_slice(), &[NativePromptRequest {
-            driver: "*".into(),
-            change: NativePromptChange::Reset { scenario: PromptScenario::Nl2sql },
-        }]);
+        assert_eq!(
+            requests.borrow().as_slice(),
+            &[NativePromptRequest {
+                driver: "*".into(),
+                change: NativePromptChange::Reset {
+                    scenario: PromptScenario::Nl2sql
+                },
+            }]
+        );
     }
-
 }

@@ -486,10 +486,7 @@ impl AiStore {
         false
     }
 
-    pub fn begin_set_active_profile(
-        &mut self,
-        profile_id: impl Into<String>,
-    ) -> AiConfigEffect {
+    pub fn begin_set_active_profile(&mut self, profile_id: impl Into<String>) -> AiConfigEffect {
         self.config_loading = true;
         self.config_error = None;
         AiConfigEffect::SetActiveProfile(profile_id.into())
@@ -557,10 +554,7 @@ impl AiStore {
         }
     }
 
-    pub fn complete_fetch_remote_models(
-        &mut self,
-        models: Vec<ModelInfo>,
-    ) -> Vec<ModelInfo> {
+    pub fn complete_fetch_remote_models(&mut self, models: Vec<ModelInfo>) -> Vec<ModelInfo> {
         self.remote_models = models.clone();
         self.fetching_remote_models = false;
         models

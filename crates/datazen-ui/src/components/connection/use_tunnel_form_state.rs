@@ -29,8 +29,8 @@
 use super::connection_advanced_settings::{TunnelKind, TunnelSource};
 use super::tunnel_field_contracts::{
     http_proxy_inline_valid, ssh_inline_valid, websocket_inline_valid, HttpProxyScheme,
-    HttpProxyTunnelFieldsValue, SshAuthMethod, SshTunnelFieldsValue, WsMode,
-    WebSocketTunnelFieldsValue,
+    HttpProxyTunnelFieldsValue, SshAuthMethod, SshTunnelFieldsValue, WebSocketTunnelFieldsValue,
+    WsMode,
 };
 
 /// React `SavedTunnelSummary` (kind widened to the Rune enum).
@@ -252,10 +252,9 @@ impl TunnelFormState {
                 &self.ssh.host.text,
                 &self.ssh.username.text,
             ),
-            Some(TunnelKind::HttpProxy) => http_proxy_inline_valid(
-                &self.http_proxy.host.text,
-                &self.http_proxy.port.text,
-            ),
+            Some(TunnelKind::HttpProxy) => {
+                http_proxy_inline_valid(&self.http_proxy.host.text, &self.http_proxy.port.text)
+            }
             Some(TunnelKind::WebSocket) => websocket_inline_valid(&self.websocket.url.text),
             None => false,
         }
@@ -329,11 +328,7 @@ impl TunnelFormState {
 
     // --- transitions --------------------------------------------------------
 
-    pub fn step(
-        &mut self,
-        action: TunnelAction,
-        strings: &TunnelStrings,
-    ) -> TunnelStep {
+    pub fn step(&mut self, action: TunnelAction, strings: &TunnelStrings) -> TunnelStep {
         let mut effects = Vec::new();
         match action {
             TunnelAction::SourceChanged(source) => self.set_source(source, &mut effects),
@@ -490,7 +485,11 @@ impl TunnelFormState {
         self.busy = true;
     }
 
-    fn finish_refill(&mut self, result: Result<Option<SavedTunnelConfig>, TunnelIoError>, strings: &TunnelStrings) {
+    fn finish_refill(
+        &mut self,
+        result: Result<Option<SavedTunnelConfig>, TunnelIoError>,
+        strings: &TunnelStrings,
+    ) {
         match result {
             Ok(Some(tunnel)) => {
                 self.apply_tunnel(&tunnel);
@@ -521,7 +520,8 @@ impl TunnelFormState {
             self.ssh.username = rune::TextEdit::new(ssh.username.clone());
             self.ssh.auth_method = ssh.auth_method;
             self.ssh.password = rune::TextEdit::new(ssh.password.clone().unwrap_or_default());
-            self.ssh.key_path = rune::TextEdit::new(ssh.private_key_path.clone().unwrap_or_default());
+            self.ssh.key_path =
+                rune::TextEdit::new(ssh.private_key_path.clone().unwrap_or_default());
             self.ssh.passphrase = rune::TextEdit::new(ssh.passphrase.clone().unwrap_or_default());
             if let Some(jump) = &ssh.jump {
                 self.ssh.jump_enabled = jump.enabled;
@@ -529,9 +529,12 @@ impl TunnelFormState {
                 self.ssh.jump_port = rune::TextEdit::new(jump.port.to_string());
                 self.ssh.jump_username = rune::TextEdit::new(jump.username.clone());
                 self.ssh.jump_auth_method = jump.auth_method;
-                self.ssh.jump_password = rune::TextEdit::new(jump.password.clone().unwrap_or_default());
-                self.ssh.jump_key_path = rune::TextEdit::new(jump.private_key_path.clone().unwrap_or_default());
-                self.ssh.jump_passphrase = rune::TextEdit::new(jump.passphrase.clone().unwrap_or_default());
+                self.ssh.jump_password =
+                    rune::TextEdit::new(jump.password.clone().unwrap_or_default());
+                self.ssh.jump_key_path =
+                    rune::TextEdit::new(jump.private_key_path.clone().unwrap_or_default());
+                self.ssh.jump_passphrase =
+                    rune::TextEdit::new(jump.passphrase.clone().unwrap_or_default());
             } else {
                 self.ssh.jump_enabled = false;
             }
@@ -540,14 +543,17 @@ impl TunnelFormState {
             self.http_proxy.host = rune::TextEdit::new(proxy.host.clone());
             self.http_proxy.port = rune::TextEdit::new(proxy.port.to_string());
             self.http_proxy.scheme = proxy.scheme;
-            self.http_proxy.username = rune::TextEdit::new(proxy.username.clone().unwrap_or_default());
-            self.http_proxy.password = rune::TextEdit::new(proxy.password.clone().unwrap_or_default());
+            self.http_proxy.username =
+                rune::TextEdit::new(proxy.username.clone().unwrap_or_default());
+            self.http_proxy.password =
+                rune::TextEdit::new(proxy.password.clone().unwrap_or_default());
             self.http_proxy.timeout = rune::TextEdit::new(proxy.connect_timeout_secs.to_string());
         }
         if let Some(ws) = &tunnel.websocket {
             self.websocket.url = rune::TextEdit::new(ws.url.clone());
             self.websocket.mode = ws.mode;
-            self.websocket.auth_token = rune::TextEdit::new(ws.auth_token.clone().unwrap_or_default());
+            self.websocket.auth_token =
+                rune::TextEdit::new(ws.auth_token.clone().unwrap_or_default());
             self.websocket.timeout = rune::TextEdit::new(ws.connect_timeout_secs.to_string());
         }
     }
@@ -565,7 +571,11 @@ impl TunnelFormState {
         let _ = &strings;
     }
 
-    fn finish_save(&mut self, result: Result<SavedTunnelConfig, TunnelIoError>, strings: &TunnelStrings) {
+    fn finish_save(
+        &mut self,
+        result: Result<SavedTunnelConfig, TunnelIoError>,
+        strings: &TunnelStrings,
+    ) {
         match result {
             Ok(tunnel) => {
                 self.last_inline_kind = tunnel.kind;
@@ -593,9 +603,18 @@ impl TunnelFormState {
                     port: parse_port(&self.ssh.port.text, 22),
                     username: self.ssh.username.text.to_owned(),
                     auth_method: self.ssh.auth_method,
-                    password: optional(&self.ssh.password.text, self.ssh.auth_method == SshAuthMethod::Password),
-                    private_key_path: optional(&self.ssh.key_path.text, self.ssh.auth_method == SshAuthMethod::PrivateKey),
-                    passphrase: optional(&self.ssh.passphrase.text, self.ssh.auth_method == SshAuthMethod::PrivateKey),
+                    password: optional(
+                        &self.ssh.password.text,
+                        self.ssh.auth_method == SshAuthMethod::Password,
+                    ),
+                    private_key_path: optional(
+                        &self.ssh.key_path.text,
+                        self.ssh.auth_method == SshAuthMethod::PrivateKey,
+                    ),
+                    passphrase: optional(
+                        &self.ssh.passphrase.text,
+                        self.ssh.auth_method == SshAuthMethod::PrivateKey,
+                    ),
                     jump: if self.ssh.jump_enabled {
                         Some(SshJumpConfig {
                             enabled: true,
@@ -603,9 +622,18 @@ impl TunnelFormState {
                             port: parse_port(&self.ssh.jump_port.text, 22),
                             username: self.ssh.jump_username.text.to_owned(),
                             auth_method: self.ssh.jump_auth_method,
-                            password: optional(&self.ssh.jump_password.text, self.ssh.jump_auth_method == SshAuthMethod::Password),
-                            private_key_path: optional(&self.ssh.jump_key_path.text, self.ssh.jump_auth_method == SshAuthMethod::PrivateKey),
-                            passphrase: optional(&self.ssh.jump_passphrase.text, self.ssh.jump_auth_method == SshAuthMethod::PrivateKey),
+                            password: optional(
+                                &self.ssh.jump_password.text,
+                                self.ssh.jump_auth_method == SshAuthMethod::Password,
+                            ),
+                            private_key_path: optional(
+                                &self.ssh.jump_key_path.text,
+                                self.ssh.jump_auth_method == SshAuthMethod::PrivateKey,
+                            ),
+                            passphrase: optional(
+                                &self.ssh.jump_passphrase.text,
+                                self.ssh.jump_auth_method == SshAuthMethod::PrivateKey,
+                            ),
                         })
                     } else {
                         None

@@ -33,7 +33,9 @@ impl RetainedBackupSource for Source<'_> {
             .map(|r| {
                 Ok(TableInfo {
                     name: string(&r, 0)?,
-                    schema: Some(self.database.into()),
+                    // The retained connection is already pinned to the source.
+                    // The dump uses the replay connection's database, like SHOW CREATE TABLE.
+                    schema: None,
                     table_type: if string(&r, 1)? == "VIEW" {
                         TableType::View
                     } else {

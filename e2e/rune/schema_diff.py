@@ -1,12 +1,247 @@
-"""Read-only native schema comparison against two actual SQLite catalogs."""
+"""Native schema comparison and reviewed deployment against disposable SQLite files."""
 from contextlib import closing
 import json
 import sqlite3
 
-from scenarios import tap, visible, open_tool_steps
+from scenarios import desktop_backdrop, tap, visible, open_tool_steps
 
 
 class SchemaDiffJourney:
+    def test_sqlite_schema_deployment_rolls_back_then_regenerates_without_indexes(self):
+        target = self.root / "schema-deploy-target.sqlite"
+        with closing(sqlite3.connect(self.db)) as source:
+            source.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT, note TEXT);
+                CREATE UNIQUE INDEX customers_label_unique ON customers(label);
+                INSERT INTO customers VALUES (3, 'source', 'example');
+            """)
+        with closing(sqlite3.connect(target)) as destination:
+            destination.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT);
+                INSERT INTO customers VALUES (1, 'keep'), (2, 'keep');
+            """)
+        source_before, target_before = self.db.read_bytes(), target.read_bytes()
+        self.store.write_text(json.dumps({"connections": [
+            {"id": "source", "name": "A Source", "databaseType": "sqlite", "database": str(self.db)},
+            {"id": "target", "name": "B Target", "databaseType": "sqlite", "database": str(target)},
+        ]}), encoding="utf-8")
+        self.store.chmod(0o600)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"},"safeMode":false}', encoding="utf-8",
+        )
+        plan = [
+            *open_tool_steps(.5, 1.2, "schema-diff"),
+            tap(2.4, "schema-diff-source-connection-field-trigger"), tap(2.6, "option0"),
+            tap(3.6, "schema-diff-target-connection-field-trigger"), tap(4.2, "option1"),
+            tap(6, "schema-diff-next"), tap(7.5, "schema-diff-objects-select-all"),
+            tap(9, "native-schema-compare"), tap(12.5, "schema-diff-next"),
+        ]
+        window = {"desktop": desktop_backdrop(self.root), "window": "schema-diff-singleton",
+                  "size": "900x640", "theme": "light"}
+
+        def capture_stage(name, until, key, extra_key=None):
+            rendered = self.replay(plan, until=until, **window)
+            self.expect_rendered(rendered, key=key)
+            if extra_key:
+                self.expect_rendered(rendered, key=extra_key)
+            if self.artifacts:
+                (self.artifacts / f"schema-diff-geometry-{name}.tree.json").write_text(
+                    json.dumps(rendered, ensure_ascii=False, indent=2), encoding="utf-8",
+                )
+            return rendered
+
+        capture_stage("objects", 8.2, "schema-diff-objects-panel", "schema-diff-table-row-customers")
+        capture_stage("compare", 11.8, "schema-diff-detail-panel")
+        capture_stage("plan", 14.2, "schema-diff-plan-step", "schema-diff-right-panel")
+
+        def unchanged_before_write():
+            self.assertEqual(self.db.read_bytes(), source_before)
+            self.assertEqual(target.read_bytes(), target_before)
+
+        def deploy(actions, at):
+            reviewed = self.replay(actions, until=at - 1, **window)
+            self.expect_rendered(reviewed, key="schema-diff-deploy-panel")
+            unchanged_before_write()
+            return self.replay([*actions, tap(at, "schema-diff-execute")], until=at + 4, **window)
+
+        rolled_back = deploy([*plan, tap(15, "schema-diff-next")], 20)
+        result = "schema-diff-deploy-result"
+        self.expect_rendered(rolled_back, text="Deploy status: rolled_back", within=result)
+        self.expect_rendered(rolled_back, text="0/2 executed", within=result)
+        self.expect_rendered(rolled_back, text="Deployment did not commit. The transaction was rolled back.",
+                             within=result)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT name FROM pragma_table_info('customers')").fetchall(),
+                             [("id",), ("label",)])
+            self.assertEqual(db.execute("SELECT * FROM customers ORDER BY id").fetchall(),
+                             [(1, "keep"), (2, "keep")])
+        unchanged_before_write()
+
+        committed = deploy([
+            *plan, tap(14, "schema-diff-include-indexes"), tap(15, "schema-diff-regenerate-plan"),
+            tap(18, "schema-diff-next"),
+        ], 22)
+        self.expect_rendered(committed, text="Deploy status: committed", within=result)
+        self.expect_rendered(committed, text="1/1 executed", within=result)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT id,label,note FROM customers ORDER BY id").fetchall(),
+                             [(1, "keep", None), (2, "keep", None)])
+            self.assertEqual(db.execute("SELECT name FROM pragma_index_list('customers')").fetchall(), [])
+        self.assertEqual(self.db.read_bytes(), source_before)
+        history, = self.root.rglob("migration-runs.json")
+        records = json.loads(history.read_bytes())
+        self.assertEqual({(run["outcome"], run["committedCount"]) for run in records},
+                         {("rolled_back", 0), ("success", 1)})
+
+    def test_sqlite_identical_schema_generates_clean_empty_plan_without_writes(self):
+        target = self.root / "schema-empty-plan-target.sqlite"
+        table = "z_equal"
+        with closing(sqlite3.connect(self.db)) as source:
+            source.executescript(f"""
+                CREATE TABLE {table} (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+                INSERT INTO {table} VALUES (2, 'source row');
+            """)
+        with closing(sqlite3.connect(target)) as destination:
+            destination.executescript(f"""
+                CREATE TABLE {table} (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+                INSERT INTO {table} VALUES (3, 'target row');
+            """)
+        originals = [self.db.read_bytes(), target.read_bytes()]
+        self.store.write_text(json.dumps({"connections": [
+            {"id": "source", "name": "A Source", "databaseType": "sqlite",
+             "database": str(self.db)},
+            {"id": "target", "name": "B Target", "databaseType": "sqlite",
+             "database": str(target)},
+        ]}), encoding="utf-8")
+        self.store.chmod(0o600)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"},"safeMode":false}',
+            encoding="utf-8",
+        )
+        plan = [
+            *open_tool_steps(.5, 1.2, "schema-diff"),
+            tap(2.4, "schema-diff-source-connection-field-trigger"), tap(2.6, "option0"),
+            tap(3.6, "schema-diff-target-connection-field-trigger"), tap(4.2, "option1"),
+            tap(6, "schema-diff-next"), tap(7.5, "schema-diff-objects-select-all"),
+            tap(9, "native-schema-compare"), tap(12.5, "schema-diff-next"),
+        ]
+        window = {"desktop": desktop_backdrop(self.root), "window": "schema-diff-singleton",
+                  "size": "900x640", "theme": "light"}
+        screenshot = (self.artifacts / "schema-diff-empty-plan-native.png"
+                      if self.artifacts else None)
+        rendered = self.replay(plan, until=14.2, snap=screenshot, **window)
+        if self.artifacts:
+            (self.artifacts / "schema-diff-empty-plan-native.tree.json").write_text(
+                json.dumps(rendered, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
+        self.expect_rendered(rendered, key="schema-diff-empty-plan")
+        self.expect_rendered(rendered, key="schema-diff-job-status-stage", text="prepare")
+        self.expect_rendered(
+            rendered,
+            key="schema-diff-empty-plan-text",
+            text="No executable statements: the selected schemas are already aligned for the enabled plan options.",
+        )
+        elements = {
+            element.get("key"): element
+            for element in rendered.get("elements", [])
+            if element.get("key")
+        }
+        secondary_buttons = (
+            "schema-diff-copy-sql",
+            "schema-diff-profile-load",
+            "schema-diff-profile-save",
+        )
+        for key in secondary_buttons:
+            with self.subTest(control=key):
+                self.assertEqual(elements[key]["fill"], "#00000000")
+                self.assertTrue(
+                    any(shadow.get("inset") for shadow in elements[key].get("shadows", [])),
+                    f"{key} should retain the React secondary-button outline",
+                )
+        self.assertEqual(elements["schema-diff-profile-load"]["layerOpacity"], 0.5)
+        self.assertEqual(elements["schema-diff-profile-save"]["layerOpacity"], 1.0)
+        self.assertEqual(elements["schema-diff-next"]["fill"], "#4fc3f7ff")
+        self.assertEqual(elements["schema-diff-next"]["layerOpacity"], 1.0)
+        checkbox_control = next(
+            (
+                element
+                for element in rendered.get("elements", [])
+                if element.get("path", "").endswith(
+                    "/schema-diff-include-indexes/control"
+                )
+            ),
+            None,
+        )
+        self.assertIsNotNone(checkbox_control)
+        self.assertEqual(checkbox_control["fill"], "#4fc3f7ff")
+        self.assertFalse(visible(rendered, key="schema-diff-deploy-result"))
+        self.assertEqual([self.db.read_bytes(), target.read_bytes()], originals)
+        for path in (self.db, target):
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+                self.assertEqual(db.execute(f"SELECT * FROM {table}").fetchall(),
+                                 [(2, "source row")] if path == self.db else [(3, "target row")])
+
+    def test_sqlite_schema_selection_error_stays_on_objects_without_writes(self):
+        target = self.root / "schema-selection-required-target.sqlite"
+        for path, label in ((self.db, "source row"), (target, "target row")):
+            with closing(sqlite3.connect(path)) as database:
+                database.execute(
+                    "CREATE TABLE z_equal (id INTEGER PRIMARY KEY, label TEXT NOT NULL)"
+                )
+                database.execute(
+                    "INSERT INTO z_equal VALUES (?, ?)",
+                    (2 if path == self.db else 3, label),
+                )
+                database.commit()
+        source_before, target_before = self.db.read_bytes(), target.read_bytes()
+        self.store.write_text(json.dumps({"connections": [
+            {"id": "source", "name": "A Source", "databaseType": "sqlite",
+             "database": str(self.db)},
+            {"id": "target", "name": "B Target", "databaseType": "sqlite",
+             "database": str(target)},
+        ]}), encoding="utf-8")
+        self.store.chmod(0o600)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"},"safeMode":false}',
+            encoding="utf-8",
+        )
+        actions = [
+            *open_tool_steps(.5, 1.2, "schema-diff"),
+            tap(2.4, "schema-diff-source-connection-field-trigger"), tap(2.6, "option0"),
+            tap(3.6, "schema-diff-target-connection-field-trigger"), tap(4.2, "option1"),
+            tap(6, "schema-diff-next"), tap(7.5, "schema-diff-objects-select-all"),
+            tap(8.2, "schema-diff-objects-select-none"), tap(12, "native-schema-compare"),
+        ]
+        window = dict(
+            desktop=desktop_backdrop(self.root),
+            window="schema-diff-singleton",
+            size="900x640",
+            theme="light",
+        )
+        screenshot = (self.artifacts / "schema-diff-selection-error-native.png"
+                      if self.artifacts else None)
+        rendered = self.replay(actions, until=13, snap=screenshot, **window)
+        self.expect_rendered(rendered, key="schema-diff-objects-panel")
+        self.expect_rendered(rendered, key="schema-diff-table-row-z_equal")
+        self.expect_rendered(rendered, key="native-schema-compare")
+        self.expect_rendered(
+            rendered, text="Select at least one table or schema object to migrate"
+        )
+        self.assertFalse(visible(rendered, key="schema-diff-detail-panel"))
+        self.assertEqual(self.db.read_bytes(), source_before)
+        self.assertEqual(target.read_bytes(), target_before)
+        for path, expected in (
+            (self.db, [(2, "source row")]),
+            (target, [(3, "target row")]),
+        ):
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
+                self.assertEqual(
+                    database.execute("SELECT id, label FROM z_equal ORDER BY id").fetchall(),
+                    expected,
+                )
+
     def test_sqlite_schema_diff_reports_real_columns_without_writing_either_file(self):
         target = self.root / "schema-target.sqlite"
         alias = self.root / "schema-alias.sqlite"

@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useI18n } from '@datazen/ui';
+import { Button, useI18n } from '@datazen/ui';
 import {
   invokeMonitorStart,
   invokeMonitorStop,
@@ -25,7 +25,10 @@ export function RealtimeMonitor({ dbSessionId }: Props) {
   const [bufferSize, setBufferSize] = useState(1000);
   const [paused, setPaused] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const activeMonitorIdRef = useRef<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Poll for new events
@@ -37,6 +40,7 @@ export function RealtimeMonitor({ dbSessionId }: Props) {
     } catch {
       // Connection may have dropped — stop monitoring
       setMonitorId(null);
+      setError(true);
     }
   }, [monitorId, paused, dbSessionId]);
 
@@ -57,29 +61,42 @@ export function RealtimeMonitor({ dbSessionId }: Props) {
     }
   }, [events, autoScroll]);
 
-  // Cleanup on unmount
+  // Stop exactly once if the panel closes while monitoring is active.
   useEffect(() => {
     return () => {
-      if (monitorId) {
-        invokeMonitorStop(dbSessionId, monitorId).catch(() => {});
+      const activeMonitorId = activeMonitorIdRef.current;
+      activeMonitorIdRef.current = null;
+      if (activeMonitorId) {
+        invokeMonitorStop(dbSessionId, activeMonitorId).catch(() => {});
       }
     };
-  }, [monitorId, dbSessionId]);
+  }, [dbSessionId]);
 
   const handleStart = async () => {
+    setStarting(true);
+    setError(false);
     try {
       const id = await invokeMonitorStart(dbSessionId, bufferSize);
+      activeMonitorIdRef.current = id;
       setMonitorId(id);
       setEvents([]);
       setPaused(false);
-    } catch (err) {
-      console.error('Failed to start MONITOR:', err);
+    } catch {
+      setError(true);
+    } finally {
+      setStarting(false);
     }
   };
 
   const handleStop = async () => {
     if (monitorId) {
-      await invokeMonitorStop(dbSessionId, monitorId).catch(() => {});
+      const activeMonitorId = activeMonitorIdRef.current ?? monitorId;
+      activeMonitorIdRef.current = null;
+      try {
+        await invokeMonitorStop(dbSessionId, activeMonitorId);
+      } catch {
+        setError(true);
+      }
       setMonitorId(null);
     }
   };
@@ -96,38 +113,50 @@ export function RealtimeMonitor({ dbSessionId }: Props) {
   };
 
   return (
-    <div className="flex flex-col h-full gap-2 p-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-2 p-2 text-fg"
+      data-testid="redis-monitor-panel"
+      data-monitor-state={monitorId ? (paused ? 'paused' : 'running') : 'idle'}
+    >
       {/* Controls */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         {!monitorId ? (
-          <button
+          <Button
             onClick={handleStart}
-            className="px-3 py-1.5 bg-green-600 hover:bg-green-500 text-white rounded text-sm font-medium"
+            size="sm"
+            disabled={starting}
+            data-testid="redis-monitor-start"
           >
-            ▶ {t('redis.monitorStart')}
-          </button>
+            {t('redis.monitorStart')}
+          </Button>
         ) : (
           <>
-            <button
+            <Button
               onClick={handleStop}
-              className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded text-sm font-medium"
+              variant="secondary"
+              size="sm"
+              data-testid="redis-monitor-stop"
             >
-              ■ {t('redis.monitorStop')}
-            </button>
-            <button
+              {t('redis.monitorStop')}
+            </Button>
+            <Button
               onClick={() => setPaused(!paused)}
-              className="px-3 py-1.5 bg-zinc-600 hover:bg-zinc-500 text-white rounded text-sm"
+              variant="secondary"
+              size="sm"
+              data-testid="redis-monitor-pause"
             >
-              {paused ? '▶ ' + t('redis.monitorResume') : '⏸ ' + t('redis.monitorPause')}
-            </button>
+              {paused ? t('redis.monitorResume') : t('redis.monitorPause')}
+            </Button>
           </>
         )}
 
         <select
           value={bufferSize}
           onChange={(e) => setBufferSize(Number(e.target.value))}
-          disabled={!!monitorId}
-          className="bg-zinc-800 border border-zinc-600 rounded px-2 py-1 text-sm text-zinc-200"
+          aria-label={t('redis.monitorBufferSize')}
+          data-testid="redis-monitor-buffer-size"
+          disabled={!!monitorId || starting}
+          className="h-7 rounded border border-edge bg-surface-inset px-2 text-xs text-fg disabled:opacity-60"
         >
           {BUFFER_OPTIONS.map((n) => (
             <option key={n} value={n}>
@@ -136,65 +165,77 @@ export function RealtimeMonitor({ dbSessionId }: Props) {
           ))}
         </select>
 
-        <label className="flex items-center gap-1 text-sm text-zinc-400">
+        <label className="flex items-center gap-1.5 text-xs text-fg-secondary">
           <input
             type="checkbox"
             checked={autoScroll}
             onChange={(e) => setAutoScroll(e.target.checked)}
-            className="accent-green-500"
+            className="accent-accent"
+            data-testid="redis-monitor-auto-scroll"
           />
-          Auto-scroll
+          {t('redis.monitorAutoScroll')}
         </label>
 
-        <span className="text-sm text-zinc-500 ml-auto">
+        <span className="ml-auto text-xs text-fg-muted" data-testid="redis-monitor-event-count">
           {events.length} {t('redis.monitorEventCount')}
         </span>
       </div>
 
+      {error && (
+        <div
+          className="shrink-0 rounded-md border border-danger/20 bg-danger/10 px-3 py-2 text-xs text-danger"
+          data-testid="redis-monitor-error"
+          role="status"
+        >
+          {t('redis.overview.loadFailed')}
+        </div>
+      )}
+
       {/* Status */}
       {monitorId && (
-        <div className="flex items-center gap-2 text-xs text-green-400">
-          <span className="inline-block w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+        <div className="flex shrink-0 items-center gap-2 text-xs text-success">
+          <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-success" />
           {t('redis.monitorRunning')}
-          {paused && <span className="text-yellow-400"> (paused)</span>}
+          {paused && <span className="text-warning">({t('redis.monitorPause')})</span>}
         </div>
       )}
 
       {/* Event list */}
       <div
         ref={listRef}
-        className="flex-1 overflow-y-auto bg-zinc-900 rounded border border-zinc-700 font-mono text-xs"
+        className="min-h-0 flex-1 overflow-auto rounded border border-edge bg-surface font-mono text-xs"
+        data-testid="redis-monitor-events"
       >
         {events.length === 0 ? (
-          <div className="p-4 text-zinc-500 text-center">
+          <div className="p-4 text-center text-fg-muted" data-testid="redis-monitor-empty">
             {monitorId ? t('redis.monitorWaiting') : t('redis.monitorEmpty')}
           </div>
         ) : (
           <table className="w-full">
-            <thead className="sticky top-0 bg-zinc-800">
-              <tr className="text-zinc-400 border-b border-zinc-700">
-                <th className="px-2 py-1 text-left font-medium">Time</th>
-                <th className="px-2 py-1 text-left font-medium">DB</th>
-                <th className="px-2 py-1 text-left font-medium">Client</th>
-                <th className="px-2 py-1 text-left font-medium">Command</th>
+            <thead className="sticky top-0 border-b border-edge bg-surface-alt text-fg-secondary">
+              <tr>
+                <th className="px-2 py-1 text-left font-medium">{t('redis.monitorTime')}</th>
+                <th className="px-2 py-1 text-left font-medium">{t('redis.monitorDatabase')}</th>
+                <th className="px-2 py-1 text-left font-medium">{t('redis.monitorClient')}</th>
+                <th className="px-2 py-1 text-left font-medium">{t('redis.monitorCommand')}</th>
               </tr>
             </thead>
             <tbody>
               {events.map((ev, i) => (
                 <tr
                   key={`${ev.timestamp}-${i}`}
-                  className="border-b border-zinc-800 hover:bg-zinc-800/50"
+                  className="border-b border-edge hover:bg-surface-raised"
+                  data-testid="redis-monitor-event"
+                  data-command={ev.command}
                 >
-                  <td className="px-2 py-0.5 text-zinc-500 whitespace-nowrap">
+                  <td className="whitespace-nowrap px-2 py-0.5 text-fg-muted">
                     {formatTimestamp(ev.timestamp)}
                   </td>
-                  <td className="px-2 py-0.5 text-zinc-400">{ev.db}</td>
-                  <td className="px-2 py-0.5 text-zinc-400">{ev.clientAddr}</td>
-                  <td className="px-2 py-0.5 text-zinc-200">
-                    <span className="text-blue-400 font-semibold">{ev.command}</span>
-                    {ev.args.length > 0 && (
-                      <span className="text-zinc-300"> {ev.args.join(' ')}</span>
-                    )}
+                  <td className="px-2 py-0.5 text-fg-secondary">{ev.db}</td>
+                  <td className="px-2 py-0.5 text-fg-secondary">{ev.clientAddr}</td>
+                  <td className="px-2 py-0.5 text-fg">
+                    <span className="font-semibold text-accent">{ev.command}</span>
+                    {ev.args.length > 0 && <span> {ev.args.join(' ')}</span>}
                   </td>
                 </tr>
               ))}

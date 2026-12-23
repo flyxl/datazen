@@ -4,7 +4,6 @@
 //! path fields, the single-open select, and the slider+readout row — split
 //! out of [`super::model_profile_form`] for the file-size rule.
 
-
 // The form core (`model_profile_form.rs`) owns the wiring story; until the
 // dialog/section consumers land, this crate's tests are the only callers.
 #![allow(dead_code)]
@@ -194,7 +193,13 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 on_choose(state, value);
                 (slots.set_open)(state, None);
             });
-        select.build(k, layer).h(if self.variant == super::model_profile_form::FormVariant::Inline { 36.0 } else { self.input_height() })
+        select.build(k, layer).h(
+            if self.variant == super::model_profile_form::FormVariant::Inline {
+                36.0
+            } else {
+                self.input_height()
+            },
+        )
     }
 
     /// A slider with its mono value readout (React's `flex items-center

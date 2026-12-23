@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import unittest
@@ -182,6 +183,71 @@ class AppDataArchive(native.NativeJourneys):
             self.assertFalse((self.profile / ".rune-app-restore").exists())
             self.assertFalse((self.profile / "outside.json").exists())
             self.assertEqual(self.store.read_bytes(), before)
+
+    def test_app_archive_key_backup_requires_explicit_confirmation(self):
+        self.key_backup_journey("light", "960x640")
+
+    def test_app_archive_key_backup_uses_same_key_in_dark(self):
+        self.key_backup_journey("dark", "1440x900")
+
+    def key_backup_journey(self, theme, size):
+        self.saved["ui"]["themeMode"] = theme
+        self.config.write_text(json.dumps(self.saved), encoding="utf-8")
+        self.add_encrypted_password()
+        initial_key = self.key.read_bytes().strip()
+        backup = self.root / "datazen.key"
+        blocked = self.root / "existing.key"
+        blocked.write_text("fixture sentinel", encoding="utf-8")
+        decision = "app-data-backup-key-confirm"
+        exported = [tap(.45, "rail-connections"), *self.pick("export-config", self.archive), key(3.8, "Escape")]
+        screenshot = self.artifacts / f"app-data-key-offer-{theme}.png" if self.artifacts else None
+        prompt = self.replay(exported, until=4.6, size=size, theme=theme, snap=screenshot)
+        self.expect_rendered(prompt, key=decision)
+        self.expect_rendered(prompt, text="Save", within="confirm-dialog-ok")
+        self.assertFalse(initial_key in json.dumps(prompt).encode("utf-8"))
+        visible_rects = {node.get("key"): node["rect"] for node in prompt["elements"]
+                         if not node.get("exiting")}
+        x, y, width, height = visible_rects[decision]
+        vp_width, vp_height = prompt["viewport"]
+        self.assertAlmostEqual(x + width / 2, vp_width / 2, delta=2)
+        self.assertAlmostEqual(y + height / 2, vp_height / 2, delta=2)
+        self.assertLess(visible_rects["confirm-dialog-cancel"][0],
+                        visible_rects["confirm-dialog-ok"][0])
+        self.assertFalse(backup.exists())
+        with ZipFile(self.archive) as archive:
+            self.assertNotIn(".key", archive.namelist())
+
+        dismissed = self.replay([*exported, key(4.9, "Escape")], until=5.6, size=size, theme=theme)
+        self.assertFalse(visible(dismissed, key=decision))
+        if not IN_WINDOW_TOOLS_MENU:
+            self.assert_shell_focused(dismissed, "rail-connections")
+        self.assertFalse(backup.exists())
+
+        accept = ([{"t": 4.7, "focus_key": "confirm-dialog-ok"}, key(4.9, "Enter")]
+                  if theme == "dark" else [tap(4.9, "confirm-dialog-ok")])
+        pick_key = [*exported, *accept]
+        cancelled = self.replay([
+            *pick_key, {"t": 5.4, "type": "file-dialog-cancel"},
+        ], until=6.2, size=size, theme=theme)
+        self.assertFalse(visible(cancelled, key=NOTICE))
+        if not IN_WINDOW_TOOLS_MENU:
+            self.assert_shell_focused(cancelled, "rail-connections")
+        self.assertFalse(backup.exists())
+
+        refused = self.replay([
+            *pick_key, {"t": 5.4, "type": "file-dialog", "path": str(blocked)},
+        ], until=6.4, size=size, theme=theme)
+        self.expect_rendered(refused, text="Failed to save encryption key.", within=NOTICE)
+        self.assertEqual(blocked.read_text(encoding="utf-8"), "fixture sentinel")
+
+        saved = self.replay([
+            *pick_key, {"t": 5.4, "type": "file-dialog", "path": str(backup)},
+        ], until=6.4, size=size, theme=theme)
+        self.expect_rendered(saved, text="Encryption key saved.", within=NOTICE)
+        self.assertEqual(backup.read_bytes(), initial_key)
+        self.assertEqual(self.key.read_bytes().strip(), initial_key)
+        if os.name == "posix":
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

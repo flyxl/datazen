@@ -16,7 +16,10 @@ pub(crate) fn clone_ssh_tunnel(tunnel: &SshTunnelConfig) -> SshTunnelConfig {
         password: tunnel.password.clone(),
         private_key_path: tunnel.private_key_path.clone(),
         passphrase: tunnel.passphrase.clone(),
-        jump: tunnel.jump.as_ref().map(|hop| Box::new(clone_ssh_tunnel(hop))),
+        jump: tunnel
+            .jump
+            .as_ref()
+            .map(|hop| Box::new(clone_ssh_tunnel(hop))),
     }
 }
 
@@ -70,13 +73,20 @@ pub fn clone_connection_config_for_ipc(
         ssh_tunnel: config.ssh_tunnel.as_ref().map(clone_ssh_tunnel),
         tunnel_kind: config.tunnel_kind,
         tunnel_id: config.tunnel_id.clone(),
-        http_proxy_tunnel: config.http_proxy_tunnel.as_ref().map(clone_http_proxy_tunnel),
+        http_proxy_tunnel: config
+            .http_proxy_tunnel
+            .as_ref()
+            .map(clone_http_proxy_tunnel),
         websocket_tunnel: config.websocket_tunnel.as_ref().map(clone_websocket_tunnel),
         color_tag: config.color_tag.clone(),
         group: config.group.clone(),
         last_connected_at: config.last_connected_at.clone(),
         server_version: config.server_version.clone(),
-        options: config.options.as_ref().filter(|options| !options.is_empty()).map(clone_options),
+        options: config
+            .options
+            .as_ref()
+            .filter(|options| !options.is_empty())
+            .map(clone_options),
         read_only: config.read_only,
         pinned: config.pinned,
     };
@@ -104,7 +114,9 @@ mod tests {
         |_| Ok(())
     }
 
-    fn count_assertion(calls: Rc<RefCell<Vec<String>>>) -> impl Fn(&ConnectionConfig) -> Result<(), String> {
+    fn count_assertion(
+        calls: Rc<RefCell<Vec<String>>>,
+    ) -> impl Fn(&ConnectionConfig) -> Result<(), String> {
         move |config| {
             calls.borrow_mut().push(config.id.clone());
             Ok(())
@@ -234,7 +246,11 @@ mod tests {
         let mut config = full_config();
         let options = config.options.clone().expect("present");
         let cloned = clone_connection_config_for_ipc(&config, &ok_assertion()).expect("ok");
-        config.options.as_mut().expect("present").insert("extra".to_owned(), Value::Bool(true));
+        config
+            .options
+            .as_mut()
+            .expect("present")
+            .insert("extra".to_owned(), Value::Bool(true));
         assert_eq!(cloned.options, Some(options));
         assert_ne!(cloned.options, config.options);
     }
@@ -243,7 +259,13 @@ mod tests {
     fn ssh_tunnel_and_nested_jump_are_deeply_fresh() {
         let mut config = full_config();
         let cloned = clone_connection_config_for_ipc(&config, &ok_assertion()).expect("ok");
-        let original_jump = config.ssh_tunnel.as_mut().expect("present").jump.as_mut().expect("present");
+        let original_jump = config
+            .ssh_tunnel
+            .as_mut()
+            .expect("present")
+            .jump
+            .as_mut()
+            .expect("present");
         original_jump.host = "changed".to_owned();
         original_jump.password = None;
         let cloned_jump = cloned.ssh_tunnel.expect("present").jump.expect("present");
@@ -280,7 +302,10 @@ mod tests {
         let assertion = count_assertion(calls.clone());
         let config = full_config();
         let via_to = to_ipc_connection_config(&config, &assertion).expect("ok");
-        assert_eq!(calls.borrow().as_slice(), &["c1".to_owned(), "c1".to_owned()]);
+        assert_eq!(
+            calls.borrow().as_slice(),
+            &["c1".to_owned(), "c1".to_owned()]
+        );
         let via_clone = clone_connection_config_for_ipc(&config, &ok_assertion()).expect("ok");
         assert_eq!(via_to, via_clone);
     }
@@ -304,6 +329,10 @@ mod tests {
             to_ipc_connection_config(&config, &rejection).unwrap_err(),
             "IPC received ConnectionFormState"
         );
-        assert_eq!(calls.borrow().len(), 1, "the second assertion is never reached on failure");
+        assert_eq!(
+            calls.borrow().len(),
+            1,
+            "the second assertion is never reached on failure"
+        );
     }
 }

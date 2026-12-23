@@ -566,4 +566,3 @@ pub fn pick_prefill_database(
     }
     fallback(prev)
 }
-

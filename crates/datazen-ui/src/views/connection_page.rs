@@ -69,6 +69,10 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // One window-level overlay layer: dialogs, select listboxes and the
     // theme toggle's popover mount here (page_body takes the same vec).
     let mut layer = modal_layer(state, theme, dark);
+    crate::app::native_workspace_sql_file::mount(state, dark, &mut layer);
+    crate::app::dropped_sql::mount(state, dark, &mut layer);
+    crate::workspace_state::query_error_retry::mount(state, dark, &mut layer);
+    let mut rail_hints = Vec::new();
 
     let titlebar = connection_titlebar(state, dark, chrome, &mut layer);
     // Only Dashboard Expand spans the whole body below the title bar.
@@ -88,7 +92,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         // React mounts ConnectionNavigatorTree in its database workspace only;
         // Rune splits that workspace between the landing and the live tabs.
-        let mut body = body.child(rail_view(state, dark));
+        let mut body = body.child(rail_view(state, dark, &mut rail_hints));
         if matches!(state.active, Section::Connections | Section::Workspace) {
             if state.navigator_hidden {
                 body = body.child(crate::ui::nav::nav_toolbar_button(
@@ -115,13 +119,12 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         // ContentView. Each existing Rune page owns its own controls and
         // any padding, with no generic database title or status footer.
         let embedded = match state.active {
-            Section::Dashboards => Some(page_body(
-                state, theme, dark, &mut dashboard_body_overlays,
-            )),
-            Section::Workflows
-            | Section::WorkspacePages
-            | Section::Wapps
-            | Section::Tools => Some(page_body(state, theme, dark, &mut layer)),
+            Section::Dashboards => {
+                Some(page_body(state, theme, dark, &mut dashboard_body_overlays))
+            }
+            Section::Workflows | Section::WorkspacePages | Section::Wapps | Section::Tools => {
+                Some(page_body(state, theme, dark, &mut layer))
+            }
             _ => None,
         };
         if let Some(page) = embedded {
@@ -144,15 +147,20 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .fill(theme.bg)
+        .on_key_preview(crate::views::content_view::query_detail_key_preview)
         .on_paste(|state: &mut AppState, text, _| {
             // Same routing as the React page's focused editor/grid: an OS paste
             // lands here when no platform text field owns the focus.
             // A focused ER text field receives its own paste before
             // this window fallback. Never lend that fallback to a hidden tab.
-            if state.active != Section::Workspace || state.database_row_er_foreground() {
-                return;
-            }
-            if !query_selected(state) && state.grid.has_page() && state.grid.is_editable() {
+            if state.workflow_yaml_focused() && state.workflow_yaml.focused() {
+                state.workflow_yaml.insert(text);
+            } else if state.active == Section::Workspace
+                && !state.database_row_er_foreground()
+                && !query_selected(state)
+                && state.grid.has_page()
+                && state.grid.is_editable()
+            {
                 state.grid.paste_tsv(text);
             }
         })
@@ -164,10 +172,21 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .min_h(0.0)
                 .min_w(0.0)
                 .child(titlebar)
-                .child(body.children(dashboard_body_overlays)),
+                .child(
+                    row()
+                        .key("menu-dismiss-scope")
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .min_w(0.0)
+                        .child(body.children(dashboard_body_overlays)),
+                ),
         )
-        .children(crate::sql_editor::completion_overlay(state, cx, theme.text, dark))
+        .children(crate::sql_editor::completion_overlay(
+            state, cx, theme.text, dark,
+        ))
         .children(crate::views::navigator::order_live::ghost(state, dark))
+        .children(rail_hints)
         .children(layer)
 }
 
@@ -199,7 +218,8 @@ pub(super) fn plain_connections_home(
         && state.home_slot.is_none()
         && state.desktop_connections.is_some()
         && !state.visible_connections().is_empty()
-        && state.connect_loading.is_none()
+        && (state.connect_loading.is_none()
+            || super::connection_open_view::shows_connecting_open(state))
         && plain_content_view(vm)
 }
 
@@ -258,10 +278,10 @@ pub fn connection_content_with_vm(
     let plain_table = plain_live_sqlite_table(state, vm);
     let plain_home = plain_connections_home(state, vm);
     let connected_home = plain_connected_sql_home(state, vm);
-    // The status belongs to the database content lane, outside panel scroll.
-    // Never add outer padding or empty-slot gaps below a live panel footer.
-    let flush_panel =
-        state.active == Section::Workspace && vm.has_active_panel && plain_content_view(vm);
+    // A live database panel owns the complete content lane, including its
+    // footer. Side drawers squeeze the panel row only; they do not inset the
+    // status bar or the outer ContentView shell.
+    let flush_panel = state.active == Section::Workspace && vm.has_active_panel;
     let page_inset = if plain_query || plain_table || plain_home || connected_home || flush_panel {
         0.0
     } else {
@@ -312,9 +332,8 @@ pub fn connection_content_with_vm(
         })
 }
 
-/// Native database panes all belong to the one current session. Never name
-/// an unrelated profile from the navigator or infer a connection from a tab's
-/// editable label. Other workspace routes take priority over that session.
+/// Native database panes use the current session. A pending or failed open is
+/// the explicit selected connection, so its saved profile supplies the title.
 fn connection_caption(state: &AppState) -> String {
     match state.active {
         Section::Settings => t("win.settings").to_owned(),
@@ -337,6 +356,12 @@ fn connection_caption(state: &AppState) -> String {
                         .session()
                         .map(|session| session.connection_id.as_str())
                 })
+            } else if state.active == Section::Connections {
+                state
+                    .failed_connection_open
+                    .as_ref()
+                    .map(|(id, _)| id.as_str())
+                    .or(state.connecting_connection_id.as_deref())
             } else {
                 None
             };

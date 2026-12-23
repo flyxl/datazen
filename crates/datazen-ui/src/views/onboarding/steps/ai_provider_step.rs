@@ -100,10 +100,18 @@ impl<S: 'static> AiProviderStep<S> {
     /// The step over the wizard's draft-machine slots (React's `draft`
     /// prop — the `useModelProfileDraft` return value the wizard owns).
     pub fn new(slots: ModelProfileFormSlots<S>) -> Self {
-        Self { slots, catalog_edit: None, show_disabled_catalog_actions: false }
+        Self {
+            slots,
+            catalog_edit: None,
+            show_disabled_catalog_actions: false,
+        }
     }
 
-    pub(crate) fn catalog_connection_test(mut self, retire: fn(&mut S), show_disabled: bool) -> Self {
+    pub(crate) fn catalog_connection_test(
+        mut self,
+        retire: fn(&mut S),
+        show_disabled: bool,
+    ) -> Self {
         self.catalog_edit = Some(retire);
         self.show_disabled_catalog_actions = show_disabled;
         self
@@ -193,7 +201,9 @@ impl<S: 'static> AiProviderStep<S> {
                     .child(
                         text(t("onboarding.s2.securityNote").to_owned())
                             .key("onboarding-step-s2-ai-security-note-text")
-                            .grow(1.0).min_w(0.0).wrap()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .wrap()
                             .font(TextStyle::new(12.5, 400.0).lh(20.0))
                             .color(k.c.text_muted),
                     ),
@@ -203,7 +213,8 @@ impl<S: 'static> AiProviderStep<S> {
                 text(t("onboarding.s2.optionalHint").to_owned())
                     .key("onboarding-step-s2-ai-optional-hint")
                     .font(TextStyle::new(12.5, 400.0))
-                    .mt(12.0).wrap()
+                    .mt(12.0)
+                    .wrap()
                     .color(k.c.text_muted),
             )
     }

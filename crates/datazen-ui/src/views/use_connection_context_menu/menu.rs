@@ -26,9 +26,16 @@ pub enum MenuKind {
 #[allow(dead_code)] // VM mirror; consumed by the host menu renderer and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuEntry {
-    Item { id: &'static str, label: String },
+    Item {
+        id: &'static str,
+        label: String,
+    },
     Separator,
-    Submenu { id: &'static str, label: String, items: Vec<MenuEntry> },
+    Submenu {
+        id: &'static str,
+        label: String,
+        items: Vec<MenuEntry>,
+    },
 }
 
 /// Product feature flags gating the migration-tool items.
@@ -64,11 +71,17 @@ pub struct MenuArgs {
 
 impl MenuArgs {
     fn label(&self, id: &'static str) -> String {
-        self.labels.get(id).cloned().unwrap_or_else(|| id.to_owned())
+        self.labels
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| id.to_owned())
     }
 
     fn item(&self, id: &'static str) -> Option<MenuEntry> {
-        self.wired.contains(id).then(|| MenuEntry::Item { id, label: self.label(id) })
+        self.wired.contains(id).then(|| MenuEntry::Item {
+            id,
+            label: self.label(id),
+        })
     }
 
     /// React `batchExportShown(kind)`: default follows `showExport` (true only
@@ -106,7 +119,11 @@ fn generate_sql_submenu(args: &MenuArgs) -> Option<MenuEntry> {
             .map(|(id, fallback)| {
                 args.wired.contains(id).then(|| MenuEntry::Item {
                     id,
-                    label: args.generate_labels.get(id).cloned().unwrap_or_else(|| fallback.to_string()),
+                    label: args
+                        .generate_labels
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| fallback.to_string()),
                 })
             })
             .collect::<Vec<_>>(),
@@ -158,15 +175,35 @@ pub fn build_menu(args: &MenuArgs) -> Vec<MenuEntry> {
             };
             let mut main = push(&[
                 args.item("open"),
-                if args.show_open_structure { args.item("open-structure") } else { None },
-                if args.show_er_focus { args.item("focus-er") } else { None },
+                if args.show_open_structure {
+                    args.item("open-structure")
+                } else {
+                    None
+                },
+                if args.show_er_focus {
+                    args.item("focus-er")
+                } else {
+                    None
+                },
                 generate_sql_submenu(args),
                 args.item("new-query"),
                 args.item("copy-name"),
                 args.item("copy-ddl"),
-                if args.show_export != Some(false) { args.item("export") } else { None },
-                if args.batch_export_shown() { args.item("batch-export") } else { None },
-                if !args.read_only { args.item("import") } else { None },
+                if args.show_export != Some(false) {
+                    args.item("export")
+                } else {
+                    None
+                },
+                if args.batch_export_shown() {
+                    args.item("batch-export")
+                } else {
+                    None
+                },
+                if !args.read_only {
+                    args.item("import")
+                } else {
+                    None
+                },
             ]);
             if danger.is_empty() {
                 return main;
@@ -180,8 +217,16 @@ pub fn build_menu(args: &MenuArgs) -> Vec<MenuEntry> {
                 args.item("open"),
                 args.item("copy-name"),
                 args.item("copy-ddl"),
-                if args.show_export == Some(true) { args.item("export") } else { None },
-                if args.batch_export_shown() { args.item("batch-export") } else { None },
+                if args.show_export == Some(true) {
+                    args.item("export")
+                } else {
+                    None
+                },
+                if args.batch_export_shown() {
+                    args.item("batch-export")
+                } else {
+                    None
+                },
             ]);
             if args.read_only {
                 return main;
@@ -197,18 +242,38 @@ pub fn build_menu(args: &MenuArgs) -> Vec<MenuEntry> {
                 args.item("refresh"),
                 args.item("new-query"),
                 args.item("query-history"),
-                if !args.read_only && !args.safe_mode { args.item("execute-sql-file") } else { None },
+                if !args.read_only && !args.safe_mode {
+                    args.item("execute-sql-file")
+                } else {
+                    None
+                },
                 args.item("copy-database-name"),
                 args.item("view-er-diagram"),
-                if args.batch_export_shown() { args.item("batch-export") } else { None },
-                if !args.read_only { args.item("import") } else { None },
-                if !args.read_only && args.show_new_table { args.item("new-table") } else { None },
+                if args.batch_export_shown() {
+                    args.item("batch-export")
+                } else {
+                    None
+                },
+                if !args.read_only {
+                    args.item("import")
+                } else {
+                    None
+                },
+                if !args.read_only && args.show_new_table {
+                    args.item("new-table")
+                } else {
+                    None
+                },
                 args.item("create-schema"),
             ]);
             let sync = migration_items(args);
             let backup = push(&[args.item("backup"), args.item("restore")]);
             let close_db = args.item("close-database-connection");
-            let drop_db = if args.read_only { None } else { args.item("drop-database") };
+            let drop_db = if args.read_only {
+                None
+            } else {
+                args.item("drop-database")
+            };
             if !sync.is_empty() {
                 main.push(MenuEntry::Separator);
                 main.extend(sync);
@@ -232,12 +297,28 @@ pub fn build_menu(args: &MenuArgs) -> Vec<MenuEntry> {
                 args.item("refresh"),
                 args.item("new-query"),
                 args.item("query-history"),
-                if !args.read_only && !args.safe_mode { args.item("execute-sql-file") } else { None },
+                if !args.read_only && !args.safe_mode {
+                    args.item("execute-sql-file")
+                } else {
+                    None
+                },
                 args.item("copy-schema-name"),
                 args.item("view-er-diagram"),
-                if args.batch_export_shown() { args.item("batch-export") } else { None },
-                if !args.read_only { args.item("import") } else { None },
-                if !args.read_only { args.item("new-table") } else { None },
+                if args.batch_export_shown() {
+                    args.item("batch-export")
+                } else {
+                    None
+                },
+                if !args.read_only {
+                    args.item("import")
+                } else {
+                    None
+                },
+                if !args.read_only {
+                    args.item("new-table")
+                } else {
+                    None
+                },
             ]);
             let sync = migration_items(args);
             if !sync.is_empty() {
@@ -259,14 +340,30 @@ pub fn build_menu(args: &MenuArgs) -> Vec<MenuEntry> {
             } else {
                 None
             },
-            if !args.read_only { args.item("import") } else { None },
+            if !args.read_only {
+                args.item("import")
+            } else {
+                None
+            },
         ]),
         MenuKind::Blank => push(&[
             args.item("refresh"),
             args.item("new-query"),
-            if args.batch_export_shown() { args.item("batch-export") } else { None },
-            if !args.read_only { args.item("import") } else { None },
-            if !args.read_only && args.show_new_table { args.item("new-table") } else { None },
+            if args.batch_export_shown() {
+                args.item("batch-export")
+            } else {
+                None
+            },
+            if !args.read_only {
+                args.item("import")
+            } else {
+                None
+            },
+            if !args.read_only && args.show_new_table {
+                args.item("new-table")
+            } else {
+                None
+            },
         ]),
         MenuKind::Other => push(&[args.item("copy-name")]),
     }

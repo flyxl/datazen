@@ -1,11 +1,12 @@
 //! Catalog-bound column mapping drafts for the native insert-only transfer.
 use crate::native_transfer_state::{MigrationStep, NativeTool, NativeTransferState};
 use crate::state_def::AppState;
-use rune::Tx;
 use crate::views::data_transfer::{
-    column_mapping_editor::ColumnMappingEditorState, column_mapping_row::TransferColumnMapping,
+    column_mapping_editor::ColumnMappingEditorState,
+    column_mapping_row::TransferColumnMapping,
     transfer_mapping_view::{ColumnMappingTablePatch, TransferTableVm},
 };
+use rune::Tx;
 use std::collections::HashSet;
 
 pub(crate) struct NativeColumnMapping {
@@ -36,7 +37,11 @@ impl AppState {
             return;
         }
         if let Some(by_keys) = draft.transfer_mapping_focus.take() {
-            let key = if draft.mapping.open { TARGET_TABLE_TRIGGER } else { RETRY_MAPPING_CATALOG };
+            let key = if draft.mapping.open {
+                TARGET_TABLE_TRIGGER
+            } else {
+                RETRY_MAPPING_CATALOG
+            };
             tx.focus(key, by_keys);
         }
     }
@@ -59,7 +64,9 @@ impl NativeTransferState {
             return;
         };
         if self.step == MigrationStep::Mapping && self.pairs.is_empty() {
-            self.pairs = source.columns.iter()
+            self.pairs = source
+                .columns
+                .iter()
                 .filter(|column| target.columns.contains(column))
                 .map(|column| (column.clone(), column.clone()))
                 .collect();

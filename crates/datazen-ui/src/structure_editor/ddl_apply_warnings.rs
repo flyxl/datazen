@@ -77,18 +77,14 @@ pub fn build_alter_apply_warning_message(
                 }
             }
         }
-        parts.push(
-            t("structEditor.ddlWarn.risky").replace("{risks}", &risks.join(", ")),
-        );
+        parts.push(t("structEditor.ddlWarn.risky").replace("{risks}", &risks.join(", ")));
     }
 
     if is_large_table_estimate(estimated_rows) {
         // `is_large_table_estimate` is true only for `Some(rows >= threshold)`,
         // so the `if let` always runs here — no unwrap/expect needed.
         if let Some(rows) = estimated_rows {
-            parts.push(
-                t("structEditor.ddlWarn.largeTable").replace("{rows}", &rows.to_string()),
-            );
+            parts.push(t("structEditor.ddlWarn.largeTable").replace("{rows}", &rows.to_string()));
         }
     }
 

@@ -19,6 +19,7 @@ export interface NavigatorDialogsProps {
   renameGroup: (oldName: string, newName: string) => Promise<void>;
   objectFilterConn: ConnectionConfig | null;
   setObjectFilterConn: (conn: ConnectionConfig | null) => void;
+  objectFilterReturnFocusTarget: HTMLElement | null;
   saveConnection: (config: ConnectionConfig) => Promise<void>;
   refreshConnection: (connectionId: string) => Promise<void>;
   confirmDeleteGroupDialog: React.ReactNode;
@@ -42,6 +43,7 @@ export function NavigatorDialogs({
   renameGroup,
   objectFilterConn,
   setObjectFilterConn,
+  objectFilterReturnFocusTarget,
   saveConnection,
   refreshConnection,
   confirmDeleteGroupDialog,
@@ -137,7 +139,16 @@ export function NavigatorDialogs({
       <ObjectFilterDialog
         open={objectFilterConn != null}
         connection={objectFilterConn}
-        onClose={() => setObjectFilterConn(null)}
+        onClose={() => {
+          setObjectFilterConn(null);
+          if (objectFilterReturnFocusTarget?.isConnected) {
+            window.setTimeout(() => {
+              if (objectFilterReturnFocusTarget.isConnected) {
+                objectFilterReturnFocusTarget.focus({ preventScroll: true });
+              }
+            }, 0);
+          }
+        }}
         onSave={async (config) => {
           await saveConnection(config);
           await refreshConnection(config.id);

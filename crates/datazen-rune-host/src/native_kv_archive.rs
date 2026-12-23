@@ -242,7 +242,9 @@ mod tests {
             let archive = writer.finish().expect("finish archive").into_inner();
             assert_eq!(
                 decode(Cursor::new(&archive), target).unwrap_err(),
-                format!("Redis ZIP is for DB {source}; current target is DB {target}. Open DB {source} to import.")
+                format!(
+                    "Redis ZIP is for DB {source}; current target is DB {target}. Open DB {source} to import."
+                )
             );
             assert_eq!(
                 decode(Cursor::new(&archive), source).unwrap_err(),

@@ -77,7 +77,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 /// Accept header naming both streamable-HTTP reply channels.
 const ACCEPT_STREAMABLE_HTTP: &str = "application/json, text/event-stream";
@@ -265,14 +265,9 @@ pub enum McpError {
     /// A JSON-RPC error object in a server reply.
     Rpc(McpJsonRpcError),
     /// `HTTP {status} {statusText}` — an HTTP-level failure.
-    Http {
-        status: u16,
-        status_text: String,
-    },
+    Http { status: u16, status_text: String },
     /// `no JSON-RPC reply for '{method}'`.
-    NoReply {
-        method: String,
-    },
+    NoReply { method: String },
     /// The injected transport rejected (network-level failure).
     Transport(String),
     /// A plain `Error` with its message built verbatim.
@@ -284,7 +279,10 @@ impl McpError {
     pub fn message(&self) -> String {
         match self {
             McpError::Rpc(error) => error.message(),
-            McpError::Http { status, status_text } => {
+            McpError::Http {
+                status,
+                status_text,
+            } => {
                 // React: `HTTP ${status} ${statusText}`.trim() — the trim
                 // drops the trailing space an empty statusText leaves.
                 format!("HTTP {status} {status_text}").trim().to_string()
@@ -518,10 +516,7 @@ fn mcp_content_block_from(value: &Value) -> McpContentBlock {
             .and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_default(),
-        text: value
-            .get("text")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        text: value.get("text").and_then(Value::as_str).map(str::to_owned),
     }
 }
 
@@ -672,15 +667,18 @@ impl WebMcpClient {
                 "tools/call",
                 json!({ "name": tool_name, "arguments": arguments }),
             )
-            .map_err(|error| {
-                McpError::Message(format!("Tool call failed: {}", error.message()))
-            })?;
+            .map_err(|error| McpError::Message(format!("Tool call failed: {}", error.message())))?;
         // React builds `{content: Array.isArray(result['content']) ? … :
         // [], isError: result['isError'] === true}` — both keys present.
         let content = result
             .get("content")
             .and_then(Value::as_array)
-            .map(|blocks| blocks.iter().map(mcp_content_block_from).collect::<Vec<_>>())
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .map(mcp_content_block_from)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         let is_error = matches!(result.get("isError"), Some(Value::Bool(true)));
         let call_result = McpToolCallResult {
@@ -747,7 +745,9 @@ impl WebMcpClient {
             headers,
             body: Some(stringify(body)),
         };
-        fetch.fetch(&self.config.url, &init).map_err(McpError::Transport)
+        fetch
+            .fetch(&self.config.url, &init)
+            .map_err(McpError::Transport)
     }
 
     /// One JSON-RPC request/response round trip — returns
@@ -797,8 +797,10 @@ impl WebMcpClient {
             let result = self.request(fetch, "tools/list", params)?;
             if let Some(tools) = result.get("tools").and_then(Value::as_array) {
                 for entry in tools {
-                    let wire: WireTool = serde_json::from_value(entry.clone())
-                        .map_err(|error| McpError::Message(format!("invalid tool entry: {error}")))?;
+                    let wire: WireTool =
+                        serde_json::from_value(entry.clone()).map_err(|error| {
+                            McpError::Message(format!("invalid tool entry: {error}"))
+                        })?;
                     collected.push(wire);
                 }
             }
@@ -942,7 +944,9 @@ impl WebMcpClientManager {
         arguments: &Value,
     ) -> Result<String, McpError> {
         let index = self.client_index(server_id)?;
-        self.clients[index].1.call_tool(&*self.fetch, tool_name, arguments)
+        self.clients[index]
+            .1
+            .call_tool(&*self.fetch, tool_name, arguments)
     }
 
     /// Desktop `connected_servers` parity: (id, name, tool count), typed.

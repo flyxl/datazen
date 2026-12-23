@@ -70,6 +70,16 @@ impl QueryHistoryRepository for DesktopHistoryRepositories {
             .map_err(Self::storage_error)
     }
 
+    async fn clear_scope(
+        &self,
+        connection_id: Option<&str>,
+        database: Option<&str>,
+    ) -> Result<u64, HistoryError> {
+        self.db
+            .clear_query_history_for_scope(connection_id, database)
+            .map_err(Self::storage_error)
+    }
+
     async fn purge(
         &self,
         scope: HistoryScope,

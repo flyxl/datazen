@@ -10,14 +10,19 @@ use crate::icons::{ICON_BOOKMARK, ICON_CHEVRON_DOWN, ICON_TRASH};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
-use super::{is_name_taken, normalize_view_name, scoped, MenuState, NamedView, NamedViewAction, NamedViewVm};
+use super::{
+    is_name_taken, normalize_view_name, scoped, MenuState, NamedView, NamedViewAction, NamedViewVm,
+};
 
 // ---- Rendering ---------------------------------------------------------------------------------
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, NamedViewAction, &mut Tx)>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: NamedViewAction) -> impl Fn(&mut S, &mut Tx) + Clone {
+fn press<S: 'static>(
+    f: &Option<ActionFn<S>>,
+    a: NamedViewAction,
+) -> impl Fn(&mut S, &mut Tx) + Clone {
     let f = f.clone();
     move |s: &mut S, tx: &mut Tx| {
         if let Some(cb) = &f {
@@ -72,14 +77,22 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
         self
     }
 
-    pub(crate) fn on_action_tx(mut self, f: impl Fn(&mut S, NamedViewAction, &mut Tx) + 'static) -> Self {
+    pub(crate) fn on_action_tx(
+        mut self,
+        f: impl Fn(&mut S, NamedViewAction, &mut Tx) + 'static,
+    ) -> Self {
         self.on_action = Some(Rc::new(f));
         self
     }
 
     pub fn build(self, dark: bool) -> El {
-        col().key("named-view-menu").w_full().min_w(0.0).gap(4.0)
-            .child(self.trigger(dark)).children(self.panel(dark))
+        col()
+            .key("named-view-menu")
+            .w_full()
+            .min_w(0.0)
+            .gap(4.0)
+            .child(self.trigger(dark))
+            .children(self.panel(dark))
     }
 
     pub(crate) fn trigger(&self, dark: bool) -> El {
@@ -101,11 +114,18 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
             .help(trigger_label)
             .on_press_tx(press(&self.on_action, NamedViewAction::Trigger))
             .child(icon(&ICON_BOOKMARK, 14.0).color(k.c.text_faint))
-            .child(text(trigger_label).font(k.ty.text_xsmall).color(k.c.text_faint))
+            .child(
+                text(trigger_label)
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_faint),
+            )
             .child(icon(&ICON_CHEVRON_DOWN, 12.0).color(k.c.text_muted));
 
-        crate::ui::dialog::focused_enter(trigger, "named-view-trigger".to_owned(),
-            press(&self.on_action, NamedViewAction::Trigger))
+        crate::ui::dialog::focused_enter(
+            trigger,
+            "named-view-trigger".to_owned(),
+            press(&self.on_action, NamedViewAction::Trigger),
+        )
     }
 
     pub(crate) fn panel(&self, dark: bool) -> Option<El> {
@@ -180,8 +200,9 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                     .disabled(self.name_edit.is_none());
                 if let Some(edit) = bind(&self.name_edit) {
                     let commit = self.on_action.clone();
-                    name_field = name_field.on_edit(rune::edit_access(move |s: &mut S| edit(s))).on_key(
-                        move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
+                    name_field = name_field
+                        .on_edit(rune::edit_access(move |s: &mut S| edit(s)))
+                        .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
                             if event.key == Key::Enter {
                                 if let Some(cb) = &commit {
                                     cb(s, NamedViewAction::Save, tx);
@@ -189,8 +210,7 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                                 return true;
                             }
                             false
-                        },
-                    );
+                        });
                 }
                 panel = panel.child(name_field.build(dark));
                 let trimmed = normalize_view_name(&vm.name.text);
@@ -266,8 +286,11 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                             .py(12.0),
                     );
                 } else {
-                    let mut list = col().key("named-view-list").w_full().max_h(256.0)
-                        .scroll(rune::ScrollSpec { stick_bottom: false });
+                    let mut list = col().key("named-view-list").w_full().max_h(256.0).scroll(
+                        rune::ScrollSpec {
+                            stick_bottom: false,
+                        },
+                    );
                     list = list.child(el().key("named-view-item").a11y_hidden());
                     for (index, view) in views.iter().enumerate() {
                         list = list.child(view_row(
@@ -342,13 +365,30 @@ fn kit_button<S: 'static>(
 }
 
 fn inline_button<S: 'static>(
-    k: &Kit, key: &str, label: &str, size: f32, on_action: &Option<ActionFn<S>>, action: NamedViewAction,
+    k: &Kit,
+    key: &str,
+    label: &str,
+    size: f32,
+    on_action: &Option<ActionFn<S>>,
+    action: NamedViewAction,
 ) -> El {
     let run = press(on_action, action);
-    let button = row().key(key).role("button").label(label).focusable(true).h(22.0)
-        .px(4.0).center_y().radius(4.0).hover(k.c.surface_raised)
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .h(22.0)
+        .px(4.0)
+        .center_y()
+        .radius(4.0)
+        .hover(k.c.surface_raised)
         .focus_ring(2.0, 1.0, k.c.border_focus)
-        .child(text(label.to_owned()).font(rune::TextStyle::new(size, 400.0)).color(k.c.text_faint))
+        .child(
+            text(label.to_owned())
+                .font(rune::TextStyle::new(size, 400.0))
+                .color(k.c.text_faint),
+        )
         .on_press_tx(run.clone());
     crate::ui::dialog::focused_enter(button, key.into(), run)
 }
@@ -374,23 +414,25 @@ fn view_row<S: 'static>(
         if let Some(edit) = rename_edit {
             let commit = on_action.clone();
             let id = view.id.clone();
-            field = field.on_edit(rune::edit_access(move |s: &mut S| edit(s))).on_key(
-                move |s: &mut S, event: &KeyEvent, tx: &mut Tx| match event.key {
-                    Key::Enter => {
-                        if let Some(cb) = &commit {
-                            cb(s, NamedViewAction::CommitRename(id.clone()), tx);
+            field = field
+                .on_edit(rune::edit_access(move |s: &mut S| edit(s)))
+                .on_key(
+                    move |s: &mut S, event: &KeyEvent, tx: &mut Tx| match event.key {
+                        Key::Enter => {
+                            if let Some(cb) = &commit {
+                                cb(s, NamedViewAction::CommitRename(id.clone()), tx);
+                            }
+                            true
                         }
-                        true
-                    }
-                    Key::Escape => {
-                        if let Some(cb) = &commit {
-                            cb(s, NamedViewAction::CancelRename, tx);
+                        Key::Escape => {
+                            if let Some(cb) = &commit {
+                                cb(s, NamedViewAction::CancelRename, tx);
+                            }
+                            true
                         }
-                        true
-                    }
-                    _ => false,
-                },
-            );
+                        _ => false,
+                    },
+                );
         }
         return row()
             .key(row_key)
@@ -410,9 +452,17 @@ fn view_row<S: 'static>(
         .min_w(0.0)
         .grow(1.0)
         .label(view.name.clone())
-        .child(text(view.name.clone()).font(k.ty.text_xsmall).color(k.c.text_base).truncate())
+        .child(
+            text(view.name.clone())
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_base)
+                .truncate(),
+        )
         .on_press_tx(run.clone());
-    let mut line = row().gap(4.0).w_full().center_y()
+    let mut line = row()
+        .gap(4.0)
+        .w_full()
+        .center_y()
         .child(crate::ui::dialog::focused_enter(apply, apply_key, run));
     if view.is_default {
         line = line.child(
@@ -450,7 +500,10 @@ fn view_row<S: 'static>(
             .label(t("filter.view.delete"))
             .help(t("filter.view.delete"))
             .child(icon(&ICON_TRASH, 12.0).color(k.c.danger.fg))
-            .child(el().key(format!("named-view-delete-marker-{index}")).a11y_hidden())
+            .child(
+                el().key(format!("named-view-delete-marker-{index}"))
+                    .a11y_hidden(),
+            )
             .on_press_tx(delete.clone()),
         delete_key,
         delete,

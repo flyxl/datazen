@@ -196,8 +196,11 @@ impl AddToDashboardState {
 
     /// Only the current visible picker branch may transition to create.
     pub fn begin_create_new_at(&mut self, expected_epoch: u64) -> bool {
-        if !self.open || self.open_epoch != expected_epoch || self.loading
-            || self.error.is_some() || self.creating_new
+        if !self.open
+            || self.open_epoch != expected_epoch
+            || self.loading
+            || self.error.is_some()
+            || self.creating_new
         {
             return false;
         }
@@ -218,7 +221,8 @@ impl AddToDashboardState {
     /// The OK button's `disabled` expression, verbatim:
     /// `loading || (creatingNew && !newName.trim()) || (!creatingNew && !selection)`.
     pub fn can_confirm(&self) -> bool {
-        !(self.loading || self.error.is_some()
+        !(self.loading
+            || self.error.is_some()
             || (self.creating_new && self.new_name.text.trim().is_empty())
             || (!self.creating_new && self.selection.is_empty()))
     }
@@ -229,10 +233,18 @@ impl AddToDashboardState {
     pub fn confirm(&self) -> AddToDashboardTarget {
         if self.creating_new {
             let name = self.new_name.text.trim();
-            let name = if name.is_empty() { t("dashboard.defaultName") } else { name };
-            AddToDashboardTarget::New { name: name.to_owned() }
+            let name = if name.is_empty() {
+                t("dashboard.defaultName")
+            } else {
+                name
+            };
+            AddToDashboardTarget::New {
+                name: name.to_owned(),
+            }
         } else {
-            AddToDashboardTarget::Existing { id: self.selection.clone() }
+            AddToDashboardTarget::Existing {
+                id: self.selection.clone(),
+            }
         }
     }
 }
@@ -381,7 +393,11 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             let press = Rc::clone(close);
             let enter = Rc::clone(close);
             return crate::ui::dialog::focused_enter(
-                button.on_press(move |s: &mut S| press(s)).build(k).h(32.0).key(key.clone()),
+                button
+                    .on_press(move |s: &mut S| press(s))
+                    .build(k)
+                    .h(32.0)
+                    .key(key.clone()),
                 key,
                 move |s, _| enter(s),
             );
@@ -394,7 +410,11 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         let button = Button::new(t("common.ok"))
             .variant(ButtonVariant::Submit)
             .control_size(ControlSize::Large);
-        if let Some(confirm) = self.on_confirm.as_ref().filter(|_| self.state.can_confirm()) {
+        if let Some(confirm) = self
+            .on_confirm
+            .as_ref()
+            .filter(|_| self.state.can_confirm())
+        {
             let payload = self.state.confirm();
             let submit = {
                 let confirm = Rc::clone(confirm);
@@ -415,8 +435,12 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
     /// `!loading && !creatingNew` / `!loading && creatingNew` guards).
     fn body(self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> Vec<El> {
         if let Some(error) = self.state.error {
-            return vec![text(t(error)).key(format!("{}-error", self.key))
-                .role("status").font(type_xs()).color(k.c.danger.fg).wrap()];
+            return vec![text(t(error))
+                .key(format!("{}-error", self.key))
+                .role("status")
+                .font(type_xs())
+                .color(k.c.danger.fg)
+                .wrap()];
         }
         if self.state.loading {
             return vec![text(t("common.loading"))
@@ -436,8 +460,14 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         // another board's ID. Preserve normal labels and disambiguate only
         // collisions against the entire current label set.
         let labels = picker_labels(&self.state.dashboards);
-        let values: Vec<&str> = self.state.dashboards.iter().map(|d| d.id.as_str()).collect();
-        let current = values.iter()
+        let values: Vec<&str> = self
+            .state
+            .dashboards
+            .iter()
+            .map(|d| d.id.as_str())
+            .collect();
+        let current = values
+            .iter()
             .position(|id| *id == self.state.selection)
             .map(|index| labels[index].as_str());
 
@@ -481,8 +511,11 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
                 }
             };
             new_link = crate::ui::dialog::focused_enter(
-                new_link.role("button").label(t("dashboard.createNewPanel"))
-                    .focusable(true).on_press_tx(activate.clone()),
+                new_link
+                    .role("button")
+                    .label(t("dashboard.createNewPanel"))
+                    .focusable(true)
+                    .on_press_tx(activate.clone()),
                 "dashboard-target-new".to_owned(),
                 activate,
             );
@@ -492,12 +525,20 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             .key("add-to-dashboard-dialog")
             .w_full()
             .gap(8.0) // React space-y-2
-            .child(text(t("dashboard.selectPanel")).font(type_xs()).color(k.c.text_muted))
+            .child(
+                text(t("dashboard.selectPanel"))
+                    .font(type_xs())
+                    .color(k.c.text_muted),
+            )
             .child(select.build(k, layer).h(36.0).fill(k.c.surface_float))
             .child(
                 new_link
                     .child(icon(&ICON_PLUS, 12.0).color(k.c.text_accent))
-                    .child(text(t("dashboard.createNewPanel")).font(type_xs()).color(k.c.text_accent)),
+                    .child(
+                        text(t("dashboard.createNewPanel"))
+                            .font(type_xs())
+                            .color(k.c.text_accent),
+                    ),
             )
     }
 
@@ -514,7 +555,9 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         if let Some(edit) = self.name_edit {
             field = edit(field);
         }
-        let field = field.build(dark).focus_within_ring(1.0, -1.0, k.c.border_focus);
+        let field = field
+            .build(dark)
+            .focus_within_ring(1.0, -1.0, k.c.border_focus);
 
         let key = format!("{}-select-existing", self.key);
         let mut existing_link = text(t("dashboard.selectExisting"))
@@ -525,7 +568,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             let press = Rc::clone(back);
             let enter = Rc::clone(back);
             existing_link = crate::ui::dialog::focused_enter(
-                existing_link.role("button").focusable(true).on_press(move |s: &mut S| press(s)),
+                existing_link
+                    .role("button")
+                    .focusable(true)
+                    .on_press(move |s: &mut S| press(s)),
                 key,
                 move |s, _| enter(s),
             );
@@ -553,19 +599,27 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
 
 fn picker_labels(boards: &[DashboardOptionVm]) -> Vec<String> {
     let mut used = std::collections::HashSet::with_capacity(boards.len());
-    boards.iter().map(|board| {
-        let mut label = board.name.clone();
-        if boards.iter().filter(|option| option.name == board.name).count() > 1 {
-            label = format!("{} · [{}]", board.name, board.id);
-        }
-        let base = label.clone();
-        let mut sequence = 2usize;
-        while !used.insert(label.clone()) {
-            label = format!("{base} ({sequence})");
-            sequence += 1;
-        }
-        label
-    }).collect()
+    boards
+        .iter()
+        .map(|board| {
+            let mut label = board.name.clone();
+            if boards
+                .iter()
+                .filter(|option| option.name == board.name)
+                .count()
+                > 1
+            {
+                label = format!("{} · [{}]", board.name, board.id);
+            }
+            let base = label.clone();
+            let mut sequence = 2usize;
+            while !used.insert(label.clone()) {
+                label = format!("{base} ({sequence})");
+                sequence += 1;
+            }
+            label
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -574,11 +628,23 @@ mod picker_labels_tests {
     #[test]
     fn duplicates_and_existing_label_collisions_still_have_distinct_dispatch() {
         let boards = [
-            DashboardOptionVm { id: "default".into(), name: "Board".into() },
-            DashboardOptionVm { id: "ops".into(), name: "Board".into() },
-            DashboardOptionVm { id: "other".into(), name: "Board · [ops]".into() },
+            DashboardOptionVm {
+                id: "default".into(),
+                name: "Board".into(),
+            },
+            DashboardOptionVm {
+                id: "ops".into(),
+                name: "Board".into(),
+            },
+            DashboardOptionVm {
+                id: "other".into(),
+                name: "Board · [ops]".into(),
+            },
         ];
-        assert_eq!(picker_labels(&boards), ["Board · [default]", "Board · [ops]", "Board · [ops] (2)"]);
+        assert_eq!(
+            picker_labels(&boards),
+            ["Board · [default]", "Board · [ops]", "Board · [ops] (2)"]
+        );
     }
 }
 

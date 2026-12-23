@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use crate::support::value_presentation::column_presentation::ColumnSourceBase;
 use crate::support::value_presentation::contracts::ColumnPresentationOverride;
 use crate::support::value_presentation::presentation_plan::{
-    ValuePresentationSnapshot, column_override_key,
+    column_override_key, ValuePresentationSnapshot,
 };
 
 /// A read-only view of the session state (React
@@ -105,7 +105,8 @@ impl ColumnPresentationSession {
     }
 
     pub fn unsubscribe(&mut self, handle: SessionSubscription) {
-        self.listeners.retain(|listener| listener.token != handle.token);
+        self.listeners
+            .retain(|listener| listener.token != handle.token);
     }
 
     /// Save one column's session override. `inherit` deletes the entry
@@ -131,11 +132,7 @@ impl ColumnPresentationSession {
     }
 
     /// Clear one column's session override (saving `inherit`).
-    pub fn clear_column_override(
-        &mut self,
-        source: ColumnSourceBase<'_>,
-        column_name: &str,
-    ) {
+    pub fn clear_column_override(&mut self, source: ColumnSourceBase<'_>, column_name: &str) {
         self.set_column_override(source, column_name, &ColumnPresentationOverride::Inherit);
     }
 

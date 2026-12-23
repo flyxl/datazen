@@ -1,5 +1,5 @@
 use datazen_ui_api::native_transfer::TransferSide;
-use rune::{ChromeInsets, El, ScrollSpec, TextStyle, Tx, col, row, text};
+use rune::{col, row, text, ChromeInsets, El, ScrollSpec, TextStyle, Tx};
 
 use crate::{
     components::status_bar::StatusBar,
@@ -14,8 +14,8 @@ use crate::{
 };
 
 use super::{
-    history, wizard_chrome, wizard_database, wizard_endpoints, wizard_schema, wizard_sql_file, wizard_sync,
-    wizard_sync_objects, wizard_transfer_views,
+    history, wizard_chrome, wizard_database, wizard_endpoints, wizard_schema, wizard_sql_file,
+    wizard_sync, wizard_sync_objects, wizard_transfer_views,
 };
 use MigrationStep::*;
 
@@ -87,6 +87,12 @@ pub(crate) fn view(
         history::header_action(state, dark, viewport.map(|rect| rect[3]));
     let height = viewport.map_or(640.0, |rect| rect[3]);
     let content = body(state, step, dark, width, height, &mut layer);
+    let fill_selection_error = tool == NativeTool::SchemaDiff && step == Objects;
+    let content = if fill_selection_error {
+        content.min_h(0.0).grow(1.0)
+    } else {
+        content
+    };
     super::wizard_profiles::mount_error(state, dark, &mut layer);
     if tool == NativeTool::Transfer {
         super::wizard_transfer_dialogs::operation_error(state, dark, &mut layer);
@@ -103,7 +109,7 @@ pub(crate) fn view(
     } else {
         24.0
     };
-    let inner = col()
+    let mut inner = col()
         .key("migration-wizard-content")
         .w_full()
         .min_w(0.0)
@@ -111,6 +117,9 @@ pub(crate) fn view(
         .px(24.0)
         .py(pad_y)
         .child(content);
+    if fill_selection_error {
+        inner = inner.h_full();
+    }
     let scroll = col()
         .key("migration-wizard-scroll")
         .w_full()
@@ -122,12 +131,21 @@ pub(crate) fn view(
             stick_bottom: false,
         })
         .child(inner);
-    let scroll = scrollbars::vertical_panel::<AppState>(
-        scroll,
-        "migration-wizard-scroll",
-        "migration-wizard-content",
-        kit(dark),
-    )
+    let scroll = if tool == NativeTool::Transfer {
+        scrollbars::overlay_vertical_panel::<AppState>(
+            scroll,
+            "migration-wizard-scroll",
+            "migration-wizard-content",
+            kit(dark),
+        )
+    } else {
+        scrollbars::vertical_panel::<AppState>(
+            scroll,
+            "migration-wizard-scroll",
+            "migration-wizard-content",
+            kit(dark),
+        )
+    }
     .fill(c.surface)
     .radius(0.0);
     let status = match tool {
@@ -152,6 +170,7 @@ pub(crate) fn view(
             .min_h(0.0)
             .fill(c.surface)
             .child(wizard_chrome::title_bar(tool, history_button, insets, dark))
+            .children(wizard_sync::apply_job_status(state, dark))
             .child(wizard_chrome::stepper(tool, step, dark))
             .children(
                 (tool == NativeTool::SchemaDiff)
@@ -171,9 +190,16 @@ pub(crate) fn view(
     )
 }
 
+#[cfg(test)]
+#[path = "wizard_geometry_tests.rs"]
+mod geometry_tests;
+
 fn visible_step(state: &AppState) -> MigrationStep {
     let native = &state.native_transfer;
-    if native.tool != NativeTool::Transfer || native.sql_file.active || state.using_database_transfer() {
+    if native.tool != NativeTool::Transfer
+        || native.sql_file.active
+        || state.using_database_transfer()
+    {
         return native.step;
     }
     if native.running || native.inserted.is_some() {
@@ -200,7 +226,9 @@ fn body(
         Endpoints => wizard_endpoints::view(state, prefix(tool), dark, width, layer),
         Setup => setup(state, dark, layer),
         Objects if state.using_database_transfer() => wizard_database::objects(state, dark),
-        Mapping if state.using_database_transfer() => wizard_database::mapping(state, dark, width, layer),
+        Mapping if state.using_database_transfer() => {
+            wizard_database::mapping(state, dark, width, layer)
+        }
         Preview if state.using_database_transfer() => wizard_database::preview(state, dark, layer),
         Result if state.using_database_transfer() => wizard_database::result(state, dark),
         Objects if tool == NativeTool::Transfer => wizard_transfer_views::objects(state, dark),
@@ -223,7 +251,7 @@ fn body(
                 && state.using_formal_sync()
                 && native.sync_preview.is_none() =>
         {
-            wizard_sync::compare(state, dark, width, height)
+            wizard_sync::compare(state, dark, height)
         }
         Preview if tool == NativeTool::SyncPreview && native.formal_sync.comparison.is_some() => {
             wizard_sync::preview(state, dark, height, layer)
@@ -278,12 +306,20 @@ fn objects(state: &AppState, dark: bool, width: f32) -> El {
         .key("schema-diff-objects")
         .w_full()
         .gap(12.0)
-        .children(draft.schema_error.as_deref().map(|error| {
-            text(error).color(colors(dark).danger).wrap().role("status")
-        }))
         .child(tools)
-        .children(state.desktop.supports_native_schema_deploy()
-            .then(|| super::wizard_schema_objects::picker(state, dark, width < 1024.0)))
+        .children(
+            state
+                .desktop
+                .supports_native_schema_deploy()
+                .then(|| super::wizard_schema_objects::picker(state, dark, width < 1024.0)),
+        )
+        .children(draft.schema_error.as_ref().map(|_| col().grow(1.0)))
+        .children(
+            draft
+                .schema_error
+                .as_deref()
+                .map(|error| text(error).color(colors(dark).danger).wrap().role("status")),
+        )
 }
 
 fn back_key(tool: NativeTool) -> &'static str {
@@ -320,19 +356,24 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
     let file = tool == NativeTool::Transfer && native.sql_file.active;
     let database = state.using_database_transfer();
     let ready = native.source.catalog.is_some() && native.target.catalog.is_some();
-    let endpoints = native
-        .source
-        .catalog
-        .as_ref()
-        .zip(native.target.catalog.as_ref())
-        .is_some_and(|(source, target)| {
-            (source.identity != target.identity
-                || (database && source.sql_scope != target.sql_scope)
-                || (tool == NativeTool::SyncPreview && state.formal_sync_ready())
-                || (tool == NativeTool::SchemaDiff && native.schema_endpoints().is_some()))
-                && (tool != NativeTool::Transfer || !target.read_only)
-        });
-    let back = (!busy && step != Endpoints).then_some(go_back as Action);
+    let endpoints = if tool == NativeTool::SyncPreview {
+        state.native_sync_endpoints_ready()
+    } else {
+        native
+            .source
+            .catalog
+            .as_ref()
+            .zip(native.target.catalog.as_ref())
+            .is_some_and(|(source, target)| {
+                (source.identity != target.identity
+                    || (database && source.sql_scope != target.sql_scope)
+                    || (tool == NativeTool::SchemaDiff && native.schema_endpoints().is_some()))
+                    && (tool != NativeTool::Transfer || !target.read_only)
+            })
+    };
+    let reconciliation_required = database && native.database_transfer.reconciliation_required;
+    let back =
+        (!busy && !reconciliation_required && step != Endpoints).then_some(go_back as Action);
     let next_key = next_key(tool);
     let next_caption_key = format!("{}.next", domain(tool));
     let next_caption = t(&next_caption_key);
@@ -371,15 +412,13 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
             next_key,
             t("migration.verdict.rereview"),
             None,
-            Some(go_back),
+            (!reconciliation_required).then_some(go_back),
         ),
         (NativeTool::SchemaDiff, Objects) => (
             "native-schema-compare",
             t("schemaDiff.next"),
             Some(true),
-            (!native.schema_cross_dialect()
-                && (!native.selected_schema_tables().is_empty() || native.schema_objects.has_selection()))
-                .then_some(go_next),
+            Some(go_next),
         ),
         (NativeTool::SchemaDiff, Compare) => (
             next_key,
@@ -396,7 +435,7 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
                 .schema_deployment
                 .review
                 .as_ref()
-                .is_some_and(|r| !r.statements.is_empty())
+                .is_some()
                 .then_some(go_next),
         ),
         (NativeTool::SchemaDiff, Deploy) => (
@@ -453,22 +492,32 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
         _ => (next_key, next_caption, Some(true), None),
     };
     let next = if busy { None } else { next };
-    let next = if direction.is_none() {
+    let mut next = if direction.is_none() {
         wizard_chrome::execute_button(key, label, None, dark, next)
     } else {
         wizard_chrome::nav_button(key, label, direction, true, dark, next)
     };
+    if tool == NativeTool::SchemaDiff && direction.is_some() {
+        next = next.px(18.0);
+    }
+    if tool == NativeTool::SyncPreview && direction.is_some() {
+        next = next.px(18.175);
+    }
     let cancel_transfer = (tool == NativeTool::Transfer
-        && (step == Preview || (file && native.sql_file.running) || (database && native.database_transfer.running)))
+        && (step == Preview
+            || (file && native.sql_file.running)
+            || (database && native.database_transfer.running)))
         .then(|| {
             let action: Option<Action> = if native.sql_file.running {
                 Some(|state, _| {
                     let _ = state.desktop.cancel_native_transfer_sql_file();
                 })
             } else if database && native.database_transfer.running {
-                (!native.database_transfer.cancellation_requested).then_some(|state: &mut AppState, _: &mut Tx| {
-                    state.cancel_database_transfer();
-                })
+                (!native.database_transfer.cancellation_requested).then_some(
+                    |state: &mut AppState, _: &mut Tx| {
+                        state.cancel_database_transfer();
+                    },
+                )
             } else {
                 (!busy).then_some(|state: &mut AppState, tx: &mut Tx| {
                     go_back(state, tx);
@@ -484,6 +533,20 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
                 action,
             )
         });
+    let mut back_button = wizard_chrome::nav_button(
+        back_key(tool),
+        t(&format!("{}.back", domain(tool))),
+        Some(false),
+        false,
+        dark,
+        back,
+    );
+    if tool == NativeTool::SchemaDiff {
+        back_button = back_button.px(18.0);
+    }
+    if tool == NativeTool::SyncPreview {
+        back_button = back_button.px(18.38);
+    }
     row()
         .key(format!("{}-wizard-nav", prefix(tool)))
         .w_full()
@@ -494,14 +557,7 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
         .py(12.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], colors(dark).edge)
         .border_layout()
-        .child(wizard_chrome::nav_button(
-            back_key(tool),
-            t(&format!("{}.back", domain(tool))),
-            Some(false),
-            false,
-            dark,
-            back,
-        ))
+        .child(back_button)
         .child(
             row()
                 .gap(8.0)
@@ -516,6 +572,7 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
 
 fn go_next(state: &mut AppState, tx: &mut Tx) {
     let tool = state.native_transfer.tool;
+    let locale = state.builtin_language();
     match state.native_transfer.step {
         Endpoints => {
             state.native_transfer.step = if tool == NativeTool::SchemaDiff {
@@ -534,6 +591,13 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                 }
             }
             state.native_transfer.step = Objects;
+            if tool == NativeTool::SyncPreview
+                && state.using_formal_sync()
+                && state.native_transfer.sync_recovery_scope.is_none()
+            {
+                let tables = wizard_sync_objects::selected_mapping_candidates(state);
+                state.inspect_formal_sync_mappings(tables);
+            }
         }
         Objects => match tool {
             NativeTool::Transfer => {
@@ -552,13 +616,35 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                 }
                 if state.using_database_transfer() {
                     wizard_database::enter_mapping(state);
-                } else if !state.native_transfer.sql_file.active && !state.native_transfer.mapping.open {
+                } else if !state.native_transfer.sql_file.active
+                    && !state.native_transfer.mapping.open
+                {
                     state.native_transfer.toggle_mapping_editor();
                 }
             }
             NativeTool::SchemaDiff => {
+                let has_selected_tables =
+                    !state.native_transfer.selected_schema_tables().is_empty();
+                let has_selected_objects = state.native_transfer.schema_objects.has_selection();
+                if state.native_transfer.schema_cross_dialect() && has_selected_objects {
+                    state.native_transfer.schema_error = Some(
+                        crate::i18n::with_language(locale, || {
+                            t("schemaDiff.crossDialectObjectBlocked")
+                        })
+                        .to_owned(),
+                    );
+                    return;
+                }
+                if !has_selected_tables && !has_selected_objects {
+                    state.native_transfer.schema_error = Some(
+                        crate::i18n::with_language(locale, || t("schemaDiff.selectionRequired"))
+                            .to_owned(),
+                    );
+                    return;
+                }
+                state.native_transfer.schema_error = None;
                 state.invalidate_schema_plan();
-                if !state.native_transfer.selected_schema_tables().is_empty() {
+                if has_selected_tables {
                     state.native_transfer.step = Compare;
                     state.compare_native_schema();
                     if let Some(table) = &state.native_transfer.schema_tables.active {
@@ -612,6 +698,14 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(super) fn go_back(state: &mut AppState, tx: &mut Tx) {
+    if state.using_database_transfer()
+        && state
+            .native_transfer
+            .database_transfer
+            .reconciliation_required
+    {
+        return;
+    }
     let tool = state.native_transfer.tool;
     let step = visible_step(state);
     if tool == NativeTool::Transfer && matches!(step, Preview | Result) {
@@ -633,7 +727,11 @@ pub(super) fn go_back(state: &mut AppState, tx: &mut Tx) {
             }
         }
         Mapping | Compare => Objects,
-        Plan if tool == NativeTool::SchemaDiff && state.native_transfer.selected_schema_tables().is_empty() => Objects,
+        Plan if tool == NativeTool::SchemaDiff
+            && state.native_transfer.selected_schema_tables().is_empty() =>
+        {
+            Objects
+        }
         Plan => Compare,
         Deploy => Plan,
         Preview | Result if tool == NativeTool::Transfer => Mapping,

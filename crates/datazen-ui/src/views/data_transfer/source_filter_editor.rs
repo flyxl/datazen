@@ -118,7 +118,12 @@ fn value_for_operator_change(
     if operator == "isNull" || operator == "isNotNull" {
         None
     } else {
-        Some(condition.value.clone().unwrap_or(serde_json::Value::String(String::new())))
+        Some(
+            condition
+                .value
+                .clone()
+                .unwrap_or(serde_json::Value::String(String::new())),
+        )
     }
 }
 
@@ -177,10 +182,7 @@ impl<S: 'static> SourceFilterEditor<S> {
     }
 
     /// The host records which select opened.
-    pub fn on_toggle(
-        mut self,
-        f: impl Fn(&mut S, SourceFilterSelect) + 'static,
-    ) -> Self {
+    pub fn on_toggle(mut self, f: impl Fn(&mut S, SourceFilterSelect) + 'static) -> Self {
         self.on_toggle = Some(Rc::new(f));
         self
     }
@@ -272,7 +274,10 @@ impl<S: 'static> SourceFilterEditor<S> {
             let filter = self.filter.clone();
             let on_change = self.on_change.clone();
             let action = move |s: &mut S, _: &mut Tx| {
-                let mut conditions = filter.as_ref().map(|f| f.filters.clone()).unwrap_or_default();
+                let mut conditions = filter
+                    .as_ref()
+                    .map(|f| f.filters.clone())
+                    .unwrap_or_default();
                 conditions.push(FilterCondition {
                     column: column.clone(),
                     operator: "eq".to_owned(),
@@ -327,12 +332,11 @@ impl<S: 'static> SourceFilterEditor<S> {
         };
         let options = vec![and_label.to_owned(), or_label.to_owned()];
         let option_refs: Vec<&str> = options.iter().map(String::as_str).collect();
-        let mut select =
-            Select::new("data-transfer-source-filter-logic", &option_refs)
-                .width(112.0)
-                .disabled(self.disabled)
-                .open(self.open == Some(SourceFilterSelect::Logic))
-                .current(Some(current));
+        let mut select = Select::new("data-transfer-source-filter-logic", &option_refs)
+            .width(112.0)
+            .disabled(self.disabled)
+            .open(self.open == Some(SourceFilterSelect::Logic))
+            .current(Some(current));
         if let Some(on_toggle) = &self.on_toggle {
             let on_toggle = on_toggle.clone();
             select = select.on_toggle(move |s: &mut S| on_toggle(s, SourceFilterSelect::Logic));
@@ -390,17 +394,15 @@ impl<S: 'static> SourceFilterEditor<S> {
 
         // Column select: the options are the columns themselves.
         let column_refs: Vec<&str> = self.columns.iter().map(String::as_str).collect();
-        let mut column_select =
-            Select::new(format!("{base}-column"), &column_refs)
-                .width(128.0)
-                .disabled(self.disabled)
-                .open(self.open == Some(SourceFilterSelect::Column(index)))
-                .current(Some(condition.column.as_str()));
+        let mut column_select = Select::new(format!("{base}-column"), &column_refs)
+            .width(128.0)
+            .disabled(self.disabled)
+            .open(self.open == Some(SourceFilterSelect::Column(index)))
+            .current(Some(condition.column.as_str()));
         if let Some(on_toggle) = &self.on_toggle {
             let on_toggle = on_toggle.clone();
             let slot = SourceFilterSelect::Column(index);
-            column_select =
-                column_select.on_toggle(move |s: &mut S| on_toggle(s, slot));
+            column_select = column_select.on_toggle(move |s: &mut S| on_toggle(s, slot));
         }
         if let Some(on_close) = &self.on_close {
             let on_close = on_close.clone();
@@ -409,15 +411,16 @@ impl<S: 'static> SourceFilterEditor<S> {
         if let Some(on_change) = &self.on_change {
             let filter = self.filter.clone();
             let on_change = on_change.clone();
-            column_select =
-                column_select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                    let mut next =
-                        filter.as_ref().map(|f| f.filters.clone()).unwrap_or_default();
-                    if let Some(slot) = next.get_mut(index) {
-                        slot.column = value.to_owned();
-                    }
-                    apply_change(Some(&on_change), s, &filter, next);
-                });
+            column_select = column_select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
+                let mut next = filter
+                    .as_ref()
+                    .map(|f| f.filters.clone())
+                    .unwrap_or_default();
+                if let Some(slot) = next.get_mut(index) {
+                    slot.column = value.to_owned();
+                }
+                apply_change(Some(&on_change), s, &filter, next);
+            });
         }
         row_el = row_el.child(column_select.build(k, layer));
 
@@ -433,17 +436,15 @@ impl<S: 'static> SourceFilterEditor<S> {
             .find(|(operator, _)| **operator == condition.operator)
             .map(|(_, label)| label.as_str())
             .unwrap_or("");
-        let mut operator_select =
-            Select::new(format!("{base}-operator"), &operator_refs)
-                .width(112.0)
-                .disabled(self.disabled)
-                .open(self.open == Some(SourceFilterSelect::Operator(index)))
-                .current(Some(current_label));
+        let mut operator_select = Select::new(format!("{base}-operator"), &operator_refs)
+            .width(112.0)
+            .disabled(self.disabled)
+            .open(self.open == Some(SourceFilterSelect::Operator(index)))
+            .current(Some(current_label));
         if let Some(on_toggle) = &self.on_toggle {
             let on_toggle = on_toggle.clone();
             let slot = SourceFilterSelect::Operator(index);
-            operator_select =
-                operator_select.on_toggle(move |s: &mut S| on_toggle(s, slot));
+            operator_select = operator_select.on_toggle(move |s: &mut S| on_toggle(s, slot));
         }
         if let Some(on_close) = &self.on_close {
             let on_close = on_close.clone();
@@ -461,8 +462,10 @@ impl<S: 'static> SourceFilterEditor<S> {
                         .find(|(_, label)| label.as_str() == value)
                         .map(|(operator, _)| *operator)
                         .unwrap_or("eq");
-                    let mut next =
-                        filter.as_ref().map(|f| f.filters.clone()).unwrap_or_default();
+                    let mut next = filter
+                        .as_ref()
+                        .map(|f| f.filters.clone())
+                        .unwrap_or_default();
                     if let Some(slot) = next.get_mut(index) {
                         slot.operator = operator.to_owned();
                         slot.value = value_for_operator_change(&condition, operator);
@@ -498,15 +501,21 @@ impl<S: 'static> SourceFilterEditor<S> {
                         })
                         .on_submit(move |s: &mut S, _tx: &mut Tx| {
                             let value = bind(s, index).text.clone();
-                            let mut next =
-                                filter.as_ref().map(|f| f.filters.clone()).unwrap_or_default();
+                            let mut next = filter
+                                .as_ref()
+                                .map(|f| f.filters.clone())
+                                .unwrap_or_default();
                             if let Some(slot) = next.get_mut(index) {
                                 slot.value = Some(serde_json::Value::String(value));
                             }
                             apply_change(on_change.as_ref(), s, &filter, next);
                         })
                         .build(dark);
-                    let field = if self.disabled { field.disabled(true) } else { field };
+                    let field = if self.disabled {
+                        field.disabled(true)
+                    } else {
+                        field
+                    };
                     row_el = row_el.child(field);
                 }
             }

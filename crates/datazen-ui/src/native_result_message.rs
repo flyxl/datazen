@@ -4,7 +4,7 @@ use rune::{El, Tx};
 
 use crate::{
     state_def::AppState,
-    ui::result_message::{COPY_FEEDBACK, MessageDialogState, MessageKind, ResultMessageDialog},
+    ui::result_message::{MessageDialogState, MessageKind, ResultMessageDialog, COPY_FEEDBACK},
 };
 
 #[derive(Default)]

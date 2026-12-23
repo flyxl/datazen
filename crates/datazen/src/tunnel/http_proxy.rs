@@ -1,14 +1,10 @@
 //! HTTP CONNECT tunnel: local TCP listener → HTTP(S) proxy CONNECT → remote DB.
 
+use super::http_proxy_tls::tls_connect;
 use datazen_driver_api::{DriverError, HttpProxyTunnelConfig};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::rustls::{
-    pki_types::{IpAddr, ServerName},
-    ClientConfig, RootCertStore,
-};
-use tokio_rustls::TlsConnector;
 use tokio_util::sync::CancellationToken;
 
 pub struct HttpProxyTunnel {
@@ -164,41 +160,6 @@ async fn dial_proxy(
                 "connect to proxy {proxy_host}:{proxy_port}: {e}"
             ))
         })
-}
-
-/// Wrap `socket` in TLS for an `https://` proxy.
-async fn tls_connect<S>(
-    proxy_host: &str,
-    socket: S,
-    timeout: Duration,
-) -> Result<tokio_rustls::client::TlsStream<S>, DriverError>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-{
-    // `ClientConfig::builder()` panics when both provider features are compiled
-    // in and no process default exists (tunnel-backend-BUG-004). Installing one
-    // is idempotent, so this is safe on every connection and also covers library
-    // and test embedders that never go through `main()`.
-    super::install_default_crypto_provider();
-
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect(),
-    };
-    let tls_config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let server_name = if let Ok(ip) = proxy_host.parse::<std::net::IpAddr>() {
-        ServerName::IpAddress(IpAddr::from(ip))
-    } else {
-        ServerName::try_from(proxy_host.to_owned()).map_err(|e| {
-            DriverError::HttpProxyTunnelError(format!("invalid HTTPS proxy host: {e}"))
-        })?
-    };
-    let connector = TlsConnector::from(std::sync::Arc::new(tls_config));
-    tokio::time::timeout(timeout, connector.connect(server_name, socket))
-        .await
-        .map_err(|_| DriverError::HttpProxyTunnelError("TLS proxy handshake timed out".into()))?
-        .map_err(|e| DriverError::HttpProxyTunnelError(format!("TLS proxy handshake failed: {e}")))
 }
 
 /// Prove the proxy endpoint is reachable **and** accepts a `CONNECT` for
@@ -399,10 +360,17 @@ async fn perform_connect<S>(
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    let mut req = format!(
-        "CONNECT {remote_host}:{remote_port} HTTP/1.1\r\nHost: {remote_host}:{remote_port}\r\n"
-    );
+    let authority = match remote_host.parse::<std::net::Ipv6Addr>() {
+        Ok(ip) => format!("[{ip}]:{remote_port}"),
+        Err(_) => format!("{remote_host}:{remote_port}"),
+    };
+    let mut req = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some(auth) = auth_header {
+        if auth.contains(['\r', '\n']) {
+            return Err(DriverError::HttpProxyTunnelError(
+                "proxy authorization contains an invalid line break".into(),
+            ));
+        }
         req.push_str("Proxy-Authorization: ");
         req.push_str(auth);
         req.push_str("\r\n");

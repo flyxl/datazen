@@ -155,7 +155,7 @@ describe('locales', () => {
     // moved to `docView.*`. The driver pack self-registers *after* the host
     // (host at ./index module load, pack via ui/meta.ts → locales/index.ts on
     // every build that selects the driver), and `registerTranslations` merges
-    // with `Object.assign` — so all 15 host values were overwritten and 9 of
+    // with `Object.assign` — so all 16 host values were overwritten and 9 of
     // the English strings DocumentConnectionView actually renders were
     // replaced ('Insert document' → 'Insert', '{count} document(s)' →
     // '{count} docs'). Asserting the host value survives a *later* driver
@@ -164,7 +164,7 @@ describe('locales', () => {
     await import('../../../../crates/drivers/mongodb/locales');
 
     const docViewKeys = (Object.keys(en) as string[]).filter((k) => k.startsWith('docView.'));
-    expect(docViewKeys).toHaveLength(15);
+    expect(docViewKeys).toHaveLength(16);
     // Every one of the 19 t() call sites in DocumentConnectionView.tsx resolves
     // to a host-owned key, so no driver pack can reach them.
     for (const key of docViewKeys) {

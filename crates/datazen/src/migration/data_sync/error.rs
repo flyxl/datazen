@@ -14,6 +14,10 @@ pub enum DataSyncError {
     Incompatible(String),
     #[error("{0}")]
     Cancelled(String),
+    /// The database rejected a target statement while the batch transaction
+    /// was still open. The caller must confirm rollback before reporting it.
+    #[error("{0}")]
+    StatementFailed(String),
     /// The request failed before a transaction could issue any target writes.
     #[error("{0}")]
     NotStarted(String),
@@ -40,6 +44,10 @@ impl DataSyncError {
         Self::Cancelled(msg.into())
     }
 
+    pub fn statement_failed(msg: impl Into<String>) -> Self {
+        Self::StatementFailed(msg.into())
+    }
+
     pub fn not_started(msg: impl Into<String>) -> Self {
         Self::NotStarted(msg.into())
     }
@@ -59,6 +67,10 @@ mod tests {
         assert_eq!(DataSyncError::conflict("changed").to_string(), "changed");
         assert_eq!(DataSyncError::incompatible("no pk").to_string(), "no pk");
         assert_eq!(DataSyncError::cancelled("user").to_string(), "user");
+        assert_eq!(
+            DataSyncError::statement_failed("rejected").to_string(),
+            "rejected"
+        );
         assert_eq!(
             DataSyncError::not_started("preflight").to_string(),
             "preflight"

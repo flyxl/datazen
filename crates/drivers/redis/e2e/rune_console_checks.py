@@ -3,7 +3,7 @@ import json
 import subprocess
 
 from rune_standalone import element, tap
-from rune_tools_common import OPEN_DB, TOOLS, enter, output
+from rune_tools_common import OPEN_DB, TOOLS, enter, output, redis_tools
 
 
 def console_completion(lab):
@@ -12,10 +12,11 @@ def console_completion(lab):
     lab.store(port)
     assert lab.cli(port, "SET", "name with spaces", "tab-completed-value") == "OK"
     press = lambda time, key: {"t": time, "type": "key", "name": key}
-    command = [*TOOLS, *enter(4.1, "native-kv-console-input", "PIN"),
+    console = [*OPEN_DB, tap(3.2, "native-kv-tab-console")]
+    command = [*console, *enter(4.1, "native-kv-console-input", "PIN"),
                press(5.4, "Tab"), press(5.8, "Enter")]
     assert "PONG" in output(lab.replay("console-tab-command", command, 7))
-    candidate = [*TOOLS, *enter(4.1, "native-kv-console-input", "GET name")]
+    candidate = [*console, *enter(4.1, "native-kv-console-input", "GET name")]
     tree = lab.replay("console-key-candidate", candidate, 5.2)
     assert element(tree, "native-kv-complete-key-0")["label"] == "name with spaces"
     picked = [*candidate, press(5.6, "Tab"), press(6.1, "Enter")]
@@ -35,7 +36,7 @@ def binary_view(lab):
     selected = [*OPEN_DB, tap(3, "native-kv-key-0")]
     preview = element(lab.replay("binary-raw", selected, 4.6), "native-kv-value")["text"]
     assert "Binary string (4 bytes)" in preview and "gaF4Bw==" in preview, preview
-    tools = [*selected, tap(4.4, "native-kv-tool-toggle")]
+    tools = [*selected, *redis_tools(4.4)]
     result = json.loads(output(lab.replay("binary-msgpack", [
         *tools, tap(5.5, "native-kv-decode-string"),
     ], 7)))

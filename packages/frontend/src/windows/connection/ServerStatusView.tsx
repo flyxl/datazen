@@ -677,23 +677,39 @@ export function ServerStatusView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-edge bg-surface-alt px-4 py-3">
-        <Gauge className="h-4 w-4 text-emerald-400" />
-        <span className="text-sm font-medium text-fg">{t('serverStatus.dashboardTitle')}</span>
+      <div
+        className="flex min-w-0 items-center gap-2 border-b border-edge bg-surface-alt px-4 py-3"
+        data-testid="server-status-overview-header"
+      >
+        <Gauge className="h-4 w-4 shrink-0 text-emerald-400" />
+        <span
+          className="shrink-0 whitespace-nowrap text-sm font-medium text-fg"
+          data-testid="server-status-overview-title"
+        >
+          {t('serverStatus.dashboardTitle')}
+        </span>
         {connectionName && (
-          <span className="rounded bg-surface-raised px-1.5 py-0.5 text-xs text-fg">
+          <span
+            className="min-w-0 max-w-[180px] truncate whitespace-nowrap rounded bg-surface-raised px-1.5 py-0.5 text-xs text-fg"
+            data-testid="server-status-overview-connection"
+            title={connectionName}
+          >
             {connectionName}
           </span>
         )}
         {status.version != null && status.version !== '' && (
-          <span className="rounded bg-surface-raised px-1.5 py-0.5 text-xs text-fg-muted">
+          <span
+            className="min-w-0 max-w-[200px] truncate whitespace-nowrap rounded bg-surface-raised px-1.5 py-0.5 text-xs text-fg-muted"
+            data-testid="server-status-overview-version"
+            title={String(status.version)}
+          >
             {String(status.version)}
           </span>
         )}
         <div className="flex-1" />
         {lastUpdatedAt != null && (
           <span
-            className="mr-2 flex items-center gap-1 text-xs text-fg-muted"
+            className="mr-2 flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-fg-muted"
             title={t('serverStatus.lastUpdatedTitle')}
             data-testid="server-status-last-updated"
           >
@@ -701,7 +717,7 @@ export function ServerStatusView({
             {formatClock(lastUpdatedAt)}
           </span>
         )}
-        <div className="flex items-center gap-1.5 text-xs text-fg-muted">
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-fg-muted">
           {t('serverStatus.autoRefresh')}
           <Select
             value={autoRefresh}
@@ -716,7 +732,7 @@ export function ServerStatusView({
         </div>
         <Button
           variant="secondary"
-          className="h-8 gap-1 text-xs"
+          className="h-8 shrink-0 gap-1 text-xs"
           onClick={() => void load({ manual: true })}
           disabled={buttonLoading}
           data-testid="server-dashboard-refresh"

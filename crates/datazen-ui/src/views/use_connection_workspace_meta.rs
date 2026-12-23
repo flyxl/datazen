@@ -27,7 +27,9 @@
 
 use std::collections::BTreeMap;
 
-use datazen_ui_api::{resolve_connection_context, ContentViewActiveConnectionEntry, SavedConnection};
+use datazen_ui_api::{
+    resolve_connection_context, ContentViewActiveConnectionEntry, SavedConnection,
+};
 
 use crate::structure_editor::{
     can_open_structure_editor::can_open_structure_editor, ConnectionView, DatabaseTypeMeta,
@@ -191,10 +193,7 @@ pub fn show_new_table(meta: Option<&DatabaseTypeMetaVm>, has_toolbar_type: bool)
 
 /// `!isKvPanel && toolbarDbMeta?.supportsErDiagram !== false && !!toolbarDbType`.
 #[allow(dead_code)] // pure toolbar guard; drop when the host wires the toolbar.
-pub fn show_er_diagram_toolbar(
-    meta: Option<&DatabaseTypeMetaVm>,
-    has_toolbar_type: bool,
-) -> bool {
+pub fn show_er_diagram_toolbar(meta: Option<&DatabaseTypeMetaVm>, has_toolbar_type: bool) -> bool {
     !is_kv_panel(meta)
         && meta.map_or(true, |meta| meta.supports_er_diagram != Some(false))
         && has_toolbar_type
@@ -202,13 +201,8 @@ pub fn show_er_diagram_toolbar(
 
 /// `!isKvPanel && toolbarDbMeta?.readOnly !== true && !!toolbarDbType`.
 #[allow(dead_code)] // pure toolbar guard; drop when the host wires the toolbar.
-pub fn show_objects_toolbar(
-    meta: Option<&DatabaseTypeMetaVm>,
-    has_toolbar_type: bool,
-) -> bool {
-    !is_kv_panel(meta)
-        && meta.map_or(true, |meta| !meta.is_read_only)
-        && has_toolbar_type
+pub fn show_objects_toolbar(meta: Option<&DatabaseTypeMetaVm>, has_toolbar_type: bool) -> bool {
+    !is_kv_panel(meta) && meta.map_or(true, |meta| !meta.is_read_only) && has_toolbar_type
 }
 
 /// React `connectingEntry`'s trimmed shape.
@@ -355,9 +349,7 @@ pub fn resolve_toolbar_db_type(
 /// React's `connectingEntry`: only while no panel is active; the first active
 /// entry with status `connecting` in store order.
 #[allow(dead_code)] // pure derivation; drop when the host wires the landing view.
-pub fn resolve_connecting_entry(
-    inputs: &WorkspaceMetaInputsVm,
-) -> Option<ConnectingEntryVm> {
+pub fn resolve_connecting_entry(inputs: &WorkspaceMetaInputsVm) -> Option<ConnectingEntryVm> {
     if inputs.active_panel.is_some() {
         return None;
     }
@@ -400,7 +392,10 @@ pub fn resolve_status_database(
 ) -> Option<String> {
     if panel_meta.is_some_and(|meta| meta.is_key_value) {
         if let Some(panel) = inputs.active_panel.as_ref() {
-            return panel.db_name.clone().or_else(|| inputs.current_database.clone());
+            return panel
+                .db_name
+                .clone()
+                .or_else(|| inputs.current_database.clone());
         }
     }
     inputs.current_database.clone()
@@ -410,13 +405,20 @@ pub fn resolve_status_database(
 /// calling it twice with the same inputs gives an equal VM.
 #[allow(dead_code)] // pure derivation; drop when the connection host wires it.
 pub fn derive_workspace_meta(inputs: &WorkspaceMetaInputsVm) -> WorkspaceMetaVm {
-    let database_type = inputs.active_panel.as_ref().map(|panel| panel.database_type.clone());
+    let database_type = inputs
+        .active_panel
+        .as_ref()
+        .map(|panel| panel.database_type.clone());
     let conn_ctx = derive_conn_ctx(inputs.active_panel.as_ref());
     let sidebar_conn_ctx = derive_sidebar_conn_ctx(inputs, conn_ctx.as_ref());
     let initial_database = resolve_initial_database(inputs, sidebar_conn_ctx.as_ref());
     let toolbar_db_type = resolve_toolbar_db_type(inputs, sidebar_conn_ctx.as_ref());
-    let panel_meta = database_type.as_ref().and_then(|kind| inputs.db_meta.get(kind));
-    let toolbar_meta = toolbar_db_type.as_ref().and_then(|kind| inputs.db_meta.get(kind));
+    let panel_meta = database_type
+        .as_ref()
+        .and_then(|kind| inputs.db_meta.get(kind));
+    let toolbar_meta = toolbar_db_type
+        .as_ref()
+        .and_then(|kind| inputs.db_meta.get(kind));
     let toolbar_export_scope = resolve_export_scope(toolbar_meta);
     let has_toolbar_type = toolbar_db_type.is_some();
     let connecting_entry = resolve_connecting_entry(inputs);

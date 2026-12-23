@@ -23,8 +23,8 @@ use std::rc::Rc;
 use rune::{El, Tx};
 
 use crate::components::connection::connection_share_dialog::{
-    ConnectionShareDialog, ImportResult, ImportSource, ShareAction, ShareEvent,
-    ShareMode, ShareOutput, ShareState,
+    ConnectionShareDialog, ImportResult, ImportSource, ShareAction, ShareEvent, ShareMode,
+    ShareOutput, ShareState,
 };
 use crate::i18n::t;
 use crate::ui::result_message::ResultMessageDialog;
@@ -257,9 +257,9 @@ impl<'a, S: 'static> HostView<'a, S> {
                 epoch: host.share.epoch,
                 copied: self.copied,
                 on_close: close,
-                on_copy: self.on_copy.map(|copy| {
-                    Rc::new(move |s: &mut S, tx: &mut Tx, _: &str| copy(s, tx)) as _
-                }),
+                on_copy: self
+                    .on_copy
+                    .map(|copy| Rc::new(move |s: &mut S, tx: &mut Tx, _: &str| copy(s, tx)) as _),
             }
             .mount(dark, layer);
         }

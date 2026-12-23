@@ -28,6 +28,7 @@ use std::any::type_name;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use super::execute::inject_declared_database_target;
 use super::helpers::nonempty;
 use super::resolve::resolve_command_driver;
 use super::*;
@@ -95,6 +96,31 @@ fn request_defaults_input_to_null_when_omitted() {
     assert_eq!(request.command, "query");
     assert_eq!(request.input, serde_json::Value::Null);
     assert!(request.driver_type.is_none());
+}
+
+#[test]
+fn database_envelope_overrides_declared_driver_input() {
+    let schema = serde_json::json!({
+        "properties": { "database": { "type": "string" } }
+    });
+    let mut input = serde_json::json!({ "name": "archive", "database": "untrusted-input" });
+
+    inject_declared_database_target(&schema, Some("analytics"), &mut input);
+
+    assert_eq!(input["database"], "analytics");
+    assert_eq!(input["name"], "archive");
+}
+
+#[test]
+fn database_envelope_is_not_added_to_undeclared_driver_inputs() {
+    let schema = serde_json::json!({
+        "properties": { "name": { "type": "string" } }
+    });
+    let mut input = serde_json::json!({ "name": "archive" });
+
+    inject_declared_database_target(&schema, Some("analytics"), &mut input);
+
+    assert_eq!(input, serde_json::json!({ "name": "archive" }));
 }
 
 /// C4 烟测：真实 `get_connection_commands` 命令入口 → 共享解析 → 模块发现

@@ -18,6 +18,24 @@
 use rune::{El, Tx};
 use rune_kit::{Kit, Placement, Select as KitSelect, SelectAppearance};
 
+/// The same empty-options feedback as the React Select. The caller mounts its
+/// existing field as the trigger and supplies the dismissal handler.
+pub(crate) fn empty_choices(key: &str, label: &str, open: bool) -> rune_kit::Menu {
+    let trigger = format!("{key}-trigger");
+    let width = rune::memo::layout_with(&trigger, |rect| rect[2]).unwrap_or(200.0);
+    rune_kit::Menu::new(format!("{key}-choices"))
+        .label(label)
+        .open(open)
+        .placement(Placement::BottomStart)
+        .min_width(width)
+        .gutter(2.0)
+        .item(
+            rune_kit::MenuItem::new(crate::i18n::t("select.noMatches"))
+                .key(format!("{key}-empty"))
+                .disabled(true),
+        )
+}
+
 /// What the app's handlers configure on the kit select. `build` consumes the wrapper, so the
 /// handlers are folded in last, once the static configuration is in place.
 type Bind = Box<dyn FnOnce(KitSelect) -> KitSelect>;
@@ -34,6 +52,8 @@ pub struct Select {
     placeholder: Option<String>,
     label: Option<String>,
     width: Option<f32>,
+    height: Option<f32>,
+    shrink: bool,
     placement: Option<Placement>,
     open: bool,
     disabled: bool,
@@ -53,6 +73,8 @@ impl Select {
             placeholder: None,
             label: None,
             width: None,
+            height: None,
+            shrink: false,
             placement: None,
             open: false,
             disabled: false,
@@ -91,6 +113,18 @@ impl Select {
     /// A fixed width; without it the field fills its parent.
     pub fn width(mut self, width: f32) -> Select {
         self.width = Some(width);
+        self
+    }
+
+    /// The trigger height, for a platform mapping of the shared React field.
+    pub fn height(mut self, height: f32) -> Select {
+        self.height = Some(height);
+        self
+    }
+
+    /// Allow a full-width field to shrink beside a label in a horizontal row.
+    pub fn shrink(mut self) -> Select {
+        self.shrink = true;
         self
     }
 
@@ -171,11 +205,7 @@ impl Select {
         }
         let values = match (&self.values, self.options.len()) {
             (Some(values), options) => {
-                debug_assert_eq!(
-                    values.len(),
-                    options,
-                    "a select needs one value per option"
-                );
+                debug_assert_eq!(values.len(), options, "a select needs one value per option");
                 let pairs: Vec<(String, String)> = self
                     .options
                     .iter()
@@ -202,9 +232,14 @@ impl Select {
         let trigger = kit.build(k, layer);
         // The kit field is 280 points wide by default; DataZen fields fill their parent unless
         // a width is asked for (`El::w`/`w_full` are last-write-wins).
-        match self.width {
+        let trigger = match self.width {
             Some(width) => trigger.w(width),
+            None if self.shrink => trigger.w_full().shrink(),
             None => trigger.w_full(),
+        };
+        match self.height {
+            Some(height) => trigger.h(height),
+            None => trigger,
         }
     }
 }

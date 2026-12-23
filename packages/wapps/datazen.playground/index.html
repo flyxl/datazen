@@ -132,15 +132,19 @@
 
     <section>
       <h2>Bridge</h2>
-      <p class="kv">status: <code data-testid="pg-bridge-status">booting</code></p>
-      <p class="kv">mode: <code data-testid="pg-dark-state">-</code></p>
-      <p class="kv">tokens received: <code data-testid="pg-token-count">-</code></p>
+      <p class="kv">
+        status: <code id="pg-bridge-status" data-testid="pg-bridge-status">booting</code>
+      </p>
+      <p class="kv">mode: <code id="pg-dark-state" data-testid="pg-dark-state">-</code></p>
+      <p class="kv">
+        tokens received: <code id="pg-token-count" data-testid="pg-token-count">-</code>
+      </p>
       <div id="pg-token-chips"></div>
     </section>
 
     <section>
       <h2>Context · connections</h2>
-      <p class="kv">active: <b data-testid="pg-active-conn">-</b></p>
+      <p class="kv">active: <b id="pg-active-conn" data-testid="pg-active-conn">-</b></p>
       <ul id="pg-conn-list" data-testid="pg-conn-list"></ul>
     </section>
 
@@ -159,7 +163,7 @@
       <div class="row">
         <button id="pg-inc" data-testid="pg-inc">+1</button>
         <button id="pg-clear" data-testid="pg-clear">reset</button>
-        <span class="kv">counter = <code data-testid="pg-counter">…</code></span>
+        <span class="kv">counter = <code id="pg-counter" data-testid="pg-counter">…</code></span>
       </div>
     </section>
 

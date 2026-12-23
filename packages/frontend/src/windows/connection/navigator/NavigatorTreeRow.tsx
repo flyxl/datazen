@@ -23,7 +23,7 @@ import type { ConnectionEntry } from '../../../stores/activeConnectionStore';
 import { LEAF_KIND_ICON } from '../schema-tree/schemaTreeCategories';
 import { setDragPayload } from '../schema-tree/schemaTreeDrag';
 import { PINNED_GROUP_KEY, RECENT_GROUP_KEY } from '../../../lib/connectionLocator';
-import type { UnifiedRow } from './types';
+import type { ConnectionNavigatorTreeProps, UnifiedRow } from './types';
 import { connectionExpandedState } from './treeRowAria';
 import { createDragGhost, depthPadding, namespaceLeafContext, removeDragGhost } from './utils';
 import { useKvDbCounts } from './useKvDbCounts';
@@ -51,7 +51,7 @@ export interface NavigatorTreeRowProps {
   expandedDbs: Set<string>;
   onNewConnection: () => void;
   onSelectConnection: (connectionId: string) => void;
-  onSelectTable: (tableName: string, schema: string | null, database: string) => void;
+  onSelectTable: ConnectionNavigatorTreeProps['onSelectTable'];
   onSelectKvDb?: (connectionId: string, dbName: string) => void;
   toggleGroup: (group: string) => void;
   toggleConnection: (connectionId: string, sectionGroup: string) => void;
@@ -63,7 +63,7 @@ export interface NavigatorTreeRowProps {
   setExpandedDbs: React.Dispatch<React.SetStateAction<Set<string>>>;
   handleGroupContextMenu: (e: React.MouseEvent, groupName: string) => void;
   handleConnectionContextMenu: (
-    e: React.MouseEvent,
+    e: React.MouseEvent<HTMLElement>,
     conn: ConnectionConfig,
     sectionGroup: string,
   ) => void;
@@ -78,6 +78,7 @@ export interface NavigatorTreeRowProps {
     e: React.MouseEvent,
     args: {
       kind: 'table' | 'view';
+      materializedView?: boolean;
       name: string;
       schema: string | null;
       dbName: string;
@@ -272,6 +273,7 @@ export function NavigatorTreeRow({
             data-conn-name={row.conn.name}
             data-conn-group={row.sectionGroup}
             {...itemProps}
+            tabIndex={-1}
             draggable
             onDragStart={(e) => handleDragStart(e, row.conn.id)}
             onDragOver={(e) => handleDragOver(e, row.conn.id, row.sectionGroup)}
@@ -470,12 +472,17 @@ export function NavigatorTreeRow({
             void (async () => {
               onSelectConnection(row.connectionId);
               await activateDatabase(row.dbSessionId, row.dbName);
-              onSelectTable(row.item.name, row.item.schema ?? null, row.dbName);
+              if (isView) {
+                onSelectTable(row.item.name, row.item.schema ?? null, row.dbName, 'view');
+              } else {
+                onSelectTable(row.item.name, row.item.schema ?? null, row.dbName);
+              }
             })();
           }}
           onContextMenu={(e) => {
             handleTableContextMenu(e, {
               kind: row.catId === 'views' ? 'view' : 'table',
+              materializedView: row.item.tableType === 'materializedView',
               name: row.item.name,
               schema: row.item.schema ?? null,
               dbName: row.dbName,
@@ -732,6 +739,7 @@ export function NavigatorTreeRow({
                 row.leafKind === 'view' || row.leafKind === 'materializedView' ? 'view' : 'table';
               handleTableContextMenu(e, {
                 kind: relationKind,
+                materializedView: row.leafKind === 'materializedView',
                 name: tableName,
                 schema: openSchema,
                 dbName,

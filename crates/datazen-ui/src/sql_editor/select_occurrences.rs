@@ -9,13 +9,17 @@ use super::{
 
 impl SqlEditor {
     pub(crate) fn select_current_occurrences(&mut self) -> bool {
-        let [main] = self.selection.ranges() else { return false };
+        let [main] = self.selection.ranges() else {
+            return false;
+        };
         if self.composition().is_some() || main.from() == main.to() {
             return false;
         }
         let from = main.from();
         let to = main.to();
-        let Some(needle) = self.doc().get(from..to) else { return false };
+        let Some(needle) = self.doc().get(from..to) else {
+            return false;
+        };
         let doc = LiteralDocument::new(self.doc(), true);
         // CodeMirror's Text projects CRLF to LF. Reject an existing selection
         // that splits the projected line terminator; preserve the source bytes.
@@ -31,9 +35,14 @@ impl SqlEditor {
         // and no word filter or Find input unescaping. The pinned command
         // checks "ranges.length > 1000" BEFORE pushing a match.
         const LIMIT: usize = 1_001;
-        let Some(query) = LiteralQuery::new(&needle, true, false) else { return false };
-        let Ok(Some(ranges)) = query.all_up_to(&doc, LIMIT) else { return false };
-        if ranges.is_empty() || ranges.iter().any(Range::is_empty)
+        let Some(query) = LiteralQuery::new(&needle, true, false) else {
+            return false;
+        };
+        let Ok(Some(ranges)) = query.all_up_to(&doc, LIMIT) else {
+            return false;
+        };
+        if ranges.is_empty()
+            || ranges.iter().any(Range::is_empty)
             || ranges.windows(2).any(|pair| pair[0].end > pair[1].start)
         {
             return false;
@@ -41,12 +50,21 @@ impl SqlEditor {
 
         // All ranges are forward, and the original starting position identifies
         // the main one unless an earlier non-overlapping match suppresses it.
-        let main = ranges.iter().position(|range| range.start == from).unwrap_or(0);
+        let main = ranges
+            .iter()
+            .position(|range| range.start == from)
+            .unwrap_or(0);
         self.preferred_columns.clear();
         self.completion_close();
         self.selection = Selection {
             main,
-            ranges: ranges.into_iter().map(|r| Sel { anchor: r.start, head: r.end }).collect(),
+            ranges: ranges
+                .into_iter()
+                .map(|r| Sel {
+                    anchor: r.start,
+                    head: r.end,
+                })
+                .collect(),
         };
         self.keep_bracket_closers_on_main_line();
         true
@@ -68,14 +86,28 @@ mod tests {
         assert!(editor.select_current_occurrences());
         let selected = editor.selection().clone();
         assert_eq!(selected.main_index(), 1);
-        assert_eq!(selected.ranges(), [
-            Sel { anchor: 0, head: 3 }, Sel { anchor: 8, head: 11 }, Sel { anchor: 13, head: 16 },
-        ]);
+        assert_eq!(
+            selected.ranges(),
+            [
+                Sel { anchor: 0, head: 3 },
+                Sel {
+                    anchor: 8,
+                    head: 11
+                },
+                Sel {
+                    anchor: 13,
+                    head: 16
+                },
+            ]
+        );
         assert!(!editor.undo());
         assert_eq!(editor.doc(), text);
         assert_eq!(editor.selected_text(), "cat\ncat\ncat");
 
-        assert!(!editor.select_current_occurrences(), "an existing multi-range selection stays put");
+        assert!(
+            !editor.select_current_occurrences(),
+            "an existing multi-range selection stays put"
+        );
         assert_eq!(editor.selection(), &selected);
         editor.insert("z");
         assert_eq!(editor.doc(), "z CAT z xz");
@@ -95,7 +127,12 @@ mod tests {
             let mut editor = SqlEditor::from_doc(text);
             editor.set_main_selection(to, from);
             assert!(editor.select_current_occurrences(), "{text:?}");
-            let actual = editor.selection().ranges().iter().map(|r| r.from()..r.to()).collect::<Vec<_>>();
+            let actual = editor
+                .selection()
+                .ranges()
+                .iter()
+                .map(|r| r.from()..r.to())
+                .collect::<Vec<_>>();
             assert_eq!(actual, expected);
             assert_eq!(editor.doc(), text);
         }
@@ -103,7 +140,16 @@ mod tests {
         let mut multiline = SqlEditor::from_doc("hi\r\nthere hi\r\nthere");
         multiline.set_main_selection(0, 9);
         assert!(multiline.select_current_occurrences());
-        assert_eq!(multiline.selection().ranges(), [Sel { anchor: 0, head: 9 }, Sel { anchor: 10, head: 19 }]);
+        assert_eq!(
+            multiline.selection().ranges(),
+            [
+                Sel { anchor: 0, head: 9 },
+                Sel {
+                    anchor: 10,
+                    head: 19
+                }
+            ]
+        );
         assert_eq!(multiline.doc(), "hi\r\nthere hi\r\nthere");
     }
 

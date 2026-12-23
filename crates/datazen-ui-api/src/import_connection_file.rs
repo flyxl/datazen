@@ -14,7 +14,9 @@ impl ImportPasswordPolicy {
 }
 
 fn basename(path: &str) -> &str {
-    path.split(|ch| ch == '/' || ch == '\\').last().unwrap_or(path)
+    path.split(|ch| ch == '/' || ch == '\\')
+        .last()
+        .unwrap_or(path)
 }
 
 pub fn import_file_password_policy(path: &str) -> ImportPasswordPolicy {
@@ -50,7 +52,11 @@ mod tests {
             "C:\\exports\\conn.tableplusconnection",
             "a.datazenconnection",
         ] {
-            assert_eq!(import_file_password_policy(path), ImportPasswordPolicy::Required, "{path}");
+            assert_eq!(
+                import_file_password_policy(path),
+                ImportPasswordPolicy::Required,
+                "{path}"
+            );
         }
     }
 
@@ -65,7 +71,11 @@ mod tests {
             "C:\\dir\\conn.sql",
             "conn.datazenconnection ",
         ] {
-            assert_eq!(import_file_password_policy(path), ImportPasswordPolicy::Optional, "{path}");
+            assert_eq!(
+                import_file_password_policy(path),
+                ImportPasswordPolicy::Optional,
+                "{path}"
+            );
         }
     }
 
@@ -81,7 +91,10 @@ mod tests {
     #[test]
     fn policy_and_display_name_never_emit_credentials_or_full_paths() {
         let path = "/secret/user:password@host/db/conn.datazenconnection";
-        assert_eq!(import_file_password_policy(path), ImportPasswordPolicy::Required);
+        assert_eq!(
+            import_file_password_policy(path),
+            ImportPasswordPolicy::Required
+        );
         assert_eq!(import_file_display_name(path), "conn.datazenconnection");
         assert!(!import_file_display_name(path).contains("password"));
         assert_eq!(import_file_password_policy(path).as_str(), "required");

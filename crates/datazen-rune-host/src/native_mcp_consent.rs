@@ -16,10 +16,19 @@ fn profile() -> Option<ProfileAnchor> {
 }
 
 fn marker(root: &File) -> Result<(), Errno> {
-    let fd = openat(root, NAME, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK, Mode::empty())?;
+    let fd = openat(
+        root,
+        NAME,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+        Mode::empty(),
+    )?;
     let m = File::from(fd).metadata().map_err(|_| Errno::IO)?;
-    if m.file_type().is_file() && m.mode() & 0o7777 == 0o600
-        && m.uid() == rustix::process::geteuid().as_raw() && m.nlink() == 1 && m.len() == 0 {
+    if m.file_type().is_file()
+        && m.mode() & 0o7777 == 0o600
+        && m.uid() == rustix::process::geteuid().as_raw()
+        && m.nlink() == 1
+        && m.len() == 0
+    {
         Ok(())
     } else {
         Err(Errno::INVAL)
@@ -28,14 +37,22 @@ fn marker(root: &File) -> Result<(), Errno> {
 
 pub fn status() -> datazen_ui_api::NativeMcpLaunchPermission {
     use datazen_ui_api::NativeMcpLaunchPermission as P;
-    let Some(anchor) = profile() else { return P::Unavailable };
-    let Some(root) = anchor.try_clone_current_root() else { return P::Unavailable };
+    let Some(anchor) = profile() else {
+        return P::Unavailable;
+    };
+    let Some(root) = anchor.try_clone_current_root() else {
+        return P::Unavailable;
+    };
     let state = match marker(&root) {
         Ok(()) => P::Enabled,
         Err(Errno::NOENT) => P::Disabled,
         Err(_) => P::Invalid,
     };
-    if anchor.is_current() { state } else { P::Unavailable }
+    if anchor.is_current() {
+        state
+    } else {
+        P::Unavailable
+    }
 }
 
 pub fn allowed() -> bool {
@@ -58,13 +75,26 @@ fn configure_inner(enable: bool, require_change: bool) -> Result<(), ()> {
     match (enable, marker(&root)) {
         (_, Err(e)) if e != Errno::NOENT => return Err(()),
         (true, Err(_)) => {
-            openat(&root, NAME, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::RUSR | Mode::WUSR).map_err(|_| ())?;
+            openat(
+                &root,
+                NAME,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .map_err(|_| ())?;
         }
         (false, Ok(())) => unlinkat(&root, NAME, AtFlags::empty()).map_err(|_| ())?,
         _ if require_change => return Err(()),
         _ => {}
     }
     root.sync_all().map_err(|_| ())?;
-    let exact = matches!((enable, marker(&root)), (true, Ok(())) | (false, Err(Errno::NOENT)));
-    if anchor.is_current() && exact { Ok(()) } else { Err(()) }
+    let exact = matches!(
+        (enable, marker(&root)),
+        (true, Ok(())) | (false, Err(Errno::NOENT))
+    );
+    if anchor.is_current() && exact {
+        Ok(())
+    } else {
+        Err(())
+    }
 }

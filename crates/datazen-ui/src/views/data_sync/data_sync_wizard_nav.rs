@@ -115,10 +115,7 @@ impl<S: 'static> DataSyncWizardNav<S> {
             if let Some(callback) = self.on_next.clone() {
                 next = next.on_press(move |s: &mut S| callback(s));
             }
-            let mut next_row = row()
-                .key("data-sync-next-row")
-                .items_center()
-                .gap(4.0);
+            let mut next_row = row().key("data-sync-next-row").items_center().gap(4.0);
             if self.busy {
                 next_row = next_row.child(
                     Spinner::new("data-sync-next-busy")

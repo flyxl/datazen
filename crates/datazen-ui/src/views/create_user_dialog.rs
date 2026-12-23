@@ -26,6 +26,7 @@ use std::rc::Rc;
 use rune::{col, row, text, El, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
+use crate::components::admin::{PrivilegeGroup, PrivilegeSelector};
 use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
@@ -33,6 +34,7 @@ use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::ui::label::Label;
 use crate::ui::select::Select;
+use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::ui::toggle::Checkbox;
 
 const ROOT: &str = "content-view-create-user-dialog";
@@ -52,10 +54,22 @@ pub enum CreateUserStep {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CreateUserAction {
     Close,
-    Create { username: String, password: String },
-    Grant { username: String, database: String, privileges: Vec<String>, grant_option: bool },
-    Created { username: String },
-    Skip { username: String },
+    Create {
+        username: String,
+        password: String,
+    },
+    Grant {
+        username: String,
+        database: String,
+        privileges: Vec<String>,
+        grant_option: bool,
+    },
+    Created {
+        username: String,
+    },
+    Skip {
+        username: String,
+    },
 }
 
 /// All `useState` values plus the host-supplied fact snapshot.
@@ -71,8 +85,13 @@ pub struct CreateUserState {
     pub database_select_open: bool,
     pub databases: Vec<String>,
     pub privileges: Vec<String>,
+    pub privilege_groups: Vec<PrivilegeGroup>,
+    /// Native grants are restricted to the attached current database.
+    /// The reusable React-aligned view keeps its all-databases option by default.
+    pub current_database_only: bool,
     pub show_grant_option: bool,
     pub show_grant_step: bool,
+    pub focus_name_request: bool,
     pub running: bool,
     pub error: String,
     pub step: CreateUserStep,
@@ -85,9 +104,17 @@ impl CreateUserState {
     pub fn reset(&mut self) {
         *self = Self {
             privileges: self.privileges.clone(),
+            privilege_groups: self.privilege_groups.clone(),
             databases: self.databases.clone(),
+            target_database: if self.current_database_only {
+                self.target_database.clone()
+            } else {
+                String::new()
+            },
+            current_database_only: self.current_database_only,
             show_grant_option: self.show_grant_option,
             show_grant_step: self.show_grant_step,
+            focus_name_request: false,
             ..Self::default()
         };
     }
@@ -118,7 +145,10 @@ impl CreateUserState {
         }
         self.running = true;
         self.error.clear();
-        Some(CreateUserAction::Create { username, password: self.password.text.clone() })
+        Some(CreateUserAction::Create {
+            username,
+            password: self.password.text.clone(),
+        })
     }
 
     /// Resolve the create answer: success advances to the grant step.
@@ -165,7 +195,12 @@ impl CreateUserState {
             Ok(()) => {
                 let username = self.created_username.clone();
                 self.reset();
-                vec![CreateUserAction::Created { username: username.clone() }, CreateUserAction::Close]
+                vec![
+                    CreateUserAction::Created {
+                        username: username.clone(),
+                    },
+                    CreateUserAction::Close,
+                ]
             }
             Err(message) => {
                 self.error = message;
@@ -214,7 +249,11 @@ pub fn build<S: 'static>(
 ) {
     let k = kit(dark);
     let is_create = state.step == CreateUserStep::Create;
-    let title = if is_create { t("common.createUser") } else { t("common.grantPrivileges") };
+    let title = if is_create {
+        t("common.createUser")
+    } else {
+        t("common.grantPrivileges")
+    };
 
     let submit: Rc<dyn Fn(&mut S)> = match submit_override {
         Some(submit) => submit,
@@ -248,15 +287,22 @@ pub fn build<S: 'static>(
         root = build_grant_body(root, state, state_edit.clone(), &submit, dark, layer);
     }
     if !state.error.is_empty() {
-        root = root.child(CopyableError::new(format!("{ROOT}-error"), state.error.clone()).build::<S>(k));
+        root = root
+            .child(CopyableError::new(format!("{ROOT}-error"), state.error.clone()).build::<S>(k));
     }
 
     let mut dialog = Dialog::new(ROOT, title)
         .open(true)
         .fit()
-        .width(480.0)
+        .width(448.0)
         .body_max_height(320.0)
-        .child(row().key(format!("{ROOT}-body")).w_full().min_w(0.0).child(root));
+        .child(
+            row()
+                .key(format!("{ROOT}-body"))
+                .w_full()
+                .min_w(0.0)
+                .child(root),
+        );
     if let Some(context) = context {
         dialog = dialog.child(text(context).key(format!("{ROOT}-context")).wrap());
     }
@@ -271,15 +317,25 @@ pub fn build<S: 'static>(
                 .build(k)
                 .key(format!("{ROOT}-cancel")),
         );
-        dialog = dialog.footer(
-            Button::new(t("common.createUser"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(state.username.text.trim().is_empty() || state.running)
-                .on_press(move |s: &mut S| submit(s))
-                .build(k)
-                .key(format!("{ROOT}-confirm")),
-        );
+        let mut confirm = Button::new(t("common.createUser"))
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::ExtraLarge)
+            .disabled(state.username.text.trim().is_empty() || state.running)
+            .on_press(move |s: &mut S| submit(s));
+        if state.running {
+            confirm = confirm.label_with(move |font, ink| {
+                row()
+                    .items_center()
+                    .gap(8.0)
+                    .child(
+                        Spinner::new(format!("{ROOT}-create-spinner"))
+                            .size(SpinnerSize::Lg)
+                            .build(dark),
+                    )
+                    .child(text(t("common.createUser")).font(font).color(ink))
+            });
+        }
+        dialog = dialog.footer(confirm.build(k).key(format!("{ROOT}-confirm")));
     } else {
         let skip = {
             let state_edit = state_edit.clone();
@@ -302,15 +358,25 @@ pub fn build<S: 'static>(
                 .build(k)
                 .key(format!("{ROOT}-skip")),
         );
-        dialog = dialog.footer(
-            Button::new(t("createUser.createAndGrant"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(state.selected_privileges.is_empty() || state.running)
-                .on_press(move |s: &mut S| submit(s))
-                .build(k)
-                .key(format!("{ROOT}-confirm")),
-        );
+        let mut confirm = Button::new(t("createUser.createAndGrant"))
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::ExtraLarge)
+            .disabled(state.selected_privileges.is_empty() || state.running)
+            .on_press(move |s: &mut S| submit(s));
+        if state.running {
+            confirm = confirm.label_with(move |font, ink| {
+                row()
+                    .items_center()
+                    .gap(8.0)
+                    .child(
+                        Spinner::new(format!("{ROOT}-grant-spinner"))
+                            .size(SpinnerSize::Lg)
+                            .build(dark),
+                    )
+                    .child(text(t("createUser.createAndGrant")).font(font).color(ink))
+            });
+        }
+        dialog = dialog.footer(confirm.build(k).key(format!("{ROOT}-confirm")));
     }
     dialog.on_close::<S>(close).build(k, layer);
 }
@@ -337,9 +403,18 @@ fn build_create_body<S: 'static>(
     } else {
         username = username.disabled(true);
     }
-    root = root.child(
-        Label::new(format!("{ROOT}-username-label"), t("createUser.username")).build(dark),
-    ).child(username.build(dark));
+    let mut username_field = username.build(dark);
+    if let Some(state_edit) = state_edit.clone() {
+        username_field =
+            username_field.on_layout_tx(move |s: &mut S, _rect: [f32; 4], tx: &mut Tx| {
+                if std::mem::take(&mut state_edit(s).focus_name_request) {
+                    tx.focus(format!("{ROOT}-username"), true);
+                }
+            });
+    }
+    root = root
+        .child(Label::new(format!("{ROOT}-username-label"), t("createUser.username")).build(dark))
+        .child(username_field);
 
     let mut password = TextField::new(format!("{ROOT}-password"), &state.password)
         .height(36.0)
@@ -357,9 +432,8 @@ fn build_create_body<S: 'static>(
     } else {
         password = password.disabled(true);
     }
-    root.child(
-        Label::new(format!("{ROOT}-password-label"), t("createUser.password")).build(dark),
-    ).child(password.build(dark))
+    root.child(Label::new(format!("{ROOT}-password-label"), t("createUser.password")).build(dark))
+        .child(password.build(dark))
 }
 
 fn build_grant_body<S: 'static>(
@@ -379,15 +453,15 @@ fn build_grant_body<S: 'static>(
         return root;
     }
 
-    let labels: Vec<String> = std::iter::once(t("createUser.allDatabases").to_owned())
-        .chain(state.databases.iter().cloned())
-        .collect();
-    let values: Vec<String> = std::iter::once(String::new())
-        .chain(state.databases.iter().cloned())
-        .collect();
+    let mut labels: Vec<String> = state.databases.iter().cloned().collect();
+    let mut values = labels.clone();
+    if !state.current_database_only {
+        labels.insert(0, t("createUser.allDatabases").to_owned());
+        values.insert(0, String::new());
+    }
     // The kit matches `current` against option labels; an empty target means
     // React's "All databases" default, not an empty string.
-    let current = if state.target_database.is_empty() {
+    let current = if state.target_database.is_empty() && !state.current_database_only {
         t("createUser.allDatabases")
     } else {
         state.target_database.as_str()
@@ -411,7 +485,8 @@ fn build_grant_body<S: 'static>(
             form.database_select_open = false;
         });
     }
-    root = root.child(Label::new(format!("{ROOT}-database-label"), t("createUser.database")).build(dark))
+    root = root
+        .child(Label::new(format!("{ROOT}-database-label"), t("createUser.database")).build(dark))
         .child(db_sel.build(&kit(dark), layer));
 
     if !state.privileges.is_empty() {
@@ -433,20 +508,22 @@ fn build_grant_body<S: 'static>(
             );
         }
         root = root.child(privileges_row);
-        for (index, privilege) in state.privileges.iter().enumerate() {
-            let checked = state.selected_privileges.contains(privilege);
-            let mut checkbox = Checkbox::new(format!("{ROOT}-privilege-{index}"), checked)
-                .label(privilege.clone());
-            if let Some(state_edit) = state_edit.clone() {
-                let toggle = {
-                    let state_edit = state_edit.clone();
-                    let value = privilege.clone();
-                    move |s: &mut S| state_edit(s).toggle_privilege(&value)
-                };
-                checkbox = checkbox.on_toggle(move |s: &mut S| toggle(s));
+        let groups = if state.privilege_groups.is_empty() {
+            vec![PrivilegeGroup::new("", state.privileges.iter().cloned())]
+        } else {
+            state.privilege_groups.clone()
+        };
+        let toggle_state = state_edit.clone();
+        let on_toggle: Rc<dyn Fn(&mut S, String)> = Rc::new(move |s, privilege| {
+            if let Some(state_edit) = &toggle_state {
+                state_edit(s).toggle_privilege(&privilege);
             }
-            root = root.child(checkbox.build(&kit(dark)));
-        }
+        });
+        root = root.child(
+            PrivilegeSelector::with_callbacks(groups, state.selected_privileges.clone(), on_toggle)
+                .key(format!("{ROOT}-privilege-selector"))
+                .build_unbound(dark),
+        );
     }
     if state.show_grant_option {
         let mut checkbox = Checkbox::new(format!("{ROOT}-grant-option"), state.grant_option)

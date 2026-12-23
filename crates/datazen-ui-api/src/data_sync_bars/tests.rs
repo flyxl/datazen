@@ -178,8 +178,14 @@ fn no_rows_or_no_capability_uses_the_unavailable_title() {
     ] {
         let view = build_execute_bar_view(changed, &t);
         assert!(!view.enabled);
-        assert_eq!(view.selected_rows_text, format!("T:sync.selectedRows:{}", changed.selected_rows));
-        assert_eq!(view.start_title.as_deref(), Some("T:sync.executeUnavailable"));
+        assert_eq!(
+            view.selected_rows_text,
+            format!("T:sync.selectedRows:{}", changed.selected_rows)
+        );
+        assert_eq!(
+            view.start_title.as_deref(),
+            Some("T:sync.executeUnavailable")
+        );
     }
     let deleting = build_execute_bar_view(
         ExecuteBarInput {

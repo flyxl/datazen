@@ -85,6 +85,10 @@ const pack = {
   'newConn.databaseIndex': '数据库索引',
   'newConn.username': '用户名',
   'newConn.password': '密码',
+  'newConn.nativeFinishWorkBeforeSaving':
+    '请先完成正在运行的操作，并保存或关闭草稿，再更新此连接。',
+  'newConn.nativeClearSavedPassword': '清除留空的已保存数据库密码',
+  'newConn.nativeClearSavedPasswordHint': '未勾选此项时，留空密码将保留已保存的值。',
   'newConn.clearStoredCredentials': '清除留空的已保存凭据',
   'newConn.clearStoredCredentialsHint': '未勾选此项时，留空字段将保留已保存的值。',
   'newConn.group': '分组',
@@ -171,7 +175,9 @@ const pack = {
   'newConn.nativeProbeMissingAddress': '必须填写主机或地址。',
   'newConn.nativeProbeInvalidAddress': '请输入主机，或使用主机:数字端口格式。',
   'newConn.nativeProbeUnavailable': '此数据库类型不支持连接测试。',
-  'newConn.nativeProbeTunnelUnavailable': '暂不支持通过 SSH 隧道测试连接。',
+  'newConn.nativeProbeTunnelUnavailable': '无法使用已配置的隧道。请检查已保存的预设及其凭据。',
+  'newConn.nativeInlineTunnelInvalid': '请填写完整的内联隧道设置后再保存。',
+  'newConn.nativeProbeCredentialsChanged': '连接目标或访问范围已变更。请重新输入新目标的凭据。',
   'newConn.nativeProbeAuthenticationFailed': '认证失败，请检查用户名和密码。',
   'newConn.nativeProbeCannotConnect': '无法连接，请检查地址和服务是否运行。',
   'newConn.nativeProbeTimedOut': '连接测试超时。',
@@ -261,6 +267,7 @@ const pack = {
   'connWin.home.subtitle': '选择快捷操作，或重新打开最近的 Panel',
   'connWin.home.quickActions': '快捷操作',
   'connWin.home.recentPanels': '最近打开',
+  'connWin.home.backToHome': '连接主页',
   'connWin.home.recentQueries': '历史查询',
   'connWin.home.noRecentQueries': '暂无 SQL 库记录',
   'connWin.home.aiIntegration.title': 'AI 编程助手集成',
@@ -295,6 +302,7 @@ const pack = {
   'docView.filter': '过滤条件',
   'docView.applyFilter': '应用过滤',
   'docView.docCount': '{count} 个文档',
+  'docView.idImmutable': '无法修改文档 ID。',
   'docView.noIdHint': '该文档没有 _id，无法保存',
 } as const;
 export default pack;

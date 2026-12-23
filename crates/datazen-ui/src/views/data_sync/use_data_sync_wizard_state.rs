@@ -70,11 +70,8 @@ pub const WIZARD_STEPS: [WizardStep; 6] = [
 ];
 
 /// `NARROW_WIZARD_STEPS`: the narrow (single-column) layout's three steps.
-pub const NARROW_WIZARD_STEPS: [WizardStep; 3] = [
-    WizardStep::Endpoints,
-    WizardStep::Setup,
-    WizardStep::Result,
-];
+pub const NARROW_WIZARD_STEPS: [WizardStep; 3] =
+    [WizardStep::Endpoints, WizardStep::Setup, WizardStep::Result];
 
 /// The hook's state: the wizard's whole mutable surface.
 #[derive(Clone, Debug, PartialEq)]

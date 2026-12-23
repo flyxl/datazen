@@ -36,10 +36,10 @@
 //!   `inflight.get(key) === request`) is checked by key/value equality; a rebind
 //!   during an await is not representable with synchronous loads.
 
+use rune::time::{SystemTime, UNIX_EPOCH};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use rune::time::{SystemTime, UNIX_EPOCH};
 
 use super::identity::{
     build_editor_relation_key, has_namespace, qualified_name_text, relation_base_name,
@@ -48,11 +48,12 @@ use super::identity::{
 use super::invalidation::SchemaInvalidationBus;
 use super::ordered_map::OrderedMap;
 use super::schema::{
-    schema_to_metadata, EditorMetadataContext, EditorRelationMetadata, EditorRelationRequest,
-    EditorMetadataSnapshot, TableSchema,
+    schema_to_metadata, EditorMetadataContext, EditorMetadataSnapshot, EditorRelationMetadata,
+    EditorRelationRequest, TableSchema,
 };
 use super::session_config::{
-    editor_session_cache_key, resolve_editor_session_config_with, ConfigResolver, EditorSessionConfig,
+    editor_session_cache_key, resolve_editor_session_config_with, ConfigResolver,
+    EditorSessionConfig,
 };
 
 const DEFAULT_ERROR_TTL_MS: i64 = 10_000;
@@ -193,7 +194,11 @@ fn normalize_dialect(dialect_id: &str) -> String {
     }
 }
 
-fn relation_matches_name(dialect_id: &str, identity: &QualifiedRelationId, table_name: &str) -> bool {
+fn relation_matches_name(
+    dialect_id: &str,
+    identity: &QualifiedRelationId,
+    table_name: &str,
+) -> bool {
     qualified_name_text(identity, dialect_id) == table_name
         || relation_base_name(identity, dialect_id) == table_name
 }
@@ -314,7 +319,8 @@ impl CacheInner {
             Some(session) => (session.db_session_id.clone(), session.dialect_id.clone()),
             None => return,
         };
-        let relation_key = build_editor_relation_key(&db_session_id, &request.identity, &dialect_id);
+        let relation_key =
+            build_editor_relation_key(&db_session_id, &request.identity, &dialect_id);
 
         let session = match self.sessions.get(key) {
             Some(session) => session,
@@ -393,12 +399,15 @@ impl CacheInner {
         // Database is mandatory: requeue when the tab context has not arrived.
         if database.is_empty() {
             if let Some(session) = self.sessions.get_mut(key) {
-                session.pending.insert(relation_key.clone(), request.clone());
+                session
+                    .pending
+                    .insert(relation_key.clone(), request.clone());
             }
             return;
         }
         let table = qualified_name_text(&request.identity, dialect_id);
-        let result = (self.load_table_schema)(db_session_id, &table, database, schema_ctx.as_deref());
+        let result =
+            (self.load_table_schema)(db_session_id, &table, database, schema_ctx.as_deref());
         let current = self.is_current(
             key,
             db_session_id,
@@ -430,7 +439,9 @@ impl CacheInner {
             Err(()) => {
                 // No epoch bump: the relation simply stays absent.
                 if let Some(session) = self.sessions.get_mut(key) {
-                    session.errors.insert(relation_key.clone(), ErrorMarker { at: now });
+                    session
+                        .errors
+                        .insert(relation_key.clone(), ErrorMarker { at: now });
                 }
             }
         }
@@ -478,7 +489,9 @@ impl CacheInner {
                 )
             };
             if let Some(session) = self.sessions.get_mut(key) {
-                session.inflight.insert(relation_key.clone(), request.clone());
+                session
+                    .inflight
+                    .insert(relation_key.clone(), request.clone());
             }
             self.load_one(key, &relation_key, &request, &captured);
             // React's `.finally`: drop the inflight marker if this request is
@@ -680,13 +693,14 @@ impl MetadataCache {
         }));
         if let Some(bus) = invalidation_bus {
             let handle = Rc::clone(&inner);
-            bus.borrow_mut().subscribe(Box::new(move |db_session_id, table_name| {
-                {
-                    let mut cell = handle.borrow_mut();
-                    cell.relation_matches_name_target(db_session_id, table_name);
-                }
-                drain_notifications(&handle);
-            }));
+            bus.borrow_mut()
+                .subscribe(Box::new(move |db_session_id, table_name| {
+                    {
+                        let mut cell = handle.borrow_mut();
+                        cell.relation_matches_name_target(db_session_id, table_name);
+                    }
+                    drain_notifications(&handle);
+                }));
         }
         Self { inner }
     }

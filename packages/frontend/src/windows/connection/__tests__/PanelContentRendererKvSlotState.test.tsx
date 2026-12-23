@@ -34,7 +34,7 @@ vi.mock('../../../lib/databaseTypes', () => ({
 
 /** The connection view is the only thing the KV branch renders. */
 vi.mock('../../../lib/connectionViews', () => ({
-  getConnectionView: (): ComponentType<Record<string, unknown>> =>
+  getConnectionView: (mode: string): ComponentType<Record<string, unknown>> =>
     function MockKvView(props) {
       const state = props.kvSlotState as KvSlotState | undefined;
       receivedState.current = state;
@@ -42,6 +42,9 @@ vi.mock('../../../lib/connectionViews', () => ({
         <div
           data-testid="mock-kv-view"
           data-session={String(props.dbSessionId)}
+          data-mode={mode}
+          data-database={String(props.initialDatabase ?? '')}
+          data-collection={String(props.initialCollection ?? '')}
           data-has-state={state ? 'yes' : 'no'}
           data-selected-key={state?.getSelectedKey() ?? ''}
           data-dirty={String(state?.getDirty() ?? false)}
@@ -119,12 +122,12 @@ const KV_META: DatabaseTypeMeta = {
   databaseFieldType: 'name',
 };
 
-function renderRenderer(kvSlotState?: KvSlotState) {
+function renderRenderer(kvSlotState?: KvSlotState, activePanel = KV_PANEL) {
   return render(
     <PanelContentRenderer
-      activePanel={KV_PANEL}
+      activePanel={activePanel}
+      focusedPaneId="main"
       currentDatabase="db7"
-      lastTableSchema={null}
       onSetSubTab={vi.fn()}
       onExitStructureEditing={vi.fn()}
       onEditTableStructure={vi.fn()}
@@ -173,4 +176,28 @@ describe('[tester] PanelContentRenderer KV state relay', () => {
     const view = screen.getByTestId('mock-kv-view');
     expect(view.getAttribute('data-has-state')).toBe('no');
   });
+});
+
+it('opens a document collection using its panel database and collection without the KV relay', () => {
+  registry.mongodb = { ...KV_META, isKeyValue: false, connectionView: 'document' };
+  const panel: Panel = {
+    id: 'document-collection',
+    type: 'table',
+    connectionId: 'cfg-document',
+    dbSessionId: 'document-session',
+    connectionName: 'MongoDB',
+    databaseType: 'mongodb' as Panel['databaseType'],
+    database: 'sales',
+    tableName: 'orders',
+    tableSchema: null,
+    subTab: 'data',
+  };
+  renderRenderer(undefined, panel);
+
+  const view = screen.getByTestId('mock-kv-view');
+  expect(view).toHaveAttribute('data-mode', 'document');
+  expect(view).toHaveAttribute('data-session', 'document-session');
+  expect(view).toHaveAttribute('data-database', 'sales');
+  expect(view).toHaveAttribute('data-collection', 'orders');
+  expect(view).toHaveAttribute('data-has-state', 'no');
 });

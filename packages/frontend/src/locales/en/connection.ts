@@ -90,6 +90,10 @@ const pack = {
   'newConn.databaseIndex': 'Database index',
   'newConn.username': 'Username',
   'newConn.password': 'Password',
+  'newConn.nativeFinishWorkBeforeSaving':
+    'Finish running work and save or close your drafts before updating this connection.',
+  'newConn.nativeClearSavedPassword': 'Clear saved database password when blank',
+  'newConn.nativeClearSavedPasswordHint': 'Leave unchecked to keep the saved database password.',
   'newConn.clearStoredCredentials': 'Clear saved credentials left blank',
   'newConn.clearStoredCredentialsHint':
     'Blank fields keep their saved values unless this is checked.',
@@ -180,9 +184,15 @@ const pack = {
   'newConn.nativeProbeMissingAddress': 'Host or address is required.',
   'newConn.nativeProbeInvalidAddress': 'Use host or host:port with a numeric port.',
   'newConn.nativeProbeUnavailable': 'Connection testing is unavailable for this database type.',
-  'newConn.nativeProbeTunnelUnavailable': 'Testing through an SSH tunnel is not yet available.',
-  'newConn.nativeProbeAuthenticationFailed': 'Authentication failed. Check the username and password.',
-  'newConn.nativeProbeCannotConnect': 'Could not connect. Check the address and that the server is running.',
+  'newConn.nativeProbeTunnelUnavailable':
+    'Could not use the configured tunnel. Check the saved preset and its credentials.',
+  'newConn.nativeInlineTunnelInvalid': 'Complete the inline tunnel settings before saving.',
+  'newConn.nativeProbeCredentialsChanged':
+    'The connection target or access scope changed. Re-enter credentials for the new target.',
+  'newConn.nativeProbeAuthenticationFailed':
+    'Authentication failed. Check the username and password.',
+  'newConn.nativeProbeCannotConnect':
+    'Could not connect. Check the address and that the server is running.',
   'newConn.nativeProbeTimedOut': 'The connection test timed out.',
   'newConn.required': 'This field is required',
   'sqlserver.applicationName': 'Application Name',
@@ -273,6 +283,7 @@ const pack = {
   'connWin.home.subtitle': 'Pick a quick action or reopen a recent panel',
   'connWin.home.quickActions': 'Quick Actions',
   'connWin.home.recentPanels': 'Recent Panels',
+  'connWin.home.backToHome': 'Connection home',
   'connWin.home.recentQueries': 'Query History',
   'connWin.home.noRecentQueries': 'No query history records yet',
   'connWin.home.aiIntegration.title': 'AI Coding Assistant Integration',
@@ -314,6 +325,7 @@ const pack = {
   'docView.filter': 'Filter',
   'docView.applyFilter': 'Apply filter',
   'docView.docCount': '{count} document(s)',
+  'docView.idImmutable': 'The document ID cannot be changed.',
   'docView.noIdHint': 'This document has no _id, so it cannot be saved',
 } as const;
 export default pack;

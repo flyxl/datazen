@@ -10,6 +10,7 @@ import {
   withSafeModeOff,
   type QueryResultPayload,
 } from '../helpers.js';
+import { captureDataTransferTerminalParity } from './journeys/dataTransferTerminalParity.js';
 
 /**
  * Data Transfer P5 Job chain, end to end (DTJ-001~DTJ-003).
@@ -39,6 +40,9 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
   const BULK_TABLE = `xfer_bulk_${STAMP}`;
   const BULK_SLOW_FN = `xfer_bulk_slow_${STAMP}`;
   const BULK_ROWS = 30000;
+  /** Small isolated cancel fixture, paired with the Native two-row cancellation journey. */
+  const CANCEL_TABLE = `xfer_cancel_${STAMP}`;
+  const CANCEL_SLOW_FN = `xfer_cancel_slow_${STAMP}`;
   const ROWS_SELECTOR = '[data-testid="data-transfer-table-row"]';
 
   /** Receipt identity of the Job DTJ-001 spent, handed to DTJ-002. */
@@ -83,11 +87,47 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
     }
   }
 
+  /** Row count of `table` in the source database, read independently after apply. */
+  async function sourceRowCount(table: string): Promise<number> {
+    const session = (await invokeBackend<string>('connect', { connectionId: SRC_ID })) ?? '';
+    expect(session).toBeTruthy();
+    try {
+      const rows = await invokeBackend<QueryResultPayload>('execute_query', {
+        dbSessionId: session,
+        sql: `SELECT count(*)::int AS c FROM ${table}`,
+      });
+      return Number(queryScalar(rows, 'c'));
+    } finally {
+      await disconnectBackend(session);
+    }
+  }
+
+  /** Observe the target-side trigger while PostgreSQL is holding the apply in flight. */
+  async function targetSleepWaitCount(table: string): Promise<number> {
+    const session = (await invokeBackend<string>('connect', { connectionId: TGT_ID })) ?? '';
+    expect(session).toBeTruthy();
+    try {
+      const rows = await invokeBackend<QueryResultPayload>('execute_query', {
+        dbSessionId: session,
+        sql: `SELECT count(*)::int AS c FROM pg_stat_activity WHERE datname = 'datazen_sync_tgt' AND wait_event_type = 'Timeout' AND wait_event = 'PgSleep' AND query LIKE '%${table}%'`,
+      });
+      return Number(queryScalar(rows, 'c'));
+    } finally {
+      await disconnectBackend(session);
+    }
+  }
+
   type E2eJobView = {
     jobId: string;
     state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
     cancelRequested: boolean;
-    progress: { read: number | string; converted: number | string; committed: number | string };
+    progress: {
+      read: number | string;
+      converted: number | string;
+      attempted: number | string;
+      committed: number | string;
+      unknown: number | string;
+    };
   };
 
   async function readJob(jobId: string): Promise<E2eJobView> {
@@ -348,6 +388,8 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
         await dropTable(tgtSession, JOB_TABLE);
         await dropTable(srcSession, BULK_TABLE);
         await dropTable(tgtSession, BULK_TABLE);
+        await dropTable(srcSession, CANCEL_TABLE);
+        await dropTable(tgtSession, CANCEL_TABLE);
 
         await invokeBackend('execute_query', {
           dbSessionId: srcSession,
@@ -378,11 +420,32 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
         });
         await invokeBackend('execute_query', {
           dbSessionId: tgtSession,
-          sql: `CREATE FUNCTION ${BULK_SLOW_FN}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.001); RETURN NEW; END $$`,
+          sql: `CREATE FUNCTION ${BULK_SLOW_FN}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id = 1 THEN PERFORM pg_sleep(8); ELSE PERFORM pg_sleep(0.001); END IF; RETURN NEW; END $$`,
         });
         await invokeBackend('execute_query', {
           dbSessionId: tgtSession,
           sql: `CREATE TRIGGER ${BULK_SLOW_FN}_trigger BEFORE INSERT ON ${BULK_TABLE} FOR EACH ROW EXECUTE FUNCTION ${BULK_SLOW_FN}()`,
+        });
+
+        await invokeBackend('execute_query', {
+          dbSessionId: srcSession,
+          sql: `CREATE TABLE ${CANCEL_TABLE} (id int PRIMARY KEY, qty int)`,
+        });
+        await invokeBackend('execute_query', {
+          dbSessionId: srcSession,
+          sql: `INSERT INTO ${CANCEL_TABLE} VALUES (1, 2), (2, 4)`,
+        });
+        await invokeBackend('execute_query', {
+          dbSessionId: tgtSession,
+          sql: `CREATE TABLE ${CANCEL_TABLE} (id int PRIMARY KEY, qty int)`,
+        });
+        await invokeBackend('execute_query', {
+          dbSessionId: tgtSession,
+          sql: `CREATE FUNCTION ${CANCEL_SLOW_FN}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id = 1 THEN PERFORM pg_sleep(8); END IF; RETURN NEW; END $$`,
+        });
+        await invokeBackend('execute_query', {
+          dbSessionId: tgtSession,
+          sql: `CREATE TRIGGER ${CANCEL_SLOW_FN}_trigger BEFORE INSERT ON ${CANCEL_TABLE} FOR EACH ROW EXECUTE FUNCTION ${CANCEL_SLOW_FN}()`,
         });
       });
     } finally {
@@ -401,11 +464,13 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
         await withSafeModeOff(async () => {
           await dropTable(srcSession, JOB_TABLE);
           await dropTable(srcSession, BULK_TABLE);
+          await dropTable(srcSession, CANCEL_TABLE);
           await dropTable(tgtSession, JOB_TABLE);
           await dropTable(tgtSession, BULK_TABLE);
+          await dropTable(tgtSession, CANCEL_TABLE);
           await invokeBackend('execute_query', {
             dbSessionId: tgtSession,
-            sql: `DROP FUNCTION IF EXISTS ${BULK_SLOW_FN}()`,
+            sql: `DROP FUNCTION IF EXISTS ${BULK_SLOW_FN}(), ${CANCEL_SLOW_FN}()`,
           });
         });
       } finally {
@@ -617,12 +682,13 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
   });
 
   it('DTJ-003: apply 执行中向真实 apply Job 记录取消意图并等待终态', async () => {
+    const untouchedJobTableRows = await targetRowCount(JOB_TABLE);
     const targetSession = await invokeBackend<string>('connect', { connectionId: TGT_ID });
     try {
       await withSafeModeOff(() =>
         invokeBackend('execute_query', {
           dbSessionId: targetSession,
-          sql: `TRUNCATE TABLE ${BULK_TABLE}`,
+          sql: `TRUNCATE TABLE ${CANCEL_TABLE}`,
         }),
       );
     } finally {
@@ -630,7 +696,8 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
     }
 
     await openDataTransferWindow();
-    await driveToPreview(BULK_TABLE, BULK_TABLE, 'dtj3');
+    await browser.setWindowSize(1000, 720);
+    await driveToPreview(CANCEL_TABLE, CANCEL_TABLE, 'dtj3');
 
     const execute = await $('[data-testid="data-transfer-execute"]');
     await execute.waitForClickable({ timeout: 20000 });
@@ -645,6 +712,12 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
       timeout: 30000,
       interval: 200,
       timeoutMsg: 'apply never reached running state before cancel',
+    });
+
+    await browser.waitUntil(async () => (await targetSleepWaitCount(CANCEL_TABLE)) > 0, {
+      timeout: 30000,
+      interval: 100,
+      timeoutMsg: 'target trigger never entered pg_sleep before cancel',
     });
 
     const cancel = await $('[data-testid="data-transfer-cancel"]');
@@ -667,12 +740,19 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
     const terminalJob = await waitForTerminalJob(applyJobId ?? '');
     expect(terminalJob.cancelRequested).toBe(true);
     expect(terminalJob.state).toBe('cancelled');
+    // The PG trigger proves the target write was active, and the durable report
+    // should preserve the attempted batch while confirming that none committed.
+    expect(Number(terminalJob.progress.read)).toBeGreaterThan(0);
+    expect(Number(terminalJob.progress.converted)).toBeGreaterThan(0);
+    expect(Number(terminalJob.progress.attempted)).toBeGreaterThan(0);
+    expect(Number(terminalJob.progress.committed)).toBe(0);
     const result = await $('[data-testid="data-transfer-result"]');
     await result.waitForDisplayed({ timeout: 180000 });
     expect(await result.getAttribute('data-completed')).toBe('false');
     const verdict = await $('[data-testid="data-transfer-job-verdict"]');
     await verdict.waitForDisplayed({ timeout: 10000 });
     expect(await verdict.getAttribute('data-cancel-disposition')).not.toBe('none');
+    expect(await verdict.getAttribute('data-cancel-disposition')).toBe('notStarted');
 
     // Once settled the step moves on: the cancel affordance is gone and the
     // only legal next action is a fresh review (there is no resume token).
@@ -682,9 +762,25 @@ describe('数据传输 Job 闭环 (DTJ)', () => {
     expect(await rereview.getAttribute('data-blocked')).toBe('false');
     expect(await rereview.isEnabled()).toBe(true);
 
-    expect(await targetRowCount(BULK_TABLE)).toBeLessThan(BULK_ROWS);
-    // The other fixture was deselected in this run, so it must be untouched.
-    expect(await targetRowCount(JOB_TABLE)).toBe(3);
+    const geometry = await captureDataTransferTerminalParity(browser, 'react-transfer-cancel');
+    expect(geometry.viewport).toEqual([1000, 720]);
+    const resultTop = geometry.result?.[1];
+    expect(geometry.result?.[0]).toBe(188);
+    expect(geometry.result?.[2]).toBe(624);
+    expect(geometry.result?.[3]).toBe(296);
+    expect(geometry.verdict).toEqual(geometry.result);
+    expect(resultTop).toBeGreaterThanOrEqual(121);
+    expect(geometry.status).toEqual([213, (resultTop ?? 0) + 25, 574, 24]);
+    expect(geometry.cancel).not.toBeNull();
+    expect(geometry.progress).not.toBeNull();
+    expect(geometry.rows).not.toBeNull();
+    expect(geometry.window).toEqual([0, 0, 1000, 720]);
+
+    expect(await targetRowCount(CANCEL_TABLE)).toBe(0);
+    expect(await sourceRowCount(CANCEL_TABLE)).toBe(2);
+    // DTJ-001 may have populated this table in a full-suite run; cancellation
+    // must leave whichever starting state this isolated case received intact.
+    expect(await targetRowCount(JOB_TABLE)).toBe(untouchedJobTableRows);
     await captureJourneyStep('dtj3-settled');
 
     await closeExtraWindows(mainWindow);

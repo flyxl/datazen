@@ -94,14 +94,28 @@ struct Operation {
 }
 
 impl Operation {
-    fn new(kind: OpKind, call: Option<CommandCall>, desired: Option<NamespaceTarget>, mode: CloseMode) -> Self {
+    fn new(
+        kind: OpKind,
+        call: Option<CommandCall>,
+        desired: Option<NamespaceTarget>,
+        mode: CloseMode,
+    ) -> Self {
         let phase = match kind {
             OpKind::Execute | OpKind::SetContext => Phase::NeedSession,
             // Both await any in-flight `opening` first; close then acts on the
             // current session, openNew guards/clears it before reopening.
             OpKind::Close | OpKind::OpenNew => Phase::WaitOpening,
         };
-        Self { kind, phase, call_id: 0, session: None, call, desired, mode, previous_handle: None }
+        Self {
+            kind,
+            phase,
+            call_id: 0,
+            session: None,
+            call,
+            desired,
+            mode,
+            previous_handle: None,
+        }
     }
 }
 
@@ -260,7 +274,11 @@ impl EditorSessionController {
     }
 
     /// `acceptSessionError` — only the three session codes are consumed.
-    fn accept_session_error(&mut self, error: &SessionError, handle: Option<&SessionHandle>) -> bool {
+    fn accept_session_error(
+        &mut self,
+        error: &SessionError,
+        handle: Option<&SessionHandle>,
+    ) -> bool {
         if !error.code.is_session_error() {
             return false;
         }
@@ -303,7 +321,11 @@ impl EditorSessionController {
 
     fn start_open(&mut self, resume_op: bool) -> Vec<SessionEffect> {
         let (call_id, effects) = self.token_effects("openSession");
-        self.opening = Some(Opening { call_id, phase: OpenPhase::AwaitToken, resume_op });
+        self.opening = Some(Opening {
+            call_id,
+            phase: OpenPhase::AwaitToken,
+            resume_op,
+        });
         effects
     }
 
@@ -314,10 +336,15 @@ impl EditorSessionController {
         self.ensure_session_internal(false)
     }
 
-    fn ensure_session_internal(&mut self, resume_op: bool) -> Result<Vec<SessionEffect>, SessionError> {
+    fn ensure_session_internal(
+        &mut self,
+        resume_op: bool,
+    ) -> Result<Vec<SessionEffect>, SessionError> {
         if let Some(session) = self.session.as_ref() {
             if session.state.refuses_reuse() {
-                return Err(SessionError::session_lost("Explicitly open a new session to continue."));
+                return Err(SessionError::session_lost(
+                    "Explicitly open a new session to continue.",
+                ));
             }
             return Ok(Vec::new());
         }
@@ -386,7 +413,10 @@ impl EditorSessionController {
                         Some(session) => session.handle.clone(),
                         None => return self.advance_queue(),
                     };
-                    let mode = self.current.as_ref().map_or(CloseMode::RequireNoTransaction, |op| op.mode);
+                    let mode = self
+                        .current
+                        .as_ref()
+                        .map_or(CloseMode::RequireNoTransaction, |op| op.mode);
                     let id = self.alloc_call_id();
                     if let Some(op) = self.current.as_mut() {
                         op.phase = Phase::Call;
@@ -455,13 +485,23 @@ impl EditorSessionController {
     /// `execute(call)` — serialized, captured expected revision.
     #[allow(dead_code)] // public command; remove with the controller-driven view.
     pub fn execute(&mut self, call: CommandCall) -> Vec<SessionEffect> {
-        self.enqueue(Operation::new(OpKind::Execute, Some(call), None, CloseMode::RequireNoTransaction))
+        self.enqueue(Operation::new(
+            OpKind::Execute,
+            Some(call),
+            None,
+            CloseMode::RequireNoTransaction,
+        ))
     }
 
     /// `setContext(desired)` — two-phase with revision.
     #[allow(dead_code)] // public command; remove with the controller-driven view.
     pub fn set_context(&mut self, desired: NamespaceTarget) -> Vec<SessionEffect> {
-        self.enqueue(Operation::new(OpKind::SetContext, None, Some(desired), CloseMode::RequireNoTransaction))
+        self.enqueue(Operation::new(
+            OpKind::SetContext,
+            None,
+            Some(desired),
+            CloseMode::RequireNoTransaction,
+        ))
     }
 
     /// `close(mode)` — serialized; awaits an in-flight open first.
@@ -473,7 +513,12 @@ impl EditorSessionController {
     /// `openNewSession()` — serialized replacement.
     #[allow(dead_code)] // public command; remove with the controller-driven view.
     pub fn open_new_session(&mut self) -> Vec<SessionEffect> {
-        self.enqueue(Operation::new(OpKind::OpenNew, None, None, CloseMode::RequireNoTransaction))
+        self.enqueue(Operation::new(
+            OpKind::OpenNew,
+            None,
+            None,
+            CloseMode::RequireNoTransaction,
+        ))
     }
 
     /// `getExecution(executionId)` — captures the handle before the call.
@@ -481,8 +526,12 @@ impl EditorSessionController {
     pub fn get_execution(&mut self, execution_id: String) -> Vec<SessionEffect> {
         let handle = self.session.as_ref().map(|session| session.handle.clone());
         let id = self.alloc_call_id();
-        self.pending_public.insert(id, PublicCall::GetExecution { handle });
-        vec![SessionEffect::GetExecution { call_id: id, execution_id }]
+        self.pending_public
+            .insert(id, PublicCall::GetExecution { handle });
+        vec![SessionEffect::GetExecution {
+            call_id: id,
+            execution_id,
+        }]
     }
 
     /// `refresh()` — captures the handle, then `acceptSession`.
@@ -492,8 +541,16 @@ impl EditorSessionController {
             return Vec::new();
         };
         let id = self.alloc_call_id();
-        self.pending_public.insert(id, PublicCall::GetSession { handle: handle.clone() });
-        vec![SessionEffect::GetSession { call_id: id, handle }]
+        self.pending_public.insert(
+            id,
+            PublicCall::GetSession {
+                handle: handle.clone(),
+            },
+        );
+        vec![SessionEffect::GetSession {
+            call_id: id,
+            handle,
+        }]
     }
 
     /// `detach()` — only when both session and attachment token exist.
@@ -505,7 +562,11 @@ impl EditorSessionController {
         };
         let id = self.alloc_call_id();
         self.pending_public.insert(id, PublicCall::Detach);
-        vec![SessionEffect::Detach { call_id: id, handle, token }]
+        vec![SessionEffect::Detach {
+            call_id: id,
+            handle,
+            token,
+        }]
     }
 
     /// `attach()` — only when both session and attachment token exist.
@@ -517,17 +578,26 @@ impl EditorSessionController {
         };
         let id = self.alloc_call_id();
         self.pending_public.insert(id, PublicCall::Attach);
-        vec![SessionEffect::Attach { call_id: id, handle, token }]
+        vec![SessionEffect::Attach {
+            call_id: id,
+            handle,
+            token,
+        }]
     }
 
     /// `cancel()` — token first, then the cancel call with the captured id.
     #[allow(dead_code)] // public command; remove with the controller-driven view.
     pub fn cancel(&mut self) -> Vec<SessionEffect> {
-        let Some(execution_id) = self.execution.as_ref().map(|execution| execution.execution_id.clone()) else {
+        let Some(execution_id) = self
+            .execution
+            .as_ref()
+            .map(|execution| execution.execution_id.clone())
+        else {
             return Vec::new();
         };
         let (id, effects) = self.token_effects("cancelExecution");
-        self.pending_public.insert(id, PublicCall::CancelAwaitToken { execution_id });
+        self.pending_public
+            .insert(id, PublicCall::CancelAwaitToken { execution_id });
         effects
     }
 
@@ -557,7 +627,9 @@ impl EditorSessionController {
             return Vec::new();
         }
         self.page_closer_armed = false;
-        vec![SessionEffect::UnregisterPageCloser { controller_id: self.id }]
+        vec![SessionEffect::UnregisterPageCloser {
+            controller_id: self.id,
+        }]
     }
 
     /// `clone(owner)` — rejects a second editor with the same pane id. `id` is
@@ -569,7 +641,6 @@ impl EditorSessionController {
         }
         Ok(Self::new(id, self.latest_target.clone(), owner))
     }
-
 }
 
 #[path = "editor_session_results.rs"]

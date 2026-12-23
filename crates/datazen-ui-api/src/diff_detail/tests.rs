@@ -24,7 +24,11 @@ fn table(rows: Vec<DataSyncRowChange>) -> DataSyncTableResult {
 }
 
 fn options() -> SyncOptions {
-    SyncOptions { insert: true, update: true, delete: true }
+    SyncOptions {
+        insert: true,
+        update: true,
+        delete: true,
+    }
 }
 
 #[test]
@@ -90,8 +94,16 @@ fn local_page_count_safe_page_and_slice() {
     let t = table(rows.clone());
     assert_eq!(page_count(&t, &rows, 2), 3, "ceil(5/2)");
     assert_eq!(page_count(&t, &rows, 500), 1);
-    assert_eq!(page_count(&DataSyncTableResult::default(), &[], 2), 1, "never zero");
-    assert_eq!(safe_page(&t, 9, 4, 3), 2, "local page clamps to the last page");
+    assert_eq!(
+        page_count(&DataSyncTableResult::default(), &[], 2),
+        1,
+        "never zero"
+    );
+    assert_eq!(
+        safe_page(&t, 9, 4, 3),
+        2,
+        "local page clamps to the last page"
+    );
 
     let first = page_rows(&t, &rows, 0, 2);
     let last = page_rows(&t, &rows, 2, 2);
@@ -110,9 +122,17 @@ fn server_page_count_uses_row_count_and_keeps_all_rows() {
     t.row_count = Some(101);
     assert_eq!(page_count(&t, &rows, 2), 5, "ceil(101/25)");
     assert_eq!(safe_page(&t, 9, 3, 5), 3, "server page is used verbatim");
-    assert_eq!(page_rows(&t, &rows, 3, 2).len(), 1, "server paging does not slice locally");
+    assert_eq!(
+        page_rows(&t, &rows, 3, 2).len(),
+        1,
+        "server paging does not slice locally"
+    );
     t.row_count = None;
-    assert_eq!(page_count(&t, &rows, 2), 1, "falls back to the loaded diff rows");
+    assert_eq!(
+        page_count(&t, &rows, 2),
+        1,
+        "falls back to the loaded diff rows"
+    );
 }
 
 #[test]
@@ -128,16 +148,25 @@ fn max_cols_empty_state_and_footer_predicates() {
     assert!(is_empty_state(&[], &t, false));
     let mut server = t.clone();
     server.page_size = Some(10);
-    assert!(!is_empty_state(&[], &server, true), "a server page may still have a next page");
+    assert!(
+        !is_empty_state(&[], &server, true),
+        "a server page may still have a next page"
+    );
     assert!(is_empty_state(&[], &server, false));
     assert!(footer_visible(1, &t) == false);
     assert!(footer_visible(2, &t));
-    assert!(footer_visible(1, &server), "server paging always shows the footer");
+    assert!(
+        footer_visible(1, &server),
+        "server paging always shows the footer"
+    );
     assert!(prev_disabled(&t, false, 0));
     assert!(!prev_disabled(&t, false, 1));
     assert!(next_disabled(&t, false, false, 2, 3));
     assert!(next_disabled(&server, false, false, 0, 5));
-    assert!(next_disabled(&server, true, true, 0, 5), "page loading disables the next button");
+    assert!(
+        next_disabled(&server, true, true, 0, 5),
+        "page loading disables the next button"
+    );
 }
 
 #[test]
@@ -151,7 +180,10 @@ fn toggle_row_targets_the_full_row_by_key() {
     let next = toggle_row(&rows, &page, 1, true).expect("a match");
     assert!(next[1].selected);
     assert!(!next[0].selected);
-    assert!(toggle_row(&rows, &page, 9, true).is_none(), "an out-of-page index is ignored");
+    assert!(
+        toggle_row(&rows, &page, 9, true).is_none(),
+        "an out-of-page index is ignored"
+    );
     assert!(toggle_row(&rows, &[], 0, true).is_none());
 }
 
@@ -168,7 +200,10 @@ fn select_all_and_clear_all_respect_operation_allowed() {
     let selected = select_all_op(&rows, DataSyncOperation::Insert, &opt);
     assert!(selected[0].selected);
     let cleared = select_all_op(&rows, DataSyncOperation::Delete, &opt);
-    assert!(!cleared[2].selected, "a disallowed operation cannot be selected");
+    assert!(
+        !cleared[2].selected,
+        "a disallowed operation cannot be selected"
+    );
     assert!(cleared[1].selected, "other operations are untouched");
     let cleared = clear_all_op(&rows, DataSyncOperation::Update);
     assert!(!cleared[1].selected);
@@ -185,7 +220,10 @@ fn row_selectable_follows_operation_and_options() {
     assert!(row_selectable(&delete, &opt));
     assert!(!row_selectable(&unchanged, &opt));
     opt.delete = false;
-    assert!(!row_selectable(&delete, &opt), "DELETE needs the delete option");
+    assert!(
+        !row_selectable(&delete, &opt),
+        "DELETE needs the delete option"
+    );
 }
 
 #[test]
@@ -200,23 +238,51 @@ fn key_label_changed_flag_and_cell_views() {
     assert!(!is_changed(&changed, &t, 1));
     assert_eq!(
         cell_view(&changed, &t, 0),
-        CellView::Update { source: "old".to_owned(), target: "new".to_owned(), changed: true }
+        CellView::Update {
+            source: "old".to_owned(),
+            target: "new".to_owned(),
+            changed: true
+        }
     );
     assert_eq!(
         cell_view(&changed, &t, 1),
-        CellView::Update { source: "same".to_owned(), target: "same".to_owned(), changed: false }
+        CellView::Update {
+            source: "same".to_owned(),
+            target: "same".to_owned(),
+            changed: false
+        }
     );
 
     let mut insert = row(DataSyncOperation::Insert, vec![json!(1)], false);
     insert.source_row = Some(vec![Some(json!("new"))]);
-    assert_eq!(cell_view(&insert, &t, 0), CellView::Insert { text: "new".to_owned() });
+    assert_eq!(
+        cell_view(&insert, &t, 0),
+        CellView::Insert {
+            text: "new".to_owned()
+        }
+    );
     let mut delete = row(DataSyncOperation::Delete, vec![json!(1)], false);
     delete.target_row = Some(vec![Some(json!("old"))]);
-    assert_eq!(cell_view(&delete, &t, 0), CellView::Delete { text: "old".to_owned() });
+    assert_eq!(
+        cell_view(&delete, &t, 0),
+        CellView::Delete {
+            text: "old".to_owned()
+        }
+    );
     let mut missing = row(DataSyncOperation::Insert, vec![json!(1)], false);
     missing.source_row = Some(vec![None]);
-    assert_eq!(cell_view(&missing, &t, 0), CellView::Insert { text: "NULL".to_owned() });
-    assert_eq!(cell_view(&insert, &t, 9), CellView::Insert { text: "NULL".to_owned() });
+    assert_eq!(
+        cell_view(&missing, &t, 0),
+        CellView::Insert {
+            text: "NULL".to_owned()
+        }
+    );
+    assert_eq!(
+        cell_view(&insert, &t, 9),
+        CellView::Insert {
+            text: "NULL".to_owned()
+        }
+    );
 }
 
 #[test]

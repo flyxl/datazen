@@ -89,7 +89,11 @@ pub fn is_updater_supported(channel: UpdateChannel) -> bool {
 /// `normalizeSku(value)`: trim, lowercase, strip the leading dashes
 /// so `all` and `-all` compare equal.
 pub fn normalize_sku(value: &str) -> String {
-    value.trim().to_lowercase().trim_start_matches('-').to_owned()
+    value
+        .trim()
+        .to_lowercase()
+        .trim_start_matches('-')
+        .to_owned()
 }
 
 /// `readManifestVariant(rawJson)`: the manifest's top-level
@@ -199,7 +203,10 @@ mod tests {
 
     #[test]
     fn the_manifest_variant_read_collapses_the_junk() {
-        assert_eq!(read_manifest_variant(&json!({"variant": "all"})), Some("all".to_owned()));
+        assert_eq!(
+            read_manifest_variant(&json!({"variant": "all"})),
+            Some("all".to_owned())
+        );
         assert_eq!(read_manifest_variant(&json!({"variant": "  "})), None);
         assert_eq!(read_manifest_variant(&json!({"variant": 7})), None);
         assert_eq!(read_manifest_variant(&json!({})), None);
@@ -210,9 +217,15 @@ mod tests {
     fn the_manifest_defence_splits_on_the_grandfather_rule() {
         // A matching variant belongs.
         assert!(manifest_belongs_to_build(&json!({"variant": "all"}), "all"));
-        assert!(manifest_belongs_to_build(&json!({"variant": "-All"}), "all"));
+        assert!(manifest_belongs_to_build(
+            &json!({"variant": "-All"}),
+            "all"
+        ));
         // Another SKU's manifest does not.
-        assert!(!manifest_belongs_to_build(&json!({"variant": "akulaku"}), "all"));
+        assert!(!manifest_belongs_to_build(
+            &json!({"variant": "akulaku"}),
+            "all"
+        ));
         // A manifest with no variant is Basic's — and only Basic's.
         assert!(manifest_belongs_to_build(&json!({}), "basic"));
         assert!(!manifest_belongs_to_build(&json!({}), "all"));

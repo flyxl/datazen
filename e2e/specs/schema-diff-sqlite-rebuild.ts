@@ -1,6 +1,7 @@
 /** SQLite-only Schema Diff journey using two disposable file databases. */
 import { expect, browser, $ } from '@wdio/globals';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
@@ -18,16 +19,17 @@ import {
 
 type SqliteFile = {
   exec(sql: string): void;
-  prepare(sql: string): { get(): Record<string, unknown> | undefined };
+  prepare(sql: string): {
+    all(): Array<Record<string, unknown>>;
+    get(): Record<string, unknown> | undefined;
+  };
   close(): void;
 };
 const Sqlite = createRequire(import.meta.url)('better-sqlite3') as new (file: string) => SqliteFile;
 
 describe('[tester] SQLite Schema Diff rebuild', () => {
   const stamp = Date.now().toString(36);
-  const directory = fs.mkdtempSync(
-    path.join(process.cwd(), 'e2e', '.app-data', 'datazen-sqlite-rebuild-wdio-'),
-  );
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'datazen-sqlite-rebuild-wdio-'));
   const sourceFile = path.join(directory, 'source.sqlite');
   const targetFile = path.join(directory, 'target.sqlite');
   const sourceId = `sqlite_rebuild_source_${stamp}`;
@@ -36,6 +38,7 @@ describe('[tester] SQLite Schema Diff rebuild', () => {
   const targetName = `SQLite Rebuild Target ${stamp}`;
   const table = `rebuild_${stamp}`;
   const staleTable = `stale_rebuild_${stamp}`;
+  const rollbackTable = `rollback_${stamp}`;
   let mainWindow: string;
 
   before(async () => {
@@ -49,6 +52,13 @@ describe('[tester] SQLite Schema Diff rebuild', () => {
       source.exec(`CREATE TABLE ${staleTable} (id INTEGER PRIMARY KEY, value BLOB NOT NULL)`);
       target.exec(`CREATE TABLE ${staleTable} (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`);
       target.exec(`INSERT INTO ${staleTable} (id, value) VALUES (9, 'unchanged')`);
+      source.exec(`CREATE TABLE ${rollbackTable} (id INTEGER PRIMARY KEY, label TEXT, note TEXT)`);
+      source.exec(`CREATE UNIQUE INDEX ${rollbackTable}_label_unique ON ${rollbackTable}(label)`);
+      source.exec(
+        `INSERT INTO ${rollbackTable} (id, label, note) VALUES (3, 'source', 'expected')`,
+      );
+      target.exec(`CREATE TABLE ${rollbackTable} (id INTEGER PRIMARY KEY, label TEXT)`);
+      target.exec(`INSERT INTO ${rollbackTable} (id, label) VALUES (1, 'keep'), (2, 'keep')`);
     } finally {
       source.close();
       target.close();
@@ -151,6 +161,82 @@ describe('[tester] SQLite Schema Diff rebuild', () => {
       expect(String(schema?.sql)).toMatch(/drift\s+TEXT/i);
     } finally {
       unchangedTarget.close();
+    }
+  });
+
+  it('rolls back a failed SQLite deploy without changing either file schema or rows', async () => {
+    const source = new Sqlite(sourceFile);
+    const target = new Sqlite(targetFile);
+    let sourceBefore: Array<Record<string, unknown>> = [];
+    let targetBefore: Array<Record<string, unknown>> = [];
+    try {
+      sourceBefore = source.prepare(`SELECT * FROM ${rollbackTable} ORDER BY id`).all();
+      targetBefore = target.prepare(`SELECT * FROM ${rollbackTable} ORDER BY id`).all();
+    } finally {
+      source.close();
+      target.close();
+    }
+
+    await openSchemaDiffWindow();
+    await selectSchemaDiffEndpoints(sourceName, targetName);
+    await setSchemaDiffTables(rollbackTable);
+    await clickSchemaDiffCompare();
+    await clickSchemaDiffGeneratePlan();
+    const plan = await $('[data-testid="schema-diff-plan-panel"]').getText();
+    expect(plan).toContain(`${rollbackTable}_label_unique`);
+    await advanceSchemaDiffToReview();
+
+    const beforeDeploy = new Sqlite(targetFile);
+    try {
+      expect(
+        beforeDeploy
+          .prepare(`PRAGMA table_info("${rollbackTable}")`)
+          .all()
+          .map((row) => row.name),
+      ).toEqual(['id', 'label']);
+      expect(beforeDeploy.prepare(`SELECT * FROM ${rollbackTable} ORDER BY id`).all()).toEqual(
+        targetBefore,
+      );
+    } finally {
+      beforeDeploy.close();
+    }
+    await deploySchemaDiffPlan({ assertSuccess: false });
+    expect(
+      (await $('[data-testid="schema-diff-deploy-status"]').getText()).toLowerCase(),
+    ).toContain('rolled_back');
+    expect(await $('[data-testid="schema-diff-deploy-count"]').getText()).toMatch(/^0\s*\/\s*2\b/);
+    expect(await $('[data-testid="schema-diff-deploy-errors"]').getText()).not.toBe('');
+    const sourceAfter = new Sqlite(sourceFile);
+    const targetAfter = new Sqlite(targetFile);
+    try {
+      expect(
+        sourceAfter
+          .prepare(`PRAGMA table_info("${rollbackTable}")`)
+          .all()
+          .map((row) => row.name),
+      ).toEqual(['id', 'label', 'note']);
+      expect(sourceAfter.prepare(`SELECT * FROM ${rollbackTable} ORDER BY id`).all()).toEqual(
+        sourceBefore,
+      );
+      expect(
+        sourceAfter
+          .prepare(`PRAGMA index_list("${rollbackTable}")`)
+          .all()
+          .map((row) => row.name),
+      ).toContain(`${rollbackTable}_label_unique`);
+      expect(
+        targetAfter
+          .prepare(`PRAGMA table_info("${rollbackTable}")`)
+          .all()
+          .map((row) => row.name),
+      ).toEqual(['id', 'label']);
+      expect(targetAfter.prepare(`SELECT * FROM ${rollbackTable} ORDER BY id`).all()).toEqual(
+        targetBefore,
+      );
+      expect(targetAfter.prepare(`PRAGMA index_list("${rollbackTable}")`).all()).toEqual([]);
+    } finally {
+      sourceAfter.close();
+      targetAfter.close();
     }
   });
 });

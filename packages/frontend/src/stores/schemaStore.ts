@@ -84,6 +84,8 @@ export interface SchemaStore {
    * the store reflects the tab the user is on (prevents drift to the first
    * database after a reload, e.g. Settings round-trip). */
   setCurrentDatabase: (database: string | null, dbSessionId: string) => void;
+  /** Remove a dropped database and move the session's local selection to its fallback. */
+  removeDatabase: (database: string, dbSessionId: string, fallback?: string | null) => void;
   setLoadedTables: (
     database: string,
     all: TableInfo[],
@@ -350,6 +352,31 @@ export const useSchemaStore = create<SchemaStore>((set, get) => {
       // database list is loaded (empty) we still allow the panel pointer.
       if (databases.length > 0 && !databases.includes(normalized)) return;
       commitConnectionPatch(dbSessionId, { currentDatabase: normalized });
+    },
+
+    removeDatabase: (database, dbSessionId, fallback) => {
+      const schema = get().schemas.get(dbSessionId);
+      if (!schema) return;
+      const databases = schema.databases.filter((known) => known !== database);
+      const removedCurrent = schema.currentDatabase === database;
+      const currentDatabase = removedCurrent ? fallback?.trim() || null : schema.currentDatabase;
+      const tableCatalogs = { ...schema.tableCatalogs };
+      delete tableCatalogs[database];
+      const selectedId =
+        schema.selectedId === `db:${database}`
+          ? currentDatabase
+            ? `db:${currentDatabase}`
+            : null
+          : schema.selectedId;
+      commitConnectionPatch(dbSessionId, {
+        databases,
+        isMultiDatabase: schema.isMultiDatabase && databases.length > 1,
+        currentDatabase,
+        tableCatalogs,
+        ...(removedCurrent ? { tables: [], views: [], schemaNames: [] } : {}),
+        selectedId,
+        schemaEpoch: schema.schemaEpoch + 1,
+      });
     },
 
     mergeNamespace: (segments, kind, names, dbSessionId) => {

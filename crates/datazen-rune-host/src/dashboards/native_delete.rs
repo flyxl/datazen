@@ -4,8 +4,8 @@ use datazen_ui_api::native_dashboard_delete::{Error, Review, Target};
 use sha2::{Digest, Sha256};
 
 use super::{
-    DashboardDocument, FileDashboardStore, NativeWorkflowDashboardBindError, OrganizationScope,
-    host_scope,
+    host_scope, DashboardDocument, FileDashboardStore, NativeWorkflowDashboardBindError,
+    OrganizationScope,
 };
 
 impl FileDashboardStore {
@@ -92,10 +92,10 @@ mod tests {
     use std::{fs, path::Path};
 
     use datazen::shared::id::OrganizationId;
-    use datazen_ui_api::{NativeDashboardBoard, native_dashboard_delete::Widget};
+    use datazen_ui_api::{native_dashboard_delete::Widget, NativeDashboardBoard};
 
     use super::*;
-    use crate::dashboards::{ViewMode, dashboard_rules, empty_dashboard, visible_workflow_widget};
+    use crate::dashboards::{dashboard_rules, empty_dashboard, visible_workflow_widget, ViewMode};
 
     fn fixture(path: &Path) -> (FileDashboardStore, DashboardDocument, Target) {
         let other = empty_dashboard("default", "Same Name");

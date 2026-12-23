@@ -702,7 +702,11 @@ export async function createAndConnectPostgreSQL(
 
 // ── SQL / CodeMirror ────────────────────────────────────────────────
 
-type SettingsLike = { safeMode?: boolean } & Record<string, unknown>;
+type SettingsLike = {
+  safeMode?: boolean;
+  autoCommit?: boolean;
+  confirmOnDelete?: boolean;
+} & Record<string, unknown>;
 
 const IPC_SCRIPT_TIMEOUT_MS = 90_000;
 const IPC_MAX_ATTEMPTS = 3;
@@ -920,6 +924,28 @@ export async function setSafeMode(enabled: boolean): Promise<void> {
   // Keep the mounted frontend store in sync with the fixture setting. Merely
   // writing the backend JSON leaves destructive UI actions hidden until the
   // next settings hydration.
+  await emitCrossWindowEvent('datazen:settings-changed', next);
+  await browser.pause(300);
+}
+
+/** Persist Auto Commit on/off and refresh the mounted React settings store. */
+export async function setAutoCommit(enabled: boolean): Promise<void> {
+  const settings = await invokeSettings<SettingsLike>('get_host_settings');
+  const next = { ...settings, autoCommit: enabled };
+  if (settings.autoCommit !== enabled) {
+    await invokeSettings('save_host_settings', { settings: next });
+  }
+  await emitCrossWindowEvent('datazen:settings-changed', next);
+  await browser.pause(300);
+}
+
+/** Persist row-delete confirmation on/off and refresh the mounted settings store. */
+export async function setConfirmOnDelete(enabled: boolean): Promise<void> {
+  const settings = await invokeSettings<SettingsLike>('get_host_settings');
+  const next = { ...settings, confirmOnDelete: enabled };
+  if (settings.confirmOnDelete !== enabled) {
+    await invokeSettings('save_host_settings', { settings: next });
+  }
   await emitCrossWindowEvent('datazen:settings-changed', next);
   await browser.pause(300);
 }
@@ -1578,7 +1604,7 @@ async function executeSqlInEditor(sql: string, requireCompletion = false) {
       if (
         elapsed > 900 &&
         curTotal &&
-        (await $('[data-testid="editor-execute-button"]')).isExisting()
+        (await $('[data-testid="editor-execute-button"]').isExisting())
       )
         return true;
       if (elapsed > 1200 && /\d+\s*(行|rows?)\b/i.test(body)) return true;
@@ -2404,13 +2430,41 @@ export async function clickFirstTable() {
 
 /** Switch to a sub-tab inside a table panel by id (data/structure/indexes/foreignKeys/ddl). */
 export async function switchSubTab(tabId: string) {
-  const tab = await $(`[data-testid="sub-tab-${tabId}"]`);
-  await tab.waitForDisplayed({ timeout: 10000 });
-  await tab.click();
+  const selector = `[data-testid="sub-tab-${tabId}"]`;
   await browser.waitUntil(
     async () => {
-      const classes = (await tab.getAttribute('class')) ?? '';
-      return classes.split(/\s+/).includes('bg-surface');
+      const tabs = await $$(selector);
+      for (const tab of tabs) {
+        if (await tab.isDisplayed().catch(() => false)) return true;
+      }
+      return false;
+    },
+    { timeout: 10000, timeoutMsg: `等待表子标签 ${tabId} 显示超时` },
+  );
+
+  const visibleTabs = await $$(selector);
+  let clicked = false;
+  for (const tab of visibleTabs) {
+    if (await tab.isDisplayed().catch(() => false)) {
+      if ((await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
+      clicked = true;
+      break;
+    }
+  }
+  if (!clicked) throw new Error(`未找到可见的表子标签 ${tabId}`);
+
+  await browser.waitUntil(
+    async () => {
+      const tabs = await $$(selector);
+      for (const tab of tabs) {
+        if (
+          (await tab.isDisplayed().catch(() => false)) &&
+          (await tab.getAttribute('aria-pressed').catch(() => null)) === 'true'
+        ) {
+          return true;
+        }
+      }
+      return false;
     },
     { timeout: 5000, timeoutMsg: `等待表子标签 ${tabId} 激活超时` },
   );

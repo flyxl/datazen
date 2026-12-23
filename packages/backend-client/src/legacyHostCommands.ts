@@ -200,6 +200,8 @@ export type LegacyCommandName =
   | 'reorder_connections'
   | 'restart_app'
   | 'restore_sql_file'
+  | 'pick_restore_sql_file'
+  | 'discard_restore_sql_file_pick'
   | 'rollback_session_transaction'
   | 'save_connection'
   | 'save_encryption_key_with_dialog'

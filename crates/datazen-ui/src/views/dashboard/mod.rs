@@ -18,22 +18,27 @@ pub mod run_history_drawer;
 // T201: the widget editor drawer (the right-anchored form over the widget
 // config — title, source, refresh, the T146 monitor card, view mode, chart
 // axes, the alert rule — with the save guards and the dirty comparison).
-pub mod widget_editor_drawer;
-mod report_database_field;
-pub(crate) mod native_stock_create;
 pub(crate) mod native_basic_sql_draft;
+pub(crate) mod native_stock_create;
+mod report_database_field;
+pub mod widget_editor_drawer;
 
-pub(crate) mod native_selected;
-mod native_integer_tile;
-pub(super) mod native_delete;
 pub(crate) mod native_attach;
-pub(crate) mod query_result_chart;
-mod query_refresh;
+pub(super) mod native_delete;
+mod native_integer_tile;
+pub(crate) mod native_legacy_report;
+mod native_projection_axes;
+mod native_projection_series;
 pub(super) mod native_query_history;
+pub(super) mod native_widget_layout;
+pub(super) use native_widget_layout::{
+    controls as dashboard_layout_controls, grid_rows as dashboard_layout_grid_rows,
+    width_points as dashboard_layout_width_points, GRID_COLUMNS as DASHBOARD_GRID_COLUMNS,
+};
+pub(crate) mod native_selected;
 pub(super) mod native_widget_edit;
 mod native_workflow_widget;
-mod native_projection_series;
-mod native_projection_axes;
-pub(crate) mod native_legacy_report;
+mod query_refresh;
+pub(crate) mod query_result_chart;
 
 pub(super) mod native_rename;

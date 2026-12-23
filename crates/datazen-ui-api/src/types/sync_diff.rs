@@ -176,16 +176,19 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
-    fn column(name: &str, data_type: &str, nullable: bool, is_primary_key: bool) -> ColumnDiffEntry {
+    fn column(
+        name: &str,
+        data_type: &str,
+        nullable: bool,
+        is_primary_key: bool,
+    ) -> ColumnDiffEntry {
         ColumnDiffEntry {
             name: name.into(),
             data_type: data_type.into(),
@@ -242,7 +245,10 @@ mod tests {
         assert_eq!(back, comparison);
 
         // `kind` absent stays absent (the legacy rows carried no kind).
-        let unkind = TableComparison { kind: None, ..comparison };
+        let unkind = TableComparison {
+            kind: None,
+            ..comparison
+        };
         assert!(encode(&unkind).get("kind").is_none());
     }
 
@@ -289,7 +295,10 @@ mod tests {
         assert_eq!(wire["missingOnTarget"][0]["name"], "bio");
         assert_eq!(wire["removed"][0]["name"], "legacy_flag");
         assert_eq!(wire["changed"][0]["changes"][0], "dataType");
-        assert_eq!(wire["missingCheckConstraints"][0]["name"], "users_email_check");
+        assert_eq!(
+            wire["missingCheckConstraints"][0]["name"],
+            "users_email_check"
+        );
         assert_eq!(wire["tableOptions"]["target"]["charset"], "utf8mb4");
         // The optional check-constraint leg that is absent stays absent.
         assert!(wire.get("extraCheckConstraints").is_none());

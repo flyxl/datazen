@@ -67,9 +67,20 @@ export function useResizable({
 
     let startPos = 0;
     let startSize = 0;
-    let active = false;
+    let previewSize = 0;
+    let activePointer: number | null = null;
+    let priorCursor = '';
+    let priorUserSelect = '';
+
+    function finishResize(pointerId: number) {
+      activePointer = null;
+      if (handleEl!.hasPointerCapture(pointerId)) handleEl!.releasePointerCapture(pointerId);
+      document.body.style.cursor = priorCursor;
+      document.body.style.userSelect = priorUserSelect;
+    }
 
     function onPointerDown(e: PointerEvent) {
+      if (activePointer !== null || e.button !== 0) return;
       const measured = getStartSizeRef.current?.();
       // `0` means the panel is not laid out (e.g. hidden): not a usable start.
       const start =
@@ -80,43 +91,52 @@ export function useResizable({
       // from CSS sizing to an explicit size cannot jump.
       if (start !== sizeRef.current) setSize(start);
       onResizeStartRef.current?.();
-      active = true;
+      activePointer = e.pointerId;
       startPos = direction === 'horizontal' ? e.clientX : e.clientY;
       startSize = start;
+      previewSize = start;
+      priorCursor = document.body.style.cursor;
+      priorUserSelect = document.body.style.userSelect;
       handleEl!.setPointerCapture(e.pointerId);
       document.body.style.cursor = direction === 'horizontal' ? 'col-resize' : 'row-resize';
       document.body.style.userSelect = 'none';
     }
 
     function onPointerMove(e: PointerEvent) {
-      if (!active || !handleEl!.hasPointerCapture(e.pointerId)) return;
+      if (activePointer !== e.pointerId || !handleEl!.hasPointerCapture(e.pointerId)) return;
       const pos = direction === 'horizontal' ? e.clientX : e.clientY;
       const delta = pos - startPos;
-      const next = clamp(startSize + (reverse ? -delta : delta));
-      setSize(next);
+      previewSize = clamp(startSize + (reverse ? -delta : delta));
+      setSize(previewSize);
     }
 
     function onPointerUp(e: PointerEvent) {
-      if (!handleEl!.hasPointerCapture(e.pointerId)) return;
-      active = false;
-      handleEl!.releasePointerCapture(e.pointerId);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
+      if (activePointer !== e.pointerId) return;
+      finishResize(e.pointerId);
       if (storageKey) {
-        localStorage.setItem(`resize:${storageKey}`, String(sizeRef.current));
+        localStorage.setItem(`resize:${storageKey}`, String(previewSize));
       }
+    }
+
+    function onPointerCancel(e: PointerEvent) {
+      if (activePointer !== e.pointerId) return;
+      finishResize(e.pointerId);
+      setSize(startSize);
     }
 
     handleEl.addEventListener('pointerdown', onPointerDown);
     handleEl.addEventListener('pointermove', onPointerMove);
     handleEl.addEventListener('pointerup', onPointerUp);
-    handleEl.addEventListener('pointercancel', onPointerUp);
+    handleEl.addEventListener('pointercancel', onPointerCancel);
+    handleEl.addEventListener('lostpointercapture', onPointerCancel);
 
     return () => {
       handleEl.removeEventListener('pointerdown', onPointerDown);
       handleEl.removeEventListener('pointermove', onPointerMove);
       handleEl.removeEventListener('pointerup', onPointerUp);
-      handleEl.removeEventListener('pointercancel', onPointerUp);
+      handleEl.removeEventListener('pointercancel', onPointerCancel);
+      handleEl.removeEventListener('lostpointercapture', onPointerCancel);
+      if (activePointer !== null) finishResize(activePointer);
     };
   }, [handleEl, clamp, direction, reverse, storageKey]);
 

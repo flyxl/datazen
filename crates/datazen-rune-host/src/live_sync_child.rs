@@ -3,20 +3,19 @@
 #[path = "live_sync_child/worker.rs"]
 mod worker;
 use super::{live_data_sync, live_database_transfer, live_migration_profiles};
-use datazen_ui_api::native_database_transfer;
-use datazen_ui_api::native_data_sync;
 use super::{live_sql_transfer, live_sync, live_sync_recovery, live_transfer, HostJob};
+use datazen_ui_api::native_data_sync;
+use datazen_ui_api::native_database_transfer;
 use datazen_ui_api::native_migration_profiles as migration_profiles;
 use datazen_ui_api::native_schema_deploy::{
     DeployRequest, PlanRequest, SchemaEndpoints, UnifiedDeployRequest, UnifiedPlanRequest,
 };
-#[path = "live_schema_objects.rs"]
-mod schema_objects;
-#[path = "live_schema_deploy.rs"]
-mod schema_deploy;
 #[path = "live_data_sync_explain.rs"]
 mod data_sync_explain;
-use schema_deploy::ReviewSlot;
+#[path = "live_schema_deploy.rs"]
+mod schema_deploy;
+#[path = "live_schema_objects.rs"]
+mod schema_objects;
 use datazen_ui_api::native_transfer::{
     MigrationOperation, NativeMigrationHistoryRow, NativeSqlFileDestination,
     NativeSqlFileTransferRequest, NativeSyncHistoryError, NativeTransferRequest,
@@ -26,6 +25,7 @@ use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
     Setting, TablePage, DESKTOP_NOT_IMPLEMENTED,
 };
+use schema_deploy::ReviewSlot;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -61,6 +61,7 @@ impl Tool {
 }
 
 enum Request {
+    SyncJobs,
     SaveSchemaConfig {
         epoch: u64,
         endpoints: SchemaEndpoints,
@@ -87,6 +88,7 @@ enum Request {
         side: TransferSide,
         choice: TransferChoice,
         allow_sql: bool,
+        target_scope: super::live_sql_transfer::TargetScope,
     },
     SyncCatalog {
         epoch: u32,
@@ -280,34 +282,46 @@ impl Port {
     }
 
     fn admits_schema(&self, endpoints: &SchemaEndpoints) -> bool {
-        self.tool == Tool::Schema && [&endpoints.source, &endpoints.target].into_iter().all(|endpoint| {
-            self.profiles.iter().any(|profile| {
-                profile.id == endpoint.connection_id
-                    && self.tool.supports_engine(&profile.engine)
-                    && match &endpoint.sql_scope {
-                        None => profile.engine == "sqlite",
-                        Some(scope) => scope.engine == profile.engine && profile.engine != "sqlite",
-                    }
-            })
-        })
+        self.tool == Tool::Schema
+            && [&endpoints.source, &endpoints.target]
+                .into_iter()
+                .all(|endpoint| {
+                    self.profiles.iter().any(|profile| {
+                        profile.id == endpoint.connection_id
+                            && self.tool.supports_engine(&profile.engine)
+                            && match &endpoint.sql_scope {
+                                None => profile.engine == "sqlite",
+                                Some(scope) => {
+                                    scope.engine == profile.engine && profile.engine != "sqlite"
+                                }
+                            }
+                    })
+                })
     }
 
     fn admits_data_sync(&self, request: &native_data_sync::Request) -> bool {
         if self.tool != Tool::Sync {
             return false;
         }
-        let (native_data_sync::Request::Compare { source, target, .. }
-        | native_data_sync::Request::InspectTable { source, target, .. }) = request else {
+        let (native_data_sync::Request::InspectMappings { source, target, .. }
+        | native_data_sync::Request::Compare { source, target, .. }
+        | native_data_sync::Request::InspectTable { source, target, .. }) = request
+        else {
             return true;
         };
-        [source, target].into_iter().all(|endpoint| self.profiles.iter().any(|profile| {
-            profile.id == endpoint.connection_id && match &endpoint.sql_scope {
-                None => profile.engine == "sqlite",
-                Some(scope) => scope.engine == profile.engine
-                    && scope.engine != "sqlite"
-                    && live_data_sync::supported_engine(&scope.engine),
-            }
-        }))
+        [source, target].into_iter().all(|endpoint| {
+            self.profiles.iter().any(|profile| {
+                profile.id == endpoint.connection_id
+                    && match &endpoint.sql_scope {
+                        None => profile.engine == "sqlite",
+                        Some(scope) => {
+                            scope.engine == profile.engine
+                                && scope.engine != "sqlite"
+                                && live_data_sync::supported_engine(&scope.engine)
+                        }
+                    }
+            })
+        })
     }
 
     fn admits_transfer(&self, request: &NativeTransferRequest) -> bool {
@@ -352,7 +366,8 @@ impl DesktopAdapter for Port {
         Ok(self.settings.clone())
     }
     fn migration_limitations_dismissed(&self, tool: MigrationOperation) -> bool {
-        self.tool.operation() == tool && crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
+        self.tool.operation() == tool
+            && crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
     }
     fn dismiss_migration_limitations(&mut self, tool: MigrationOperation) {
         if self.tool.operation() == tool {
@@ -415,6 +430,11 @@ impl DesktopAdapter for Port {
     fn supports_native_data_sync(&self) -> bool {
         self.tool == Tool::Sync
     }
+    fn supports_native_data_sync_pair(&self, source: &str, target: &str) -> bool {
+        (source == "sqlite" && target == "sqlite")
+            || datazen::migration::data_sync::require_data_sync_family(source, target).is_ok()
+    }
+
     fn cancel_native_data_sync(&mut self) {
         self.data_sync.cancel();
     }
@@ -468,12 +488,21 @@ impl DesktopAdapter for Port {
             {
                 Request::History { epoch, operation }
             }
-            AdapterJob::NativeMigrationProfiles { epoch, kind, request }
-                if self.supports_native_migration_profiles(kind) => Request::Profiles {
-                    epoch, kind, request,
-                    allowed: self.profiles.iter().filter(|profile| self.tool.supports_engine(&profile.engine))
-                        .map(|profile| profile.id.clone()).collect(),
-                },
+            AdapterJob::NativeMigrationProfiles {
+                epoch,
+                kind,
+                request,
+            } if self.supports_native_migration_profiles(kind) => Request::Profiles {
+                epoch,
+                kind,
+                request,
+                allowed: self
+                    .profiles
+                    .iter()
+                    .filter(|profile| self.tool.supports_engine(&profile.engine))
+                    .map(|profile| profile.id.clone())
+                    .collect(),
+            },
             AdapterJob::RecoverNativeSyncHistory { epoch, run } if self.tool == Tool::Sync => {
                 Request::RecoverHistory {
                     epoch,
@@ -486,32 +515,57 @@ impl DesktopAdapter for Port {
                         .collect(),
                 }
             }
+            AdapterJob::ReadNativeDataSyncJobs if self.tool == Tool::Sync => Request::SyncJobs,
             AdapterJob::NativeDataSync { epoch, request } if self.admits_data_sync(&request) => {
                 let Some(cancelled) = self.data_sync.queue(&request) else {
                     return false;
                 };
                 Request::DataSync {
-                    epoch, request, cancelled,
+                    epoch,
+                    request,
+                    cancelled,
                     session: Arc::clone(&self.data_sync),
                 }
             }
-            AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql: true }
-                if self.tool == Tool::Schema && self.profiles.iter().any(|profile| {
-                    profile.id == choice.connection_id && profile.engine != "sqlite"
+            AdapterJob::ReadNativeTransfer {
+                epoch,
+                side,
+                choice,
+                allow_sql: true,
+            } if self.tool == Tool::Schema
+                && self.profiles.iter().any(|profile| {
+                    profile.id == choice.connection_id
+                        && profile.engine != "sqlite"
                         && self.tool.supports_engine(&profile.engine)
                 }) =>
             {
                 self.discard_native_schema_plan();
-                Request::Catalog { epoch, side, choice, allow_sql: true }
+                Request::Catalog {
+                    epoch,
+                    side,
+                    choice,
+                    allow_sql: true,
+                    target_scope: super::live_sql_transfer::TargetScope::Namespace,
+                }
             }
-            AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql: true }
-                if self.tool == Tool::Sync && self.profiles.iter().any(|profile| {
-                    profile.id == choice.connection_id && profile.engine != "sqlite"
+            AdapterJob::ReadNativeTransfer {
+                epoch,
+                side,
+                choice,
+                allow_sql: true,
+            } if self.tool == Tool::Sync
+                && self.profiles.iter().any(|profile| {
+                    profile.id == choice.connection_id
+                        && profile.engine != "sqlite"
                         && live_data_sync::supported_engine(&profile.engine)
                 }) =>
             {
                 self.data_sync.discard();
-                Request::SyncCatalog { epoch, side, choice }
+                Request::SyncCatalog {
+                    epoch,
+                    side,
+                    choice,
+                }
             }
             AdapterJob::ReadNativeTransfer {
                 epoch,
@@ -525,6 +579,7 @@ impl DesktopAdapter for Port {
                     side,
                     choice,
                     allow_sql: false,
+                    target_scope: super::live_sql_transfer::TargetScope::Fixed,
                 }
             }
             AdapterJob::ReadNativeTransfer {
@@ -544,6 +599,7 @@ impl DesktopAdapter for Port {
                     side,
                     choice,
                     allow_sql: true,
+                    target_scope: super::live_sql_transfer::TargetScope::Database,
                 }
             }
             AdapterJob::ReadNamedSqliteTransferTable {
@@ -577,16 +633,28 @@ impl DesktopAdapter for Port {
                 self.discard_native_transfer_confirmation();
                 Request::RunTransfer { epoch, request }
             }
-            AdapterJob::NativeDatabaseTransfer { epoch, request } if self.tool == Tool::Transfer => {
+            AdapterJob::NativeDatabaseTransfer { epoch, request }
+                if self.tool == Tool::Transfer =>
+            {
                 if let native_database_transfer::Request::Review(plan) = &request {
-                    if ![&plan.source, &plan.target].into_iter().all(|endpoint| self.admits_transfer_endpoint(endpoint)) {
+                    if ![&plan.source, &plan.target]
+                        .into_iter()
+                        .all(|endpoint| self.admits_transfer_endpoint(endpoint))
+                    {
                         return false;
                     }
                     self.sql_file.discard_review();
                 }
-                let Some(cancelled) = self.database_transfer.queue() else { return false; };
+                let Some(cancelled) = self.database_transfer.queue() else {
+                    return false;
+                };
                 database_pending = Some(cancelled.clone());
-                Request::DatabaseTransfer { epoch, request, session: self.database_transfer.clone(), cancelled }
+                Request::DatabaseTransfer {
+                    epoch,
+                    request,
+                    session: self.database_transfer.clone(),
+                    cancelled,
+                }
             }
             AdapterJob::ReviewNativeTransferSqlFile { epoch, request }
                 if self.admits_transfer_endpoint(&request.source) =>
@@ -639,13 +707,22 @@ impl DesktopAdapter for Port {
                 self.discard_native_schema_plan();
                 Request::Compare { epoch, request }
             }
-            AdapterJob::SaveNativeSchemaConfig { epoch, endpoints, config, destination }
-                if self.admits_schema(&endpoints)
-                    && config.validate().is_ok()
-                    && config.source_connection_id == endpoints.source.connection_id
-                    && config.target_connection_id == endpoints.target.connection_id =>
+            AdapterJob::SaveNativeSchemaConfig {
+                epoch,
+                endpoints,
+                config,
+                destination,
+            } if self.admits_schema(&endpoints)
+                && config.validate().is_ok()
+                && config.source_connection_id == endpoints.source.connection_id
+                && config.target_connection_id == endpoints.target.connection_id =>
             {
-                Request::SaveSchemaConfig { epoch, endpoints, config, destination }
+                Request::SaveSchemaConfig {
+                    epoch,
+                    endpoints,
+                    config,
+                    destination,
+                }
             }
             AdapterJob::ReadNativeSchemaObjects { epoch, endpoints }
                 if self.admits_schema(&endpoints) =>
@@ -653,11 +730,21 @@ impl DesktopAdapter for Port {
                 self.discard_native_schema_plan();
                 Request::SchemaObjects { epoch, endpoints }
             }
-            AdapterJob::CompareNativeUnifiedSchemaTable { epoch, endpoints, source_table, target_table, target_exists }
-                if self.admits_schema(&endpoints) =>
-            {
+            AdapterJob::CompareNativeUnifiedSchemaTable {
+                epoch,
+                endpoints,
+                source_table,
+                target_table,
+                target_exists,
+            } if self.admits_schema(&endpoints) => {
                 self.discard_native_schema_plan();
-                Request::CompareUnifiedSchemaTable { epoch, endpoints, source_table, target_table, target_exists }
+                Request::CompareUnifiedSchemaTable {
+                    epoch,
+                    endpoints,
+                    source_table,
+                    target_table,
+                    target_exists,
+                }
             }
             AdapterJob::PrepareNativeUnifiedSchemaPlan { epoch, request }
                 if self.admits_schema(&request.endpoints) =>
@@ -665,35 +752,65 @@ impl DesktopAdapter for Port {
                 self.discard_native_schema_plan();
                 let review = schema_objects::ReviewSlot::default();
                 self.unified_schema_review = Some(Arc::clone(&review));
-                Request::PrepareUnifiedSchemaPlan { epoch, request, review }
+                Request::PrepareUnifiedSchemaPlan {
+                    epoch,
+                    request,
+                    review,
+                }
             }
             AdapterJob::DeployNativeUnifiedSchemaPlan { epoch, request }
                 if self.admits_schema(&request.plan.endpoints) =>
             {
                 let Some(review) = self.unified_schema_review.as_ref().and_then(|review| {
                     let mut review = review.lock().ok()?;
-                    if review.as_ref()?.admits(&request) { review.take() } else { None }
-                }) else { return false; };
+                    if review.as_ref()?.admits(&request) {
+                        review.take()
+                    } else {
+                        None
+                    }
+                }) else {
+                    return false;
+                };
                 self.discard_native_schema_plan();
-                Request::DeployUnifiedSchemaPlan { epoch, request, review: Box::new(review) }
+                Request::DeployUnifiedSchemaPlan {
+                    epoch,
+                    request,
+                    review: Box::new(review),
+                }
             }
             AdapterJob::PrepareNativeSchemaPlan { epoch, request }
-                if self.supports_native_schema_deploy() && self.admits_pair(&request.comparison) =>
+                if self.supports_native_schema_deploy()
+                    && self.admits_pair(&request.comparison) =>
             {
                 self.discard_native_schema_plan();
                 let review = ReviewSlot::default();
                 self.schema_review = Some(Arc::clone(&review));
-                Request::PrepareSchemaPlan { epoch, request, review }
+                Request::PrepareSchemaPlan {
+                    epoch,
+                    request,
+                    review,
+                }
             }
             AdapterJob::DeployNativeSchemaPlan { epoch, request }
-                if self.supports_native_schema_deploy() && self.admits_pair(&request.plan.comparison) =>
+                if self.supports_native_schema_deploy()
+                    && self.admits_pair(&request.plan.comparison) =>
             {
                 let Some(review) = self.schema_review.as_ref().and_then(|review| {
                     let mut review = review.lock().ok()?;
-                    if review.as_ref()?.admits(&request) { review.take() } else { None }
-                }) else { return false; };
+                    if review.as_ref()?.admits(&request) {
+                        review.take()
+                    } else {
+                        None
+                    }
+                }) else {
+                    return false;
+                };
                 self.discard_native_schema_plan();
-                Request::DeploySchemaPlan { epoch, request, review: Box::new(review) }
+                Request::DeploySchemaPlan {
+                    epoch,
+                    request,
+                    review: Box::new(review),
+                }
             }
             _ => return false,
         };

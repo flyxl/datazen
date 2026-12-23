@@ -89,8 +89,13 @@ pub fn query_toolbar_expanded_min_width(options: &ToolbarWidthOptions) -> i64 {
                 .as_deref()
                 .or_else(|| options.databases.first().map(String::as_str))
                 .unwrap_or("");
-            context_width = 20 + query_context_select_width(selected).max(PATH_HIERARCHY_SELECT_MIN * 2);
-        } else if let Some(schema) = options.context_schema.as_deref().filter(|value| !value.is_empty()) {
+            context_width =
+                20 + query_context_select_width(selected).max(PATH_HIERARCHY_SELECT_MIN * 2);
+        } else if let Some(schema) = options
+            .context_schema
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
             let _ = schema;
             context_width = 96;
         }
@@ -110,9 +115,21 @@ mod tests {
 
     #[test]
     fn select_width_is_clamped_and_uses_a_placeholder_for_empty_values() {
-        assert_eq!(query_context_select_width(""), 67, "6 chars * 6.5 + 28 = 67");
-        assert_eq!(query_context_select_width("a"), 40, "a short value clamps to the minimum");
-        assert_eq!(query_context_select_width("abcdefghijk"), 88, "a long value clamps to the maximum");
+        assert_eq!(
+            query_context_select_width(""),
+            67,
+            "6 chars * 6.5 + 28 = 67"
+        );
+        assert_eq!(
+            query_context_select_width("a"),
+            40,
+            "a short value clamps to the minimum"
+        );
+        assert_eq!(
+            query_context_select_width("abcdefghijk"),
+            88,
+            "a long value clamps to the maximum"
+        );
     }
 
     #[test]
@@ -126,10 +143,20 @@ mod tests {
     fn the_base_budget_counts_buttons_status_and_padding() {
         let options = ToolbarWidthOptions::default();
         let base = query_toolbar_expanded_min_width(&options);
-        assert_eq!(base, 32 + 11 * 32 + 10 * 8 + 236 + 0 + 8, "10 buttons + one Pro slot");
-        let explain = ToolbarWidthOptions { supports_explain: true, ..Default::default() };
+        assert_eq!(
+            base,
+            32 + 11 * 32 + 10 * 8 + 236 + 0 + 8,
+            "10 buttons + one Pro slot"
+        );
+        let explain = ToolbarWidthOptions {
+            supports_explain: true,
+            ..Default::default()
+        };
         assert_eq!(query_toolbar_expanded_min_width(&explain), base + 32 + 8);
-        let tx = ToolbarWidthOptions { in_transaction: true, ..Default::default() };
+        let tx = ToolbarWidthOptions {
+            in_transaction: true,
+            ..Default::default()
+        };
         assert_eq!(query_toolbar_expanded_min_width(&tx), base + 32 + 8);
     }
 
@@ -161,8 +188,16 @@ mod tests {
     #[test]
     fn path_hierarchy_sums_segment_widths_and_gaps() {
         let segments = vec![
-            PathSelectorSegment { kind: SelectorSegmentKind::Label, name: "db".to_owned(), value: String::new() },
-            PathSelectorSegment { kind: SelectorSegmentKind::Select, name: String::new(), value: "schema".to_owned() },
+            PathSelectorSegment {
+                kind: SelectorSegmentKind::Label,
+                name: "db".to_owned(),
+                value: String::new(),
+            },
+            PathSelectorSegment {
+                kind: SelectorSegmentKind::Select,
+                name: String::new(),
+                value: "schema".to_owned(),
+            },
         ];
         let hierarchy = ToolbarWidthOptions {
             has_context_selectors: true,
@@ -172,7 +207,10 @@ mod tests {
         };
         let base = query_toolbar_expanded_min_width(&ToolbarWidthOptions::default());
         let expected = 20 + 24 + 67 + 8;
-        assert_eq!(query_toolbar_expanded_min_width(&hierarchy), base + expected);
+        assert_eq!(
+            query_toolbar_expanded_min_width(&hierarchy),
+            base + expected
+        );
     }
 
     #[test]

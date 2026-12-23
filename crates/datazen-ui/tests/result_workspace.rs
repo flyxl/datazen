@@ -83,6 +83,7 @@ fn result(
         page: reply,
         execution_stats: stats,
         artifact: None,
+        published: None,
         native_block_reason: None,
     });
     settled(rt);
@@ -350,4 +351,39 @@ fn find_filters_the_mounted_grid_by_column_case_and_operator() {
     assert!(rt.find("result-find-bar").is_none());
     text_within(&rt, "result-cell-1-0", "beta");
     assert_eq!(rt.state.query_generation, generation);
+}
+
+#[test]
+fn failed_query_shows_numbered_partial_exports_and_requires_confirmation() {
+    let mut rt = open_query((960.0, 640.0), true);
+    rt.state.sql = SqlEditor::from_doc("SELECT 42;");
+    settled(&mut rt);
+    tap(&mut rt, "sql-run");
+    let generation = rt.state.query_loading.unwrap();
+    rt.state.deliver_host_job(AdapterDelivery::QueryPage {
+        generation,
+        page: Err("the statement failed: SqlError".into()),
+        execution_stats: None,
+        artifact: None,
+        published: Some(datazen_ui_api::NativePublishedQueryResults {
+            execution_id: "failed-run".into(),
+            artifact_ids: vec!["first".into(), "second".into()],
+            truncated: true,
+        }),
+        native_block_reason: None,
+    });
+    settled(&mut rt);
+    assert!(rt.find("query-artifact-export-partial").is_some());
+    assert!(rt.find("query-artifact-export-button-0").is_some());
+    tap(&mut rt, "query-artifact-export-button-1");
+    assert!(rt.resolve_file_dialog(None).is_err());
+    tap(&mut rt, "confirm-dialog-cancel");
+    assert!(rt.resolve_file_dialog(None).is_err());
+
+    tap(&mut rt, "query-artifact-export-button-0");
+    tap(&mut rt, "confirm-dialog-ok");
+    rt.resolve_file_dialog(None).unwrap();
+    settled(&mut rt);
+    assert!(rt.find("query-artifact-export-saving").is_none());
+    assert!(rt.find("query-artifact-export-error").is_none());
 }

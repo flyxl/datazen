@@ -48,7 +48,8 @@ fn pack_overlay_and_json_overlay_apply_only_known_fields() {
     let raw = read_editor_colors(&|_| String::new());
     assert_eq!(editor_colors_with_pack_overlay(raw.clone()), base);
 
-    let overlay = parse_pack_editor_overlay(&json!({"keyword": "#111111", "bogus": "#222222"})).expect("overlay");
+    let overlay = parse_pack_editor_overlay(&json!({"keyword": "#111111", "bogus": "#222222"}))
+        .expect("overlay");
     set_pack_editor_color_overlay(Some(overlay));
     let merged = editor_colors_with_pack_overlay(raw.clone());
     assert_eq!(merged.keyword, "#111111");
@@ -92,21 +93,36 @@ fn known_preset_overrides_palette_and_fills_missing_extended_slots() {
     assert_eq!(dark.keyword, "#569cd6");
     assert_eq!(dark.selection, "rgba(38, 79, 120, 0.5)");
     assert_eq!(dark.type_name, "#4EC9B0", "the preset's typeName is used");
-    assert_eq!(dark.background, base.background, "unset slots stay from base");
+    assert_eq!(
+        dark.background, base.background,
+        "unset slots stay from base"
+    );
 
     let dark = apply_sql_syntax_preset(&base, Some("monokai"), true);
     assert_eq!(dark.background, "#272822");
-    assert_eq!(dark.variable_name, "#f8f8f2", "the preset's variableName is used");
+    assert_eq!(
+        dark.variable_name, "#f8f8f2",
+        "the preset's variableName is used"
+    );
 
     let dark = apply_sql_syntax_preset(&base, Some("nope"), true);
-    assert_eq!(dark.comment, "#9ca3af", "unknown ids fall back to the first preset's palette");
+    assert_eq!(
+        dark.comment, "#9ca3af",
+        "unknown ids fall back to the first preset's palette"
+    );
     assert_eq!(dark.type_name, "#e5c07b");
 }
 
 #[test]
 fn highlight_rules_follow_tag_order_and_mode_defaults() {
     let base = default_editor_colors();
-    let dark_rules = build_editor_highlight_rules(&StyleColors { contract: &base, ext: None }, true);
+    let dark_rules = build_editor_highlight_rules(
+        &StyleColors {
+            contract: &base,
+            ext: None,
+        },
+        true,
+    );
     assert_eq!(dark_rules.len(), 15);
     assert_eq!(dark_rules[0].tag, "keyword");
     assert_eq!(dark_rules[0].color, base.keyword);
@@ -119,13 +135,28 @@ fn highlight_rules_follow_tag_order_and_mode_defaults() {
     assert_eq!(dark_rules[12].color, "#61afef");
     assert_eq!(dark_rules[14].tag, "name");
 
-    let light_rules = build_editor_highlight_rules(&StyleColors { contract: &base, ext: None }, false);
+    let light_rules = build_editor_highlight_rules(
+        &StyleColors {
+            contract: &base,
+            ext: None,
+        },
+        false,
+    );
     assert_eq!(light_rules[2].color, "#b45309");
 
     let ext = ExtendedHighlightColors {
-        type_name: "#t", property_name: "#p", variable_name: "#v", name: "#n",
+        type_name: "#t",
+        property_name: "#p",
+        variable_name: "#v",
+        name: "#n",
     };
-    let rules = build_editor_highlight_rules(&StyleColors { contract: &base, ext: Some(&ext) }, true);
+    let rules = build_editor_highlight_rules(
+        &StyleColors {
+            contract: &base,
+            ext: Some(&ext),
+        },
+        true,
+    );
     assert_eq!(rules[2].color, "#t");
     assert_eq!(rules[12].color, "#p");
 }
@@ -134,15 +165,35 @@ fn highlight_rules_follow_tag_order_and_mode_defaults() {
 fn sql_property_names_require_a_preceding_dot() {
     let doc = "SELECT t.id, name FROM t";
     let nodes = vec![
-        SyntaxNodeSpan { name: "Identifier".to_owned(), from: 9, to: 11 },
-        SyntaxNodeSpan { name: "Identifier".to_owned(), from: 13, to: 17 },
-        SyntaxNodeSpan { name: "QuotedIdentifier".to_owned(), from: 0, to: 3 },
+        SyntaxNodeSpan {
+            name: "Identifier".to_owned(),
+            from: 9,
+            to: 11,
+        },
+        SyntaxNodeSpan {
+            name: "Identifier".to_owned(),
+            from: 13,
+            to: 17,
+        },
+        SyntaxNodeSpan {
+            name: "QuotedIdentifier".to_owned(),
+            from: 0,
+            to: 3,
+        },
     ];
     assert_eq!(find_sql_property_names(doc, &nodes), vec![(9, 11)]);
     let dotted = "SELECT a . b";
     let nodes = vec![
-        SyntaxNodeSpan { name: "Identifier".to_owned(), from: 10, to: 11 },
-        SyntaxNodeSpan { name: "Keyword".to_owned(), from: 8, to: 9 },
+        SyntaxNodeSpan {
+            name: "Identifier".to_owned(),
+            from: 10,
+            to: 11,
+        },
+        SyntaxNodeSpan {
+            name: "Keyword".to_owned(),
+            from: 8,
+            to: 9,
+        },
     ];
     assert_eq!(find_sql_property_names(dotted, &nodes), vec![(10, 11)]);
 }

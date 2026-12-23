@@ -12,7 +12,9 @@
 //! - `data-testid` stays verbatim as the keys: `schema-diff-deploy`,
 //!   `schema-diff-next`.
 //! - `Button variant="ghost"` is the kit's `Ghost` variant;
-//!   `variant="run"` is `Submit` (the deploy panel's mapping).
+//!   `variant="run"` is `Submit` (the deploy panel's mapping). The
+//!   default React `primary` button uses `Neutral` on the app's primary
+//!   kit, so the fill and ink resolve to the accent palette.
 //! - `Spinner size="lg"` is the kit spinner at its regular size
 //!   (the port's spinner is sizeless text; the loading swap is the
 //!   observable behaviour).
@@ -113,7 +115,8 @@ pub fn schema_diff_window_navigation<S: 'static>(
                 next = next.on_press(move |s: &mut S| on_next(s));
             }
         }
-        next.build(k).key("schema-diff-next")
+        let primary = crate::ui::kit::primary_kit(dark);
+        next.build(&primary).key("schema-diff-next")
     };
 
     row()
@@ -131,6 +134,7 @@ pub fn schema_diff_window_navigation<S: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune_kit::ButtonSkin;
 
     /// The disabled decisions, extracted from the builder's branches
     /// so the audit can pin them without a render.
@@ -176,6 +180,22 @@ mod tests {
             let text = t(key);
             assert_ne!(text, key, "{key} must be translated");
             assert!(!text.is_empty());
+        }
+    }
+
+    #[test]
+    fn next_and_secondary_skins_match_the_react_button_variants() {
+        for dark in [false, true] {
+            let base = crate::ui::kit::kit(dark);
+            let primary = crate::ui::kit::primary_kit(dark);
+            let next = ButtonSkin::for_variant(&primary, ButtonVariant::Neutral);
+            assert_eq!(next.fill, base.c.bg_accent);
+            assert_eq!(next.ink, base.c.submit_fg);
+
+            let secondary = ButtonSkin::for_variant(base, ButtonVariant::Outline);
+            assert_eq!(secondary.fill, rune::Color::TRANSPARENT);
+            assert_eq!(secondary.ring, Some((1.0, base.c.border_muted)));
+            assert_eq!(secondary.ink, base.c.text_base);
         }
     }
 }

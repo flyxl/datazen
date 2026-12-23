@@ -48,7 +48,7 @@ use crate::ai_types::{AiChatMessage, AiChatSession, AiMessageRole};
 
 use super::seams::{ApplyChunkGate, Nl2sqlStreamingSlice};
 use super::test_support::{
-    SharedStore, TestEnv, chunk, env, error_payload, fixture_memory, fixture_session,
+    chunk, env, error_payload, fixture_memory, fixture_session, SharedStore, TestEnv,
 };
 
 fn visible_chat(test: &TestEnv) -> AiChatSession {
@@ -194,7 +194,10 @@ fn an_empty_payload_memory_list_falls_back_on_the_chat_arm() {
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
     let session = visible_chat(&test);
-    assert_eq!(session.stream_memory_used, Some(vec![fixture_memory("M-old")]));
+    assert_eq!(
+        session.stream_memory_used,
+        Some(vec![fixture_memory("M-old")])
+    );
     assert_eq!(session.memory_used, Some(vec![fixture_memory("M-old")]));
 }
 
@@ -215,7 +218,10 @@ fn an_empty_payload_memory_list_falls_back_on_the_nl2sql_arm() {
     payload.memory_used = Some(Vec::new());
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
-    assert_eq!(test.store.nl2sql_state().memory_used, vec![fixture_memory("M1")]);
+    assert_eq!(
+        test.store.nl2sql_state().memory_used,
+        vec![fixture_memory("M1")]
+    );
 }
 
 #[test]
@@ -232,7 +238,10 @@ fn the_memory_fallback_reads_the_in_flight_slot_not_the_latest_run() {
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &chunk("r-f", "x"));
     let session = visible_chat(&test);
-    assert_eq!(session.stream_memory_used, Some(vec![fixture_memory("M-new")]));
+    assert_eq!(
+        session.stream_memory_used,
+        Some(vec![fixture_memory("M-new")])
+    );
     assert_eq!(session.memory_used, Some(vec![fixture_memory("M-new")]));
 }
 
@@ -278,7 +287,10 @@ fn the_terminal_chunk_writes_the_egress_summary() {
     payload.egress_summary = Some("  one-shot  ".to_owned());
     test.streaming
         .handle_stream_chunk(&mut SharedStore(test.store.clone()), &payload);
-    assert_eq!(visible_chat(&test).egress_summary.as_deref(), Some("one-shot"));
+    assert_eq!(
+        visible_chat(&test).egress_summary.as_deref(),
+        Some("one-shot")
+    );
     // …and a session-level summary still wins over the payload's at
     // terminal time (`session.egressSummary || …`).
     let mut test = env();
@@ -357,8 +369,10 @@ fn a_chunk_for_the_nl2sql_run_never_reaches_the_sessions() {
     let mut chat = fixture_session("s1", "r-shared");
     chat.stream_content = "chat".to_owned();
     test.store.seed_chat(chat);
-    test.streaming
-        .handle_stream_chunk(&mut SharedStore(test.store.clone()), &chunk("r-shared", "x"));
+    test.streaming.handle_stream_chunk(
+        &mut SharedStore(test.store.clone()),
+        &chunk("r-shared", "x"),
+    );
     assert_eq!(test.store.nl2sql_state().streaming_sql, "x");
     assert_eq!(visible_chat(&test).stream_content, "chat");
     assert!(visible_chat(&test).messages.is_empty());
@@ -496,7 +510,10 @@ fn a_timeout_for_an_unmatched_request_touches_nothing() {
     assert!(workflow.messages.is_empty());
     // The route survived — a miss must not unregister (React L92/L98 only
     // run inside a matching arm).
-    assert_eq!(test.streaming.unregister_request_id("r-c").as_deref(), Some("k"));
+    assert_eq!(
+        test.streaming.unregister_request_id("r-c").as_deref(),
+        Some("k")
+    );
     assert!(test.persister.calls().is_empty());
 }
 
@@ -564,8 +581,20 @@ fn the_gate_input_carries_the_chunks_terminal_flags() {
     assert_eq!(
         test.registry.chunk_calls(),
         vec![
-            ("r-g".to_owned(), ApplyChunkGate { done: false, cancelled: Some(false) }),
-            ("r-g".to_owned(), ApplyChunkGate { done: true, cancelled: Some(true) }),
+            (
+                "r-g".to_owned(),
+                ApplyChunkGate {
+                    done: false,
+                    cancelled: Some(false)
+                }
+            ),
+            (
+                "r-g".to_owned(),
+                ApplyChunkGate {
+                    done: true,
+                    cancelled: Some(true)
+                }
+            ),
         ]
     );
 }

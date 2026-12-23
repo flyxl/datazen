@@ -132,9 +132,15 @@ pub struct StreamEntrySnapshot {
 #[allow(dead_code)] // T097; consumer: AI chat panel (not landed). Delete then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StreamEvent {
-    Started { request_id: String },
-    Streaming { request_id: String },
-    Cancelling { request_id: String },
+    Started {
+        request_id: String,
+    },
+    Streaming {
+        request_id: String,
+    },
+    Cancelling {
+        request_id: String,
+    },
     Settled {
         request_id: String,
         terminal_kind: StreamTerminalKind,
@@ -347,7 +353,9 @@ impl SessionCanceller {
         self.disposed = true;
         let mut effects = Vec::new();
         for (_, timer) in self.timers.borrow_mut().drain() {
-            effects.push(CancelEffect::ClearTimer { handle: timer.handle });
+            effects.push(CancelEffect::ClearTimer {
+                handle: timer.handle,
+            });
         }
         if let Some(id) = self.subscription.take() {
             self.registry.unsubscribe(id);

@@ -40,7 +40,10 @@ fn step_order_and_literals_are_pinned() {
     assert_eq!(WIZARD_STEPS.len(), 6);
     assert_eq!(step_index(WizardStep::Compare), Some(3));
     assert_eq!(next_step(WizardStep::Setup), Some(WizardStep::Objects));
-    assert_eq!(previous_step(WizardStep::Setup), Some(WizardStep::Endpoints));
+    assert_eq!(
+        previous_step(WizardStep::Setup),
+        Some(WizardStep::Endpoints)
+    );
     assert_eq!(previous_step(WizardStep::Endpoints), None);
     assert_eq!(next_step(WizardStep::Result), None);
 }

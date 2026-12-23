@@ -242,20 +242,14 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
     }
 
     /// The input's edit accessor (the `TextField::on_edit` contract).
-    pub fn on_input_edit(
-        mut self,
-        f: impl Fn(&mut S) -> &mut rune::TextEdit + 'static,
-    ) -> Self {
+    pub fn on_input_edit(mut self, f: impl Fn(&mut S) -> &mut rune::TextEdit + 'static) -> Self {
         self.on_input_edit = Some(Rc::new(f));
         self
     }
 
     /// The AI keyboard map's key feed (`on_key` — the Enter the
     /// keyboard map swallows reports the submit to the host).
-    pub fn on_key(
-        mut self,
-        f: impl Fn(&mut S, rune::Key, bool) + 'static,
-    ) -> Self {
+    pub fn on_key(mut self, f: impl Fn(&mut S, rune::Key, bool) + 'static) -> Self {
         self.on_key = Some(Rc::new(f));
         self
     }
@@ -319,9 +313,12 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             .child(self.input_row(k));
         // The parse error banner (the plain variant — the filter
         // editor's own text-danger ruling).
-        if let Some(banner) = Banner::new("nl-filter-input-error", vm.parse_error.clone().unwrap_or_default())
-            .variant(BannerVariant::Plain)
-            .build(k)
+        if let Some(banner) = Banner::new(
+            "nl-filter-input-error",
+            vm.parse_error.clone().unwrap_or_default(),
+        )
+        .variant(BannerVariant::Plain)
+        .build(k)
         {
             root = root.child(col().pl(36.0).child(banner));
         }
@@ -351,8 +348,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         // The parsed-count status.
         if let Some(filters) = &vm.parsed_filters {
             if !filters.is_empty() && vm.validation_error.is_none() {
-                let word =
-                    t("smartFilter.parsed").replace("{count}", &filters.len().to_string());
+                let word = t("smartFilter.parsed").replace("{count}", &filters.len().to_string());
                 root = root.child(
                     text(word)
                         .key("nl-filter-input-parsed")
@@ -393,16 +389,25 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
     /// React 113-127: the collapsed sparkle toggle.
     fn collapsed_toggle(&self, k: &Kit) -> El {
         let label = t("smartFilter.title");
-        let mut toggle = row().key("smart-filter-toggle").role("button")
-            .label(label).help(label).size(28.0, 28.0).center()
-            .radius(4.0).hover(k.c.surface_raised).focusable(true)
+        let mut toggle = row()
+            .key("smart-filter-toggle")
+            .role("button")
+            .label(label)
+            .help(label)
+            .size(28.0, 28.0)
+            .center()
+            .radius(4.0)
+            .hover(k.c.surface_raised)
+            .focusable(true)
             .focus_ring(2.0, 1.0, k.c.border_focus)
             .child(rune::icon(&ICON_SPARKLES, 14.0).color(k.c.text_faint));
         if let Some(on_expand) = &self.on_expand {
             let action = Rc::clone(on_expand);
             let expand = move |s: &mut S, _: &mut rune::Tx| action(s);
             toggle = crate::ui::dialog::focused_enter(
-                toggle.on_press_tx(expand.clone()), "smart-filter-toggle".into(), expand,
+                toggle.on_press_tx(expand.clone()),
+                "smart-filter-toggle".into(),
+                expand,
             );
         }
         toggle
@@ -433,7 +438,9 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         let input_el = match self.input_edit {
             Some(edit) => {
                 let mut field = crate::ui::field::TextField::new("nl-filter-input-field", edit)
-                    .height(28.0).pad_x(0.0).border(0.0, k.c.border_base)
+                    .height(28.0)
+                    .pad_x(0.0)
+                    .border(0.0, k.c.border_base)
                     .fill(rune::Color::TRANSPARENT)
                     .placeholder(t("smartFilter.placeholder"))
                     .disabled(vm.is_parsing);
@@ -455,7 +462,13 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                 .min_w(0.0)
                 .truncate(),
         };
-        line = line.child(col().key("nl-filter-input-slot").grow(1.0).min_w(0.0).child(input_el));
+        line = line.child(
+            col()
+                .key("nl-filter-input-slot")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(input_el),
+        );
 
         // React 143-158: the parsing swap.
         if vm.is_parsing {
@@ -480,9 +493,19 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             let label = t("smartFilter.parse");
             let disabled = vm.input.trim().is_empty();
             let key = "nl-filter-input-parse";
-            let mut parse = row().key(key).role("button").label(label).h(20.0).px(8.0)
-                .center_y().radius(4.0).min_w(0.0).fill(k.c.bg_accent)
-                .hover(k.c.submit_hover).disabled(disabled).focusable(!disabled)
+            let mut parse = row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .h(20.0)
+                .px(8.0)
+                .center_y()
+                .radius(4.0)
+                .min_w(0.0)
+                .fill(k.c.bg_accent)
+                .hover(k.c.submit_hover)
+                .disabled(disabled)
+                .focusable(!disabled)
                 .opacity(if disabled { 0.5 } else { 1.0 })
                 .focus_ring(2.0, 1.0, k.c.border_focus)
                 .child(text(label).font(k.ty.text_xsmall).color(k.c.submit_fg));
@@ -491,7 +514,9 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                     let action = Rc::clone(on_parse);
                     let run = move |s: &mut S, _: &mut rune::Tx| action(s);
                     parse = crate::ui::dialog::focused_enter(
-                        parse.on_press_tx(run.clone()), key.into(), run,
+                        parse.on_press_tx(run.clone()),
+                        key.into(),
+                        run,
                     );
                 }
             }
@@ -500,9 +525,16 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
 
         // The clear `×` (React 159-170).
         let label = t("smartFilter.clear");
-        let mut clear = row().key("nl-filter-input-clear").role("button").label(label)
-            .help(label).size(22.0, 28.0).center().focusable(true)
-            .focus_ring(2.0, 1.0, k.c.border_focus).hover(k.c.surface_raised)
+        let mut clear = row()
+            .key("nl-filter-input-clear")
+            .role("button")
+            .label(label)
+            .help(label)
+            .size(22.0, 28.0)
+            .center()
+            .focusable(true)
+            .focus_ring(2.0, 1.0, k.c.border_focus)
+            .hover(k.c.surface_raised)
             .child(rune::icon(&ICON_X, 14.0).color(k.c.text_faint));
         if let Some(on_clear) = &self.on_clear {
             let action = Rc::clone(on_clear);

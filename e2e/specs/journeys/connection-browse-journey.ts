@@ -45,6 +45,25 @@ describe('查看连接完整用户旅程 (CONNECTION-BROWSE-JOURNEY)', () => {
     await expect(dataTab).toBeDisplayed();
     await captureJourneyStep('connection-browse-table-data');
 
+    const homeButton = await $('[data-testid="panel-home"]');
+    await homeButton.waitForDisplayed({ timeout: 10000 });
+    await homeButton.click();
+    await expect(await homeButton.getAttribute('aria-pressed')).toBe('true');
+
+    const recentPanels = await $('[data-testid="recent-panels-section"]');
+    await recentPanels.waitForDisplayed({ timeout: 10000 });
+    await expect(await recentPanels.getText()).toContain(tableName);
+    const recentPanel = await $('[data-testid="home-recent-panel"]');
+    await expect(await recentPanel.getText()).toContain(tableName);
+    await recentPanel.click();
+    await expect(await homeButton.getAttribute('aria-pressed')).toBe('false');
+    const reopenedTab = await $('[data-testid="panel-tab-select"][aria-selected="true"]');
+    await expect(await reopenedTab.getText()).toContain(tableName);
+    const reopenedDataTab = await $('[data-testid="sub-tab-data"]');
+    await reopenedDataTab.waitForDisplayed({ timeout: 15000 });
+    await expect(reopenedDataTab).toBeDisplayed();
+    await captureJourneyStep('connection-browse-return-home-reopen-recent-panel');
+
     await switchSubTab('structure');
     await expect(await $('[data-testid="sub-tab-structure"]')).toBeDisplayed();
     await captureJourneyStep('connection-browse-structure');

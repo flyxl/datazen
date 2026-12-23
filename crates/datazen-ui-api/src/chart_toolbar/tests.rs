@@ -25,7 +25,11 @@ fn chart_type_labels_testids_and_classes_are_pinned() {
         (ChartType::Bar, "chart.type.bar", "chart-type-bar"),
         (ChartType::Line, "chart.type.line", "chart-type-line"),
         (ChartType::Pie, "chart.type.pie", "chart-type-pie"),
-        (ChartType::Scatter, "chart.type.scatter", "chart-type-scatter"),
+        (
+            ChartType::Scatter,
+            "chart.type.scatter",
+            "chart-type-scatter",
+        ),
         (ChartType::Area, "chart.type.area", "chart-type-area"),
     ];
     for (chart_type, label, test_id) in expected {
@@ -60,7 +64,10 @@ fn all_translation_keys_are_pinned() {
     assert_eq!(labels.expand, "T:chart.expand");
     assert_eq!(labels.export_label, "T:chart.export");
     assert_eq!(labels.chart_types.len(), 5);
-    assert_eq!(labels.chart_types[0], (ChartType::Bar, "T:chart.type.bar".to_owned()));
+    assert_eq!(
+        labels.chart_types[0],
+        (ChartType::Bar, "T:chart.type.bar".to_owned())
+    );
 }
 
 #[test]
@@ -136,12 +143,18 @@ fn split_and_expand_effects_obey_their_guards() {
     );
 
     let denied = context(&config, false, false, true);
-    assert!(reduce_toolbar(&state, ToolbarControl::Split, &denied).effects.is_empty());
-    assert!(reduce_toolbar(&state, ToolbarControl::Expand, &denied).effects.is_empty());
+    assert!(reduce_toolbar(&state, ToolbarControl::Split, &denied)
+        .effects
+        .is_empty());
+    assert!(reduce_toolbar(&state, ToolbarControl::Expand, &denied)
+        .effects
+        .is_empty());
 
     let single_axis = ChartConfig::default();
     let one = context(&single_axis, true, false, true);
-    assert!(reduce_toolbar(&state, ToolbarControl::Split, &one).effects.is_empty());
+    assert!(reduce_toolbar(&state, ToolbarControl::Split, &one)
+        .effects
+        .is_empty());
 }
 
 #[test]
@@ -188,6 +201,9 @@ fn crate_root_reexports_the_toolbar_surface() {
     resolves::<crate::ToolbarOutcome>();
     resolves::<crate::ToolbarContext>();
     resolves::<crate::ToolbarLabels>();
-    assert_eq!(crate::chart_type_test_id(crate::ChartType::Bar), "chart-type-bar");
+    assert_eq!(
+        crate::chart_type_test_id(crate::ChartType::Bar),
+        "chart-type-bar"
+    );
     assert_eq!(crate::ChartToolbarState::default().export_open, false);
 }

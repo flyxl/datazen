@@ -6,11 +6,68 @@ import sys
 import unittest
 from contextlib import closing
 
+from connection_landing_narrow import ConnectionLandingNarrowJourney
 from offline import fill, key
-from scenarios import fixture, native_menu, tap, visible
+from scenarios import fixture, native_menu, query_steps, tap, visible
 
 
-class ConnectionLandingJourney:
+class ConnectionLandingJourney(ConnectionLandingNarrowJourney):
+    def test_long_saved_connection_name_keeps_the_connect_button_inside_the_card(self):
+        fixture(self.store, self.db)
+        saved = json.loads(self.store.read_text(encoding="utf-8"))
+        name = ("A very long isolated connection title " * 12).strip()
+        saved["connections"][0]["name"] = name
+        self.store.write_text(json.dumps(saved), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+        )
+
+        landing = self.replay([], size="960x640", until=1.8)
+        card = self._settled_rect(landing, "connection-e2e-sqlite")
+        connect = self._settled_rect(landing, "conn-open-e2e-sqlite")
+        self.assertGreater(connect[2], 0)
+        self.assertLessEqual(connect[0] + connect[2], card[0] + card[2])
+        self.assertLessEqual(connect[0] + connect[2], landing["viewport"][0])
+        name_rect = self._settled_rect(landing, "conn-name-e2e-sqlite")
+        name_row = self._settled_rect(landing, "conn-name-row-e2e-sqlite")
+        self.assertLessEqual(name_rect[0] + name_rect[2], name_row[0] + name_row[2])
+
+        connected = self.replay([tap(0.7, "conn-open-e2e-sqlite")], size="960x640", until=3.8)
+        self.expect_rendered(connected, key="datazen-titlebar-label", text=f"{name} - SQLite - DataZen")
+        title = self._settled_rect(connected, "datazen-titlebar-label")
+        self.assertAlmostEqual(title[0] + title[2] / 2, connected["viewport"][0] / 2, delta=1)
+        connected_name = self._settled_rect(connected, "home-connected-name")
+        connected_status = self._settled_rect(connected, "home-connected-status")
+        self.assertLessEqual(connected_name[0] + connected_name[2], connected_status[0])
+        banner = self._settled_rect(connected, "home-connected-banner")
+        self.assertLessEqual(connected_status[0] + connected_status[2], banner[0] + banner[2])
+        self.expect_rendered(connected, key="tree-table-customers")
+
+    def test_connected_home_recent_panel_production_route(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        original = self.db.read_bytes()
+        opened = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers")]
+
+        table = self.replay(opened, until=4.5, size="960x640", theme="light")
+        self.expect_rendered(table, key="tab-1")
+        home = self.replay([*opened, tap(4.7, "connected-home-button")],
+                           until=5.8, size="960x640", theme="light")
+        self.expect_rendered(home, key="connected-home-recent-panels")
+        self.expect_rendered(home, key="connected-home-recent-panel-1")
+        self.assertFalse(visible(home, key="sub-tab-data"))
+
+        reopened = self.replay(
+            [*opened, tap(4.7, "connected-home-button"),
+             tap(6, "connected-home-recent-panel-1")],
+            until=7.1, size="960x640", theme="light",
+        )
+        self.expect_rendered(reopened, key="tab-1")
+        self.expect_rendered(reopened, key="table-workspace")
+        self.assertEqual(self.db.read_bytes(), original)
+
     @unittest.skipUnless(sys.platform == "darwin", "macOS File menu entry")
     def test_connection_import_folder_picker_refocus_and_preserve_path(self):
         fixture(self.store, self.db)
@@ -221,14 +278,90 @@ class ConnectionLandingJourney:
         restored = self.replay([
             *via_keyboard, key(9.7, "Home"), tap(10.2, "rail-dashboards"),
             tap(10.7, "rail-settings"), tap(11.2, "settings-back"),
-            tap(11.8, "rail-workspace"),
-        ], until=12.9, size=viewport)
+            tap(12.9, "rail-connections"),
+        ], until=14.1, size=viewport)
         self.assertAlmostEqual(self._settled_rect(restored, nav_key)[2], nav_width, delta=2)
         self.assertAlmostEqual(self._settled_rect(restored, "tab-strip")[0], strip[0], delta=1)
         self.expect_rendered(restored, text="fixture-ada", within="cell-0-1")
         self.assertFalse(visible(restored, key="sql-editor-scroll"))
         self.assertEqual(json.loads(settings.read_bytes())["ui"]["layout"]["navigator-width"],
                          round(nav_width))
+        self.assertEqual(self.db.read_bytes(), original)
+
+    def test_workspace_closing_query_restores_the_table(self):
+        self.assert_workspace_closing_query_restores_table("1440x900", "light", self.close_tab_by_key)
+
+    def test_workspace_clicking_close_restores_the_table_in_a_narrow_window(self):
+        self.assert_workspace_closing_query_restores_table(
+            "960x640", "dark", lambda at, key: [tap(at, key)],
+        )
+
+    @staticmethod
+    def close_tab_by_key(at, key):
+        return [
+            {"t": at, "focus_key": key},
+            {"t": at + .1, "type": "key", "name": "Enter"},
+        ]
+
+    def assert_workspace_closing_query_restores_table(self, size, theme, close_tab):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+        original = self.db.read_bytes()
+        opened = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers"),
+                  tap(4.7, "conn-toolbar-new-query")]
+        query = self.replay(opened, until=5.6, size=size, theme=theme)
+        self.expect_rendered(query, key="sql-editor-scroll")
+        self.assertFalse(visible(query, text="fixture-ada", within="cell-0-1"))
+
+        home = self.replay([
+            *opened, tap(5.7, "sql-editor-scroll"),
+            {"t": 6.0, "type": "paste", "text": "SELECT 42 AS close_probe;"},
+            tap(7.0, "sql-run"),
+            *close_tab(9.0, "tab-close-2"),
+            *close_tab(10.3, "tab-close-1"),
+        ], until=11.5, size=size, theme=theme, checkpoints=(8.8, 10.0))
+        completed = json.loads((self.root / "tree.0.json").read_bytes())
+        self.expect_rendered(completed, text="42", within="result-cell-0-0")
+        self.expect_rendered(completed, key="query-artifact-export-button-0")
+        restored = json.loads((self.root / "tree.1.json").read_bytes())
+        self.expect_rendered(restored, key="tab-1")
+        self.expect_rendered(restored, text="fixture-ada", within="cell-0-1")
+        self.assertFalse(visible(restored, key="tab-2"))
+        self.assertFalse(visible(restored, key="sql-editor-scroll"))
+        self.assertFalse(visible(restored, key="query-artifact-export"))
+        self.assertTrue(any(node.get("key") == "tab-1" and node.get("focused")
+                            for node in restored["elements"]))
+        self.expect_rendered(home, key="home-quick-new-query")
+        self.assertTrue(any(node.get("key") == "home-quick-new-query" and node.get("focused")
+                            for node in home["elements"]))
+        self.assertFalse(visible(home, key="tab-1"))
+        self.assertEqual(self.db.read_bytes(), original)
+
+    def test_workspace_query_errors_do_not_show_the_previous_tab_result(self):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf8")
+        original = self.db.read_bytes()
+        good = query_steps("SELECT 'workspace-result' AS marker;")
+        second = [*good, tap(10, "conn-toolbar-new-query")]
+        failing = [*second, *fill(11, "sql-editor-scroll", "SELECT * FROM missing_workspace_table;"),
+                   tap(13, "sql-run")]
+
+        empty = self.replay(second, until=10.8, size="960x640", theme="light")
+        self.expect_rendered(empty, key="tab-2")
+        self.assertFalse(visible(empty, key="result-cell-0-0"))
+        self.assertFalse(visible(empty, key="result-workspace-error"))
+
+        error = self.replay(failing, until=14, size="960x640", theme="light")
+        self.expect_rendered(error, key="result-workspace-error")
+        self.assertFalse(visible(error, key="result-cell-0-0"))
+
+        restored = self.replay([*failing, tap(14.2, "tab-1")],
+                               until=15, size="960x640", theme="light")
+        self.expect_rendered(restored, text="workspace-result", within="result-cell-0-0")
+        self.assertFalse(visible(restored, key="result-workspace-error"))
         self.assertEqual(self.db.read_bytes(), original)
 
     def test_legacy_connection_landing_actions_only_expose_query_after_real_connection(self):
@@ -255,7 +388,7 @@ class ConnectionLandingJourney:
         self.expect_rendered(waiting, key="connection-new")
         self.expect_rendered(waiting, key="import-connections")
         self.assertFalse(visible(waiting, key="connections-empty"))
-        self.assertFalse(visible(waiting, key="conn-toolbar-new-query"))
+        self.assertFalse(visible(waiting, key="home-quick-new-query"))
 
         new = [tap(1.0, "connection-new")]
         creating = self.replay(new, until=2.4)
@@ -275,19 +408,29 @@ class ConnectionLandingJourney:
         idle_again = self.replay(dismissed, until=7.0)
         self.expect_rendered(idle_again, key="connections-home-title")
         self.assertFalse(visible(idle_again, key="connection-import-fields"))
-        self.assertFalse(visible(idle_again, key="conn-toolbar-new-query"))
+        self.assertFalse(visible(idle_again, key="home-quick-new-query"))
         self.assertEqual(self.store.read_bytes(), saved_before)
         self.assertEqual(self.db.read_bytes(), data_before)
 
         connected = [*dismissed, tap(7.4, "conn-open-e2e-sqlite")]
-        active = self.replay(connected, until=10.4)
-        self.expect_rendered(active, key="conn-toolbar-new-query")
+        active = self.replay(
+            connected,
+            until=10.4,
+            size="960x640",
+            theme="light",
+            snap=(
+                self.artifacts / "connection-home-connected-native.png"
+                if self.artifacts
+                else None
+            ),
+        )
+        self.expect_rendered(active, key="home-quick-new-query")
         self.expect_rendered(active, key="tree-table-customers")
         self.assertFalse(visible(active, key="connections-home-title"))
         self.assertFalse(visible(active, key="desktop-adapter-message"))
 
         result = self.replay([
-            *connected, tap(10.8, "conn-toolbar-new-query"),
+            *connected, tap(10.8, "home-quick-new-query"),
             *fill(11.8, "sql-editor-scroll", sql), tap(14.4, "sql-run"),
         ], until=16.2)
         self.expect_rendered(result, text="landing_row", within="result-workspace")
@@ -295,6 +438,77 @@ class ConnectionLandingJourney:
         # Opening a writable SQLite connection can change the journal-mode
         # header; assert no logical schema or data changes after the query.
         self.assertEqual(read_fixture(), original)
+
+    def test_connection_landing_recovers_after_sqlite_path_becomes_available(self):
+        fixture(self.store, self.db)
+        target = self.root / "unavailable" / "retry.sqlite"
+        profile = json.loads(self.store.read_text(encoding="utf8"))
+        profile["connections"][0]["database"] = str(target)
+        self.store.write_text(json.dumps(profile), encoding="utf8")
+        original = self.store.read_bytes()
+        connect = "conn-open-e2e-sqlite"
+        error = "connection-open-error-message"
+        error_panel = "connection-open-error"
+        retry = "connection-open-retry"
+        first_attempt = [tap(.7, connect)]
+
+        failed = self.replay(
+            first_attempt,
+            until=2.65,
+            size="960x640",
+            theme="light",
+            snap=(
+                self.artifacts / "connection-home-retry-error-native.png"
+                if self.artifacts
+                else None
+            ),
+        )
+        self.expect_rendered(failed, key=error_panel)
+        self.expect_rendered(failed, key=error)
+        self.expect_rendered(failed, key=retry)
+        self.expect_rendered(failed, key="connection-open-close")
+        self.expect_rendered(failed, key=connect)
+        self.assertFalse(visible(failed, key="home-quick-new-query"))
+        error_rect = self._settled_rect(failed, error_panel)
+        home_rect = self._settled_rect(failed, "connection-open-home-lane")
+        self.assertAlmostEqual(error_rect[0], home_rect[0], delta=1)
+        self.assertAlmostEqual(error_rect[1] + error_rect[3], home_rect[1], delta=1)
+        self.assertAlmostEqual(error_rect[2], home_rect[2], delta=1)
+        self.assertAlmostEqual(error_rect[3], home_rect[3], delta=1)
+
+        def make_database_available():
+            target.parent.mkdir()
+            target.write_bytes(self.db.read_bytes())
+
+        ready = {"t": 2.7, "type": "mark", "name": "fixture-mounted", "key": error}
+        recovered = self.replay(
+            [*first_attempt, ready, tap(4, retry)], until=6.5, size="960x640", theme="light",
+            marker_callbacks={"fixture-mounted": make_database_available},
+            snap=(
+                self.artifacts / "connection-home-retry-connected-native.png"
+                if self.artifacts
+                else None
+            ),
+        )
+        self.expect_rendered(recovered, key="tree-table-customers")
+        self.expect_rendered(recovered, key="nav-conn-recent-e2e-sqlite")
+        quick_action_keys = (
+            "home-quick-new-query",
+            "home-quick-new-table",
+            "home-quick-er-diagram",
+            "home-quick-objects",
+        )
+        for key in quick_action_keys:
+            self.expect_rendered(recovered, key=key)
+            self.assertAlmostEqual(self._settled_rect(recovered, key)[3], 88, delta=1)
+        self.assertAlmostEqual(self._settled_rect(recovered, "home-connected-actions")[3], 116, delta=1)
+        self.assertFalse(visible(recovered, key="tree-schema-main-main"))
+        self.assertAlmostEqual(self._settled_rect(recovered, "tree-table-customers")[1], 239, delta=1)
+        self.assertFalse(visible(recovered, key="home-recent-title-i18n"))
+        self.assertFalse(visible(recovered, key=error))
+        self.assertEqual(self.store.read_bytes(), original)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM customers").fetchone(), (2,))
 
     def _new_folder_replay_fixture(self):
         fixture(self.store, self.db)
@@ -453,6 +667,8 @@ class ConnectionLandingJourney:
         self.expect_rendered(reopened, key="nav-conn-other-id")
         self.assertEqual(self.db.read_bytes(), db_before)
 
+    group_delete_theme = "light"
+
     def _delete_group_fixture(self):
         fixture(self.store, self.db)
         document = json.loads(self.store.read_bytes())
@@ -465,7 +681,7 @@ class ConnectionLandingJourney:
         document["groups"] = ["Team", "team", "Empty"]
         self.store.write_text(json.dumps(document), encoding="utf-8")
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+            json.dumps({"ui": {"language": "en", "themeMode": self.group_delete_theme}}), encoding="utf-8",
         )
         return document
 

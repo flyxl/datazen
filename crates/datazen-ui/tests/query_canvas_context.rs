@@ -27,24 +27,44 @@ fn actual_secondary_press_edits_only_the_current_query_and_dismisses_without_wri
     rt.frame(0.0);
     click(&mut rt, "sql-editor-scroll");
     let sql = "SELECT 1;\nSELECT 2;";
-    rt.key(KeyEvent { key: Key::Text(sql.into()), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text(sql.into()),
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item3"); // Select All
     assert_eq!(rt.state.sql.selected_text(), sql);
     menu(&mut rt);
-    assert_eq!(rt.state.sql.selected_text(), sql, "right-click must preserve the selection");
+    assert_eq!(
+        rt.state.sql.selected_text(),
+        sql,
+        "right-click must preserve the selection"
+    );
     click(&mut rt, "query-document-context-item8"); // Toggle Comment
     assert_eq!(rt.state.sql.doc(), "-- SELECT 1;\n-- SELECT 2;");
     assert!(rt.find("query-document-context-menu").is_none());
-    rt.key(KeyEvent { key: Key::Command('z'), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
     assert_eq!(rt.state.sql.doc(), sql, "a single undo restores both lines");
     menu(&mut rt);
-    rt.key(KeyEvent { key: Key::Text("oops".into()), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text("oops".into()),
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), sql, "open menu must not leak typing to the query");
-    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    assert_eq!(
+        rt.state.sql.doc(),
+        sql,
+        "open menu must not leak typing to the query"
+    );
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("query-document-context-menu").is_none());
@@ -69,12 +89,22 @@ fn selection_action_runs_only_the_selected_statement() {
     rt.frame(0.0);
     click(&mut rt, "sql-editor-scroll");
     let sql = "SELECT 1;\nSELECT missing;";
-    rt.key(KeyEvent { key: Key::Text(sql.into()), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text(sql.into()),
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
     rt.state.sql.set_main_selection(0, "SELECT 1".len());
     menu(&mut rt);
     click(&mut rt, "query-document-context-item6"); // Run Selection
-    assert_eq!(rt.state.result_grid.as_ref().expect("actual query result").cell(0, 0), "1");
+    assert_eq!(
+        rt.state
+            .result_grid
+            .as_ref()
+            .expect("actual query result")
+            .cell(0, 0),
+        "1"
+    );
     assert_eq!(rt.state.sql.doc(), sql);
 }
 
@@ -88,15 +118,31 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     const SQL: &str = "SELECT 1;\nSELECT 2;";
     struct Host(Rc<RefCell<Vec<String>>>);
     impl DesktopAdapter for Host {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
-        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>) -> Result<TablePage, String> { panic!("unexpected table read") }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("unexpected table read")
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("unexpected write")
         }
-        fn supports_native_query_script(&self) -> bool { true }
-        fn supports_native_query_stop(&self) -> bool { true }
-        fn read_native_safe_mode(&self) -> Result<bool, String> { Ok(true) }
+        fn supports_native_query_script(&self) -> bool {
+            true
+        }
+        fn supports_native_query_stop(&self) -> bool {
+            true
+        }
+        fn read_native_safe_mode(&self) -> Result<bool, String> {
+            Ok(true)
+        }
         fn editor_statement_ranges(&self, text: &str) -> Option<Result<Vec<Range<usize>>, String>> {
             Some(match text {
                 "" => Ok(vec![]),
@@ -106,19 +152,45 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
             })
         }
         fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
-            Some(NativeQueryDatabase { connection_id: "local".into(), database: "main".into() })
+            Some(NativeQueryDatabase {
+                connection_id: "local".into(),
+                database: "main".into(),
+            })
         }
         fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
             Some(Attachment {
-                connection: "local".into(), generation: 1, attachment_token: "synthetic".into(),
-                engine: "sqlite".into(), quote_char: '"', default_database: Some("main".into()),
-                object_kinds: vec![], object_databases: vec![], database_counts: false,
-                relation_reads: false, batch_export: false, sqlite_csv_import: false,
-                server_status: false, process_list: false, terminate_process: false,
+                connection: "local".into(),
+                generation: 1,
+                attachment_token: "synthetic".into(),
+                engine: "sqlite".into(),
+                quote_char: '"',
+                default_database: Some("main".into()),
+                object_kinds: vec![],
+                object_databases: vec![],
+                database_counts: false,
+                relation_reads: false,
+                batch_export: false,
+                sqlite_csv_import: false,
+                server_status: false,
+                process_list: false,
+                terminate_process: false,
+                privileges: false,
+                grant_options: Vec::new(),
+                revoke_table_privilege: false,
+                drop_privilege_role: false,
+                document_reads: false,
+                document_writes: false,
             })
         }
-        fn begin_owned_native_query(&mut self, _: u32, _: u32, sql: String,
-            target: NativeQueryDatabase, attachment: Option<Attachment>, script: bool) -> bool {
+        fn begin_owned_native_query(
+            &mut self,
+            _: u32,
+            _: u32,
+            sql: String,
+            target: NativeQueryDatabase,
+            attachment: Option<Attachment>,
+            script: bool,
+        ) -> bool {
             assert_eq!(target.database, "main");
             assert_eq!(attachment.unwrap().attachment_token, "synthetic");
             assert!(!script);
@@ -133,11 +205,22 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     state.desktop = Box::new(Host(calls.clone()));
     state.desktop_connection = Some("local".into());
     state.open_query_tab("Query").unwrap();
-    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env { system_dark: false, scale: 1.0 });
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (1440.0, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
     rt.on_key = Some(app_key);
     rt.frame(0.0);
     click(&mut rt, "sql-editor-scroll");
-    rt.key(KeyEvent { key: Key::Text(SQL.into()), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text(SQL.into()),
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
     click(&mut rt, "editor-execution-strategy-button"); // Current → Ask
     menu(&mut rt);
@@ -151,7 +234,10 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     menu(&mut rt);
     click(&mut rt, "query-document-context-item5"); // Ordinary Run
     assert!(rt.find("execution-strategy-ask-modal-close").is_some());
-    assert!(calls.borrow().is_empty(), "blank selection must still honor Ask");
+    assert!(
+        calls.borrow().is_empty(),
+        "blank selection must still honor Ask"
+    );
     click(&mut rt, "execution-strategy-ask-modal-close");
 
     rt.state.sql.set_main_selection(10, 18);
@@ -173,12 +259,22 @@ fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() 
     // MemoryWorkspace accepts SELECT 1 but not SELECT 101. Only the
     // second statement can produce the expected result.
     let sql = "SELECT 101;\n  SELECT 1;";
-    rt.key(KeyEvent { key: Key::Text(sql.into()), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text(sql.into()),
+        mods: Mods::default(),
+    });
     rt.frame(0.0);
     let start = sql.find('\n').unwrap();
     rt.state.sql.set_main_selection(start, start + 3);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item5"); // Ordinary Run, default Current
-    assert_eq!(rt.state.result_grid.as_ref().expect("actual query result").cell(0, 0), "1");
+    assert_eq!(
+        rt.state
+            .result_grid
+            .as_ref()
+            .expect("actual query result")
+            .cell(0, 0),
+        "1"
+    );
     assert_eq!(rt.state.sql.doc(), sql);
 }

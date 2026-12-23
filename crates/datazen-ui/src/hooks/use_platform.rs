@@ -84,7 +84,9 @@ impl UsePlatformState {
     /// React's mount: the synchronous user-agent seed (the first
     /// frame paints with it — the WebView2 ruling).
     pub fn mount(&mut self, user_agent: &str) {
-        self.platform = self.cached.unwrap_or_else(|| platform_from_user_agent(user_agent));
+        self.platform = self
+            .cached
+            .unwrap_or_else(|| platform_from_user_agent(user_agent));
     }
 
     /// The hook's read.
@@ -96,7 +98,8 @@ impl UsePlatformState {
     /// ran, else the user-agent parse (this read never consults the
     /// probe).
     pub fn platform_sync(&self, user_agent: &str) -> Platform {
-        self.cached.unwrap_or_else(|| platform_from_user_agent(user_agent))
+        self.cached
+            .unwrap_or_else(|| platform_from_user_agent(user_agent))
     }
 
     /// The mount effect's probe: whether the host should run
@@ -121,10 +124,22 @@ mod tests {
 
     #[test]
     fn the_user_agent_parse_is_verbatim() {
-        assert_eq!(platform_from_user_agent("Mozilla/5.0 (Macintosh)"), Platform::Macos);
-        assert_eq!(platform_from_user_agent("Mozilla/5.0 (Windows NT 10.0)"), Platform::Windows);
-        assert_eq!(platform_from_user_agent("Mozilla/5.0 (X11; Linux x86_64)"), Platform::Linux);
-        assert_eq!(platform_from_user_agent("Mozilla/5.0 (iPhone)"), Platform::Unknown);
+        assert_eq!(
+            platform_from_user_agent("Mozilla/5.0 (Macintosh)"),
+            Platform::Macos
+        );
+        assert_eq!(
+            platform_from_user_agent("Mozilla/5.0 (Windows NT 10.0)"),
+            Platform::Windows
+        );
+        assert_eq!(
+            platform_from_user_agent("Mozilla/5.0 (X11; Linux x86_64)"),
+            Platform::Linux
+        );
+        assert_eq!(
+            platform_from_user_agent("Mozilla/5.0 (iPhone)"),
+            Platform::Unknown
+        );
         assert_eq!(platform_from_user_agent(""), Platform::Unknown);
         // Lowercased before the checks.
         assert_eq!(platform_from_user_agent("MACINTOSH"), Platform::Macos);
@@ -139,7 +154,11 @@ mod tests {
         // answer wins across hook instances).
         state.note_probed(Some(Platform::Macos), "Mozilla/5.0 (Windows)");
         state.mount("Mozilla/5.0 (Windows)");
-        assert_eq!(state.platform(), Platform::Macos, "the cache beats the agent");
+        assert_eq!(
+            state.platform(),
+            Platform::Macos,
+            "the cache beats the agent"
+        );
     }
 
     #[test]
@@ -148,11 +167,18 @@ mod tests {
         state.mount("Mozilla/5.0 (Linux x86_64)");
         // The probe has not run: sync reads the parse.
         assert!(state.begin_detect(), "the mount effect probes");
-        assert_eq!(state.platform_sync("Mozilla/5.0 (Linux x86_64)"), Platform::Linux);
+        assert_eq!(
+            state.platform_sync("Mozilla/5.0 (Linux x86_64)"),
+            Platform::Linux
+        );
         // The probe answers macOS: the state AND the cache move.
         state.note_probed(Some(Platform::Macos), "Mozilla/5.0 (Linux)");
         assert_eq!(state.platform(), Platform::Macos);
-        assert_eq!(state.platform_sync("anything"), Platform::Macos, "sync reads the cache");
+        assert_eq!(
+            state.platform_sync("anything"),
+            Platform::Macos,
+            "sync reads the cache"
+        );
         // A second mount never probes again.
         assert!(!state.begin_detect(), "the cache short-circuits");
         // A FAILED probe caches the user-agent parse.
@@ -160,7 +186,10 @@ mod tests {
         failed.mount("Mozilla/5.0 (Windows NT)");
         failed.note_probed(None, "Mozilla/5.0 (Windows NT)");
         assert_eq!(failed.platform(), Platform::Windows);
-        assert_eq!(failed.platform_sync("Mozilla/5.0 (Macintosh)"), Platform::Windows);
+        assert_eq!(
+            failed.platform_sync("Mozilla/5.0 (Macintosh)"),
+            Platform::Windows
+        );
         assert!(!failed.begin_detect(), "the fallback caches too");
     }
 }

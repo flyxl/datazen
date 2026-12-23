@@ -226,7 +226,9 @@ pub struct ImportedEditorSettings {
 /// editor/snippet fields. Every field check is the React one: a
 /// wrong-typed or out-of-vocabulary value is skipped (not an error);
 /// only a broken parse or a non-object root refuses the whole read.
-pub fn import_editor_settings(text: &str) -> Result<ImportedEditorSettings, ImportEditorSettingsError> {
+pub fn import_editor_settings(
+    text: &str,
+) -> Result<ImportedEditorSettings, ImportEditorSettingsError> {
     let parsed: Value = match serde_json::from_str(text) {
         Ok(parsed) => parsed,
         Err(_) => return Err(ImportEditorSettingsError::InvalidJson),
@@ -237,8 +239,15 @@ pub fn import_editor_settings(text: &str) -> Result<ImportedEditorSettings, Impo
 
     let mut result = ImportedEditorSettings::default();
 
-    if let Some(ed) = obj.get("editor").filter(|ed| ed.is_object()).and_then(Value::as_object) {
-        if let Some(include) = ed.get("completionIncludeTablePrefix").and_then(Value::as_bool) {
+    if let Some(ed) = obj
+        .get("editor")
+        .filter(|ed| ed.is_object())
+        .and_then(Value::as_object)
+    {
+        if let Some(include) = ed
+            .get("completionIncludeTablePrefix")
+            .and_then(Value::as_bool)
+        {
             result.completion_include_table_prefix = Some(include);
         }
         if let Some(size) = ed.get("fontSize").and_then(Value::as_f64) {
@@ -261,7 +270,11 @@ pub fn import_editor_settings(text: &str) -> Result<ImportedEditorSettings, Impo
         {
             result.keymap_preset = Some(preset.to_owned());
         }
-        if let Some(keymap) = ed.get("customKeymap").filter(|m| m.is_object()).and_then(Value::as_object) {
+        if let Some(keymap) = ed
+            .get("customKeymap")
+            .filter(|m| m.is_object())
+            .and_then(Value::as_object)
+        {
             result.custom_keymap = Some(keymap.clone());
         }
         if let Some(options) = ed.get("sqlFormatOptions").filter(|o| o.is_object()) {
@@ -615,10 +628,7 @@ impl<'a, S: 'static> SqlSnippetsCard<'a, S> {
 
     /// The `onUpdateSnippets` prop: persist the next custom list
     /// (the save and the confirmed delete both fire it).
-    pub fn on_update_snippets(
-        mut self,
-        f: impl Fn(&mut S, Vec<SqlSnippetItem>) + 'static,
-    ) -> Self {
+    pub fn on_update_snippets(mut self, f: impl Fn(&mut S, Vec<SqlSnippetItem>) + 'static) -> Self {
         self.on_update_snippets = Some(Rc::new(f));
         self
     }
@@ -681,7 +691,11 @@ impl<'a, S: 'static> SqlSnippetsCard<'a, S> {
                         .color(prefix_color),
                 ),
         );
-        let mut meta = col().key(format!("{row_key}-meta")).gap(2.0).grow(1.0).min_w(0.0);
+        let mut meta = col()
+            .key(format!("{row_key}-meta"))
+            .gap(2.0)
+            .grow(1.0)
+            .min_w(0.0);
         let mut title = row().key(format!("{row_key}-title")).gap(6.0).center_y();
         title = title.child(
             text(resolve_snippet_desc(&item.description_key).to_owned())
@@ -838,8 +852,8 @@ impl<'a, S: 'static> SqlSnippetsCard<'a, S> {
                     .on_press(move |s: &mut S| {
                         card_edit(s).begin_edit(&item_for_edit);
                     });
-                actions = actions
-                    .child(edit.build(k).key(format!("sql-snippets-edit-{}", item.id)));
+                actions =
+                    actions.child(edit.build(k).key(format!("sql-snippets-edit-{}", item.id)));
                 let card_edit = Rc::clone(&self.card_edit);
                 let item_for_delete = item.clone();
                 let mut delete = Button::new("")
@@ -851,8 +865,7 @@ impl<'a, S: 'static> SqlSnippetsCard<'a, S> {
                         card_edit(s).request_delete(&item_for_delete);
                     });
                 // React's `data-testid` verbatim.
-                actions = actions
-                    .child(delete.build(k).key(format!("delete-snippet-{}", item.id)));
+                actions = actions.child(delete.build(k).key(format!("delete-snippet-{}", item.id)));
 
                 let mut row_el = self.snippet_row(
                     k,
@@ -879,10 +892,14 @@ impl<'a, S: 'static> SqlSnippetsCard<'a, S> {
         let builtins = builtin_sql_snippets();
         let mut builtin_block = col().key("sql-snippets-builtin").w_full().gap(8.0).pt(8.0);
         builtin_block = builtin_block.child(
-            text(format!("{} ({})", t("query.snippets.builtin"), builtins.len()))
-                .key("sql-snippets-builtin-count")
-                .font(TEXT_11_MEDIUM)
-                .color(k.c.text_muted),
+            text(format!(
+                "{} ({})",
+                t("query.snippets.builtin"),
+                builtins.len()
+            ))
+            .key("sql-snippets-builtin-count")
+            .font(TEXT_11_MEDIUM)
+            .color(k.c.text_muted),
         );
         let mut builtin_list = col()
             .key("sql-snippets-builtin-list")
@@ -903,11 +920,11 @@ impl<'a, S: 'static> SqlSnippetsCard<'a, S> {
                 .on_press(move |s: &mut S| {
                     card_edit(s).begin_duplicate(&item_for_duplicate);
                 });
-            let actions = row()
-                .gap(4.0)
-                .center_y()
-                .shrink()
-                .child(duplicate.build(k).key(format!("sql-snippets-duplicate-{}", item.id)));
+            let actions = row().gap(4.0).center_y().shrink().child(
+                duplicate
+                    .build(k)
+                    .key(format!("sql-snippets-duplicate-{}", item.id)),
+            );
 
             let mut row_el = self.snippet_row(
                 k,
@@ -1030,12 +1047,17 @@ mod tests {
         assert_eq!(parsed["editor"]["fontSize"].as_f64(), Some(14.0));
         assert_eq!(parsed["editor"]["fontFamily"], "Fira Code");
         assert_eq!(parsed["editor"]["keymapPreset"], "dbeaver");
-        assert_eq!(parsed["editor"]["customKeymap"]["editor.execute"], "ctrl-enter");
+        assert_eq!(
+            parsed["editor"]["customKeymap"]["editor.execute"],
+            "ctrl-enter"
+        );
         assert_eq!(parsed["editor"]["sqlExecutionStrategy"], "entire_script");
         assert_eq!(parsed["sqlSnippets"].as_array().unwrap().len(), 1);
         assert_eq!(parsed["sqlSnippets"][0]["prefix"], "selc");
         // An unset field stays absent (not null).
-        assert!(parsed["editor"].get("completionIncludeTablePrefix").is_none());
+        assert!(parsed["editor"]
+            .get("completionIncludeTablePrefix")
+            .is_none());
         // Sensitive settings can never appear: the builder copies
         // only the whitelist keys.
         assert!(parsed.get("theme").is_none());
@@ -1124,13 +1146,19 @@ mod tests {
         let imported = import_editor_settings(&text).unwrap();
         assert_eq!(imported.keymap_preset, None, "vim is not a preset");
         assert_eq!(imported.completion_quote_policy.as_deref(), Some("always"));
-        assert_eq!(imported.sql_execution_strategy, None, "yolo is not a strategy");
+        assert_eq!(
+            imported.sql_execution_strategy, None,
+            "yolo is not a strategy"
+        );
         let keymap = imported.custom_keymap.unwrap();
         assert_eq!(keymap["a"], json!("Mod-Enter"), "string values ride");
         assert_eq!(keymap["b"], json!(5), "non-strings ride opaque");
         let snippets = imported.sql_snippets.unwrap();
         assert_eq!(snippets.len(), 2, "only the id+prefix+template rows keep");
-        assert_eq!(snippets[0].description_key, "", "a missing descriptionKey lands empty");
+        assert_eq!(
+            snippets[0].description_key, "",
+            "a missing descriptionKey lands empty"
+        );
         assert_eq!(snippets[1].description_key, "desc");
     }
 
@@ -1149,12 +1177,18 @@ mod tests {
         // Editing `myown`: its own prefix leaves the set.
         state.begin_edit(&snippet("user-s1", "myown"));
         let editing = state.existing_prefixes();
-        assert!(!editing.contains(&"myown".to_owned()), "the own prefix leaves");
+        assert!(
+            !editing.contains(&"myown".to_owned()),
+            "the own prefix leaves"
+        );
         assert!(editing.contains(&"sel*".to_owned()));
         // Duplicating `myown`: the source's prefix stays in the set.
         state.begin_duplicate(&snippet("user-s1", "myown"));
         let duplicating = state.existing_prefixes();
-        assert!(duplicating.contains(&"myown".to_owned()), "the duplicate's source stays");
+        assert!(
+            duplicating.contains(&"myown".to_owned()),
+            "the duplicate's source stays"
+        );
     }
 
     /// `handleSaveSnippet`: an edit replaces by id, an add/duplicate
@@ -1195,7 +1229,10 @@ mod tests {
         state.begin_add();
         state.dialog.prefix = TextEdit::new("NEW*".to_owned());
         state.dialog.template = TextEdit::new("SELECT 5;".to_owned());
-        assert_eq!(state.validate_snippet(), Err(SnippetSaveError::PrefixDuplicate));
+        assert_eq!(
+            state.validate_snippet(),
+            Err(SnippetSaveError::PrefixDuplicate)
+        );
         assert!(state.dialog.open, "a refused save keeps the dialog");
     }
 
@@ -1232,10 +1269,16 @@ mod tests {
     fn the_status_line_follows_the_timer_ref() {
         let mut state = SqlSnippetsCardState::new(&EditorSettingsExportInput::default());
         let first = state.note_export_ok();
-        assert_eq!(state.status_message, Some(t("query.exportSettingsSuccess").to_owned()));
+        assert_eq!(
+            state.status_message,
+            Some(t("query.exportSettingsSuccess").to_owned())
+        );
         // A newer status replaces the message and the timer.
         let second = state.note_import_ok();
-        assert_eq!(state.status_message, Some(t("query.importSettingsSuccess").to_owned()));
+        assert_eq!(
+            state.status_message,
+            Some(t("query.importSettingsSuccess").to_owned())
+        );
         // The superseded timer's firing is discarded.
         assert!(!state.status_fired(first));
         assert!(state.status_message.is_some());

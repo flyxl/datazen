@@ -54,6 +54,14 @@ pub trait QueryHistoryRepository: Send + Sync {
     /// 删除一条；`Ok(0)` 表示 id 已不存在（幂等，不是错误）。
     async fn delete(&self, id: &str) -> Result<u64, HistoryError>;
 
+    /// 清理查询历史：两个筛选都缺省时清全部；仅 connection 时清该连接；
+    /// database 只在 connection 也存在时按精确库名清理。
+    async fn clear_scope(
+        &self,
+        connection_id: Option<&str>,
+        database: Option<&str>,
+    ) -> Result<u64, HistoryError>;
+
     /// 按作用域清除历史；`retain_days` 为 `None` 时全清。
     /// 返回受影响行数。
     async fn purge(

@@ -272,10 +272,7 @@ pub fn decode_svg_data_url(data_url: &str) -> Result<String, SvgDecodeError> {
 }
 
 /// Build the SVG save request from a capture data URL.
-pub fn svg_save_request(
-    data_url: &str,
-    filename: &str,
-) -> Result<SvgSaveRequest, SvgDecodeError> {
+pub fn svg_save_request(data_url: &str, filename: &str) -> Result<SvgSaveRequest, SvgDecodeError> {
     Ok(SvgSaveRequest {
         svg_text: decode_svg_data_url(data_url)?,
         file_name: svg_file_name(filename),

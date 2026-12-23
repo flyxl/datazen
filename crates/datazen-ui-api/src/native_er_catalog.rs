@@ -64,7 +64,11 @@ pub struct Table {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error { Unsupported, Stale, Unavailable }
+pub enum Error {
+    Unsupported,
+    Stale,
+    Unavailable,
+}
 
 #[derive(Clone, Debug)]
 pub struct Reply {

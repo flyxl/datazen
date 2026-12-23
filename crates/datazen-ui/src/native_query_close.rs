@@ -31,6 +31,7 @@ pub(crate) struct NativeQuery {
     pub generation: u32,
     tab: u32,
     sql: String,
+    display_sql: String,
     stop_requested: bool,
     close_after_stop: bool,
     close_intent: Option<CloseIntent>,
@@ -41,10 +42,24 @@ impl NativeQuery {
         &self.sql
     }
 
+    pub(crate) fn display_sql(&self) -> &str {
+        &self.display_sql
+    }
+
+    pub(crate) fn with_display_sql(mut self, display_sql: String) -> Self {
+        self.display_sql = display_sql;
+        self
+    }
+
+    pub(crate) fn editor_tab(&self) -> u32 {
+        self.tab
+    }
+
     pub fn new(generation: u32, tab: u32, sql: String) -> Self {
         Self {
             generation,
             tab,
+            display_sql: sql.clone(),
             sql,
             stop_requested: false,
             close_after_stop: false,
@@ -73,11 +88,13 @@ impl AppState {
         match tab.kind {
             TabKind::Query => {
                 let host_default = self.desktop.native_query_database_context();
-                let target = self.query_database_targets.get(&id)
+                let target = self
+                    .query_database_targets
+                    .get(&id)
                     .or_else(|| host_default.as_ref().map(|ctx| &ctx.current));
                 self.query_tab_draft_is_pristine(id)
                     && !target.is_some_and(|db| self.desktop.native_query_transaction_open(id, db))
-            },
+            }
             TabKind::Table if self.tabs.selected().is_some_and(|tab| tab.id == id) => {
                 !self.grid.editing && self.grid.dirty_cells() == 0 && self.commit_loading.is_none()
             }
@@ -85,7 +102,11 @@ impl AppState {
         }
     }
 
-    pub(crate) fn maybe_confirm_running_tab_close(&mut self, id: u32, return_focus: Option<String>) -> bool {
+    pub(crate) fn maybe_confirm_running_tab_close(
+        &mut self,
+        id: u32,
+        return_focus: Option<String>,
+    ) -> bool {
         self.ask_before_closing_running_query(id, CloseTarget::Tabs(vec![id]), return_focus)
     }
 
@@ -114,7 +135,12 @@ impl AppState {
             .is_some_and(|intent| matches!(intent.target, CloseTarget::Window))
     }
 
-    fn ask_before_closing_running_query(&mut self, id: u32, target: CloseTarget, return_focus: Option<String>) -> bool {
+    fn ask_before_closing_running_query(
+        &mut self,
+        id: u32,
+        target: CloseTarget,
+        return_focus: Option<String>,
+    ) -> bool {
         let Some(query) = self.native_query.as_mut().filter(|q| q.tab == id) else {
             return false;
         };
@@ -166,7 +192,11 @@ impl AppState {
     }
 
     pub(crate) fn request_running_query_stop(&mut self, generation: u32, close_after: bool) {
-        if self.native_query.as_ref().is_some_and(|query| query.generation == generation) {
+        if self
+            .native_query
+            .as_ref()
+            .is_some_and(|query| query.generation == generation)
+        {
             self.retire_query_read_only_flight();
         }
         let Some(query) = self
@@ -255,7 +285,7 @@ impl AppState {
                 .ok()
                 .filter(|id| self.tabs.tabs().iter().any(|tab| tab.id == *id));
         }
-        if matches!(key, "sql-editor-scroll" | "result-data-grid-scroll") {
+        if key == "result-data-grid-scroll" || crate::sql_editor::query_canvas_focused(tx) {
             return self
                 .tabs
                 .selected()
@@ -266,11 +296,18 @@ impl AppState {
     }
 
     pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) -> bool {
-        if self
+        let Some(current) = self
             .native_query
             .as_ref()
-            .is_none_or(|q| q.generation != generation)
-        {
+            .filter(|query| query.generation == generation)
+        else {
+            return false;
+        };
+        // The host sends QueryTerminal before the result delivery. Keep the
+        // exact editor owner until that delivery so query failures can be
+        // attributed to a pinned transaction; a confirmed close still settles
+        // immediately at the terminal receipt.
+        if terminal && !current.close_after_stop {
             return false;
         }
         let Some(query) = self.native_query.take() else {
@@ -536,14 +573,24 @@ mod tests {
 mod focus_tests {
     use super::*;
     use crate::types::Section;
-    use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TabKind, TablePage};
+    use datazen_ui_api::{
+        ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TabKind, TablePage,
+    };
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
     struct NeverStop;
     impl DesktopAdapter for NeverStop {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
-        fn read_table_page(&mut self, _: &str, _: u32, _: u32,
-            _: Option<&ColumnSort>, _: Option<&ColumnFilter>) -> Result<TablePage, String> {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
             panic!("declining close cannot read a table")
         }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
@@ -557,23 +604,34 @@ mod focus_tests {
     #[test]
     fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping() {
         fn press(rt: &mut Runtime<AppState>, key: Key) {
-            rt.key(KeyEvent { key, mods: Mods::default() });
-            rt.settle_all(); rt.frame(0.0);
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            rt.settle_all();
+            rt.frame(0.0);
         }
         fn click(rt: &mut Runtime<AppState>, key: &str) {
             let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y); rt.pointer_up(x, y);
-            rt.settle_all(); rt.frame(0.0);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.settle_all();
+            rt.frame(0.0);
         }
         fn focused(rt: &Runtime<AppState>, key: &str) -> bool {
-            rt.elements().iter().any(|e| e.focused && !e.exiting && e.key.as_deref() == Some(key))
+            rt.elements()
+                .iter()
+                .any(|e| e.focused && !e.exiting && e.key.as_deref() == Some(key))
         }
         for (system_dark, size) in [(false, (1440.0, 900.0)), (true, (960.0, 640.0))] {
             let mut s = AppState::default();
             s.active = Section::Workspace;
             s.desktop_connection = Some("fixture".into());
             s.desktop_connections = Some(vec![ConnectionProfile {
-                id: "fixture".into(), name: "Fixture".into(), engine: "sqlite".into(), host: None,
+                id: "fixture".into(),
+                name: "Fixture".into(),
+                engine: "sqlite".into(),
+                host: None,
             }]);
             let sibling = s.tabs.open(TabKind::Query, "Sibling").unwrap();
             let running = s.tabs.open(TabKind::Query, "Running").unwrap();
@@ -581,7 +639,15 @@ mod focus_tests {
             let generation = 4;
             s.query_loading = Some(generation);
             s.native_query = Some(NativeQuery::new(generation, running, "SELECT 1".into()));
-            let mut rt = Runtime::new(s, crate::view, size, Env { system_dark, scale: 1.0 });
+            let mut rt = Runtime::new(
+                s,
+                crate::view,
+                size,
+                Env {
+                    system_dark,
+                    scale: 1.0,
+                },
+            );
             rt.frame(0.0);
             let opener = format!("tab-close-{running}");
             // First use the actual pointer entry; subsequent asks use the same
@@ -589,12 +655,17 @@ mod focus_tests {
             click(&mut rt, &opener);
             for dismiss in ["escape", "footer", "header"] {
                 assert!(rt.find("running-close-dialog").is_some());
-                assert_eq!(rt.state.running_close_request.as_ref().unwrap().pane_id, "4");
+                assert_eq!(
+                    rt.state.running_close_request.as_ref().unwrap().pane_id,
+                    "4"
+                );
                 match dismiss {
                     "escape" => press(&mut rt, Key::Escape),
                     "footer" => {
                         for _ in 0..16 {
-                            if focused(&rt, "confirm-dialog-cancel") { break; }
+                            if focused(&rt, "confirm-dialog-cancel") {
+                                break;
+                            }
                             press(&mut rt, Key::Tab);
                         }
                         assert!(focused(&rt, "confirm-dialog-cancel"));
@@ -603,12 +674,20 @@ mod focus_tests {
                     _ => click(&mut rt, "running-close-dialog-close"),
                 }
                 assert!(rt.state.running_close_request.is_none());
-                assert!(focused(&rt, &opener), "{dismiss} must return to the invoking close button");
+                assert!(
+                    focused(&rt, &opener),
+                    "{dismiss} must return to the invoking close button"
+                );
                 assert!(rt.state.tabs.tabs().iter().any(|tab| tab.id == sibling));
                 assert!(rt.state.tabs.tabs().iter().any(|tab| tab.id == running));
                 assert_eq!(rt.state.query_loading, Some(generation));
-                assert_eq!(rt.state.native_query.as_ref().unwrap().generation, generation);
-                if dismiss != "header" { press(&mut rt, Key::Enter); }
+                assert_eq!(
+                    rt.state.native_query.as_ref().unwrap().generation,
+                    generation
+                );
+                if dismiss != "header" {
+                    press(&mut rt, Key::Enter);
+                }
             }
         }
     }

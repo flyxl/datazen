@@ -43,11 +43,10 @@
 // this crate's tests are the callers meanwhile.
 #![allow(dead_code)]
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::support::value_presentation::presentation_plan::{
-    PresentationEnvironmentSnapshot, ValuePresentationSnapshot,
-    resolve_presentation_environment,
+    resolve_presentation_environment, PresentationEnvironmentSnapshot, ValuePresentationSnapshot,
 };
 use crate::support::value_presentation::settings::{
     build_value_presentation_snapshot, parse_stored_value_presentation_settings,
@@ -97,12 +96,7 @@ impl ValuePresentationSnapshotHookState {
 
     /// The store's change report: the raw stored value, its revision
     /// counter and the UI language (the three store reads).
-    pub fn note_store(
-        &mut self,
-        stored_raw: Value,
-        settings_revision: u64,
-        language: &str,
-    ) {
+    pub fn note_store(&mut self, stored_raw: Value, settings_revision: u64, language: &str) {
         self.stored_raw = stored_raw;
         self.settings_revision = settings_revision;
         self.language = language.to_owned();
@@ -165,7 +159,11 @@ impl ValuePresentationSnapshotHookState {
     /// `resolvePresentationEnvironment(language)` — the environment
     /// the build uses.
     fn environment(&self) -> PresentationEnvironmentSnapshot {
-        let locale = if self.language.is_empty() { None } else { Some(self.language.as_str()) };
+        let locale = if self.language.is_empty() {
+            None
+        } else {
+            Some(self.language.as_str())
+        };
         resolve_presentation_environment(locale)
     }
 }
@@ -204,14 +202,14 @@ mod tests {
         assert!(hook.reconcile());
         assert_eq!(hook.snapshot().revision, 0);
         // A store change with a bumped counter: the revision rides.
-        hook.note_store(
-            json!({ "version": 1, "renderers": {} }),
-            5,
-            "zh-CN",
-        );
+        hook.note_store(json!({ "version": 1, "renderers": {} }), 5, "zh-CN");
         assert_eq!(hook.settings_revision(), 5, "the observed counter");
         assert!(hook.reconcile());
-        assert_eq!(hook.snapshot().revision, 5, "O-5: the counter carries the change");
+        assert_eq!(
+            hook.snapshot().revision,
+            5,
+            "O-5: the counter carries the change"
+        );
         assert_eq!(hook.snapshot().environment.locale, "zh-CN");
         // An unchanged store: nothing moves (the caller may still
         // reconcile; the snapshot's equality is the memo).
@@ -221,7 +219,11 @@ mod tests {
         // the carriers).
         hook.note_registry_revision(3);
         assert!(hook.reconcile(), "the registry revision rebuilds");
-        assert_eq!(hook.snapshot().revision, 5, "the settings revision is unchanged");
+        assert_eq!(
+            hook.snapshot().revision,
+            5,
+            "the settings revision is unchanged"
+        );
         assert_eq!(hook.registry_revision(), 3);
     }
 
@@ -234,7 +236,8 @@ mod tests {
             hook.note_store(raw.clone(), 1, "en");
             assert!(hook.reconcile());
             assert_eq!(
-                hook.snapshot().revision, 1,
+                hook.snapshot().revision,
+                1,
                 "the build lands over the coerced default (raw: {raw})"
             );
             assert!(hook.snapshot().configs.is_empty());
@@ -259,7 +262,10 @@ mod tests {
         );
         assert!(hook.reconcile());
         assert_eq!(hook.snapshot().revision, 2);
-        assert!(hook.snapshot().configs.is_empty(), "unknown version → empty");
+        assert!(
+            hook.snapshot().configs.is_empty(),
+            "unknown version → empty"
+        );
         assert!(
             hook.snapshot().rules.is_empty(),
             "the valid rule stays unparsed under the unknown version"
@@ -283,7 +289,6 @@ mod tests {
         assert!(hook.reconcile());
         assert_eq!(hook.snapshot().rules.len(), 1, "v1 carries the rule");
     }
-
 
     #[test]
     fn an_empty_language_falls_back_through_the_resolver() {

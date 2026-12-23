@@ -73,7 +73,10 @@ pub mod tests {
         .expect("saved decodes");
         assert_eq!(
             saved,
-            ArtifactExportResponse::Saved { artifact_id: "artifact-1".to_owned(), byte_length: 100 }
+            ArtifactExportResponse::Saved {
+                artifact_id: "artifact-1".to_owned(),
+                byte_length: 100
+            }
         );
         // And serializes back (the host's own bridge direction).
         assert_eq!(

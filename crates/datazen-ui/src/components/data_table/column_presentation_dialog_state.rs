@@ -338,6 +338,16 @@ impl ColumnPresentationDialogState {
         &self.enable_requests
     }
 
+    /// Drain save intents after the host has decided how to persist them.
+    pub fn take_save_requests(&mut self) -> Vec<ColumnPresentationSaveRequest> {
+        std::mem::take(&mut self.save_requests)
+    }
+
+    /// Drain renderer-enable intents after the host has applied the update.
+    pub fn take_enable_requests(&mut self) -> Vec<ColumnPresentationEnableRequest> {
+        std::mem::take(&mut self.enable_requests)
+    }
+
     // ------------------------------------------------------------------
     // 打开 / 关闭 / 草稿
     // ------------------------------------------------------------------
@@ -425,10 +435,7 @@ impl ColumnPresentationDialogState {
 
     /// 全局默认时间选项（快照 `configs` 里 `datazen.timestamp` 一项，
     /// 非法时缺省）。
-    pub fn global_options(
-        &self,
-        snapshot: &ValuePresentationSnapshot,
-    ) -> Option<TimestampOptions> {
+    pub fn global_options(&self, snapshot: &ValuePresentationSnapshot) -> Option<TimestampOptions> {
         global_timestamp_options_from_snapshot(snapshot)
     }
 
@@ -627,10 +634,7 @@ impl ColumnPresentationDialogState {
 
     /// 默认开启用的 options：沿用快照里的合法全局值，否则默认
     /// native / iso / local。
-    pub fn default_enable_options(
-        &self,
-        snapshot: &ValuePresentationSnapshot,
-    ) -> TimestampOptions {
+    pub fn default_enable_options(&self, snapshot: &ValuePresentationSnapshot) -> TimestampOptions {
         self.global_options(snapshot).unwrap_or(TimestampOptions {
             interpretation: TimestampInterpretation::Native,
             format: TimestampOutputFormat::Iso,

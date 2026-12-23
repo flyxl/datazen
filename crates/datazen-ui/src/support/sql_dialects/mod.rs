@@ -31,15 +31,16 @@ pub use extra::{
     ORACLE_DIALECT, SQLSERVER_DIALECT,
 };
 pub use identifier_quoting::{
-    SQL_RESERVED_IDENTIFIER_KEYWORDS, fold_identifier, is_reserved_keyword, needs_quoting,
-    quote_identifier_for_dialect, wrap_quoted,
+    fold_identifier, is_reserved_keyword, needs_quoting, quote_identifier_for_dialect, wrap_quoted,
+    SQL_RESERVED_IDENTIFIER_KEYWORDS,
 };
 pub use mysql::MYSQL_DIALECT;
 pub use postgresql::POSTGRESQL_DIALECT;
 pub use row_limit::{build_row_limited_select, RowLimitedSelectParts, LIMIT_ROW_LIMIT};
 pub use sql_parameter_policy::{
-    resolve_sql_parameter_policy, SqlParameterMeta, SqlParameterOccurrence, SqlParameterRegistry,
-    SqlParameterStrategy, SqlParamDialectPolicy, SqlParamSyntax, GENERIC_SQL_PARAMETER_POLICY,
+    resolve_sql_parameter_policy, SqlParamDialectPolicy, SqlParamSyntax, SqlParameterMeta,
+    SqlParameterOccurrence, SqlParameterRegistry, SqlParameterStrategy,
+    GENERIC_SQL_PARAMETER_POLICY,
 };
 pub use sqlite::SQLITE_DIALECT;
 pub use strategy::{

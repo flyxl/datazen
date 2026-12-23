@@ -53,7 +53,9 @@ fn js_parse_int(raw: &str) -> i64 {
     if digits.is_empty() {
         return 0;
     }
-    sign * digits.parse::<i64>().unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
+    sign * digits
+        .parse::<i64>()
+        .unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
 }
 
 /// React's onChange: `""` stays empty (so the user can clear the field), all
@@ -91,7 +93,10 @@ impl<'a, S: 'static> IndexConnectionFields<'a, S> {
         value: &'a IndexValue,
         edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
     ) -> Self {
-        Self { value, edit: Rc::new(edit) }
+        Self {
+            value,
+            edit: Rc::new(edit),
+        }
     }
 
     pub fn build(self, dark: bool) -> El {

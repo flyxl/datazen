@@ -78,7 +78,13 @@ mod tests {
             assert!(settings.enabled);
             assert!(settings.auto_use);
         }
-        for dirty in [json!(false), json!(1), json!("true"), json!(null), json!({})] {
+        for dirty in [
+            json!(false),
+            json!(1),
+            json!("true"),
+            json!(null),
+            json!({}),
+        ] {
             let settings = decode_settings(json!({"enabled": dirty.clone(), "autoUse": dirty}));
             assert!(!settings.enabled, "enabled was {settings:?}");
             assert!(!settings.auto_use, "autoUse was {settings:?}");
@@ -107,7 +113,12 @@ mod tests {
         }));
         assert_eq!(
             settings.selected,
-            vec!["b".to_owned(), "a".to_owned(), "c".to_owned(), String::new()]
+            vec![
+                "b".to_owned(),
+                "a".to_owned(),
+                "c".to_owned(),
+                String::new()
+            ]
         );
         for dirty in [json!(null), json!("b"), json!(3), json!({})] {
             let settings = decode_settings(json!({"selected": dirty}));

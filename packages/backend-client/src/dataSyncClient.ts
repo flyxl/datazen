@@ -19,8 +19,9 @@
  * constructors are the only place that knows the HTTP差异: `saveSyncProfile`
  * flattens `{ profile, submissionToken }` into the document body,
  * `cancelDataSync` unwraps the `{ cancelled }` envelope, path ids move into
- * the URL. The domain client itself adds nothing and drops nothing — every
- * method is a passthrough, which is exactly what the contract table pins.
+ * the URL. Job responses are normalized at this boundary so ISO timestamps
+ * emitted by Rust become the epoch-millisecond values declared by the shared
+ * TypeScript DTOs.
  *
  * Write faces with a body carry a `SubmissionToken` (`saveSyncProfile`,
  * `cancelDataSync` — the user-asset / cancel HMAC track). The execution face
@@ -31,7 +32,9 @@
  * invoking either way.
  */
 
+import { ApiError } from './errors';
 import type { BackendGuard } from './guard';
+import { parseJobView } from './jobClient';
 import type { BackendTransport } from './transport';
 import type {
   DataSyncApplyJobRequest,
@@ -62,8 +65,40 @@ import type {
   SyncTaskDeleteRequest,
   TableResult,
 } from './types/dataSync';
+import { toCounter } from './types/identity';
 import type { JobDetails, JobView } from './types/jobs';
 import type { SubmissionToken, SubmitRequest } from './types/session';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeJobDetailsWire(raw: unknown): JobDetails {
+  if (!isRecord(raw)) {
+    throw new ApiError('ServiceUnavailable', 'Malformed Data Sync job details.');
+  }
+  const stateVersion = toCounter(raw['stateVersion']);
+  if (
+    stateVersion === undefined ||
+    !Array.isArray(raw['commitBoundaries']) ||
+    !Array.isArray(raw['domainResults']) ||
+    !Array.isArray(raw['recoveryTargets'])
+  ) {
+    throw new ApiError('ServiceUnavailable', 'Malformed Data Sync job details.');
+  }
+  return {
+    ...raw,
+    job: parseJobView(raw['job']),
+    stateVersion,
+  } as unknown as JobDetails;
+}
+
+function normalizeJobDetailsListWire(raw: unknown): JobDetails[] {
+  if (!Array.isArray(raw)) {
+    throw new ApiError('ServiceUnavailable', 'Data Sync job list was malformed.');
+  }
+  return raw.map(normalizeJobDetailsWire);
+}
 
 /** The Data-sync slice of `MethodMap`. */
 export interface DataSyncMethodMap {
@@ -156,13 +191,20 @@ export function createDataSyncMethods(
     getMigrationRun: (request) =>
       guard('getMigrationRun', () => transport.call('getMigrationRun', request)),
 
-    listDataSyncJobs: () => guard('listDataSyncJobs', () => transport.call('listDataSyncJobs', {})),
+    listDataSyncJobs: async () =>
+      normalizeJobDetailsListWire(
+        await guard('listDataSyncJobs', () => transport.call('listDataSyncJobs', {})),
+      ),
 
-    getDataSyncJob: (request) =>
-      guard('getDataSyncJob', () => transport.call('getDataSyncJob', request)),
+    getDataSyncJob: async (request) =>
+      parseJobView(await guard('getDataSyncJob', () => transport.call('getDataSyncJob', request))),
 
-    getDataSyncJobDetails: (request) =>
-      guard('getDataSyncJobDetails', () => transport.call('getDataSyncJobDetails', request)),
+    getDataSyncJobDetails: async (request) =>
+      normalizeJobDetailsWire(
+        await guard('getDataSyncJobDetails', () =>
+          transport.call('getDataSyncJobDetails', request),
+        ),
+      ),
 
     getDataSyncJobPreview: (request) =>
       guard('getDataSyncJobPreview', () => transport.call('getDataSyncJobPreview', request)),
@@ -181,11 +223,19 @@ export function createDataSyncMethods(
     compareDataSync: (request) =>
       guard('compareDataSync', () => transport.call('compareDataSync', request)),
 
-    startDataSyncPrepareJob: (request) =>
-      guard('startDataSyncPrepareJob', () => transport.call('startDataSyncPrepareJob', request)),
+    startDataSyncPrepareJob: async (request) =>
+      parseJobView(
+        await guard('startDataSyncPrepareJob', () =>
+          transport.call('startDataSyncPrepareJob', request),
+        ),
+      ),
 
-    startDataSyncApplyJob: (request) =>
-      guard('startDataSyncApplyJob', () => transport.call('startDataSyncApplyJob', request)),
+    startDataSyncApplyJob: async (request) =>
+      parseJobView(
+        await guard('startDataSyncApplyJob', () =>
+          transport.call('startDataSyncApplyJob', request),
+        ),
+      ),
 
     executeDataSync: (request) =>
       guard('executeDataSync', () => transport.call('executeDataSync', request)),
@@ -196,8 +246,12 @@ export function createDataSyncMethods(
     checkSyncConflicts: (request) =>
       guard('checkSyncConflicts', () => transport.call('checkSyncConflicts', request)),
 
-    verifyDataSyncRecovery: (request) =>
-      guard('verifyDataSyncRecovery', () => transport.call('verifyDataSyncRecovery', { request })),
+    verifyDataSyncRecovery: async (request) =>
+      normalizeJobDetailsWire(
+        await guard('verifyDataSyncRecovery', () =>
+          transport.call('verifyDataSyncRecovery', { request }),
+        ),
+      ),
   };
 }
 

@@ -383,8 +383,11 @@ impl<S: 'static> ImportStep<S> {
             .key("onboarding-import-form-scroll")
             .grow(1.0) // flex-1
             .min_h(0.0) // min-h-0
-            .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
-            .px(21.0).pr(if written > 0 { 30.0 } else { 21.0 }) // border + p-5; overflow gutter
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }) // overflow-y-auto
+            .px(21.0)
+            .pr(if written > 0 { 30.0 } else { 21.0 }) // border + p-5; overflow gutter
             .py(21.0)
             .child(fields);
         if let Some(field) = manual_file {
@@ -429,7 +432,11 @@ impl<S: 'static> ImportStep<S> {
             .fill(k.c.surface_weak) // bg-surface-alt (the T141 ruling)
             .px(20.0) // px-5
             .py(12.0) // py-3
-            .child(submit.build(&crate::views::onboarding::onboarding_layout::primary_kit(k)).key("onboarding-import-submit")) // React data-testid, verbatim
+            .child(
+                submit
+                    .build(&crate::views::onboarding::onboarding_layout::primary_kit(k))
+                    .key("onboarding-import-submit"),
+            ) // React data-testid, verbatim
             .child(
                 // The detecting line: flex-1 text-xs font-mono
                 // text-fg-muted — the detecting entry, or the empty

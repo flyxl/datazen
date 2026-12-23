@@ -218,6 +218,7 @@ pub async fn export_tables_stream(
         return Ok(ExportTablesResult::Cancelled);
     };
     validate_export_path(&target)?;
+    datazen::export::validate_export_format_extension(&target, ext)?;
 
     // A cancel that landed while the dialog was open: nothing was written,
     // so there is no partial file to report.

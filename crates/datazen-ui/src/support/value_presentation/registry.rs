@@ -64,7 +64,11 @@ impl ValuePresentationRegistry {
         contribution: Rc<dyn ValuePresentationContribution>,
     ) -> Result<RegistrationHandle, String> {
         let id = contribution.id().to_string();
-        if self.registrations.iter().any(|registration| registration.id == id) {
+        if self
+            .registrations
+            .iter()
+            .any(|registration| registration.id == id)
+        {
             return Err(format!(
                 "[ValuePresentationRegistry] duplicate contribution id '{id}': \
                  a value presentation with this id is already registered; \
@@ -73,7 +77,11 @@ impl ValuePresentationRegistry {
         }
         self.next_token += 1;
         let token = self.next_token;
-        self.registrations.push(Registration { id, token, contribution });
+        self.registrations.push(Registration {
+            id,
+            token,
+            contribution,
+        });
         self.changed();
         Ok(RegistrationHandle { token })
     }
@@ -81,8 +89,10 @@ impl ValuePresentationRegistry {
     /// Explicitly unregister by id; unknown ids are a no-op (no
     /// notification, no revision bump).
     pub fn unregister(&mut self, id: &str) {
-        if let Some(position) =
-            self.registrations.iter().position(|registration| registration.id == id)
+        if let Some(position) = self
+            .registrations
+            .iter()
+            .position(|registration| registration.id == id)
         {
             self.registrations.remove(position);
             self.changed();
@@ -126,7 +136,8 @@ impl ValuePresentationRegistry {
     }
 
     pub fn unsubscribe(&mut self, handle: SubscriptionHandle) {
-        self.listeners.retain(|listener| listener.token != handle.token);
+        self.listeners
+            .retain(|listener| listener.token != handle.token);
     }
 
     /// The contribution revision: bumped on every successful

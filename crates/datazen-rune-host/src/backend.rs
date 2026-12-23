@@ -25,12 +25,12 @@ use datazen::connection::application::ConnectionService;
 use datazen::connection::domain::profile::{ProfileRecord, ProfileRepository, ProfileScope};
 use datazen::connection::domain::ConnectionScope;
 use datazen::execution::application::orchestration::RuntimeConnectionUseCases;
-use datazen::execution::application::{
-    LiveConnection, LiveConnectionError, LiveConnectionRequest, LiveConnectionSource,
-};
 use datazen::execution::application::policy::{
     AuthorizationAction, AuthorizationDecision, AuthorizationSubject, PolicyChangeStream,
     PolicyService, PolicyVersionChange,
+};
+use datazen::execution::application::{
+    LiveConnection, LiveConnectionError, LiveConnectionRequest, LiveConnectionSource,
 };
 use datazen::execution::runtime::connection as rc;
 use datazen::execution::runtime::driver_mapping as map;
@@ -41,16 +41,17 @@ use datazen::execution::target::NamespaceTarget as HostNamespaceTarget;
 use datazen::shared::context::{DelegationRef, RequestContext};
 use datazen::shared::error::PortError;
 use datazen::shared::id::{
-    ConfigRevision, ConnectionId, CredentialRevision, DbSessionId, IdempotencyKey, PolicyIsolationKey, SecretRef,
+    ConfigRevision, ConnectionId, CredentialRevision, DbSessionId, IdempotencyKey,
+    PolicyIsolationKey, SecretRef,
 };
 use datazen_driver_api::resource::ResultSink as _;
 use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-mod query_read_only_receipts;
 mod fresh_profile;
 pub(crate) mod profile_review;
+mod query_read_only_receipts;
 
 // ---------------------------------------------------------------------------
 // Profiles: the file store as the runtime's profile port
@@ -268,42 +269,81 @@ pub struct HostPolicy {
 
 #[async_trait]
 impl PolicyService for HostPolicy {
-    async fn authorize(&self, ctx: &RequestContext, subject: AuthorizationSubject,
-        action: AuthorizationAction) -> Result<AuthorizationDecision, PortError> {
+    async fn authorize(
+        &self,
+        ctx: &RequestContext,
+        subject: AuthorizationSubject,
+        action: AuthorizationAction,
+    ) -> Result<AuthorizationDecision, PortError> {
         if ctx.organization_id != crate::host_request_context().organization_id {
             return Err(PortError::NotFound("organization".into()));
         }
         if let AuthorizationSubject::Delegated(delegation) = subject {
             let grant = self.verify_delegation(ctx, delegation).await?;
-            return Ok(if grant.actions.contains(&action) { AuthorizationDecision::Allow }
-                else { AuthorizationDecision::Deny { reason_code: "monitorScope" } });
+            return Ok(if grant.actions.contains(&action) {
+                AuthorizationDecision::Allow
+            } else {
+                AuthorizationDecision::Deny {
+                    reason_code: "monitorScope",
+                }
+            });
         }
-        if ctx.is_delegated() { return Err(PortError::TokenInvalid); }
+        if ctx.is_delegated() {
+            return Err(PortError::TokenInvalid);
+        }
         Ok(AuthorizationDecision::Allow)
     }
 
-    async fn resolve_delegation(&self, ctx: &RequestContext)
-        -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
-        self.monitor.get().ok_or(PortError::TokenInvalid)?.delegation(ctx).await
+    async fn resolve_delegation(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
+        self.monitor
+            .get()
+            .ok_or(PortError::TokenInvalid)?
+            .delegation(ctx)
+            .await
     }
 
-    async fn verify_delegation(&self, ctx: &RequestContext, delegation: DelegationRef)
-        -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
+    async fn verify_delegation(
+        &self,
+        ctx: &RequestContext,
+        delegation: DelegationRef,
+    ) -> Result<datazen::execution::application::policy::DelegationGrant, PortError> {
         let grant = self.resolve_delegation(ctx).await?;
-        if grant.delegation != delegation { return Err(PortError::TokenInvalid); }
+        if grant.delegation != delegation {
+            return Err(PortError::TokenInvalid);
+        }
         Ok(grant)
     }
 
-    async fn authorize_target(&self, ctx: &RequestContext, subject: AuthorizationSubject,
-        action: AuthorizationAction, target: &datazen::execution::ExecutionTarget, command: &str,
-        input: &serde_json::Value) -> Result<AuthorizationDecision, PortError> {
+    async fn authorize_target(
+        &self,
+        ctx: &RequestContext,
+        subject: AuthorizationSubject,
+        action: AuthorizationAction,
+        target: &datazen::execution::ExecutionTarget,
+        command: &str,
+        input: &serde_json::Value,
+    ) -> Result<AuthorizationDecision, PortError> {
         if ctx.is_delegated() {
-            let AuthorizationSubject::Delegated(delegation) = subject else { return Err(PortError::TokenInvalid); };
+            let AuthorizationSubject::Delegated(delegation) = subject else {
+                return Err(PortError::TokenInvalid);
+            };
             self.verify_delegation(ctx, delegation).await?;
-            let allowed = self.monitor.get().ok_or(PortError::TokenInvalid)?
-                .target_allowed(ctx, action, target, command, input).await?;
-            return Ok(if allowed { AuthorizationDecision::Allow }
-                else { AuthorizationDecision::Deny { reason_code: "monitorTarget" } });
+            let allowed = self
+                .monitor
+                .get()
+                .ok_or(PortError::TokenInvalid)?
+                .target_allowed(ctx, action, target, command, input)
+                .await?;
+            return Ok(if allowed {
+                AuthorizationDecision::Allow
+            } else {
+                AuthorizationDecision::Deny {
+                    reason_code: "monitorTarget",
+                }
+            });
         }
         self.authorize(ctx, subject, action).await
     }
@@ -314,7 +354,9 @@ impl PolicyService for HostPolicy {
         }
         Ok(PolicyIsolationKey::new(if ctx.is_delegated() {
             ctx.client_instance_id.as_str()
-        } else { "native-desktop" }))
+        } else {
+            "native-desktop"
+        }))
     }
 
     fn subscribe_version_changes(&self) -> PolicyChangeStream {
@@ -355,6 +397,7 @@ impl dr::BudgetPort for UnlimitedBudget {
 
 /// One acquired physical resource.
 struct HostResource {
+    _tunnel: Option<crate::live_tunnels::route::Lease>,
     db_session_id: DbSessionId,
     database_type: String,
     provider: Arc<dyn dr::ResourceProvider>,
@@ -367,6 +410,7 @@ struct HostResource {
 }
 
 pub struct HostSessionBackend {
+    data_dir: std::path::PathBuf,
     registry: Arc<DriverRegistry>,
     service: ConnectionService,
     pub(crate) profile_review: profile_review::ProfileReview,
@@ -381,8 +425,13 @@ pub struct HostSessionBackend {
 use datazen::execution::application::orchestration::RuntimeResultSink;
 
 impl HostSessionBackend {
-    pub fn new(registry: Arc<DriverRegistry>, service: ConnectionService) -> Self {
+    pub fn new(
+        registry: Arc<DriverRegistry>,
+        service: ConnectionService,
+        data_dir: &std::path::Path,
+    ) -> Self {
         Self {
+            data_dir: data_dir.to_path_buf(),
             registry,
             service,
             profile_review: Default::default(),
@@ -418,31 +467,65 @@ impl HostSessionBackend {
     }
 
     async fn probe_result_mapping(
-        &self, resource: &HostResource, config: &ConnectionConfig, input: &serde_json::Value,
+        &self,
+        resource: &HostResource,
+        config: &ConnectionConfig,
+        input: &serde_json::Value,
     ) -> Option<(ds::SessionContext, serde_json::Value)> {
         use datazen::execution::application::result_mapping::result_relation_candidate;
         let candidate = result_relation_candidate(input.get("sql")?.as_str()?)?;
         let driver = self.registry.get(&config.database_type).await?;
         let handle = resource.provider.connection_handle(&resource.handle).ok()?;
-        let observed = resource.provider.observe_session(&resource.handle).await.ok()?;
-        let metadata = driver.execute_command(
-            &handle,
-            "get_table_schema",
-            serde_json::json!({"relationSql": candidate.relation_sql}),
-        ).await.ok()?;
+        let observed = resource
+            .provider
+            .observe_session(&resource.handle)
+            .await
+            .ok()?;
+        let metadata = driver
+            .execute_command(
+                &handle,
+                "get_table_schema",
+                serde_json::json!({"relationSql": candidate.relation_sql}),
+            )
+            .await
+            .ok()?;
         Some((observed.context, metadata.data))
     }
 
     /// The plaintext config for a connection, straight from the file store.
     async fn config(&self, connection_id: &str) -> Result<ConnectionConfig, rc::ProviderError> {
         let scope = crate::host_connection_scope();
-        let config = self.service
+        let config = self
+            .service
             .get(&scope, connection_id)
             .await
             .map_err(|error| rc::ProviderError::HostRejected(error.to_string()))?
             .ok_or_else(|| rc::ProviderError::SessionNotFound("profile unavailable".into()))?;
         self.profile_review.check(&config)?;
         Ok(config)
+    }
+
+    /// Profile and driver lookup for the shared AI database-tool port.
+    /// Credential-bearing configuration stays inside the host; callers use it
+    /// only to resolve a scoped runtime target or the driver's identifier rules.
+    pub(crate) async fn profile_config(
+        &self,
+        connection_id: &str,
+    ) -> Result<ConnectionConfig, String> {
+        self.config(connection_id)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) async fn driver_for_connection(
+        &self,
+        connection_id: &str,
+    ) -> Result<Arc<dyn datazen_driver_api::DatabaseDriver>, String> {
+        let config = self.profile_config(connection_id).await?;
+        self.registry
+            .get(&config.database_type)
+            .await
+            .ok_or_else(|| "The database driver is unavailable".to_owned())
     }
 
     async fn provider(
@@ -462,23 +545,42 @@ impl LiveConnectionSource for HostSessionBackend {
         &self,
         request: LiveConnectionRequest,
     ) -> Result<LiveConnection, LiveConnectionError> {
-        let resource = self.resources.read()
-            .map_err(|_| LiveConnectionError::Refused("the resource registry is unavailable".into()))?
-            .values().find(|resource| {
+        let resource = self
+            .resources
+            .read()
+            .map_err(|_| {
+                LiveConnectionError::Refused("the resource registry is unavailable".into())
+            })?
+            .values()
+            .find(|resource| {
                 resource.db_session_id == request.handle.db_session_id
                     && resource.epoch == request.handle.runtime_epoch.get()
                     && resource.connection_id == request.connection_id.as_str()
-            }).cloned()
+            })
+            .cloned()
             .ok_or_else(|| LiveConnectionError::SessionLost("no matching live resource".into()))?;
-        let config = self.config(request.connection_id.as_str()).await
+        let config = self
+            .config(request.connection_id.as_str())
+            .await
             .map_err(|_| LiveConnectionError::Refused("the saved profile is unavailable".into()))?;
         if config.database_type != resource.database_type {
-            return Err(LiveConnectionError::Refused("the saved profile driver changed".into()));
+            return Err(LiveConnectionError::Refused(
+                "the saved profile driver changed".into(),
+            ));
         }
-        let driver = self.registry.get(&resource.database_type).await
-            .ok_or_else(|| LiveConnectionError::Refused("the live resource driver is unavailable".into()))?;
-        let handle = resource.provider.connection_handle(&resource.handle)
-            .map_err(|_| LiveConnectionError::Refused("the provider refused the live resource".into()))?;
+        let driver = self
+            .registry
+            .get(&resource.database_type)
+            .await
+            .ok_or_else(|| {
+                LiveConnectionError::Refused("the live resource driver is unavailable".into())
+            })?;
+        let handle = resource
+            .provider
+            .connection_handle(&resource.handle)
+            .map_err(|_| {
+                LiveConnectionError::Refused("the provider refused the live resource".into())
+            })?;
         Ok(LiveConnection::new(driver, handle))
     }
 }
@@ -487,8 +589,15 @@ impl LiveConnectionSource for HostSessionBackend {
 impl SessionBackend for HostSessionBackend {
     async fn open(&self, request: OpenResource) -> Result<OpenedResource, rc::ProviderError> {
         let config = self.config(request.connection_id.as_str()).await?;
-        crate::live_tunnels::require_direct_native_connection(&config)
-            .map_err(|error| rc::ProviderError::HostRejected(error.into()))?;
+        let driver = self
+            .registry
+            .get(&config.database_type)
+            .await
+            .ok_or(rc::ProviderError::CapabilityUnsupported)?;
+        let (config, tunnel) =
+            crate::live_tunnels::route::open(&self.data_dir, config, driver.as_ref())
+                .await
+                .map_err(|error| rc::ProviderError::HostRejected(error.into()))?;
         let database_type = config.database_type.clone();
         let provider = self.provider(&database_type).await?;
         let descriptor = provider
@@ -531,10 +640,13 @@ impl SessionBackend for HostSessionBackend {
             )
             .await
             .map_err(map::error)?;
-        let observation = provider
-            .observe_session(&handle)
-            .await
-            .map_err(map::error)?;
+        let observation = match provider.observe_session(&handle).await {
+            Ok(observation) => observation,
+            Err(error) => {
+                let _ = provider.close_resource(&handle).await;
+                return Err(map::error(error));
+            }
+        };
         let capabilities = provider.capabilities();
         let resource_id = uuid::Uuid::new_v4().to_string();
         let opened = OpenedResource {
@@ -559,6 +671,7 @@ impl SessionBackend for HostSessionBackend {
         self.resources.write().expect("the resource lock").insert(
             resource_id,
             Arc::new(HostResource {
+                _tunnel: tunnel,
                 db_session_id: request.db_session_id,
                 database_type,
                 provider,
@@ -580,12 +693,27 @@ impl SessionBackend for HostSessionBackend {
         let resource = self.resource(&request.resource_id)?;
         let config = self.config(&resource.connection_id).await?;
         let mut input = request.command.input.clone();
-        // The write path's bound parameters (N6): the plan's statements carry
-        // placeholders and a positional parameter list, and the provider's
-        // execute/query arms take finished SQL — the same translation the
-        // desktop backend performs for "params". Without it the placeholders
-        // bind as NULLs and the write matches nothing.
-        if matches!(request.command.command.as_str(), "execute" | "query")
+        // Keep byte payloads bound through the resource. The legacy SQL
+        // substitution path would render their wire arrays as JSON text.
+        let binary_write = request.command.command == "execute"
+            && input
+                .get("requiresBoundBinary")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true);
+        if binary_write
+            && !self
+                .registry
+                .get(&config.database_type)
+                .await
+                .is_some_and(|driver| driver.supports_binary_resource_writes())
+        {
+            return Err(rc::ProviderError::CapabilityUnsupported);
+        }
+        if let Some(object) = input.as_object_mut() {
+            object.remove("requiresBoundBinary");
+        }
+        if !binary_write
+            && matches!(request.command.command.as_str(), "execute" | "query")
             && input.get("boundParameters").is_some()
         {
             let sql = input
@@ -613,7 +741,9 @@ impl SessionBackend for HostSessionBackend {
                     {
                         self.query_read_only_receipts.record(&request.execution_id);
                     }
-                    return Err(rc::ProviderError::HostRejected(rejection.into_legacy_message()));
+                    return Err(rc::ProviderError::HostRejected(
+                        rejection.into_legacy_message(),
+                    ));
                 }
             }
         }
@@ -628,13 +758,17 @@ impl SessionBackend for HostSessionBackend {
         };
         let cancel_handle = uuid::Uuid::new_v4().to_string();
         request.cancel_handle_sink.publish(&cancel_handle);
-        let probe = input.get("verifyResultWrite").and_then(serde_json::Value::as_bool) == Some(true);
+        let probe = input
+            .get("verifyResultWrite")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true);
         if let Some(object) = input.as_object_mut() {
             object.remove("verifyResultWrite");
         }
         let call = dr::CommandCall::new(request.command.command.clone(), input);
         let mapping_probe = if probe && !config.read_only && call.command == "query" {
-            self.probe_result_mapping(&resource, &config, &call.input).await
+            self.probe_result_mapping(&resource, &config, &call.input)
+                .await
         } else {
             None
         };
@@ -672,7 +806,7 @@ impl SessionBackend for HostSessionBackend {
                 let _ = sink_adapter
                     .write_output(serde_json::json!({
                         "kind":"executionError",
-                        "message": error.to_string()
+                        "message": datazen_infra::redaction::safe_message(&error.to_string())
                     }))
                     .await;
                 (None, None, true)
@@ -716,24 +850,38 @@ impl SessionBackend for HostSessionBackend {
                     "rowsAffected":statement.rows_affected,
                     "truncated":statement.truncated
                 });
-                if let Some(source) = datazen::execution::application::result_mapping::verified_source(
-                    &request.execution_id,
-                    index as u32,
-                    &statement.columns,
-                    completion,
-                    mapping_probe.as_ref(),
-                    &resource.connection_id,
-                ) {
+                if let Some(source) =
+                    datazen::execution::application::result_mapping::verified_source(
+                        &request.execution_id,
+                        index as u32,
+                        &statement.columns,
+                        completion,
+                        mapping_probe.as_ref(),
+                        &resource.connection_id,
+                    )
+                {
                     if let Some(keys) = mapping_probe.as_ref().and_then(|(_, probe)| {
-                        serde_json::from_value::<datazen_driver_api::TableSchema>(probe["schema"].clone())
-                            .ok().map(|schema| schema.effective_primary_keys())
+                        serde_json::from_value::<datazen_driver_api::TableSchema>(
+                            probe["schema"].clone(),
+                        )
+                        .ok()
+                        .map(|schema| schema.effective_primary_keys())
                     }) {
                         output["primaryKeys"] = serde_json::json!(keys);
                     }
-                    sink_adapter.sink.publish_statement_output(&sink_adapter.id, output, source)
-                        .map_err(|_| rc::ProviderError::ProtocolError("result provenance publication failed".into()))?;
+                    sink_adapter
+                        .sink
+                        .publish_statement_output(&sink_adapter.id, output, source)
+                        .map_err(|_| {
+                            rc::ProviderError::ProtocolError(
+                                "result provenance publication failed".into(),
+                            )
+                        })?;
                 } else {
-                    sink_adapter.write_output(output).await.map_err(map::error)?;
+                    sink_adapter
+                        .write_output(output)
+                        .await
+                        .map_err(map::error)?;
                 }
             }
         }
@@ -801,7 +949,7 @@ impl SessionBackend for HostSessionBackend {
             ds::CancelDisposition::NotRegistered => {
                 return Err(rc::ProviderError::HostRejected(
                     "cancel target not registered".into(),
-                ))
+                ));
             }
             ds::CancelDisposition::AlreadyFinished => rc::port::CancelDisposition::AlreadyFinished,
             ds::CancelDisposition::Unsupported => rc::port::CancelDisposition::Unsupported,
@@ -954,7 +1102,12 @@ pub fn assemble_runtime(
     Arc<HostSessionBackend>,
     Arc<HostProfiles>,
 ) {
-    assemble_runtime_with_monitor(registry, repository, data_dir, Arc::new(std::sync::OnceLock::new()))
+    assemble_runtime_with_monitor(
+        registry,
+        repository,
+        data_dir,
+        Arc::new(std::sync::OnceLock::new()),
+    )
 }
 
 pub(crate) fn assemble_runtime_with_monitor(
@@ -962,10 +1115,15 @@ pub(crate) fn assemble_runtime_with_monitor(
     repository: Arc<dyn datazen::connection::domain::ConnectionRepository>,
     data_dir: &std::path::Path,
     monitor: Arc<std::sync::OnceLock<Arc<crate::live::report_monitor::Authority>>>,
-) -> (Arc<RuntimeConnectionUseCases>, Arc<HostSessionBackend>, Arc<HostProfiles>) {
+) -> (
+    Arc<RuntimeConnectionUseCases>,
+    Arc<HostSessionBackend>,
+    Arc<HostProfiles>,
+) {
     let backend = Arc::new(HostSessionBackend::new(
         Arc::clone(&registry),
         ConnectionService::new(Arc::clone(&repository)),
+        data_dir,
     ));
     let profiles = Arc::new(HostProfiles::new(ConnectionService::new(Arc::clone(
         &repository,

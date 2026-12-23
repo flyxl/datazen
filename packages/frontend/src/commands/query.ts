@@ -67,8 +67,14 @@ export const queryCommands = {
   cancelQuery: (dbSessionId: string, executionId: string) =>
     invoke<void>('cancel_query', { dbSessionId, executionId }),
 
-  clearQueryHistory: async () => {
-    await useBackendClient().clearQueryHistory(await userAssetToken());
+  clearQueryHistory: async (connectionId?: string, database?: string) => {
+    await useBackendClient().clearQueryHistory(
+      {
+        ...(connectionId ? { connectionId } : {}),
+        ...(database ? { database } : {}),
+      },
+      await userAssetToken(),
+    );
   },
 
   /**

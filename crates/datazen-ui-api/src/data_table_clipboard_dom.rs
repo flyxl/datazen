@@ -91,7 +91,10 @@ pub struct PasteOutcome {
     pub pasted: Option<(String, PasteAnchor)>,
 }
 
-fn normalize_selection_range(selection: &GridSelection, column_names: &[String]) -> Option<CellRange> {
+fn normalize_selection_range(
+    selection: &GridSelection,
+    column_names: &[String],
+) -> Option<CellRange> {
     let anchor = selection.anchor.as_ref()?;
     let focus = selection.focus.as_ref()?;
     normalize_cell_range(

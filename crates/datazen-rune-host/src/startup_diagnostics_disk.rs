@@ -40,26 +40,32 @@ pub enum Publication {
 
 fn wire(event: &StartupEvent) -> (&'static [u8], LogLevel) {
     match event {
-        StartupEvent::OpeningProfile =>
-            (b"{\"v\":1,\"event\":\"opening_profile\"}\n", LogLevel::Debug),
-        StartupEvent::TrayInitialized =>
-            (b"{\"v\":1,\"event\":\"tray_initialized\"}\n", LogLevel::Trace),
-        StartupEvent::GuiStarting =>
-            (b"{\"v\":1,\"event\":\"gui_starting\"}\n", LogLevel::Info),
+        StartupEvent::OpeningProfile => (
+            b"{\"v\":1,\"event\":\"opening_profile\"}\n",
+            LogLevel::Debug,
+        ),
+        StartupEvent::TrayInitialized => (
+            b"{\"v\":1,\"event\":\"tray_initialized\"}\n",
+            LogLevel::Trace,
+        ),
+        StartupEvent::GuiStarting => (b"{\"v\":1,\"event\":\"gui_starting\"}\n", LogLevel::Info),
     }
 }
 
 fn severity(level: LogLevel) -> u8 {
     match level {
-        LogLevel::Trace => 0, LogLevel::Debug => 1, LogLevel::Info => 2,
-        LogLevel::Warn => 3, LogLevel::Error => 4,
+        LogLevel::Trace => 0,
+        LogLevel::Debug => 1,
+        LogLevel::Info => 2,
+        LogLevel::Warn => 3,
+        LogLevel::Error => 4,
     }
 }
 
 fn private_dir(file: &File) -> bool {
-    file.metadata().ok().is_some_and(|m|
+    file.metadata().ok().is_some_and(|m| {
         m.is_dir() && m.uid() == rustix::process::geteuid().as_raw() && m.mode() & 0o7777 == 0o700
-    )
+    })
 }
 
 // Ordinary settings can tune the allowlist filter, but cannot opt in.
@@ -67,22 +73,34 @@ fn private_dir(file: &File) -> bool {
 fn configured_level(root: &File) -> LogLevel {
     let value = (|| -> Option<serde_json::Value> {
         let fd = super::open_entry(root, SETTINGS).ok()??;
-        let (_, bytes) = read_regular(&fd, MAX_SETTINGS_BYTES, |m|
-            m.is_file() && m.uid() == rustix::process::geteuid().as_raw()
-                && m.nlink() == 1 && m.mode() & 0o7022 == 0,
-        )?;
+        let (_, bytes) = read_regular(&fd, MAX_SETTINGS_BYTES, |m| {
+            m.is_file()
+                && m.uid() == rustix::process::geteuid().as_raw()
+                && m.nlink() == 1
+                && m.mode() & 0o7022 == 0
+        })?;
         serde_json::from_slice(&bytes).ok()
     })();
-    value.as_ref().and_then(|v| v.get("logLevel")).and_then(|v| v.as_str())
-        .and_then(LogLevel::from_wire).unwrap_or(LogLevel::Info)
+    value
+        .as_ref()
+        .and_then(|v| v.get("logLevel"))
+        .and_then(|v| v.as_str())
+        .and_then(LogLevel::from_wire)
+        .unwrap_or(LogLevel::Info)
 }
 
 fn slot(dir: &File, name: &str) -> Result<bool, ()> {
-    match openat(dir, name, OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()) {
+    match openat(
+        dir,
+        name,
+        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
         Err(Errno::NOENT) => Ok(false),
         Ok(fd) => {
             let file = File::from(fd);
-            if !private_regular(&file) || file.metadata().map_err(|_| ())?.len() > MAX_BYTES as u64 {
+            if !private_regular(&file) || file.metadata().map_err(|_| ())?.len() > MAX_BYTES as u64
+            {
                 return Err(());
             }
             Ok(true)
@@ -92,20 +110,32 @@ fn slot(dir: &File, name: &str) -> Result<bool, ()> {
 }
 
 fn owned_location(root: &File, root_path: &Path, dir: &File, dir_path: &Path) -> bool {
-    owned_profile_dir(root) && private_dir(dir) && verified_path(root, root_path)
+    owned_profile_dir(root)
+        && private_dir(dir)
+        && verified_path(root, root_path)
         && verified_path(dir, dir_path)
 }
 
 #[cfg(test)]
-fn write_at(root: &File, root_path: &Path, consent: &SavedConsent, bytes: &[u8]) -> Result<Publication, ()> {
+fn write_at(
+    root: &File,
+    root_path: &Path,
+    consent: &SavedConsent,
+    bytes: &[u8],
+) -> Result<Publication, ()> {
     write_at_checked(root, root_path, consent, bytes, || true)
 }
 
 fn write_at_checked(
-    root: &File, root_path: &Path, consent: &SavedConsent, bytes: &[u8],
+    root: &File,
+    root_path: &Path,
+    consent: &SavedConsent,
+    bytes: &[u8],
     still_accepted: impl Fn() -> bool,
 ) -> Result<Publication, ()> {
-    if bytes.is_empty() || bytes.len() > MAX_BYTES || !owned_profile_dir(root)
+    if bytes.is_empty()
+        || bytes.len() > MAX_BYTES
+        || !owned_profile_dir(root)
         || !verified_path(root, root_path)
     {
         return Err(());
@@ -137,10 +167,20 @@ fn write_at_checked(
     // O_TMPFILE is required. A filesystem lacking it refuses the write; no
     // named temporary fallback or broad permissions. Publication is anchored
     // to the same verified directory, not to a newly resolved pathname.
-    let mut staged = File::from(openat(&dir, ".", OFlags::WRONLY | OFlags::TMPFILE
-        | OFlags::CLOEXEC, MODE_FILE).map_err(|_| ())?);
+    let mut staged = File::from(
+        openat(
+            &dir,
+            ".",
+            OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
+            MODE_FILE,
+        )
+        .map_err(|_| ())?,
+    );
     fchmod(&staged, MODE_FILE).map_err(|_| ())?;
-    staged.write_all(bytes).and_then(|_| staged.sync_all()).map_err(|_| ())?;
+    staged
+        .write_all(bytes)
+        .and_then(|_| staged.sync_all())
+        .map_err(|_| ())?;
     for (index, vacant) in empty.into_iter().enumerate() {
         if !vacant {
             continue;
@@ -155,12 +195,20 @@ fn write_at_checked(
             return Ok(Publication::NotEnabled);
         }
         let name = format!("startup-{index:02}.jsonl");
-        match linkat(CWD, fd_path(&staged), &dir, name.as_str(), AtFlags::SYMLINK_FOLLOW) {
-            Ok(()) => return Ok(if dir.sync_all().is_ok() && root.sync_all().is_ok() {
-                Publication::Published
-            } else {
-                Publication::PublishedDurabilityUnknown
-            }),
+        match linkat(
+            CWD,
+            fd_path(&staged),
+            &dir,
+            name.as_str(),
+            AtFlags::SYMLINK_FOLLOW,
+        ) {
+            Ok(()) => {
+                return Ok(if dir.sync_all().is_ok() && root.sync_all().is_ok() {
+                    Publication::Published
+                } else {
+                    Publication::PublishedDurabilityUnknown
+                });
+            }
             Err(Errno::EXIST) if slot(&dir, &name)? => continue,
             _ => return Err(()),
         }
@@ -175,7 +223,11 @@ impl ProfileAnchor {
         self.publish_with_level(None, events)
     }
 
-    fn publish_with_level(self, fixture_level: Option<LogLevel>, events: [Option<StartupEvent>; 3]) -> Publication {
+    fn publish_with_level(
+        self,
+        fixture_level: Option<LogLevel>,
+        events: [Option<StartupEvent>; 3],
+    ) -> Publication {
         let _lock = match self.lock(false) {
             Ok(lock) => lock,
             Err(LockFailure::Busy) => return Publication::ConsentBusy,
@@ -187,21 +239,29 @@ impl ProfileAnchor {
         if !consent.enabled {
             return Publication::NotEnabled;
         }
-        let bytes = event_bytes(fixture_level.unwrap_or_else(|| configured_level(&self.root)), events);
+        let bytes = event_bytes(
+            fixture_level.unwrap_or_else(|| configured_level(&self.root)),
+            events,
+        );
         if bytes.is_empty() {
             return Publication::Filtered;
         }
-        write_at_checked(&self.root, &self.path, &consent, &bytes, || self.is_current())
-            .unwrap_or(Publication::Unavailable)
+        write_at_checked(&self.root, &self.path, &consent, &bytes, || {
+            self.is_current()
+        })
+        .unwrap_or(Publication::Unavailable)
     }
 }
 
 #[cfg(test)]
 pub(crate) fn publish(
-    profile: super::DefaultProfile<'_>, level: LogLevel,
+    profile: super::DefaultProfile<'_>,
+    level: LogLevel,
     events: [Option<StartupEvent>; 3],
 ) -> Publication {
-    let Some(anchor) = ProfileAnchor::capture(profile) else { return Publication::Unavailable; };
+    let Some(anchor) = ProfileAnchor::capture(profile) else {
+        return Publication::Unavailable;
+    };
     anchor.publish_with_level(Some(level), events)
 }
 
@@ -220,7 +280,11 @@ fn event_bytes(level: LogLevel, events: [Option<StartupEvent>; 3]) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::startup_diagnostics_consent::{DefaultProfile, CONSENT_FILE};
-    use std::{fs, os::unix::fs::{MetadataExt, symlink, PermissionsExt}, path::PathBuf};
+    use std::{
+        fs,
+        os::unix::fs::{symlink, MetadataExt, PermissionsExt},
+        path::PathBuf,
+    };
     const YES: &[u8] = br#"{"version":1,"enabled":true}"#;
 
     struct Lab {
@@ -244,17 +308,32 @@ mod tests {
             let consent = root.join(CONSENT_FILE);
             fs::write(&consent, YES).unwrap();
             fs::set_permissions(&consent, fs::Permissions::from_mode(0o600)).unwrap();
-            Self { _work: work, base, root, store, consent }
+            Self {
+                _work: work,
+                base,
+                root,
+                store,
+                consent,
+            }
         }
         fn profile(&self) -> DefaultProfile<'_> {
-            DefaultProfile { connections: &self.store, override_present: false,
-                xdg_data_home: Some(self.base.as_os_str()), home: None }
+            DefaultProfile {
+                connections: &self.store,
+                override_present: false,
+                xdg_data_home: Some(self.base.as_os_str()),
+                home: None,
+            }
         }
         fn publish(&self) -> Publication {
-            publish(self.profile(), LogLevel::Info,
-                [Some(StartupEvent::GuiStarting), None, None])
+            publish(
+                self.profile(),
+                LogLevel::Info,
+                [Some(StartupEvent::GuiStarting), None, None],
+            )
         }
-        fn diagnostics(&self) -> PathBuf { self.root.join(LEAF) }
+        fn diagnostics(&self) -> PathBuf {
+            self.root.join(LEAF)
+        }
     }
 
     #[test]
@@ -265,11 +344,24 @@ mod tests {
         assert!(!lab.diagnostics().exists());
         fs::write(&lab.consent, YES).unwrap();
         fs::set_permissions(&lab.consent, fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(publish(lab.profile(), LogLevel::Warn,
-            [Some(StartupEvent::GuiStarting), None, None]), Publication::Filtered);
-        let mut profile = lab.profile(); profile.override_present = true;
-        assert_eq!(publish(profile, LogLevel::Trace,
-            [Some(StartupEvent::GuiStarting), None, None]), Publication::Unavailable);
+        assert_eq!(
+            publish(
+                lab.profile(),
+                LogLevel::Warn,
+                [Some(StartupEvent::GuiStarting), None, None]
+            ),
+            Publication::Filtered
+        );
+        let mut profile = lab.profile();
+        profile.override_present = true;
+        assert_eq!(
+            publish(
+                profile,
+                LogLevel::Trace,
+                [Some(StartupEvent::GuiStarting), None, None]
+            ),
+            Publication::Unavailable
+        );
         assert!(!lab.diagnostics().exists());
         fs::remove_file(&lab.consent).unwrap();
         fs::remove_file(&lab.store).unwrap();
@@ -281,15 +373,30 @@ mod tests {
     #[test]
     fn published_events_are_exact_private_and_bounded_without_overwrite() {
         let lab = Lab::new();
-        assert_eq!(publish(lab.profile(), LogLevel::Debug,
-            [Some(StartupEvent::OpeningProfile), Some(StartupEvent::TrayInitialized), Some(StartupEvent::GuiStarting)]),
-            Publication::Published);
+        assert_eq!(
+            publish(
+                lab.profile(),
+                LogLevel::Debug,
+                [
+                    Some(StartupEvent::OpeningProfile),
+                    Some(StartupEvent::TrayInitialized),
+                    Some(StartupEvent::GuiStarting)
+                ]
+            ),
+            Publication::Published
+        );
         let first = lab.diagnostics().join("startup-00.jsonl");
-        let exact = b"{\"v\":1,\"event\":\"opening_profile\"}\n{\"v\":1,\"event\":\"gui_starting\"}\n";
+        let exact =
+            b"{\"v\":1,\"event\":\"opening_profile\"}\n{\"v\":1,\"event\":\"gui_starting\"}\n";
         assert_eq!(fs::read(&first).unwrap(), exact);
         assert_eq!(fs::metadata(&first).unwrap().mode() & 0o7777, 0o600);
-        assert_eq!(fs::metadata(lab.diagnostics()).unwrap().mode() & 0o7777, 0o700);
-        for _ in 1..SLOTS { assert_eq!(lab.publish(), Publication::Published); }
+        assert_eq!(
+            fs::metadata(lab.diagnostics()).unwrap().mode() & 0o7777,
+            0o700
+        );
+        for _ in 1..SLOTS {
+            assert_eq!(lab.publish(), Publication::Published);
+        }
         assert_eq!(lab.publish(), Publication::StorageFull);
         assert_eq!(fs::read_dir(lab.diagnostics()).unwrap().count(), SLOTS);
         assert_eq!(fs::read(&first).unwrap(), exact);
@@ -302,7 +409,9 @@ mod tests {
         let profile = ProfileAnchor::capture(lab.profile()).unwrap();
         let path = &profile.path;
         let anchored = &profile.root;
-        let Ok(ConsentEntry::Present(proof)) = ConsentEntry::read(anchored) else { panic!("expected consent"); };
+        let Ok(ConsentEntry::Present(proof)) = ConsentEntry::read(anchored) else {
+            panic!("expected consent");
+        };
         let moved = lab.base.join("moved-owner");
         fs::rename(&lab.root, &moved).unwrap();
         fs::create_dir(&lab.root).unwrap();
@@ -331,18 +440,49 @@ mod tests {
         fs::set_permissions(&lab.root, fs::Permissions::from_mode(0o755)).unwrap();
         let original = fs::metadata(&lab.root).unwrap();
         // Default Linux relatime would update an intentionally old atime.
-        File::open(&lab.consent).unwrap().set_times(std::fs::FileTimes::new()
-            .set_accessed(std::time::UNIX_EPOCH + std::time::Duration::from_secs(10))).unwrap();
+        File::open(&lab.consent)
+            .unwrap()
+            .set_times(
+                std::fs::FileTimes::new()
+                    .set_accessed(std::time::UNIX_EPOCH + std::time::Duration::from_secs(10)),
+            )
+            .unwrap();
         let original_settings = fs::metadata(&lab.consent).unwrap();
         assert_eq!(lab.publish(), Publication::Published);
         let after = fs::metadata(&lab.root).unwrap();
-        assert_eq!((after.dev(), after.ino(), after.uid(), after.mode()),
-            (original.dev(), original.ino(), original.uid(), original.mode()));
+        assert_eq!(
+            (after.dev(), after.ino(), after.uid(), after.mode()),
+            (
+                original.dev(),
+                original.ino(),
+                original.uid(),
+                original.mode()
+            )
+        );
         let after_settings = fs::metadata(&lab.consent).unwrap();
-        assert_eq!((after_settings.atime(), after_settings.atime_nsec(), after_settings.mode()),
-            (original_settings.atime(), original_settings.atime_nsec(), original_settings.mode()));
-        assert_eq!(fs::metadata(lab.diagnostics()).unwrap().mode() & 0o7777, 0o700);
-        assert_eq!(fs::metadata(lab.diagnostics().join("startup-00.jsonl")).unwrap().mode() & 0o7777, 0o600);
+        assert_eq!(
+            (
+                after_settings.atime(),
+                after_settings.atime_nsec(),
+                after_settings.mode()
+            ),
+            (
+                original_settings.atime(),
+                original_settings.atime_nsec(),
+                original_settings.mode()
+            )
+        );
+        assert_eq!(
+            fs::metadata(lab.diagnostics()).unwrap().mode() & 0o7777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(lab.diagnostics().join("startup-00.jsonl"))
+                .unwrap()
+                .mode()
+                & 0o7777,
+            0o600
+        );
     }
 
     #[test]
@@ -373,23 +513,45 @@ mod tests {
         let workers = SLOTS * 2;
         let ready = std::sync::Barrier::new(workers);
         let outcomes = std::thread::scope(|scope| {
-            let threads: Vec<_> = (0..workers).map(|_| {
-                scope.spawn(|| {
-                    ready.wait();
-                    lab.publish()
+            let threads: Vec<_> = (0..workers)
+                .map(|_| {
+                    scope.spawn(|| {
+                        ready.wait();
+                        lab.publish()
+                    })
                 })
-            }).collect();
-            threads.into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>()
+                .collect();
+            threads
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect::<Vec<_>>()
         });
-        assert_eq!(outcomes.iter().filter(|&&p| p == Publication::Published).count(), SLOTS - 1);
-        assert_eq!(outcomes.iter().filter(|&&p| p == Publication::StorageFull).count(),
-            workers - (SLOTS - 1));
-        let all = fs::read_dir(lab.diagnostics()).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|&&p| p == Publication::Published)
+                .count(),
+            SLOTS - 1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|&&p| p == Publication::StorageFull)
+                .count(),
+            workers - (SLOTS - 1)
+        );
+        let all = fs::read_dir(lab.diagnostics())
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
         assert_eq!(all.len(), SLOTS);
         assert_eq!(fs::metadata(&first).unwrap().ino(), identity);
         for index in 0..SLOTS {
             let path = lab.diagnostics().join(format!("startup-{index:02}.jsonl"));
-            assert_eq!(fs::read(&path).unwrap(), b"{\"v\":1,\"event\":\"gui_starting\"}\n");
+            assert_eq!(
+                fs::read(&path).unwrap(),
+                b"{\"v\":1,\"event\":\"gui_starting\"}\n"
+            );
             let meta = fs::symlink_metadata(path).unwrap();
             assert_eq!(meta.mode() & 0o7777, 0o600);
             assert_eq!(meta.nlink(), 1);
@@ -407,10 +569,20 @@ mod tests {
         let alias = lab.base.join("alias");
         symlink(&lab.base, &alias).unwrap();
         let alias_store = alias.join("datazen-native/connections.json");
-        let profile = DefaultProfile { connections: &alias_store, override_present: false,
-            xdg_data_home: Some(alias.as_os_str()), home: None };
-        assert_eq!(publish(profile, LogLevel::Info,
-            [Some(StartupEvent::GuiStarting), None, None]), Publication::Unavailable);
+        let profile = DefaultProfile {
+            connections: &alias_store,
+            override_present: false,
+            xdg_data_home: Some(alias.as_os_str()),
+            home: None,
+        };
+        assert_eq!(
+            publish(
+                profile,
+                LogLevel::Info,
+                [Some(StartupEvent::GuiStarting), None, None]
+            ),
+            Publication::Unavailable
+        );
         fs::set_permissions(&lab.root, fs::Permissions::from_mode(0o775)).unwrap();
         assert_eq!(lab.publish(), Publication::Unavailable);
         fs::set_permissions(&lab.root, fs::Permissions::from_mode(0o700)).unwrap();

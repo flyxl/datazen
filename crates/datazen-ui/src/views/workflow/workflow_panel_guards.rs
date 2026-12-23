@@ -128,7 +128,11 @@ pub fn panel_tab_label(
             format!("{} {}", run.workflow_name, tab_clock(&run.started_at))
         }
         WorkflowPanel::History(history) => {
-            format!("{} {}", history.workflow_name, tab_clock(&history.created_at))
+            format!(
+                "{} {}",
+                history.workflow_name,
+                tab_clock(&history.created_at)
+            )
         }
     }
 }

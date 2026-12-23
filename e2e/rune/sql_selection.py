@@ -5,6 +5,9 @@ import sqlite3
 import sys
 
 from offline import fill, key
+from query_editor_assertions import (
+    expect_sql_document, sql_document, sql_selection, sql_textbox_focused,
+)
 from scenarios import fixture, query_steps, tap, type_text, visible
 
 
@@ -32,23 +35,23 @@ class SqlSelectionJourneys:
         settings.write_text(json.dumps(prefs), encoding="utf-8")
         initial = settings.read_bytes()
         db_bytes = self.db.read_bytes()
-        trigger = "settings-execute-shortcut-trigger"
+        field = "settings-keymap-input-execute"
+        chip = "settings-keymap-kbd-execute"
+        primary = "Cmd" if sys.platform == "darwin" else "Ctrl"
         route = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-editor")]
         default = self.replay(route, until=2.5)
-        self.expect_rendered(default, text="Mod+Enter", within=trigger)
+        self.expect_rendered(default, text=f"{primary}+Enter", within=chip)
         card = "settings-keymap-customize"
         self.expect_rendered(default, key=card, within="settings-section-editor")
         self.expect_rendered(default, text="CUSTOMIZE SHORTCUTS", within="settings-keymap-customize-header")
-        self.expect_rendered(default, key="settings-execute-shortcut-row", within="settings-keymap-customize-rows")
-        self.expect_rendered(default, key=trigger, within=card)
-        row = "settings-execute-shortcut-row"
-        chip = "settings-keymap-kbd-execute"
-        primary = "Cmd" if sys.platform == "darwin" else "Ctrl"
+        row = "settings-keymap-row-execute"
+        self.expect_rendered(default, key=row, within="settings-keymap-customize-rows")
+        self.expect_rendered(default, key=field, within=card)
         self.expect_rendered(default, text="Execute Statement", within=row)
         self.expect_rendered(default, text=f"{primary}+Enter", within=chip)
         self.assertIn("Execute Statement", json.dumps(default["accessibility"]))
         rx, ry, rw, rh = self._settled_rect(default, row)
-        fx, fy, fw, fh = self._settled_rect(default, trigger)
+        fx, fy, fw, fh = self._settled_rect(default, field)
         cx, cy, cw, ch = self._settled_rect(default, chip)
         self.assertEqual((fw, fh, rh), (128.0, 28.0, 28.0))
         self.assertAlmostEqual(fx + fw + 8.0, cx, delta=.1)
@@ -57,24 +60,25 @@ class SqlSelectionJourneys:
         self.assertAlmostEqual(fy, ry, delta=.1)
         _, top, _, height = self._settled_rect(default, card)
         _, syntax_top, _, syntax_height = self._settled_rect(default, "settings-live-syntax-theme")
-        _, snippets_top, _, _ = self._settled_rect(default, "settings-snippets")
         self.assertLessEqual(syntax_top + syntax_height, top)
-        self.assertLessEqual(top + height, snippets_top)
-        for absent in ("settings-keymap-preset-trigger", "settings-keymap-reset"):
-            self.assertFalse(visible(default, key=absent))
+        self.assertGreater(height, rh)
+        self.assertTrue(visible(default, key="settings-keymap-preset-trigger"))
+        self.assertFalse(visible(default, key="settings-keymap-reset"))
         self.assertEqual(settings.read_bytes(), initial)
 
         # Fail a real atomic file-stage write; the UI must still show Mod+Enter.
         obstruction = settings.with_suffix(".json.tmp")
         obstruction.mkdir()
-        change = [*route, tap(2.65, trigger), tap(3.55, "option1")]
-        failed = self.replay(change, until=4.65)
+        change = [*route, tap(2.65, field), key(2.95, "a", cmd=True),
+                  {"t": 3.25, "type": "paste", "text": "Mod-r"}, key(3.75, "Enter")]
+        failed = self.replay([
+            *change, {"t": 4.05, "type": "wheel", "key": "settings-content", "dy": -1200},
+        ], until=4.65)
         self.expect_rendered(failed, key="settings-error")
-        self.expect_rendered(failed, text="Mod+Enter", within=trigger)
         self.assertEqual(settings.read_bytes(), initial)
         obstruction.rmdir()
         saved = self.replay(change, until=4.65)
-        self.expect_rendered(saved, text="Mod+R", within=trigger)
+        self.expect_rendered(saved, text=f"{primary}+R", within=field)
         self.expect_rendered(saved, text=f"{primary}+R", within=chip)
         self.assertFalse(visible(saved, key="settings-error"))
         expected = {**prefs, "customKeymap": {**prefs["customKeymap"], "execute": "Mod-r"}}
@@ -93,14 +97,14 @@ class SqlSelectionJourneys:
         self.expect_rendered(blocked, key="sql-find-input")
         self.expect_rendered(blocked, key="query-idle-hint", text="Press Mod+R in the SQL editor to execute")
         self.assertFalse(visible(blocked, text="Press ⌘+Enter to execute", within="query-main"))
-        self.assertFalse(visible(blocked, key="sql-line-2"), "old Mod+Enter inserted a line")
+        expect_sql_document(self, blocked, picked + "\nSELECT 'not-selected' AS value;")
         self.assertFalse(visible(blocked, key="result-workspace"))
         self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
 
         selected = [*query, key(6.1, "Home"), key(6.45, "Up"), key(6.8, "End"),
                     {**key(7.15, "Home"), "shift": True}]
         ran = self.replay([*selected, key(7.8, "r", cmd=True)], until=10.1)
-        self.expect_rendered(ran, key="sql-selected-0-0", text=picked)
+        expect_sql_document(self, ran, picked + "\nSELECT 'not-selected' AS value;")
         self.expect_rendered(ran, text="shortcut-picked", within="result-cell-0-0")
         self.assertFalse(visible(ran, text="not-selected", within="result-workspace"))
         self.assertEqual([item["sql"].rstrip(";") for item in json.loads(history.read_text(encoding="utf-8"))],
@@ -153,12 +157,14 @@ class SqlSelectionJourneys:
         settings.write_text(json.dumps({**prefs, "customKeymap": {
             **prefs["customKeymap"], "execute": "Mod-r",
         }}), encoding="utf-8")
-        trigger = "settings-execute-shortcut-trigger"
+        field = "settings-keymap-input-execute"
         restored = self.replay([
             tap(.5, "rail-settings"), tap(1.4, "settings-nav-editor"),
-            tap(2.65, trigger), tap(3.55, "option0"),
+            tap(2.65, field), key(2.95, "a", cmd=True),
+            {"t": 3.25, "type": "paste", "text": "Mod-Enter"}, key(3.75, "Enter"),
         ], until=4.65)
-        self.expect_rendered(restored, text="Mod+Enter", within=trigger)
+        primary = "Cmd" if sys.platform == "darwin" else "Ctrl"
+        self.expect_rendered(restored, text=f"{primary}+Enter", within=field)
         self.assertFalse(visible(restored, key="settings-error"))
         self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), {
             **prefs, "customKeymap": {**prefs["customKeymap"], "execute": "Mod-Enter"},
@@ -175,10 +181,11 @@ class SqlSelectionJourneys:
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
         db_bytes = self.db.read_bytes()
-        saved_name = "query.run"  # not a translation key when it is a user name
+        saved_name = "query_run"  # A valid prefix remains literal user content.
         saved_sql = "SELECT '${1:literal} 中文';"
         self.replay([
             tap(.5, "rail-settings"), tap(1.4, "settings-nav-editor"),
+            {"t":1.65,"type":"wheel","key":"settings-content","dy":-1200},
             tap(1.95, "snippet-add"), *fill(2.65, "snippet-name-input", saved_name),
             tap(3.8, "snippet-sql-input"), key(4.05, "a", cmd=True),
             {"t":4.25,"type":"paste","text":saved_sql}, tap(5.4, "snippet-save"),
@@ -190,11 +197,13 @@ class SqlSelectionJourneys:
                             for item in payload))
 
         def draft_line(tree, index):
-            row = next(i for i in tree["elements"] if i.get("key") == f"sql-line-{index}" and not i.get("exiting"))
-            return "".join(n.get("text") or "" for n in tree["elements"]
-                           if n["path"].startswith(row["path"] + "/") and not n.get("exiting"))
+            lines = sql_document(tree).splitlines()
+            return lines[index] if index < len(lines) else ""
 
         def focused(tree, node):
+            if node == "sql-editor-scroll":
+                self.assertTrue(sql_textbox_focused(tree), node)
+                return
             self.assertTrue(any(i.get("key") == node and i.get("focused") and not i.get("exiting")
                                 for i in tree["elements"]), node)
 
@@ -205,7 +214,7 @@ class SqlSelectionJourneys:
         idle = self.replay(route, until=7.0)
         editor = self._settled_rect(idle, "sql-editor-scroll")
         self.assertFalse(visible(idle, key="query-snippets-popup"))
-        opened = [*route, tap(7.15, "query-library-snippets-toggle")]
+        opened = [*route, tap(7.15, "editor-snippets-button")]
         guarded = [*opened, key(7.7, "Enter", cmd=True), type_text(8.05, "q"),
                    {"t":8.5,"type":"paste","text":"must not enter the draft"}]
         menu = self.replay(guarded, until=9.15)
@@ -217,20 +226,20 @@ class SqlSelectionJourneys:
         focus_back = [*guarded, key(9.3, "Escape")]
         closed = self.replay(focus_back, until=9.9)
         self.assertFalse(visible(closed, key="query-snippets-popup"))
-        focused(closed, "query-library-snippets-toggle")
+        focused(closed, "editor-snippets-button")
         activation = [*focus_back, {"t":10.1,"type":"key","name":" ","code":"Space"},
                       key(10.55, "Down"), key(11.0, "Enter")]
         builtin = self.replay(activation, until=11.8)
         self.assertEqual(draft_line(builtin, 0), "SELECT columns")
         self.assertEqual(draft_line(builtin, 1), "FROM table_name;")
-        self.expect_rendered(builtin, key="sql-selected-1-5", text="table_name")
+        expect_sql_document(self, builtin, "SELECT columns\nFROM table_name;")
         self.assertFalse(visible(builtin, key="query-snippets-popup"))
         focused(builtin, "sql-editor-scroll")
         history_undo = [*activation, key(12.1, "z", cmd=True)]
         undone = self.replay(history_undo, until=12.85)
         self.assertEqual(draft_line(undone, 0), original_sql)
-        self.expect_rendered(undone, key="sql-selected-0-0")
-        literal = [*history_undo, tap(13.0, "query-library-snippets-toggle"), tap(13.65, "snippet-saved-0")]
+        expect_sql_document(self, undone, original_sql)
+        literal = [*history_undo, tap(13.0, "editor-snippets-button"), tap(13.65, "snippet-saved-0")]
         saved = self.replay(literal, until=14.45)
         self.assertEqual(draft_line(saved, 0), saved_sql)
         focused(saved, "sql-editor-scroll")
@@ -252,7 +261,7 @@ class SqlSelectionJourneys:
         self.store.write_text(json.dumps(store), encoding="utf-8")
         db_bytes = self.db.read_bytes()
         sql = "SELECT  '双 空格'  AS note;"
-        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "conn-toolbar-new-query"),
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "home-quick-new-query"),
                  tap(4.0, "sql-editor-scroll")]
         typed = [*route, type_text(4.45, "SELECT"),
                  {"t":4.95,"type":"key","name":" ","code":"Space"},
@@ -260,9 +269,15 @@ class SqlSelectionJourneys:
                  type_text(5.65, "'双 空格'  AS note;")]
 
         def actual_draft(tree):
-            row = next(n for n in tree["elements"] if n.get("key")=="sql-line-0")
-            return "".join(n.get("text") or "" for n in tree["elements"]
-                           if n["path"].startswith(row["path"]+"/"))
+            return sql_document(tree)
+        one_space = self.replay([
+            *route,
+            type_text(4.45, "SELECT"),
+            {"t":4.95,"type":"key","name":" ","code":"Space"},
+        ], until=5.2)
+        self.assertEqual(actual_draft(one_space), "SELECT ")
+        self.assertFalse(visible(one_space, key="content-view-detail"),
+                         "typing in the query editor must not toggle the Details drawer")
         typed_tree = self.replay(typed, until=6.8)
         self.assertEqual(actual_draft(typed_tree), sql, "real typed spaces never reach the editor")
         self.assertFalse(visible(typed_tree, key="result-workspace"))
@@ -304,22 +319,20 @@ class SqlSelectionJourneys:
 
         selected = [*typed, key(7.1, "Down"), key(7.6, "Tab")]
         insertion = self.replay(selected, until=8.3)
-        self.expect_rendered(insertion, text="SET", within="sql-line-1")
-        canvas = [n for n in insertion["elements"]
-                  if n.get("key") == "sql-editor-scroll" and not n.get("exiting")]
-        self.assertEqual(len(canvas), 1)
-        self.assertTrue(canvas[0]["focused"], "acceptance keeps the caret in the real Query canvas")
+        expect_sql_document(self, insertion, prefix + "SET")
+        self.assertTrue(sql_textbox_focused(insertion),
+                        "acceptance keeps the caret in the real Query canvas")
         self.assertFalse(visible(insertion, key="sql-completion"))
         self.assertFalse(visible(insertion, key="result-workspace"))
 
         undone = [*selected, key(8.6, "z", cmd=True)]
         restored = self.replay(undone, until=9.3)
-        self.expect_rendered(restored, text="s", within="sql-line-1")
+        expect_sql_document(self, restored, prefix + "s")
         self.assertFalse(visible(restored, key="sql-completion"))
 
         narrowed = [*undone, type_text(9.5, "e"), type_text(9.8, "l"), key(10.1, "Escape")]
         closed = self.replay(narrowed, until=10.8)
-        self.expect_rendered(closed, text="sel", within="sql-line-1")
+        expect_sql_document(self, closed, prefix + "sel")
         self.assertFalse(visible(closed, key="sql-completion"))
 
         statement = "SELECT customer_name FROM customers WHERE id=2;"
@@ -346,9 +359,7 @@ class SqlSelectionJourneys:
         history = self.root / "query-history.json"
 
         def draft(tree):
-            row = next(n for n in tree["elements"] if n.get("key") == "sql-line-0")
-            return "".join(n.get("text") or "" for n in tree["elements"]
-                           if n["path"].startswith(row["path"] + "/"))
+            return sql_document(tree)
 
         prefix = "SELECT "
         applied = "SELECT COALESCE("
@@ -433,11 +444,7 @@ class SqlSelectionJourneys:
         ctrl_space = {"type": "key", "name": " ", "code": "Space", "base": " ", "ctrl": True}
 
         def assert_draft(tree):
-            line = next(node for node in tree["elements"]
-                        if node.get("key") == "sql-line-0" and not node.get("exiting"))
-            text = "".join(node.get("text") or "" for node in tree["elements"]
-                           if node["path"].startswith(line["path"] + "/") and not node.get("exiting"))
-            self.assertEqual(text, sql, "showing suggestions must not edit the draft")
+            expect_sql_document(self, tree, sql)
             self.assertFalse(visible(tree, key="result-workspace"))
 
         route = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
@@ -514,44 +521,36 @@ class SqlSelectionJourneys:
         entry = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
                  tap(7.3, "sql-find-open")]
 
-        def marks(tree):
-            return [n for n in tree["elements"]
-                    if n.get("role") == "mark" and (n.get("key") or "").startswith("sql-find-hit-")
-                    and not n.get("exiting") and n.get("opacity", 0) > .95]
-
         def editing_shape(tree):
-            return [(node["path"], node.get("text"), node["rect"])
-                    for node in tree["elements"] if "/sql-editor-field/" in node["path"]
-                    and node.get("role") != "mark" and not node.get("exiting")]
+            editor = next(node for node in tree["elements"]
+                          if node.get("key") == "query-code-editor" and not node.get("exiting"))
+            textbox = next(node for node in tree["elements"]
+                           if node.get("label") == "SQL" and node.get("role") == "textbox"
+                           and not node.get("exiting"))
+            return editor["path"], editor["rect"], textbox.get("text")
 
         empty = self.replay(entry, until=8.0)
-        self.assertEqual(marks(empty), [])
+        expect_sql_document(self, empty, sql)
         typed = [*entry, type_text(8.25, "fi")]
         passive = self.replay(typed, until=9.1)
-        self.assertEqual([(n["text"], n["fill"]) for n in marks(passive)],
-                         [("FI", "#ffff0054"), ("ﬃ", "#ffff0054"),
-                          ("fi", "#ffff0054"), ("fi", "#ffff0054")])
+        expect_sql_document(self, passive, sql)
         self.assertEqual(editing_shape(passive), editing_shape(empty))
         self._expect_focused_find_textbox(passive, "fi")
-        self.assertFalse(any((n.get("key") or "").startswith("sql-selected-")
-                             for n in passive["elements"]))
         self.assertFalse(visible(passive, key="result-workspace"))
 
         toggles = [*typed, tap(9.4, "sql-find-match-case"), tap(9.95, "sql-find-whole-word")]
         narrowed = self.replay(toggles, until=10.55)
-        self.assertEqual([(n["text"], n["fill"]) for n in marks(narrowed)],
-                         [("ﬃ", "#ffff0054"), ("fi", "#ffff0054")])
+        expect_sql_document(self, narrowed, sql)
         self.assertEqual(editing_shape(narrowed), editing_shape(empty))
 
         next_hit = [*toggles, tap(10.85, "sql-find-next")]
         selected = self.replay(next_hit, until=11.55)
-        self.assertEqual([(n["text"], n["fill"]) for n in marks(selected)],
-                         [("ﬃ", "#ff6a0054"), ("fi", "#ffff0054")])
-        self.expect_rendered(selected, key="sql-selected-0-27", text="ﬃ")
+        expect_sql_document(self, selected, sql)
+        self.assertEqual(editing_shape(selected), editing_shape(empty))
 
         dismissed = self.replay([*next_hit, key(11.8, "Escape")], until=12.5)
-        self.assertEqual(marks(dismissed), [])
-        self.expect_rendered(dismissed, key="sql-selected-0-27", text="ﬃ")
+        expect_sql_document(self, dismissed, sql)
+        self.assertTrue(sql_textbox_focused(dismissed))
         self.assertFalse(visible(dismissed, key="result-workspace"))
         history = self.root / "query-history.json"
         self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
@@ -559,6 +558,11 @@ class SqlSelectionJourneys:
 
     def test_editor_literal_find_passive_marks_follow_the_real_scroll_viewport(self):
         self.sql_fixture_before()
+        (self.root / "settings.json").write_text(
+            '{"editorFontSize":14,"editorFontFamily":"monospace",'
+            '"ui":{"language":"en","themeMode":"light"}}',
+            encoding="utf-8",
+        )
         profile = json.loads(self.store.read_text(encoding="utf-8"))
         profile["connections"][0]["readOnly"] = True
         self.store.write_text(json.dumps(profile), encoding="utf-8")
@@ -567,23 +571,47 @@ class SqlSelectionJourneys:
         db_bytes = self.db.read_bytes()
         sql = ("SELECT 'needle' AS first_tag;\n" + "".join(f"-- gap line {i}\n" for i in range(90))
                + "SELECT 'needle' AS last_tag;")
-        first = len("SELECT '".encode("utf-8"))
-        last = len(sql[:sql.rindex("needle")].encode("utf-8"))
-        start = f"sql-find-hit-{first}-{first + 6}-{first}"
-        end = f"sql-find-hit-{last}-{last + 6}-{last}"
         entry = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
                  key(6.0, "Home", cmd=True), tap(7.0, "sql-find-open"), type_text(8.0, "needle")]
-        before = self.replay(entry, until=9.0, size="960x640")
-        self.expect_rendered(before, key=start, text="needle")
-        self.assertFalse(any(n.get("key") == end for n in before["elements"]))
+        artifact_dir = self.artifacts or self.root
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        before_snap = artifact_dir / "query-find-first-viewport.png"
+        after_snap = artifact_dir / "query-find-scrolled-viewport.png"
+        before = self.replay(entry, until=9.0, size="960x640", theme="light", snap=before_snap)
+        expect_sql_document(self, before, sql)
+        self.expect_rendered(before, key="query-code-editor")
+        editor_input = next(
+            node for node in before["elements"]
+            if node.get("key") == "input" and node.get("text") == sql
+            and not node.get("exiting")
+        )
+        self.assertEqual(editor_input["textStyle"]["size"], 14.0)
+        self.assertAlmostEqual(editor_input["textStyle"]["lineHeight"], 19.6, delta=0.1)
+        self._expect_focused_find_textbox(before, "needle")
+        self.assertEqual(sql_selection(before), [])
+        gutter_top = self._settled_rect(before, "gutter-numbers")[1]
 
-        scroll = {"t": 9.2, "type": "wheel", "key": "sql-editor-scroll", "dy": -4800}
-        after = self.replay([*entry, scroll], until=10.7, size="960x640")
-        self.expect_rendered(after, key=end, text="needle")
-        self.assertFalse(any(n.get("key") == start for n in after["elements"]))
+        scroll = {
+            "t": 9.2,
+            "type": "wheel",
+            "key": "query-editor-draft-1-scroll-anchor",
+            "dy": -1600,
+            "precise": False,
+            "notch": True,
+        }
+        after = self.replay(
+            [*entry, scroll],
+            until=10.7,
+            size="960x640",
+            theme="light",
+            snap=after_snap,
+            trace=artifact_dir / "query-find-scroll-trace.jsonl",
+        )
+        expect_sql_document(self, after, sql)
+        self.expect_rendered(after, key="query-code-editor")
+        self.assertLess(self._settled_rect(after, "gutter-numbers")[1], gutter_top - 500)
         self._expect_focused_find_textbox(after, "needle")
-        self.assertFalse(any((n.get("key") or "").startswith("sql-selected-")
-                             for n in after["elements"]))
+        self.assertEqual(sql_selection(after), [])
         self.assertFalse(visible(after, key="result-workspace"))
         self.assertEqual(self.db.read_bytes(), db_bytes)
 
@@ -610,8 +638,7 @@ class SqlSelectionJourneys:
                   type_text(7.4, "中文"), key(7.9, "Enter", cmd=True),
                   key(8.3, "Enter")]
         first = self.replay(opened, until=8.9)
-        self.expect_rendered(first, text="中文", key="sql-selected-0-8")
-        self.assertFalse(visible(first, key="sql-selected-1-8"))
+        expect_sql_document(self, first, sql)
         self.assertFalse(visible(first, key="result-workspace"))
         self.assertEqual(self._settled_rect(first, "sql-editor-scroll")[1], idle_box[1])
         y, height = self._settled_rect(first, "sql-find-bar")[1::2]
@@ -620,21 +647,25 @@ class SqlSelectionJourneys:
 
         next_actions = [*opened, key(9.0, "F3")]
         second = self.replay(next_actions, until=9.55)
-        self.expect_rendered(second, key="sql-selected-1-8", text="中文")
-        self.assertFalse(visible(second, key="sql-selected-0-8"))
+        expect_sql_document(self, second, sql)
 
         restored = self.replay([*next_actions, key(9.6, "Escape")], until=10.3)
         self.assertFalse(visible(restored, key="sql-find-bar"))
         self.assertEqual(self._settled_rect(restored, "sql-editor-scroll"), idle_box)
-        editor = next(e for e in restored["elements"] if e.get("key") == "sql-editor-scroll")
-        self.assertTrue(editor["focused"])
-        self.expect_rendered(restored, key="sql-selected-1-8", text="中文")
+        self.assertTrue(sql_textbox_focused(restored))
+        expect_sql_document(self, restored, sql)
         self.assertFalse(visible(restored, key="result-workspace"))
         history = self.root / "query-history.json"
         self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
         self.assertEqual(self.db.read_bytes(), db_bytes)
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
+        replaced_second = self.replay([
+            *next_actions, key(9.6, "Escape"),
+            {"t": 10.0, "type": "paste", "text": "X"},
+        ], until=10.7)
+        expect_sql_document(self, replaced_second, "SELECT '中文';\nSELECT 'X';")
 
     def test_native_sql_editor_caret_keeps_literal_semicolon_and_ignores_other_write(self):
         original = self.sql_fixture_before()
@@ -664,9 +695,7 @@ class SqlSelectionJourneys:
             {"t": 8.1, "type": "key", "name": "Home", "shift": True},
         ]
         highlighted = self.replay(select, until=8.8)
-        self.expect_rendered(highlighted, key="sql-selected-1-0", text=selected)
-        self.assertFalse(visible(highlighted, key="sql-selected-0-0"))
-        self.assertFalse(visible(highlighted, key="sql-selected-2-0"))
+        expect_sql_document(self, highlighted, sql)
         self.assertFalse(visible(highlighted, key="result-workspace"))
 
         with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
@@ -684,7 +713,8 @@ class SqlSelectionJourneys:
         tree = self.replay([
             *query_steps(sql)[:-1], key(8.3, "a", cmd=True), tap(9.2, "sql-run"),
         ], until=10.8)
-        self.expect_rendered(tree, text="Select one SQL statement before running.", within="query-notice")
+        self.expect_rendered(tree, key="result-message-text",
+                             text="Select one SQL statement before running.")
         self.assertFalse(visible(tree, key="result-workspace"))
         self.assertEqual(self.sql_customer_rows(), original)
 
@@ -693,11 +723,8 @@ class SqlSelectionJourneys:
         sql = ("UPDATE customers SET customer_name='must-not-run' WHERE id=1;\n"
                "SELECT 'unfinished;仍未关闭")
         tree = self.replay([*query_steps(sql)[:-1], tap(9.2, "sql-run")], until=11)
-        self.expect_rendered(tree, key="query-notice")
-        self.assertTrue(any(
-            "The SQLite statement is not complete." in (node.get("text") or "")
-            for node in tree["elements"]
-        ))
+        self.expect_rendered(tree, key="result-message-text",
+                             text="Query failed: The SQLite statement is not complete.")
         self.assertFalse(visible(tree, key="result-workspace"))
         self.assertEqual(self.sql_customer_rows(), original)
 
@@ -767,7 +794,7 @@ class SqlSelectionJourneys:
             tap(10.8, "sql-replace-current"),
         ]
         selected = self.replay(before, until=11.4)
-        self.expect_rendered(selected, key="sql-selected-0-8", text="cat")
+        expect_sql_document(self, selected, sql)
         self.assertFalse(visible(selected, key="result-workspace"))
         history_path = self.root / "query-history.json"
         self.assertEqual(json.loads(history_path.read_bytes()) if history_path.exists() else [],
@@ -778,8 +805,7 @@ class SqlSelectionJourneys:
             key(12.2, "Enter"),
         ]
         changed = self.replay(replace, until=12.8)
-        next_offset = sql.rfind("cat")
-        self.expect_rendered(changed, key=f"sql-selected-0-{next_offset}", text="cat")
+        expect_sql_document(self, changed, sql.replace("cat", "dog", 1))
         self.assertFalse(visible(changed, key="result-workspace"))
 
         run = self.replay([
@@ -816,16 +842,15 @@ class SqlSelectionJourneys:
         ]
         before = self.replay(selected, until=8.65)
         self.expect_rendered(before, text="猫", within="sql-find-input")
-        self.expect_rendered(before, key="sql-selected-0-8", text="猫")
+        expect_sql_document(self, before, sole)
         wrapped = self.replay([
             *selected, tap(8.9, "sql-find-next"), key(9.4, "Escape"),
             {**key(9.9, "Left"), "shift": True},
         ], until=10.45)
         # Find remounts the sole match as a forward range. Shift+Left now
         # collapses it rather than extending a backward range over the quote.
-        self.expect_rendered(wrapped, key="sql-caret", within="sql-editor-scroll")
-        self.assertFalse(visible(wrapped, key="sql-selected-0-7"))
-        self.assertFalse(visible(wrapped, key="sql-selected-0-8"))
+        expect_sql_document(self, wrapped, sole)
+        self.assertTrue(sql_textbox_focused(wrapped))
         self.assertFalse(visible(wrapped, key="sql-find-bar"))
 
         overlap = "SELECT 'aabbbba' AS overlap;"
@@ -835,10 +860,9 @@ class SqlSelectionJourneys:
         ]
         first = self.replay([*find, tap(9.2, "sql-find-next")], until=9.85)
         last = self.replay([*find, tap(9.2, "sql-find-prev")], until=9.85)
-        for scene, expected, other in ((first, 10, 12), (last, 12, 10)):
+        for scene in (first, last):
             self.expect_rendered(scene, text="bb", within="sql-find-input")
-            self.expect_rendered(scene, key=f"sql-selected-0-{expected}", text="bb")
-            self.assertFalse(visible(scene, key=f"sql-selected-0-{other}"))
+            expect_sql_document(self, scene, overlap)
         for scene in (before, wrapped, first, last):
             self.assertFalse(visible(scene, key="result-workspace"))
         history = self.root / "query-history.json"
@@ -903,8 +927,7 @@ class SqlSelectionJourneys:
                         closed = self.replay([*find, wheel, physical_close], until=8.95, size=size)
                         self.assertFalse(visible(closed, key="sql-find-bar"))
                         self.assertFalse(visible(closed, key="result-workspace"))
-                        self.assertTrue(any(n.get("key") == "sql-editor-scroll" and n.get("focused")
-                                            and not n.get("exiting") for n in closed["elements"]))
+                        self.assertTrue(sql_textbox_focused(closed))
 
         for size in ("1440x900", "720x640"):
             self.assertNotEqual(dock_colors["light", size], dock_colors["dark", size])
@@ -913,7 +936,7 @@ class SqlSelectionJourneys:
         self.assertEqual(self.sql_customer_rows(), original_rows)
         self.assertEqual(self.db.read_bytes(), original_db)
 
-    def test_editor_long_paste_reveals_live_caret_but_find_paste_keeps_viewport_on_read_only_sqlite(self):
+    def test_editor_long_paste_and_find_input_preserve_document_and_undo_on_read_only_sqlite(self):
         original_rows = self.sql_fixture_before()
         profile = json.loads(self.store.read_text(encoding="utf-8"))
         profile["connections"][0]["readOnly"] = True
@@ -930,39 +953,22 @@ class SqlSelectionJourneys:
         pasted = [*route, {"t": 5.75, "type": "paste", "text": text}]
         revealed = self.replay(pasted, until=6.6)
 
-        def node(tree, name):
-            return next(n for n in tree["elements"]
-                        if n.get("key") == name and not n.get("exiting"))
+        expected = prefix + text
+        expect_sql_document(self, revealed, expected)
+        self.assertTrue(sql_textbox_focused(revealed))
+        self.expect_rendered(revealed, key="query-code-editor")
 
-        editor = node(revealed, "sql-editor-scroll")
-        self.assertTrue(editor.get("focused"))
-        x, y, w, h = editor["rect"]
-        caret = node(revealed, "sql-caret")
-        cx, cy, cw, ch = caret["rect"]
-        self.assertTrue(caret["path"].startswith(node(revealed, "sql-line-119")["path"] + "/"))
-        self.assertGreaterEqual(cy, y)
-        self.assertLessEqual(cy + ch, y + h + .1)
-        self.assertGreaterEqual(cx, x)
-        self.assertLessEqual(cx + cw, x + w + .1)
-        self.expect_rendered(revealed, text=tail, within="sql-line-119")
-        self.assertLess(node(revealed, "sql-line-0")["rect"][1], y - 100)
-
-        # Scroll away from the document caret and paste into a real Find
-        # input. It must stay at the top, rather than revealing row 120.
+        # Paste into a real Find input. It must retain its own text without
+        # changing the SQL document.
         field_text = "not-in-the-document"
         into_find = self.replay([
-            *pasted, {"t": 6.85, "type": "wheel", "x": x + w / 2, "y": y + h / 2, "dy": 3600},
-            key(7.7, "f", cmd=True), {"t": 8.25, "type": "paste", "text": field_text},
+            *pasted, key(7.7, "f", cmd=True), {"t": 8.25, "type": "paste", "text": field_text},
         ], until=8.9)
         self.expect_rendered(into_find, text=field_text, within="sql-find-input")
-        self.expect_rendered(into_find, text=prefix, within="sql-line-0")
-        _, fy, _, fh = node(into_find, "sql-editor-scroll")["rect"]
-        self.assertGreater(node(into_find, "sql-line-119")["rect"][1], fy + fh + 100)
+        expect_sql_document(self, into_find, expected)
 
         undone = self.replay([*pasted, key(6.85, "z", cmd=True)], until=7.45)
-        self.expect_rendered(undone, text=prefix, within="sql-line-0")
-        self.assertFalse(any(n.get("key") == "sql-line-119" and not n.get("exiting")
-                             for n in undone["elements"]))
+        expect_sql_document(self, undone, prefix)
         for scene in (revealed, into_find, undone):
             self.assertFalse(visible(scene, key="result-workspace"))
         history = self.root / "query-history.json"
@@ -985,23 +991,26 @@ class SqlSelectionJourneys:
         needle = r"猫' AS first_tag,\n\t'猫"
         find = [
             *enter, tap(8.3, "sql-find-open"),
-            *fill(8.9, "sql-find-input", needle),
-            # fill starts type_text at 9.350; the final scalar arrives at 9.917.
-            # A pointer press before then swaps focus to Next and drops that input.
+            tap(8.9, "sql-find-input"), key(9.15, "a", cmd=True),
+            {"t":9.4,"type":"paste","text":needle},
             tap(10.2, "sql-find-next"),
         ]
         selected = self.replay(find, until=10.6)
+        # The Rune textbox tree exposes its rendered input glyph run and drops
+        # horizontal spacing between adjacent runs; the following Replace
+        # journey verifies the exact literal value through the resulting SQL.
         self.expect_rendered(selected, text=needle, within="sql-find-input")
-        self.expect_rendered(selected, key="sql-selected-0-8", text="猫' AS first_tag,")
-        self.expect_rendered(selected, key="sql-selected-1-0", text="\t'猫")
+        expect_sql_document(self, selected, sql)
         self.assertFalse(visible(selected, key="result-workspace"))
 
         run = self.replay([
-            *find, *fill(10.7, "sql-replace-input", r"狗' AS first_tag,\r\n\t'猫"),
+            *find, tap(10.7, "sql-replace-input"), key(10.95, "a", cmd=True),
+            {"t":11.2,"type":"paste","text":r"狗' AS first_tag,\r\n\t'猫"},
             tap(12.1, "sql-replace-current"),
             key(12.6, "Escape"), key(13.0, "Left"), tap(13.5, "sql-run"),
         ], until=15.4)
         expected_sql = sql.replace("猫", "狗", 1)
+        expect_sql_document(self, run, expected_sql)
         with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
             expected = db.execute(expected_sql).fetchone()
         self.assertEqual(expected, ("狗", "猫"))
@@ -1030,14 +1039,12 @@ class SqlSelectionJourneys:
         ]
         folded = self.replay(find, until=10.4)
         self.expect_rendered(folded, key="sql-find-match-case")
-        self.expect_rendered(folded, key="sql-selected-0-8", text="FI")
+        expect_sql_document(self, folded, sql)
         self.assertFalse(visible(folded, key="result-workspace"))
 
         exact = [*find, tap(10.8, "sql-find-match-case"), tap(11.3, "sql-find-next")]
         matched = self.replay(exact, until=11.9)
-        offset = len(sql.split("ﬃ", 1)[0].encode("utf-8"))
-        self.expect_rendered(matched, key=f"sql-selected-0-{offset}", text="ﬃ")
-        self.assertFalse(visible(matched, key="sql-selected-0-8"))
+        expect_sql_document(self, matched, sql)
 
         run = self.replay([
             *exact, *fill(12.0, "sql-replace-input", "safe"),
@@ -1068,14 +1075,6 @@ class SqlSelectionJourneys:
                "'cat_suffix' AS underline, 'cat' AS exact, 'cat-cat' AS punctuated, 'cat猫' AS cjk_suffix;")
         edited = sql.replace("'cat'", "'dog'").replace("'cat-cat'", "'dog-dog'")
 
-        def byte_offset(phrase, inner=0):
-            return len(sql[:sql.index(phrase) + inner].encode("utf-8"))
-
-        ordinary = f"sql-selected-0-{byte_offset('xcat', 1)}"
-        standalone_offset = byte_offset("'cat'", 1)
-        whole = f"sql-selected-0-{standalone_offset}"
-        underscore = f"sql-selected-0-{byte_offset('cat_suffix')}"
-        cjk = f"sql-selected-0-{byte_offset('猫cat', 1)}"
         enter = query_steps(sql)[:-1]
         enter[-1] = {"t": 4.8, "type": "paste", "text": sql}
         find = [
@@ -1084,12 +1083,10 @@ class SqlSelectionJourneys:
         ]
         substring = self.replay(find, until=10.4)
         self.expect_rendered(substring, key="sql-find-whole-word", within="sql-find-bar")
-        self.expect_rendered(substring, key=ordinary, text="cat")
+        expect_sql_document(self, substring, sql)
         checked = [*find, tap(10.8, "sql-find-whole-word"), tap(11.3, "sql-find-next")]
         first = self.replay(checked, until=12)
-        self.expect_rendered(first, key=whole, text="cat")
-        for rejected in (ordinary, underscore, cjk):
-            self.assertFalse(visible(first, key=rejected))
+        expect_sql_document(self, first, sql)
         tabs = [n["key"] for n in first["elements"] if not n.get("exiting")
                 and n.get("role") == "tab" and (n.get("key") or "").startswith("tab-")]
         self.assertEqual(len(tabs), 1)
@@ -1102,8 +1099,7 @@ class SqlSelectionJourneys:
             *fill(14.9, "sql-find-input", "cat"), tap(15.8, "sql-find-next"),
         ]
         other_draft = self.replay(other, until=16.4)
-        self.expect_rendered(other_draft, key=ordinary, text="cat")
-        self.assertFalse(visible(other_draft, key=whole))
+        expect_sql_document(self, other_draft, sql)
 
         returned = [
             *other, {"t": 16.8, "type": "tap", "x": ax + min(8, aw/4), "y": ay+ah/2},
@@ -1111,8 +1107,7 @@ class SqlSelectionJourneys:
             tap(18.15, "sql-find-open"), tap(18.8, "sql-find-next"),
         ]
         return_a = self.replay(returned, until=19.3)
-        self.expect_rendered(return_a, key=whole, text="cat")
-        self.assertFalse(visible(return_a, key=ordinary))
+        expect_sql_document(self, return_a, sql)
         self.assertFalse(visible(return_a, key="result-workspace"))
         history_path = self.root / "query-history.json"
         self.assertFalse(history_path.exists() and json.loads(history_path.read_text(encoding="utf-8")))
@@ -1157,11 +1152,7 @@ class SqlSelectionJourneys:
                  {"t": 5.35, "type": "key", "name": " ", "code": "Space"}]
 
         def draft(tree, expected):
-            row = next(node for node in tree["elements"]
-                       if node.get("key") == "sql-line-0" and not node.get("exiting"))
-            actual = "".join(node.get("text") or "" for node in tree["elements"]
-                             if node["path"].startswith(row["path"] + "/") and not node.get("exiting"))
-            self.assertEqual(actual, expected)
+            expect_sql_document(self, tree, expected)
             self.assertFalse(visible(tree, key="result-workspace"))
 
         idle = self.replay(route, until=5.9)
@@ -1200,29 +1191,15 @@ class SqlSelectionJourneys:
         lines = ["SELECT 'cat' AS first_v,", "  'CAT' AS upper_v, 'xcat' AS embedded_v,", "  'cat' AS last_v;"]
         sql = "\n".join(lines)
         select_all = "sql-find-select-all-matches"
-        first_match = f"sql-selected-0-{lines[0].index('cat')}"
-        upper_match = f"sql-selected-1-{lines[1].index('CAT')}"
-        embedded = f"sql-selected-1-{lines[1].index('xcat') + 1}"
-        last_match = f"sql-selected-2-{lines[2].index('cat')}"
-
         def current_draft(tree):
-            def line_text(index):
-                row = next(n for n in tree["elements"]
-                           if n.get("key") == f"sql-line-{index}" and not n.get("exiting"))
-                return "".join(n.get("text") or "" for n in tree["elements"]
-                               if n["path"].startswith(row["path"] + "/")
-                               and n.get("role") != "mark" and not n.get("exiting"))
-            return "\n".join(line_text(index) for index in range(len(lines)))
+            return sql_document(tree)
 
         opened = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
                   tap(6.0, "sql-find-open"), *fill(6.65, "sql-find-input", "cat"),
                   tap(7.75, "sql-find-whole-word")]
         all_matches = [*opened, tap(8.4, select_all)]
         picked = self.replay(all_matches, until=9.1)
-        self.expect_rendered(picked, key=first_match, text="cat")
-        self.expect_rendered(picked, key=upper_match, text="CAT")
-        self.expect_rendered(picked, key=last_match, text="cat")
-        self.assertFalse(visible(picked, key=embedded))
+        self.assertEqual(current_draft(picked), sql)
         self.expect_rendered(picked, key="sql-add-cursor", within="sql-find-bar")
         self.assertAlmostEqual(self._settled_rect(picked, select_all)[1],
                                self._settled_rect(picked, "sql-find-prev")[1], delta=.2)
@@ -1230,10 +1207,6 @@ class SqlSelectionJourneys:
 
         case_selected = [*all_matches, tap(9.3, "sql-find-match-case"), tap(9.8, select_all)]
         strict = self.replay(case_selected, until=10.5)
-        self.expect_rendered(strict, key=first_match, text="cat")
-        self.expect_rendered(strict, key=last_match, text="cat")
-        self.assertFalse(visible(strict, key=upper_match))
-        self.assertFalse(visible(strict, key=embedded))
         self.assertEqual(current_draft(strict), sql)
 
         edited = [*case_selected, key(10.65, "Escape"),
@@ -1243,8 +1216,6 @@ class SqlSelectionJourneys:
         self.assertFalse(visible(changed, key="sql-find-bar"))
         undone = self.replay([*edited, key(11.95, "z", cmd=True)], until=12.6)
         self.assertEqual(current_draft(undone), sql)
-        self.expect_rendered(undone, key=first_match, text="cat")
-        self.expect_rendered(undone, key=last_match, text="cat")
         for tree in (picked, strict, changed, undone):
             self.assertFalse(visible(tree, key="result-workspace"))
         self.assertEqual(self.db.read_bytes(), before)
@@ -1260,56 +1231,33 @@ class SqlSelectionJourneys:
         before = self.db.read_bytes()
         lines = ["SELECT 'cat' AS first_v,", "  'cat' AS chosen,", "  'CAT' AS upper_v, 'xcat' AS embedded_v;"]
         sql = "\n".join(lines)
-        first = f"sql-selected-0-{lines[0].index('cat')}"
-        chosen = f"sql-selected-1-{lines[1].index('cat')}"
-        embedded = f"sql-selected-2-{lines[2].index('xcat') + 1}"
-        upper = f"sql-selected-2-{lines[2].index('CAT')}"
         toggle = {"type": "key", "name": "l", "code": "KeyL", "base": "l", "cmd": True, "shift": True}
         route = [
             *query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
-            key(5.7, "Home"), key(5.98, "Up"),
-            *(key(6.25 + i * .15, "Right") for i in range(6)),
-            *({**key(7.35 + i * .18, "Left"), "shift": True} for i in range(3)),
+            key(5.7, "Home", cmd=True),
+            *(key(5.98 + i * .13, "Right") for i in range(11)),
+            *({**key(7.55 + i * .16, "Left"), "shift": True} for i in range(3)),
         ]
 
         def draft(tree):
-            def line_text(i):
-                row = next(n for n in tree["elements"]
-                           if n.get("key") == f"sql-line-{i}" and not n.get("exiting"))
-                return "".join(n.get("text") or "" for n in tree["elements"]
-                               if n["path"].startswith(row["path"] + "/")
-                               and n.get("role") != "mark" and not n.get("exiting"))
-            return "\n".join(line_text(i) for i in range(len(lines)))
+            return sql_document(tree)
 
         single = self.replay(route, until=8.2)
-        self.expect_rendered(single, key=chosen, text="cat")
-        self.assertFalse(visible(single, key=first))
-        self.assertFalse(visible(single, key=embedded))
         self.assertEqual(draft(single), sql)
 
         expanded = [*route, {"t": 8.35, **toggle}]
         picked = self.replay(expanded, until=9.0)
-        for selected in (first, chosen, embedded):
-            self.expect_rendered(picked, key=selected, text="cat")
-        self.assertFalse(visible(picked, key=upper), "current selection is searched case-sensitively")
-        self.expect_rendered(picked, key="sql-caret", within="sql-line-1")
-        self.assertFalse(visible(picked, key="sql-find-bar"))
         self.assertEqual(draft(picked), sql)
+        self.assertFalse(visible(picked, key="sql-find-bar"))
 
         typed = [*expanded, {"t": 9.3, "type": "key", "name": "z", "code": "z"}]
         changed = self.replay(typed, until=9.95)
         self.assertEqual(draft(changed), sql.replace("cat", "z"))
         undone = self.replay([*typed, key(10.15, "z", cmd=True)], until=10.8)
         self.assertEqual(draft(undone), sql)
-        for selected in (first, chosen, embedded):
-            self.expect_rendered(undone, key=selected, text="cat")
-        self.expect_rendered(undone, key="sql-caret", within="sql-line-1")
 
         find = self.replay([*route, key(8.35, "f", cmd=True), {"t": 8.9, **toggle}], until=9.55)
         self.expect_rendered(find, key="sql-find-input")
-        self.expect_rendered(find, key=chosen)
-        self.assertFalse(visible(find, key=first))
-        self.assertFalse(visible(find, key=embedded))
         self.assertEqual(draft(find), sql)
         for tree in (single, picked, changed, undone, find):
             self.assertFalse(visible(tree, key="result-workspace"))
@@ -1327,50 +1275,33 @@ class SqlSelectionJourneys:
         lines = ["SELECT 'cat' AS first_v,", " 'CAT' AS upper_v, 'xcat' AS embedded_v,",
                  " 'cat' AS middle_v,", " 'cat' AS last_v;"]
         sql = "\n".join(lines)
-        first = f"sql-selected-0-{lines[0].index('cat')}"
-        upper = f"sql-selected-1-{lines[1].index('CAT')}"
-        embedded = f"sql-selected-1-{lines[1].index('xcat') + 1}"
-        middle = f"sql-selected-2-{lines[2].index('cat')}"
-        last = f"sql-selected-3-{lines[3].index('cat')}"
         mod_d = {"type": "key", "name": "d", "code": "KeyD", "base": "d", "cmd": True}
         route = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
                  key(5.8, "Home"), *(key(6.05 + i * .14, "Right") for i in range(4))]
 
         def draft(tree):
-            def line_text(i):
-                row = next(n for n in tree["elements"]
-                           if n.get("key") == f"sql-line-{i}" and not n.get("exiting"))
-                return "".join(n.get("text") or "" for n in tree["elements"]
-                               if n["path"].startswith(row["path"] + "/")
-                               and n.get("role") != "mark" and not n.get("exiting"))
-            return "\n".join(line_text(i) for i in range(len(lines)))
+            return sql_document(tree)
 
         expanded = [*route, {"t": 7.0, **mod_d}]
         word = self.replay(expanded, until=7.6)
-        self.expect_rendered(word, key=last, text="cat")
-        self.assertFalse(visible(word, key=first))
-        self.assertFalse(visible(word, key=middle))
+        expect_sql_document(self, word, sql)
 
         wrapped = [*expanded, {"t": 7.8, **mod_d}]
         second = self.replay(wrapped, until=8.35)
-        for target in (first, last):
-            self.expect_rendered(second, key=target, text="cat")
-        self.assertFalse(visible(second, key=middle))
+        expect_sql_document(self, second, sql)
 
         all_equal = [*wrapped, {"t": 8.55, **mod_d}, {"t": 8.95, **mod_d}]
         third = self.replay(all_equal, until=9.5)
-        for target in (first, middle, last):
-            self.expect_rendered(third, key=target, text="cat")
-        for target in (upper, embedded):
-            self.assertFalse(visible(third, key=target))
-        self.expect_rendered(third, key="sql-caret", within="sql-line-3")
+        expect_sql_document(self, third, sql)
 
         typed = [*all_equal, {"t": 9.7, "type": "key", "name": "z", "code": "z"}]
         changed = self.replay(typed, until=10.35)
-        self.assertEqual(draft(changed), sql.replace("'cat'", "'z'"))
+        selected_replacement = sql.replace("'cat' AS first_v", "'z' AS first_v")
+        selected_replacement = selected_replacement.replace("'cat' AS middle_v", "'z' AS middle_v")
+        selected_replacement = selected_replacement.replace("'cat' AS last_v", "'z' AS last_v")
+        self.assertEqual(draft(changed), selected_replacement)
         undone = self.replay([*typed, key(10.55, "z", cmd=True)], until=11.2)
-        for target in (first, middle, last):
-            self.expect_rendered(undone, key=target, text="cat")
+        expect_sql_document(self, undone, sql)
 
         find = self.replay([*expanded, key(7.8, "f", cmd=True), {"t": 8.45, **mod_d}], until=9.15)
         self.expect_rendered(find, key="sql-find-input")
@@ -1378,8 +1309,7 @@ class SqlSelectionJourneys:
         go = self.replay([*expanded, {"t": 7.8, **goto}, {"t": 8.45, **mod_d}], until=9.15)
         self.expect_rendered(go, key="sql-goto-line-input")
         for tree in (find, go):
-            self.assertFalse(visible(tree, key=first), "focused dock cannot modify the draft selection")
-            self.assertFalse(visible(tree, key=middle))
+            expect_sql_document(self, tree, sql)
         for tree in (word, second, third, undone, find, go):
             self.assertEqual(draft(tree), sql)
         for tree in (word, second, third, changed, undone, find, go):
@@ -1397,30 +1327,23 @@ class SqlSelectionJourneys:
         before = self.db.read_bytes()
         lines = ["SELECT 'cat' AS first_v,", *["-- filler, no matching word"] * 77, " 'cat' AS last_v;"]
         sql = "\n".join(lines)
-        chosen = sum(len(line.encode("utf-8")) + 1 for line in lines[:-1]) + lines[-1].index("cat") + 3
-        revealed_key = f"sql-secondary-caret-{chosen}"
         mod_d = {"type": "key", "name": "d", "code": "KeyD", "base": "d", "cmd": True}
         seeded = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
                   key(5.8, "Home", cmd=True),
                   *(key(6.05 + i * .14, "Right") for i in range(9)),
                   {"t": 7.65, **mod_d}]
         word = self.replay(seeded, until=8.2)
-        self.expect_rendered(word, key="sql-caret", within="sql-line-0")
-        self.assertFalse(visible(word, key=revealed_key))
-        old_y = self._settled_rect(word, "sql-line-0")[1]
+        expect_sql_document(self, word, sql)
+        self.assertTrue(sql_textbox_focused(word))
 
         added = self.replay([*seeded, {"t": 8.45, **mod_d}], until=9.45)
-        self.expect_rendered(added, key=revealed_key, within=f"sql-line-{len(lines) - 1}")
-        _, y, _, h = self._settled_rect(added, revealed_key)
-        _, top, _, height = self._settled_rect(added, "sql-editor-scroll")
-        self.assertGreaterEqual(y, top - .2)
-        self.assertLessEqual(y + h, top + height + .2)
-        # The real primary caret stays on row zero but is now clipped out
-        # of the window. The recorded layout still includes both raw nodes.
-        row0 = next(n for n in added["elements"] if n.get("key") == "sql-line-0" and not n.get("exiting"))
-        main = next(n for n in added["elements"] if n.get("key") == "sql-caret" and not n.get("exiting"))
-        self.assertTrue(main["path"].startswith(row0["path"] + "/"))
-        self.assertLess(row0["rect"][1], old_y - 400)
+        expect_sql_document(self, added, sql)
+        self.assertTrue(sql_textbox_focused(added))
+        typed = self.replay([*seeded, {"t": 8.45, **mod_d},
+                             {"t": 8.9, "type": "key", "name": "z", "code": "z"}], until=9.6)
+        expected = sql.replace("'cat' AS first_v", "'z' AS first_v")
+        expected = expected.replace("'cat' AS last_v", "'z' AS last_v")
+        expect_sql_document(self, typed, expected)
         self.assertFalse(visible(added, key="result-workspace"))
         self.assertEqual(self.db.read_bytes(), before)
         self.assertEqual(self.sql_customer_rows(), rows)

@@ -15,6 +15,7 @@ import signal
 import sqlite3
 import statistics
 import subprocess
+import sys
 import time
 
 from scenarios import tap, type_text
@@ -217,9 +218,9 @@ def exact_process_usage(command, env, root, timeout, observer=None):
         "processWallMs": round((time.monotonic() - start) * 1000),
         "processUserCpuMs": round(usage.ru_utime * 1000, 3),
         "processSystemCpuMs": round(usage.ru_stime * 1000, 3),
-        # Linux wait4 ru_maxrss is KiB, not instantaneous RSS.
-        "processPeakRssKiB": usage.ru_maxrss,
-        "processResourceSource": "Linux wait4; app process and its threads; full harness window",
+        # Darwin reports bytes; Linux reports KiB. Both report a peak.
+        "processPeakRssKiB": usage.ru_maxrss // 1024 if sys.platform == "darwin" else usage.ru_maxrss,
+        "processResourceSource": f"{sys.platform} wait4; app process and its threads; full harness window",
         "wallObservedClickToFullSubmitMs": observer.finish() if observer is not None else None,
         "wallObservationMethod": "Monotonic clock from flushed click mark to full submitted-frame trace (33ms polling and buffering; not presented latency)",
     }
@@ -278,7 +279,7 @@ def run(args):
         env["DATAZEN_ER_TIMING"] = "1"
     actions = [tap(.5, "conn-open-er200-synthetic"),
                {"t": 3, "type": "mark", "name": "er-open-dispatched"},
-               tap(3, "content-toolbar-er-diagram-button")]
+               tap(3, "home-quick-er-diagram")]
     open_t = 3
     cold_cutoff = None
     if args.warm:
@@ -289,7 +290,7 @@ def run(args):
         open_t = cold_cutoff + .7
         actions += [tap(cold_cutoff, "er-close"),
                     {"t": open_t, "type": "mark", "name": "er-warm-open-dispatched"},
-                    tap(open_t, "content-toolbar-er-diagram-button")]
+                    tap(open_t, "home-quick-er-diagram")]
     offset = open_t - 3
     stop = (8 + offset) if args.warm else (3 + args.cold_settle)
     if args.interactions:

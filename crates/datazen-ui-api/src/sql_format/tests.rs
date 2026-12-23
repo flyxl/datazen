@@ -167,7 +167,10 @@ fn crate_root_reexports_the_format_surface() {
     resolves::<crate::SqlFormatRequest>();
     resolves::<crate::SqlFormatter>();
     resolves::<crate::SqlDialectLookup>();
-    assert_eq!(crate::sql_format_language(Some("tsql"), None), "transactsql");
+    assert_eq!(
+        crate::sql_format_language(Some("tsql"), None),
+        "transactsql"
+    );
     assert_eq!(crate::sql_format_indentation("4spaces").tab_width, 4);
     assert_eq!(crate::default_sql_format_options().keyword_case, "upper");
 }

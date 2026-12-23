@@ -94,15 +94,7 @@ impl Work {
         );
         let path = self.request.path.as_path();
         export::validate_export_path(path)?;
-        if !path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case(expected_extension))
-        {
-            return Err(invalid(
-                "The selected file extension does not match the export format.",
-            ));
-        }
+        export::validate_export_format_extension(path, expected_extension)?;
 
         for (index, (table, relation)) in
             export_request.tables.iter_mut().zip(&relations).enumerate()
@@ -313,8 +305,17 @@ pub(super) struct Source {
 }
 
 impl Source {
-    pub(super) fn new(driver: Arc<dyn DatabaseDriver>, handle: ConnectionHandle, cancel: CancelToken) -> Self {
-        Self { driver, handle, cancel, current: Arc::new(AtomicUsize::new(0)) }
+    pub(super) fn new(
+        driver: Arc<dyn DatabaseDriver>,
+        handle: ConnectionHandle,
+        cancel: CancelToken,
+    ) -> Self {
+        Self {
+            driver,
+            handle,
+            cancel,
+            current: Arc::new(AtomicUsize::new(0)),
+        }
     }
 }
 

@@ -82,8 +82,9 @@ function renderInput() {
 describe('NlFilterInput', () => {
   it('shows not configured button', async () => {
     aiState.isConfigured = false;
-    const { getByText } = renderInput();
-    fireEvent.click(getByText('common.aiNotConfigured'));
+    const { getByRole } = renderInput();
+    const button = getByRole('button', { name: 'common.aiNotConfigured' });
+    fireEvent.click(button);
     await waitFor(() => {
       expect(openSettingsWindow).toHaveBeenCalledWith('ai');
     });

@@ -7,22 +7,18 @@ use std::rc::Rc;
 use rune::{col, El};
 
 use super::*;
-use crate::views::table_status_banners::{
-    build as build_status_banners, TableStatusBannersAction, TableStatusBannersVm,
-};
+use crate::ui::table::{CellValue as TableCell, Column, DataTable, Row};
 use crate::views::table_read_only_tip::{
     build as build_read_only_tip, CellReadOnlyReason as TipReason, TableReadOnlyTipAction,
     TableReadOnlyTipVm,
 };
-use crate::ui::table::{CellValue as TableCell, Column, DataTable, Row};
+use crate::views::table_status_banners::{
+    build as build_status_banners, TableStatusBannersAction, TableStatusBannersVm,
+};
 
 /// Build the panel into one column.
 #[allow(dead_code)] // consumer: the table host (not landed).
-pub fn build<S: 'static>(
-    vm: &TableViewVm,
-    on_action: Option<ActionFn<S>>,
-    dark: bool,
-) -> El {
+pub fn build<S: 'static>(vm: &TableViewVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     let mut root = col().key("table-view").w_full().h_full().min_h(0.0);
 
     let banners = TableStatusBannersVm {
@@ -58,9 +54,8 @@ pub fn build<S: 'static>(
         let tip_callback: Option<Rc<dyn Fn(&mut S, TableReadOnlyTipAction) + 'static>> =
             on_action.as_ref().map(|callback| {
                 let callback = callback.clone();
-                Rc::new(move |state: &mut S, _action| {
-                    callback(state, TableViewAction::CancelEdit)
-                }) as Rc<dyn Fn(&mut S, TableReadOnlyTipAction) + 'static>
+                Rc::new(move |state: &mut S, _action| callback(state, TableViewAction::CancelEdit))
+                    as Rc<dyn Fn(&mut S, TableReadOnlyTipAction) + 'static>
             });
         root = root.child(build_read_only_tip(&tip, tip_callback, dark));
     }
@@ -69,16 +64,25 @@ pub fn build<S: 'static>(
         root = root.child(el_key("table-view-tip-deadline", deadline.to_string()));
     }
     if !navigation_allowed(vm) {
-        root = root.child(el_key("table-view-navigation-blocked", "invalid-draft".to_owned()));
+        root = root.child(el_key(
+            "table-view-navigation-blocked",
+            "invalid-draft".to_owned(),
+        ));
     }
     if vm.inserted_row.is_some() {
         root = root.child(el_key(
             "table-view-inserted-row",
-            vm.inserted_row.map(|value| value.to_string()).unwrap_or_default(),
+            vm.inserted_row
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
         ));
     }
 
-    let names = displayed_columns(&vm.columns, vm.visible_columns.as_deref(), vm.column_order.as_deref());
+    let names = displayed_columns(
+        &vm.columns,
+        vm.visible_columns.as_deref(),
+        vm.column_order.as_deref(),
+    );
     let columns: Vec<Column> = vm
         .columns
         .iter()
@@ -119,7 +123,10 @@ pub fn build<S: 'static>(
     }
     table = table.selected(vm.highlighted_row);
     if !vm.drafts.is_empty() {
-        root = root.child(el_key("table-view-insert-draft", vm.drafts.len().to_string()));
+        root = root.child(el_key(
+            "table-view-insert-draft",
+            vm.drafts.len().to_string(),
+        ));
     }
     if let Some((row, column)) = vm.quick_look.as_ref() {
         root = root.child(el_key("table-view-quick-look", format!("{row}:{column}")));

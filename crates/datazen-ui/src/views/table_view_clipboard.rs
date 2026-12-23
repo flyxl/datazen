@@ -152,9 +152,18 @@ pub struct RowCopy {
 #[allow(dead_code)] // deps mirror; consumed by the paste gate and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParseResult {
-    Empty { byte_length: usize },
-    TooLarge { cells: usize, byte_length: usize },
-    Ragged { row: usize, expected: usize, actual: usize },
+    Empty {
+        byte_length: usize,
+    },
+    TooLarge {
+        cells: usize,
+        byte_length: usize,
+    },
+    Ragged {
+        row: usize,
+        expected: usize,
+        actual: usize,
+    },
     Ok {
         cells: Vec<Vec<String>>,
         quoted: Vec<Vec<bool>>,
@@ -217,7 +226,10 @@ pub fn parse_clipboard_text(text: &str) -> ParseResult {
         return ParseResult::Empty { byte_length };
     }
     if byte_length > GRID_PASTE_MAX_BYTES {
-        return ParseResult::TooLarge { cells: 0, byte_length };
+        return ParseResult::TooLarge {
+            cells: 0,
+            byte_length,
+        };
     }
     let delimiter = sniff_delimiter(text);
     let mut cells: Vec<Vec<String>> = Vec::new();
@@ -246,7 +258,11 @@ pub fn parse_clipboard_text(text: &str) -> ParseResult {
             }
             if ch == '\r' {
                 field.push('\n');
-                index += if chars.get(index + 1) == Some(&'\n') { 2 } else { 1 };
+                index += if chars.get(index + 1) == Some(&'\n') {
+                    2
+                } else {
+                    1
+                };
                 continue;
             }
             field.push(ch);
@@ -262,7 +278,10 @@ pub fn parse_clipboard_text(text: &str) -> ParseResult {
             index += 1;
             continue;
         }
-        if (delimiter == b'\t' && ch == '\t') || (delimiter == b',' && ch == ',') || (delimiter == b';' && ch == ';') {
+        if (delimiter == b'\t' && ch == '\t')
+            || (delimiter == b',' && ch == ',')
+            || (delimiter == b';' && ch == ';')
+        {
             row.push(std::mem::take(&mut field));
             row_quoted.push(field_quoted);
             field_quoted = false;
@@ -279,7 +298,11 @@ pub fn parse_clipboard_text(text: &str) -> ParseResult {
             cells.push(std::mem::take(&mut row));
             quoted.push(std::mem::take(&mut row_quoted));
             last_was_break = true;
-            index += if ch == '\r' && chars.get(index + 1) == Some(&'\n') { 2 } else { 1 };
+            index += if ch == '\r' && chars.get(index + 1) == Some(&'\n') {
+                2
+            } else {
+                1
+            };
             continue;
         }
         field.push(ch);
@@ -303,7 +326,10 @@ pub fn parse_clipboard_text(text: &str) -> ParseResult {
         };
     }
     if cell_count > GRID_PASTE_MAX_CELLS {
-        return ParseResult::TooLarge { cells: cell_count, byte_length };
+        return ParseResult::TooLarge {
+            cells: cell_count,
+            byte_length,
+        };
     }
     ParseResult::Ok {
         cells,
@@ -318,7 +344,8 @@ pub fn parse_clipboard_text(text: &str) -> ParseResult {
 
 #[allow(dead_code)] // pure helper; remove with the host.
 fn escape_delimited(text: &str, delimiter: char) -> String {
-    if text.contains(delimiter) || text.contains('"') || text.contains('\n') || text.contains('\r') {
+    if text.contains(delimiter) || text.contains('"') || text.contains('\n') || text.contains('\r')
+    {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
         text.to_owned()
@@ -327,13 +354,18 @@ fn escape_delimited(text: &str, delimiter: char) -> String {
 
 #[allow(dead_code)] // pure helper; remove with the host.
 fn escape_html_cell(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[allow(dead_code)] // pure helper; remove with the host.
 fn escape_markdown_cell(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('|', "\\|")
-        .replace("\r\n", "\n").replace('\r', "\n").replace('\n', "<br>")
+    text.replace('\\', "\\\\")
+        .replace('|', "\\|")
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "<br>")
 }
 
 #[allow(dead_code)] // pure helper; remove with the host.
@@ -341,8 +373,10 @@ fn json_string(text: &str) -> String {
     let mut out = String::from("\"");
     for ch in text.chars() {
         match ch {
-            '"' => out.push_str("\\\""), '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"), '\r' => out.push_str("\\r"),
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
@@ -400,7 +434,13 @@ pub fn serialize_cells(
         ClipboardFormat::Json => {
             let payload: Vec<String> = rows
                 .iter()
-                .map(|row| if json_objects { named(row) } else { positional(row) })
+                .map(|row| {
+                    if json_objects {
+                        named(row)
+                    } else {
+                        positional(row)
+                    }
+                })
                 .collect();
             format!("[{}]", payload.join(","))
         }
@@ -410,7 +450,10 @@ pub fn serialize_cells(
                 lines.push(column_names.join("\t"));
             }
             lines.extend(rows.iter().map(|row| {
-                (0..width).map(|i| cell_text(row, i)).collect::<Vec<_>>().join("\t")
+                (0..width)
+                    .map(|i| cell_text(row, i))
+                    .collect::<Vec<_>>()
+                    .join("\t")
             }));
             lines.join("\n")
         }
@@ -442,7 +485,8 @@ pub fn serialize_cells(
             } else {
                 column_names.to_vec()
             };
-            let head_cells: Vec<String> = head.iter().map(|name| escape_markdown_cell(name)).collect();
+            let head_cells: Vec<String> =
+                head.iter().map(|name| escape_markdown_cell(name)).collect();
             let separator: Vec<&str> = head.iter().map(|_| "---").collect();
             let mut lines = vec![
                 format!("| {} |", head_cells.join(" | ")),
@@ -457,12 +501,18 @@ pub fn serialize_cells(
             lines.join("\n")
         }
         ClipboardFormat::Tsv | ClipboardFormat::Csv => {
-            let delimiter = if format == ClipboardFormat::Csv { ',' } else { '\t' };
+            let delimiter = if format == ClipboardFormat::Csv {
+                ','
+            } else {
+                '\t'
+            };
             let header = include_header.unwrap_or(format == ClipboardFormat::Csv);
             let mut lines: Vec<String> = Vec::new();
             if header {
                 let cells: Vec<String> = (0..width)
-                    .map(|i| escape_delimited(column_names.get(i).map_or("", String::as_str), delimiter))
+                    .map(|i| {
+                        escape_delimited(column_names.get(i).map_or("", String::as_str), delimiter)
+                    })
                     .collect();
                 lines.push(cells.join(&delimiter.to_string()));
             }
@@ -639,7 +689,10 @@ pub fn confirm_texts(plan: &PastePlanInput, table_label: &str) -> ConfirmTexts {
     let body = match plan.cross_table {
         None => fmt(
             "dataTable.pasteUnknownSourceBody",
-            &[("total", columns_written.to_string()), ("target", table_label.to_owned())],
+            &[
+                ("total", columns_written.to_string()),
+                ("target", table_label.to_owned()),
+            ],
         ),
         Some(_) => fmt(
             "dataTable.pasteCrossTableBody",
@@ -653,7 +706,10 @@ pub fn confirm_texts(plan: &PastePlanInput, table_label: &str) -> ConfirmTexts {
     };
     let large = plan.writes > GRID_PASTE_CONFIRM_CELLS;
     let title = if large {
-        fmt("dataTable.pasteConfirmTitle", &[("cells", plan.writes.to_string())])
+        fmt(
+            "dataTable.pasteConfirmTitle",
+            &[("cells", plan.writes.to_string())],
+        )
     } else {
         t("dataTable.pasteCrossTableTitle").to_owned()
     };
@@ -676,7 +732,15 @@ pub fn confirm_texts(plan: &PastePlanInput, table_label: &str) -> ConfirmTexts {
             "dataTable.pasteDroppedColumns",
             &[
                 ("count", plan.dropped_columns.len().to_string()),
-                ("names", plan.dropped_columns.iter().take(5).cloned().collect::<Vec<_>>().join(", ")),
+                (
+                    "names",
+                    plan.dropped_columns
+                        .iter()
+                        .take(5)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
             ],
         ))
     };
@@ -711,9 +775,8 @@ pub fn decide_paste(
     if !is_editable {
         return PasteDecision::ReadOnly;
     }
-    if let ParseResult::Empty { .. }
-    | ParseResult::TooLarge { .. }
-    | ParseResult::Ragged { .. } = parse
+    if let ParseResult::Empty { .. } | ParseResult::TooLarge { .. } | ParseResult::Ragged { .. } =
+        parse
     {
         return PasteDecision::ParseRefused;
     }
@@ -749,14 +812,21 @@ fn zero_shape(mut result: PasteSummary) -> PasteSummary {
 }
 
 fn summary(plan: &PastePlanInput, staged: usize, skipped: usize, cancelled: bool) -> PasteSummary {
-    let rows = plan.bounds.as_ref().map_or(0, |b| b.bottom_row.saturating_sub(b.top_row) + 1);
+    let rows = plan
+        .bounds
+        .as_ref()
+        .map_or(0, |b| b.bottom_row.saturating_sub(b.top_row) + 1);
     PasteSummary {
         cells: plan.writes,
         staged,
         skipped,
         overwritten_pending: plan.overwritten_pending,
         rows,
-        columns: if plan.bounds.is_some() { plan.columns } else { 0 },
+        columns: if plan.bounds.is_some() {
+            plan.columns
+        } else {
+            0
+        },
         cancelled,
     }
 }
@@ -777,7 +847,11 @@ pub fn parse_problem(parse: &ParseResult) -> Option<PasteProblem> {
     let (code, detail) = match parse {
         ParseResult::Empty { .. } => ("grid.paste.empty", None),
         ParseResult::TooLarge { cells, .. } => ("grid.paste.tooLarge", Some(cells.to_string())),
-        ParseResult::Ragged { row, expected, actual } => (
+        ParseResult::Ragged {
+            row,
+            expected,
+            actual,
+        } => (
             "grid.paste.raggedRow",
             Some(fmt(
                 "dataTable.pasteRaggedRow",
@@ -788,7 +862,10 @@ pub fn parse_problem(parse: &ParseResult) -> Option<PasteProblem> {
                 ],
             )),
         ),
-        ParseResult::Ok { unclosed_quote: true, .. } => ("grid.paste.unclosedQuote", None),
+        ParseResult::Ok {
+            unclosed_quote: true,
+            ..
+        } => ("grid.paste.unclosedQuote", None),
         ParseResult::Ok { .. } => return None,
     };
     Some(PasteProblem {

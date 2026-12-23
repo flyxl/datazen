@@ -402,6 +402,64 @@ impl DesktopRepository {
         Ok(())
     }
 
+    /// Atomically write a file that contains encrypted credentials with
+    /// owner-only permissions on Unix. The temporary file is created with the
+    /// restrictive mode before any bytes are written, then renamed into place.
+    pub(super) async fn write_private_file_atomic(
+        path: &std::path::Path,
+        content: impl AsRef<[u8]>,
+    ) -> Result<(), DesktopRepositoryError> {
+        let parent = path.parent().ok_or_else(|| {
+            DesktopRepositoryError::WriteError("path has no parent directory".into())
+        })?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| DesktopRepositoryError::WriteError("invalid file name".into()))?;
+        let tmp_path = Self::unique_tmp_path(parent, file_name);
+        let write_result = async {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let file = options
+                .open(&tmp_path)
+                .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+            let mut file = tokio::fs::File::from_std(file);
+            use tokio::io::AsyncWriteExt;
+            file.write_all(content.as_ref())
+                .await
+                .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+            file.sync_all()
+                .await
+                .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                tokio::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600))
+                    .await
+                    .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+            }
+            drop(file);
+            tokio::fs::rename(&tmp_path, path)
+                .await
+                .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+            Ok(())
+        }
+        .await;
+        if write_result.is_err() {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+        }
+        write_result
+    }
+
     /// A unique temp path for an atomic write. Concurrent writers (including
     /// separate app processes sharing the data dir) each get their own file,
     /// so one writer's `rename` can never lose another writer's temp file.

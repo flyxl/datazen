@@ -87,7 +87,10 @@ pub fn get_connection_commands_request(db_session_id: &str) -> DriverCommandRequ
 
 /// `driverCommands.getDriverCommands(driverType)`.
 pub fn get_driver_commands_request(driver_type: &str) -> DriverCommandRequest {
-    DriverCommandRequest::native("get_driver_commands", serde_json::json!({ "driverType": driver_type }))
+    DriverCommandRequest::native(
+        "get_driver_commands",
+        serde_json::json!({ "driverType": driver_type }),
+    )
 }
 
 /// `driverCommands.execute(request)` → `execute_driver_command` with

@@ -1,97 +1,41 @@
-use super::{react_key, t, AppState};
-use crate::icons::ICON_CLOCK;
-use rune::tok::{self, type_};
-use rune::{col, icon, row, text, El, TextCase, TextStyle};
+use std::rc::Rc;
 
-/// Recent queries entry. Only the native host exposes the persisted dialog;
-/// the non-data adapter retains its previous empty placeholder.
-pub(in crate::views) fn recent_queries_card(state: &AppState, theme: tok::Theme) -> El {
-    let available = state.desktop.supports_global_query_history();
-    let mut view_all = row()
-        .key("connections-recent-view-all")
-        .child(react_key("view-all-history-button"))
-        .h(20.0)
-        .px(4.0)
-        .center_y()
-        .child(
-            text(t("connWin.home.viewAll"))
-                .key("home-recent-view-all-i18n")
-                .font(type_::LABEL)
-                .color(crate::ui::theme::accent(true)),
-        );
-    if available {
-        let connected = state.connected_global_history_owner();
-        view_all = view_all
-            .role("button")
-            .label(t("connWin.home.viewAll"))
-            .focusable(true)
-            .focus_ring(2.0, 0.0, crate::ui::theme::accent(true))
-            .on_press(move |state: &mut AppState| {
-                if let Some(owner) = connected.as_ref() {
-                    state.open_connected_global_query_history(owner);
-                } else {
-                    state.open_global_query_history();
-                }
-            });
+use rune::El;
+
+use super::AppState;
+use crate::views::home::recent_queries_list::{
+    build, RecentQueriesHostPort, RecentQueriesVm, SavedConnectionVm,
+};
+
+/// Mount the existing React `RecentQueriesList` Rune port on the connection
+/// landing. The list is empty until the host has recent-query rows to project.
+pub(in crate::views) fn recent_queries_card(state: &AppState, dark: bool) -> El {
+    let connected_owner = state.connected_global_history_owner();
+    let vm = RecentQueriesVm {
+        saved_connections: state
+            .visible_connections()
+            .into_iter()
+            .map(|profile| SavedConnectionVm {
+                id: profile.id,
+                name: profile.name,
+            })
+            .collect(),
+        show_empty_state: connected_owner.is_none(),
+        copied_sql_id: state.home_copied_id.clone(),
+        copied: state.home_copied_until.is_some(),
+        now_ms: chrono::Utc::now().timestamp_millis(),
+        ..RecentQueriesVm::default()
+    };
+    let mut host = RecentQueriesHostPort::default();
+    if state.desktop.supports_global_query_history() {
+        host.on_open_history = Some(match connected_owner {
+            Some(owner) => Rc::new(move |state: &mut AppState| {
+                state.open_connected_global_query_history(&owner);
+            }),
+            None => Rc::new(|state: &mut AppState| {
+                state.open_global_query_history();
+            }),
+        });
     }
-    let card = col()
-        .key("connections-recent-queries")
-        .child(react_key("home-recent-queries-section"))
-        .w_full()
-        .gap(8.0)
-        .child(
-            row()
-                .w_full()
-                .h(20.0)
-                .center_y()
-                .child(
-                    text("Recent queries")
-                        .key("connections-recent-title")
-                        .font(TextStyle::new(11.5, 600.0).tracking(0.7))
-                        .color(theme.text_secondary)
-                        .text_case(TextCase::Uppercase)
-                        .grow(1.0),
-                )
-                .child(
-                    text(t("connWin.home.recentQueries"))
-                        .key("home-recent-title-i18n")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                )
-                .child(view_all),
-        );
-    if available {
-        // This slice wires persisted history in the dialog, not Home previews.
-        return card;
-    }
-    card.child(
-        col()
-            .key("connections-recent-card")
-            .w_full()
-            .radius(12.0)
-            .fill(theme.card)
-            .border(1.0, theme.card_border)
-            .px(16.0)
-            .py(14.0)
-            .child(
-                row()
-                    .key("connections-recent-empty")
-                    .w_full()
-                    .h(40.0)
-                    .gap(8.0)
-                    .center()
-                    .child(icon(&ICON_CLOCK, 18.0).color(theme.text_secondary))
-                    .child(
-                        text("No recent queries")
-                            .font(type_::LABEL)
-                            .color(theme.text_secondary),
-                    )
-                    .child(
-                        text(t("connWin.home.noRecentQueries"))
-                            .key("home-recent-empty-i18n")
-                            .font(type_::LABEL)
-                            .color(theme.text_secondary),
-                    ),
-            ),
-    )
+    build(&vm, dark, host)
 }

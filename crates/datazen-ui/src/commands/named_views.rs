@@ -34,8 +34,8 @@
 use serde_json::{json, Value};
 
 use crate::commands::database::DatabaseMethod;
-use crate::commands::file::{FileCommandRequest, save_text_with_dialog_request};
 use crate::commands::file::open_text_with_dialog_request;
+use crate::commands::file::{save_text_with_dialog_request, FileCommandRequest};
 
 // ---------------------------------------------------------------------------
 // `namedViewOperations` — the three host commands the menu drives
@@ -109,7 +109,10 @@ mod tests {
         // The rail's own wire spellings (T258's audit pins the same).
         assert_eq!(DatabaseMethod::ListNamedViews.wire_name(), "listNamedViews");
         assert_eq!(DatabaseMethod::SaveNamedView.wire_name(), "saveNamedView");
-        assert_eq!(DatabaseMethod::DeleteNamedView.wire_name(), "deleteNamedView");
+        assert_eq!(
+            DatabaseMethod::DeleteNamedView.wire_name(),
+            "deleteNamedView"
+        );
     }
 
     #[test]
@@ -177,6 +180,9 @@ mod tests {
     fn import_pins_the_json_filter_and_extensions() {
         let shaped = named_view_import_request();
         assert_eq!(shaped.command, "open_text_with_dialog");
-        assert_eq!(shaped.value, json!({ "filterName": "JSON", "extensions": ["json"] }));
+        assert_eq!(
+            shaped.value,
+            json!({ "filterName": "JSON", "extensions": ["json"] })
+        );
     }
 }

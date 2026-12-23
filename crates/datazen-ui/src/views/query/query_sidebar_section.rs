@@ -33,7 +33,7 @@ use crate::icons::{ICON_REFRESH, ICON_TRASH};
 use crate::ui::kit::kit;
 use crate::ui::menu::{context_menu, Item};
 
-mod favorites;
+pub(crate) mod favorites;
 pub(crate) mod history;
 
 pub use history::{find_group, group_history, HistoryGroup};
@@ -170,7 +170,9 @@ impl SidebarSectionVm {
     pub fn reduce(&mut self, action: &QuerySidebarAction) {
         match action {
             QuerySidebarAction::SetHistoryScope(scope) => self.history_scope = *scope,
-            QuerySidebarAction::SetHistorySearch(value) => self.history_search = TextEdit::new(value.clone()),
+            QuerySidebarAction::SetHistorySearch(value) => {
+                self.history_search = TextEdit::new(value.clone())
+            }
             QuerySidebarAction::FavoriteContextMenu { favorite, press } => {
                 self.favorite_menu = Some((favorite.clone(), *press));
             }
@@ -202,14 +204,20 @@ pub enum QuerySidebarAction {
     RefreshFavorites,
     OpenFavorite(FavoriteVm),
     DeleteFavorite(String),
-    FavoriteContextMenu { favorite: FavoriteVm, press: PointerPress },
+    FavoriteContextMenu {
+        favorite: FavoriteVm,
+        press: PointerPress,
+    },
     ApplySql(String),
     CopySql(String),
     SetHistorySearch(String),
     SetHistoryScope(HistoryScope),
     SelectHistory(String),
     ClearHistory,
-    HistoryContextMenu { sql: String, press: PointerPress },
+    HistoryContextMenu {
+        sql: String,
+        press: PointerPress,
+    },
     HistoryHeaderContextMenu(PointerPress),
     CloseMenu,
     /// The namespace-level choice from `useQueryContextPath`.
@@ -277,7 +285,10 @@ pub fn build<S: 'static>(
 }
 
 fn menu_trigger(key: &str) -> El {
-    rune::el().key(format!("{key}-trigger")).size(0.0, 0.0).a11y_hidden()
+    rune::el()
+        .key(format!("{key}-trigger"))
+        .size(0.0, 0.0)
+        .a11y_hidden()
 }
 
 fn menu_emit<S: 'static>(
@@ -334,8 +345,15 @@ fn build_history_menu<S: 'static>(
 ) {
     let apply = menu_emit(on_action, QuerySidebarAction::ApplySql(sql.to_owned()));
     let copy = menu_emit(on_action, QuerySidebarAction::CopySql(sql.to_owned()));
-    history_row_menu(press, true, move |s, _| apply(s), move |s, _| copy(s),
-        menu_emit(on_action, QuerySidebarAction::CloseMenu), dark, layer);
+    history_row_menu(
+        press,
+        true,
+        move |s, _| apply(s),
+        move |s, _| copy(s),
+        menu_emit(on_action, QuerySidebarAction::CloseMenu),
+        dark,
+        layer,
+    );
 }
 
 pub(crate) fn history_row_menu<S: 'static>(
@@ -344,14 +362,23 @@ pub(crate) fn history_row_menu<S: 'static>(
     apply: impl Fn(&mut S, &mut rune::Tx) + 'static,
     copy: impl Fn(&mut S, &mut rune::Tx) + 'static,
     close: impl Fn(&mut S) + 'static,
-    dark: bool, layer: &mut Vec<El>,
+    dark: bool,
+    layer: &mut Vec<El>,
 ) {
-    let _ = context_menu::<S>(HISTORY_MENU_KEY, menu_trigger(HISTORY_MENU_KEY), Some(press))
-        .min_width(180.0)
-        .item(Item::new(t("query.applySql")).disabled(!can_apply).on_select_tx(apply))
-        .item(Item::new(t("common.copySql")).on_select_tx(copy))
-        .on_close(close)
-        .build(kit(dark), layer);
+    let _ = context_menu::<S>(
+        HISTORY_MENU_KEY,
+        menu_trigger(HISTORY_MENU_KEY),
+        Some(press),
+    )
+    .min_width(180.0)
+    .item(
+        Item::new(t("query.applySql"))
+            .disabled(!can_apply)
+            .on_select_tx(apply),
+    )
+    .item(Item::new(t("common.copySql")).on_select_tx(copy))
+    .on_close(close)
+    .build(kit(dark), layer);
 }
 
 fn build_header_menu<S: 'static>(
@@ -366,10 +393,10 @@ fn build_header_menu<S: 'static>(
         Some(press),
     )
     .min_width(180.0)
-    .item(Item::new(t("query.clearHistory")).on_select(menu_emit(
-        on_action,
-        QuerySidebarAction::ClearHistory,
-    )))
+    .item(
+        Item::new(t("query.clearHistory"))
+            .on_select(menu_emit(on_action, QuerySidebarAction::ClearHistory)),
+    )
     .on_close(menu_emit(on_action, QuerySidebarAction::CloseMenu));
     let _ = menu.build(kit(dark), layer);
 }
@@ -388,19 +415,22 @@ mod history_unicode_search_tests {
             executed_at: "2026-01-02T00:00:00.5Z".into(),
             ..HistoryEntryVm::default()
         };
-        let groups = group_history(&[
-            HistoryEntryVm {
-                id: "other-match".into(),
-                database: Some("archive".into()),
-                ..matching.clone()
-            },
-            matching.clone(),
-            HistoryEntryVm {
-                id: "main-decoy".into(),
-                sql: "SELECT 'other Chinese history'".into(),
-                ..matching.clone()
-            },
-        ], "Unknown");
+        let groups = group_history(
+            &[
+                HistoryEntryVm {
+                    id: "other-match".into(),
+                    database: Some("archive".into()),
+                    ..matching.clone()
+                },
+                matching.clone(),
+                HistoryEntryVm {
+                    id: "main-decoy".into(),
+                    sql: "SELECT 'other Chinese history'".into(),
+                    ..matching.clone()
+                },
+            ],
+            "Unknown",
+        );
         let mut vm = SidebarSectionVm {
             selected_database: Some("main".into()),
             history_search: TextEdit::new("  ÜBER-δοκιμή  "),

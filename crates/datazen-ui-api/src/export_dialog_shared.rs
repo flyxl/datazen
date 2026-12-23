@@ -112,7 +112,9 @@ pub struct ScopeLabels {
 pub enum EntireTableAvailability {
     #[default]
     Absent,
-    Present { total_rows: Option<i64> },
+    Present {
+        total_rows: Option<i64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -137,12 +139,18 @@ pub fn build_export_scope_options(
     let mut options = vec![
         ExportScopeOption {
             value: ExportScope::CurrentPage,
-            label: format!("{} ({} {})", labels.current_page, opts.row_count, labels.rows),
+            label: format!(
+                "{} ({} {})",
+                labels.current_page, opts.row_count, labels.rows
+            ),
             disabled: false,
         },
         ExportScopeOption {
             value: ExportScope::Selected,
-            label: format!("{} ({} {})", labels.selected_rows, opts.selected_count, labels.rows),
+            label: format!(
+                "{} ({} {})",
+                labels.selected_rows, opts.selected_count, labels.rows
+            ),
             disabled: opts.selected_count == 0,
         },
     ];
@@ -183,7 +191,12 @@ mod tests {
         }
     }
 
-    fn format_opts(options: &[FormatOptionSpec], scope: ExportScope, desktop: bool, key: bool) -> Vec<ExportFormatOption> {
+    fn format_opts(
+        options: &[FormatOptionSpec],
+        scope: ExportScope,
+        desktop: bool,
+        key: bool,
+    ) -> Vec<ExportFormatOption> {
         build_export_format_options(&BuildExportFormatOptions {
             options,
             scope,
@@ -194,9 +207,18 @@ mod tests {
 
     #[test]
     fn reason_keys_pin_the_i18n_literals() {
-        assert_eq!(DisabledReasonKey::NoKey.as_str(), "export.formatDisabledNoKey");
-        assert_eq!(DisabledReasonKey::WebSqlScope.as_str(), "export.formatDisabledWebSqlScope");
-        assert_eq!(DisabledReasonKey::ParquetRustOnly.as_str(), "export.formatDisabledParquetRustOnly");
+        assert_eq!(
+            DisabledReasonKey::NoKey.as_str(),
+            "export.formatDisabledNoKey"
+        );
+        assert_eq!(
+            DisabledReasonKey::WebSqlScope.as_str(),
+            "export.formatDisabledWebSqlScope"
+        );
+        assert_eq!(
+            DisabledReasonKey::ParquetRustOnly.as_str(),
+            "export.formatDisabledParquetRustOnly"
+        );
     }
 
     #[test]
@@ -205,7 +227,10 @@ mod tests {
         assert_eq!(OBJECT_EXPORT_FORMAT_OPTIONS.len(), 7);
         assert_eq!(ARRAY_EXPORT_FORMAT_OPTIONS.len(), 8);
         assert_eq!(
-            SHARED_EXPORT_FORMAT_OPTIONS.iter().map(|(value, label)| (*value, *label)).collect::<Vec<_>>(),
+            SHARED_EXPORT_FORMAT_OPTIONS
+                .iter()
+                .map(|(value, label)| (*value, *label))
+                .collect::<Vec<_>>(),
             vec![
                 (BatchExportDataFormat::Csv, "CSV"),
                 (BatchExportDataFormat::Json, "JSON"),
@@ -215,66 +240,139 @@ mod tests {
                 (BatchExportDataFormat::SqlInsert, "SQL INSERT"),
             ]
         );
-        assert_eq!(OBJECT_EXPORT_FORMAT_OPTIONS[6], (BatchExportDataFormat::SqlUpdate, "SQL UPDATE"));
-        assert_eq!(ARRAY_EXPORT_FORMAT_OPTIONS[1], (BatchExportDataFormat::Tsv, "TSV"));
-        assert_eq!(ARRAY_EXPORT_FORMAT_OPTIONS[7], (BatchExportDataFormat::SqlUpdate, "SQL UPDATE"));
+        assert_eq!(
+            OBJECT_EXPORT_FORMAT_OPTIONS[6],
+            (BatchExportDataFormat::SqlUpdate, "SQL UPDATE")
+        );
+        assert_eq!(
+            ARRAY_EXPORT_FORMAT_OPTIONS[1],
+            (BatchExportDataFormat::Tsv, "TSV")
+        );
+        assert_eq!(
+            ARRAY_EXPORT_FORMAT_OPTIONS[7],
+            (BatchExportDataFormat::SqlUpdate, "SQL UPDATE")
+        );
     }
 
     #[test]
     fn desktop_streaming_with_a_key_enables_every_option() {
-        let options = format_opts(&ARRAY_EXPORT_FORMAT_OPTIONS, ExportScope::EntireTable, true, true);
+        let options = format_opts(
+            &ARRAY_EXPORT_FORMAT_OPTIONS,
+            ExportScope::EntireTable,
+            true,
+            true,
+        );
         assert_eq!(options.len(), 8);
-        assert!(options.iter().all(|option| !option.disabled && option.disabled_reason_key.is_none()));
+        assert!(options
+            .iter()
+            .all(|option| !option.disabled && option.disabled_reason_key.is_none()));
     }
 
     #[test]
     fn a_key_column_rule_disables_sql_update_even_on_desktop() {
-        let options = format_opts(&OBJECT_EXPORT_FORMAT_OPTIONS, ExportScope::CurrentPage, true, false);
-        let update = options.iter().find(|option| option.value == BatchExportDataFormat::SqlUpdate);
-        assert_eq!(update.map(|option| option.disabled_reason_key), Some(Some(DisabledReasonKey::NoKey)));
+        let options = format_opts(
+            &OBJECT_EXPORT_FORMAT_OPTIONS,
+            ExportScope::CurrentPage,
+            true,
+            false,
+        );
+        let update = options
+            .iter()
+            .find(|option| option.value == BatchExportDataFormat::SqlUpdate);
+        assert_eq!(
+            update.map(|option| option.disabled_reason_key),
+            Some(Some(DisabledReasonKey::NoKey))
+        );
     }
 
     #[test]
     fn parquet_is_enabled_only_on_desktop_streaming_scopes() {
         for scope in [ExportScope::EntireTable, ExportScope::FilteredTable] {
             let options = format_opts(&ARRAY_EXPORT_FORMAT_OPTIONS, scope, true, true);
-            assert!(!options.iter().find(|option| option.value == BatchExportDataFormat::Parquet).map(|option| option.disabled).unwrap_or(true));
+            assert!(!options
+                .iter()
+                .find(|option| option.value == BatchExportDataFormat::Parquet)
+                .map(|option| option.disabled)
+                .unwrap_or(true));
         }
         for scope in [ExportScope::CurrentPage, ExportScope::Selected] {
             let options = format_opts(&ARRAY_EXPORT_FORMAT_OPTIONS, scope, true, true);
             assert_eq!(
-                options.iter().find(|option| option.value == BatchExportDataFormat::Parquet).and_then(|option| option.disabled_reason_key),
+                options
+                    .iter()
+                    .find(|option| option.value == BatchExportDataFormat::Parquet)
+                    .and_then(|option| option.disabled_reason_key),
                 Some(DisabledReasonKey::ParquetRustOnly)
             );
         }
-        let web = format_opts(&ARRAY_EXPORT_FORMAT_OPTIONS, ExportScope::EntireTable, false, true);
+        let web = format_opts(
+            &ARRAY_EXPORT_FORMAT_OPTIONS,
+            ExportScope::EntireTable,
+            false,
+            true,
+        );
         assert_eq!(
-            web.iter().find(|option| option.value == BatchExportDataFormat::Parquet).and_then(|option| option.disabled_reason_key),
+            web.iter()
+                .find(|option| option.value == BatchExportDataFormat::Parquet)
+                .and_then(|option| option.disabled_reason_key),
             Some(DisabledReasonKey::ParquetRustOnly)
         );
     }
 
     #[test]
     fn web_streaming_keeps_csv_and_disables_everything_else() {
-        let options = format_opts(&ARRAY_EXPORT_FORMAT_OPTIONS, ExportScope::FilteredTable, false, true);
-        let csv = options.iter().find(|option| option.value == BatchExportDataFormat::Csv);
+        let options = format_opts(
+            &ARRAY_EXPORT_FORMAT_OPTIONS,
+            ExportScope::FilteredTable,
+            false,
+            true,
+        );
+        let csv = options
+            .iter()
+            .find(|option| option.value == BatchExportDataFormat::Csv);
         assert_eq!(csv.map(|option| option.disabled), Some(false));
-        for option in options.iter().filter(|option| option.value != BatchExportDataFormat::Csv && option.value != BatchExportDataFormat::Parquet && option.value != BatchExportDataFormat::SqlUpdate) {
-            assert_eq!(option.disabled_reason_key, Some(DisabledReasonKey::WebSqlScope), "{}", option.label);
+        for option in options.iter().filter(|option| {
+            option.value != BatchExportDataFormat::Csv
+                && option.value != BatchExportDataFormat::Parquet
+                && option.value != BatchExportDataFormat::SqlUpdate
+        }) {
+            assert_eq!(
+                option.disabled_reason_key,
+                Some(DisabledReasonKey::WebSqlScope),
+                "{}",
+                option.label
+            );
         }
     }
 
     #[test]
     fn the_no_key_reason_wins_over_the_web_streaming_reason() {
-        let options = format_opts(&OBJECT_EXPORT_FORMAT_OPTIONS, ExportScope::EntireTable, false, false);
-        let update = options.iter().find(|option| option.value == BatchExportDataFormat::SqlUpdate);
-        assert_eq!(update.and_then(|option| option.disabled_reason_key), Some(DisabledReasonKey::NoKey));
+        let options = format_opts(
+            &OBJECT_EXPORT_FORMAT_OPTIONS,
+            ExportScope::EntireTable,
+            false,
+            false,
+        );
+        let update = options
+            .iter()
+            .find(|option| option.value == BatchExportDataFormat::SqlUpdate);
+        assert_eq!(
+            update.and_then(|option| option.disabled_reason_key),
+            Some(DisabledReasonKey::NoKey)
+        );
     }
 
     #[test]
     fn provided_scopes_on_web_keep_non_parquet_formats_enabled() {
-        let options = format_opts(&ARRAY_EXPORT_FORMAT_OPTIONS, ExportScope::CurrentPage, false, true);
-        let json = options.iter().find(|option| option.value == BatchExportDataFormat::Json);
+        let options = format_opts(
+            &ARRAY_EXPORT_FORMAT_OPTIONS,
+            ExportScope::CurrentPage,
+            false,
+            true,
+        );
+        let json = options
+            .iter()
+            .find(|option| option.value == BatchExportDataFormat::Json);
         assert_eq!(json.map(|option| option.disabled), Some(false));
     }
 
@@ -289,19 +387,30 @@ mod tests {
 
     #[test]
     fn selected_rows_are_enabled_when_at_least_one_is_selected() {
-        let options = build_export_scope_options(&labels(), &BuildExportScopeOptions { selected_count: 3, ..Default::default() });
+        let options = build_export_scope_options(
+            &labels(),
+            &BuildExportScopeOptions {
+                selected_count: 3,
+                ..Default::default()
+            },
+        );
         assert_eq!(options[1].label, "Selected rows (3 rows)");
         assert!(!options[1].disabled);
     }
 
     #[test]
     fn filtered_and_entire_scopes_are_added_in_order_when_offered() {
-        let options = build_export_scope_options(&labels(), &BuildExportScopeOptions {
-            row_count: 10,
-            selected_count: 2,
-            filtered_table: true,
-            entire_table: EntireTableAvailability::Present { total_rows: Some(77) },
-        });
+        let options = build_export_scope_options(
+            &labels(),
+            &BuildExportScopeOptions {
+                row_count: 10,
+                selected_count: 2,
+                filtered_table: true,
+                entire_table: EntireTableAvailability::Present {
+                    total_rows: Some(77),
+                },
+            },
+        );
         assert_eq!(options.len(), 4);
         assert_eq!(options[2].value, ExportScope::FilteredTable);
         assert_eq!(options[2].label, "Filtered results");
@@ -311,19 +420,36 @@ mod tests {
 
     #[test]
     fn each_optional_scope_can_appear_alone() {
-        let filtered = build_export_scope_options(&labels(), &BuildExportScopeOptions { filtered_table: true, ..Default::default() });
+        let filtered = build_export_scope_options(
+            &labels(),
+            &BuildExportScopeOptions {
+                filtered_table: true,
+                ..Default::default()
+            },
+        );
         assert_eq!(filtered.len(), 3);
-        let entire = build_export_scope_options(&labels(), &BuildExportScopeOptions { entire_table: EntireTableAvailability::Present { total_rows: None }, ..Default::default() });
+        let entire = build_export_scope_options(
+            &labels(),
+            &BuildExportScopeOptions {
+                entire_table: EntireTableAvailability::Present { total_rows: None },
+                ..Default::default()
+            },
+        );
         assert_eq!(entire.len(), 3);
         assert_eq!(entire[2].label, "Entire table");
     }
 
     #[test]
     fn an_negative_unknown_total_has_no_count_in_the_label() {
-        let options = build_export_scope_options(&labels(), &BuildExportScopeOptions {
-            entire_table: EntireTableAvailability::Present { total_rows: Some(-1) },
-            ..Default::default()
-        });
+        let options = build_export_scope_options(
+            &labels(),
+            &BuildExportScopeOptions {
+                entire_table: EntireTableAvailability::Present {
+                    total_rows: Some(-1),
+                },
+                ..Default::default()
+            },
+        );
         assert_eq!(options[2].label, "Entire table");
     }
 }

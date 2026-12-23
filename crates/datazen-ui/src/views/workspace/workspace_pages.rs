@@ -109,10 +109,7 @@ pub fn derive_workspace_pages(wapps: &[WappSummaryVm]) -> Vec<WorkspacePageEntry
 /// React's `buildWorkspaceTab`: the workspace tab a resolved page opens —
 /// the entry's fields minus `author`/`description` (the tab carries
 /// neither), i.e. the T067 `WorkspaceTabVm` payload.
-pub fn build_workspace_tab(
-    wapp: &WappSummaryVm,
-    page: &WappPageSummaryVm,
-) -> WorkspaceTabVm {
+pub fn build_workspace_tab(wapp: &WappSummaryVm, page: &WappPageSummaryVm) -> WorkspaceTabVm {
     let entry = to_entry(wapp, page);
     WorkspaceTabVm {
         key: entry.key,

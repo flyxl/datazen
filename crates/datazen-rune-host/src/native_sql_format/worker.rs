@@ -105,7 +105,12 @@ impl FormatterWorker {
         let thread = thread::Builder::new()
             .name("datazen-native-sql-format".into())
             .spawn(move || run(worker, format))?;
-        Ok(Self { mailbox, thread, next_serial: 0, latest: None })
+        Ok(Self {
+            mailbox,
+            thread,
+            next_serial: 0,
+            latest: None,
+        })
     }
 
     /// Publish the latest accepted input. Never wait for compute, queue space,
@@ -145,7 +150,10 @@ impl FormatterWorker {
 
     /// Invalidate only this exact caller generation, not its replacement.
     pub(crate) fn cancel(&mut self, generation: u64) {
-        if self.latest.is_some_and(|(current, _)| current == generation) {
+        if self
+            .latest
+            .is_some_and(|(current, _)| current == generation)
+        {
             self.clear();
         }
     }
@@ -162,7 +170,10 @@ impl FormatterWorker {
         if self.thread.is_finished() {
             let (generation, _) = self.latest?;
             self.clear();
-            return Some(NativeSqlFormatDelivery { generation, result: Err(Error::Unavailable) });
+            return Some(NativeSqlFormatDelivery {
+                generation,
+                result: Err(Error::Unavailable),
+            });
         }
         None
     }
@@ -195,7 +206,10 @@ fn run(
             thread::park();
             continue;
         };
-        let cancel = Cancellation { mailbox: &mailbox, serial: work.serial };
+        let cancel = Cancellation {
+            mailbox: &mailbox,
+            serial: work.serial,
+        };
         if cancel.is_cancelled() {
             continue;
         }
@@ -211,7 +225,10 @@ fn run(
             // the private serial. A newer completion replaces a stale one.
             drop(mailbox.ready.force_push(Done {
                 serial: work.serial,
-                delivery: NativeSqlFormatDelivery { generation: work.generation, result },
+                delivery: NativeSqlFormatDelivery {
+                    generation: work.generation,
+                    result,
+                },
             }));
         }
     }

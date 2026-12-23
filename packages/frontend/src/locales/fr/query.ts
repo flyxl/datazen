@@ -540,6 +540,7 @@ const pack = {
     "L'instruction d'exportation filtrée n'a pas pu être créée ; la page ou le tableau entier reste disponible.",
   'export.selectColumns': 'Sélectionner des colonnes',
   'export.willExport': 'Exportera {rows} lignes, {cols} colonnes',
+  'export.willExportAllRows': 'Toutes les lignes seront exportées, {cols} colonnes',
   'export.formatAs': 'comme',
   'export.exporting': 'Exporter…',
   'export.export': 'Exporter',

@@ -51,23 +51,24 @@
 //! gates treat it as an outcome, not a parameter.
 
 use crate::commands::schema_diff::wire::{
-    ColumnTypeOverrideVm, SchemaDiffDeployResultVm, SchemaDiffPlanVm,
-    SchemaDiffPrepareEnvelopeVm,
+    ColumnTypeOverrideVm, SchemaDiffDeployResultVm, SchemaDiffPlanVm, SchemaDiffPrepareEnvelopeVm,
 };
-use crate::components::schema::schema_diff_panel::{TableSchemaDiffVm, format_schema_diff_text};
+use crate::components::schema::schema_diff_panel::{format_schema_diff_text, TableSchemaDiffVm};
 use crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm;
 use crate::views::schema_diff::schema_diff_table_names::{
-    SchemaDiffTablePickVm, TablePickOriginVm, enabled_source_table_names,
-    enabled_target_only_table_names,
+    enabled_source_table_names, enabled_target_only_table_names, SchemaDiffTablePickVm,
+    TablePickOriginVm,
 };
-use crate::views::schema_diff::schema_diff_wizard_progress::{SCHEMA_DIFF_STEPS, SchemaDiffWizardStep};
+use crate::views::schema_diff::schema_diff_wizard_progress::{
+    SchemaDiffWizardStep, SCHEMA_DIFF_STEPS,
+};
 use crate::views::schema_diff::use_schema_diff_clipboard_feedback::SchemaDiffFeedbackKind;
 use crate::views::schema_diff::use_schema_diff_unified_objects::ObjectSide;
 
 use super::state::{SavedSetupState, SchemaDiffWindowState};
 use crate::commands::schema_diff::runner::{
-    DeployProfileRefVm, ExecuteDeployParamsVm, PreparePlanParamsVm, PrepareUnifiedParamsVm,
-    compare_table_schemas_request,
+    compare_table_schemas_request, DeployProfileRefVm, ExecuteDeployParamsVm, PreparePlanParamsVm,
+    PrepareUnifiedParamsVm,
 };
 use crate::commands::schema_diff::{dialect_supports_transactional_ddl, export_plan_sql};
 
@@ -87,7 +88,11 @@ fn blank_to_none(value: &str) -> Option<String> {
 
 /// The copy-summary join: `diffs.map(formatSchemaDiffText).join('\n\n')`.
 pub fn copy_summary_text(diffs: &[TableSchemaDiffVm]) -> String {
-    diffs.iter().map(format_schema_diff_text).collect::<Vec<_>>().join("\n\n")
+    diffs
+        .iter()
+        .map(format_schema_diff_text)
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// The copy-SQL payload: `exportPlanSql(plan)`.
@@ -182,7 +187,10 @@ pub fn begin_run_compare(
                     ..Default::default()
                 })
             } else {
-                let source_table = pick.source_name.clone().unwrap_or_else(|| pick.name.clone());
+                let source_table = pick
+                    .source_name
+                    .clone()
+                    .unwrap_or_else(|| pick.name.clone());
                 let target_table = pick
                     .target_name
                     .clone()
@@ -245,7 +253,10 @@ pub fn begin_build_plan(state: &mut SchemaDiffWindowState) -> Result<(), &'stati
     {
         return Err(KEY_SELECTION_REQUIRED);
     }
-    state.endpoints.validate().map_err(|_| KEY_SELECTION_REQUIRED)?;
+    state
+        .endpoints
+        .validate()
+        .map_err(|_| KEY_SELECTION_REQUIRED)?;
     Ok(())
 }
 
@@ -287,9 +298,9 @@ pub fn build_plan_params(
     let target_table_names: Vec<String> = source_picks
         .iter()
         .map(|row| {
-            row.target_name.clone().unwrap_or_else(|| {
-                row.name.rsplit('.').next().unwrap_or("").to_owned()
-            })
+            row.target_name
+                .clone()
+                .unwrap_or_else(|| row.name.rsplit('.').next().unwrap_or("").to_owned())
         })
         .collect();
     let target_only_table_names = enabled_target_only_table_names(&state.table_picks);
@@ -382,10 +393,12 @@ pub fn build_deploy_params(
         job_id: None,
         target_database,
         target_schema,
-        profile: state.selected_saved_profile().map(|profile| DeployProfileRefVm {
-            id: profile.id.clone(),
-            revision: profile.updated_at.clone(),
-        }),
+        profile: state
+            .selected_saved_profile()
+            .map(|profile| DeployProfileRefVm {
+                id: profile.id.clone(),
+                revision: profile.updated_at.clone(),
+            }),
         plan_id: state.plan_meta.as_ref().map(|meta| meta.plan_id.clone()),
         selection_revision: state.plan_meta.as_ref().map(|meta| meta.selection_revision),
     }
@@ -455,15 +468,13 @@ pub fn go_next_decision(state: &SchemaDiffWindowState) -> GoNextDecision {
     if state.step == SchemaDiffWizardStep::Objects && next == Some(SchemaDiffWizardStep::Compare) {
         let source_objects = state.unified.selected_source_objects();
         let target_objects = state.unified.selected_target_objects();
-        if state.endpoints.is_cross_dialect() && (!source_objects.is_empty() || !target_objects.is_empty())
+        if state.endpoints.is_cross_dialect()
+            && (!source_objects.is_empty() || !target_objects.is_empty())
         {
             return GoNextDecision::CrossDialectBlocked;
         }
         let selected_tables = state.selected_tables();
-        if selected_tables.is_empty()
-            && source_objects.is_empty()
-            && target_objects.is_empty()
-        {
+        if selected_tables.is_empty() && source_objects.is_empty() && target_objects.is_empty() {
             return GoNextDecision::SelectionRequired;
         }
         if selected_tables.is_empty() {
@@ -519,16 +530,14 @@ pub fn set_selected_profile(setups: &mut SavedSetupState, id: impl Into<String>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use crate::commands::schema_diff::wire::{
         DeployStatusVm, PlanStatementVm, StatementExecResultVm, StatementRiskVm,
     };
     use crate::views::schema_diff::schema_diff_endpoint_helpers::MigrationWindowPrefill;
     use crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectKindVm;
     use crate::views::schema_diff::schema_diff_table_names::TablePickOriginVm;
-    use crate::views::schema_diff::use_schema_diff_endpoints::{
-        EndpointConnection, EndpointSide,
-    };
+    use crate::views::schema_diff::use_schema_diff_endpoints::{EndpointConnection, EndpointSide};
+    use serde_json::json;
 
     fn state() -> SchemaDiffWindowState {
         SchemaDiffWindowState::new(MigrationWindowPrefill::default())
@@ -587,7 +596,10 @@ mod tests {
             target_only: true,
             ..Default::default()
         };
-        assert_eq!(copy_summary_text(&[diff.clone()]), format_schema_diff_text(&diff));
+        assert_eq!(
+            copy_summary_text(&[diff.clone()]),
+            format_schema_diff_text(&diff)
+        );
         let joined = copy_summary_text(&[diff.clone(), diff]);
         assert_eq!(joined.split("\n\n").count(), 2, "joined by a blank line");
         let plan = SchemaDiffPlanVm::default();
@@ -598,8 +610,15 @@ mod tests {
     fn load_source_tables_gates_on_validation_first() {
         let mut state = state();
         state.error = Some("old".to_owned());
-        assert!(!begin_load_source_tables(&mut state), "no endpoints: refused");
-        assert_eq!(state.error.as_deref(), Some("old"), "refusal touches nothing");
+        assert!(
+            !begin_load_source_tables(&mut state),
+            "no endpoints: refused"
+        );
+        assert_eq!(
+            state.error.as_deref(),
+            Some("old"),
+            "refusal touches nothing"
+        );
         assert!(!state.objects_loading);
         let mut state = ready_state();
         state.discovery_diagnostic = "diag".to_owned();
@@ -609,14 +628,14 @@ mod tests {
         assert_eq!(state.discovery_diagnostic, "");
         // Finish: the happy path lands the picks; the failure path clears
         // them and carries both texts.
-        finish_load_source_tables(&mut state, Ok(vec![pick("t", TablePickOriginVm::Both, true)]));
+        finish_load_source_tables(
+            &mut state,
+            Ok(vec![pick("t", TablePickOriginVm::Both, true)]),
+        );
         assert_eq!(state.table_picks.len(), 1);
         assert!(!state.objects_loading);
         assert!(begin_load_source_tables(&mut state));
-        finish_load_source_tables(
-            &mut state,
-            Err(("boom".to_owned(), "diag-2".to_owned())),
-        );
+        finish_load_source_tables(&mut state, Err(("boom".to_owned(), "diag-2".to_owned())));
         assert_eq!(state.error.as_deref(), Some("boom"));
         assert_eq!(state.discovery_diagnostic, "diag-2");
         assert!(state.table_picks.is_empty());
@@ -666,7 +685,10 @@ mod tests {
         }
         match &jobs[2] {
             CompareJob::Compare { request, .. } => {
-                assert_eq!(request["sourceTableName"], "src.paired", "the explicit names win");
+                assert_eq!(
+                    request["sourceTableName"], "src.paired",
+                    "the explicit names win"
+                );
                 assert_eq!(request["targetTableName"], "tgt.paired");
             }
             other => panic!("expected a compare job, got {other:?}"),
@@ -692,7 +714,10 @@ mod tests {
     #[test]
     fn build_plan_refuses_an_empty_selection() {
         let mut state = ready_state();
-        assert_eq!(begin_build_plan(&mut state).err(), Some(KEY_SELECTION_REQUIRED));
+        assert_eq!(
+            begin_build_plan(&mut state).err(),
+            Some(KEY_SELECTION_REQUIRED)
+        );
         assert!(state.error.is_none(), "the refusal is returned, not set");
         state.table_picks = vec![pick("t", TablePickOriginVm::Both, true)];
         assert!(begin_build_plan(&mut state).is_ok());
@@ -710,15 +735,21 @@ mod tests {
         state.allow_destructive = true;
         state.include_indexes = false;
         state.set_type_override("t", "c", "BIGINT");
-        let PlanShape::Plain(params) =
-            build_plan_params(&state, "s1", "t1", &state.type_overrides)
+        let PlanShape::Plain(params) = build_plan_params(&state, "s1", "t1", &state.type_overrides)
         else {
             panic!("no objects: the plain shape");
         };
         assert_eq!(params.source_db_session_id, "s1");
         assert_eq!(params.target_db_session_id, "t1");
-        assert_eq!(params.table_names, vec!["src.t"], "the enabled source names");
-        assert_eq!(params.target_table_names.as_deref(), Some(&["tgt.t".to_owned()][..]));
+        assert_eq!(
+            params.table_names,
+            vec!["src.t"],
+            "the enabled source names"
+        );
+        assert_eq!(
+            params.target_table_names.as_deref(),
+            Some(&["tgt.t".to_owned()][..])
+        );
         assert_eq!(
             params.target_only_table_names.as_deref(),
             Some(&["tgt_only".to_owned()][..]),
@@ -741,11 +772,13 @@ mod tests {
         state.table_picks = vec![pick("t", TablePickOriginVm::Both, true)];
         state.table_picks[0].target_name = Some("tgt.t".to_owned());
         let begin = state.unified.begin_load();
-        state.unified.on_load_answer(begin, (vec![object("v1")], Vec::new()), (vec![], Vec::new()));
+        state.unified.on_load_answer(
+            begin,
+            (vec![object("v1")], Vec::new()),
+            (vec![], Vec::new()),
+        );
         state.unified.toggle(ObjectSide::Source, &object("v1"));
-        let PlanShape::Unified(params) =
-            build_plan_params(&state, "s1", "t1", &[])
-        else {
+        let PlanShape::Unified(params) = build_plan_params(&state, "s1", "t1", &[]) else {
             panic!("a source object is selected: the unified shape");
         };
         assert_eq!(params.source_objects.len(), 1);
@@ -766,7 +799,10 @@ mod tests {
         let PlanShape::Plain(params) = build_plan_params(&state, "s1", "t1", &[]) else {
             panic!("plain");
         };
-        assert_eq!(params.target_only_table_names, None, "the conditional spread");
+        assert_eq!(
+            params.target_only_table_names, None,
+            "the conditional spread"
+        );
         let request = crate::commands::schema_diff::runner::prepare_plan_request(&params);
         assert!(request.get("targetOnlyTableNames").is_none());
     }
@@ -781,7 +817,10 @@ mod tests {
         finish_build_plan(&mut state, Ok(envelope));
         assert!(state.use_transaction, "transactional dialect re-enables it");
         assert!(state.plan.is_some());
-        assert_eq!(state.plan_meta.as_ref().map(|meta| meta.selection_revision), Some(7));
+        assert_eq!(
+            state.plan_meta.as_ref().map(|meta| meta.selection_revision),
+            Some(7)
+        );
         assert_eq!(state.confirm_text, "", "the confirm text clears");
 
         finish_build_plan(&mut state, Ok(envelope_with_dialect("mysql")));
@@ -796,7 +835,9 @@ mod tests {
     #[test]
     fn the_deploy_payload_is_the_react_assembly() {
         let mut state = ready_state();
-        state.endpoints.select_schema(EndpointSide::Target, "tschema");
+        state
+            .endpoints
+            .select_schema(EndpointSide::Target, "tschema");
         state.plan = Some(plan_with_statement());
         state.require_rollback = true;
         state.confirm_text = "  DEPLOY  ".to_owned();
@@ -818,10 +859,17 @@ mod tests {
             Some("DEPLOY"),
             "destructive plan: the trimmed confirm rides"
         );
-        assert_eq!(params.target_database, Some(Some("tdb".to_owned())), "targetDatabase || null rides the value");
+        assert_eq!(
+            params.target_database,
+            Some(Some("tdb".to_owned())),
+            "targetDatabase || null rides the value"
+        );
         assert_eq!(params.target_schema, Some(Some("tschema".to_owned())));
         assert_eq!(
-            params.profile.as_ref().map(|p| (p.id.as_str(), p.revision.as_str())),
+            params
+                .profile
+                .as_ref()
+                .map(|p| (p.id.as_str(), p.revision.as_str())),
             Some(("p1", "2026-01-01T00:00:00Z")),
             "the selected profile's id + updatedAt"
         );
@@ -908,21 +956,34 @@ mod tests {
 
         // objects → compare: the three gates, in order.
         state.step = SchemaDiffWizardStep::Objects;
-        assert_eq!(go_next_decision(&state), GoNextDecision::RunCompareThenCompare);
+        assert_eq!(
+            go_next_decision(&state),
+            GoNextDecision::RunCompareThenCompare
+        );
         state.table_picks.clear();
         assert_eq!(go_next_decision(&state), GoNextDecision::SelectionRequired);
         // Objects only: skip straight to plan.
         let begin = state.unified.begin_load();
-        state.unified.on_load_answer(begin, (vec![], Vec::new()), (vec![object("v1")], Vec::new()));
+        state.unified.on_load_answer(
+            begin,
+            (vec![], Vec::new()),
+            (vec![object("v1")], Vec::new()),
+        );
         state.unified.toggle(ObjectSide::Target, &object("v1"));
         assert_eq!(go_next_decision(&state), GoNextDecision::SkipToPlan);
         // ...and objects only with TABLES still compares.
         state.table_picks = vec![pick("t", TablePickOriginVm::Both, true)];
-        assert_eq!(go_next_decision(&state), GoNextDecision::RunCompareThenCompare);
+        assert_eq!(
+            go_next_decision(&state),
+            GoNextDecision::RunCompareThenCompare
+        );
 
         // compare → plan, plan → deploy, deploy → nothing.
         state.step = SchemaDiffWizardStep::Compare;
-        assert_eq!(go_next_decision(&state), GoNextDecision::Advance(SchemaDiffWizardStep::Plan));
+        assert_eq!(
+            go_next_decision(&state),
+            GoNextDecision::Advance(SchemaDiffWizardStep::Plan)
+        );
         state.step = SchemaDiffWizardStep::Plan;
         assert_eq!(go_next_decision(&state), GoNextDecision::AdvanceToDeploy);
         state.step = SchemaDiffWizardStep::Deploy;
@@ -950,12 +1011,20 @@ mod tests {
         cross.endpoints.select_database(EndpointSide::Target, "tdb");
         assert!(cross.endpoints.is_cross_dialect());
         cross.step = SchemaDiffWizardStep::Objects;
-        assert_eq!(go_next_decision(&cross), GoNextDecision::CrossDialectBlocked);
+        assert_eq!(
+            go_next_decision(&cross),
+            GoNextDecision::CrossDialectBlocked
+        );
         // ...but cross-dialect with TABLES still compares.
         cross.table_picks = vec![pick("t", TablePickOriginVm::Both, true)];
         let begin = cross.unified.begin_load();
-        cross.unified.on_load_answer(begin, (vec![], Vec::new()), (vec![], Vec::new()));
-        assert_eq!(go_next_decision(&cross), GoNextDecision::RunCompareThenCompare);
+        cross
+            .unified
+            .on_load_answer(begin, (vec![], Vec::new()), (vec![], Vec::new()));
+        assert_eq!(
+            go_next_decision(&cross),
+            GoNextDecision::RunCompareThenCompare
+        );
     }
 
     #[test]
@@ -972,13 +1041,19 @@ mod tests {
     fn the_object_toggles_forward_to_the_hook() {
         let mut state = state();
         let begin = state.unified.begin_load();
-        state
-            .unified
-            .on_load_answer(begin, (vec![object("v1"), object("v2")], Vec::new()), (vec![], Vec::new()));
+        state.unified.on_load_answer(
+            begin,
+            (vec![object("v1"), object("v2")], Vec::new()),
+            (vec![], Vec::new()),
+        );
         toggle_unified_object(&mut state, ObjectSide::Source, &object("v1"));
         assert_eq!(state.unified.selected_source_keys().len(), 1);
         let begin = state.unified.begin_load();
-        state.unified.on_load_answer(begin, (vec![], Vec::new()), (vec![object("v3")], Vec::new()));
+        state.unified.on_load_answer(
+            begin,
+            (vec![], Vec::new()),
+            (vec![object("v3")], Vec::new()),
+        );
         toggle_unified_object(&mut state, ObjectSide::Target, &object("v3"));
         clear_object_selections(&mut state);
         assert!(state.unified.selected_source_keys().is_empty());
@@ -1029,7 +1104,10 @@ mod tests {
         }
     }
 
-    fn profile(id: &str, updated_at: &str) -> crate::commands::schema_diff::wire::SchemaDiffProfileVm {
+    fn profile(
+        id: &str,
+        updated_at: &str,
+    ) -> crate::commands::schema_diff::wire::SchemaDiffProfileVm {
         crate::commands::schema_diff::wire::SchemaDiffProfileVm {
             version: 2,
             id: id.to_owned(),

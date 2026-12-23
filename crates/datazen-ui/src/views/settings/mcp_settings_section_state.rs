@@ -16,8 +16,12 @@
 
 use rune::TextEdit;
 
+use crate::commands::ai::mcp::{
+    mcp_get_status_request, mcp_http_disable_request, mcp_http_enable_request,
+    mcp_http_regenerate_token_request, mcp_http_status_request, mcp_list_all_tools_request,
+    mcp_list_audit_log_request, mcp_reload_request, mcp_start_stdio_request, mcp_stop_request,
+};
 use crate::commands::ai::AiRequest;
-use crate::commands::ai::mcp::{mcp_list_audit_log_request, mcp_list_all_tools_request, mcp_reload_request, mcp_start_stdio_request, mcp_stop_request, mcp_http_disable_request, mcp_http_enable_request, mcp_http_regenerate_token_request, mcp_get_status_request, mcp_http_status_request};
 
 // ---------------------------------------------------------------------------
 // The view-models (React types/index.ts shapes the section reads)
@@ -154,10 +158,7 @@ pub struct McpAgentSnippet {
 /// `buildMcpAgentSnippet(target, command)`: the `mcpServers` wrapper
 /// pretty-printed with 2-space indent (`JSON.stringify(…, null, 2)`),
 /// and the per-target path hint.
-pub fn build_mcp_agent_snippet(
-    target: McpAgentTarget,
-    command: &str,
-) -> McpAgentSnippet {
+pub fn build_mcp_agent_snippet(target: McpAgentTarget, command: &str) -> McpAgentSnippet {
     let wrapper = serde_json::json!({
         "mcpServers": {
             "datazen": {
@@ -170,7 +171,9 @@ pub fn build_mcp_agent_snippet(
         target,
         config_path_hint: match target {
             McpAgentTarget::Cursor => ".cursor/mcp.json (project) or Cursor Settings → MCP",
-            McpAgentTarget::Claude => "claude_desktop_config.json (Claude Desktop app support directory)",
+            McpAgentTarget::Claude => {
+                "claude_desktop_config.json (Claude Desktop app support directory)"
+            }
         },
         json: serde_json::to_string_pretty(&wrapper).unwrap_or_default(),
     }
@@ -181,7 +184,11 @@ pub fn build_mcp_agent_snippet(
 /// appended; an empty/whitespace command falls back to `datazen`.
 pub fn format_mcp_cli_command(command: &str) -> String {
     let trimmed = command.trim();
-    let trimmed = if trimmed.is_empty() { "datazen" } else { trimmed };
+    let trimmed = if trimmed.is_empty() {
+        "datazen"
+    } else {
+        trimmed
+    };
     let has_quotes = (trimmed.starts_with('"') && trimmed.ends_with('"'))
         || (trimmed.starts_with('\'') && trimmed.ends_with('\''));
     let quoted = if trimmed.contains(' ') && !has_quotes {
@@ -224,10 +231,7 @@ pub enum StdioTogglePlan {
     /// The row's guard: a toggle already in flight (`if (!toggling)`).
     Refused,
     /// Persist `mcpServerEnabled`, run the request, then refresh.
-    Apply {
-        enabled: bool,
-        request: AiRequest,
-    },
+    Apply { enabled: bool, request: AiRequest },
 }
 
 /// `handleToggleHttp`'s walk.
@@ -334,14 +338,26 @@ impl McpSettingsSectionState {
     /// their draft until the HOST delivers a changed projection.
     pub fn resync_from_settings(&mut self) {
         self.disabled_tools = self.settings.mcp_disabled_tools.clone().unwrap_or_default();
-        self.allowed_ids = self.settings.mcp_allowed_connection_ids.clone().unwrap_or_default();
-        self.database_scope =
-            TextEdit::new(self.settings.mcp_allowed_databases.clone().unwrap_or_default().join(", "));
-        self.namespace_scope =
-            TextEdit::new(self.settings.mcp_allowed_namespaces.clone().unwrap_or_default().join(", "));
-        self.http_port = TextEdit::new(
-            self.settings.mcp_http_port.unwrap_or(0).to_string(),
+        self.allowed_ids = self
+            .settings
+            .mcp_allowed_connection_ids
+            .clone()
+            .unwrap_or_default();
+        self.database_scope = TextEdit::new(
+            self.settings
+                .mcp_allowed_databases
+                .clone()
+                .unwrap_or_default()
+                .join(", "),
         );
+        self.namespace_scope = TextEdit::new(
+            self.settings
+                .mcp_allowed_namespaces
+                .clone()
+                .unwrap_or_default()
+                .join(", "),
+        );
+        self.http_port = TextEdit::new(self.settings.mcp_http_port.unwrap_or(0).to_string());
     }
 
     /// `mcpListAllTools`' answer.
@@ -582,7 +598,11 @@ impl McpSettingsSectionState {
 
     /// `handleEnableAll` / `handleDisableAll`.
     pub fn set_all_tools_enabled(&mut self, enabled: bool) -> Vec<String> {
-        self.disabled_tools = if enabled { Vec::new() } else { self.all_tools.clone() };
+        self.disabled_tools = if enabled {
+            Vec::new()
+        } else {
+            self.all_tools.clone()
+        };
         self.disabled_tools.clone()
     }
 
@@ -619,10 +639,16 @@ impl McpSettingsSectionState {
         };
         sorted_eq(
             &Self::parse_scope(&self.database_scope.text),
-            self.settings.mcp_allowed_databases.as_deref().unwrap_or(&[]),
+            self.settings
+                .mcp_allowed_databases
+                .as_deref()
+                .unwrap_or(&[]),
         ) || sorted_eq(
             &Self::parse_scope(&self.namespace_scope.text),
-            self.settings.mcp_allowed_namespaces.as_deref().unwrap_or(&[]),
+            self.settings
+                .mcp_allowed_namespaces
+                .as_deref()
+                .unwrap_or(&[]),
         )
     }
 
@@ -646,11 +672,16 @@ impl McpSettingsSectionState {
             b.sort();
             a != b
         };
-        sorted_eq(&self.disabled_tools, self.settings.mcp_disabled_tools.as_deref().unwrap_or(&[]))
-            || sorted_eq(
-                &self.allowed_ids,
-                self.settings.mcp_allowed_connection_ids.as_deref().unwrap_or(&[]),
-            )
+        sorted_eq(
+            &self.disabled_tools,
+            self.settings.mcp_disabled_tools.as_deref().unwrap_or(&[]),
+        ) || sorted_eq(
+            &self.allowed_ids,
+            self.settings
+                .mcp_allowed_connection_ids
+                .as_deref()
+                .unwrap_or(&[]),
+        )
     }
 
     // ---- the copy feedback and the snippet ----

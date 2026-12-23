@@ -359,6 +359,12 @@ pub static ICON_BOOKMARK: rune::Icon = rune::Icon {
     view: 24.0,
     body: r#"<path d="m6 20 6-4 6 4V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+/// lucide-react 0.487.0 `Save`, used by the React query toolbar's Favorite action.
+pub static ICON_SAVE: rune::Icon = rune::Icon {
+    name: "save",
+    view: 24.0,
+    body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M7 3v4a1 1 0 0 0 1 1h7\"/>",
+};
 pub static ICON_STAR: rune::Icon = rune::Icon {
     name: "star",
     view: 24.0,

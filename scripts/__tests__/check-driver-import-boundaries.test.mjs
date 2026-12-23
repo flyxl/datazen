@@ -688,7 +688,7 @@ describe('guard plumbing', () => {
     // … and the one known host → driver production reference stays advisory-only
     // (deliberately not exempted — it is a real layering break, see RULES.R3).
     expect(report).toContain(
-      'R3 (advisory) packages/frontend/src/windows/connection/DocumentConnectionView.tsx:25',
+      'R3 (advisory) packages/frontend/src/windows/connection/DocumentConnectionView.tsx:26',
     );
   });
 
