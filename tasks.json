@@ -32530,6 +32530,40 @@
         }
       }
     },
+    "macos-wapp-workspace-current-dark-native-react-headless-20261223": {
+      "exactTask": "WAPP.workspace",
+      "sourceBaseCommit": "3bd84cef4e6da8aa4fc884b8aa4a31a5b7733d4e",
+      "nativeBinarySHA256": "3224d242544fdac094957ad9b2d7c229d88290ebe4a13ed98ec0126569a613fd",
+      "reactTauriBinarySHA256": "d56d30850341860d3807c7defeed701f261e8f2d259d31f3951085ed1b55c186",
+      "wappSourceSHA256": {
+        "packages/wapps/datazen.playground/manifest.json": "0ecb009a6640f01b8849d372726e60925952638129882c5395d5f3db954e37d5",
+        "packages/wapps/datazen.playground/index.html": "e72dffab3bd752085b4d06989181b30321d12472918c1f6cf8899de8f3a6a97a",
+        "packages/wapps/datazen.playground/assets/app.js": "b7e5f980b8833a619e1bef618fdbd2399969594edf46e85198ca794b3f22602c"
+      },
+      "workingTreeSourceSHA256": {
+        "e2e/specs/wapps.ts": "48aa34542e08a275ab7c6d548042c76f1712e70c94e18c2a8800014976d29e56"
+      },
+      "environment": "Isolated Tart macOS 15.7.7 arm64 guest at 1024x768, rendered in the guest virtual display. Host remained headless; no physical input and no Dots.",
+      "nativeRun": {
+        "command": "DATAZEN_NATIVE_CONNECTIONS=<isolated profile>/connections.json datazen-native --theme dark --size 1024x768 --scale 1 --window-script <keyed Wapp navigation>",
+        "result": "Rune replay completed. The production Native WKWebView rendered the real Playground page; screenshot shows bridge ready, mode dark and 34 theme tokens."
+      },
+      "reactRun": {
+        "command": "E2E_THEME_MODE=dark E2E_WAPP_BRIDGE=1 E2E_SKIP_SETUP=1 pnpm e2e:skip-build -- --spec /private/tmp/datazen-wapp-e2e/e2e/specs/wapps.ts",
+        "result": "React/Tauri WebDriver Wapp suite passed 12/12. It verified dark host settings, the Playground iframe route, real sample bridge/storage/query journeys, tabs, disable and uninstall. A captured Playground window shows bridge ready, mode dark and 34 theme tokens. The guest-local spec copy SHA256 matches the current working-tree spec SHA256 above."
+      },
+      "screenshots": {
+        "nativePlayground": {
+          "path": "/private/tmp/rune-wapp-native-playground-dark-20261223.png",
+          "sha256": "45daa68972a616d81458c6851a681acb4fd1fb3843412da0a7f2ae32b096e10f"
+        },
+        "reactPlayground": {
+          "path": "/private/tmp/rune-wapp-react-playground-dark-20261223.png",
+          "sha256": "72dd669dbcbfc71d1ab73b03b7fd4e000fe077e5f27c052844be14bfee4382fb"
+        }
+      },
+      "limitation": "WebDriver cannot inspect the datazen:// cross-origin iframe DOM. The passing run asserts the iframe route; the inner-page bridge/theme state is evidenced by a captured actual React/Tauri window screenshot from the same binary/profile flow."
+    },
     "macos-r64-appkit-picker-native-react-light-headless-20261222": {
       "exactTask": "R64",
       "sourceBaseCommit": "a47b3a85f4e194ffe66c64f1dfef9cd723cac1a7",
@@ -37001,7 +37035,7 @@
       ],
       "scope": "required",
       "light": "passed",
-      "dark": "after_light",
+      "dark": "passed",
       "evidence": [
         "macos-wapp-workspace-react-native-light-headless-20261219",
         "macos-wapp-native-page-surface-route-light-headless-20261221",
@@ -37012,14 +37046,15 @@
         "macos-wapp-native-page-bridge-worker-production-route-light-headless-20261221",
         "macos-wapp-workspace-current-light-headless-20261222",
         "macos-wapp-workspace-react-current-light-headless-20261222",
-        "macos-wapp-native-react-rendered-light-headless-20261222"
+        "macos-wapp-native-react-rendered-light-headless-20261222",
+        "macos-wapp-workspace-current-dark-native-react-headless-20261223"
       ],
-      "workStatus": "Light passed in the isolated macOS guest: Native WKWebView and React/Tauri both rendered real Wapp pages with ready bridge/theme; tabs, close/reopen, Extensions Open, and route return were observed. Existing route/bridge/session tests cover app isolation and cleanup. Dark deferred.",
+      "workStatus": "Light and Dark passed in the isolated macOS guest. Dark Native Rune and React/Tauri both rendered the real Playground page with bridge ready, dark mode and 34 theme tokens. React/Tauri Wapp E2E passed 12/12; Native Wapp navigation ran through a keyed window script. Existing route/bridge/session tests cover app isolation and cleanup.",
       "notes": "旧源码盘点的 rail Workspace 打开 DB；需要在当前版本复核真实 Wapp 挂载，不能以外观壳通过。 本机 macOS Light headless（2026-12-19）：隐藏 WebDriver 在 E2E_WAPP_BRIDGE=1 下真实安装 sample-wapp 并经 datazen:// sandbox iframe 完成页面打开、tab 保留/关闭、context.getConnections、storage.set/get 落盘、command.invoke 执行 SELECT 1、主题应用及停用/卸载；E2E 12/12。React Workspace/Store/Bridge 定向 Vitest 124/124。Native WorkspaceView/WappPageShell/页面派生等 Runtime 移植测试 90/90。重验发现 Native 生产 route 仍以空 tabs/shells 挂载 WorkspaceView，未接 on_open_page、shell lens 或页面 surface；因此 Native 实际贡献页、deep-link 实际事件及跨应用运行隔离未证明，任务改为有证据的 partial。不得把 Native 空白壳或 DB Workspace 记作真实 Wapp 通过。 本机 macOS Light headless（2026-12-19）：隐藏 WebDriver 在 E2E_WAPP_BRIDGE=1 下真实安装 sample-wapp 并经 datazen:// sandbox iframe 完成页面打开、tab 保留/关闭、context.getConnections、storage.set/get 落盘、command.invoke 执行 SELECT 1、主题应用及停用/卸载；E2E 12/12。React Workspace/Store/Bridge 定向 Vitest 124/124。Native WorkspaceView/WappPageShell/页面派生等 Runtime 移植测试 90/90。重验发现 Native 生产 route 仍以空 tabs/shells 挂载 WorkspaceView，未接 on_open_page、shell lens 或页面 surface；因此 Native 实际贡献页、deep-link 实际事件及跨应用运行隔离未证明，任务改为有证据的 partial。不得把 Native 空白壳或 DB Workspace 记作真实 Wapp 通过。 本机 Light headless（2026-12-21）：Native 生产 pages_route lifecycle 2/2（页面能力门控、deep-link 开页、tab 独立 surface/active、关闭清理、停用清理）；Native manifest/protocol/sandbox 5/5；Native page shell 与 Extensions 管理 UI 41/41；macOS Native 二进制 cargo check 通过。React/Tauri sample-wapp 12/12 仍引用此前本机证据。受 headless 限制，未启动 AppKit/WKWebView child，因此真实 Native 页面渲染与完整 Native/React surface 运行时对照仍未观察，保持 partial。 2026-12-21 追加复跑 Native Wapp host 7/7、管理与页面壳 41/41；均通过 headless 隔离测试。真实 AppKit/WKWebView 子视图绘制仍未观察，任务保持 partial。 2026-12-21 headless 环境复核：CoreGraphics 返回 active display count 0、main display inactive；off-screen WKWebView smoke 报 display link creation failed (-6661)，没有 Loaded 事件，因此不计产品通过。源码复核还发现 NativeWappPageHost wrapper 只转发 loaded/failed，没有接 React wappBridge postMessage API；桥接是明确实现缺口。保持 partial，继续推进其他 Light 项。 2026-12-21 Native bridge worker headless 2/2：隔离验证 host.ready、存储写盘、暗色变化推送 theme.apply、reload 代次隔离；Native 二进制 cargo check 通过。2026-12-21 Native stateful session bridge 接入页面代次绑定的显式审批、use/receipt/close 和失败回滚清理；新增真实隔离 PostgreSQL 本机旅程 1/1，验证审批、session open、SELECT 41 + 1、receipt 返回列与 42、除零查询返回 failed receipt、close 和关闭后拒绝复用；host bridge 7/7、UI approval route/dialog 3/3、typecheck:tsc 通过。修复 Native receipt 未从 artifact output 解包驱动 ResultChunk 的问题。AppKit/WKWebView 实际绘制与完整 Native/React page surface 对照仍未观察，WAPP.workspace 保持 partial。 2026-12-21 current-source correction: the prior note that NativeWappPageHost only forwarded loaded/failed is superseded. Non-headless macOS main mounts NativeWappPageHost::with_bridge; the wrapper forwards bridge envelopes, the worker responds to the matching page generation, and pages_route dispatches lifecycle/deep-link/approval events. Current headless source/route/wrapper/worker regressions passed 3/3 + 6/6 + 2/2 (see macos-wapp-native-page-bridge-worker-production-route-light-headless-20261221). This proves wiring and isolated behavior, not a drawn WKWebView; preserve partial pending a real Native contribution surface and paired React/Tauri runtime.",
       "workstream": {
         "development": "wapps_light_parity",
         "integrationVerification": "e2e",
-        "latest": "2026-12-22 isolated macOS Light guest: actual Native WKWebView and React/Tauri production pages rendered in the virtual display. Playground bridge ready/light/34 tokens in both; Sample Hello bridge and storage roundtrip ready; two Wapp tabs, switch, close/reopen, management Open, Extensions route hide/return all passed. Existing route/session tests cover app-scoped isolation and close cleanup. Light passed; Dark deferred.",
+        "latest": "2026-12-23 isolated macOS Dark guest: actual Native WKWebView and React/Tauri rendered the same Playground Wapp with bridge ready/dark/34 tokens. React Wapp E2E passed 12/12; Native navigation used Rune --window-script. WebDriver cannot inspect the datazen:// iframe DOM, so React's inner-page mode is backed by the captured product screenshot. Light and Dark passed; existing route/session tests cover isolation and cleanup.",
         "unverifiedCandidateCommits": []
       }
     },

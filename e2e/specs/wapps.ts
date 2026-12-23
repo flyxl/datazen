@@ -39,10 +39,14 @@ import {
 const WAPP_ID = 'datazen.sample';
 const PAGE_KEY = `${WAPP_ID}:hello`;
 const EXPECTED_PACK_ID = `wapp:${WAPP_ID}:sample-light`;
+const PLAYGROUND_WAPP_ID = 'datazen.playground';
+const PLAYGROUND_PAGE_KEY = `${PLAYGROUND_WAPP_ID}:playground`;
+const E2E_THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 /** Absolute path typed into the install dialog's PathInput. */
 const FIXTURE_DIR = path.resolve(THIS_DIR, '..', 'fixtures', 'sample-wapp');
+const PLAYGROUND_DIR = path.resolve(THIS_DIR, '..', '..', 'packages', 'wapps', PLAYGROUND_WAPP_ID);
 
 /** Mirrors app.js: the storage round-trip marker key/value (J2-003). */
 const STORAGE_KEY = 'e2e-marker';
@@ -101,7 +105,22 @@ async function readWappStorage(): Promise<WappStorageFile | null> {
 async function ensureSampleWappInstalled() {
   const wapps = await invokeBackend<WappSummaryRow[]>('list_wapps');
   if (wapps.some((p) => p.id === WAPP_ID)) return;
-  await invokeBackend('install_extension', { pickToken: null, overridePath: FIXTURE_DIR });
+  await installWappFromDirectory(FIXTURE_DIR);
+}
+
+async function ensurePlaygroundWappInstalled() {
+  const wapps = await invokeBackend<WappSummaryRow[]>('list_wapps');
+  if (wapps.some((p) => p.id === PLAYGROUND_WAPP_ID)) return;
+  await installWappFromDirectory(PLAYGROUND_DIR);
+}
+
+async function installWappFromDirectory(directory: string) {
+  const preview = await invokeBackend<{ pickToken: string } | null>(
+    'inspect_wapp_package_with_dialog',
+    { packageKind: 'folder', overridePath: directory },
+  );
+  if (!preview) throw new Error(`Wapp package inspection was canceled: ${directory}`);
+  await invokeBackend('install_wapp', { pickToken: preview.pickToken });
   await browser.pause(600);
 }
 
@@ -202,11 +221,22 @@ async function removeSampleWappViaIpc() {
   }
 }
 
+async function removePlaygroundWappViaIpc() {
+  try {
+    await invokeBackend('remove_wapp', { id: PLAYGROUND_WAPP_ID });
+  } catch {
+    /* not installed yet */
+  }
+}
+
 async function resetThemePackId() {
   const settings = await invokeBackend<PersistedSettings>('get_host_settings');
-  if (settings.theme.packId) {
+  if (settings.theme.packId || settings.theme.mode !== E2E_THEME_MODE) {
     await invokeBackend('save_host_settings', {
-      settings: { ...settings, theme: { ...settings.theme, packId: null } },
+      settings: {
+        ...settings,
+        theme: { ...settings.theme, mode: E2E_THEME_MODE, packId: null },
+      },
     });
   }
 }
@@ -272,7 +302,7 @@ async function assertDialogGeometry(maxWidth: number, surface: string) {
     };
   });
   console.log(
-    `[WAPP_LAYOUT] task=${surface} theme=light fixture=datazen.sample@1.0.0 ${JSON.stringify(measured)}`,
+    `[WAPP_LAYOUT] task=${surface} theme=${E2E_THEME_MODE} fixture=datazen.sample@1.0.0 ${JSON.stringify(measured)}`,
   );
 
   const buttons = await dialog.$$('button');
@@ -319,18 +349,22 @@ async function openSampleTabFromNavigator() {
   return iframe;
 }
 
-describe('UI extensions (sample extension + bridge + appearance)', () => {
+describe(`UI extensions (sample extension + bridge + ${E2E_THEME_MODE})`, () => {
   before(async () => {
     // Clean slate: drop any leftover install and theme selection.
     await browser.url('tauri://localhost');
     await browser.pause(1500);
-    const settings = await invokeBackend<PersistedSettings>('get_host_settings');
-    expect(settings.theme.mode).toBe('light');
     await removeSampleWappViaIpc();
     // remove_wapp deletes {wapps_dir}/{id} (incl. .storage.json); unlink
     // defensively so J2 probe assertions can only pass from this run's writes.
     await rm(WAPP_STORAGE_FILE).catch(() => {});
     await resetThemePackId();
+    const settings = await invokeBackend<PersistedSettings>('get_host_settings');
+    expect(settings.theme.mode).toBe(E2E_THEME_MODE);
+    const renderedDark = await browser.execute(() =>
+      document.documentElement.classList.contains('dark'),
+    );
+    expect(renderedDark).toBe(E2E_THEME_MODE === 'dark');
   });
 
   // ── J1: install through the management page dialog ──────────────────
@@ -462,7 +496,7 @@ describe('UI extensions (sample extension + bridge + appearance)', () => {
     }
     expect((await readWappStorage())?.['probe.bridge']).toBe('ok');
     const dark: unknown = (await readWappStorage())?.['probe.dark'];
-    expect(['dark', 'light']).toContain(dark);
+    expect(dark).toBe(E2E_THEME_MODE);
   });
 
   it('J2-003: storage set/get round-trips through the RPC bridge to disk', async () => {
@@ -589,60 +623,84 @@ describe('UI extensions (sample extension + bridge + appearance)', () => {
 
   // ── J5: Settings → 外观 applies the wapp theme persistently ───────
 
-  it('J5-001: appearance section lists Sample Light and applying persists wapp:<id>:<theme>', async () => {
-    await ensureSampleWappInstalled();
-    // Mount the management page once so its authoritative list refreshes
-    // before Settings reads the contributed themes.
-    await openWappsPage();
-    await waitForSampleCard();
-    await $('[data-testid="workspace-nav-settings"]').click();
-    await $('[data-testid="settings-page"]').waitForDisplayed({ timeout: 10000 });
-    await $('[data-testid="settings-nav-appearance"]').click();
+  if (E2E_THEME_MODE === 'light') {
+    it('J5-001: appearance section lists Sample Light and applying persists wapp:<id>:<theme>', async () => {
+      await ensureSampleWappInstalled();
+      // Mount the management page once so its authoritative list refreshes
+      // before Settings reads the contributed themes.
+      await openWappsPage();
+      await waitForSampleCard();
+      await $('[data-testid="workspace-nav-settings"]').click();
+      await $('[data-testid="settings-page"]').waitForDisplayed({ timeout: 10000 });
+      await $('[data-testid="settings-nav-appearance"]').click();
 
-    const section = await $('[data-testid="appearance-section"]');
-    await section.waitForDisplayed({ timeout: 10000 });
+      const section = await $('[data-testid="appearance-section"]');
+      await section.waitForDisplayed({ timeout: 10000 });
 
-    // AppearanceSection renders wapp themes in a portaled Select.
-    await browser.waitUntil(
-      async () => {
-        const themeSelect = await $('[data-testid="appearance-theme-select"]');
-        if (!(await themeSelect.isDisplayed().catch(() => false))) return false;
-        await themeSelect.click();
-        const selected = await browser.execute((themeLabel: string) => {
-          const list = document.querySelector('[data-testid="select-listbox"]');
-          const option = Array.from(
-            list?.querySelectorAll('[data-testid="select-option"]') ?? [],
-          ).find((el) => (el.textContent ?? '').includes(themeLabel)) as HTMLElement | undefined;
-          if (!option) return false;
-          option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-          return true;
-        }, 'Sample Light');
-        if (selected) return true;
-        await browser.keys('Escape').catch(() => {});
-        return false;
-      },
-      { timeout: 15000, timeoutMsg: 'Sample Light theme option not found in appearance select' },
-    );
+      // AppearanceSection renders wapp themes in a portaled Select.
+      await browser.waitUntil(
+        async () => {
+          const themeSelect = await $('[data-testid="appearance-theme-select"]');
+          if (!(await themeSelect.isDisplayed().catch(() => false))) return false;
+          await themeSelect.click();
+          const selected = await browser.execute((themeLabel: string) => {
+            const list = document.querySelector('[data-testid="select-listbox"]');
+            const option = Array.from(
+              list?.querySelectorAll('[data-testid="select-option"]') ?? [],
+            ).find((el) => (el.textContent ?? '').includes(themeLabel)) as HTMLElement | undefined;
+            if (!option) return false;
+            option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            return true;
+          }, 'Sample Light');
+          if (selected) return true;
+          await browser.keys('Escape').catch(() => {});
+          return false;
+        },
+        { timeout: 15000, timeoutMsg: 'Sample Light theme option not found in appearance select' },
+      );
 
-    // SettingsContent now auto-saves via updateField → updateSettings;
-    // no explicit Save button required.
-    await browser.pause(1000);
+      // SettingsContent now auto-saves via updateField → updateSettings;
+      // no explicit Save button required.
+      await browser.pause(1000);
 
-    // Durable value lives in settings (not localStorage): wapp:{wappId}:{themeId}.
-    await browser.waitUntil(
-      async () => {
-        const settings = await invokeBackend<PersistedSettings>('get_host_settings');
-        return settings.theme.packId === EXPECTED_PACK_ID;
-      },
-      { timeout: 10000, timeoutMsg: 'wapp theme packId did not persist' },
-    );
+      // Durable value lives in settings (not localStorage): wapp:{wappId}:{themeId}.
+      await browser.waitUntil(
+        async () => {
+          const settings = await invokeBackend<PersistedSettings>('get_host_settings');
+          return settings.theme.packId === EXPECTED_PACK_ID;
+        },
+        { timeout: 10000, timeoutMsg: 'wapp theme packId did not persist' },
+      );
 
-    // Theme change triggers a global re-render; wait for the UI to settle
-    // before attempting to navigate back from settings.
-    await browser.pause(2000);
-    // Leave settings so J4 starts from workspace view
-    await backFromSettingsInMainWindow();
-  });
+      // Theme change triggers a global re-render; wait for the UI to settle
+      // before attempting to navigate back from settings.
+      await browser.pause(2000);
+      // Leave settings so J4 starts from workspace view
+      await backFromSettingsInMainWindow();
+    });
+  } else {
+    it('J5-001: the installed Playground Wapp renders the dark host theme', async () => {
+      await ensurePlaygroundWappInstalled();
+      await openWorkspaceMode();
+      const item = await $(
+        `[data-testid="workspace-nav-item"][data-page-key="${PLAYGROUND_PAGE_KEY}"]`,
+      );
+      await item.waitForDisplayed({ timeout: 10000 });
+      await item.click();
+      await $('[data-testid="workspace-tabbar"]').waitForDisplayed({ timeout: 10000 });
+      const iframe = await $('[data-testid="wapp-iframe"]');
+      await iframe.waitForExist({ timeout: 15000 });
+      expect(await iframe.getAttribute('src')).toContain(
+        `datazen://${PLAYGROUND_WAPP_ID}/index.html`,
+      );
+      // WKWebView automation cannot enter this custom-scheme cross-origin
+      // frame. Capture the real app window and inspect its rendered bridge,
+      // mode and token state as visual evidence instead.
+      await browser.pause(1500);
+      await captureJourneyStep('wapp-playground-dark', 0, true);
+      await removePlaygroundWappViaIpc();
+    });
+  }
 
   // ── J4: disable → tab/nav removed; uninstall (confirm) → card gone ──
 
@@ -764,6 +822,11 @@ describe('UI extensions (sample extension + bridge + appearance)', () => {
   after(async () => {
     try {
       await removeSampleWappViaIpc();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await removePlaygroundWappViaIpc();
     } catch {
       /* ignore */
     }
