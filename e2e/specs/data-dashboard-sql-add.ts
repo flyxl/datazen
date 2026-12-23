@@ -1,6 +1,7 @@
 import { expect, browser, $, $$ } from '@wdio/globals';
 import { closeExtraWindows } from '../helpers.js';
 import {
+  assertDashboardDarkTheme,
   E2E_DASHBOARD_PREFIX,
   cleanupDashboard,
   createEmptyDashboard,
@@ -45,11 +46,18 @@ describe('数据看板 SQL 添加 (UJ-03, UJ-13)', () => {
 
   it('UJ-03: IPC seed 后打开看板应显示磁贴', async () => {
     await openDashboardFromMain(mainWindow);
+    await assertDashboardDarkTheme();
 
-    await browser.waitUntil(async () => (await $$('[data-testid="dashboard-tile"]')).length >= 1, {
-      timeout: 10000,
-      timeoutMsg: '等待 dashboard tile',
-    });
+    await browser.waitUntil(
+      async () => {
+        const tiles = await $$('[data-testid="dashboard-tile"]');
+        return (await tiles.length) >= 1;
+      },
+      {
+        timeout: 10000,
+        timeoutMsg: '等待 dashboard tile',
+      },
+    );
 
     const body = await $('body').getText();
     expect(body).toContain(WIDGET_TITLE);
@@ -64,6 +72,7 @@ describe('数据看板 SQL 添加 (UJ-03, UJ-13)', () => {
   });
 
   it('UJ-13: 全部刷新后应渲染图表', async () => {
+    await assertDashboardDarkTheme();
     const refreshAll = await $('[data-testid="dashboard-refresh-all"]');
     await refreshAll.waitForDisplayed({ timeout: 5000 });
     await refreshAll.click();

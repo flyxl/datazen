@@ -32,6 +32,7 @@ pub(crate) async fn apply_query_result_limit(state: &AppState, input: &mut serde
 pub(crate) async fn record_sql_command_outcome(
     state: &AppState,
     db_session_id: Option<&str>,
+    target_database: Option<&str>,
     sql: &str,
     success: bool,
     execution_time_ms: u64,
@@ -58,14 +59,24 @@ pub(crate) async fn record_sql_command_outcome(
         tracing::warn!(db_session_id, "Skipping history: no owning connectionId");
         return;
     };
-    // Record the session-active logical database so history can be grouped /
-    // filtered per panel context (empty string when the driver is single-db).
-    let database = state
-        .store
-        .get_connection(connection_id.as_str())
-        .await
-        .and_then(|config| config.database)
-        .unwrap_or_default();
+    // A query panel may target a database other than the saved connection's
+    // default. Preserve that logical context in history so current-database
+    // clear/filter operations remain scoped correctly for multi-database
+    // connections. Commands without an explicit target fall back to the saved
+    // connection database (empty for single-database/unpinned profiles).
+    let database = if let Some(database) = target_database
+        .filter(|database| !database.trim().is_empty())
+        .map(str::to_owned)
+    {
+        database
+    } else {
+        state
+            .store
+            .get_connection(connection_id.as_str())
+            .await
+            .and_then(|config| config.database)
+            .unwrap_or_default()
+    };
     let entry = crate::store::QueryHistoryEntry {
         id: uuid::Uuid::new_v4().to_string(),
         connection_id: connection_id.as_str().to_owned(),

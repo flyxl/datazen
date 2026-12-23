@@ -228,7 +228,11 @@ fn item(id: SchemaTreeAction, label: &str, present: bool) -> Option<SchemaTreeMe
     if !present {
         return None;
     }
-    Some(SchemaTreeMenuItem::Item { id: id.as_str().to_owned(), label: label.to_owned(), action: id })
+    Some(SchemaTreeMenuItem::Item {
+        id: id.as_str().to_owned(),
+        label: label.to_owned(),
+        action: id,
+    })
 }
 
 fn push(defs: Vec<Option<SchemaTreeMenuItem>>) -> Vec<SchemaTreeMenuItem> {
@@ -241,17 +245,29 @@ fn migration_tool_items(
 ) -> Vec<SchemaTreeMenuItem> {
     push(vec![
         if is_product_feature_enabled(ProductFeatureKey::DataTransfer) {
-            item(SchemaTreeAction::DataTransfer, &labels.data_transfer, handlers.data_transfer)
+            item(
+                SchemaTreeAction::DataTransfer,
+                &labels.data_transfer,
+                handlers.data_transfer,
+            )
         } else {
             None
         },
         if is_product_feature_enabled(ProductFeatureKey::SchemaDiff) {
-            item(SchemaTreeAction::CompareSchema, &labels.compare_schema, handlers.compare_schema)
+            item(
+                SchemaTreeAction::CompareSchema,
+                &labels.compare_schema,
+                handlers.compare_schema,
+            )
         } else {
             None
         },
         if is_product_feature_enabled(ProductFeatureKey::DataSync) {
-            item(SchemaTreeAction::CompareData, &labels.compare_data, handlers.compare_data)
+            item(
+                SchemaTreeAction::CompareData,
+                &labels.compare_data,
+                handlers.compare_data,
+            )
         } else {
             None
         },
@@ -263,23 +279,65 @@ fn generate_sql_submenu(
     handlers: &HandlersView,
 ) -> Option<SchemaTreeMenuItem> {
     let sub_items = push(vec![
-        item(SchemaTreeAction::GenerateSelect, &labels.generate_select.clone().unwrap_or_else(|| "SELECT".to_owned()), handlers.generate_select),
-        item(SchemaTreeAction::GenerateInsert, &labels.generate_insert.clone().unwrap_or_else(|| "INSERT".to_owned()), handlers.generate_insert),
-        item(SchemaTreeAction::GenerateUpdate, &labels.generate_update.clone().unwrap_or_else(|| "UPDATE".to_owned()), handlers.generate_update),
-        item(SchemaTreeAction::GenerateDelete, &labels.generate_delete.clone().unwrap_or_else(|| "DELETE".to_owned()), handlers.generate_delete),
-        item(SchemaTreeAction::GenerateDdl, &labels.generate_ddl.clone().unwrap_or_else(|| "DDL".to_owned()), handlers.generate_ddl),
+        item(
+            SchemaTreeAction::GenerateSelect,
+            &labels
+                .generate_select
+                .clone()
+                .unwrap_or_else(|| "SELECT".to_owned()),
+            handlers.generate_select,
+        ),
+        item(
+            SchemaTreeAction::GenerateInsert,
+            &labels
+                .generate_insert
+                .clone()
+                .unwrap_or_else(|| "INSERT".to_owned()),
+            handlers.generate_insert,
+        ),
+        item(
+            SchemaTreeAction::GenerateUpdate,
+            &labels
+                .generate_update
+                .clone()
+                .unwrap_or_else(|| "UPDATE".to_owned()),
+            handlers.generate_update,
+        ),
+        item(
+            SchemaTreeAction::GenerateDelete,
+            &labels
+                .generate_delete
+                .clone()
+                .unwrap_or_else(|| "DELETE".to_owned()),
+            handlers.generate_delete,
+        ),
+        item(
+            SchemaTreeAction::GenerateDdl,
+            &labels
+                .generate_ddl
+                .clone()
+                .unwrap_or_else(|| "DDL".to_owned()),
+            handlers.generate_ddl,
+        ),
     ]);
     if sub_items.is_empty() {
         return None;
     }
     Some(SchemaTreeMenuItem::Submenu {
         id: SchemaTreeAction::GenerateSql.as_str().to_owned(),
-        label: labels.generate_sql.clone().unwrap_or_else(|| "Generate SQL".to_owned()),
+        label: labels
+            .generate_sql
+            .clone()
+            .unwrap_or_else(|| "Generate SQL".to_owned()),
         items: sub_items,
     })
 }
 
-fn batch_export_shown(kind: SchemaTreeNodeKind, show_export: Option<bool>, show_batch_export: Option<bool>) -> bool {
+fn batch_export_shown(
+    kind: SchemaTreeNodeKind,
+    show_export: Option<bool>,
+    show_batch_export: Option<bool>,
+) -> bool {
     match show_batch_export {
         Some(value) => value,
         None => {
@@ -297,7 +355,9 @@ pub fn build_schema_tree_context_menu_items(
 ) -> Vec<SchemaTreeMenuItem> {
     let labels = &args.labels;
     let handlers = HandlersView::from_args(args);
-    let batch = |kind: SchemaTreeNodeKind| batch_export_shown(kind, args.show_export, args.show_batch_export);
+    let batch = |kind: SchemaTreeNodeKind| {
+        batch_export_shown(kind, args.show_export, args.show_batch_export)
+    };
 
     match args.kind {
         SchemaTreeNodeKind::Table => {
@@ -305,21 +365,57 @@ pub fn build_schema_tree_context_menu_items(
                 Vec::new()
             } else {
                 push(vec![
-                    item(SchemaTreeAction::Truncate, &labels.truncate, handlers.truncate),
+                    item(
+                        SchemaTreeAction::Truncate,
+                        &labels.truncate,
+                        handlers.truncate,
+                    ),
                     item(SchemaTreeAction::Drop, &labels.drop, handlers.drop),
                 ])
             };
             let mut main = push(vec![
                 item(SchemaTreeAction::Open, &labels.open, handlers.open),
-                item(SchemaTreeAction::OpenStructure, &labels.open_structure, args.show_open_structure && handlers.open_structure),
-                item(SchemaTreeAction::FocusEr, &labels.focus_er, args.show_er_focus && handlers.focus_er),
+                item(
+                    SchemaTreeAction::OpenStructure,
+                    &labels.open_structure,
+                    args.show_open_structure && handlers.open_structure,
+                ),
+                item(
+                    SchemaTreeAction::FocusEr,
+                    &labels.focus_er,
+                    args.show_er_focus && handlers.focus_er,
+                ),
                 generate_sql_submenu(labels, &handlers),
-                item(SchemaTreeAction::NewQuery, &labels.new_query, handlers.new_query),
-                item(SchemaTreeAction::CopyName, &labels.copy_name, handlers.copy_name),
-                item(SchemaTreeAction::CopyDdl, &labels.copy_ddl, handlers.copy_ddl),
-                item(SchemaTreeAction::Export, &labels.export_data, args.show_export != Some(false) && handlers.export),
-                item(SchemaTreeAction::BatchExport, &labels.batch_export, batch(SchemaTreeNodeKind::Table) && handlers.batch_export),
-                item(SchemaTreeAction::Import, &labels.import_data, !args.read_only && handlers.import),
+                item(
+                    SchemaTreeAction::NewQuery,
+                    &labels.new_query,
+                    handlers.new_query,
+                ),
+                item(
+                    SchemaTreeAction::CopyName,
+                    &labels.copy_name,
+                    handlers.copy_name,
+                ),
+                item(
+                    SchemaTreeAction::CopyDdl,
+                    &labels.copy_ddl,
+                    handlers.copy_ddl,
+                ),
+                item(
+                    SchemaTreeAction::Export,
+                    &labels.export_data,
+                    args.show_export != Some(false) && handlers.export,
+                ),
+                item(
+                    SchemaTreeAction::BatchExport,
+                    &labels.batch_export,
+                    batch(SchemaTreeNodeKind::Table) && handlers.batch_export,
+                ),
+                item(
+                    SchemaTreeAction::Import,
+                    &labels.import_data,
+                    !args.read_only && handlers.import,
+                ),
             ]);
             if danger.is_empty() {
                 return main;
@@ -331,10 +427,26 @@ pub fn build_schema_tree_context_menu_items(
         SchemaTreeNodeKind::View => {
             let mut main = push(vec![
                 item(SchemaTreeAction::Open, &labels.open, handlers.open),
-                item(SchemaTreeAction::CopyName, &labels.copy_name, handlers.copy_name),
-                item(SchemaTreeAction::CopyDdl, &labels.copy_ddl, handlers.copy_ddl),
-                item(SchemaTreeAction::Export, &labels.export_data, args.show_export == Some(true) && handlers.export),
-                item(SchemaTreeAction::BatchExport, &labels.batch_export, batch(SchemaTreeNodeKind::View) && handlers.batch_export),
+                item(
+                    SchemaTreeAction::CopyName,
+                    &labels.copy_name,
+                    handlers.copy_name,
+                ),
+                item(
+                    SchemaTreeAction::CopyDdl,
+                    &labels.copy_ddl,
+                    handlers.copy_ddl,
+                ),
+                item(
+                    SchemaTreeAction::Export,
+                    &labels.export_data,
+                    args.show_export == Some(true) && handlers.export,
+                ),
+                item(
+                    SchemaTreeAction::BatchExport,
+                    &labels.batch_export,
+                    batch(SchemaTreeNodeKind::View) && handlers.batch_export,
+                ),
             ]);
             if args.read_only || !handlers.drop {
                 return main;
@@ -347,21 +459,55 @@ pub fn build_schema_tree_context_menu_items(
             });
             main
         }
-        SchemaTreeNodeKind::Database => build_database_menu(args, &handlers, labels, batch(SchemaTreeNodeKind::Database)),
-        SchemaTreeNodeKind::Schema => build_schema_menu(args, &handlers, labels, batch(SchemaTreeNodeKind::Schema)),
+        SchemaTreeNodeKind::Database => {
+            build_database_menu(args, &handlers, labels, batch(SchemaTreeNodeKind::Database))
+        }
+        SchemaTreeNodeKind::Schema => {
+            build_schema_menu(args, &handlers, labels, batch(SchemaTreeNodeKind::Schema))
+        }
         SchemaTreeNodeKind::Category => push(vec![
             item(SchemaTreeAction::Refresh, &labels.refresh, handlers.refresh),
-            item(SchemaTreeAction::NewTable, &labels.new_table, !args.read_only && args.category_id.as_deref() == Some("tables") && handlers.new_table),
-            item(SchemaTreeAction::Import, &labels.import_data, !args.read_only && handlers.import),
+            item(
+                SchemaTreeAction::NewTable,
+                &labels.new_table,
+                !args.read_only
+                    && args.category_id.as_deref() == Some("tables")
+                    && handlers.new_table,
+            ),
+            item(
+                SchemaTreeAction::Import,
+                &labels.import_data,
+                !args.read_only && handlers.import,
+            ),
         ]),
         SchemaTreeNodeKind::Blank => push(vec![
             item(SchemaTreeAction::Refresh, &labels.refresh, handlers.refresh),
-            item(SchemaTreeAction::NewQuery, &labels.new_query, handlers.new_query),
-            item(SchemaTreeAction::BatchExport, &labels.batch_export, batch(SchemaTreeNodeKind::Blank) && handlers.batch_export),
-            item(SchemaTreeAction::Import, &labels.import_data, !args.read_only && handlers.import),
-            item(SchemaTreeAction::NewTable, &labels.new_table, !args.read_only && args.show_new_table && handlers.new_table),
+            item(
+                SchemaTreeAction::NewQuery,
+                &labels.new_query,
+                handlers.new_query,
+            ),
+            item(
+                SchemaTreeAction::BatchExport,
+                &labels.batch_export,
+                batch(SchemaTreeNodeKind::Blank) && handlers.batch_export,
+            ),
+            item(
+                SchemaTreeAction::Import,
+                &labels.import_data,
+                !args.read_only && handlers.import,
+            ),
+            item(
+                SchemaTreeAction::NewTable,
+                &labels.new_table,
+                !args.read_only && args.show_new_table && handlers.new_table,
+            ),
         ]),
-        _ => push(vec![item(SchemaTreeAction::CopyName, &labels.copy_name, handlers.copy_name)]),
+        _ => push(vec![item(
+            SchemaTreeAction::CopyName,
+            &labels.copy_name,
+            handlers.copy_name,
+        )]),
     }
 }
 
@@ -446,15 +592,51 @@ fn build_database_menu(
 ) -> Vec<SchemaTreeMenuItem> {
     let mut parts = push(vec![
         item(SchemaTreeAction::Refresh, &labels.refresh, handlers.refresh),
-        item(SchemaTreeAction::NewQuery, &labels.new_query, handlers.new_query),
-        item(SchemaTreeAction::QueryHistory, &labels.query_history, handlers.query_history),
-        item(SchemaTreeAction::ExecuteSqlFile, &labels.execute_sql_file, !args.read_only && !args.safe_mode && handlers.execute_sql_file),
-        item(SchemaTreeAction::CopyDatabaseName, &labels.copy_database_name, handlers.copy_database_name),
-        item(SchemaTreeAction::ViewErDiagram, &labels.view_er_diagram, handlers.view_er_diagram),
-        item(SchemaTreeAction::BatchExport, &labels.batch_export, batch_export && handlers.batch_export),
-        item(SchemaTreeAction::Import, &labels.import_data, !args.read_only && handlers.import),
-        item(SchemaTreeAction::NewTable, &labels.new_table, !args.read_only && args.show_new_table && handlers.new_table),
-        item(SchemaTreeAction::CreateSchema, &labels.create_schema, handlers.create_schema),
+        item(
+            SchemaTreeAction::NewQuery,
+            &labels.new_query,
+            handlers.new_query,
+        ),
+        item(
+            SchemaTreeAction::QueryHistory,
+            &labels.query_history,
+            handlers.query_history,
+        ),
+        item(
+            SchemaTreeAction::ExecuteSqlFile,
+            &labels.execute_sql_file,
+            !args.read_only && !args.safe_mode && handlers.execute_sql_file,
+        ),
+        item(
+            SchemaTreeAction::CopyDatabaseName,
+            &labels.copy_database_name,
+            handlers.copy_database_name,
+        ),
+        item(
+            SchemaTreeAction::ViewErDiagram,
+            &labels.view_er_diagram,
+            handlers.view_er_diagram,
+        ),
+        item(
+            SchemaTreeAction::BatchExport,
+            &labels.batch_export,
+            batch_export && handlers.batch_export,
+        ),
+        item(
+            SchemaTreeAction::Import,
+            &labels.import_data,
+            !args.read_only && handlers.import,
+        ),
+        item(
+            SchemaTreeAction::NewTable,
+            &labels.new_table,
+            !args.read_only && args.show_new_table && handlers.new_table,
+        ),
+        item(
+            SchemaTreeAction::CreateSchema,
+            &labels.create_schema,
+            handlers.create_schema,
+        ),
     ]);
     let sync = migration_tool_items(labels, handlers);
     if !sync.is_empty() {
@@ -472,7 +654,9 @@ fn build_database_menu(
     if handlers.close_database {
         parts.push(SchemaTreeMenuItem::Separator);
         parts.push(SchemaTreeMenuItem::Item {
-            id: SchemaTreeAction::CloseDatabaseConnection.as_str().to_owned(),
+            id: SchemaTreeAction::CloseDatabaseConnection
+                .as_str()
+                .to_owned(),
             label: labels.close_database_connection.clone(),
             action: SchemaTreeAction::CloseDatabaseConnection,
         });
@@ -496,14 +680,46 @@ fn build_schema_menu(
 ) -> Vec<SchemaTreeMenuItem> {
     let mut parts = push(vec![
         item(SchemaTreeAction::Refresh, &labels.refresh, handlers.refresh),
-        item(SchemaTreeAction::NewQuery, &labels.new_query, handlers.new_query),
-        item(SchemaTreeAction::QueryHistory, &labels.query_history, handlers.query_history),
-        item(SchemaTreeAction::ExecuteSqlFile, &labels.execute_sql_file, !args.read_only && !args.safe_mode && handlers.execute_sql_file),
-        item(SchemaTreeAction::CopySchemaName, &labels.copy_name, handlers.copy_name),
-        item(SchemaTreeAction::ViewErDiagram, &labels.view_er_diagram, handlers.view_er_diagram),
-        item(SchemaTreeAction::BatchExport, &labels.batch_export, batch_export && handlers.batch_export),
-        item(SchemaTreeAction::Import, &labels.import_data, !args.read_only && handlers.import),
-        item(SchemaTreeAction::NewTable, &labels.new_table, !args.read_only && handlers.new_table),
+        item(
+            SchemaTreeAction::NewQuery,
+            &labels.new_query,
+            handlers.new_query,
+        ),
+        item(
+            SchemaTreeAction::QueryHistory,
+            &labels.query_history,
+            handlers.query_history,
+        ),
+        item(
+            SchemaTreeAction::ExecuteSqlFile,
+            &labels.execute_sql_file,
+            !args.read_only && !args.safe_mode && handlers.execute_sql_file,
+        ),
+        item(
+            SchemaTreeAction::CopySchemaName,
+            &labels.copy_name,
+            handlers.copy_name,
+        ),
+        item(
+            SchemaTreeAction::ViewErDiagram,
+            &labels.view_er_diagram,
+            handlers.view_er_diagram,
+        ),
+        item(
+            SchemaTreeAction::BatchExport,
+            &labels.batch_export,
+            batch_export && handlers.batch_export,
+        ),
+        item(
+            SchemaTreeAction::Import,
+            &labels.import_data,
+            !args.read_only && handlers.import,
+        ),
+        item(
+            SchemaTreeAction::NewTable,
+            &labels.new_table,
+            !args.read_only && handlers.new_table,
+        ),
     ]);
     let sync = migration_tool_items(labels, handlers);
     if !sync.is_empty() {
@@ -550,7 +766,9 @@ mod tests {
         items
             .iter()
             .filter_map(|item| match item {
-                SchemaTreeMenuItem::Item { id, .. } | SchemaTreeMenuItem::Submenu { id, .. } => Some(id.clone()),
+                SchemaTreeMenuItem::Item { id, .. } | SchemaTreeMenuItem::Submenu { id, .. } => {
+                    Some(id.clone())
+                }
                 SchemaTreeMenuItem::Separator => None,
             })
             .collect()
@@ -592,10 +810,13 @@ mod tests {
         input.handlers.on_generate_select = Some(Box::new(|| ()));
         input.handlers.on_generate_ddl = Some(Box::new(|| ()));
         let items = build_schema_tree_context_menu_items(&input);
-        let submenu = items.iter().find_map(|item| match item {
-            SchemaTreeMenuItem::Submenu { label, items, .. } => Some((label, items)),
-            _ => None,
-        }).expect("submenu");
+        let submenu = items
+            .iter()
+            .find_map(|item| match item {
+                SchemaTreeMenuItem::Submenu { label, items, .. } => Some((label, items)),
+                _ => None,
+            })
+            .expect("submenu");
         assert_eq!(submenu.0, "Generate SQL");
         assert_eq!(ids(submenu.1), vec!["generate-select", "generate-ddl"]);
     }
@@ -604,15 +825,27 @@ mod tests {
     fn batch_export_default_follows_show_export_with_view_special_case() {
         let mut table = args(SchemaTreeNodeKind::Table);
         table.handlers.on_batch_export = Some(Box::new(|| ()));
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&table)), vec!["batch-export"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&table)),
+            vec!["batch-export"]
+        );
         table.show_export = Some(false);
-        assert!(ids(&build_schema_tree_context_menu_items(&table)).is_empty(), "showExport false hides table batch export");
+        assert!(
+            ids(&build_schema_tree_context_menu_items(&table)).is_empty(),
+            "showExport false hides table batch export"
+        );
 
         let mut view = args(SchemaTreeNodeKind::View);
         view.handlers.on_batch_export = Some(Box::new(|| ()));
-        assert!(ids(&build_schema_tree_context_menu_items(&view)).is_empty(), "views need explicit showExport true");
+        assert!(
+            ids(&build_schema_tree_context_menu_items(&view)).is_empty(),
+            "views need explicit showExport true"
+        );
         view.show_export = Some(true);
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&view)), vec!["batch-export"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&view)),
+            vec!["batch-export"]
+        );
     }
 
     #[test]
@@ -621,7 +854,10 @@ mod tests {
         input.handlers.on_batch_export = Some(Box::new(|| ()));
         input.show_export = Some(false);
         input.show_batch_export = Some(true);
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&input)), vec!["batch-export"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&input)),
+            vec!["batch-export"]
+        );
     }
 
     #[test]
@@ -634,9 +870,20 @@ mod tests {
         let items = build_schema_tree_context_menu_items(&input);
         assert_eq!(
             ids(&items),
-            vec!["refresh", "backup", "close-database-connection", "drop-database"]
+            vec![
+                "refresh",
+                "backup",
+                "close-database-connection",
+                "drop-database"
+            ]
         );
-        assert_eq!(items.iter().filter(|item| matches!(item, SchemaTreeMenuItem::Separator)).count(), 3);
+        assert_eq!(
+            items
+                .iter()
+                .filter(|item| matches!(item, SchemaTreeMenuItem::Separator))
+                .count(),
+            3
+        );
     }
 
     #[test]
@@ -644,17 +891,29 @@ mod tests {
         let mut schema = args(SchemaTreeNodeKind::Schema);
         schema.handlers.on_refresh = Some(Box::new(|| ()));
         schema.handlers.on_drop_schema = Some(Box::new(|| ()));
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&schema)), vec!["refresh", "drop-schema"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&schema)),
+            vec!["refresh", "drop-schema"]
+        );
         schema.read_only = true;
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&schema)), vec!["refresh"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&schema)),
+            vec!["refresh"]
+        );
 
         let mut category = args(SchemaTreeNodeKind::Category);
         category.handlers.on_new_table = Some(Box::new(|| ()));
         category.handlers.on_refresh = Some(Box::new(|| ()));
         category.category_id = Some("tables".to_owned());
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&category)), vec!["refresh", "new-table"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&category)),
+            vec!["refresh", "new-table"]
+        );
         category.category_id = Some("views".to_owned());
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&category)), vec!["refresh"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&category)),
+            vec!["refresh"]
+        );
     }
 
     #[test]
@@ -663,18 +922,27 @@ mod tests {
         blank.handlers.on_refresh = Some(Box::new(|| ()));
         blank.handlers.on_new_table = Some(Box::new(|| ()));
         blank.show_new_table = true;
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&blank)), vec!["refresh", "new-table"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&blank)),
+            vec!["refresh", "new-table"]
+        );
 
         let mut function = args(SchemaTreeNodeKind::Function);
         function.handlers.on_copy_name = Some(Box::new(|| ()));
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&function)), vec!["copy-name"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&function)),
+            vec!["copy-name"]
+        );
     }
 
     #[test]
     fn safe_mode_hides_execute_sql_file() {
         let mut input = args(SchemaTreeNodeKind::Database);
         input.handlers.on_execute_sql_file = Some(Box::new(|| ()));
-        assert_eq!(ids(&build_schema_tree_context_menu_items(&input)), vec!["execute-sql-file"]);
+        assert_eq!(
+            ids(&build_schema_tree_context_menu_items(&input)),
+            vec!["execute-sql-file"]
+        );
         input.safe_mode = true;
         assert!(ids(&build_schema_tree_context_menu_items(&input)).is_empty());
     }
@@ -696,6 +964,9 @@ mod tests {
         let _: Option<crate::SchemaTreeContextMenuHandlers> = None;
         let _: Option<crate::BuildSchemaTreeContextMenuArgs> = None;
         let _: Option<crate::SchemaTreeNodeContextMenuPayload> = None;
-        assert_eq!(crate::SchemaTreeAction::BatchExport.as_str(), "batch-export");
+        assert_eq!(
+            crate::SchemaTreeAction::BatchExport.as_str(),
+            "batch-export"
+        );
     }
 }

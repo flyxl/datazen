@@ -43,7 +43,9 @@ impl fmt::Debug for ToolbarHistoryClearRequestedScope {
 pub struct ToolbarHistoryClearTicket([u8; 16]);
 
 impl ToolbarHistoryClearTicket {
-    pub fn from_host_bytes(bytes: [u8; 16]) -> Self { Self(bytes) }
+    pub fn from_host_bytes(bytes: [u8; 16]) -> Self {
+        Self(bytes)
+    }
 }
 
 impl fmt::Debug for ToolbarHistoryClearTicket {
@@ -54,8 +56,13 @@ impl fmt::Debug for ToolbarHistoryClearTicket {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolbarHistoryClearOutcome {
-    Reviewed { count: u64, ticket: Option<ToolbarHistoryClearTicket> },
-    Committed { count: u64 },
+    Reviewed {
+        count: u64,
+        ticket: Option<ToolbarHistoryClearTicket>,
+    },
+    Committed {
+        count: u64,
+    },
     Canceled,
 }
 

@@ -12,7 +12,7 @@
 //! takes the definition as given.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 /// React `SubmissionToken` (the `saveUserAsset` mint).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,12 +85,18 @@ pub fn workflow_list_request() -> (WorkflowMethod, Value) {
 
 /// `workflowGet(workflowId)` → `getWorkflow` `{ workflowId }`.
 pub fn workflow_get_request(workflow_id: &str) -> (WorkflowMethod, Value) {
-    (WorkflowMethod::GetWorkflow, json!({ "workflowId": workflow_id }))
+    (
+        WorkflowMethod::GetWorkflow,
+        json!({ "workflowId": workflow_id }),
+    )
 }
 
 /// `workflowGetYaml(workflowId)` → `getWorkflowYaml` `{ workflowId }`.
 pub fn workflow_get_yaml_request(workflow_id: &str) -> (WorkflowMethod, Value) {
-    (WorkflowMethod::GetWorkflowYaml, json!({ "workflowId": workflow_id }))
+    (
+        WorkflowMethod::GetWorkflowYaml,
+        json!({ "workflowId": workflow_id }),
+    )
 }
 
 /// `workflowSave(workflow)` → `saveWorkflow` with the `{ workflow }` bag
@@ -119,7 +125,10 @@ pub fn save_workflow_yaml_request(
 /// `workflowDelete(workflowId)` → `deleteWorkflow` (bodyless DELETE face,
 /// no token).
 pub fn workflow_delete_request(workflow_id: &str) -> (WorkflowMethod, Value) {
-    (WorkflowMethod::DeleteWorkflow, json!({ "workflowId": workflow_id }))
+    (
+        WorkflowMethod::DeleteWorkflow,
+        json!({ "workflowId": workflow_id }),
+    )
 }
 
 /// `workflowExecute`'s param bag.
@@ -153,21 +162,30 @@ pub fn workflow_reload_request() -> (WorkflowMethod, Value) {
 /// `workflowId == null ? {} : { workflowId }`).
 pub fn workflow_history_list_request(workflow_id: Option<&str>) -> (WorkflowMethod, Value) {
     match workflow_id {
-        Some(id) => (WorkflowMethod::ListWorkflowRuns, json!({ "workflowId": id })),
+        Some(id) => (
+            WorkflowMethod::ListWorkflowRuns,
+            json!({ "workflowId": id }),
+        ),
         None => (WorkflowMethod::ListWorkflowRuns, json!({})),
     }
 }
 
 /// `workflowHistoryGet(historyId)` → `getWorkflowRun` `{ historyId }`.
 pub fn workflow_history_get_request(history_id: &str) -> (WorkflowMethod, Value) {
-    (WorkflowMethod::GetWorkflowRun, json!({ "historyId": history_id }))
+    (
+        WorkflowMethod::GetWorkflowRun,
+        json!({ "historyId": history_id }),
+    )
 }
 
 /// `workflowHistoryClear(workflowId?)` → `clearWorkflowRuns` (bodyless
 /// DELETE face, no token; absent id = the whole history).
 pub fn workflow_history_clear_request(workflow_id: Option<&str>) -> (WorkflowMethod, Value) {
     match workflow_id {
-        Some(id) => (WorkflowMethod::ClearWorkflowRuns, json!({ "workflowId": id })),
+        Some(id) => (
+            WorkflowMethod::ClearWorkflowRuns,
+            json!({ "workflowId": id }),
+        ),
         None => (WorkflowMethod::ClearWorkflowRuns, json!({})),
     }
 }

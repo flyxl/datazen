@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, KeyEvent, Key, TextStyle};
+use rune::{col, icon, row, text, El, Key, KeyEvent, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -159,8 +159,13 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             .px(TAB_ACTIONS_PX); // px-1
 
         // The add button (a new panel).
-        let mut add =
-            self.icon_button(k, "dashboard-tab-add", t("dashboard.newPanel"), &ICON_PLUS, None);
+        let mut add = self.icon_button(
+            k,
+            "dashboard-tab-add",
+            t("dashboard.newPanel"),
+            &ICON_PLUS,
+            None,
+        );
         if let Some(create_panel) = &self.on_create_panel {
             let create_panel = Rc::clone(create_panel);
             add = add.on_press(move |s: &mut S| create_panel(s));
@@ -264,22 +269,22 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             if let Some(state_fn) = &self.state_fn {
                 let state_fn = Rc::clone(state_fn);
                 let commit = self.on_rename_commit.clone();
-                field = field.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut rune::Tx| {
-                    match ev.key {
-                        Key::Enter => {
-                            if let Some(commit) = &commit {
-                                commit(s);
-                            } else {
-                                state_fn(s).commit_rename();
-                            }
-                            true
+                field = field.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut rune::Tx| match ev
+                    .key
+                {
+                    Key::Enter => {
+                        if let Some(commit) = &commit {
+                            commit(s);
+                        } else {
+                            state_fn(s).commit_rename();
                         }
-                        Key::Escape => {
-                            state_fn(s).cancel_rename();
-                            true
-                        }
-                        _ => false,
+                        true
                     }
+                    Key::Escape => {
+                        state_fn(s).cancel_rename();
+                        true
+                    }
+                    _ => false,
                 });
             }
             return field.build(dark);
@@ -366,8 +371,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
                     ),
             );
         } else {
-            let mut refresh =
-                self.icon_button(k, "dashboard-refresh-all", "", &ICON_REFRESH, None);
+            let mut refresh = self.icon_button(k, "dashboard-refresh-all", "", &ICON_REFRESH, None);
             if let Some(refresh_all) = &self.on_refresh_all {
                 let refresh_all = Rc::clone(refresh_all);
                 let state_fn = self.state_fn.clone();
@@ -391,8 +395,13 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
                 None,
             ));
         } else {
-            let mut export =
-                self.icon_button(k, "dashboard-export", t("dashboard.export"), &ICON_DOWNLOAD, None);
+            let mut export = self.icon_button(
+                k,
+                "dashboard-export",
+                t("dashboard.export"),
+                &ICON_DOWNLOAD,
+                None,
+            );
             if let Some(do_export) = &self.on_export {
                 let do_export = Rc::clone(do_export);
                 export = export.on_press(move |s: &mut S| do_export(s));
@@ -534,7 +543,11 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             let state_fn = Rc::clone(state_fn);
             cancel = cancel.on_press(move |s: &mut S| state_fn(s).cancel_delete_widget());
         }
-        dialog = dialog.footer(cancel.build(k).key("dashboard-panel-widget-delete-dialog-cancel"));
+        dialog = dialog.footer(
+            cancel
+                .build(k)
+                .key("dashboard-panel-widget-delete-dialog-cancel"),
+        );
 
         // React's literal testid is `widget-delete-confirm` (no
         // `dashboard-` prefix) — kept verbatim.

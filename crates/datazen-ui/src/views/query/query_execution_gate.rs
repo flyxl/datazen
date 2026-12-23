@@ -23,9 +23,7 @@ mod sql;
 use crate::views::query::query_editor_section::ExecutionStrategy;
 use confirm::confirm_spec;
 use risk::{assess, RiskMode};
-use sql::{
-    missing_params, statement_ranges, substitute_params, transaction_analysis,
-};
+use sql::{missing_params, statement_ranges, substitute_params, transaction_analysis};
 
 pub(crate) use self::sql::suspicious_pg_double_quote;
 
@@ -236,10 +234,18 @@ pub fn resolve_target(input: &GateInput) -> Result<ResolvedTarget, AskTarget> {
         .find(|(from, to)| cursor >= *from && cursor <= *to)
         .or_else(|| ranges.first().copied())
         .unwrap_or((0, doc.len()));
-    let current_sql = doc.get(current.0..current.1).unwrap_or("").trim().to_owned();
+    let current_sql = doc
+        .get(current.0..current.1)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
     match input.strategy {
         ExecutionStrategy::Ask => Err(AskTarget {
-            current_statement: if current_sql.is_empty() { None } else { Some(current_sql) },
+            current_statement: if current_sql.is_empty() {
+                None
+            } else {
+                Some(current_sql)
+            },
             statement_count: ranges.len(),
             entire_script: doc.to_owned(),
         }),
@@ -271,7 +277,10 @@ fn message(key: &'static str) -> GateAction {
 
 /// The gate's business pipeline after a target has been resolved. Shared by
 /// the first request and the deferred unclosed-transaction confirmation.
-fn decide_target(target: &ResolvedTarget, input: &GateInput) -> (Vec<GateAction>, Option<PendingConfirm>) {
+fn decide_target(
+    target: &ResolvedTarget,
+    input: &GateInput,
+) -> (Vec<GateAction>, Option<PendingConfirm>) {
     let snapshot = &input.snapshot;
     let decision = assess(&target.sql, &risk_mode(snapshot));
 
@@ -285,11 +294,19 @@ fn decide_target(target: &ResolvedTarget, input: &GateInput) -> (Vec<GateAction>
     }
 
     let mut reasons = decision.confirm_reasons.clone();
-    if input.confirm_writes && decision.classification != risk::RiskClassification::Read && reasons.is_empty() {
+    if input.confirm_writes
+        && decision.classification != risk::RiskClassification::Read
+        && reasons.is_empty()
+    {
         reasons.push("chat-write");
     }
     if decision.needs_confirm || !reasons.is_empty() {
-        let spec = confirm_spec(&reasons, &decision.findings, decision.classification, &target.sql);
+        let spec = confirm_spec(
+            &reasons,
+            &decision.findings,
+            decision.classification,
+            &target.sql,
+        );
         return (
             vec![GateAction::ConfirmDangerous { spec }],
             Some(PendingConfirm {
@@ -327,10 +344,7 @@ pub fn decide(input: &GateInput, now: f64) -> (Vec<GateAction>, Option<PendingCo
     if input.database_type.eq_ignore_ascii_case("postgresql")
         && suspicious_pg_double_quote(&target.sql)
     {
-        return (
-            vec![message("query.postgresDoubleQuoteHint")],
-            None,
-        );
+        return (vec![message("query.postgresDoubleQuoteHint")], None);
     }
     let (unclosed, _, _, _) = transaction_analysis(&target.sql);
     if unclosed {
@@ -373,7 +387,10 @@ pub fn reduce(state: &mut QueryExecutionGateState, event: GateEvent) -> Vec<Gate
             if let Some(pending) = pending {
                 state.confirm_pending = Some(pending);
             }
-            if matches!(actions.first(), Some(GateAction::OpenUnclosedTransaction { .. })) {
+            if matches!(
+                actions.first(),
+                Some(GateAction::OpenUnclosedTransaction { .. })
+            ) {
                 state.tx_unclosed_open = true;
                 state.pending_execute = actions.first().and_then(|action| match action {
                     GateAction::OpenUnclosedTransaction { pending } => Some(pending.clone()),
@@ -385,7 +402,13 @@ pub fn reduce(state: &mut QueryExecutionGateState, event: GateEvent) -> Vec<Gate
                     state.ask_modal = Some(target.clone());
                 }
             }
-            if matches!(actions.first(), Some(GateAction::Message { key: "query.editor.param.missingValue", .. })) {
+            if matches!(
+                actions.first(),
+                Some(GateAction::Message {
+                    key: "query.editor.param.missingValue",
+                    ..
+                })
+            ) {
                 state.param_focus_deadline = Some(now + 0.05);
             }
             actions
@@ -395,7 +418,10 @@ pub fn reduce(state: &mut QueryExecutionGateState, event: GateEvent) -> Vec<Gate
             state.tx_unclosed_open = false;
             let target = ResolvedTarget {
                 kind: input.kind,
-                sql: input.selection_sql.clone().unwrap_or_else(|| input.snapshot.sql.clone()),
+                sql: input
+                    .selection_sql
+                    .clone()
+                    .unwrap_or_else(|| input.snapshot.sql.clone()),
             };
             decide_target(&target, &input).0
         }
@@ -406,7 +432,10 @@ pub fn reduce(state: &mut QueryExecutionGateState, event: GateEvent) -> Vec<Gate
         }
         GateEvent::AskExecuteCurrent => {
             let mut input = state.ask_context.clone();
-            let current = state.ask_modal.as_ref().and_then(|target| target.current_statement.clone());
+            let current = state
+                .ask_modal
+                .as_ref()
+                .and_then(|target| target.current_statement.clone());
             state.ask_modal = None;
             match (input.as_mut(), current) {
                 (Some(input), Some(sql)) => {
@@ -419,7 +448,10 @@ pub fn reduce(state: &mut QueryExecutionGateState, event: GateEvent) -> Vec<Gate
         }
         GateEvent::AskExecuteEntire => {
             let mut input = state.ask_context.clone();
-            let entire = state.ask_modal.as_ref().map(|target| target.entire_script.clone());
+            let entire = state
+                .ask_modal
+                .as_ref()
+                .map(|target| target.entire_script.clone());
             state.ask_modal = None;
             match (input.as_mut(), entire) {
                 (Some(input), Some(sql)) => {

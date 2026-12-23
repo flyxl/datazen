@@ -127,7 +127,11 @@ pub(super) fn mount_inline(chart: &NativeDashboardQueryChart, dark: bool) -> El 
     mount_retained(chart, dark, Some(270.0))
 }
 
-pub(super) fn mount_retained(chart: &NativeDashboardQueryChart, dark: bool, height: Option<f32>) -> El {
+pub(super) fn mount_retained(
+    chart: &NativeDashboardQueryChart,
+    dark: bool,
+    height: Option<f32>,
+) -> El {
     let config = render_vm(&chart.config);
     if chart.table.rows.is_empty() {
         let empty = col().key("dashboard-exact-query-chart").w_full();
@@ -138,15 +142,35 @@ pub(super) fn mount_retained(chart: &NativeDashboardQueryChart, dark: bool, heig
         return empty.child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
     }
     let result = statement_result(chart);
-    mount_result(&result, config, dark, height, "dashboard-exact-query-chart", false)
+    mount_result(
+        &result,
+        config,
+        dark,
+        height,
+        "dashboard-exact-query-chart",
+        false,
+    )
 }
 
 pub(super) fn mount_stock_scalar(result: &StatementResult, config: &ApiConfig, dark: bool) -> El {
-    mount_result(result, render_vm(config), dark, Some(270.0), "dashboard-stock-scalar-chart", true)
+    mount_result(
+        result,
+        render_vm(config),
+        dark,
+        Some(270.0),
+        "dashboard-stock-scalar-chart",
+        true,
+    )
 }
 
-fn mount_result(result: &StatementResult, config: ChartConfig, dark: bool, height: Option<f32>,
-    key: &'static str, require_numeric: bool) -> El {
+fn mount_result(
+    result: &StatementResult,
+    config: ChartConfig,
+    dark: bool,
+    height: Option<f32>,
+    key: &'static str,
+    require_numeric: bool,
+) -> El {
     let transform = transform_data(result, &config);
     if require_numeric && !transform.data.iter().any(|row| transform.series_keys.iter().any(|series|
         matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(n)) if n.is_finite())
@@ -169,21 +193,39 @@ fn mount_result(result: &StatementResult, config: ChartConfig, dark: bool, heigh
 }
 
 pub(super) fn history_chart_model(
-    table: &datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable, config: &ApiConfig,
+    table: &datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable,
+    config: &ApiConfig,
 ) -> Option<NativeDashboardQueryChart> {
-    let exact = |axis: &str| table.columns.iter().filter(|column| column.name == axis).count() == 1;
-    if config.y_axes.is_empty() || config.y_axes.len() > 256
-        || !config.y_axes.iter().enumerate().all(|(idx, axis)| exact(axis) && !config.y_axes[..idx].contains(axis))
+    let exact = |axis: &str| {
+        table
+            .columns
+            .iter()
+            .filter(|column| column.name == axis)
+            .count()
+            == 1
+    };
+    if config.y_axes.is_empty()
+        || config.y_axes.len() > 256
+        || !config
+            .y_axes
+            .iter()
+            .enumerate()
+            .all(|(idx, axis)| exact(axis) && !config.y_axes[..idx].contains(axis))
         || config.x_axis.as_deref().is_some_and(|axis| !exact(axis))
         || config.group_by.as_deref().is_some_and(|axis| !exact(axis))
     {
         return None;
     }
     let model = NativeDashboardQueryChart {
-        preferred_display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay::Chart,
-        config: config.clone(), table: table.clone(), config_revision: None,
+        preferred_display:
+            datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay::Chart,
+        config: config.clone(),
+        table: table.clone(),
+        config_revision: None,
     };
-    if table.rows.is_empty() { return Some(model); } // compatible schema, true No Data
+    if table.rows.is_empty() {
+        return Some(model);
+    } // compatible schema, true No Data
     let result = transform_data(&statement_result(&model), &render_vm(config));
     result.data.iter().any(|row| result.series_keys.iter().any(|series|
         matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(value)) if value.is_finite())
@@ -224,7 +266,9 @@ fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
     }
 }
 
-pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<crate::components::chart::chart_canvas::ChartField> {
+pub(super) fn fields(
+    chart: &NativeDashboardQueryChart,
+) -> Vec<crate::components::chart::chart_canvas::ChartField> {
     use crate::components::chart::chart_canvas::{ChartField, ChartValue, InferredFieldType};
     use crate::support::chart_field_inference as inf;
     use serde_json::Value;
@@ -233,7 +277,9 @@ pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<crate::components
         match cell {
             Value::Null => inf::ChartValue::Null,
             Value::Bool(v) => inf::ChartValue::Bool(*v),
-            Value::Number(v) => v.as_f64().map_or(inf::ChartValue::Null, inf::ChartValue::Number),
+            Value::Number(v) => v
+                .as_f64()
+                .map_or(inf::ChartValue::Null, inf::ChartValue::Number),
             Value::String(v) => inf::ChartValue::String(v.clone()),
             Value::Array(v) => inf::ChartValue::Array(v.iter().map(value).collect()),
             Value::Object(_) => inf::ChartValue::Object,
@@ -241,24 +287,43 @@ pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<crate::components
     }
 
     let sample = inf::ChartResult {
-        columns: chart.table.columns.iter()
-            .map(|column| inf::ChartColumn { name: column.name.clone(), data_type: column.data_type.clone() })
+        columns: chart
+            .table
+            .columns
+            .iter()
+            .map(|column| inf::ChartColumn {
+                name: column.name.clone(),
+                data_type: column.data_type.clone(),
+            })
             .collect(),
-        rows: chart.table.rows.iter().take(50).map(|row| row.iter().map(value).collect()).collect(),
+        rows: chart
+            .table
+            .rows
+            .iter()
+            .take(50)
+            .map(|row| row.iter().map(value).collect())
+            .collect(),
     };
-    inf::infer_all_fields(&sample).into_iter().map(|field| ChartField {
-        name: field.name,
-        data_type: field.data_type,
-        inferred_type: match field.inferred_type {
-            inf::InferredFieldType::Numeric => InferredFieldType::Numeric,
-            inf::InferredFieldType::Datetime => InferredFieldType::Datetime,
-            inf::InferredFieldType::Categorical => InferredFieldType::Categorical,
-            inf::InferredFieldType::Boolean => InferredFieldType::Boolean,
-            inf::InferredFieldType::Unknown => InferredFieldType::Unknown,
-        },
-        distinct_count: Some(field.distinct_count as u64),
-        sample_values: field.sample_values.into_iter().map(ChartValue::Text).collect(),
-    }).collect()
+    inf::infer_all_fields(&sample)
+        .into_iter()
+        .map(|field| ChartField {
+            name: field.name,
+            data_type: field.data_type,
+            inferred_type: match field.inferred_type {
+                inf::InferredFieldType::Numeric => InferredFieldType::Numeric,
+                inf::InferredFieldType::Datetime => InferredFieldType::Datetime,
+                inf::InferredFieldType::Categorical => InferredFieldType::Categorical,
+                inf::InferredFieldType::Boolean => InferredFieldType::Boolean,
+                inf::InferredFieldType::Unknown => InferredFieldType::Unknown,
+            },
+            distinct_count: Some(field.distinct_count as u64),
+            sample_values: field
+                .sample_values
+                .into_iter()
+                .map(ChartValue::Text)
+                .collect(),
+        })
+        .collect()
 }
 
 #[cfg(test)]

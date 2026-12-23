@@ -149,15 +149,23 @@ fn main() {
     let data_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let first_run = datazen_rune_host::onboarding_sample::Fresh::inspect(data_dir);
-    if !datazen_rune_host::logging::init(data_dir) {
+    #[cfg(target_os = "macos")]
+    let established_gui = first_run.is_none() && path.is_file() && !rune::is_headless();
+    #[cfg(not(target_os = "macos"))]
+    let established_gui = false;
+    if !datazen_rune_host::logging::init(data_dir, established_gui) {
         eprintln!("Could not initialize native console diagnostics.");
     }
     datazen_rune_host::logging::opening_profile();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(fresh) = first_run {
         let root = data_dir.to_owned();
+        #[cfg(target_os = "macos")]
+        let wapps_dir = data_dir.join("wapps");
         let store_path = path.clone();
-        let ai_draft = std::rc::Rc::new(std::cell::RefCell::new(None::<datazen_ui_api::AiModelProfile>));
+        let ai_draft = std::rc::Rc::new(std::cell::RefCell::new(
+            None::<datazen_ui_api::AiModelProfile>,
+        ));
         let ai_review = ai_draft.clone();
         let fresh = std::rc::Rc::new(std::cell::RefCell::new(fresh));
         let seed_fresh = fresh.clone();
@@ -230,8 +238,32 @@ fn main() {
                 let path = store_path;
                 let archive = enter_profile(&path);
                 let repository = std::sync::Arc::new(datazen_rune_host::FileConnectionRepository::for_startup(&path));
-                Box::new(datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)
-                    .with_profile_archive(archive).with_native_mcp_listener())
+                let adapter = datazen_rune_host::LiveAdapter::with_file_repository(repository, &root)
+                    .with_profile_archive(archive).with_native_mcp_listener();
+                #[cfg(target_os = "macos")]
+                let page_host = if rune::is_headless() {
+                    None
+                } else {
+                    match datazen_rune_host::wapp_pages::NativeWappPageHost::with_bridge(
+                        wapps_dir,
+                        adapter.wapp_bridge_dependencies(),
+                    ) {
+                        Ok(host) => Some(
+                            std::rc::Rc::new(host)
+                                as std::rc::Rc<dyn datazen_ui::views::wapp_page_host::WappPageSurfaceHost>,
+                        ),
+                        Err(error) => {
+                            tracing::error!(
+                                error = %error,
+                                "Native Workspace App page bridge is unavailable after onboarding"
+                            );
+                            None
+                        }
+                    }
+                };
+                #[cfg(not(target_os = "macos"))]
+                let page_host = None;
+                (Box::new(adapter), page_host)
             },
             |main| {
                 let tray_available = !rune::is_headless() && datazen_rune_host::tray::install(main);
@@ -265,6 +297,34 @@ fn main() {
         }
         _ => (adapter, None),
     };
+    #[cfg(target_os = "macos")]
+    let wapp_page_host = if rune::is_headless() {
+        None
+    } else {
+        match datazen_rune_host::wapp_pages::NativeWappPageHost::with_bridge(
+            data_dir.join("wapps"),
+            adapter.wapp_bridge_dependencies(),
+        ) {
+            Ok(host) => Some(std::rc::Rc::new(host)),
+            Err(error) => {
+                tracing::error!(error = %error, "Native Workspace App page bridge is unavailable");
+                None
+            }
+        }
+    };
+    #[cfg(target_os = "macos")]
+    let app = if let Some(host) = wapp_page_host {
+        let bind_host = std::rc::Rc::clone(&host);
+        let release_host = std::rc::Rc::clone(&host);
+        let page_host: std::rc::Rc<dyn datazen_ui::views::wapp_page_host::WappPageSurfaceHost> =
+            host;
+        datazen_ui::app_with_adapter_and_wapp_page_host(Box::new(adapter), page_host)
+            .on_window(move |window| bind_host.attach_window(window.clone()))
+            .on_window_released(move |_| release_host.release_window())
+    } else {
+        datazen_ui::app_with_adapter(Box::new(adapter))
+    };
+    #[cfg(not(target_os = "macos"))]
     let app = datazen_ui::app_with_adapter(Box::new(adapter));
     #[cfg(target_os = "macos")]
     let app = {

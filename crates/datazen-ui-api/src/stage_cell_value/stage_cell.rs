@@ -105,7 +105,7 @@ pub fn compute_stage_cell_value_result(input: &StageCellValueInput) -> StageCell
             return StageCellValueResult {
                 change: None,
                 changed_columns: Vec::new(),
-            }
+            };
         }
     };
 

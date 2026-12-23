@@ -51,6 +51,7 @@ export type { NativeMenuPredefined, NativeMenuItemDef } from './types/menu';
 export type {
   NodeContextMenuPayload,
   ConnectionOpenTarget,
+  CreateTableOpenTarget,
   ConnectionViewActions,
   ConnectionViewProps,
 } from './types/connection-view';

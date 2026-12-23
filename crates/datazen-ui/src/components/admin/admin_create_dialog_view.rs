@@ -85,10 +85,7 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
 
     /// The state accessor every button and field drives, e.g.
     /// `|state| &mut state.admin_create_dialog`.
-    pub fn host_mut(
-        mut self,
-        f: impl Fn(&mut S) -> &mut AdminCreateDialogState + 'static,
-    ) -> Self {
+    pub fn host_mut(mut self, f: impl Fn(&mut S) -> &mut AdminCreateDialogState + 'static) -> Self {
         self.host = Some(Rc::new(f));
         self
     }
@@ -226,6 +223,7 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Regular)
             .help(cancel_label)
+            .disabled(self.state.running() && self.state.config().keep_open_while_running)
             .build(k)
             .key("admin-create-cancel");
         let press_host = Rc::clone(host);

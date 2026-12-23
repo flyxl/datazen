@@ -260,9 +260,13 @@ runContractTable('QueryAssets', [
     response: 2,
   },
   {
-    call: (c) => c.clearQueryHistory(userAssetToken),
+    call: (c) => c.clearQueryHistory({ connectionId: 'conn-1', database: 'app' }, userAssetToken),
     method: 'clearQueryHistory',
-    payload: { submissionToken: userAssetToken },
+    payload: {
+      connectionId: 'conn-1',
+      database: 'app',
+      submissionToken: userAssetToken,
+    },
     response: undefined,
   },
   {

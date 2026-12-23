@@ -18,11 +18,19 @@ impl Default for ConnectionEditorState {
 }
 
 impl ConnectionEditorState {
-    pub fn open_new_connection_dialog(&mut self, edit_id: Option<&str>, default_group: Option<&str>) {
+    pub fn open_new_connection_dialog(
+        &mut self,
+        edit_id: Option<&str>,
+        default_group: Option<&str>,
+    ) {
         let editing = matches!(edit_id, Some(id) if !id.is_empty());
         self.open = true;
         self.edit_id = edit_id.map(str::to_owned);
-        self.default_group = if editing { None } else { default_group.map(str::to_owned) };
+        self.default_group = if editing {
+            None
+        } else {
+            default_group.map(str::to_owned)
+        };
         self.open_seq = self.open_seq.wrapping_add(1);
     }
 

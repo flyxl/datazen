@@ -42,8 +42,7 @@ pub(super) async fn preview(
     let mut data = call(driver, handle, command, args).await?;
     // The extra LRANGE item is navigation evidence only. Never include it
     // in the displayed summary, the typed rows, or the edit choices.
-    let list_has_next = kind == "list"
-        && list_response(&data, 0).is_some_and(|page| page.has_next);
+    let list_has_next = kind == "list" && list_response(&data, 0).is_some_and(|page| page.has_next);
     if kind == "list" {
         if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
             items.truncate(KV_LIST_PAGE_SIZE);
@@ -231,10 +230,9 @@ fn display_rows(kind: &str, data: &Value) -> Option<KvCollectionPreview> {
                 .map(|(index, row)| Some((index, display_cell(row.as_str()?))))
                 .collect::<Option<Vec<_>>>()?,
         ),
-        "set" => Set(
-            rows.map(|row| Some(display_cell(row.as_str()?)))
-                .collect::<Option<Vec<_>>>()?,
-        ),
+        "set" => Set(rows
+            .map(|row| Some(display_cell(row.as_str()?)))
+            .collect::<Option<Vec<_>>>()?),
         "zset" => ZSet(
             rows.map(|row| {
                 let member = display_cell(row.get("member")?.as_str()?);
@@ -303,7 +301,7 @@ pub(super) fn edit_args(
         | KvCollectionEdit::ListRemoveHead(_)
         | KvCollectionEdit::SetRemove(_)
         | KvCollectionEdit::SortedSetRemove { .. } => {
-            return Err("Type REMOVE to confirm this entry.".into())
+            return Err("Type REMOVE to confirm this entry.".into());
         }
         KvCollectionEdit::ListAppend => (
             "list_push",
@@ -393,7 +391,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod display_rows_tests {
     use super::*;
@@ -410,16 +407,31 @@ mod display_rows_tests {
         let sixteen = vec!["seen"; KV_LIST_PAGE_SIZE];
         let mut more = sixteen.clone();
         more.push("lookahead");
-        assert!(!list_response(&json!({"items": sixteen}), 0).unwrap().has_next);
-        assert!(list_response(&json!({"items": more.clone()}), 0).unwrap().has_next);
+        assert!(
+            !list_response(&json!({"items": sixteen}), 0)
+                .unwrap()
+                .has_next
+        );
+        assert!(
+            list_response(&json!({"items": more.clone()}), 0)
+                .unwrap()
+                .has_next
+        );
         let page = list_response(&json!({"items": more.clone()}), 16).unwrap();
         assert_eq!(page.offset, 16);
         assert_eq!(page.rows.len(), 16);
         assert_eq!(page.rows[0], (16, "seen".into()));
         assert_eq!(page.rows[15], (31, "seen".into()));
         assert!(page.has_next);
-        assert!(!list_response(&json!({"items": more}), KV_LIST_MAX_OFFSET).unwrap().has_next);
-        assert_eq!(list_response(&json!({"items": []}), 16).unwrap().rows, vec![]);
+        assert!(
+            !list_response(&json!({"items": more}), KV_LIST_MAX_OFFSET)
+                .unwrap()
+                .has_next
+        );
+        assert_eq!(
+            list_response(&json!({"items": []}), 16).unwrap().rows,
+            vec![]
+        );
         assert!(list_response(&json!({"items": [5]}), 16).is_none());
         assert!(list_response(&json!({"items": vec!["excess"; 18]}), 16).is_none());
     }
@@ -428,7 +440,10 @@ mod display_rows_tests {
     fn typed_rows_preserve_list_indices_members_scores_and_stream_fields() {
         assert_eq!(
             display_rows("list", &json!({"items":["alpha","beta"]})),
-            Some(KvCollectionPreview::List(vec![(0, "alpha".into()), (1, "beta".into())]))
+            Some(KvCollectionPreview::List(vec![
+                (0, "alpha".into()),
+                (1, "beta".into())
+            ]))
         );
         assert_eq!(
             display_rows("set", &json!({"members":["雪"],"cursor":39})),
@@ -436,10 +451,16 @@ mod display_rows_tests {
         );
         assert_eq!(
             display_rows("zset", &json!({"members":[{"member":"one","score":-4.25}]})),
-            Some(KvCollectionPreview::ZSet(vec![("one".into(), "-4.25".into())]))
+            Some(KvCollectionPreview::ZSet(vec![(
+                "one".into(),
+                "-4.25".into()
+            )]))
         );
         assert_eq!(
-            display_rows("stream", &json!({"entries":[{"id":"42-1","fields":{"x":"y"}}]})),
+            display_rows(
+                "stream",
+                &json!({"entries":[{"id":"42-1","fields":{"x":"y"}}]})
+            ),
             Some(KvCollectionPreview::Stream(vec![KvStreamPreviewRow {
                 id: "42-1".into(),
                 fields: vec![("x".into(), "y".into())],
@@ -450,17 +471,21 @@ mod display_rows_tests {
     #[test]
     fn bounds_rows_fields_and_unicode_text() {
         let members = vec!["雪".repeat(DISPLAY_CELL_CHARS + 2); DISPLAY_ROWS + 1];
-        let Some(KvCollectionPreview::Set(rows)) = display_rows("set", &json!({"members":members})) else {
+        let Some(KvCollectionPreview::Set(rows)) = display_rows("set", &json!({"members":members}))
+        else {
             panic!("expected a typed set preview");
         };
         assert_eq!(rows.len(), DISPLAY_ROWS);
-        assert!(rows.iter().all(|row| row.chars().count() == DISPLAY_CELL_CHARS + 1 && row.ends_with('…')));
+        assert!(rows
+            .iter()
+            .all(|row| row.chars().count() == DISPLAY_CELL_CHARS + 1 && row.ends_with('…')));
 
         let fields: serde_json::Map<String, Value> = (0..=DISPLAY_FIELDS)
             .map(|n| (format!("field{n}"), json!("value")))
             .collect();
         let Some(KvCollectionPreview::Stream(rows)) = display_rows(
-            "stream", &json!({"entries":[{"id":"42-1","fields":fields}]}),
+            "stream",
+            &json!({"entries":[{"id":"42-1","fields":fields}]}),
         ) else {
             panic!("expected a typed stream preview");
         };
@@ -475,8 +500,17 @@ mod display_rows_tests {
         );
         assert_eq!(display_rows("list", &json!({})), None);
         assert_eq!(display_rows("list", &json!({"items":[42]})), None);
-        assert_eq!(display_rows("zset", &json!({"members":[{"member":"one","score":null}]})), None);
-        assert_eq!(display_rows("stream", &json!({"entries":[{"id":"42-1","fields":{"x":0}}]})), None);
+        assert_eq!(
+            display_rows("zset", &json!({"members":[{"member":"one","score":null}]})),
+            None
+        );
+        assert_eq!(
+            display_rows(
+                "stream",
+                &json!({"entries":[{"id":"42-1","fields":{"x":0}}]})
+            ),
+            None
+        );
         assert_eq!(display_rows("ReJSON-RL", &json!({"items":[]})), None);
     }
 }

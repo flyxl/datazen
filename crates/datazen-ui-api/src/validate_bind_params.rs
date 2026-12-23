@@ -184,7 +184,13 @@ pub fn parse_sql_params(sql: &str, policy: Option<&SqlParamDialectPolicy>) -> Ve
                     params: &mut Vec<SqlParam>,
                     seen: &mut std::collections::BTreeSet<String>| {
         if seen.insert(stable_id.clone()) {
-            params.push(SqlParam { name, kind, syntax, stable_id, ordinal });
+            params.push(SqlParam {
+                name,
+                kind,
+                syntax,
+                stable_id,
+                ordinal,
+            });
         }
     };
 
@@ -301,18 +307,33 @@ pub fn get_param_label(param: &SqlParam) -> String {
     match param.syntax {
         SqlParamSyntax::Colon => format!(":{}", param.name),
         SqlParamSyntax::At => format!("@{}", param.name),
-        SqlParamSyntax::DollarPositional | SqlParamSyntax::DollarNamed => format!("${}", param.name),
+        SqlParamSyntax::DollarPositional | SqlParamSyntax::DollarNamed => {
+            format!("${}", param.name)
+        }
         SqlParamSyntax::Question => "?".to_owned(),
         SqlParamSyntax::Template => format!("${{{}}}", param.name),
     }
 }
 
-fn lookup<'a>(values: &'a BTreeMap<String, ParamValue>, param: &SqlParam) -> Option<&'a ParamValue> {
+fn lookup<'a>(
+    values: &'a BTreeMap<String, ParamValue>,
+    param: &SqlParam,
+) -> Option<&'a ParamValue> {
     values
         .get(&param.stable_id)
         .or_else(|| values.get(&param.name))
-        .or_else(|| param.ordinal.and_then(|ordinal| values.get(&ordinal.to_string())))
-        .or_else(|| values.get(param.name.trim_start_matches(|ch| ch == '$' || ch == '@' || ch == ':')))
+        .or_else(|| {
+            param
+                .ordinal
+                .and_then(|ordinal| values.get(&ordinal.to_string()))
+        })
+        .or_else(|| {
+            values.get(
+                param
+                    .name
+                    .trim_start_matches(|ch| ch == '$' || ch == '@' || ch == ':'),
+            )
+        })
 }
 
 fn is_missing(value: Option<&ParamValue>) -> bool {
@@ -337,9 +358,7 @@ pub fn find_missing_params(
     let values = raw_values.unwrap_or(&empty);
     params
         .into_iter()
-        .filter(|param| {
-            is_missing(lookup(values, param))
-        })
+        .filter(|param| is_missing(lookup(values, param)))
         .map(|param| {
             let label = get_param_label(&param);
             MissingParam { param, label }
@@ -356,10 +375,7 @@ mod tests {
         let sql = "SELECT :name, @other, ${tpl}, $1, $2, ? FROM t WHERE id = ?";
         let params = parse_sql_params(sql, None);
         let labels: Vec<String> = params.iter().map(get_param_label).collect();
-        assert_eq!(
-            labels,
-            [":name", "@other", "${tpl}", "$1", "$2", "?", "?"]
-        );
+        assert_eq!(labels, [":name", "@other", "${tpl}", "$1", "$2", "?", "?"]);
         let question = &params[6];
         assert_eq!(question.ordinal, Some(2));
         assert_eq!(question.stable_id, "question:2");
@@ -403,12 +419,19 @@ mod tests {
         assert_eq!(all[3].label, "$2");
 
         let values = BTreeMap::from([
-            ("named:name".to_owned(), ParamValue::String("Ada".to_owned())),
+            (
+                "named:name".to_owned(),
+                ParamValue::String("Ada".to_owned()),
+            ),
             ("other".to_owned(), ParamValue::String(String::new())),
             ("2".to_owned(), ParamValue::Number("7".to_owned())),
         ]);
         let missing = find_missing_params(sql, Some(&values), None);
-        assert_eq!(missing.len(), 2, "name and $1 are present; other is blank and ? is absent");
+        assert_eq!(
+            missing.len(),
+            2,
+            "name and $1 are present; other is blank and ? is absent"
+        );
         assert_eq!(missing[0].label, "@other");
         assert_eq!(missing[1].label, "?");
     }
@@ -434,5 +457,4 @@ mod tests {
         assert_eq!(crate::VALIDATE_BIND_PARAMS_SURFACE.len(), 4);
         assert_eq!(crate::VALIDATE_BIND_PARAMS_GAP.len(), 2);
     }
-
 }

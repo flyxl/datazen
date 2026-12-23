@@ -108,8 +108,13 @@ pub struct RowModifiers {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowClickAction {
-    CellSelection { open_detail: usize },
-    SelectRow { index: usize, modifiers: RowModifiers },
+    CellSelection {
+        open_detail: usize,
+    },
+    SelectRow {
+        index: usize,
+        modifiers: RowModifiers,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,8 +125,14 @@ pub enum RowKeyAction {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GutterClickAction {
-    Gutter { index: usize, modifiers: RowModifiers },
-    Row { index: usize, modifiers: RowModifiers },
+    Gutter {
+        index: usize,
+        modifiers: RowModifiers,
+    },
+    Row {
+        index: usize,
+        modifiers: RowModifiers,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

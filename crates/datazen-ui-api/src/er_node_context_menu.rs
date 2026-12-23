@@ -56,9 +56,24 @@ pub fn build_er_node_context_menu_items(
     handlers: ErNodeContextMenuHandlers,
 ) -> Vec<ErMenuItem> {
     push([
-        item("open-table", labels.open_table, ErMenuAction::OpenTable, handlers.on_open_table),
-        item("copy-name", labels.copy_name, ErMenuAction::CopyName, handlers.on_copy_name),
-        item("focus-table", labels.focus_table, ErMenuAction::FocusTable, handlers.on_focus_table),
+        item(
+            "open-table",
+            labels.open_table,
+            ErMenuAction::OpenTable,
+            handlers.on_open_table,
+        ),
+        item(
+            "copy-name",
+            labels.copy_name,
+            ErMenuAction::CopyName,
+            handlers.on_copy_name,
+        ),
+        item(
+            "focus-table",
+            labels.focus_table,
+            ErMenuAction::FocusTable,
+            handlers.on_focus_table,
+        ),
     ])
 }
 
@@ -98,9 +113,30 @@ mod tests {
     #[test]
     fn a_missing_handler_omits_its_item_without_gaps() {
         let cases = [
-            (ErNodeContextMenuHandlers { on_open_table: false, on_copy_name: true, on_focus_table: true }, vec!["copy-name", "focus-table"]),
-            (ErNodeContextMenuHandlers { on_open_table: true, on_copy_name: false, on_focus_table: true }, vec!["open-table", "focus-table"]),
-            (ErNodeContextMenuHandlers { on_open_table: true, on_copy_name: true, on_focus_table: false }, vec!["open-table", "copy-name"]),
+            (
+                ErNodeContextMenuHandlers {
+                    on_open_table: false,
+                    on_copy_name: true,
+                    on_focus_table: true,
+                },
+                vec!["copy-name", "focus-table"],
+            ),
+            (
+                ErNodeContextMenuHandlers {
+                    on_open_table: true,
+                    on_copy_name: false,
+                    on_focus_table: true,
+                },
+                vec!["open-table", "focus-table"],
+            ),
+            (
+                ErNodeContextMenuHandlers {
+                    on_open_table: true,
+                    on_copy_name: true,
+                    on_focus_table: false,
+                },
+                vec!["open-table", "copy-name"],
+            ),
         ];
         for (handlers, expected) in cases {
             let items = build_er_node_context_menu_items(labels(), handlers);
@@ -110,14 +146,22 @@ mod tests {
 
     #[test]
     fn no_handlers_produces_an_empty_menu() {
-        let items = build_er_node_context_menu_items(labels(), ErNodeContextMenuHandlers::default());
+        let items =
+            build_er_node_context_menu_items(labels(), ErNodeContextMenuHandlers::default());
         assert!(items.is_empty());
     }
 
     #[test]
     fn only_the_focus_item_is_optional_by_default() {
-        let handlers = ErNodeContextMenuHandlers { on_open_table: true, on_copy_name: true, on_focus_table: false };
-        assert_eq!(ids(&build_er_node_context_menu_items(labels(), handlers)), vec!["open-table", "copy-name"]);
+        let handlers = ErNodeContextMenuHandlers {
+            on_open_table: true,
+            on_copy_name: true,
+            on_focus_table: false,
+        };
+        assert_eq!(
+            ids(&build_er_node_context_menu_items(labels(), handlers)),
+            vec!["open-table", "copy-name"]
+        );
     }
 
     #[test]
@@ -134,7 +178,11 @@ mod tests {
             copy_name: "  spaced  ".to_owned(),
             focus_table: "聚焦".to_owned(),
         };
-        let handlers = ErNodeContextMenuHandlers { on_open_table: true, on_copy_name: true, on_focus_table: true };
+        let handlers = ErNodeContextMenuHandlers {
+            on_open_table: true,
+            on_copy_name: true,
+            on_focus_table: true,
+        };
         let items = build_er_node_context_menu_items(supplied, handlers);
         assert_eq!(items[0].label, "");
         assert_eq!(items[1].label, "  spaced  ");

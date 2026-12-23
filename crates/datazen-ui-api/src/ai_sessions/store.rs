@@ -32,8 +32,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::local::{
-    SessionMap, StoredSession, load_sessions, local_sessions_migrated, mark_local_sessions_migrated,
-    save_sessions, SessionLocalStorage,
+    load_sessions, local_sessions_migrated, mark_local_sessions_migrated, save_sessions,
+    SessionLocalStorage, SessionMap, StoredSession,
 };
 use super::mapping::{
     chat_session_from_stored, chat_session_to_upsert_input as to_upsert_input, export_filename,
@@ -167,7 +167,12 @@ impl AiSessionStore {
         clock: SessionClock,
         new_id: NewId,
     ) -> Self {
-        Self { backend, storage, clock, new_id }
+        Self {
+            backend,
+            storage,
+            clock,
+            new_id,
+        }
     }
 
     pub(crate) fn now_iso(&self) -> String {
@@ -219,7 +224,13 @@ impl AiSessionStore {
     ) -> Option<AiChatSession> {
         let stored = load_sessions(&*self.storage).get(key).cloned()?;
         let now_iso = self.now_iso();
-        Some(chat_session_from_stored(key, &stored, scope, &now_iso, &mut self.new_id))
+        Some(chat_session_from_stored(
+            key,
+            &stored,
+            scope,
+            &now_iso,
+            &mut self.new_id,
+        ))
     }
 
     /// React `newChatSession(scope, key?)`.
@@ -245,7 +256,10 @@ impl AiSessionStore {
     ///
     /// React chains this through `sessionWriteQueue` to serialize writes;
     /// the sync port is serialized by `&mut self` (module docs).
-    pub fn persist_chat_session(&mut self, session: &AiChatSession) -> super::model::SessionPersistResult {
+    pub fn persist_chat_session(
+        &mut self,
+        session: &AiChatSession,
+    ) -> super::model::SessionPersistResult {
         self.persist_chat_session_now(session)
     }
 
@@ -271,7 +285,11 @@ impl AiSessionStore {
                 id: Some(session.id.clone()),
                 title: session.title.clone(),
                 // React: `session.metadata ?? undefined` — null drops.
-                metadata: session.metadata.as_ref().filter(|metadata| !metadata.is_null()).cloned(),
+                metadata: session
+                    .metadata
+                    .as_ref()
+                    .filter(|metadata| !metadata.is_null())
+                    .cloned(),
                 connection_id: session.connection_id.clone(),
                 database: session.database.clone(),
                 messages: session.messages.clone(),
@@ -280,7 +298,11 @@ impl AiSessionStore {
         );
         save_sessions(&*self.storage, &sessions);
         match backend_error {
-            None => super::model::SessionPersistResult { ok: true, error: None, detail },
+            None => super::model::SessionPersistResult {
+                ok: true,
+                error: None,
+                detail,
+            },
             Some(message) => super::model::SessionPersistResult {
                 ok: false,
                 error: Some(format!("AI session was saved locally only: {message}")),
@@ -292,7 +314,11 @@ impl AiSessionStore {
     /// React `deleteChatSession(id, key)`: delete backend-first; the local
     /// mirror goes only when the stored entry is the same session (or has
     /// no id of its own) — a different session's mirror survives.
-    pub fn delete_chat_session(&mut self, id: &str, key: &str) -> super::model::SessionDeleteResult {
+    pub fn delete_chat_session(
+        &mut self,
+        id: &str,
+        key: &str,
+    ) -> super::model::SessionDeleteResult {
         let mut error: Option<String> = None;
         match self.backend.sessions_delete(id) {
             Ok(_) => {}
@@ -338,7 +364,11 @@ impl AiSessionStore {
                 ExportFormat::Markdown => markdown_for(&detail),
             },
         };
-        super::model::SessionExport { content, filename, mime }
+        super::model::SessionExport {
+            content,
+            filename,
+            mime,
+        }
     }
 }
 
@@ -357,7 +387,10 @@ mod tests {
         sessions.insert("k", StoredSession::new(Vec::new(), 7.0));
         store.save_sessions(&sessions);
         let loaded = store.load_sessions();
-        assert_eq!(loaded.get("k").and_then(|session| session.last_access), Some(7.0));
+        assert_eq!(
+            loaded.get("k").and_then(|session| session.last_access),
+            Some(7.0)
+        );
     }
 
     #[test]
@@ -421,7 +454,11 @@ mod tests {
         let store = &mut test.store;
         let result = store.persist_chat_session(&fixture_session());
         assert!(!result.ok);
-        assert!(result.error.as_deref().unwrap_or_default().contains("db locked"));
+        assert!(result
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("db locked"));
         assert_eq!(
             result.error.as_deref(),
             Some("AI session was saved locally only: db locked")
@@ -445,7 +482,11 @@ mod tests {
         let mut second = fixture_session();
         second.title = Some("Second".to_string());
         store.persist_chat_session(&second);
-        let mirror = store.load_sessions().get("conn-1::db").cloned().unwrap_or_default();
+        let mirror = store
+            .load_sessions()
+            .get("conn-1::db")
+            .cloned()
+            .unwrap_or_default();
         assert_eq!(mirror.title.as_deref(), Some("Second"));
         // The mirror never outgrows the 50-message cap through saves.
         let mut chatty = fixture_session();
@@ -457,7 +498,11 @@ mod tests {
             })
             .collect();
         store.persist_chat_session(&chatty);
-        let mirror = store.load_sessions().get("conn-1::db").cloned().unwrap_or_default();
+        let mirror = store
+            .load_sessions()
+            .get("conn-1::db")
+            .cloned()
+            .unwrap_or_default();
         assert_eq!(mirror.messages.len(), 50);
     }
 
@@ -527,11 +572,7 @@ mod tests {
             fn sessions_delete(&self, _id: &str) -> Result<bool, String> {
                 Err("row locked".to_string())
             }
-            fn sessions_export(
-                &self,
-                _id: &str,
-                _format: ExportFormat,
-            ) -> Result<String, String> {
+            fn sessions_export(&self, _id: &str, _format: ExportFormat) -> Result<String, String> {
                 Err("unused".to_string())
             }
         }
@@ -563,7 +604,10 @@ mod tests {
         assert_eq!(json.content, "{\"id\":\"s1\"}");
         assert_eq!(json.filename, "Saved-conversation.json");
         assert_eq!(json.mime, "application/json");
-        assert_eq!(test.backend.export_ids(), vec![("s1".to_string(), ExportFormat::Json)]);
+        assert_eq!(
+            test.backend.export_ids(),
+            vec![("s1".to_string(), ExportFormat::Json)]
+        );
     }
 
     #[test]
@@ -582,7 +626,10 @@ mod tests {
         let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json.content);
         assert!(parsed.is_ok());
         let parsed = parsed.unwrap_or(serde_json::Value::Null);
-        assert_eq!(parsed.get("id").and_then(serde_json::Value::as_str), Some("s1"));
+        assert_eq!(
+            parsed.get("id").and_then(serde_json::Value::as_str),
+            Some("s1")
+        );
         assert_eq!(json.filename, "Saved-conversation.json");
         // Both paths build the detail with the injected clock.
         assert!(json.content.contains("2026-02-02T00:00:00.000Z"));
@@ -596,9 +643,10 @@ mod tests {
         let store = &mut test.store;
         let scope = SessionScope::new(Some("conn-1".to_string()), None, Some("db".to_string()));
         // An unstored key reads as absent.
-        assert!(store.local_chat_session_for_scope("missing::key", &scope).is_none());
-        let found =
-            store.local_chat_session_for_scope("db-sess::db", &SessionScope::default());
+        assert!(store
+            .local_chat_session_for_scope("missing::key", &scope)
+            .is_none());
+        let found = store.local_chat_session_for_scope("db-sess::db", &SessionScope::default());
         assert!(found.is_some());
         let found = found.unwrap_or_default();
         assert_eq!(found.messages.len(), 1);
@@ -634,7 +682,8 @@ mod tests {
         let mut test = env();
         let input = test.store.chat_session_to_upsert_input(&fixture_session());
         assert_eq!(input.last_access_at.as_deref(), Some(NOW_ISO));
-        test.backend.program_get_detail(super::super::test_support::fixture_detail());
+        test.backend
+            .program_get_detail(super::super::test_support::fixture_detail());
         let store = &mut test.store;
         match store.load_chat_session("s1") {
             Ok(detail) => {

@@ -90,11 +90,13 @@ pub struct TemporalValueInput<'a> {
     edit: &'a TextEdit,
     kind: TemporalKind,
     nullable: bool,
+    label: Option<String>,
     placeholder: Option<String>,
     hint: Option<String>,
     width: Option<f32>,
     height: f32,
     tab_target: Rc<RefCell<Option<String>>>,
+    return_target: Option<String>,
     binder: Option<FieldBind<'a>>,
 }
 
@@ -107,13 +109,20 @@ impl<'a> TemporalValueInput<'a> {
             edit,
             kind,
             nullable: true,
+            label: None,
             placeholder: None,
             hint: None,
             width: None,
             height: 28.0,
             tab_target: Rc::new(RefCell::new(None)),
+            return_target: None,
             binder: None,
         }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// Placeholder text shown while the field is empty.
@@ -154,6 +163,11 @@ impl<'a> TemporalValueInput<'a> {
         self
     }
 
+    pub fn return_to(mut self, key: impl Into<String>) -> Self {
+        self.return_target = Some(key.into());
+        self
+    }
+
     /// Wire the edit accessor and the host callbacks:
     ///
     /// - `commit` receives the canonical value (`""` for a nullable empty).
@@ -171,24 +185,26 @@ impl<'a> TemporalValueInput<'a> {
         let nullable = self.nullable;
         let tab_target = Rc::clone(&self.tab_target);
 
+        let submit_target = self.return_target.clone();
         let edit_submit = edit.clone();
         let commit_submit = commit.clone();
         let submit = move |state: &mut S, tx: &mut Tx| {
             let typed = edit_submit(state).text.clone();
             if let Ok(value) = committed_value(kind, &typed, nullable) {
                 commit_submit(state, &value);
-                tx.blur();
+                restore_focus(tx, submit_target.as_deref());
             }
         };
 
         let edit_key = edit.clone();
         let commit_key = commit.clone();
         let cancel_key = cancel.clone();
+        let cancel_target = self.return_target.clone();
         let key = move |state: &mut S, event: &KeyEvent, tx: &mut Tx| -> bool {
             match event.key {
                 Key::Escape => {
                     cancel_key(state);
-                    tx.blur();
+                    restore_focus(tx, cancel_target.as_deref());
                     true
                 }
                 Key::Tab => {
@@ -221,6 +237,9 @@ impl<'a> TemporalValueInput<'a> {
         let mut field = TextField::new(format!("{key}-input"), self.edit)
             .height(self.height)
             .placeholder(self.placeholder.clone().unwrap_or_default());
+        if let Some(label) = self.label {
+            field = field.label(label);
+        }
         if let Some(width) = self.width {
             field = field.width(width);
         }
@@ -271,6 +290,14 @@ impl<'a> TemporalValueInput<'a> {
 ///
 /// `Err` carries the user-facing message; an empty nullable value commits as
 /// `""` (the host maps it to SQL `NULL`).
+fn restore_focus(tx: &mut Tx, target: Option<&str>) {
+    if let Some(target) = target {
+        tx.return_focus(target, tx.by_keys());
+    } else {
+        tx.blur();
+    }
+}
+
 fn committed_value(
     kind: TemporalKind,
     typed: &str,
@@ -289,7 +316,11 @@ fn committed_value(
 }
 
 /// The error for `typed`, if it is not a valid value of `kind`.
-fn validation_error(kind: TemporalKind, typed: &str, nullable: bool) -> Option<&'static str> {
+pub(crate) fn validation_error(
+    kind: TemporalKind,
+    typed: &str,
+    nullable: bool,
+) -> Option<&'static str> {
     if typed.is_empty() {
         return if nullable {
             None

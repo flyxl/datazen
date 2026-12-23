@@ -129,15 +129,24 @@ pub enum GrantEffect {
     /// Execute the injected `touch(grant_id)`; deliver with `on_touch_result`.
     CallTouch { grant_id: String },
     /// Register the touch timer for `delay_ms`; fire with `fire_touch_timer`.
-    SetTouchTimer { handle: GrantTimerHandle, delay_ms: i64 },
+    SetTouchTimer {
+        handle: GrantTimerHandle,
+        delay_ms: i64,
+    },
     /// Register the local-expiry timer for `delay_ms`; fire with
     /// `fire_expiry_timer`. This is an independent exit: a stuck touch cannot
     /// keep the UI claiming a grant past the deadline.
-    SetExpiryTimer { handle: GrantTimerHandle, delay_ms: i64 },
+    SetExpiryTimer {
+        handle: GrantTimerHandle,
+        delay_ms: i64,
+    },
     /// Cancel a previously registered timer (React `clearTimeout`).
     ClearTimer { handle: GrantTimerHandle },
     /// Report a failed quiet revoke through the injected `onWarn`.
-    Warn { message: String, error: Option<String> },
+    Warn {
+        message: String,
+        error: Option<String>,
+    },
 }
 
 /// Construction-time configuration. `touch_interval_ratio` is the fraction of

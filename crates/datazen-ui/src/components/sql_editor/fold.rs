@@ -70,7 +70,9 @@ pub enum FoldCompartmentPayload {
     /// it; a missing or non-implementing EP degrades to empty there).
     /// The bag is forwarded **verbatim** — the same key the gate read,
     /// the same object the extension reads.
-    Extension { pro_settings: Option<ProSettingsBag> },
+    Extension {
+        pro_settings: Option<ProSettingsBag>,
+    },
 }
 
 /// `createFoldCompartmentExtensions`: build the `fold` compartment
@@ -82,5 +84,7 @@ pub fn create_fold_compartment_extensions(
     if !fold_setting_enabled(pro_settings) {
         return FoldCompartmentPayload::Empty;
     }
-    FoldCompartmentPayload::Extension { pro_settings: pro_settings.cloned() }
+    FoldCompartmentPayload::Extension {
+        pro_settings: pro_settings.cloned(),
+    }
 }

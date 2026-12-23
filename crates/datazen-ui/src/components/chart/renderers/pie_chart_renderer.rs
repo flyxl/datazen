@@ -196,11 +196,7 @@ fn round0(v: f64) -> String {
 /// The engine's whole plan for one frame: the React component's reads as
 /// pure data. The lean slices the chain reads are the area engine's,
 /// imported — see the seams table in the module docs.
-pub fn pie_chart_plan(
-    data: &[ChartDataPoint],
-    config: &ChartConfig,
-    dark: bool,
-) -> PieChartPlan {
+pub fn pie_chart_plan(data: &[ChartDataPoint], config: &ChartConfig, dark: bool) -> PieChartPlan {
     let y_key = config.y_axes.first().cloned();
     let name_key = config.x_axis.clone().unwrap_or_else(|| "__index".into());
 
@@ -237,11 +233,9 @@ pub fn pie_chart_plan(
         // React 26-31: `${props.name ?? ''}: ${((props.percent ?? 0) * 100)
         // .toFixed(0)}%` — percent is the slice's value share.
         let label = match (config.show_values, v, total.partial_cmp(&0.0)) {
-            (true, Some(v), Some(order)) if order.is_gt() && v > 0.0 => Some(format!(
-                "{}: {}%",
-                name,
-                round0(v / total * 100.0)
-            )),
+            (true, Some(v), Some(order)) if order.is_gt() && v > 0.0 => {
+                Some(format!("{}: {}%", name, round0(v / total * 100.0)))
+            }
             (true, _, _) => Some(format!("{}: 0%", name)), // a zero-weight slice still labels
             (false, _, _) => None,
         };
@@ -381,9 +375,7 @@ fn hit_cell<S: 'static>(
         (r as f32 + 0.5) / HIT_GRID as f32,
     ];
     let owner = slice_at(plan, centre[0], centre[1]);
-    let mut cell = el()
-        .key(format!("{HIT_CELL_PREFIX}{r}-{c}"))
-        .a11y_hidden();
+    let mut cell = el().key(format!("{HIT_CELL_PREFIX}{r}-{c}")).a11y_hidden();
     let hover_state = Rc::clone(state);
     cell = cell.on_hover(move |_s: &mut S| {
         // Hovering a cell outside the pie clears (recharts' tooltip
@@ -480,7 +472,9 @@ impl<S: 'static> ChartRenderer<S> for PieChartRenderer {
         };
         let mut plan = pie_chart_plan(ctx.data, ctx.config, ctx.dark);
         if let Some(palette) = &self.palette {
-            for slice in &mut plan.slices { slice.color = palette.at(slice.row); }
+            for slice in &mut plan.slices {
+                slice.color = palette.at(slice.row);
+            }
         }
         // The hovered row is filtered to the rows that still exist — the
         // hovered cell rides with it (recharts clears its activeIndex when

@@ -182,15 +182,19 @@ pub(super) fn mount(
     let (surface, actions) = if view == ResultView::Chart {
         live_chart::build(state, grid, dark, layer)
     } else {
-        (result_table_view::mount(
-            state,
-            grid,
-            theme,
-            dark,
-            elapsed_ms,
-            truncated_to,
-            adaptive_table,
-        ), native_query_export::trigger(state, dark))
+        (
+            result_table_view::mount(
+                state,
+                grid,
+                theme,
+                dark,
+                elapsed_ms,
+                truncated_to,
+                adaptive_table,
+                layer,
+            ),
+            native_query_export::trigger(state, dark),
+        )
     };
     let content = col()
         .w_full()
@@ -198,7 +202,7 @@ pub(super) fn mount(
         .min_h(0.0)
         .children(native_query_export::status(state, theme))
         .child(surface);
-    result_workspace::mount(
+    let results = result_workspace::mount(
         view,
         live_chart::available(grid),
         grid.total_rows() == 0,
@@ -206,5 +210,15 @@ pub(super) fn mount(
         actions,
         content,
         dark,
-    )
+    );
+    if let Some(export) = super::published_query_export::mount(state, dark) {
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(export)
+            .child(results)
+    } else {
+        results
+    }
 }

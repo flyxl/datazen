@@ -472,10 +472,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     }
 
     /// The view switch's `setViewMode` half (host-applied).
-    pub fn on_view_mode_change(
-        mut self,
-        f: impl Fn(&mut S, TileViewMode) + 'static,
-    ) -> Self {
+    pub fn on_view_mode_change(mut self, f: impl Fn(&mut S, TileViewMode) + 'static) -> Self {
         self.on_view_mode_change = Some(Rc::new(f));
         self
     }
@@ -490,8 +487,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         // React's scrim: `absolute inset-0 bg-black/40`, `aria-hidden`, and
         // inert — only the header button closes the drawer.
         layer.push(
-            el()
-                .key(format!("{ROOT_KEY}-scrim"))
+            el().key(format!("{ROOT_KEY}-scrim"))
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()

@@ -64,7 +64,7 @@ impl SchemaDiffClipboardFeedback {
     }
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
     use super::*;
 
@@ -76,7 +76,10 @@ pub mod tests {
 
         feedback.show(SchemaDiffFeedbackKind::Summary, 1_000);
         assert_eq!(feedback.feedback(), Some(SchemaDiffFeedbackKind::Summary));
-        assert_eq!(feedback.clear_at_ms(), Some(1_000 + SCHEMA_DIFF_FEEDBACK_MS));
+        assert_eq!(
+            feedback.clear_at_ms(),
+            Some(1_000 + SCHEMA_DIFF_FEEDBACK_MS)
+        );
         // Before the deadline: stays; at/after: clears.
         feedback.tick(2_999);
         assert_eq!(feedback.feedback(), Some(SchemaDiffFeedbackKind::Summary));
@@ -94,7 +97,10 @@ pub mod tests {
         feedback.show(SchemaDiffFeedbackKind::Sql, 0);
         feedback.show(SchemaDiffFeedbackKind::Config, 5_000);
         assert_eq!(feedback.feedback(), Some(SchemaDiffFeedbackKind::Config));
-        assert_eq!(feedback.clear_at_ms(), Some(5_000 + SCHEMA_DIFF_FEEDBACK_MS));
+        assert_eq!(
+            feedback.clear_at_ms(),
+            Some(5_000 + SCHEMA_DIFF_FEEDBACK_MS)
+        );
         // The first window is gone.
         feedback.tick(2_000);
         assert_eq!(feedback.feedback(), Some(SchemaDiffFeedbackKind::Config));

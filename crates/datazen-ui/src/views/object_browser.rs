@@ -147,6 +147,8 @@ pub fn same_object_identity(left: Option<&BrowserObject>, right: &BrowserObject)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ObjectBrowserVm {
     pub kind: BrowserKind,
+    pub visible_kinds: Option<Vec<BrowserKind>>,
+    pub read_only: bool,
     pub objects: Vec<BrowserObject>,
     pub loading: bool,
     pub error: String,
@@ -262,16 +264,34 @@ impl ObjectBrowserVm {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ObjectBrowserAction {
     SetKind(BrowserKind),
-    Load { kind: BrowserKind },
-    Refresh { kind: BrowserKind },
-    OpenObject { object: BrowserObject },
-    CopyName { name: String },
-    CopyDdl { object: BrowserObject },
-    Execute { sql: String, schema: Option<String> },
+    Load {
+        kind: BrowserKind,
+    },
+    Refresh {
+        kind: BrowserKind,
+    },
+    OpenObject {
+        object: BrowserObject,
+    },
+    CopyName {
+        name: String,
+    },
+    CopyDdl {
+        object: BrowserObject,
+    },
+    Execute {
+        sql: String,
+        schema: Option<String>,
+    },
     FormatDdl,
     ToggleComment,
-    ListContextMenu { object: BrowserObject, press: PointerPress },
-    EditorContextMenu { press: PointerPress },
+    ListContextMenu {
+        object: BrowserObject,
+        press: PointerPress,
+    },
+    EditorContextMenu {
+        press: PointerPress,
+    },
     CloseMenu,
 }
 
@@ -299,22 +319,19 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = row()
-        .key(ROOT_KEY)
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .min_w(0.0);
+    let mut root = row().key(ROOT_KEY).w_full().h_full().min_h(0.0).min_w(0.0);
 
     // ── Left column: kind tabs, count/refresh and the object list ─────
     let mut tabs = row()
         .key("object-browser-tabs")
         .w_full()
+        .min_w(0.0)
+        .scroll_x()
         .gap(4.0)
         .center_y()
         .px(8.0)
         .py(8.0);
-    for kind in BrowserKind::ALL {
+    for &kind in vm.visible_kinds.as_deref().unwrap_or(&BrowserKind::ALL) {
         let active = kind == vm.kind;
         let mut tab = row()
             .key(format!("{TAB_PREFIX}{}", kind.as_str()))
@@ -322,8 +339,6 @@ pub fn build<S: 'static>(
             .label(kind.label().to_owned())
             .focusable(true)
             .h(24.0)
-            .grow(1.0)
-            .min_w(0.0)
             .center()
             .radius(4.0)
             .fill(if active {
@@ -331,11 +346,11 @@ pub fn build<S: 'static>(
             } else {
                 rune::Color::TRANSPARENT
             })
-            .child(
-                text(kind.label())
-                    .font(k.ty.text_xsmall)
-                    .color(if active { k.c.text_accent } else { k.c.text_muted }),
-            );
+            .child(text(kind.label()).font(k.ty.text_xsmall).color(if active {
+                k.c.text_accent
+            } else {
+                k.c.text_muted
+            }));
         tab = tab.on_press(emit(on_action, ObjectBrowserAction::SetKind(kind)));
         tabs = tabs.child(tab);
     }
@@ -346,6 +361,7 @@ pub fn build<S: 'static>(
         .control_size(ControlSize::Small)
         .build(k)
         .key("object-browser-refresh")
+        .label(t("connWin.refresh"))
         .on_press(emit(
             on_action,
             ObjectBrowserAction::Refresh { kind: vm.kind },
@@ -373,7 +389,9 @@ pub fn build<S: 'static>(
         .min_h(0.0)
         .min_w(0.0)
         .clip_soft(0.0)
-        .scroll(rune::ScrollSpec { stick_bottom: false });
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        });
     if vm.loading {
         list = list.child(
             row()
@@ -383,7 +401,11 @@ pub fn build<S: 'static>(
                 .center_y()
                 .px(12.0)
                 .py(8.0)
-                .child(Spinner::new("object-browser-spinner").size(SpinnerSize::Md).build(dark))
+                .child(
+                    Spinner::new("object-browser-spinner")
+                        .size(SpinnerSize::Md)
+                        .build(dark),
+                )
                 .child(
                     text(t("common.loading"))
                         .key("object-browser-loading-text")
@@ -416,7 +438,13 @@ pub fn build<S: 'static>(
         );
     }
     for (at, object) in vm.objects.iter().enumerate() {
-        list = list.child(object_row(object, at, vm.selected.as_ref(), on_action, dark));
+        list = list.child(object_row(
+            object,
+            at,
+            vm.selected.as_ref(),
+            on_action,
+            dark,
+        ));
     }
 
     root = root.child(
@@ -442,7 +470,10 @@ pub fn build<S: 'static>(
     if !vm.execute_disabled() {
         let callback = on_action.clone();
         let sql = vm.ddl.text.clone();
-        let schema = vm.selected.as_ref().and_then(|object| object.schema.clone());
+        let schema = vm
+            .selected
+            .as_ref()
+            .and_then(|object| object.schema.clone());
         execute = execute.on_press(move |s: &mut S| {
             if let Some(callback) = &callback {
                 callback(
@@ -466,7 +497,7 @@ pub fn build<S: 'static>(
     for element in ddl_layer {
         editor = editor.child(element);
     }
-    if let Some(on_action) = on_action.clone() {
+    if let Some(on_action) = on_action.clone().filter(|_| !vm.read_only) {
         editor = editor.on_secondary_press(move |s, press, _tx| {
             on_action(s, ObjectBrowserAction::EditorContextMenu { press });
         });
@@ -494,7 +525,7 @@ pub fn build<S: 'static>(
                         .min_w(0.0),
                 )
                 .child(row().grow(1.0).min_w(0.0))
-                .child(execute),
+                .children((!vm.read_only).then_some(execute)),
         )
         .child(editor);
     if !vm.run_message.is_empty() {
@@ -557,6 +588,15 @@ fn object_row<S: 'static>(
                 .w_full()
                 .min_w(0.0),
         );
+    if let Some(signature) = &object.signature {
+        row_el = row_el.child(
+            text(format!("({signature})"))
+                .key(format!("{ITEM_KEY}-signature-{at}"))
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .truncate(),
+        );
+    }
     if let Some(schema) = object.schema.as_deref() {
         row_el = row_el.child(
             text(schema.to_owned())
@@ -573,7 +613,12 @@ fn object_row<S: 'static>(
         let open_callback = on_action.clone();
         let open = object.clone();
         row_el = row_el.on_press(move |s: &mut S| {
-            open_callback(s, ObjectBrowserAction::OpenObject { object: open.clone() });
+            open_callback(
+                s,
+                ObjectBrowserAction::OpenObject {
+                    object: open.clone(),
+                },
+            );
         });
         let context = object.clone();
         row_el = row_el.on_secondary_press(move |s, press, _tx| {

@@ -1,11 +1,11 @@
-use rune::{El, Ime, Key, KeyEvent, Span, TextEdit, TextStyle, Tx, col, row, text};
+use rune::{col, row, text, El, Ime, Key, KeyEvent, Span, TextEdit, TextStyle, Tx};
 
 use crate::ui::palette;
 
 use super::find_paint::FindPaint;
 use super::highlight::highlight_with_palette;
-use super::syntax_theme::SyntaxPalette;
 use super::model::SqlEditor;
+use super::syntax_theme::SyntaxPalette;
 
 /// The current Native editing surface scrolls long lines horizontally.
 /// React enables soft wrap; it needs shared render/caret geometry and is not
@@ -29,7 +29,13 @@ pub(crate) fn query_font_family(family: datazen_ui_api::EditorFontFamily) -> run
 /// The editor page: a scroll view of unwrapped lines. Not a `text_input`.
 pub fn panel(editor: &SqlEditor, ink: rune::Color, muted: rune::Color, dark: bool) -> El {
     panel_with_completion_scope(
-        editor, ink, muted, dark, editor.completion_scope().is_none(), None, false,
+        editor,
+        ink,
+        muted,
+        dark,
+        editor.completion_scope().is_none(),
+        None,
+        false,
         datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE,
         datazen_ui_api::EditorFontFamily::Bundled,
         datazen_ui_api::SqlSyntaxTheme::DEFAULT,
@@ -37,7 +43,10 @@ pub fn panel(editor: &SqlEditor, ink: rune::Color, muted: rune::Color, dark: boo
 }
 
 fn panel_with_completion_scope(
-    editor: &SqlEditor, ink: rune::Color, _muted: rune::Color, dark: bool,
+    editor: &SqlEditor,
+    ink: rune::Color,
+    _muted: rune::Color,
+    dark: bool,
     completion_current: bool,
     viewport: Option<crate::query_editor_tabs::QueryEditorViewport>,
     supports_regex: bool,
@@ -68,12 +77,21 @@ fn panel_with_completion_scope(
     } else {
         None
     };
-    let window = FindPaint::window(editor, viewport.as_ref(), &lines, row_height,
-        SQL_BODY_PADDING, popup_after.map(|after| (after, popup_height)));
+    let window = FindPaint::window(
+        editor,
+        viewport.as_ref(),
+        &lines,
+        row_height,
+        SQL_BODY_PADDING,
+        popup_after.map(|after| (after, popup_height)),
+    );
     let (find, mark_probe) = if editor.find_regex && supports_regex {
         super::regex_paint::mounted(editor, viewport.as_ref(), window, dark)
     } else {
-        (window.and_then(|w| FindPaint::for_window(editor, w, dark)), None)
+        (
+            window.and_then(|w| FindPaint::for_window(editor, w, dark)),
+            None,
+        )
     };
     let gutter_width =
         13.0 + size * (8.0 / DEFAULT_SIZE) * (lines.len().max(1).ilog10() + 1) as f32;
@@ -107,22 +125,39 @@ fn panel_with_completion_scope(
                 ),
         );
         doc = doc.child(line_row_with_style(
-            n, start, line, &spans, &carets, editor, dark,
+            n,
+            start,
+            line,
+            &spans,
+            &carets,
+            editor,
+            dark,
             LineStyle {
-                font, height: row_height, caret_height, ink: Some(document_ink),
-                selection: syntax.selection, find: find.as_ref(),
+                font,
+                height: row_height,
+                caret_height,
+                ink: Some(document_ink),
+                selection: syntax.selection,
+                find: find.as_ref(),
             },
         ));
-        if completion_current && !editor.completion_items().is_empty()
+        if completion_current
+            && !editor.completion_items().is_empty()
             && main_head >= start
             && main_head <= start + line.len()
         {
-            gutter = gutter.child(col().h(completion_height * editor.completion_items().len() as f32));
+            gutter =
+                gutter.child(col().h(completion_height * editor.completion_items().len() as f32));
             doc = doc.child(completion_list(editor, ink, dark, size, completion_height));
         }
     }
     let sheet = row().key("sql-editor-sheet").child(gutter).child(doc);
-    let scroller = col().key("sql-editor-scroll").w_full().grow(1.0).min_h(0.0).scroll_xy();
+    let scroller = col()
+        .key("sql-editor-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll_xy();
     let (doc, scroll) = match &viewport {
         Some(viewport) => (
             col().key(viewport.anchor.clone()).child(sheet),
@@ -138,68 +173,94 @@ fn panel_with_completion_scope(
         .min_h(120.0)
         .child(
             {
-                let body = col()
-                    .key("sql-editor-body")
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(60.0);
-                if let Some(background) = syntax.background { body.fill(background) } else { body }
+                let body = col().key("sql-editor-body").w_full().grow(1.0).min_h(60.0);
+                if let Some(background) = syntax.background {
+                    body.fill(background)
+                } else {
+                    body
+                }
             }
-                // The numbered sheet can be shorter than the idle canvas.
-                // Keep the gutter chrome visible to the viewport's bottom
-                // without padding the document or changing scroll offsets.
-                .child(
-                    col()
-                        .key("sql-editor-gutter-track")
-                        .pin(Some(0.0), Some(0.0), None, Some(0.0))
-                        .w(gutter_width)
-                        .fill(gutter_bg)
-                        .border_sides([0.0, 1.0, 0.0, 0.0], gutter_edge),
-                )
-                .child(
-                    scroller
-                        .focusable(true)
-                        .on_secondary_press(move |s: &mut crate::AppState, point: rune::PointerPress, _: &mut rune::Tx| {
-                            if context_owner.as_ref().is_some_and(|owner| owner.owns_current_query(s))
+            // The numbered sheet can be shorter than the idle canvas.
+            // Keep the gutter chrome visible to the viewport's bottom
+            // without padding the document or changing scroll offsets.
+            .child(
+                col()
+                    .key("sql-editor-gutter-track")
+                    .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                    .w(gutter_width)
+                    .fill(gutter_bg)
+                    .border_sides([0.0, 1.0, 0.0, 0.0], gutter_edge),
+            )
+            .child(
+                scroller
+                    .focusable(true)
+                    .on_secondary_press(
+                        move |s: &mut crate::AppState,
+                              point: rune::PointerPress,
+                              _: &mut rune::Tx| {
+                            if context_owner
+                                .as_ref()
+                                .is_some_and(|owner| owner.owns_current_query(s))
                                 && s.sql.composition().is_none()
                             {
                                 s.open_query_document_context(point);
                             }
-                        })
-                        .on_key(focused_query_canvas_key)
-                        .on_scroll_offset(move |at| {
-                            if let Some(scroll) = &scroll { scroll.set(at.offset); }
-                        })
-                        .on_press_tx(|state: &mut crate::AppState, tx| {
-                            // Even a click that leaves the caret unchanged retires
-                            // an unanswered Find/Replace command from the dock.
-                            state.cancel_query_regex();
-                            // Take the actual editor focus back from other fields/results.
-                            state.result_focused = false;
-                            state.sql.goto_lease = None;
-                            state.sql.focus();
-                            tx.focus("sql-editor-scroll", false);
-                        })
-                        .child(doc),
-                ),
+                        },
+                    )
+                    .on_key(focused_query_canvas_key)
+                    .on_scroll_offset(move |at| {
+                        if let Some(scroll) = &scroll {
+                            scroll.set(at.offset);
+                        }
+                    })
+                    .on_press_tx(|state: &mut crate::AppState, tx| {
+                        // Even a click that leaves the caret unchanged retires
+                        // an unanswered Find/Replace command from the dock.
+                        state.cancel_query_regex();
+                        // Take the actual editor focus back from other fields/results.
+                        state.result_focused = false;
+                        state.sql.goto_lease = None;
+                        state.sql.focus();
+                        tx.focus("sql-editor-scroll", false);
+                    })
+                    .child(doc),
+            ),
         );
-    let panel = if let Some(probe) = mark_probe { panel.child(probe) } else { panel };
+    let panel = if let Some(probe) = mark_probe {
+        panel.child(probe)
+    } else {
+        panel
+    };
     if editor.goto_lease.is_some() && viewport.is_some() {
         panel.child(super::goto_line::panel(editor, document_ink, dark))
     } else if editor.find_open {
-        panel.child(super::find_dock::panel(editor, document_ink, dark, viewport, supports_regex))
+        panel.child(super::find_dock::panel(
+            editor,
+            document_ink,
+            dark,
+            viewport,
+            supports_regex,
+        ))
     } else {
         panel
     }
 }
 
-pub(super) fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn focused_query_canvas_key(
+    state: &mut crate::AppState,
+    ev: &KeyEvent,
+    tx: &mut Tx,
+) -> bool {
     // The active snippet owns Tab before ordinary completion. Preserve Rune
     // focus traversal when no snippet stop, prefix or completion applies.
     // This focused callback runs before Rune traverses, unlike the app fallback.
     if ev.key == Key::Tab
         && (ev.mods == rune::Mods::default()
-            || ev.mods == (rune::Mods { shift: true, ..rune::Mods::default() }))
+            || ev.mods
+                == (rune::Mods {
+                    shift: true,
+                    ..rune::Mods::default()
+                }))
         && super::query_canvas_focused(tx)
         && state.sql.focused()
         && !state.result_focused
@@ -209,8 +270,9 @@ pub(super) fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEven
         && state.query_editor_matches_connection()
         && state.catalog_completion_current()
         && (super::builtin_snippets::step(&mut state.sql, ev.mods.shift)
-            || (!ev.mods.shift && (super::builtin_snippets::expand_select_all(&mut state.sql)
-                || state.sql.try_accept_completion())))
+            || (!ev.mods.shift
+                && (super::builtin_snippets::expand_select_all(&mut state.sql)
+                    || state.sql.try_accept_completion())))
     {
         tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
         return true;
@@ -222,7 +284,10 @@ pub(super) fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEven
         && state.active == crate::types::Section::Workspace
         && crate::views::query_selected(state)
         && matches!(&ev.key, Key::Text(space) if space == " ")
-        && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.logo
+        && !ev.mods.cmd
+        && !ev.mods.ctrl
+        && !ev.mods.alt
+        && !ev.mods.logo
     {
         // Don't turn an IME's composition-space into a document edit or a
         // generic press; Commit still reaches the existing IME handler.
@@ -238,14 +303,23 @@ pub(super) fn focused_query_canvas_key(state: &mut crate::AppState, ev: &KeyEven
 
 /// The completion list, drawn in the canvas below the caret line.
 pub(super) fn completion_list(
-    editor: &SqlEditor, ink: rune::Color, dark: bool, size: f32, row_height: f32,
+    editor: &SqlEditor,
+    ink: rune::Color,
+    dark: bool,
+    size: f32,
+    row_height: f32,
 ) -> El {
     let bg = palette::editor_bg(dark);
     let sel_bg = palette::editor_selection_bg(dark);
-    let detailed = (0..editor.completion_items().len()).any(|index| editor.completion_detail(index).is_some());
+    let detailed =
+        (0..editor.completion_items().len()).any(|index| editor.completion_detail(index).is_some());
     let mut list = col()
         .key("sql-completion")
-        .w(if editor.completion_scope().is_some() || detailed { 360.0 } else { 170.0 })
+        .w(if editor.completion_scope().is_some() || detailed {
+            360.0
+        } else {
+            170.0
+        })
         .radius(6.0)
         .fill(bg);
     for (index, item) in editor.completion_items().iter().enumerate() {
@@ -262,7 +336,11 @@ pub(super) fn completion_list(
             .gap(8.0)
             .center_y()
             .fill(if selected { sel_bg } else { bg })
-            .child(text(item.clone()).font(TextStyle::new(size, 400.0)).color(ink));
+            .child(
+                text(item.clone())
+                    .font(TextStyle::new(size, 400.0))
+                    .color(ink),
+            );
         if let Some(detail) = editor.completion_detail(index) {
             option = option.help(detail.to_owned()).child(
                 text(detail.to_owned())
@@ -274,22 +352,20 @@ pub(super) fn completion_list(
                     .truncate(),
             );
         }
-        list = list.child(
-            option.on_press_tx(move |state: &mut crate::AppState, tx| {
-                    if std::rc::Rc::ptr_eq(&identity, &state.sql.identity)
-                        && state.catalog_completion_current()
-                        && state.sql.completion_scope() == scope.as_ref()
-                        && state.sql.alias_completion_serial() == alias_serial
-                        && state.sql.completion_items().get(index) == Some(&label)
-                        && state.sql.composition().is_none()
-                    {
-                        state.sql.completion_accept_index(index);
-                        state.sql.focus();
-                        tx.focus(super::QUERY_EDITOR, false);
-                        super::reveal_query_byte(state, tx, state.sql.main_head(), false);
-                    }
-                }),
-        );
+        list = list.child(option.on_press_tx(move |state: &mut crate::AppState, tx| {
+            if std::rc::Rc::ptr_eq(&identity, &state.sql.identity)
+                && state.catalog_completion_current()
+                && state.sql.completion_scope() == scope.as_ref()
+                && state.sql.alias_completion_serial() == alias_serial
+                && state.sql.completion_items().get(index) == Some(&label)
+                && state.sql.composition().is_none()
+            {
+                state.sql.completion_accept_index(index);
+                state.sql.focus();
+                tx.focus(super::QUERY_EDITOR, false);
+                super::reveal_query_byte(state, tx, state.sql.main_head(), false);
+            }
+        }));
     }
     list
 }
@@ -304,7 +380,10 @@ pub fn plain_panel(editor: &SqlEditor, ink: rune::Color, muted: rune::Color, dar
         .enumerate()
         .map(|(i, sel)| (sel.head, i == editor.selection().main_index()))
         .collect();
-    let mut doc = col().key("yaml-editor-field").w(EDITOR_SURFACE_WIDTH).min_h(160.0);
+    let mut doc = col()
+        .key("yaml-editor-field")
+        .w(EDITOR_SURFACE_WIDTH)
+        .min_h(160.0);
     for (n, (start, line)) in split_lines(editor.doc()).into_iter().enumerate() {
         doc = doc.child(line_row(n, start, line, &[], &carets, editor, dark));
     }
@@ -350,18 +429,51 @@ pub fn line_row(
     editor: &SqlEditor,
     dark: bool,
 ) -> El {
-    line_row_with_style(index, start, line, spans, carets, editor, dark,
-        LineStyle { font: editor_font(), height: 18.0, caret_height: 16.0, ink: None, selection: None, find: None })
+    line_row_with_style(
+        index,
+        start,
+        line,
+        spans,
+        carets,
+        editor,
+        dark,
+        LineStyle {
+            font: editor_font(),
+            height: 18.0,
+            caret_height: 16.0,
+            ink: None,
+            selection: None,
+            find: None,
+        },
+    )
 }
 
 pub(crate) fn code_block_line_row(
-    index: usize, start: usize, line: &str, spans: &[Span], carets: &[(usize, bool)],
-    editor: &SqlEditor, dark: bool,
+    index: usize,
+    start: usize,
+    line: &str,
+    spans: &[Span],
+    carets: &[(usize, bool)],
+    editor: &SqlEditor,
+    dark: bool,
 ) -> El {
-    line_row_with_style(index, start, line, spans, carets, editor, dark, LineStyle {
-        font: editor_font().family(rune::tok::Family::SystemMono), height: 18.0,
-        caret_height: 16.0, ink: None, selection: None, find: None,
-    })
+    line_row_with_style(
+        index,
+        start,
+        line,
+        spans,
+        carets,
+        editor,
+        dark,
+        LineStyle {
+            font: editor_font().family(rune::tok::Family::SystemMono),
+            height: 18.0,
+            caret_height: 16.0,
+            ink: None,
+            selection: None,
+            find: None,
+        },
+    )
 }
 
 fn line_row_with_style(
@@ -392,7 +504,10 @@ fn line_row_with_style(
     let append = |mut row: El, from: usize, to: usize| {
         let mut edges = vec![from, to];
         for sel in selected {
-            for edge in [sel.from(), sel.to()].into_iter().filter_map(|edge| edge.checked_sub(start)) {
+            for edge in [sel.from(), sel.to()]
+                .into_iter()
+                .filter_map(|edge| edge.checked_sub(start))
+            {
                 if edge > from && edge < to && line.is_char_boundary(edge) {
                     edges.push(edge);
                 }
@@ -403,10 +518,15 @@ fn line_row_with_style(
         for pair in edges.windows(2) {
             let [a, b] = [pair[0], pair[1]];
             let mut fragment = slice_text(line, start, a, b, spans, style);
-            if selected.iter().any(|sel| sel.from() <= start + a && start + b <= sel.to()) {
-                fragment = fragment
-                    .key(format!("sql-selected-{index}-{a}"))
-                    .fill(style.selection.unwrap_or_else(|| palette::editor_selection_bg(dark)));
+            if selected
+                .iter()
+                .any(|sel| sel.from() <= start + a && start + b <= sel.to())
+            {
+                fragment = fragment.key(format!("sql-selected-{index}-{a}")).fill(
+                    style
+                        .selection
+                        .unwrap_or_else(|| palette::editor_selection_bg(dark)),
+                );
             }
             row = row.child(fragment);
         }
@@ -446,7 +566,14 @@ fn line_row_with_style(
     row
 }
 
-fn slice_text(line: &str, abs: usize, from: usize, to: usize, spans: &[Span], style: LineStyle<'_>) -> El {
+fn slice_text(
+    line: &str,
+    abs: usize,
+    from: usize,
+    to: usize,
+    spans: &[Span],
+    style: LineStyle<'_>,
+) -> El {
     let local: Vec<Span> = spans
         .iter()
         .filter_map(|span| clip_span(span, abs + from, abs + to, from))
@@ -461,7 +588,12 @@ fn slice_text(line: &str, abs: usize, from: usize, to: usize, spans: &[Span], st
     }
 }
 
-pub(super) fn clip_span(span: &Span, abs_from: usize, abs_to: usize, origin: usize) -> Option<Span> {
+pub(super) fn clip_span(
+    span: &Span,
+    abs_from: usize,
+    abs_to: usize,
+    origin: usize,
+) -> Option<Span> {
     let lo = (span.start as usize).max(abs_from);
     let hi = (span.end as usize).min(abs_to);
     if lo >= hi {
@@ -478,7 +610,11 @@ pub(super) fn clip_span(span: &Span, abs_from: usize, abs_to: usize, origin: usi
 pub(super) fn caret(main: bool, dark: bool, height: f32) -> El {
     let fill = palette::editor_caret_fill(main, dark);
     let bar = col().w(2.0).h(height).fill(fill);
-    if main { bar.key("sql-caret").ime_cursor() } else { bar }
+    if main {
+        bar.key("sql-caret").ime_cursor()
+    } else {
+        bar
+    }
 }
 
 /// Split a document into `(byte_offset, line)` pairs for row rendering.

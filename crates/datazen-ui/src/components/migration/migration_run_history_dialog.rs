@@ -55,6 +55,7 @@ pub struct MigrationRunRecord {
     pub conflict_count: u64,
     pub rollback_outcome: String,
     pub error_summary: Option<String>,
+    pub confirmed_data_rows: Vec<Option<u64>>,
 }
 
 /// React `rollbackDisplay(run)`: only a known Transfer outcome is localized
@@ -215,9 +216,15 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Mini)
             .icon(&icons::ICON_CLOCK)
-            .label_with(move |_, ink| text(label).font(rune::TextStyle::new(12.0, 600.0).lh(16.0)).color(ink))
+            .label_with(move |_, ink| {
+                text(label)
+                    .font(rune::TextStyle::new(12.0, 600.0).lh(16.0))
+                    .color(ink)
+            })
             .build(k)
-            .h(24.0).px(9.0).radius(9.0)
+            .h(24.0)
+            .px(9.0)
+            .radius(9.0)
             .key(TRIGGER_KEY);
         if let Some(on_open) = &self.on_open {
             let activated = Rc::clone(on_open);
@@ -410,6 +417,21 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                 .wrap(),
             );
 
+        detail = detail.children(run.confirmed_data_rows.iter().enumerate().filter_map(
+            |(index, rows)| {
+                rows.map(|rows| {
+                    text(format!(
+                        "#{} · {}: {rows}",
+                        index + 1,
+                        t("migration.verdict.committedRows")
+                    ))
+                    .key(format!("migration-run-data-boundary-{}", index + 1))
+                    .font(k.ty.text_small.lh(16.0))
+                    .color(k.c.text_base)
+                    .wrap()
+                })
+            },
+        ));
         detail = detail.child(self.rollback(k, run, &display));
 
         if let Some(profile) = &run.profile_id {

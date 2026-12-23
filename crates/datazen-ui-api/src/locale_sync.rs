@@ -97,13 +97,15 @@ pub fn start_locale_sync(
     let change_store = store.clone();
     let change_ports: Rc<RefCell<LocaleEnginePorts>> = Rc::new(RefCell::new(ports));
     let change_defer = defer;
-    let listener: LanguageListener = Rc::new(RefCell::new(move |next: String, previous: Option<String>| {
-        if Some(next.as_str()) == previous.as_deref() {
-            return;
-        }
-        let mut ports = change_ports.borrow_mut();
-        apply_language(&next, &change_store, &mut ports, &change_defer);
-    }));
+    let listener: LanguageListener = Rc::new(RefCell::new(
+        move |next: String, previous: Option<String>| {
+            if Some(next.as_str()) == previous.as_deref() {
+                return;
+            }
+            let mut ports = change_ports.borrow_mut();
+            apply_language(&next, &change_store, &mut ports, &change_defer);
+        },
+    ));
     store.subscribe(listener)
 }
 
@@ -119,7 +121,9 @@ mod tests {
         LocaleEnginePorts {
             is_builtin_locale: Rc::new(move |locale| builtins.contains(&locale.to_owned())),
             ensure_pack_messages: Rc::new(RefCell::new(|_: &str| Ok(()))),
-            set_locale: Rc::new(RefCell::new(move |locale: &str| set_log.borrow_mut().push(format!("set:{locale}")))),
+            set_locale: Rc::new(RefCell::new(move |locale: &str| {
+                set_log.borrow_mut().push(format!("set:{locale}"))
+            })),
         }
     }
 
@@ -166,7 +170,11 @@ mod tests {
         store.set_language(Some("pack-b".to_owned()));
         apply_language("pack-b", &store, &mut ports, &defer);
         drain(&queue);
-        assert_eq!(log.borrow().as_slice(), &["set:pack-b".to_owned()], "the stale pack-a switch is dropped");
+        assert_eq!(
+            log.borrow().as_slice(),
+            &["set:pack-b".to_owned()],
+            "the stale pack-a switch is dropped"
+        );
     }
 
     #[test]
@@ -175,7 +183,9 @@ mod tests {
         let store = SettingsLanguageStore::new(Some("en".to_owned()));
         let (queue, defer) = immediate();
         let mut ports = ports(&log, &["en"]);
-        ports.ensure_pack_messages = Rc::new(RefCell::new(|_: &str| Err::<(), String>("pack read failed".to_owned())));
+        ports.ensure_pack_messages = Rc::new(RefCell::new(|_: &str| {
+            Err::<(), String>("pack read failed".to_owned())
+        }));
         apply_language("pack-x", &store, &mut ports, &defer);
         drain(&queue);
         assert!(log.borrow().is_empty());
@@ -190,7 +200,10 @@ mod tests {
         let unsubscribe = start_locale_sync(&store, ports, defer);
         assert_eq!(log.borrow().as_slice(), &["set:en".to_owned()]);
         store.set_language(Some("zh".to_owned()));
-        assert_eq!(log.borrow().as_slice(), &["set:en".to_owned(), "set:zh".to_owned()]);
+        assert_eq!(
+            log.borrow().as_slice(),
+            &["set:en".to_owned(), "set:zh".to_owned()]
+        );
         unsubscribe();
         store.set_language(Some("en".to_owned()));
         assert_eq!(log.borrow().len(), 2, "no switch after unsubscribe");
@@ -215,7 +228,10 @@ mod tests {
         let mut ports = ports(&log, &["en", "zh"]);
         let _unsubscribe = start_locale_sync(&store, ports, defer);
         store.set_language(Some("zh".to_owned()));
-        assert_eq!(log.borrow().as_slice(), &["set:en".to_owned(), "set:zh".to_owned()]);
+        assert_eq!(
+            log.borrow().as_slice(),
+            &["set:en".to_owned(), "set:zh".to_owned()]
+        );
         let _ = queue;
     }
 
@@ -224,9 +240,13 @@ mod tests {
         let store = SettingsLanguageStore::new(None);
         let calls = Rc::new(Cell::new(0usize));
         let first_sink = calls.clone();
-        let first: LanguageListener = Rc::new(RefCell::new(move |_, _| first_sink.set(first_sink.get() + 1)));
+        let first: LanguageListener = Rc::new(RefCell::new(move |_, _| {
+            first_sink.set(first_sink.get() + 1)
+        }));
         let second_sink = calls.clone();
-        let second: LanguageListener = Rc::new(RefCell::new(move |_, _| second_sink.set(second_sink.get() + 1)));
+        let second: LanguageListener = Rc::new(RefCell::new(move |_, _| {
+            second_sink.set(second_sink.get() + 1)
+        }));
         let first_off = store.subscribe(first);
         let _second_off = store.subscribe(second);
         store.set_language(Some("zh".to_owned()));

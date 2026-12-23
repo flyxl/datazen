@@ -114,6 +114,7 @@ describe('MigrationJobVerdictPanel', () => {
     expect(screen.getByTestId('migration-job-verdict-status')).toHaveTextContent(
       'Outcome uncertain',
     );
+    expect(screen.getByTestId('migration-job-rows')).toHaveTextContent('Confirmed rows: 0');
     // The words "Completed" / "Partially applied" must not appear anywhere.
     expect(document.body.textContent).not.toContain('Completed');
     expect(document.body.textContent).not.toContain('Partially applied');
@@ -165,15 +166,21 @@ describe('MigrationJobVerdictPanel', () => {
     expect(screen.getByTestId('migration-job-uncertainty')).toHaveTextContent(
       'At least one committed boundary has no evidence, so it is reported as unverified.',
     );
-    expect(screen.getByTestId('migration-job-verdict')).toHaveAttribute('data-severity', 'uncertain');
+    expect(screen.getByTestId('migration-job-verdict')).toHaveAttribute(
+      'data-severity',
+      'uncertain',
+    );
   });
 
-  it('does not call an empty boundary list a gap when nothing was written', () => {
+  it('describes a cancellation by its commit evidence when a batch was attempted', () => {
     renderVerdict(
       { state: 'cancelled', effectOutcome: 'notStarted', cancelRequested: true, committedRows: 0 },
-      { progress: progress() },
+      { progress: progress({ read: 500, converted: 500, attempted: 500 }) },
     );
 
+    expect(screen.getByTestId('migration-job-cancel')).toHaveTextContent(
+      'Cancel was recorded, but no committed boundary is confirmed.',
+    );
     expect(screen.getByTestId('migration-job-boundaries-empty')).toHaveAttribute(
       'data-evidence-gap',
       'false',
@@ -195,10 +202,7 @@ describe('MigrationJobVerdictPanel', () => {
       {
         recoveryVerdict: 'reject',
         recoveryReason: 'target fingerprint drifted',
-        commitBoundaries: [
-          boundary('users', ['EVIDENCE_ROWS_COMMITTED']),
-          boundary('orders', []),
-        ],
+        commitBoundaries: [boundary('users', ['EVIDENCE_ROWS_COMMITTED']), boundary('orders', [])],
       },
     );
 
@@ -206,7 +210,10 @@ describe('MigrationJobVerdictPanel', () => {
     expect(screen.getByTestId('migration-job-recovery-reason')).toHaveTextContent(
       'target fingerprint drifted',
     );
-    expect(screen.getByTestId('migration-job-verdict')).toHaveAttribute('data-severity', 'uncertain');
+    expect(screen.getByTestId('migration-job-verdict')).toHaveAttribute(
+      'data-severity',
+      'uncertain',
+    );
   });
 
   it('explains the exact restart-before-dispatch receipt without requiring reconciliation', () => {

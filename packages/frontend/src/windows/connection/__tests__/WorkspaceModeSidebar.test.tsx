@@ -75,6 +75,31 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('WorkspaceModeSidebar hints', () => {
+  it('dismisses a collapsed hint on window blur and shows it again on pointer re-entry', () => {
+    render(<WorkspaceModeSidebar {...props} sidebarExpanded={false} />);
+    const workflows = screen.getByRole('button', { name: 'nav.workflow' });
+    fireEvent.pointerEnter(workflows, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('nav.workflow');
+    fireEvent.blur(window);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.pointerLeave(workflows);
+    fireEvent.pointerEnter(workflows, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('only exposes the custom hint on the collapsed rail', () => {
+    const { rerender } = render(<WorkspaceModeSidebar {...props} sidebarExpanded={false} />);
+    const workflows = screen.getByRole('button', { name: 'nav.workflow' });
+    fireEvent.pointerEnter(workflows, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    rerender(<WorkspaceModeSidebar {...props} sidebarExpanded />);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+});
+
 describe('WorkspaceModeSidebar update reminder', () => {
   it('keeps the reminder hidden until the store finds a newer version', () => {
     renderSidebar();

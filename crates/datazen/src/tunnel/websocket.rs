@@ -51,7 +51,6 @@ impl WebSocketTunnel {
         let task_cancel = cancel.clone();
 
         tracing::info!(
-            url = %url,
             local_port,
             remote = %format!("{remote_host}:{remote_port}"),
             mode = %mode,
@@ -77,7 +76,7 @@ impl WebSocketTunnel {
                 let mode = mode.clone();
                 let child_cancel = task_cancel.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = handle_client(
+                    if handle_client(
                         inbound,
                         &url,
                         auth_token.as_deref(),
@@ -90,8 +89,9 @@ impl WebSocketTunnel {
                         &child_cancel,
                     )
                     .await
+                    .is_err()
                     {
-                        tracing::error!(error = %e, "WebSocket tunnel stream failed");
+                        tracing::warn!("WebSocket tunnel stream failed");
                     }
                 });
             }
@@ -112,12 +112,24 @@ impl Drop for WebSocketTunnel {
     }
 }
 
-/// Validated tunnel config: non-empty URL plus lowercased mode
+/// Validated relay URL and lowercased mode
 /// (`datazen_v1` / `raw_binary`).
-fn validate_config(cfg: &WebSocketTunnelConfig) -> Result<String, DriverError> {
+pub fn validate_config(cfg: &WebSocketTunnelConfig) -> Result<String, DriverError> {
     if cfg.url.trim().is_empty() {
         return Err(DriverError::WebSocketTunnelError(
             "WebSocket tunnel URL is empty".into(),
+        ));
+    }
+    let url = url::Url::parse(&cfg.url)
+        .map_err(|_| DriverError::WebSocketTunnelError("Invalid WebSocket relay URL".into()))?;
+    if !matches!(url.scheme(), "ws" | "wss")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(DriverError::WebSocketTunnelError(
+            "Invalid WebSocket relay URL".into(),
         ));
     }
     let mode = cfg.mode.to_ascii_lowercase();

@@ -132,7 +132,10 @@ pub fn get_relative_time_parts(timestamp: f64, now: Option<f64>) -> Option<Relat
     let reference = resolve_now(now);
     let delta = reference - timestamp;
     if delta < MINUTE_MS {
-        Some(RelativeTimeParts { value: 0, unit: RelativeTimeUnit::Minute })
+        Some(RelativeTimeParts {
+            value: 0,
+            unit: RelativeTimeUnit::Minute,
+        })
     } else if delta < HOUR_MS {
         Some(RelativeTimeParts {
             value: -((delta / MINUTE_MS).floor() as i64),
@@ -183,7 +186,10 @@ const MONTHS_SHORT: [&str; 12] = [
 fn month_short(month: u32) -> &'static str {
     // `month` is 1..=12 by construction; a defensive `.get` keeps a future
     // edit of `civil_from_days` from panicking here.
-    MONTHS_SHORT.get((month - 1) as usize).copied().unwrap_or("")
+    MONTHS_SHORT
+        .get((month - 1) as usize)
+        .copied()
+        .unwrap_or("")
 }
 
 /// Howard Hinnant's `civil_from_days`: days since 1970-01-01 →
@@ -271,20 +277,35 @@ mod tests {
     #[test]
     fn returns_just_now_for_timestamps_in_the_future_clock_skew_tolerance() {
         assert_eq!(format_relative_time(NOW + 30_000.0, Some(NOW)), "just now");
-        assert_eq!(format_relative_time(NOW + 5.0 * MINUTE_MS, Some(NOW)), "just now");
+        assert_eq!(
+            format_relative_time(NOW + 5.0 * MINUTE_MS, Some(NOW)),
+            "just now"
+        );
     }
 
     #[test]
     fn formats_minutes_with_singular_and_plural() {
-        assert_eq!(format_relative_time(NOW - 60_000.0, Some(NOW)), "1 minute ago");
-        assert_eq!(format_relative_time(NOW - 2.0 * MINUTE_MS, Some(NOW)), "2 minutes ago");
-        assert_eq!(format_relative_time(NOW - 59.0 * MINUTE_MS, Some(NOW)), "59 minutes ago");
+        assert_eq!(
+            format_relative_time(NOW - 60_000.0, Some(NOW)),
+            "1 minute ago"
+        );
+        assert_eq!(
+            format_relative_time(NOW - 2.0 * MINUTE_MS, Some(NOW)),
+            "2 minutes ago"
+        );
+        assert_eq!(
+            format_relative_time(NOW - 59.0 * MINUTE_MS, Some(NOW)),
+            "59 minutes ago"
+        );
     }
 
     #[test]
     fn formats_hours_with_singular_and_plural() {
         assert_eq!(format_relative_time(NOW - HOUR_MS, Some(NOW)), "1 hour ago");
-        assert_eq!(format_relative_time(NOW - 5.0 * HOUR_MS, Some(NOW)), "5 hours ago");
+        assert_eq!(
+            format_relative_time(NOW - 5.0 * HOUR_MS, Some(NOW)),
+            "5 hours ago"
+        );
     }
 
     #[test]
@@ -292,10 +313,16 @@ mod tests {
         // [tester] The hour bucket's upper boundary was unpinned: the React
         // suite's largest formatted hour is 5. 23 hours is still the hour
         // bucket; the day cut is a full 24.
-        assert_eq!(format_relative_time(NOW - 23.0 * HOUR_MS, Some(NOW)), "23 hours ago");
+        assert_eq!(
+            format_relative_time(NOW - 23.0 * HOUR_MS, Some(NOW)),
+            "23 hours ago"
+        );
         assert_eq!(
             get_relative_time_parts(NOW - 23.0 * HOUR_MS, Some(NOW)),
-            Some(RelativeTimeParts { value: -23, unit: RelativeTimeUnit::Hour })
+            Some(RelativeTimeParts {
+                value: -23,
+                unit: RelativeTimeUnit::Hour
+            })
         );
     }
 
@@ -304,8 +331,14 @@ mod tests {
         // Intl.RelativeTimeFormat with numeric:'auto' renders -1 day as
         // "yesterday" — the mirror keeps that exact string.
         assert_eq!(format_relative_time(NOW - DAY_MS, Some(NOW)), "yesterday");
-        assert_eq!(format_relative_time(NOW - 6.0 * DAY_MS, Some(NOW)), "6 days ago");
-        assert_eq!(format_relative_time(NOW - 7.0 * DAY_MS, Some(NOW)), "7 days ago");
+        assert_eq!(
+            format_relative_time(NOW - 6.0 * DAY_MS, Some(NOW)),
+            "6 days ago"
+        );
+        assert_eq!(
+            format_relative_time(NOW - 7.0 * DAY_MS, Some(NOW)),
+            "7 days ago"
+        );
     }
 
     #[test]
@@ -330,7 +363,10 @@ mod tests {
             "Sep 4, 2026"
         );
         // The first whole day past the window.
-        assert_eq!(format_relative_time(NOW - 8.0 * DAY_MS, Some(NOW)), "Sep 3, 2026");
+        assert_eq!(
+            format_relative_time(NOW - 8.0 * DAY_MS, Some(NOW)),
+            "Sep 3, 2026"
+        );
     }
 
     #[test]
@@ -338,7 +374,10 @@ mod tests {
         // [tester] `civil_from_days`'s leap term was unpinned: every pinned
         // date (May/Sep 2026) is non-leap, where dropping the term changes
         // nothing. 2024-02-29T00:00:00Z is a leap day.
-        assert_eq!(format_relative_time(1_709_164_800_000.0, Some(NOW)), "Feb 29, 2024");
+        assert_eq!(
+            format_relative_time(1_709_164_800_000.0, Some(NOW)),
+            "Feb 29, 2024"
+        );
         // Day zero — the earliest civil day a valid timestamp can hit.
         // (`timestamp <= 0` returns "" first, so negative day counts are
         // unreachable by contract; `format_relative_time(-86_400_000.0)`
@@ -356,21 +395,33 @@ mod tests {
     fn splits_value_and_unit_for_intl_relative_time_format_consumers() {
         assert_eq!(
             get_relative_time_parts(NOW - 90_000.0, Some(NOW)),
-            Some(RelativeTimeParts { value: -1, unit: RelativeTimeUnit::Minute })
+            Some(RelativeTimeParts {
+                value: -1,
+                unit: RelativeTimeUnit::Minute
+            })
         );
         assert_eq!(
             get_relative_time_parts(NOW - 3.0 * HOUR_MS, Some(NOW)),
-            Some(RelativeTimeParts { value: -3, unit: RelativeTimeUnit::Hour })
+            Some(RelativeTimeParts {
+                value: -3,
+                unit: RelativeTimeUnit::Hour
+            })
         );
         assert_eq!(
             get_relative_time_parts(NOW - 2.0 * DAY_MS, Some(NOW)),
-            Some(RelativeTimeParts { value: -2, unit: RelativeTimeUnit::Day })
+            Some(RelativeTimeParts {
+                value: -2,
+                unit: RelativeTimeUnit::Day
+            })
         );
         // At or beyond the 7-day cutoff: signal fallback — the parts
         // themselves keep counting days; the caller decides.
         assert_eq!(
             get_relative_time_parts(NOW - 8.0 * DAY_MS, Some(NOW)),
-            Some(RelativeTimeParts { value: -8, unit: RelativeTimeUnit::Day })
+            Some(RelativeTimeParts {
+                value: -8,
+                unit: RelativeTimeUnit::Day
+            })
         );
     }
 
@@ -390,11 +441,17 @@ mod tests {
     fn get_relative_time_parts_snaps_sub_minute_deltas_to_the_zero_minute_bucket() {
         assert_eq!(
             get_relative_time_parts(NOW - 5_000.0, Some(NOW)),
-            Some(RelativeTimeParts { value: 0, unit: RelativeTimeUnit::Minute })
+            Some(RelativeTimeParts {
+                value: 0,
+                unit: RelativeTimeUnit::Minute
+            })
         );
         assert_eq!(
             get_relative_time_parts(NOW + 30_000.0, Some(NOW)),
-            Some(RelativeTimeParts { value: 0, unit: RelativeTimeUnit::Minute })
+            Some(RelativeTimeParts {
+                value: 0,
+                unit: RelativeTimeUnit::Minute
+            })
         );
     }
 

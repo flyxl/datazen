@@ -34,8 +34,11 @@ pub const DEFAULT_HTTP_PROXY_PORT: &str = "8080";
 pub const DEFAULT_TUNNEL_TIMEOUT: &str = "30";
 
 /// `SAVED_TUNNEL_KINDS`, in declaration order.
-pub const SAVED_TUNNEL_KINDS: [SavedTunnelKind; 3] =
-    [SavedTunnelKind::Ssh, SavedTunnelKind::HttpProxy, SavedTunnelKind::WebSocket];
+pub const SAVED_TUNNEL_KINDS: [SavedTunnelKind; 3] = [
+    SavedTunnelKind::Ssh,
+    SavedTunnelKind::HttpProxy,
+    SavedTunnelKind::WebSocket,
+];
 
 /// The kind label's i18n key.
 pub fn tunnel_kind_label_key(kind: SavedTunnelKind) -> &'static str {
@@ -503,35 +506,62 @@ mod tests {
         let mut draft = empty_tunnel_draft();
         draft.name = "Bastion".to_owned();
         // SSH: host → port → username → the jump triple.
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshHost));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::SshHost)
+        );
         draft.ssh.host = "bastion.example.com".to_owned();
         draft.ssh.port = "nope".to_owned();
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshPort));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::SshPort)
+        );
         draft.ssh.port = "22".to_owned();
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshUsername));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::SshUsername)
+        );
         draft.ssh.username = "ops".to_owned();
         assert_eq!(tunnel_draft_problem(&draft), None, "a valid ssh draft");
         // The jump requirements only while enabled.
         draft.ssh.jump.enabled = true;
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshJumpHost));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::SshJumpHost)
+        );
         draft.ssh.jump.host = "jump".to_owned();
         draft.ssh.jump.port = "bad".to_owned();
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshJumpPort));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::SshJumpPort)
+        );
         draft.ssh.jump.port = "2222".to_owned();
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshJumpUsername));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::SshJumpUsername)
+        );
         draft.ssh.jump.username = "ops".to_owned();
         assert_eq!(tunnel_draft_problem(&draft), None);
         // httpProxy: host → port.
         draft.kind = SavedTunnelKind::HttpProxy;
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::HttpProxyHost));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::HttpProxyHost)
+        );
         draft.http_proxy.host = "proxy".to_owned();
         draft.http_proxy.port = "0".to_owned();
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::HttpProxyPort));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::HttpProxyPort)
+        );
         draft.http_proxy.port = "8080".to_owned();
         assert_eq!(tunnel_draft_problem(&draft), None);
         // websocket: the url only.
         draft.kind = SavedTunnelKind::WebSocket;
-        assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::WsUrl));
+        assert_eq!(
+            tunnel_draft_problem(&draft),
+            Some(TunnelDraftProblem::WsUrl)
+        );
         draft.websocket.url = "wss://relay".to_owned();
         assert_eq!(tunnel_draft_problem(&draft), None);
         assert!(is_tunnel_draft_valid(&draft));
@@ -539,12 +569,18 @@ mod tests {
 
     #[test]
     fn the_message_keys_are_the_react_table() {
-        assert_eq!(TunnelDraftProblem::Name.message_key(), "settings.tunnels.validation.name");
+        assert_eq!(
+            TunnelDraftProblem::Name.message_key(),
+            "settings.tunnels.validation.name"
+        );
         assert_eq!(
             TunnelDraftProblem::SshJumpPort.message_key(),
             "settings.tunnels.validation.sshJumpPort"
         );
-        assert_eq!(TunnelDraftProblem::WsUrl.message_key(), "settings.tunnels.validation.wsUrl");
+        assert_eq!(
+            TunnelDraftProblem::WsUrl.message_key(),
+            "settings.tunnels.validation.wsUrl"
+        );
     }
 
     fn valid_ssh_draft() -> TunnelDraft {
@@ -575,7 +611,10 @@ mod tests {
         // The private-key auth keeps the key + passphrase and drops
         // the password.
         assert_eq!(ssh.password, None);
-        assert_eq!(ssh.private_key_path.as_deref(), Some("/home/ops/id_ed25519"));
+        assert_eq!(
+            ssh.private_key_path.as_deref(),
+            Some("/home/ops/id_ed25519")
+        );
         assert_eq!(ssh.passphrase.as_deref(), Some("secret"));
         assert!(ssh.jump.is_none(), "the disabled jump emits nothing");
         assert!(tunnel.http_proxy.is_none());

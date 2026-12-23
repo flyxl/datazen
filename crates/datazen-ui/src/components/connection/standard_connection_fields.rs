@@ -111,11 +111,22 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         let k = kit(dark);
         let invalid = !error.is_empty();
         let mut input = TextField::new(key, edit)
-            .height(if self.onboarding_width.is_some() { 40.0 } else { 32.0 })
+            .height(if self.onboarding_width.is_some() {
+                40.0
+            } else {
+                32.0
+            })
             .pad_x(10.0)
             .radius(k.radius.sm)
             .fill(k.c.surface_base)
-            .border(1.0, if invalid { k.c.danger.border } else { k.c.border_base });
+            .border(
+                1.0,
+                if invalid {
+                    k.c.danger.border
+                } else {
+                    k.c.border_base
+                },
+            );
         if let Some(ph) = placeholder {
             input = input.placeholder(ph);
         }
@@ -128,14 +139,20 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         } else {
             input = input.disabled(true);
         }
-        let mut block = col().key(format!("{key}-block")).grow(1.0).min_w(210.0).gap(4.0);
+        let mut block = col()
+            .key(format!("{key}-block"))
+            .grow(1.0)
+            .min_w(210.0)
+            .gap(4.0);
         if let Some(w) = self.onboarding_width {
             // Width supplied by the onboarding pane, not desktop width. The
             // centered form leaves 48px of inner padding, 2px border.
             let pane = w - (w * 0.43).clamp(110.0, 220.0) - 59.0;
             if pane >= 214.0 && key != "new-conn-database" {
                 block = block.min_w((pane - 12.0) / 2.0).gap(2.0);
-            } else { block = block.min_w(pane.max(0.0)).gap(2.0); }
+            } else {
+                block = block.min_w(pane.max(0.0)).gap(2.0);
+            }
         }
         block = block.child(
             Label::new(format!("{key}-label"), self.label_for(key))

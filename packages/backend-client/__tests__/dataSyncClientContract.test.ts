@@ -425,6 +425,26 @@ runContractTable([
   },
 ]);
 
+describe('Data Sync job wire normalization', () => {
+  it('normalizes ISO job timestamps before exposing the durable job list', async () => {
+    const fake = createFakeTransport();
+    const createdAt = '2026-12-18T10:00:00.000Z';
+    const updatedAt = '2026-12-18T10:00:05.000Z';
+    fake.responses.set('listDataSyncJobs', [
+      {
+        ...jobDetails,
+        job: { ...jobView, createdAt, updatedAt },
+      },
+    ]);
+    const client = createDataSyncMethods(fake.transport, createBackendGuard('desktop', {}));
+
+    const [details] = await client.listDataSyncJobs();
+
+    expect(details?.job.createdAt).toBe(Date.parse(createdAt));
+    expect(details?.job.updatedAt).toBe(Date.parse(updatedAt));
+  });
+});
+
 describe('dataSync domain optional-argument defaults', () => {
   it('listMigrationRuns without arguments sends the empty bag (no filter, no paging)', async () => {
     const fake = createFakeTransport();

@@ -21,6 +21,7 @@ use std::{
 pub mod backup_gateway;
 pub mod ports;
 pub mod restore_gateway;
+pub mod restore_input;
 pub mod restore_job;
 
 pub use backup_gateway::backup_to_path;

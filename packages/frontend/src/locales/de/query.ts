@@ -621,6 +621,7 @@ const pack = {
     'Die gefilterte Exportanweisung konnte nicht erstellt werden; Die Seite oder die gesamte Tabelle bleiben verfügbar.',
   'export.selectColumns': 'Spalten auswählen',
   'export.willExport': 'Exportiert {rows} Zeilen und {cols} Spalten',
+  'export.willExportAllRows': 'Exportiert alle Zeilen und {cols} Spalten',
   'export.formatAs': 'als',
   'export.exporting': 'Exportieren…',
   'export.export': 'Exportieren',

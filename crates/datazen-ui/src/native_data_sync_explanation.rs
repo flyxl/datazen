@@ -21,8 +21,18 @@ impl Explanation {
 }
 
 impl AppState {
+    pub(crate) fn sync_explanation_comparison(
+        &self,
+    ) -> Option<&datazen_ui_api::native_data_sync::Comparison> {
+        let form = &self.native_transfer.formal_sync;
+        if self.native_transfer.step == crate::native_transfer_state::MigrationStep::Result {
+            return form.result.as_ref()?.remaining.as_ref();
+        }
+        form.comparison.as_ref()
+    }
+
     pub(crate) fn begin_data_sync_explanation(&mut self, opener: &'static str) {
-        let Some(comparison) = self.native_transfer.formal_sync.comparison.as_ref() else {
+        let Some(comparison) = self.sync_explanation_comparison() else {
             return;
         };
         let mut summary = Summary {

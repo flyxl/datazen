@@ -1,7 +1,9 @@
 use super::*;
 
 fn ctx(text: &str) -> CompletionContextInput {
-    CompletionContextInput { text_before_cursor: text.to_owned() }
+    CompletionContextInput {
+        text_before_cursor: text.to_owned(),
+    }
 }
 
 fn direct(options: Vec<CompletionOption>) -> CompletionOutcome {
@@ -34,15 +36,24 @@ fn last_keyword_ignores_strings_and_comments() {
     assert!(sql[..found.1].to_lowercase().ends_with("where"));
     assert_eq!(last_bare_sql_keyword(sql).as_deref(), Some("where"));
     assert_eq!(last_bare_sql_keyword("  123 ; "), None);
-    assert_eq!(last_bare_sql_keyword("SELECT 'unterminated FROM").as_deref(), Some("select"));
+    assert_eq!(
+        last_bare_sql_keyword("SELECT 'unterminated FROM").as_deref(),
+        Some("select")
+    );
 }
 
 #[test]
 fn table_context_detection() {
     assert!(is_table_context(" users"));
     assert!(is_table_context(" "));
-    assert!(!is_table_context(" users "), "a space after the name means the table is done");
-    assert!(!is_table_context("users u"), "a second identifier is an alias");
+    assert!(
+        !is_table_context(" users "),
+        "a space after the name means the table is done"
+    );
+    assert!(
+        !is_table_context("users u"),
+        "a second identifier is an alias"
+    );
     assert!(is_table_context(" a, b"), "the last comma segment wins");
     assert!(is_table_context(" public . users"));
 }
@@ -52,8 +63,14 @@ fn qualifier_parts_are_strict_about_the_trailing_dot() {
     assert!(extract_qualifier_parts("").is_empty());
     assert!(extract_qualifier_parts("SELECT a.b FROM t WHERE x").is_empty());
     assert_eq!(extract_qualifier_parts("eo."), vec!["eo"]);
-    assert_eq!(extract_qualifier_parts("schema.table."), vec!["schema", "table"]);
-    assert_eq!(extract_qualifier_parts("\"My Schema\".t."), vec!["My Schema", "t"]);
+    assert_eq!(
+        extract_qualifier_parts("schema.table."),
+        vec!["schema", "table"]
+    );
+    assert_eq!(
+        extract_qualifier_parts("\"My Schema\".t."),
+        vec!["My Schema", "t"]
+    );
     assert_eq!(extract_qualifier_parts("`db`.`tbl`."), vec!["db", "tbl"]);
     assert_eq!(extract_qualifier_parts("[db].[tbl]."), vec!["db", "tbl"]);
 }
@@ -61,19 +78,40 @@ fn qualifier_parts_are_strict_about_the_trailing_dot() {
 #[test]
 fn completion_kind_infers_from_the_statement() {
     assert_eq!(infer_sql_completion_kind("eo."), SqlCompletionKind::Any);
-    assert_eq!(infer_sql_completion_kind("INSERT INTO t ("), SqlCompletionKind::Column);
-    assert_eq!(infer_sql_completion_kind("SELECT * FROM "), SqlCompletionKind::Table);
-    assert_eq!(infer_sql_completion_kind("SELECT * FROM users "), SqlCompletionKind::Any);
-    assert_eq!(infer_sql_completion_kind("SELECT a WHERE "), SqlCompletionKind::Column);
-    assert_eq!(infer_sql_completion_kind("SELECT 1; UPDATE "), SqlCompletionKind::Table);
+    assert_eq!(
+        infer_sql_completion_kind("INSERT INTO t ("),
+        SqlCompletionKind::Column
+    );
+    assert_eq!(
+        infer_sql_completion_kind("SELECT * FROM "),
+        SqlCompletionKind::Table
+    );
+    assert_eq!(
+        infer_sql_completion_kind("SELECT * FROM users "),
+        SqlCompletionKind::Any
+    );
+    assert_eq!(
+        infer_sql_completion_kind("SELECT a WHERE "),
+        SqlCompletionKind::Column
+    );
+    assert_eq!(
+        infer_sql_completion_kind("SELECT 1; UPDATE "),
+        SqlCompletionKind::Table
+    );
     assert_eq!(infer_sql_completion_kind("garbage"), SqlCompletionKind::Any);
 }
 
 #[test]
 fn alias_dot_context_distinguishes_unique_and_qualified() {
-    assert_eq!(detect_alias_dot_context("SELECT * FROM t WHERE x"), ("none", String::new()));
+    assert_eq!(
+        detect_alias_dot_context("SELECT * FROM t WHERE x"),
+        ("none", String::new())
+    );
     assert_eq!(detect_alias_dot_context("eo."), ("unique", "eo".to_owned()));
-    assert_eq!(detect_alias_dot_context("schema.table."), ("none", "schema.table".to_owned()));
+    assert_eq!(
+        detect_alias_dot_context("schema.table."),
+        ("none", "schema.table".to_owned())
+    );
 }
 
 #[test]
@@ -84,13 +122,22 @@ fn completion_options_are_filtered_with_boosts() {
         CompletionOption::new("kept", Some("property"), Some(2.0)),
     ];
     let columns = filter_completions_by_kind(&options, SqlCompletionKind::Column);
-    assert_eq!(columns.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["id", "kept"]);
+    assert_eq!(
+        columns.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(),
+        vec!["id", "kept"]
+    );
     assert_eq!(columns[0].boost, Some(5.0));
     assert_eq!(columns[1].boost, Some(2.0));
     let tables = filter_completions_by_kind(&options, SqlCompletionKind::Table);
-    assert_eq!(tables.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["users"]);
+    assert_eq!(
+        tables.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(),
+        vec!["users"]
+    );
     assert_eq!(tables[0].boost, Some(10.0));
-    assert_eq!(filter_completions_by_kind(&options, SqlCompletionKind::Any), options);
+    assert_eq!(
+        filter_completions_by_kind(&options, SqlCompletionKind::Any),
+        options
+    );
 }
 
 #[test]
@@ -102,11 +149,20 @@ fn keyword_options_are_filtered_and_deboosted() {
         CompletionOption::new("where", None, None),
     ];
     let table = filter_keywords_by_kind(&options, SqlCompletionKind::Table);
-    assert_eq!(table.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["SELECT"]);
+    assert_eq!(
+        table.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(),
+        vec!["SELECT"]
+    );
     assert_eq!(table[0].boost, Some(-2.0));
     let columns = filter_keywords_by_kind(&options, SqlCompletionKind::Column);
-    assert_eq!(columns.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["SELECT", "FROM", "where"]);
-    assert_eq!(filter_keywords_by_kind(&options, SqlCompletionKind::Any), options);
+    assert_eq!(
+        columns.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(),
+        vec!["SELECT", "FROM", "where"]
+    );
+    assert_eq!(
+        filter_keywords_by_kind(&options, SqlCompletionKind::Any),
+        options
+    );
 }
 
 #[test]
@@ -118,9 +174,20 @@ fn contextual_keyword_source_suppresses_alias_dot_and_filters() {
         ])
     });
     let wrapped = contextual_keyword_completion(source);
-    assert_eq!(resolve(wrapped(&ctx("eo."))), None, "alias dot never suggests keywords");
+    assert_eq!(
+        resolve(wrapped(&ctx("eo."))),
+        None,
+        "alias dot never suggests keywords"
+    );
     let result = resolve(wrapped(&ctx("SELECT * FROM "))).expect("result");
-    assert_eq!(result.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["SELECT"]);
+    assert_eq!(
+        result
+            .options
+            .iter()
+            .map(|o| o.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["SELECT"]
+    );
     assert_eq!(result.options[0].boost, Some(-2.0));
 }
 
@@ -140,7 +207,14 @@ fn contextual_keyword_source_handles_null_and_deferred() {
     });
     let wrapped = contextual_keyword_completion(deferred);
     let result = resolve(wrapped(&ctx("SELECT a WHERE "))).expect("result");
-    assert_eq!(result.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["where"]);
+    assert_eq!(
+        result
+            .options
+            .iter()
+            .map(|o| o.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["where"]
+    );
 }
 
 #[test]
@@ -152,12 +226,30 @@ fn contextual_schema_source_uses_the_injected_inner_and_alias_rule() {
         ])
     });
     let wrapped = contextual_schema_completion(inner);
-    assert_eq!(resolve(wrapped(&ctx("eo."))), None, "alias dot is left to the semantic source");
+    assert_eq!(
+        resolve(wrapped(&ctx("eo."))),
+        None,
+        "alias dot is left to the semantic source"
+    );
     let result = resolve(wrapped(&ctx("SELECT * FROM "))).expect("result");
-    assert_eq!(result.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["users"]);
+    assert_eq!(
+        result
+            .options
+            .iter()
+            .map(|o| o.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["users"]
+    );
     assert_eq!(result.options[0].boost, Some(10.0));
     let result = resolve(wrapped(&ctx("SELECT id FROM t WHERE "))).expect("result");
-    assert_eq!(result.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), vec!["id"]);
+    assert_eq!(
+        result
+            .options
+            .iter()
+            .map(|o| o.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["id"]
+    );
     assert_eq!(result.options[0].boost, Some(5.0));
 }
 

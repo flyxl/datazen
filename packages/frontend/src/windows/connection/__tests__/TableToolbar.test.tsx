@@ -2,11 +2,8 @@
  * Permanent guard for the extraction of the panel toolbar out of `TableView`
  * (DB-06 track, GC budget).
  *
- * The golden file is the **pre-split** markup: it was captured from a verbatim
- * copy of `TableView` at commit 78197e830 (the temporary probe rendered the old
- * and the new component with the same props and compared the DOM byte for
- * byte — all ten scenarios came out `identical: true`). The probe is deleted;
- * this file is what keeps the conclusion alive.
+ * The golden started as the pre-split toolbar markup and now pins its
+ * responsive classes along with the E2E anchors and quick-filter structure.
  *
  * A byte-exact comparison is deliberate: the toolbar carries the E2E
  * `data-testid` anchors (`table-data-refresh`, `table-insert-row`,
@@ -27,10 +24,7 @@ vi.mock('../../../components/ai/NlFilterInput', () => ({
   NlFilterInput: () => <div data-testid="mock-nl-filter" />,
 }));
 
-const GOLDEN = readFileSync(
-  resolve(__dirname, '__fixtures__/table-toolbar.golden.html'),
-  'utf-8',
-);
+const GOLDEN = readFileSync(resolve(__dirname, '__fixtures__/table-toolbar.golden.html'), 'utf-8');
 
 const COLUMNS = [
   { name: 'id', dataType: 'int', nullable: false, isPrimaryKey: true },
@@ -63,9 +57,7 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof TableToolb
 }
 
 function typeQuickFilter(container: HTMLElement, text: string) {
-  const input = container.querySelector(
-    '[data-testid="table-quick-filter"]',
-  ) as HTMLInputElement;
+  const input = container.querySelector('[data-testid="table-quick-filter"]') as HTMLInputElement;
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: 'Enter' });
 }
@@ -73,13 +65,11 @@ function typeQuickFilter(container: HTMLElement, text: string) {
 afterEach(cleanup);
 
 describe('TableToolbar', () => {
-  it('renders the pre-split toolbar markup byte for byte', () => {
+  it('renders the responsive toolbar markup byte for byte', () => {
     const { container } = renderToolbar();
     // An unparsable quick filter puts the error strip right after the toolbar —
     // the golden covers that strip as well, so the comparison has to reproduce it.
-    const quick = container.querySelector(
-      '[data-testid="table-quick-filter"]',
-    ) as HTMLInputElement;
+    const quick = container.querySelector('[data-testid="table-quick-filter"]') as HTMLInputElement;
     fireEvent.change(quick, { target: { value: 'id ===' } });
     fireEvent.keyDown(quick, { key: 'Enter' });
 
@@ -132,9 +122,7 @@ describe('TableToolbar', () => {
   it('applies a quick filter that mixes AND and OR with a connector per condition', () => {
     const onSetFilters = vi.fn();
     const { container } = renderToolbar({ onSetFilters });
-    const quick = container.querySelector(
-      '[data-testid="table-quick-filter"]',
-    ) as HTMLInputElement;
+    const quick = container.querySelector('[data-testid="table-quick-filter"]') as HTMLInputElement;
 
     fireEvent.change(quick, { target: { value: "id = 1 OR name = 'a' AND id > 0" } });
     fireEvent.keyDown(quick, { key: 'Enter' });
@@ -147,20 +135,14 @@ describe('TableToolbar', () => {
     expect(conditions.map((entry) => entry.column)).toEqual(['id', 'name', 'id']);
     // The connector belongs to the condition it joins to the previous one;
     // the first condition has no predecessor.
-    expect(conditions.map((entry) => entry.connector)).toEqual([
-      undefined,
-      'or',
-      'and',
-    ]);
+    expect(conditions.map((entry) => entry.connector)).toEqual([undefined, 'or', 'and']);
     expect(logic).toBe('or');
   });
 
   it('refuses a quick filter whose parentheses group a different operator', () => {
     const onSetFilters = vi.fn();
     const { container } = renderToolbar({ onSetFilters });
-    const quick = container.querySelector(
-      '[data-testid="table-quick-filter"]',
-    ) as HTMLInputElement;
+    const quick = container.querySelector('[data-testid="table-quick-filter"]') as HTMLInputElement;
 
     fireEvent.change(quick, { target: { value: "id = 1 AND (name = 'a' OR id > 0)" } });
     fireEvent.keyDown(quick, { key: 'Enter' });
@@ -174,9 +156,7 @@ describe('TableToolbar', () => {
   it('clears the filters when the quick filter is emptied', () => {
     const onClearFilters = vi.fn();
     const { container } = renderToolbar({ onClearFilters });
-    const quick = container.querySelector(
-      '[data-testid="table-quick-filter"]',
-    ) as HTMLInputElement;
+    const quick = container.querySelector('[data-testid="table-quick-filter"]') as HTMLInputElement;
 
     fireEvent.change(quick, { target: { value: '   ' } });
     fireEvent.keyDown(quick, { key: 'Enter' });
@@ -196,11 +176,7 @@ describe('TableToolbar', () => {
       string,
     ];
     expect(conditions.map((entry) => entry.column)).toEqual(['id', 'name', 'id']);
-    expect(conditions.map((entry) => entry.connector)).toEqual([
-      undefined,
-      'and',
-      'or',
-    ]);
+    expect(conditions.map((entry) => entry.connector)).toEqual([undefined, 'and', 'or']);
     expect(logic).toBe('and');
   });
 

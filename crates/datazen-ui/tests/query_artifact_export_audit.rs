@@ -56,7 +56,7 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
             |s: &Scene| &s.state,
             |s: &mut Scene| s.state.begin_export(),
         )
-        .on_export(|s: &mut Scene, id| s.exports.push(id))
+        .on_export(|s: &mut Scene, id, _tx| s.exports.push(id))
         .build(scene, scene.dark),
     )
 }

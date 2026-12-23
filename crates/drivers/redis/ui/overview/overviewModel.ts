@@ -66,7 +66,7 @@ export interface OverviewSlowlogEntry {
 /**
  * Flat `field → value` map over every INFO section. First occurrence wins, which
  * matches Redis' own field uniqueness within a `INFO` reply and lets callers look
- * up `redis_version` / `mode` without hard-coding section names.
+ * up `redis_version` / `redis_mode` without hard-coding section names.
  */
 export function flattenInfoFields(sections: InfoSection[]): Record<string, string> {
   const fields: Record<string, string> = {};
@@ -88,6 +88,10 @@ function rawField(fields: Record<string, string>, key: string): string | null {
   if (value === undefined) return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function redisModeField(fields: Record<string, string>): string | null {
+  return rawField(fields, 'redis_mode') ?? rawField(fields, 'mode');
 }
 
 function numField(fields: Record<string, string>, key: string): number | null {
@@ -192,8 +196,9 @@ function serverRow(
  * 单节点值在多节点拓扑下易误导，概览页应展示拓扑健康指标。
  */
 export function buildServerRows(fields: Record<string, string>): ServerOverviewRow[] {
-  const mode = (rawField(fields, 'mode') ?? 'standalone').toLowerCase();
-  const modeKey = modeValueKey(rawField(fields, 'mode'));
+  const reportedMode = redisModeField(fields);
+  const mode = (reportedMode ?? 'standalone').toLowerCase();
+  const modeKey = modeValueKey(reportedMode);
   const arch = numField(fields, 'arch_bits');
   const uptime = numField(fields, 'uptime_in_days');
   const connected = numField(fields, 'connected_clients');
@@ -203,7 +208,7 @@ export function buildServerRows(fields: Record<string, string>): ServerOverviewR
   const versionRow = serverRow('version', rawField(fields, 'redis_version'));
   const modeRow_ = modeKey
     ? serverRow('mode', modeKey, { valueIsKey: true })
-    : serverRow('mode', rawField(fields, 'mode'));
+    : serverRow('mode', reportedMode);
   const archRow = serverRow('arch', arch === null ? null : String(arch), {
     unitKey: 'redis.overview.unit.bits',
   });
@@ -435,7 +440,7 @@ export function buildBannerPills(
   const used = memory.usedHuman ?? (memory.usedBytes === null ? null : String(memory.usedBytes));
   return [
     { id: 'version', value: rawField(fields, 'redis_version'), monitorTarget: 'info' },
-    { id: 'mode', value: rawField(fields, 'mode'), monitorTarget: 'info' },
+    { id: 'mode', value: redisModeField(fields), monitorTarget: 'info' },
     { id: 'usedMemory', value: used, monitorTarget: 'memory' },
   ];
 }

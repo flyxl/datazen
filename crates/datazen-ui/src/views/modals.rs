@@ -23,8 +23,47 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 /// window keeps its plain layout.
 pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
+    if let Some(request) = state.wapp_session_approval.as_ref() {
+        super::wapps::session_approval_dialog::view(
+            request,
+            state.wapp_session_approval_epoch,
+            dark,
+        )
+        .build(&kit(dark), &mut layer);
+        return layer;
+    }
+    if crate::native_create_user::active(state) {
+        crate::native_create_user::mount(state, dark, &mut layer);
+        return layer;
+    }
+    if crate::native_drop_database::active(state) {
+        crate::native_drop_database::mount(state, dark, &mut layer);
+        return layer;
+    }
+    if crate::native_drop_relation::active(state) {
+        crate::native_drop_relation::mount(state, dark, &mut layer);
+        return layer;
+    }
+    if crate::native_truncate_table::active(state) {
+        crate::native_truncate_table::mount(state, dark, &mut layer);
+        return layer;
+    }
+    if crate::native_drop_schema::active(state) {
+        crate::native_drop_schema::mount(state, dark, &mut layer);
+        return layer;
+    }
+    if crate::native_admin_create::active(state) {
+        crate::native_admin_create::mount(state, dark, &mut layer);
+        return layer;
+    }
     if super::navigator::native_batch_export::single::active(state) {
         super::navigator::native_batch_export::single::mount(state, dark, &mut layer);
+        return layer;
+    }
+    if super::structure::mount_column_review(state, dark, &mut layer) {
+        return layer;
+    }
+    if state.mount_native_row_deletion(dark, &mut layer) {
         return layer;
     }
     if state.table_commit_confirmation_active() {
@@ -37,29 +76,52 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     }
     let attach_open = super::dashboard::native_attach::active(state);
     let mut workflow_panel = false;
+    let mut connection_overlays = Vec::new();
     let dialog = if state.connection_dialog_open {
-        Some(connection_dialog(state, theme, dark))
+        Some(connection_dialog(
+            state,
+            theme,
+            dark,
+            &mut connection_overlays,
+        ))
     } else if let Some(draft) = &state.connection_rename {
-        let mut body = col().gap(8.0)
-            .child(text("Connection name"))
-            .child(crate::ui::field::TextField::new("connection-rename-name", &draft.name)
-                .height(36.0).w_full()
-                .on_edit(|state: &mut AppState| &mut state.connection_rename.as_mut()
-                    .expect("the Rename field is mounted only for its draft").name)
-                .build(dark));
+        let mut body = col().gap(8.0).child(text("Connection name")).child(
+            crate::ui::field::TextField::new("connection-rename-name", &draft.name)
+                .height(36.0)
+                .w_full()
+                .on_edit(|state: &mut AppState| {
+                    &mut state
+                        .connection_rename
+                        .as_mut()
+                        .expect("the Rename field is mounted only for its draft")
+                        .name
+                })
+                .build(dark),
+        );
         if let Some(error) = &draft.error {
             body = body.child(text(error.clone()).key("connection-rename-error"));
         }
         let mut dialog = Dialog::new("connection-rename-dialog", "Rename connection")
-            .open(true).width(480.0).fit().child(body)
-            .footer(Button::new(t("common.cancel")).variant(ButtonVariant::Ghost)
-                .on_press(AppState::cancel_connection_rename).build(kit(dark))
-                .key("connection-rename-cancel"))
+            .open(true)
+            .width(480.0)
+            .fit()
+            .child(body)
+            .footer(
+                Button::new(t("common.cancel"))
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(AppState::cancel_connection_rename)
+                    .build(kit(dark))
+                    .key("connection-rename-cancel"),
+            )
             .on_close(AppState::cancel_connection_rename);
         if draft.can_save() {
-            dialog = dialog.footer(Button::new("Rename").variant(ButtonVariant::Contrast)
-                .on_press(AppState::save_connection_rename).build(kit(dark))
-                .key("connection-rename-save"));
+            dialog = dialog.footer(
+                Button::new("Rename")
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(AppState::save_connection_rename)
+                    .build(kit(dark))
+                    .key("connection-rename-save"),
+            );
         }
         Some(dialog)
     } else if let Some(delete) = super::navigation::saved_delete::dialog(state, dark) {
@@ -98,6 +160,10 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
             let mut sqlite_panel = base.clone();
             sqlite_panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
             dialog.build(&sqlite_panel, &mut layer);
+        } else if super::navigation::saved_delete::blocks_keys(state) {
+            let mut panel = base.clone();
+            panel.c.bg_base = base.c.layer_02;
+            dialog.build(&panel, &mut layer);
         } else if workflow_panel {
             let mut panel = base.clone();
             panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
@@ -105,6 +171,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         } else {
             dialog.build(base, &mut layer);
         }
+        layer.extend(connection_overlays);
     } else if super::native_table_import::active(state) {
         super::native_table_import::mount(state, dark, &mut layer);
     } else if super::navigator::folder_live::blocks_keys(state) {
@@ -126,6 +193,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigation::object_structure::mount(state, dark, &mut layer);
         super::navigator::native_objects::mount_menu(state, dark, &mut layer);
         super::navigator::native_monitor::mount(state, dark, &mut layer);
+        super::navigator::native_objects::privileges::mount(state, dark, &mut layer);
+        super::navigator::native_objects::document::mount(state, dark, &mut layer);
         super::navigator::native_batch_export::mount(state, dark, &mut layer);
         crate::data_grid::native_export::mount(state, dark, &mut layer);
         crate::app::query_favorite::mount(state, dark, &mut layer);
@@ -191,7 +260,9 @@ fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
 const WORKFLOW_CONFIRM_CANCEL: &str = "workflow-confirm-dialog-cancel";
 const WORKFLOW_CONFIRM_SUBMIT: &str = "workflow-confirm-dialog-confirm";
 
-fn history_clear_surface(state: &AppState) -> Option<&super::workflow::compact_history::HistorySurface> {
+fn history_clear_surface(
+    state: &AppState,
+) -> Option<&super::workflow::compact_history::HistorySurface> {
     use crate::views::workflow_page::WorkflowConfirmKind;
 
     match &state.workflow_confirm_request.as_ref()?.kind {
@@ -205,7 +276,12 @@ fn owns_workflow_history_clear(state: &AppState, epoch: u64) -> bool {
         && history_clear_surface(state).is_some_and(|surface| surface.is_current(state))
 }
 
-fn answer_workflow_history_clear(state: &mut AppState, epoch: u64, submit: bool, tx: &mut rune::Tx) {
+fn answer_workflow_history_clear(
+    state: &mut AppState,
+    epoch: u64,
+    submit: bool,
+    tx: &mut rune::Tx,
+) {
     let Some(surface) = history_clear_surface(state)
         .filter(|surface| state.workflow_confirm_epoch == epoch && surface.is_current(state))
         .cloned()
@@ -223,28 +299,39 @@ fn answer_workflow_history_clear(state: &mut AppState, epoch: u64, submit: bool,
     }
 }
 
-fn is_standalone_workflow_delete(state: &AppState) -> bool {
+fn is_workflow_delete(state: &AppState) -> bool {
     use crate::views::workflow_page::WorkflowConfirmKind;
     matches!(
-        state.workflow_confirm_request.as_ref().map(|request| &request.kind),
-        Some(WorkflowConfirmKind::DeleteWorkflow(_)) | Some(WorkflowConfirmKind::DeleteSavedWorkflow { .. })
+        state
+            .workflow_confirm_request
+            .as_ref()
+            .map(|request| &request.kind),
+        Some(WorkflowConfirmKind::DeleteWorkflow(_))
+            | Some(WorkflowConfirmKind::DeleteSavedWorkflow { .. })
+            | Some(WorkflowConfirmKind::DeleteCompactWorkflow { .. })
     )
 }
 
-fn answer_standalone_workflow_delete(state: &mut AppState, epoch: u64, submit: bool) {
-    if state.workflow_confirm_epoch == epoch && is_standalone_workflow_delete(state) {
+fn answer_workflow_delete(state: &mut AppState, epoch: u64, submit: bool) {
+    if state.workflow_confirm_epoch == epoch && is_workflow_delete(state) {
         state.answer_workflow_confirm(submit);
     }
 }
 
 fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) -> El {
-    let key = if submit { WORKFLOW_CONFIRM_SUBMIT } else { WORKFLOW_CONFIRM_CANCEL };
+    let key = if submit {
+        WORKFLOW_CONFIRM_SUBMIT
+    } else {
+        WORKFLOW_CONFIRM_CANCEL
+    };
     let (label, variant) = if submit {
         (t("common.confirm"), ButtonVariant::Danger)
     } else {
         (t("common.cancel"), ButtonVariant::Ghost)
     };
-    let footer = Button::new(label).variant(variant).control_size(ControlSize::Large);
+    let footer = Button::new(label)
+        .variant(variant)
+        .control_size(ControlSize::Large);
     let epoch = state.workflow_confirm_epoch;
     let danger;
     let button_kit = if submit {
@@ -253,19 +340,39 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     } else {
         k
     };
-    let footer = footer
-        .label_with(move |_, ink| text(label).font(TextStyle::new(12.0, 600.0).lh(16.0)).color(ink));
-    if is_standalone_workflow_delete(state) {
-        return footer.on_press(move |s: &mut AppState| answer_standalone_workflow_delete(s, epoch, submit))
-            .build(button_kit).h(32.0).px(12.0).key(key);
+    let footer = footer.label_with(move |_, ink| {
+        text(label)
+            .font(TextStyle::new(12.0, 600.0).lh(16.0))
+            .color(ink)
+    });
+    if is_workflow_delete(state) {
+        return crate::ui::dialog::focused_enter(
+            footer
+                .on_press(move |s: &mut AppState| answer_workflow_delete(s, epoch, submit))
+                .build(button_kit)
+                .h(32.0)
+                .px(12.0)
+                .key(key),
+            key.to_owned(),
+            move |s, _| answer_workflow_delete(s, epoch, submit),
+        );
     }
     if history_clear_surface(state).is_none() {
-        return footer.on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
-            .build(button_kit).h(32.0).px(12.0).key(key);
+        return footer
+            .on_press(move |s: &mut AppState| s.answer_workflow_confirm(submit))
+            .build(button_kit)
+            .h(32.0)
+            .px(12.0)
+            .key(key);
     }
     footer
-        .on_press_tx(move |s: &mut AppState, tx| answer_workflow_history_clear(s, epoch, submit, tx))
-        .build(button_kit).h(32.0).px(12.0).key(key)
+        .on_press_tx(move |s: &mut AppState, tx| {
+            answer_workflow_history_clear(s, epoch, submit, tx)
+        })
+        .build(button_kit)
+        .h(32.0)
+        .px(12.0)
+        .key(key)
         .on_key(move |s: &mut AppState, event, tx| {
             if event.key != rune::Key::Enter
                 || event.mods != rune::Mods::default()
@@ -286,13 +393,21 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     // checks); a missing ask keeps an empty message out of the tree anyway.
     let clear_history = history_clear_surface(state).is_some();
     let (title, message) = if clear_history {
-        (t("workflows.history.clear").to_owned(), t("workflows.history.clearConfirm").to_owned())
-    } else if is_standalone_workflow_delete(state) {
+        (
+            t("workflows.history.clear").to_owned(),
+            t("workflows.history.clearConfirm").to_owned(),
+        )
+    } else if is_workflow_delete(state) {
         // Event dispatch can run outside the window's render-language scope.
         // Resolve these builtin strings here, alongside Cancel and Confirm.
-        (t("workflows.delete").to_owned(), t("workflows.deleteConfirm").to_owned())
+        (
+            t("workflows.delete").to_owned(),
+            t("workflows.deleteConfirm").to_owned(),
+        )
     } else {
-        state.workflow_confirm_request.as_ref()
+        state
+            .workflow_confirm_request
+            .as_ref()
             .map(|request| (request.title.clone(), request.message.clone()))
             .unwrap_or_else(|| (t("workflows.delete").to_owned(), String::new()))
     };
@@ -330,7 +445,10 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         )
         .footer(workflow_confirm_footer(state, k, false))
         .footer(workflow_confirm_footer(state, k, true));
-    let dialog = dialog.header_pad((20.0, 18.0)).footer_height(58.0).footer_pad((21.0, 12.0));
+    let dialog = dialog
+        .header_pad((20.0, 18.0))
+        .footer_height(58.0)
+        .footer_pad((21.0, 12.0));
     let epoch = state.workflow_confirm_epoch;
     if owns_workflow_history_clear(state, epoch) {
         // Keep all three dismiss inputs on the same owned cancel path:
@@ -338,8 +456,8 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog.on_close_tx_with_focused_enter(move |state: &mut AppState, tx| {
             answer_workflow_history_clear(state, epoch, false, tx);
         })
-    } else if is_standalone_workflow_delete(state) {
-        dialog.on_close(move |state: &mut AppState| answer_standalone_workflow_delete(state, epoch, false))
+    } else if is_workflow_delete(state) {
+        dialog.on_close(move |state: &mut AppState| answer_workflow_delete(state, epoch, false))
     } else {
         dialog.on_close(|state: &mut AppState| state.answer_workflow_confirm(false))
     }
@@ -347,19 +465,31 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
 
 /// New-connection dialog (React-aligned: left type sidebar, then the form and
 /// the always-visible action row below it).
-fn connection_dialog(state: &AppState, theme: tok::Theme, dark: bool) -> Dialog {
-    Dialog::new("connection-dialog", t("common.newConnection"))
+fn connection_dialog(
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    overlays: &mut Vec<El>,
+) -> Dialog {
+    let title = if state.connection_edit.is_some() {
+        "common.editConnection"
+    } else {
+        "common.newConnection"
+    };
+    Dialog::new("connection-dialog", t(title))
         .open(true)
         .open_epoch(state.connection_dialog_epoch)
         .width(896.0)
-        .fill_height()
+        .viewport_height(0.85)
         .max_height(680.0)
         .header_pad((20.0, 13.0))
         .body_pad((24.0, 24.0))
         .footer_pad((24.0, 12.0))
         .footer_height(62.0)
         .sidebar(connection_type_sidebar(state, theme, dark))
-        .child(connections::connection_form_fields(state, theme, dark))
+        .child(connections::connection_form_fields(
+            state, theme, dark, overlays,
+        ))
         .footer(
             Button::new(t("newConn.testConnection"))
                 .variant(ButtonVariant::Neutral)
@@ -372,7 +502,7 @@ fn connection_dialog(state: &AppState, theme: tok::Theme, dark: bool) -> Dialog 
             Button::new(t("common.cancel"))
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::ExtraLarge)
-                .on_press(|state: &mut AppState| state.close_connection_dialog())
+                .on_press_tx(AppState::close_connection_dialog_tx)
                 .build(kit(dark))
                 .key("dialog-cancel"),
         )
@@ -380,11 +510,11 @@ fn connection_dialog(state: &AppState, theme: tok::Theme, dark: bool) -> Dialog 
             Button::new(t("common.save"))
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::ExtraLarge)
-                .on_press(|state: &mut AppState| state.save_connection_form())
+                .on_press_tx(AppState::save_connection_form_tx)
                 .build(kit(dark))
                 .key("connection-save"),
         )
-        .on_close(|state: &mut AppState| state.close_connection_dialog())
+        .on_close_tx(AppState::close_connection_dialog_tx)
 }
 
 /// Left sidebar: database type/engine picker (React-aligned structure).
@@ -416,7 +546,11 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
             current == engine.to_ascii_lowercase()
         };
         let eng = engine.clone();
-        let row_bg = if is_selected { theme.hover } else { Color::TRANSPARENT };
+        let row_bg = if is_selected {
+            theme.hover
+        } else {
+            Color::TRANSPARENT
+        };
         list = list.child(
             row()
                 .key(format!("connection-engine-option-{}", engine))
@@ -433,7 +567,11 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .child(
                     text(label)
                         .font(type_::LABEL)
-                        .color(if is_selected { theme.text } else { theme.text_secondary })
+                        .color(if is_selected {
+                            theme.text
+                        } else {
+                            theme.text_secondary
+                        })
                         .grow(1.0)
                         .min_w(0.0)
                         .truncate(),
@@ -449,13 +587,14 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .color(theme.text_secondary),
         );
     }
-    let search = crate::ui::field::TextField::new("new-conn-driver-search", &state.connection_driver_query)
-        .height(32.0)
-        .pad_x(8.0)
-        .placeholder(t("newConn.searchDrivers"))
-        .label(t("newConn.searchDrivers"))
-        .on_edit(|state: &mut AppState| &mut state.connection_driver_query)
-        .build(dark);
+    let search =
+        crate::ui::field::TextField::new("new-conn-driver-search", &state.connection_driver_query)
+            .height(32.0)
+            .pad_x(8.0)
+            .placeholder(t("newConn.searchDrivers"))
+            .label(t("newConn.searchDrivers"))
+            .on_edit(|state: &mut AppState| &mut state.connection_driver_query)
+            .build(dark);
     col()
         .w(220.0)
         .h_full()
@@ -468,7 +607,11 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .py(12.0)
                 .gap(8.0)
                 .border(1.0, theme.separator)
-                .child(text(t("newConn.selectDbType")).font(type_::LABEL).color(theme.text))
+                .child(
+                    text(t("newConn.selectDbType"))
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                )
                 .child(search),
         )
         .child(
@@ -476,7 +619,9 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(list),
         )
 }

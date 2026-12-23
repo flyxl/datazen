@@ -85,14 +85,8 @@ impl ConnectionCommandLookup {
     /// then loading with a fresh epoch. The `command_id` guard is the
     /// single hook's (pass the id; `None` is the list hook, which loads
     /// without one).
-    pub fn begin(
-        &mut self,
-        db_session_id: Option<&str>,
-        command_id: Option<&str>,
-    ) -> Option<u64> {
-        if db_session_id.is_none_or(str::is_empty)
-            || command_id.is_some_and(str::is_empty)
-        {
+    pub fn begin(&mut self, db_session_id: Option<&str>, command_id: Option<&str>) -> Option<u64> {
+        if db_session_id.is_none_or(str::is_empty) || command_id.is_some_and(str::is_empty) {
             self.definitions.clear();
             self.loading = false;
             self.epoch += 1;
@@ -106,11 +100,7 @@ impl ConnectionCommandLookup {
     /// The `.then` arm: the resolved list lands (the single hook's
     /// `found` filter applied by the caller or here — the single hook
     /// finds by id, the list takes everything).
-    pub fn note_definitions(
-        &mut self,
-        epoch: u64,
-        definitions: Vec<DriverCommandDefinition>,
-    ) {
+    pub fn note_definitions(&mut self, epoch: u64, definitions: Vec<DriverCommandDefinition>) {
         if !self.is_current(epoch) {
             return;
         }
@@ -129,6 +119,8 @@ impl ConnectionCommandLookup {
 
     /// The single hook's projection: `definitions.find(id)`.
     pub fn definition(&self, command_id: &str) -> Option<&DriverCommandDefinition> {
-        self.definitions.iter().find(|definition| definition.id == command_id)
+        self.definitions
+            .iter()
+            .find(|definition| definition.id == command_id)
     }
 }

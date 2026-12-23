@@ -300,6 +300,13 @@ const locale = {
   'redis.grp.bitmap': '비트맵',
   // Real-time MONITOR
   'redis.monitorStart': '모니터 시작',
+  'redis.monitor': '모니터',
+  'redis.monitorBufferSize': '이벤트 버퍼',
+  'redis.monitorAutoScroll': '자동 스크롤',
+  'redis.monitorTime': '시간',
+  'redis.monitorDatabase': '데이터베이스',
+  'redis.monitorClient': '클라이언트',
+  'redis.monitorCommand': '명령',
   'redis.monitorStop': '모니터 중지',
   'redis.monitorPause': '일시 정지',
   'redis.monitorResume': '계속',

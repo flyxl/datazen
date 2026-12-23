@@ -29,7 +29,10 @@ fn encode_uri_component(value: &str) -> String {
     for byte in value.as_bytes() {
         let current = *byte;
         if current.is_ascii_alphanumeric()
-            || matches!(current, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')')
+            || matches!(
+                current,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            )
         {
             out.push(current as char);
         } else {
@@ -46,8 +49,9 @@ fn encode_form_component(value: &str) -> String {
         let current = *byte;
         match current {
             b' ' => out.push('+'),
-            current if current.is_ascii_alphanumeric()
-                || matches!(current, b'*' | b'-' | b'.' | b'_') =>
+            current
+                if current.is_ascii_alphanumeric()
+                    || matches!(current, b'*' | b'-' | b'.' | b'_') =>
             {
                 out.push(current as char)
             }
@@ -116,7 +120,11 @@ pub fn build_connection_url(
         query.push_str("sslmode=");
         query.push_str(&encode_form_component(config.ssl_mode.as_str()));
     }
-    let suffix = if query.is_empty() { String::new() } else { format!("?{query}") };
+    let suffix = if query.is_empty() {
+        String::new()
+    } else {
+        format!("?{query}")
+    };
 
     Some(format!("{scheme}://{user_info}{host_port}{path}{suffix}"))
 }
@@ -127,7 +135,8 @@ mod tests {
     use serde_json::{json, Value};
 
     fn config(value: Value) -> ConnectionConfig {
-        serde_json::from_value(value).unwrap_or_else(|error| panic!("config decode failed: {error}"))
+        serde_json::from_value(value)
+            .unwrap_or_else(|error| panic!("config decode failed: {error}"))
     }
 
     fn base() -> ConnectionConfig {
@@ -294,7 +303,10 @@ mod tests {
             (SslMode::VerifyFull, "mysql://localhost?sslmode=verifyFull"),
         ] {
             cfg.ssl_mode = mode;
-            assert_eq!(build_connection_url(&cfg, Some(&meta())).as_deref(), Some(expected));
+            assert_eq!(
+                build_connection_url(&cfg, Some(&meta())).as_deref(),
+                Some(expected)
+            );
         }
     }
 

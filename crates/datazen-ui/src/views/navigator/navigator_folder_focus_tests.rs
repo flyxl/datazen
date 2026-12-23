@@ -44,7 +44,9 @@ fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
 }
 
 fn focused(rt: &Runtime<Scene>, key: &str) -> bool {
-    rt.elements().iter().any(|node| node.key.as_deref() == Some(key) && node.focused && !node.exiting)
+    rt.elements()
+        .iter()
+        .any(|node| node.key.as_deref() == Some(key) && node.focused && !node.exiting)
 }
 
 fn press(rt: &mut Runtime<Scene>, key: &str) {
@@ -53,16 +55,31 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     rt.frame(1.0 / 60.0);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    for _ in 0..10 { rt.frame(1.0 / 60.0); }
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 #[test]
 fn native_folder_dialog_names_focus_and_dismiss_without_emitting_writes() {
     for rename in [false, true] {
-        let mut rt = Runtime::new(Scene { rename, ..Scene::default() }, view, (960.0, 640.0),
-            Env { system_dark: false, scale: 1.0 });
+        let mut rt = Runtime::new(
+            Scene {
+                rename,
+                ..Scene::default()
+            },
+            view,
+            (960.0, 640.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.frame(0.0);
-        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
         rt.frame(0.0);
         assert!(focused(&rt, "folder-focus-opener"));
         press(&mut rt, "folder-focus-opener");
@@ -70,25 +87,54 @@ fn native_folder_dialog_names_focus_and_dismiss_without_emitting_writes() {
         let dialog = if rename { RENAME_GROUP } else { NEW_GROUP };
         let field_key = format!("{dialog}-input");
         let elements = rt.elements();
-        let shell = elements.iter().find(|node| node.key.as_deref() == Some(field_key.as_str()) && !node.exiting)
+        let shell = elements
+            .iter()
+            .find(|node| node.key.as_deref() == Some(field_key.as_str()) && !node.exiting)
             .expect("mounted field shell");
         let input_path = format!("{}/value/input", shell.path);
-        assert!(elements.iter().any(|node| node.path == input_path && node.focusable && node.focused && !node.exiting),
+        assert!(
+            elements.iter().any(|node| node.path == input_path
+                && node.focusable
+                && node.focused
+                && !node.exiting),
             "expected focus in {input_path}, got {:?}",
-            elements.iter().filter(|node| node.focused && !node.exiting).map(|node| &node.path).collect::<Vec<_>>());
+            elements
+                .iter()
+                .filter(|node| node.focused && !node.exiting)
+                .map(|node| &node.path)
+                .collect::<Vec<_>>()
+        );
         rt.paste("Temporary draft");
         rt.frame(0.0);
-        let draft = if rename { &rt.state.vm.rename_value } else { &rt.state.vm.new_group_name };
-        assert_eq!(draft.text, if rename { "Previous folderTemporary draft" } else { "Temporary draft" });
+        let draft = if rename {
+            &rt.state.vm.rename_value
+        } else {
+            &rt.state.vm.new_group_name
+        };
+        assert_eq!(
+            draft.text,
+            if rename {
+                "Previous folderTemporary draft"
+            } else {
+                "Temporary draft"
+            }
+        );
         assert!(rt.state.actions.is_empty());
 
         if rename {
             press(&mut rt, &format!("{dialog}-cancel"));
         } else {
-            rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+            rt.key(KeyEvent {
+                key: Key::Escape,
+                mods: Mods::default(),
+            });
             rt.frame(0.0);
         }
-        let expected = if rename { NavigatorDialogsAction::CloseRename } else { NavigatorDialogsAction::CloseNewGroup };
+        let expected = if rename {
+            NavigatorDialogsAction::CloseRename
+        } else {
+            NavigatorDialogsAction::CloseNewGroup
+        };
         assert_eq!(rt.state.actions, [expected]);
         assert!(focused(&rt, "folder-focus-opener"));
     }

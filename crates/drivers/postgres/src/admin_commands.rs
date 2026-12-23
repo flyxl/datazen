@@ -157,7 +157,8 @@ pub fn pg_admin_command_definitions() -> Vec<DriverCommandDefinition> {
             "properties": {
                 "username": { "type": "string", "description": "Username to drop" }
             },
-            "required": ["username"]
+            "required": ["username"],
+            "x-datazen": { "roleDropReassignsOwnership": true }
         }),
         output_schema: None,
         permissions: vec![],
@@ -187,6 +188,27 @@ pub fn pg_admin_command_definitions() -> Vec<DriverCommandDefinition> {
     });
 
     cmds.push(DriverCommandDefinition {
+        id: "revoke_table_privilege".into(),
+        name: "Revoke Table Privilege".into(),
+        description: Some("Revoke one privilege on a schema-qualified table".into()),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "username": { "type": "string", "minLength": 1 },
+                "schema": { "type": "string", "minLength": 1 },
+                "table": { "type": "string", "minLength": 1 },
+                "privilege": { "type": "string", "minLength": 1 }
+            },
+            "required": ["username", "schema", "table", "privilege"],
+            "additionalProperties": false
+        }),
+        output_schema: None,
+        permissions: vec![],
+        metadata: DriverCommandMetadata::new(CommandCategory::Admin, CommandAccessLevel::HighRisk)
+            .hide_from_workflow(),
+    });
+
+    cmds.push(DriverCommandDefinition {
         id: "drop_schema".into(),
         name: "Drop Schema".into(),
         description: Some("Drop a schema from the current database".into()),
@@ -194,7 +216,8 @@ pub fn pg_admin_command_definitions() -> Vec<DriverCommandDefinition> {
             "type": "object",
             "properties": {
                 "name": { "type": "string", "description": "Schema name to drop" },
-                "cascade": { "type": "boolean", "description": "CASCADE (drop dependent objects)" }
+                "cascade": { "type": "boolean", "description": "CASCADE (drop dependent objects)" },
+                "database": { "type": "string", "minLength": 1, "description": "Database containing the schema" }
             },
             "required": ["name"]
         }),
@@ -268,8 +291,16 @@ pub fn pg_admin_command_definitions() -> Vec<DriverCommandDefinition> {
 
 const PG_DATABASE_PRIVILEGES: &[&str] = &["CONNECT", "CREATE", "TEMPORARY", "TEMP"];
 const PG_TABLE_PRIVILEGES: &[&str] = &[
-    "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER",
-    "MAINTAIN", "ALL", "ALL PRIVILEGES",
+    "SELECT",
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "TRUNCATE",
+    "REFERENCES",
+    "TRIGGER",
+    "MAINTAIN",
+    "ALL",
+    "ALL PRIVILEGES",
 ];
 
 fn is_database_privilege(p: &str) -> bool {
@@ -281,14 +312,24 @@ fn privilege_list(input: &serde_json::Value) -> Result<Vec<&'static str>, Driver
         .as_array()
         .ok_or_else(|| DriverError::InvalidConfig("privileges array is required".into()))?;
     if requested.is_empty() {
-        return Err(DriverError::InvalidConfig("at least one privilege is required".into()));
+        return Err(DriverError::InvalidConfig(
+            "at least one privilege is required".into(),
+        ));
     }
-    requested.iter().map(|p| {
-        let name = p.as_str().ok_or_else(|| DriverError::InvalidConfig("privilege name is required".into()))?;
-        PG_DATABASE_PRIVILEGES.iter().chain(PG_TABLE_PRIVILEGES)
-            .copied().find(|valid| valid.eq_ignore_ascii_case(name.trim()))
-            .ok_or_else(|| DriverError::InvalidConfig("unknown PostgreSQL privilege".into()))
-    }).collect()
+    requested
+        .iter()
+        .map(|p| {
+            let name = p
+                .as_str()
+                .ok_or_else(|| DriverError::InvalidConfig("privilege name is required".into()))?;
+            PG_DATABASE_PRIVILEGES
+                .iter()
+                .chain(PG_TABLE_PRIVILEGES)
+                .copied()
+                .find(|valid| valid.eq_ignore_ascii_case(name.trim()))
+                .ok_or_else(|| DriverError::InvalidConfig("unknown PostgreSQL privilege".into()))
+        })
+        .collect()
 }
 
 fn admin_literal(value: &str) -> String {
@@ -361,6 +402,30 @@ pub fn build_admin_sql(command: &str, input: &serde_json::Value) -> Result<Strin
                 "REASSIGN OWNED BY {q} TO CURRENT_USER; DROP OWNED BY {q}; DROP ROLE {q}"
             ))
         }
+        "revoke_table_privilege" => {
+            let identifier = |field: &str| {
+                input[field]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(quote_ident)
+                    .ok_or_else(|| DriverError::InvalidConfig(format!("{field} is required")))
+            };
+            let requested = input["privilege"].as_str().unwrap_or_default();
+            let privilege = PG_TABLE_PRIVILEGES
+                .iter()
+                .copied()
+                .filter(|name| !name.starts_with("ALL"))
+                .find(|name| name.eq_ignore_ascii_case(requested))
+                .ok_or_else(|| {
+                    DriverError::InvalidConfig("unknown PostgreSQL table privilege".into())
+                })?;
+            let schema = identifier("schema")?;
+            let table = identifier("table")?;
+            let user = identifier("username")?;
+            Ok(format!(
+                "REVOKE {privilege} ON TABLE {schema}.{table} FROM {user}"
+            ))
+        }
         "revoke_privileges" => {
             let username = input["username"]
                 .as_str()
@@ -382,7 +447,9 @@ pub fn build_admin_sql(command: &str, input: &serde_json::Value) -> Result<Strin
 
             if !db_privs.is_empty() {
                 if database.is_empty() {
-                    return Err(DriverError::InvalidConfig("database is required for database privileges".into()));
+                    return Err(DriverError::InvalidConfig(
+                        "database is required for database privileges".into(),
+                    ));
                 }
                 stmts.push(format!(
                     "REVOKE {} ON DATABASE {} FROM {}",
@@ -430,7 +497,9 @@ pub fn build_admin_sql(command: &str, input: &serde_json::Value) -> Result<Strin
 
             if !db_privs.is_empty() {
                 if database.is_empty() {
-                    return Err(DriverError::InvalidConfig("database is required for database privileges".into()));
+                    return Err(DriverError::InvalidConfig(
+                        "database is required for database privileges".into(),
+                    ));
                 }
                 stmts.push(format!(
                     "GRANT {} ON DATABASE {} TO {}{}",
@@ -926,17 +995,35 @@ async fn execute_pg_admin_sql(
     use sqlx::Executor;
     if matches!(command, "grant_privileges" | "revoke_privileges")
         && input["database"].as_str().is_none_or(str::is_empty)
-        && privilege_list(&input)?.iter().any(|p| is_database_privilege(p))
+        && privilege_list(&input)?
+            .iter()
+            .any(|p| is_database_privilege(p))
     {
         let current: String = sqlx::query_scalar("SELECT current_database()")
-            .fetch_one(&mut *conn).await
+            .fetch_one(&mut *conn)
+            .await
             .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
         input["database"] = json!(current);
+    }
+    if command == "drop_user" {
+        let username = input["username"].as_str().unwrap_or_default();
+        let is_actor: bool =
+            sqlx::query_scalar("SELECT $1 = current_user::text OR $1 = session_user::text")
+                .bind(username)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
+        if is_actor {
+            return Err(DriverError::InvalidConfig(
+                "Cannot drop the active PostgreSQL role".into(),
+            ));
+        }
     }
     let sql = build_admin_sql(command, &input)?;
     // PostgreSQL, not a string delimiter, decides statement boundaries.
     // Role passwords and identifiers can legitimately contain semicolons.
-    conn.execute(sql.as_str()).await
+    conn.execute(sql.as_str())
+        .await
         .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
     Ok(CommandResult {
         data: json!({ "ok": true }),
@@ -958,6 +1045,7 @@ mod tests {
         assert!(ids.contains(&"estimate_table_rows"));
         assert!(ids.contains(&"create_database"));
         assert!(ids.contains(&"create_schema"));
+        assert!(ids.contains(&"drop_schema"));
         assert!(ids.contains(&"create_user"));
         assert!(ids.contains(&"list_objects"));
         assert!(ids.contains(&"get_object_ddl"));
@@ -967,10 +1055,44 @@ mod tests {
     }
 
     #[test]
+    fn drop_schema_declares_its_database_target() {
+        let database_type = pg_admin_command_definitions()
+            .into_iter()
+            .find(|definition| definition.id == "drop_schema")
+            .and_then(|definition| {
+                definition.input_schema["properties"]["database"]["type"]
+                    .as_str()
+                    .map(str::to_owned)
+            });
+
+        assert_eq!(database_type.as_deref(), Some("string"));
+    }
+
+    #[test]
     fn create_database_basic() {
         let input = json!({ "name": "testdb" });
         let sql = build_admin_sql("create_database", &input).unwrap();
         assert_eq!(sql, r#"CREATE DATABASE "testdb""#);
+    }
+
+    #[test]
+    fn revoke_table_privilege_quotes_each_identifier_and_rejects_wider_privileges() {
+        let mut input = json!({
+            "username": "report reader",
+            "schema": "app.schema",
+            "table": "report\"daily",
+            "privilege": "select"
+        });
+        let sql = build_admin_sql("revoke_table_privilege", &input).unwrap();
+        assert_eq!(
+            sql,
+            r#"REVOKE SELECT ON TABLE "app.schema"."report""daily" FROM "report reader""#
+        );
+
+        for invalid in ["ALL", "CONNECT", "SELECT;"] {
+            input["privilege"] = json!(invalid);
+            assert!(build_admin_sql("revoke_table_privilege", &input).is_err());
+        }
     }
 
     #[test]

@@ -562,6 +562,33 @@ export function useSchemaDiffEndpoints(options: UseSchemaDiffEndpointsOptions = 
     return true;
   }, [sourceId, targetId, sourceDatabase, targetDatabase, isSameEndpoint, reportError, t]);
 
+  const restoreSourceScope = useCallback(
+    (connectionId: string, database: string, schema: string) => {
+      const databaseChanged = connectionId !== sourceId || database !== sourceDatabase;
+      migrationPrefillRef.current = {
+        ...migrationPrefillRef.current,
+        sourceDatabase: databaseChanged ? database : undefined,
+        sourceSchema: databaseChanged || schema !== sourceSchema ? schema || undefined : undefined,
+      };
+      setSourceDatabase(database);
+      setSourceSchema(schema);
+    },
+    [migrationPrefillRef, sourceDatabase, sourceId, sourceSchema],
+  );
+  const restoreTargetScope = useCallback(
+    (connectionId: string, database: string, schema: string) => {
+      const databaseChanged = connectionId !== targetId || database !== targetDatabase;
+      migrationPrefillRef.current = {
+        ...migrationPrefillRef.current,
+        targetDatabase: databaseChanged ? database : undefined,
+        targetSchema: databaseChanged || schema !== targetSchema ? schema || undefined : undefined,
+      };
+      setTargetDatabase(database);
+      setTargetSchema(schema);
+    },
+    [migrationPrefillRef, targetDatabase, targetId, targetSchema],
+  );
+
   return {
     connections,
     sourceId,
@@ -584,6 +611,8 @@ export function useSchemaDiffEndpoints(options: UseSchemaDiffEndpointsOptions = 
     setSourceId,
     setTargetId,
     setSourceDatabase,
+    restoreSourceScope,
+    restoreTargetScope,
     setTargetDatabase,
     setSourceSchema,
     setTargetSchema,

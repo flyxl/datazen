@@ -12,11 +12,7 @@ pub fn row_click_action(
     }
 }
 
-pub fn row_key_down_action(
-    cell_selection_enabled: bool,
-    key: &str,
-    index: usize,
-) -> RowKeyAction {
+pub fn row_key_down_action(cell_selection_enabled: bool, key: &str, index: usize) -> RowKeyAction {
     if cell_selection_enabled {
         return RowKeyAction::None;
     }
@@ -44,5 +40,8 @@ pub fn gutter_click_action(
 }
 
 pub fn modifiers_from_flags(meta_or_ctrl: bool, shift: bool) -> RowModifiers {
-    RowModifiers { multi: meta_or_ctrl, range: shift }
+    RowModifiers {
+        multi: meta_or_ctrl,
+        range: shift,
+    }
 }

@@ -32,7 +32,10 @@ impl PendingOpen {
             return None;
         }
         self.epoch = self.epoch.checked_add(1)?;
-        let ticket = Ticket { epoch: self.epoch, owner };
+        let ticket = Ticket {
+            epoch: self.epoch,
+            owner,
+        };
         self.pending = Some(ticket);
         Some(ticket)
     }
@@ -61,14 +64,24 @@ impl PendingOpen {
 #[test]
 fn ignores_old_or_foreign_completion_without_consuming_new_request() {
     let mut state = PendingOpen::default();
-    let owner = Owner { window: 1, profile_revision: 2 };
+    let owner = Owner {
+        window: 1,
+        profile_revision: 2,
+    };
     let old = state.begin(owner).unwrap();
     assert!(state.begin(owner).is_none());
     assert_eq!(state.retire(), Some(old));
     let next = state.begin(owner).unwrap();
     assert_eq!(state.complete(old, owner, 0), None);
     assert_eq!(
-        state.complete(next, Owner { profile_revision: 3, ..owner }, 0),
+        state.complete(
+            next,
+            Owner {
+                profile_revision: 3,
+                ..owner
+            },
+            0
+        ),
         None
     );
     let fresh = state.begin(owner).unwrap();
@@ -84,8 +97,8 @@ mod service {
     use super::{Owner, PendingOpen, Ticket};
     use crate::{
         native_ai_context_directory::prepare_for_explicit_open,
-        native_ai_context_selected_dir::SelectedDirectory,
         native_ai_context_portal::{self, Outcome},
+        native_ai_context_selected_dir::SelectedDirectory,
         startup_diagnostics_consent::ProfileAnchor,
     };
     use tokio::sync::oneshot;
@@ -112,14 +125,19 @@ mod service {
                 return Err(Outcome::Failed);
             }
             #[cfg(feature = "native-ai-context-durable")]
-            let directory = match crate::native_ai_context_approval::ContextApproval(anchor).acquire() {
-                Ok(Some(approved)) => approved.into_file(),
-                Ok(None) => prepare_for_explicit_open(anchor).ok_or(Outcome::Unavailable)?,
-                Err(_) => return Err(Outcome::Unavailable),
-            };
+            let directory =
+                match crate::native_ai_context_approval::ContextApproval(anchor).acquire() {
+                    Ok(Some(approved)) => approved.into_file(),
+                    Ok(None) => prepare_for_explicit_open(anchor).ok_or(Outcome::Unavailable)?,
+                    Err(_) => return Err(Outcome::Unavailable),
+                };
             #[cfg(not(feature = "native-ai-context-durable"))]
-            let directory = if let Some((_, selected)) = self.approved.as_ref().filter(|(id, _)| *id == owner) {
-                anchor.try_clone_current_root().ok_or(Outcome::Unavailable)?;
+            let directory = if let Some((_, selected)) =
+                self.approved.as_ref().filter(|(id, _)| *id == owner)
+            {
+                anchor
+                    .try_clone_current_root()
+                    .ok_or(Outcome::Unavailable)?;
                 selected.revalidate().ok_or(Outcome::Unavailable)?
             } else {
                 prepare_for_explicit_open(anchor).ok_or(Outcome::Unavailable)?
@@ -127,12 +145,23 @@ mod service {
             let ticket = self.state.begin(owner).ok_or(Outcome::Failed)?;
             let (cancel, cancelled) = oneshot::channel();
             let (reply, result) = oneshot::channel();
-            if std::thread::Builder::new().name("ai-context-open".into()).spawn(move || {
-                let outcome = tokio::runtime::Builder::new_current_thread().enable_all().build()
-                    .map_or(Outcome::Failed, |runtime| runtime.block_on(
-                        native_ai_context_portal::open(directory, &parent_window, cancelled)));
-                let _ = reply.send(outcome);
-            }).is_err() {
+            if std::thread::Builder::new()
+                .name("ai-context-open".into())
+                .spawn(move || {
+                    let outcome = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_or(Outcome::Failed, |runtime| {
+                            runtime.block_on(native_ai_context_portal::open(
+                                directory,
+                                &parent_window,
+                                cancelled,
+                            ))
+                        });
+                    let _ = reply.send(outcome);
+                })
+                .is_err()
+            {
                 self.state.retire();
                 return Err(Outcome::Failed);
             }
@@ -150,7 +179,11 @@ mod service {
         }
 
         pub(crate) fn approve_directory(&mut self, owner: Owner) -> bool {
-            if !self.draft.as_ref().is_some_and(|(id, dir)| *id == owner && dir.revalidate().is_some()) {
+            if !self
+                .draft
+                .as_ref()
+                .is_some_and(|(id, dir)| *id == owner && dir.revalidate().is_some())
+            {
                 return false;
             }
             self.approved = self.draft.take();
@@ -159,8 +192,14 @@ mod service {
 
         #[cfg(feature = "native-ai-context-durable")]
         pub(crate) fn save_directory(&mut self, anchor: &ProfileAnchor, owner: Owner) -> bool {
-            let Some((_, draft)) = self.draft.as_ref().filter(|(id, _)| *id == owner) else { return false };
-            if self.request.is_some() || crate::native_ai_context_approval::ContextApproval(anchor).approve(draft).is_err() {
+            let Some((_, draft)) = self.draft.as_ref().filter(|(id, _)| *id == owner) else {
+                return false;
+            };
+            if self.request.is_some()
+                || crate::native_ai_context_approval::ContextApproval(anchor)
+                    .approve(draft)
+                    .is_err()
+            {
                 return false;
             }
             self.draft = None;
@@ -169,24 +208,29 @@ mod service {
 
         #[cfg(feature = "native-ai-context-durable")]
         pub(crate) fn revoke_directory(&self, anchor: &ProfileAnchor) -> bool {
-            self.request.is_none() && crate::native_ai_context_approval::ContextApproval(anchor).revoke().is_ok()
+            self.request.is_none()
+                && crate::native_ai_context_approval::ContextApproval(anchor)
+                    .revoke()
+                    .is_ok()
         }
 
         pub(crate) fn retire_directories(&mut self, owner: Owner) {
-            if self.draft.as_ref().is_some_and(|(id, _)| *id == owner) { self.draft = None; }
-            if self.approved.as_ref().is_some_and(|(id, _)| *id == owner) { self.approved = None; }
+            if self.draft.as_ref().is_some_and(|(id, _)| *id == owner) {
+                self.draft = None;
+            }
+            if self.approved.as_ref().is_some_and(|(id, _)| *id == owner) {
+                self.approved = None;
+            }
         }
 
         pub(crate) fn owned_by(&self, owner: Owner) -> bool {
-            self.request.as_ref().is_some_and(|(ticket, _, _)| ticket.owner == owner)
+            self.request
+                .as_ref()
+                .is_some_and(|(ticket, _, _)| ticket.owner == owner)
         }
 
         /// Called only by the owner thread with its current mount/profile.
-        pub(crate) fn poll(
-            &mut self,
-            anchor: &ProfileAnchor,
-            owner: Owner,
-        ) -> Option<Outcome> {
+        pub(crate) fn poll(&mut self, anchor: &ProfileAnchor, owner: Owner) -> Option<Outcome> {
             use oneshot::error::TryRecvError;
             let (ticket, _, reply) = self.request.as_mut()?;
             if ticket.owner != owner || anchor.try_clone_current_root().is_none() {
@@ -219,7 +263,10 @@ mod service {
         for dir in [&a, &b] {
             std::fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
         }
-        let owner = Owner { window: 1, profile_revision: 1 };
+        let owner = Owner {
+            window: 1,
+            profile_revision: 1,
+        };
         let future = Owner { window: 2, ..owner };
         let mut service = ContextOpen::default();
         assert!(service.stage_directory(owner, a.clone()));
@@ -227,15 +274,20 @@ mod service {
         assert!(service.approve_directory(owner));
         assert!(service.stage_directory(owner, b.clone()));
         let (_, current) = service.approved.as_ref().unwrap();
-        assert_eq!(current.revalidate().unwrap().metadata().unwrap().ino(), a.metadata().unwrap().ino());
+        assert_eq!(
+            current.revalidate().unwrap().metadata().unwrap().ino(),
+            a.metadata().unwrap().ino()
+        );
         assert!(service.approve_directory(owner));
         let (_, current) = service.approved.as_ref().unwrap();
-        assert_eq!(current.revalidate().unwrap().metadata().unwrap().ino(), b.metadata().unwrap().ino());
+        assert_eq!(
+            current.revalidate().unwrap().metadata().unwrap().ino(),
+            b.metadata().unwrap().ino()
+        );
         service.retire_directories(future);
         assert!(service.approved.is_some());
         service.retire_directories(owner);
         assert!(service.approved.is_none());
         assert!(!service.approve_directory(owner));
     }
-
 }

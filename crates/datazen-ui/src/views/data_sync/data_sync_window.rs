@@ -92,12 +92,12 @@ use super::data_sync_compare_step::{DataSyncCompareStep, DataSyncCompareStepVm, 
 use super::data_sync_dialogs::{DataSyncDialogs, DataSyncDialogsVm};
 use super::data_sync_endpoint_step::{DataSyncEndpointStep, DataSyncEndpointStepVm};
 use super::data_sync_job_status_panel::DataSyncJobStatusPanel;
-use super::data_sync_options_step::DataSyncOptionsStep;
 use super::data_sync_objects_step::DataSyncObjectsStep;
+use super::data_sync_options_step::DataSyncOptionsStep;
 use super::data_sync_preview_step::{DataSyncPreviewStep, DataSyncPreviewStepVm};
 use super::data_sync_result_step::DataSyncResultStep;
-use super::data_sync_wizard_nav::{DataSyncWizardNav, DataSyncWizardStepper};
 use super::data_sync_window_state::{DataSyncWindowEdits, DataSyncWindowVm};
+use super::data_sync_wizard_nav::{DataSyncWizardNav, DataSyncWizardStepper};
 use super::use_data_sync_wizard_state::WizardStep;
 
 /// The Data Sync window. `S` is the host state that owns the Vm, the
@@ -121,7 +121,8 @@ pub struct DataSyncWindow<'a, S: 'static> {
     on_history_close: Option<Rc<dyn Fn(&mut S)>>,
     on_reconcile_unknown_run: Option<Rc<dyn Fn(&mut S, String)>>,
     // -- the job-status panel (React 151-152) --
-    on_verify_recovery: Option<Rc<dyn Fn(&mut S, super::data_sync_job_status_panel::DataSyncJobDetailsVm)>>,
+    on_verify_recovery:
+        Option<Rc<dyn Fn(&mut S, super::data_sync_job_status_panel::DataSyncJobDetailsVm)>>,
     on_cancel_job: Option<Rc<dyn Fn(&mut S, String)>>,
     // -- the endpoints step (React 164-208) --
     on_confirm_scope: Option<Rc<dyn Fn(&mut S)>>,
@@ -261,10 +262,7 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
 
     /// React 139: `profiles.reconcileUnknownRun` — the run-history
     /// dialog's reconcile action.
-    pub fn on_reconcile_unknown_run(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_reconcile_unknown_run(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_reconcile_unknown_run = Some(Rc::new(f));
         self
     }
@@ -312,10 +310,7 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
     }
 
     /// React 169: `profiles.setProfileName`.
-    pub fn on_profile_name_change(
-        mut self,
-        f: impl Fn(&mut S, &mut rune::Tx) + 'static,
-    ) -> Self {
+    pub fn on_profile_name_change(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
         self.on_profile_name_change = Some(Rc::new(f));
         self
     }
@@ -400,10 +395,7 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
     }
 
     /// The mapping panel's expand toggle (React 225's editor pair).
-    pub fn on_toggle_filter_editor(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_toggle_filter_editor(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_toggle_filter_editor = Some(Rc::new(f));
         self
     }
@@ -529,9 +521,7 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
             .child(self.attrs_mirror(vm));
         root = root.child(self.chrome(&k, &mut layer));
         root = root.child(self.job_status_strip(dark));
-        root = root.child(
-            DataSyncWizardStepper::new(vm.step_index()).build(dark),
-        );
+        root = root.child(DataSyncWizardStepper::new(vm.step_index()).build(dark));
         root = root.child(self.step_scroll(dark, &mut layer));
         if vm.wizard.step == WizardStep::Preview {
             root = root.child(self.execute_bar_seam(&k));
@@ -657,7 +647,9 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(
                 col()
                     .key("data-sync-step-column")
@@ -773,9 +765,9 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
         }
         if let Some(on_update) = &self.on_update_source_filter {
             let action = Rc::clone(on_update);
-            builder = builder.on_update_source_filter(
-                move |s: &mut S, table: String, filter| action(s, table, filter),
-            );
+            builder = builder.on_update_source_filter(move |s: &mut S, table: String, filter| {
+                action(s, table, filter)
+            });
         }
         if let Some(on_toggle) = &self.on_toggle_filter_editor {
             let action = Rc::clone(on_toggle);
@@ -858,8 +850,7 @@ impl<'a, S: 'static> DataSyncWindow<'a, S> {
             unchanged_tables: vm.comparison.compare_stats.unchanged_tables,
             incompatible: vm.comparison.compare_stats.incompatible,
         };
-        let mut builder =
-            DataSyncResultStep::<S>::new(vm.run.last_execution_result.clone(), stats)
+        let mut builder = DataSyncResultStep::<S>::new(vm.run.last_execution_result.clone(), stats)
             .explain_loading(vm.explain.explain_loading);
         if let Some(on_copy_report) = &self.on_copy_report {
             let action = Rc::clone(on_copy_report);

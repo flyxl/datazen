@@ -15,7 +15,8 @@
 //!
 //! Without a `label`, the root is decorative (`a11y_hidden`). With a `label`,
 //! the root is `role="progressbar"` and carries the accessible label/text.
-// No `views/` caller uses this yet; it is a reusable base for later migration tasks.
+// Loading views share this base; deterministic snapshots intentionally do not
+// run an animation clock.
 
 use crate::icons::{ICON_LOADER2, ICON_RING_ARC};
 use rune::{el, icon, row, text, El};

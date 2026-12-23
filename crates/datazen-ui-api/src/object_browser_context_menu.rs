@@ -120,10 +120,34 @@ pub fn build_object_browser_list_menu_items(
     handlers: &ObjectBrowserListMenuHandlers,
 ) -> Vec<ObjectBrowserMenuItem> {
     push(vec![
-        item("refresh", &labels.refresh, handlers.on_refresh.is_some(), true, ObjectBrowserMenuAction::Refresh),
-        item("open", &labels.open, handlers.on_open.is_some(), true, ObjectBrowserMenuAction::Open),
-        item("copy-name", &labels.copy_name, handlers.on_copy_name.is_some(), true, ObjectBrowserMenuAction::CopyName),
-        item("copy-ddl", &labels.copy_ddl, handlers.on_copy_ddl.is_some(), true, ObjectBrowserMenuAction::CopyDdl),
+        item(
+            "refresh",
+            &labels.refresh,
+            handlers.on_refresh.is_some(),
+            true,
+            ObjectBrowserMenuAction::Refresh,
+        ),
+        item(
+            "open",
+            &labels.open,
+            handlers.on_open.is_some(),
+            true,
+            ObjectBrowserMenuAction::Open,
+        ),
+        item(
+            "copy-name",
+            &labels.copy_name,
+            handlers.on_copy_name.is_some(),
+            true,
+            ObjectBrowserMenuAction::CopyName,
+        ),
+        item(
+            "copy-ddl",
+            &labels.copy_ddl,
+            handlers.on_copy_ddl.is_some(),
+            true,
+            ObjectBrowserMenuAction::CopyDdl,
+        ),
     ])
 }
 
@@ -137,9 +161,27 @@ pub fn build_object_browser_editor_menu_items(
     let mut items = native_edit_menu_items();
     items.push(ObjectBrowserMenuItem::Separator);
     items.extend(push(vec![
-        item("execute", &labels.execute, handlers.on_execute.is_some(), non_empty, ObjectBrowserMenuAction::Execute),
-        item("format", &labels.format, handlers.on_format.is_some(), non_empty, ObjectBrowserMenuAction::Format),
-        item("comment", &labels.comment, handlers.on_comment.is_some(), non_empty || has_selection, ObjectBrowserMenuAction::Comment),
+        item(
+            "execute",
+            &labels.execute,
+            handlers.on_execute.is_some(),
+            non_empty,
+            ObjectBrowserMenuAction::Execute,
+        ),
+        item(
+            "format",
+            &labels.format,
+            handlers.on_format.is_some(),
+            non_empty,
+            ObjectBrowserMenuAction::Format,
+        ),
+        item(
+            "comment",
+            &labels.comment,
+            handlers.on_comment.is_some(),
+            non_empty || has_selection,
+            ObjectBrowserMenuAction::Comment,
+        ),
     ]));
     items
 }
@@ -212,12 +254,15 @@ mod tests {
         };
         let items = build_object_browser_list_menu_items(&labels, &handlers);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0], ObjectBrowserMenuItem::Item {
-            id: "copy-ddl".to_owned(),
-            label: "Copy DDL".to_owned(),
-            enabled: true,
-            action: ObjectBrowserMenuAction::CopyDdl,
-        });
+        assert_eq!(
+            items[0],
+            ObjectBrowserMenuItem::Item {
+                id: "copy-ddl".to_owned(),
+                label: "Copy DDL".to_owned(),
+                enabled: true,
+                action: ObjectBrowserMenuAction::CopyDdl,
+            }
+        );
 
         let all = ObjectBrowserListMenuHandlers {
             on_open: Some(Box::new(|| ())),
@@ -227,10 +272,13 @@ mod tests {
         };
         let items = build_object_browser_list_menu_items(&labels, &all);
         assert_eq!(
-            items.iter().map(|item| match item {
-                ObjectBrowserMenuItem::Item { id, .. } => id.as_str(),
-                _ => "",
-            }).collect::<Vec<_>>(),
+            items
+                .iter()
+                .map(|item| match item {
+                    ObjectBrowserMenuItem::Item { id, .. } => id.as_str(),
+                    _ => "",
+                })
+                .collect::<Vec<_>>(),
             vec!["refresh", "open", "copy-name", "copy-ddl"]
         );
     }
@@ -250,8 +298,12 @@ mod tests {
         let items = build_object_browser_editor_menu_items(&labels, &handlers, "SELECT 1", false);
         assert_eq!(items.len(), 8);
         assert_eq!(items[4], ObjectBrowserMenuItem::Separator);
-        assert!(matches!(&items[5], ObjectBrowserMenuItem::Item { id, enabled: true, .. } if id == "execute"));
-        assert!(matches!(&items[7], ObjectBrowserMenuItem::Item { id, enabled: true, .. } if id == "comment"));
+        assert!(
+            matches!(&items[5], ObjectBrowserMenuItem::Item { id, enabled: true, .. } if id == "execute")
+        );
+        assert!(
+            matches!(&items[7], ObjectBrowserMenuItem::Item { id, enabled: true, .. } if id == "comment")
+        );
     }
 
     #[test]
@@ -263,12 +315,24 @@ mod tests {
             on_comment: Some(Box::new(|| ())),
         };
         let items = build_object_browser_editor_menu_items(&labels, &handlers, "   ", false);
-        assert!(matches!(&items[5], ObjectBrowserMenuItem::Item { enabled: false, .. }));
-        assert!(matches!(&items[6], ObjectBrowserMenuItem::Item { enabled: false, .. }));
-        assert!(matches!(&items[7], ObjectBrowserMenuItem::Item { enabled: false, .. }));
+        assert!(matches!(
+            &items[5],
+            ObjectBrowserMenuItem::Item { enabled: false, .. }
+        ));
+        assert!(matches!(
+            &items[6],
+            ObjectBrowserMenuItem::Item { enabled: false, .. }
+        ));
+        assert!(matches!(
+            &items[7],
+            ObjectBrowserMenuItem::Item { enabled: false, .. }
+        ));
 
         let items = build_object_browser_editor_menu_items(&labels, &handlers, "", true);
-        assert!(matches!(&items[7], ObjectBrowserMenuItem::Item { enabled: true, .. }), "selection alone enables comment");
+        assert!(
+            matches!(&items[7], ObjectBrowserMenuItem::Item { enabled: true, .. }),
+            "selection alone enables comment"
+        );
     }
 
     #[test]
@@ -279,7 +343,10 @@ mod tests {
             on_open: Some(Box::new(move || sink.set(sink.get() + 1))),
             ..Default::default()
         };
-        let items = build_object_browser_list_menu_items(&ObjectBrowserListMenuLabels::default(), &handlers);
+        let items = build_object_browser_list_menu_items(
+            &ObjectBrowserListMenuLabels::default(),
+            &handlers,
+        );
         items[0].invoke_list(&handlers);
         assert_eq!(calls.get(), 1);
         ObjectBrowserMenuItem::Separator.invoke_list(&handlers);

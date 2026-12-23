@@ -3,7 +3,7 @@
 
 use std::{borrow::Cow, ops::Range};
 
-use super::{Edit, Error, MAX_DOC, Operation, Outcome};
+use super::{Edit, Error, Operation, Outcome, MAX_DOC};
 
 struct Break {
     source: usize,
@@ -26,7 +26,11 @@ impl<'a> Projection<'a> {
             return Err(Error::Limit);
         }
         if !original.contains('\r') {
-            return Ok(Self { original, normalized: Cow::Borrowed(original), breaks: Vec::new() });
+            return Ok(Self {
+                original,
+                normalized: Cow::Borrowed(original),
+                breaks: Vec::new(),
+            });
         }
 
         let mut normalized = String::with_capacity(original.len() - 1);
@@ -37,13 +41,20 @@ impl<'a> Projection<'a> {
                 return Err(Error::UnsupportedRange);
             }
             normalized.push_str(&original[from..at]);
-            breaks.push(Break { source: at, normalized: normalized.len() });
+            breaks.push(Break {
+                source: at,
+                normalized: normalized.len(),
+            });
             // Skip only CR. The retained LF and all other original bytes
             // are copied by the next chunk or by the trailing append.
             from = at + 1;
         }
         normalized.push_str(&original[from..]);
-        Ok(Self { original, normalized: Cow::Owned(normalized), breaks })
+        Ok(Self {
+            original,
+            normalized: Cow::Owned(normalized),
+            breaks,
+        })
     }
 
     pub fn normalized(&self) -> &str {
@@ -73,7 +84,10 @@ impl<'a> Projection<'a> {
     }
 
     fn source_edge(&self, normalized: usize) -> usize {
-        normalized + self.breaks.partition_point(|edge| edge.normalized < normalized)
+        normalized
+            + self
+                .breaks
+                .partition_point(|edge| edge.normalized < normalized)
     }
 
     /// Translate a checked worker result without applying it. No result is
@@ -104,10 +118,19 @@ impl<'a> Projection<'a> {
                 Outcome::Select(hits.into_iter().map(lift).collect::<Result<_, _>>()?)
             }
             Outcome::Edits { edits, following } => {
-                let edits = edits.into_iter().map(|Edit { range, insert }| {
-                    Ok(Edit { range: lift(range)?, insert })
-                }).collect::<Result<_, Error>>()?;
-                Outcome::Edits { edits, following: following.map(lift).transpose()? }
+                let edits = edits
+                    .into_iter()
+                    .map(|Edit { range, insert }| {
+                        Ok(Edit {
+                            range: lift(range)?,
+                            insert,
+                        })
+                    })
+                    .collect::<Result<_, Error>>()?;
+                Outcome::Edits {
+                    edits,
+                    following: following.map(lift).transpose()?,
+                }
             }
         };
         // A normal-sized LF result could exceed the original output limit
@@ -130,8 +153,14 @@ mod tests {
 
         let edges = [(0, 0), (3, 3), (5, 4), (9, 8), (10, 9), (11, 10), (13, 11)];
         for (original, normalized) in edges {
-            assert_eq!(projection.to_normalized(original..original), Ok(normalized..normalized));
-            assert_eq!(projection.to_original(normalized..normalized), Ok(original..original));
+            assert_eq!(
+                projection.to_normalized(original..original),
+                Ok(normalized..normalized)
+            );
+            assert_eq!(
+                projection.to_original(normalized..normalized),
+                Ok(original..original)
+            );
         }
         // Either newline can be matched, including the pair at EOF.
         assert_eq!(projection.to_original(3..4), Ok(3..5));
@@ -139,19 +168,31 @@ mod tests {
         assert_eq!(projection.to_original(10..11), Ok(11..13));
 
         for interior in [1, 2, 4, 6, 7, 8, 12, 14] {
-            assert_eq!(projection.to_normalized(interior..interior), Err(Error::UnsupportedRange));
+            assert_eq!(
+                projection.to_normalized(interior..interior),
+                Err(Error::UnsupportedRange)
+            );
         }
         for interior in [1, 2, 5, 6, 7, 12] {
-            assert_eq!(projection.to_original(interior..interior), Err(Error::UnsupportedRange));
+            assert_eq!(
+                projection.to_original(interior..interior),
+                Err(Error::UnsupportedRange)
+            );
         }
-        assert_eq!(projection.to_normalized(13..3), Err(Error::UnsupportedRange));
+        assert_eq!(
+            projection.to_normalized(13..3),
+            Err(Error::UnsupportedRange)
+        );
         assert_eq!(projection.to_original(11..3), Err(Error::UnsupportedRange));
     }
 
     #[test]
     fn rejects_bare_cr_and_checks_original_budget_before_normalizing() {
         for bare in ["\r", "abc\rdef", "x\r\ny\r", "\r\r\n"] {
-            assert!(matches!(Projection::new(bare), Err(Error::UnsupportedRange)));
+            assert!(matches!(
+                Projection::new(bare),
+                Err(Error::UnsupportedRange)
+            ));
         }
 
         let max = "\r\n".repeat(MAX_DOC / 2);
@@ -170,7 +211,10 @@ mod tests {
     fn stale_reply_cannot_edit_and_only_matched_source_bytes_change() {
         fn replace_next() -> Outcome {
             Outcome::Edits {
-                edits: vec![Edit { range: 4..7, insert: "dog\n".into() }],
+                edits: vec![Edit {
+                    range: 4..7,
+                    insert: "dog\n".into(),
+                }],
                 following: Some(8..11),
             }
         }
@@ -194,9 +238,9 @@ mod tests {
             Err(Error::InvalidReply)
         ));
 
-        let mapped = projection.checked_outcome(
-            original, Operation::ReplaceNext, 5..8, replace_next(),
-        ).unwrap();
+        let mapped = projection
+            .checked_outcome(original, Operation::ReplaceNext, 5..8, replace_next())
+            .unwrap();
         let Some(Outcome::Edits { edits, following }) = mapped else {
             panic!("expected a checked edit");
         };
@@ -216,9 +260,7 @@ mod tests {
             if !revision_matches {
                 return Ok(None);
             }
-            lease.checked_outcome(
-                current, Operation::Next, 0..0, Outcome::Select(vec![2..5]),
-            )
+            lease.checked_outcome(current, Operation::Next, 0..0, Outcome::Select(vec![2..5]))
         };
 
         // Different bytes are stale even if a caller reports the same revision.
@@ -237,23 +279,33 @@ mod tests {
     fn maps_selection_and_consumes_a_matched_crlf_pair_atomically() {
         let original = "a\r\n😀\r\nx";
         let projection = Projection::new(original).unwrap();
-        let outcome = projection.checked_outcome(
-            original, Operation::SelectAll, 0..0, Outcome::Select(vec![1..2, 6..7]),
-        ).unwrap();
+        let outcome = projection
+            .checked_outcome(
+                original,
+                Operation::SelectAll,
+                0..0,
+                Outcome::Select(vec![1..2, 6..7]),
+            )
+            .unwrap();
         let Some(Outcome::Select(hits)) = outcome else {
             panic!("expected checked hits");
         };
         assert_eq!(hits, [1..3, 7..9]);
 
-        let outcome = projection.checked_outcome(
-            original,
-            Operation::ReplaceAll,
-            0..0,
-            Outcome::Edits {
-                edits: vec![Edit { range: 1..2, insert: String::new() }],
-                following: None,
-            },
-        ).unwrap();
+        let outcome = projection
+            .checked_outcome(
+                original,
+                Operation::ReplaceAll,
+                0..0,
+                Outcome::Edits {
+                    edits: vec![Edit {
+                        range: 1..2,
+                        insert: String::new(),
+                    }],
+                    following: None,
+                },
+            )
+            .unwrap();
         let Some(Outcome::Edits { edits, .. }) = outcome else {
             panic!("expected the matched CRLF deletion");
         };
@@ -273,7 +325,10 @@ mod tests {
             }],
             following: None,
         };
-        assert_eq!(outcome.check(Operation::ReplaceAll, projection.normalized(), 0..0), Ok(()));
+        assert_eq!(
+            outcome.check(Operation::ReplaceAll, projection.normalized(), 0..0),
+            Ok(())
+        );
         assert!(matches!(
             projection.checked_outcome(&original, Operation::ReplaceAll, 0..0, outcome),
             Err(Error::Limit)

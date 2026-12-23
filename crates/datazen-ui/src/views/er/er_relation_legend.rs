@@ -148,7 +148,10 @@ pub fn er_relation_legend<S: 'static>(
                 .key("er-legend-declared-label")
                 .font(k.ty.text_xsmall)
                 .color(k.c.text_base)
-                .grow(1.0).min_w(0.0).truncate().help(t("erDiagram.legendDeclared")),
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate()
+                .help(t("erDiagram.legendDeclared")),
         )
         .child(
             text(vm.declared_count.to_string())
@@ -176,7 +179,10 @@ pub fn er_relation_legend<S: 'static>(
                 } else {
                     k.c.text_muted
                 })
-                .grow(1.0).min_w(0.0).truncate().help(t("erDiagram.legendPredicted")),
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate()
+                .help(t("erDiagram.legendPredicted")),
         );
     // The count inherits the row's opacity; no count-only dim here (that would
     // double-apply it and leave the swatch/label bright).
@@ -216,20 +222,19 @@ pub fn er_relation_legend<S: 'static>(
     col()
         .key(ROOT_KEY)
         .w(PANEL_WIDTH)
-        .px(12.0).py(8.0)
+        .px(12.0)
+        .py(8.0)
         .radius(8.0)
         .border(1.0, k.c.border_base)
-        .fill(k.c.surface_base.alpha(0.85)).backdrop_blur(8.0)
+        .fill(k.c.surface_base.alpha(0.85))
+        .backdrop_blur(8.0)
         .child(
-            col()
-                .key("er-legend-title").mb(6.0)
-                .w_full()
-                .child(
-                    text(t("erDiagram.legendTitle").to_uppercase())
-                        .key("er-legend-title-text")
-                        .font(rune::TextStyle::new(11.0, 500.0).tracking(0.275))
-                        .color(k.c.text_muted),
-                ),
+            col().key("er-legend-title").mb(6.0).w_full().child(
+                text(t("erDiagram.legendTitle").to_uppercase())
+                    .key("er-legend-title-text")
+                    .font(rune::TextStyle::new(11.0, 500.0).tracking(0.275))
+                    .color(k.c.text_muted),
+            ),
         )
         .child(declared)
         .child(predicted)

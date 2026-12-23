@@ -70,11 +70,7 @@ pub struct Tabs<S: 'static> {
 
 #[allow(dead_code)] // reusable base; remove when view callers land
 impl<S: 'static> Tabs<S> {
-    pub fn new(
-        key: impl Into<String>,
-        items: Vec<TabItem>,
-        active_id: impl Into<String>,
-    ) -> Self {
+    pub fn new(key: impl Into<String>, items: Vec<TabItem>, active_id: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             items,

@@ -13,8 +13,12 @@ const pack = {
   'settings.extensions.empty': 'No extensions are available in this build.',
   'settings.extensions.native.flush': 'Allow FLUSHDB / FLUSHALL',
   'settings.extensions.native.flushUnavailable': 'Native does not support enabling these commands.',
+  'settings.extensions.native.flushDescription': 'Dangerous. Off by default.',
   'settings.extensions.native.clusterRouting': 'Cluster routing',
-  'settings.extensions.native.clusterRoutingUnavailable': 'Native does not support choosing Auto or Pinned node here.',
+  'settings.extensions.native.clusterRoutingDescription':
+    'How Redis Cluster connections route commands.',
+  'settings.extensions.native.clusterRoutingAuto': 'Auto — follow MOVED / ASK',
+  'settings.extensions.native.clusterRoutingPinned': 'Pinned node — target one cluster node',
   'settings.theme': 'Theme',
   'settings.theme.pack': 'Theme pack',
   'settings.colorScheme': 'Color scheme',

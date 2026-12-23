@@ -50,7 +50,10 @@ impl AppState {
             connection_id,
             source_path: self.import_source.text.trim().to_owned(),
             table: self.import_target.text.trim().to_owned(),
-            options: datazen_ui_api::CsvParseOptions { delimiter: ",".into(), ..Default::default() },
+            options: datazen_ui_api::CsvParseOptions {
+                delimiter: ",".into(),
+                ..Default::default()
+            },
             bound_table: None,
             encoding: "utf-8".into(),
             sheet: None,
@@ -101,15 +104,20 @@ impl AppState {
         self.native_csv.epoch = self.next_csv_epoch();
         self.native_csv.pending = Some(Pending::Append);
         let epoch = self.native_csv.epoch;
-        if !self
-            .desktop
-            .begin_job(AdapterJob::AppendNativeCsv { epoch, review, write: None })
-        {
+        if !self.desktop.begin_job(AdapterJob::AppendNativeCsv {
+            epoch,
+            review,
+            write: None,
+        }) {
             self.csv_appended(epoch, Err("Cannot start the CSV import.".into()));
         }
     }
 
-    pub(crate) fn csv_appended(&mut self, epoch: u32, result: Result<datazen_ui_api::ImportRunResult, String>) {
+    pub(crate) fn csv_appended(
+        &mut self,
+        epoch: u32,
+        result: Result<datazen_ui_api::ImportRunResult, String>,
+    ) {
         if self.native_csv.epoch != epoch || self.native_csv.pending != Some(Pending::Append) {
             return;
         }
@@ -118,7 +126,9 @@ impl AppState {
             if report.status == datazen_ui_api::ImportFinalStatus::Completed {
                 Ok(report.committed_rows)
             } else {
-                Err(report.stopped_by.map_or_else(|| "CSV import cancelled.".into(), |error| error.message))
+                Err(report
+                    .stopped_by
+                    .map_or_else(|| "CSV import cancelled.".into(), |error| error.message))
             }
         }) {
             Ok(inserted) => {

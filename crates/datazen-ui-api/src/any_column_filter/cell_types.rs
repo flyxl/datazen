@@ -97,81 +97,341 @@ use CellTypeMatch::{Exact, Prefix, Substring, Suffix, Token, TokenPrefix};
 /// block (`point` contains `int`) precedes the numeric rules.
 pub const DEFAULT_CELL_TYPE_RULES: &[CellTypeRule] = &[
     // Low-cardinality enumerations.
-    CellTypeRule { match_kind: TokenPrefix, pattern: "enum", cell_type: Enum },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "set", cell_type: Enum },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "enum",
+        cell_type: Enum,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "set",
+        cell_type: Enum,
+    },
     // Structured values.
-    CellTypeRule { match_kind: Substring, pattern: "json", cell_type: Json },
-    CellTypeRule { match_kind: Token, pattern: "array", cell_type: Json },
-    CellTypeRule { match_kind: Suffix, pattern: "[]", cell_type: Json },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "json",
+        cell_type: Json,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "array",
+        cell_type: Json,
+    },
+    CellTypeRule {
+        match_kind: Suffix,
+        pattern: "[]",
+        cell_type: Json,
+    },
     // Binary.
-    CellTypeRule { match_kind: TokenPrefix, pattern: "fixedstring", cell_type: Bytes },
-    CellTypeRule { match_kind: Substring, pattern: "bytea", cell_type: Bytes },
-    CellTypeRule { match_kind: Substring, pattern: "blob", cell_type: Bytes },
-    CellTypeRule { match_kind: Substring, pattern: "binary", cell_type: Bytes },
-    CellTypeRule { match_kind: Exact, pattern: "raw", cell_type: Bytes },
-    CellTypeRule { match_kind: Exact, pattern: "image", cell_type: Bytes },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "fixedstring",
+        cell_type: Bytes,
+    },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "bytea",
+        cell_type: Bytes,
+    },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "blob",
+        cell_type: Bytes,
+    },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "binary",
+        cell_type: Bytes,
+    },
+    CellTypeRule {
+        match_kind: Exact,
+        pattern: "raw",
+        cell_type: Bytes,
+    },
+    CellTypeRule {
+        match_kind: Exact,
+        pattern: "image",
+        cell_type: Bytes,
+    },
     // UUID.
-    CellTypeRule { match_kind: TokenPrefix, pattern: "uuid", cell_type: Uuid },
-    CellTypeRule { match_kind: Exact, pattern: "uniqueidentifier", cell_type: Uuid },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "uuid",
+        cell_type: Uuid,
+    },
+    CellTypeRule {
+        match_kind: Exact,
+        pattern: "uniqueidentifier",
+        cell_type: Uuid,
+    },
     // Booleans.
-    CellTypeRule { match_kind: Substring, pattern: "bool", cell_type: Bool },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "bool",
+        cell_type: Bool,
+    },
     // Date and time: timestamp/datetime first.
-    CellTypeRule { match_kind: Substring, pattern: "timestamp", cell_type: DateTime },
-    CellTypeRule { match_kind: Substring, pattern: "datetime", cell_type: DateTime },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "timestamp",
+        cell_type: DateTime,
+    },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "datetime",
+        cell_type: DateTime,
+    },
     // PostgreSQL's `interval` is text on the wire.
-    CellTypeRule { match_kind: Token, pattern: "interval", cell_type: Text },
-    CellTypeRule { match_kind: Exact, pattern: "date", cell_type: Date },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "date", cell_type: Date },
-    CellTypeRule { match_kind: Exact, pattern: "time", cell_type: Time },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "time", cell_type: Time },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "interval",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Exact,
+        pattern: "date",
+        cell_type: Date,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "date",
+        cell_type: Date,
+    },
+    CellTypeRule {
+        match_kind: Exact,
+        pattern: "time",
+        cell_type: Time,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "time",
+        cell_type: Time,
+    },
     // Explicit text block, before the numeric rules (`point` contains `int`).
-    CellTypeRule { match_kind: Token, pattern: "bit", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "varbit", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "xml", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "inet", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "cidr", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "macaddr", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "macaddr8", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "geometry", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "geography", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "point", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "polygon", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "linestring", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "hstore", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "year", cell_type: Text },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "bit",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "varbit",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "xml",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "inet",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "cidr",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "macaddr",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "macaddr8",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "geometry",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "geography",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "point",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "polygon",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "linestring",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "hstore",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "year",
+        cell_type: Text,
+    },
     // `money` is money-formatted text; parsing it would corrupt the value.
-    CellTypeRule { match_kind: Token, pattern: "money", cell_type: Text },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "money",
+        cell_type: Text,
+    },
     // Numbers: whole tokens only; unsigned integers get their own prefix.
-    CellTypeRule { match_kind: TokenPrefix, pattern: "int", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "uint", cell_type: Number },
-    CellTypeRule { match_kind: Token, pattern: "bigint", cell_type: Number },
-    CellTypeRule { match_kind: Token, pattern: "smallint", cell_type: Number },
-    CellTypeRule { match_kind: Token, pattern: "tinyint", cell_type: Number },
-    CellTypeRule { match_kind: Token, pattern: "mediumint", cell_type: Number },
-    CellTypeRule { match_kind: Substring, pattern: "serial", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "numeric", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "decimal", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "dec", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "float", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "double", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "real", cell_type: Number },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "number", cell_type: Number },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "int",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "uint",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "bigint",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "smallint",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "tinyint",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "mediumint",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: Substring,
+        pattern: "serial",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "numeric",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "decimal",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "dec",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "float",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "double",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "real",
+        cell_type: Number,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "number",
+        cell_type: Number,
+    },
     // Character family.
-    CellTypeRule { match_kind: TokenPrefix, pattern: "varchar", cell_type: Text },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "nvarchar", cell_type: Text },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "nchar", cell_type: Text },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "char", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "bpchar", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "character", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "varying", cell_type: Text },
-    CellTypeRule { match_kind: TokenPrefix, pattern: "text", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "tinytext", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "mediumtext", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "longtext", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "clob", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "string", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "citext", cell_type: Text },
-    CellTypeRule { match_kind: Token, pattern: "name", cell_type: Text },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "varchar",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "nvarchar",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "nchar",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "char",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "bpchar",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "character",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "varying",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: TokenPrefix,
+        pattern: "text",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "tinytext",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "mediumtext",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "longtext",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "clob",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "string",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "citext",
+        cell_type: Text,
+    },
+    CellTypeRule {
+        match_kind: Token,
+        pattern: "name",
+        cell_type: Text,
+    },
 ];
 
 /// React `BASE_SEARCHABLE_CELL_TYPES`: text/enum/unknown always match.
@@ -229,10 +489,12 @@ fn match_cell_type_rule(type_name: &str, rule: &CellTypeRule) -> bool {
         Prefix => normalized.starts_with(&pattern),
         Suffix => normalized.ends_with(&pattern),
         Substring => normalized.contains(&pattern),
-        Token => tokenize_type_name(&normalized).iter().any(|token| token == &pattern),
-        TokenPrefix => {
-            tokenize_type_name(&normalized).iter().any(|token| token.starts_with(&pattern))
-        }
+        Token => tokenize_type_name(&normalized)
+            .iter()
+            .any(|token| token == &pattern),
+        TokenPrefix => tokenize_type_name(&normalized)
+            .iter()
+            .any(|token| token.starts_with(&pattern)),
     }
 }
 
@@ -284,12 +546,16 @@ pub fn resolve_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHints>)
 /// enum is the closed twin, so each variant names its exact contents.
 pub fn cell_types_for_scope(scope: ValueSearchTypeScope) -> BTreeSet<CellType> {
     let mut types = base_searchable_cell_types();
-    if matches!(scope, ValueSearchTypeScope::TextNumber | ValueSearchTypeScope::TextNumberDatetime)
-    {
+    if matches!(
+        scope,
+        ValueSearchTypeScope::TextNumber | ValueSearchTypeScope::TextNumberDatetime
+    ) {
         types.insert(Number);
     }
-    if matches!(scope, ValueSearchTypeScope::TextDatetime | ValueSearchTypeScope::TextNumberDatetime)
-    {
+    if matches!(
+        scope,
+        ValueSearchTypeScope::TextDatetime | ValueSearchTypeScope::TextNumberDatetime
+    ) {
         types.extend([Date, Time, DateTime]);
     }
     types
@@ -309,12 +575,16 @@ mod tests {
         let datetime = cell_types_for_scope(ValueSearchTypeScope::TextDatetime);
         assert_eq!(
             datetime,
-            [Text, Enum, Unknown, Date, Time, DateTime].into_iter().collect()
+            [Text, Enum, Unknown, Date, Time, DateTime]
+                .into_iter()
+                .collect()
         );
         let both = cell_types_for_scope(ValueSearchTypeScope::TextNumberDatetime);
         assert_eq!(
             both,
-            [Text, Enum, Unknown, Number, Date, Time, DateTime].into_iter().collect()
+            [Text, Enum, Unknown, Number, Date, Time, DateTime]
+                .into_iter()
+                .collect()
         );
     }
 
@@ -339,7 +609,9 @@ mod tests {
     #[test]
     fn the_explicit_text_block_beats_the_numeric_rules() {
         // `point` contains `int`; `money` looks numeric but is text.
-        for name in ["point", "polygon", "money", "inet", "geometry", "year", "bit"] {
+        for name in [
+            "point", "polygon", "money", "inet", "geometry", "year", "bit",
+        ] {
             assert_eq!(resolve_cell_type(Some(name), None), Text, "{name}");
         }
         // A trailing `[]` makes an array JSON, not text.

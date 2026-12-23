@@ -40,12 +40,12 @@ pub mod semantic_model;
 
 #[allow(unused_imports)] // consumers land with the workspace view wiring
 pub use schema_completion::{
-    RelatedTableBoost, SchemaCompletionItem, SchemaCompletionKind, SchemaCompletionOptions,
-    SchemaCompletionResult, SHORT_PREFIX_COLUMN_CAP, SHORT_PREFIX_LEN, SqlCompletionDialect,
-    SqlToken, SqlTokenKind, all_columns_from_editor_schema, column_completions_from_relation,
-    completion_valid_for, create_schema_completion_source, produce_schema_completions,
+    all_columns_from_editor_schema, column_completions_from_relation, completion_valid_for,
+    create_schema_completion_source, produce_schema_completions,
     relation_completions_from_snapshot, resolve_alias_dot_completions,
-    resolve_schema_dot_completions,
+    resolve_schema_dot_completions, RelatedTableBoost, SchemaCompletionItem, SchemaCompletionKind,
+    SchemaCompletionOptions, SchemaCompletionResult, SqlCompletionDialect, SqlToken, SqlTokenKind,
+    SHORT_PREFIX_COLUMN_CAP, SHORT_PREFIX_LEN,
 };
 #[allow(unused_imports)] // consumers land with the workspace view wiring
 pub use semantic_model::{

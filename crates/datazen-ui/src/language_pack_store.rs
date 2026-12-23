@@ -125,7 +125,9 @@ impl LanguagePackStore {
     /// moves yet (React sets nothing on the success path either — the
     /// refetch that follows writes it).
     pub fn begin_remove(&mut self, code: &str) -> LanguagePackEffect {
-        LanguagePackEffect::RemovePack { code: code.to_owned() }
+        LanguagePackEffect::RemovePack {
+            code: code.to_owned(),
+        }
     }
 
     /// `remove`'s catch: `set({ error })` — only the error; `loaded`

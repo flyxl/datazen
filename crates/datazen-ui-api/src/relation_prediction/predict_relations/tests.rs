@@ -68,7 +68,11 @@ fn orders() -> PredictionTable {
 
 /// React's `found[0].evidence.map((e) => e.code)` — as enum values.
 fn evidence_codes(candidate: &RelationCandidate) -> Vec<PredictionEvidenceCode> {
-    candidate.evidence.iter().map(|evidence| evidence.code).collect()
+    candidate
+        .evidence
+        .iter()
+        .map(|evidence| evidence.code)
+        .collect()
 }
 
 fn default_options() -> PredictionOptions {
@@ -97,10 +101,12 @@ fn infers_the_conventional_table_id_relationship() {
 fn accepts_the_un_singularized_table_name_too() {
     let order_lines = table("order_lines", vec![col("id"), col("orders_id")]);
     let found = predict_relations(&[orders(), order_lines], &default_options());
-    assert!(found.iter().any(|candidate| candidate
-        .column_pairs
-        .first()
-        .is_some_and(|pair| pair.left == "orders_id")));
+    assert!(found.iter().any(|candidate| {
+        candidate
+            .column_pairs
+            .first()
+            .is_some_and(|pair| pair.left == "orders_id")
+    }));
 }
 
 #[test]
@@ -127,7 +133,9 @@ fn flags_a_prefix_collision_as_ambiguous_rather_than_choosing() {
     let found = predict_relations(&[order_status, user_status, rows], &default_options());
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|candidate| candidate.ambiguous));
-    assert!(found.iter().all(|candidate| candidate.tier == PredictionTier::Medium));
+    assert!(found
+        .iter()
+        .all(|candidate| candidate.tier == PredictionTier::Medium));
 }
 
 #[test]
@@ -159,7 +167,10 @@ fn skips_columns_already_covered_by_a_declared_foreign_key() {
 fn rejects_a_type_family_mismatch_however_good_the_name_is() {
     // MySQL would compare '1' = 1 through an implicit cast, so the name
     // alone must not be enough.
-    let string_fk = table("orders", vec![col("id"), col_typed("user_id", "varchar(32)")]);
+    let string_fk = table(
+        "orders",
+        vec![col("id"), col_typed("user_id", "varchar(32)")],
+    );
     assert!(predict_relations(&[users(), string_fk], &default_options()).is_empty());
 }
 
@@ -181,9 +192,15 @@ fn will_not_target_a_non_key_column() {
 
 #[test]
 fn targets_a_unique_index_that_is_not_the_primary_key() {
-    let mut accounts = table("accounts", vec![col("id"), col_typed("account_no", "varchar")]);
+    let mut accounts = table(
+        "accounts",
+        vec![col("id"), col_typed("account_no", "varchar")],
+    );
     accounts.unique_column_sets = vec![vec!["account_no".to_string()]];
-    let invoices = table("invoices", vec![col("id"), col_typed("account_no", "varchar")]);
+    let invoices = table(
+        "invoices",
+        vec![col("id"), col_typed("account_no", "varchar")],
+    );
     let found = predict_relations(&[accounts, invoices], &default_options());
     assert_eq!(found.len(), 1);
     assert!(evidence_codes(&found[0]).contains(&PredictionEvidenceCode::TargetIsUnique));
@@ -193,7 +210,10 @@ fn targets_a_unique_index_that_is_not_the_primary_key() {
 fn folds_a_composite_key_into_one_relationship_with_both_pairs() {
     let mut parents = table("parents", vec![col("id"), col("no")]);
     parents.primary_key = vec!["id".to_string(), "no".to_string()];
-    let children = table("children", vec![col("id"), col("parent_id"), col("parent_no")]);
+    let children = table(
+        "children",
+        vec![col("id"), col("parent_id"), col("parent_no")],
+    );
     let found = predict_relations(&[parents, children], &default_options());
     assert_eq!(found.len(), 1);
     assert_eq!(
@@ -226,7 +246,9 @@ fn keeps_two_separate_references_to_one_table_apart() {
     );
     let found = predict_relations(&[addresses, orders_with_two], &default_options());
     assert_eq!(found.len(), 2);
-    assert!(found.iter().all(|candidate| candidate.column_pairs.len() == 1));
+    assert!(found
+        .iter()
+        .all(|candidate| candidate.column_pairs.len() == 1));
 }
 
 #[test]
@@ -240,7 +262,9 @@ fn refuses_to_choose_when_two_tables_match_equally_well() {
     assert!(!found.is_empty());
     // Neither may be applied automatically.
     assert!(found.iter().all(|candidate| candidate.ambiguous));
-    assert!(found.iter().all(|candidate| candidate.tier == PredictionTier::Medium));
+    assert!(found
+        .iter()
+        .all(|candidate| candidate.tier == PredictionTier::Medium));
     assert!(evidence_codes(&found[0]).contains(&PredictionEvidenceCode::Ambiguous));
 }
 
@@ -294,7 +318,10 @@ fn raises_the_score_when_the_source_column_is_indexed() {
     // React's toBe: both sides sum the same weights in the same
     // left-to-right order, so the doubles are bit-identical and exact
     // equality is the faithful assertion.
-    assert_eq!(indexed[0].score, plain[0].score + EVIDENCE_WEIGHTS.source_indexed);
+    assert_eq!(
+        indexed[0].score,
+        plain[0].score + EVIDENCE_WEIGHTS.source_indexed
+    );
 }
 
 #[test]
@@ -321,7 +348,10 @@ fn explains_every_candidate_with_the_evidence_that_produced_it() {
     assert!(codes.contains(&PredictionEvidenceCode::NameMatchesTableStem));
     assert!(codes.contains(&PredictionEvidenceCode::TargetIsPrimaryKey));
     assert!(codes.contains(&PredictionEvidenceCode::TypeExact));
-    assert!(found[0].evidence.iter().all(|evidence| !evidence.detail.is_empty()));
+    assert!(found[0]
+        .evidence
+        .iter()
+        .all(|evidence| !evidence.detail.is_empty()));
 }
 
 #[test]
@@ -398,13 +428,19 @@ fn drops_candidates_just_below_the_medium_threshold_but_keeps_just_above() {
     // the same key reached through the `x_account_no` suffix fallback
     // scores 0.55 with an exact type and 0.45 with a compatible one —
     // bracketing the default 0.5 drop line from both sides.
-    let mut accounts = table("accounts", vec![col("id"), col_typed("account_no", "integer")]);
+    let mut accounts = table(
+        "accounts",
+        vec![col("id"), col_typed("account_no", "integer")],
+    );
     accounts.unique_column_sets = vec![vec!["account_no".to_string()]];
     let exact = table("invoices", vec![col("id"), col("account_no")]);
     let via_suffix = table("invoices", vec![col("id"), col("x_account_no")]);
     let mut compat_target = accounts.clone();
     compat_target.columns = vec![col("id"), col_typed("account_no", "bigint")];
-    let compat_source = table("invoices", vec![col("id"), col_typed("x_account_no", "integer")]);
+    let compat_source = table(
+        "invoices",
+        vec![col("id"), col_typed("x_account_no", "integer")],
+    );
 
     let exact_found = predict_relations(&[accounts.clone(), exact], &default_options());
     assert_eq!(exact_found.len(), 1);
@@ -460,10 +496,15 @@ fn flags_a_runner_up_inside_the_margin_and_not_one_past_it() {
         referenced_columns: vec!["id".to_string()],
     }];
     let rows = table("rows", vec![col("id"), col("user_id")]);
-    let found = predict_relations(&[users(), accounts.clone(), rows.clone()], &default_options());
+    let found = predict_relations(
+        &[users(), accounts.clone(), rows.clone()],
+        &default_options(),
+    );
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|candidate| candidate.ambiguous));
-    assert!(found.iter().all(|candidate| candidate.tier == PredictionTier::Medium));
+    assert!(found
+        .iter()
+        .all(|candidate| candidate.tier == PredictionTier::Medium));
     // Stronger first: the output is ordered by descending score.
     assert_eq!(found[0].to_table, "users");
     assert_eq!(found[1].to_table, "accounts");
@@ -481,7 +522,10 @@ fn flags_a_runner_up_inside_the_margin_and_not_one_past_it() {
     // past the default margin, so neither candidate is flagged.
     let app_users = table("app_users", vec![col("id")]);
     let rows = table("rows", vec![col("id"), col("user_id")]);
-    let found = predict_relations(&[users(), app_users.clone(), rows.clone()], &default_options());
+    let found = predict_relations(
+        &[users(), app_users.clone(), rows.clone()],
+        &default_options(),
+    );
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|candidate| !candidate.ambiguous));
     assert_eq!(found[0].to_table, "users");
@@ -559,9 +603,15 @@ fn builds_the_documented_candidate_id() {
 
     let mut parents = table("parents", vec![col("id"), col("no")]);
     parents.primary_key = vec!["id".to_string(), "no".to_string()];
-    let children = table("children", vec![col("id"), col("parent_id"), col("parent_no")]);
+    let children = table(
+        "children",
+        vec![col("id"), col("parent_id"), col("parent_no")],
+    );
     let found = predict_relations(&[parents, children], &default_options());
-    assert_eq!(found[0].id, "predicted-children-parents-parent_id=id,parent_no=no");
+    assert_eq!(
+        found[0].id,
+        "predicted-children-parents-parent_id=id,parent_no=no"
+    );
 }
 
 #[test]
@@ -573,7 +623,11 @@ fn picks_the_strongest_match_when_a_composite_group_scores_unevenly() {
     parents.primary_key = vec!["id".to_string(), "no".to_string()];
     let children = table(
         "children",
-        vec![col("id"), col_indexed("parent_id", "integer", true), col("parent_no")],
+        vec![
+            col("id"),
+            col_indexed("parent_id", "integer", true),
+            col("parent_no"),
+        ],
     );
     let found = predict_relations(&[parents, children], &default_options());
     assert_eq!(found.len(), 1);
@@ -606,11 +660,23 @@ fn renders_react_s_evidence_and_tier_literals() {
     // compares against; a Rust-side rename would be invisible to every
     // enum-level assertion above.
     let codes = [
-        (PredictionEvidenceCode::TargetIsPrimaryKey, "target-is-primary-key"),
+        (
+            PredictionEvidenceCode::TargetIsPrimaryKey,
+            "target-is-primary-key",
+        ),
         (PredictionEvidenceCode::TargetIsUnique, "target-is-unique"),
-        (PredictionEvidenceCode::NameMatchesTable, "name-matches-table"),
-        (PredictionEvidenceCode::NameMatchesTableStem, "name-matches-table-stem"),
-        (PredictionEvidenceCode::NameSuffixMatchesTable, "name-suffix-matches-table"),
+        (
+            PredictionEvidenceCode::NameMatchesTable,
+            "name-matches-table",
+        ),
+        (
+            PredictionEvidenceCode::NameMatchesTableStem,
+            "name-matches-table-stem",
+        ),
+        (
+            PredictionEvidenceCode::NameSuffixMatchesTable,
+            "name-suffix-matches-table",
+        ),
         (PredictionEvidenceCode::NameMatchesKey, "name-matches-key"),
         (PredictionEvidenceCode::TypeExact, "type-exact"),
         (PredictionEvidenceCode::TypeCompatible, "type-compatible"),
@@ -662,7 +728,9 @@ fn stays_well_clear_of_a_quadratic_scan_on_a_500_table_schema() {
     // The relationships must still be found — a fast wrong answer is no
     // answer.
     assert!(found.len() > 150, "found {} candidates", found.len());
-    assert!(found.iter().all(|candidate| !candidate.column_pairs.is_empty()));
+    assert!(found
+        .iter()
+        .all(|candidate| !candidate.column_pairs.is_empty()));
     assert!(
         elapsed < Duration::from_millis(2000),
         "prediction took {elapsed:?}"

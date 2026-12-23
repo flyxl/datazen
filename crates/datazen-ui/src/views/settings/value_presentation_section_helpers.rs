@@ -66,7 +66,10 @@ pub struct TimestampDisplayDraft {
 /// options back to the default.
 pub fn draft_from_stored(stored: &StoredValuePresentationSettings) -> TimestampDisplayDraft {
     let Some(entry) = stored.renderers.get(TIMESTAMP_CONTRIBUTION_ID) else {
-        return TimestampDisplayDraft { enabled: false, options: DEFAULT_TIMESTAMP_OPTIONS };
+        return TimestampDisplayDraft {
+            enabled: false,
+            options: DEFAULT_TIMESTAMP_OPTIONS,
+        };
     };
     TimestampDisplayDraft {
         enabled: entry.enabled,
@@ -123,13 +126,17 @@ pub fn build_preview_options(
             source_time_zone: draft.source_time_zone.clone(),
         },
         InterpretationChoice::UnixSeconds => TimestampOptions {
-            interpretation: TimestampInterpretation::Unix { unit: UnixUnitSerde::Seconds },
+            interpretation: TimestampInterpretation::Unix {
+                unit: UnixUnitSerde::Seconds,
+            },
             format,
             display_time_zone,
             source_time_zone: None,
         },
         InterpretationChoice::UnixMilliseconds => TimestampOptions {
-            interpretation: TimestampInterpretation::Unix { unit: UnixUnitSerde::Milliseconds },
+            interpretation: TimestampInterpretation::Unix {
+                unit: UnixUnitSerde::Milliseconds,
+            },
             format,
             display_time_zone,
             source_time_zone: None,
@@ -138,9 +145,7 @@ pub fn build_preview_options(
             interpretation: TimestampInterpretation::Text,
             format,
             display_time_zone,
-            source_time_zone: Some(
-                draft.source_time_zone.clone().unwrap_or(TimeZoneSpec::Utc),
-            ),
+            source_time_zone: Some(draft.source_time_zone.clone().unwrap_or(TimeZoneSpec::Utc)),
         },
     }
 }
@@ -151,11 +156,21 @@ pub enum TimestampPreviewResult {
     /// The contribution is not registered.
     Unavailable { sample: Value },
     /// The configuration is illegal (the pathed problems).
-    Invalid { problems: Vec<(String, String)>, sample: Value },
+    Invalid {
+        problems: Vec<(String, String)>,
+        sample: Value,
+    },
     /// The presented text.
-    Text { text: String, interpretation: Option<String>, sample: Value },
+    Text {
+        text: String,
+        interpretation: Option<String>,
+        sample: Value,
+    },
     /// The honest fallback (with the reason).
-    Unchanged { reason: Option<String>, sample: Value },
+    Unchanged {
+        reason: Option<String>,
+        sample: Value,
+    },
 }
 
 /// `computeTimestampPreview` — the same road as the runtime: the
@@ -168,7 +183,9 @@ pub fn compute_timestamp_preview(
 ) -> TimestampPreviewResult {
     let sample = preview_sample_for(preview);
     let Some(contribution) = contribution else {
-        return TimestampPreviewResult::Unavailable { sample: sample.value };
+        return TimestampPreviewResult::Unavailable {
+            sample: sample.value,
+        };
     };
     let options_value = serde_json::to_value(options).unwrap_or_else(|_| Value::Null);
     match contribution.validate_config(&options_value) {
@@ -197,12 +214,18 @@ pub fn compute_timestamp_preview(
             });
             let result = prepared.present(&sample.value);
             match result {
-                PresentationResult::Text { text, interpretation } => {
-                    TimestampPreviewResult::Text { text, interpretation, sample: sample.value }
-                }
-                PresentationResult::Unchanged { reason } => {
-                    TimestampPreviewResult::Unchanged { reason, sample: sample.value }
-                }
+                PresentationResult::Text {
+                    text,
+                    interpretation,
+                } => TimestampPreviewResult::Text {
+                    text,
+                    interpretation,
+                    sample: sample.value,
+                },
+                PresentationResult::Unchanged { reason } => TimestampPreviewResult::Unchanged {
+                    reason,
+                    sample: sample.value,
+                },
             }
         }
     }

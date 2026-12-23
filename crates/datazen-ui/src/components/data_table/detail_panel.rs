@@ -74,6 +74,8 @@
 // with a later task; until then nothing in the crate constructs the view.
 #![allow(dead_code)]
 
+mod owned_column_presentation;
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -92,11 +94,11 @@ use super::column_presentation_rules::ValuePresentationRegistry;
 use super::quick_look_dialog::{is_blob_type, is_json_value, pretty_json};
 use super::table_header::Column;
 use crate::i18n::t;
+use crate::icons::{ICON_MAXIMIZE_2, ICON_SEARCH, ICON_X};
 use crate::support::cell_types::CellTypeHints;
 use crate::support::data_type_colors::data_type_color;
 use crate::support::formatters::format_cell;
 use crate::support::to_edit_string::{count_code_points, to_edit_string};
-use crate::icons::{ICON_MAXIMIZE_2, ICON_SEARCH, ICON_X};
 use crate::ui::kit::kit;
 
 // Tailwind → pt constants (the codebase's px-to-pt convention).
@@ -232,7 +234,12 @@ pub fn blob_byte_count(value: &Value) -> usize {
 
 /// The blob line: `t('detail.blobData') · <n> t('detail.bytes')`.
 pub fn blob_line(value: &Value) -> String {
-    format!("{} · {} {}", t("detail.blobData"), blob_byte_count(value), t("detail.bytes"))
+    format!(
+        "{} · {} {}",
+        t("detail.blobData"),
+        blob_byte_count(value),
+        t("detail.bytes")
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -264,7 +271,12 @@ pub enum FieldCommit {
 /// * bool → `trimmed === 'true'`;
 /// * json → `JSON.parse(trimmed)`, the raw string when it does not parse;
 /// * otherwise the string itself.
-pub fn commit_field_edit(ty: &str, trimmed: &str, display: &str, value_is_null: bool) -> FieldCommit {
+pub fn commit_field_edit(
+    ty: &str,
+    trimmed: &str,
+    display: &str,
+    value_is_null: bool,
+) -> FieldCommit {
     if trimmed == display {
         return FieldCommit::NoChange;
     }
@@ -279,7 +291,10 @@ pub fn commit_field_edit(ty: &str, trimmed: &str, display: &str, value_is_null: 
             // JS's `Number("3")` is the JSON integer `3`, and the crate's
             // display paths (`number_text`, `float_whole_to_i64`) already
             // keep whole floats integral — the commit does too.
-            if number.is_finite() && number.fract() == 0.0 && number.abs() <= 9_007_199_254_740_991.0 {
+            if number.is_finite()
+                && number.fract() == 0.0
+                && number.abs() <= 9_007_199_254_740_991.0
+            {
                 FieldCommit::Value(serde_json::json!(number as i64))
             } else {
                 FieldCommit::Value(serde_json::json!(number))
@@ -372,7 +387,8 @@ impl DetailPanelState {
     /// value's edit form (React's `useState(display)` on mount — the local
     /// starts from the raw value, never the presented one).
     pub fn enter_edit(&mut self, column: &str, value: &Value) {
-        self.editing.insert(column.to_owned(), TextEdit::new(to_edit_string(value)));
+        self.editing
+            .insert(column.to_owned(), TextEdit::new(to_edit_string(value)));
     }
 
     /// BUG-005's "return to display": drop the field's local text. The next
@@ -418,7 +434,13 @@ pub(crate) enum OwnedValue<'a> {
     Unavailable,
 }
 
-pub(crate) fn owned_quick_look_key(epoch: u64, row: u32, row_revision: u64, visibility: u64, raw: u32) -> String {
+pub(crate) fn owned_quick_look_key(
+    epoch: u64,
+    row: u32,
+    row_revision: u64,
+    visibility: u64,
+    raw: u32,
+) -> String {
     format!("detail-owned-field-{raw}-quick-look-{epoch}-{row}-{row_revision}-{visibility}")
 }
 
@@ -518,20 +540,31 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         self
     }
 
-    pub(crate) fn owned_read_only(mut self, row: Option<&'a [OwnedField<'a>]>, search_epoch: u64) -> Self {
+    pub(crate) fn owned_read_only(
+        mut self,
+        row: Option<&'a [OwnedField<'a>]>,
+        search_epoch: u64,
+    ) -> Self {
         self.owned_fields = Some(row);
         self.search_epoch = Some(search_epoch);
         self
     }
 
-    pub(crate) fn on_owned_quick_look(mut self, row: u32, row_revision: u64, visibility: u64, f: impl Fn(&mut S, u32, &mut Tx) + 'static) -> Self {
+    pub(crate) fn on_owned_quick_look(
+        mut self,
+        row: u32,
+        row_revision: u64,
+        visibility: u64,
+        f: impl Fn(&mut S, u32, &mut Tx) + 'static,
+    ) -> Self {
         self.owned_row = Some((row, row_revision, visibility));
         self.owned_quick_look = Some(Rc::new(f));
         self
     }
 
     pub(crate) fn on_owned_search(
-        mut self, change: impl Fn(&mut S, &mut Tx) + 'static,
+        mut self,
+        change: impl Fn(&mut S, &mut Tx) + 'static,
         clear: impl Fn(&mut S, &mut Tx) + 'static,
     ) -> Self {
         self.search_changed = Some(Rc::new(change));
@@ -608,10 +641,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     /// React `onFieldEdit(row, col, value)` — the drawer's edit commits.
     /// Without it the fields never offer the editor (`editable &&
     /// onCommit` in React).
-    pub fn on_field_edit(
-        mut self,
-        f: impl Fn(&mut S, usize, &str, Value) + 'static,
-    ) -> Self {
+    pub fn on_field_edit(mut self, f: impl Fn(&mut S, usize, &str, Value) + 'static) -> Self {
         self.on_field_edit = Some(Rc::new(f));
         self
     }
@@ -627,10 +657,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     /// The button mounts only when the callback exists, exactly as React's
     /// `{onOpenColumnPresentation && (<button …>)}`; the host bridges the
     /// drawer's `presentationColumn` and the dialog state's config/open.
-    pub fn on_open_column_presentation(
-        mut self,
-        f: impl Fn(&mut S, &str) + 'static,
-    ) -> Self {
+    pub fn on_open_column_presentation(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.on_open_column_presentation = Some(Rc::new(f));
         self
     }
@@ -664,25 +691,38 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
         let body = if let Some(fields) = self.owned_fields {
             if let Some(fields) = fields {
-                col().key("detail-panel-body").grow(1.0).min_h(0.0)
+                col()
+                    .key("detail-panel-body")
+                    .grow(1.0)
+                    .min_h(0.0)
                     .child(self.search_row(&k))
                     .child(self.owned_field_list(&k, fields, dark))
             } else {
-                col().key("detail-panel-empty-row").grow(1.0).items_center().child(
-                    text(t("detail.noSelection")).key("detail-panel-no-selection")
-                        .font(k.ty.text_xsmall).color(k.c.text_muted),
-                )
+                col()
+                    .key("detail-panel-empty-row")
+                    .grow(1.0)
+                    .items_center()
+                    .child(
+                        text(t("detail.noSelection"))
+                            .key("detail-panel-no-selection")
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_muted),
+                    )
             }
         } else {
             match self.row {
                 // React's null row: the centered no-selection line, and nothing
                 // else (no search box either — it lives inside the non-null arm).
-                None => col().key("detail-panel-empty-row").grow(1.0).items_center().child(
-                    text(t("detail.noSelection").to_owned())
-                        .key("detail-panel-no-selection")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                ),
+                None => col()
+                    .key("detail-panel-empty-row")
+                    .grow(1.0)
+                    .items_center()
+                    .child(
+                        text(t("detail.noSelection").to_owned())
+                            .key("detail-panel-no-selection")
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_muted),
+                    ),
                 Some(row) => {
                     let mut body = col().key("detail-panel-body").grow(1.0);
                     body = body.child(self.search_row(&k));
@@ -759,7 +799,9 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     fn search_key(&self, control: &str) -> String {
         let mut key = format!("detail-panel-search-{control}");
-        if let Some(epoch) = self.search_epoch { key.push_str(&format!("-{epoch}")); }
+        if let Some(epoch) = self.search_epoch {
+            key.push_str(&format!("-{epoch}"));
+        }
         key
     }
 
@@ -774,7 +816,11 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .border_sides([0.0, 0.0, 1.0, 0.0], k.alpha(k.c.border_base, 0.5))
             .px(SEARCH_PAD_X)
             .py(SEARCH_PAD_Y)
-            .child(icon(&ICON_SEARCH, SEARCH_ICON).key("detail-panel-search-icon").color(k.c.text_muted));
+            .child(
+                icon(&ICON_SEARCH, SEARCH_ICON)
+                    .key("detail-panel-search-icon")
+                    .color(k.c.text_muted),
+            );
 
         // React's input: `h-7 w-full rounded-sm border border-edge/50
         // bg-surface-raised/30 pl-8 pr-7 font-mono text-xs`. The leading
@@ -815,7 +861,11 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .focus_ring(2.0, 2.0, k.c.border_focus)
                 .hover(k.c.surface_raised)
                 .help(t("detail.clearSearch").to_owned())
-                .child(icon(&ICON_X, CLEAR_ICON).key("detail-panel-search-clear-icon").color(k.c.text_muted));
+                .child(
+                    icon(&ICON_X, CLEAR_ICON)
+                        .key("detail-panel-search-clear-icon")
+                        .color(k.c.text_muted),
+                );
             if let Some(clear_owned) = self.search_clear.as_ref() {
                 let clear_owned = Rc::clone(clear_owned);
                 clear = clear.on_press_tx(move |s: &mut S, tx| clear_owned(s, tx));
@@ -834,78 +884,163 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     fn owned_field_list(&self, k: &Kit, fields: &[OwnedField<'_>], dark: bool) -> El {
         let needle = self.state.query_text().trim().to_lowercase();
-        let mut list = col().key("detail-panel-fields").grow(1.0).min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false });
+        let mut list = col()
+            .key("detail-panel-fields")
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
         let mut matched = false;
-        for field in fields.iter().filter(|field| field.name.to_lowercase().contains(&needle)) {
+        for field in fields
+            .iter()
+            .filter(|field| field.name.to_lowercase().contains(&needle))
+        {
             matched = true;
             let id = format!("detail-owned-field-{}", field.raw);
-            let labels = row().key(format!("{id}-label")).items_center()
-                .justify_between().gap(HEADER_GAP).pb(FIELD_LABEL_GAP)
-                .child(text(field.name.to_owned()).key(format!("{id}-name"))
-                    .grow(1.0).min_w(0.0).font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_muted).truncate());
-            // Match the reference's trailing type/action cluster; type and
-            // Quick Look are not disconnected flex items with equal spacing.
-            let mut meta = row().key(format!("{id}-meta")).items_center().gap(FIELD_GAP);
+            let labels = row()
+                .key(format!("{id}-label"))
+                .items_center()
+                .justify_between()
+                .gap(HEADER_GAP)
+                .pb(FIELD_LABEL_GAP)
+                .child(
+                    text(field.name.to_owned())
+                        .key(format!("{id}-name"))
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .font(k.ty.text_xsmall_medium)
+                        .color(k.c.text_muted)
+                        .truncate(),
+                );
+            // Match the reference's trailing type/action cluster; type,
+            // Quick Look, and column presentation stay together.
+            let mut meta = row()
+                .key(format!("{id}-meta"))
+                .items_center()
+                .gap(FIELD_GAP);
             if let Some(ty) = field.declared_type {
-                meta = meta.child(text(ty.to_owned()).key(format!("{id}-type"))
-                    .font(rune::tok::TextStyle::new(10.0, 400.0).mono().lh(15.0))
-                    .color(data_type_color(Some(ty), None, dark)).truncate());
+                meta = meta.child(
+                    text(ty.to_owned())
+                        .key(format!("{id}-type"))
+                        .font(rune::tok::TextStyle::new(10.0, 400.0).mono().lh(15.0))
+                        .color(data_type_color(Some(ty), None, dark))
+                        .truncate(),
+                );
             }
             if let (Some(open), Some(epoch), Some((owner_row, row_revision, visibility))) = (
-                self.owned_quick_look.as_ref().filter(|_| field.quick_look), self.search_epoch, self.owned_row,
+                self.owned_quick_look.as_ref().filter(|_| field.quick_look),
+                self.search_epoch,
+                self.owned_row,
             ) {
                 let raw = field.raw;
                 let key = owned_quick_look_key(epoch, owner_row, row_revision, visibility, raw);
                 let key_for_enter = key.clone();
                 let press = Rc::clone(open);
                 let enter = Rc::clone(open);
-                meta = meta.child(row().key(key).shrink().items_center().justify_center()
-                    .size(FIELD_ICON + 2.0 * BUTTON_PAD, FIELD_ICON + 2.0 * BUTTON_PAD)
-                    .radius(k.radius.sm).role("button")
-                    .label(t("detail.quickLook")).help(t("detail.quickLook"))
-                    .focusable(true).focus_ring(2.0, 2.0, k.c.border_focus).hover(k.c.surface_raised)
-                    .child(icon(&ICON_MAXIMIZE_2, FIELD_ICON).color(k.c.text_muted).a11y_hidden())
-                    .on_press_tx(move |state: &mut S, tx| press(state, raw, tx))
-                    .on_key(move |state: &mut S, ev, tx| {
-                        if ev.key != Key::Enter || ev.mods != rune::Mods::default()
-                            || !tx.by_keys() || tx.focused() != Some(key_for_enter.as_str()) { return false; }
-                        if !tx.key_repeat() { enter(state, raw, tx); }
-                        true
-                    }));
+                meta = meta.child(
+                    row()
+                        .key(key)
+                        .shrink()
+                        .items_center()
+                        .justify_center()
+                        .size(FIELD_ICON + 2.0 * BUTTON_PAD, FIELD_ICON + 2.0 * BUTTON_PAD)
+                        .radius(k.radius.sm)
+                        .role("button")
+                        .label(t("detail.quickLook"))
+                        .help(t("detail.quickLook"))
+                        .focusable(true)
+                        .focus_ring(2.0, 2.0, k.c.border_focus)
+                        .hover(k.c.surface_raised)
+                        .child(
+                            icon(&ICON_MAXIMIZE_2, FIELD_ICON)
+                                .color(k.c.text_muted)
+                                .a11y_hidden(),
+                        )
+                        .on_press_tx(move |state: &mut S, tx| press(state, raw, tx))
+                        .on_key(move |state: &mut S, ev, tx| {
+                            if ev.key != Key::Enter
+                                || ev.mods != rune::Mods::default()
+                                || !tx.by_keys()
+                                || tx.focused() != Some(key_for_enter.as_str())
+                            {
+                                return false;
+                            }
+                            if !tx.key_repeat() {
+                                enter(state, raw, tx);
+                            }
+                            true
+                        }),
+                );
+            }
+            if let Some(on_open) = &self.on_open_column_presentation {
+                meta = meta.child(owned_column_presentation::build::<S>(
+                    k, field.name, field.raw, on_open,
+                ));
             }
             let (body, ink, font, kind) = match &field.value {
                 OwnedValue::Text(raw) => ((*raw).to_owned(), k.c.text_base, k.ty.mono, "text"),
-                OwnedValue::StagedText(raw) => ((*raw).to_owned(), k.c.text_base, k.ty.mono, "staged-text"),
+                OwnedValue::StagedText(raw) => {
+                    ((*raw).to_owned(), k.c.text_base, k.ty.mono, "staged-text")
+                }
                 OwnedValue::Scalar(raw) => ((*raw).to_owned(), k.c.text_base, k.ty.mono, "scalar"),
-                OwnedValue::BinarySize(bytes) => (t("detail.binaryByteCount").replace("{count}", &bytes.to_string()),
-                    k.c.text_muted, k.ty.mono, "binary-size"),
-                OwnedValue::Null => ("NULL".to_owned(), k.c.text_muted, k.ty.mono.italic(), "null"),
-                OwnedValue::Unavailable => (t("detail.nativeValueUnavailable").to_owned(),
-                    k.c.text_muted, k.ty.mono.italic(), "unavailable"),
+                OwnedValue::BinarySize(bytes) => (
+                    t("detail.binaryByteCount").replace("{count}", &bytes.to_string()),
+                    k.c.text_muted,
+                    k.ty.mono,
+                    "binary-size",
+                ),
+                OwnedValue::Null => (
+                    "NULL".to_owned(),
+                    k.c.text_muted,
+                    k.ty.mono.italic(),
+                    "null",
+                ),
+                OwnedValue::Unavailable => (
+                    t("detail.nativeValueUnavailable").to_owned(),
+                    k.c.text_muted,
+                    k.ty.mono.italic(),
+                    "unavailable",
+                ),
             };
-            let mut field_row = col().key(id.clone())
+            let mut field_row = col()
+                .key(id.clone())
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.alpha(k.c.border_base, 0.5))
-                .px(FIELD_PAD_X).py(FIELD_PAD_Y)
+                .px(FIELD_PAD_X)
+                .py(FIELD_PAD_Y)
                 .child(labels.child(meta))
-                .child(text(body.to_owned()).key(format!("{id}-{kind}"))
-                    .font(font).color(ink).max_h(PRE_MAX_H).wrap().wrap_anywhere());
+                .child(
+                    text(body.to_owned())
+                        .key(format!("{id}-{kind}"))
+                        .font(font)
+                        .color(ink)
+                        .max_h(PRE_MAX_H)
+                        .wrap()
+                        .wrap_anywhere(),
+                );
             if let Some(open) = self.owned_quick_look.as_ref().filter(|_| field.quick_look) {
                 let open = Rc::clone(open);
                 let raw = field.raw;
-                field_row = field_row.pointer_buttons([rune::PointerButton::Middle])
+                field_row = field_row
+                    .pointer_buttons([rune::PointerButton::Middle])
                     .on_drag(move |state: &mut S, drag, tx| {
                         if tx.button() == rune::PointerButton::Middle
-                            && drag.phase == rune::Phase::Down && !drag.cancelled()
-                        { open(state, raw, tx); }
+                            && drag.phase == rune::Phase::Down
+                            && !drag.cancelled()
+                        {
+                            open(state, raw, tx);
+                        }
                     });
             }
             list = list.child(field_row);
         }
         if !matched {
-            list = list.child(text(t("detail.noColumnsFound")).key("detail-panel-no-columns-text")
-                .font(k.ty.text_xsmall).color(k.c.text_muted));
+            list = list.child(
+                text(t("detail.noColumnsFound"))
+                    .key("detail-panel-no-columns-text")
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            );
         }
         list
     }
@@ -930,16 +1065,17 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         let mut list = col()
             .key("detail-panel-fields")
             .grow(1.0)
-            .scroll(ScrollSpec { stick_bottom: false });
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
         for (index, column) in visible.into_iter().enumerate() {
             // `row[col.name]` — a missing field is `undefined`, which the
             // null verdicts cover (`Value::Null`).
             let value = row.get(&column.name).cloned().unwrap_or(Value::Null);
             let plan = self.plan_for_column(&column.name);
             let facts = field_facts(column.ty.as_deref(), &value);
-            let on_commit = self.editable
-                && self.on_field_edit.is_some()
-                && self.row_index.is_some();
+            let on_commit =
+                self.editable && self.on_field_edit.is_some() && self.row_index.is_some();
             let inputs = FieldRowInputs {
                 column,
                 value,
@@ -956,13 +1092,13 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     /// snapshot) triple the grid builds from (issue-32 T05: the same input
     /// yields the same plan, so the two read identically). `None` while no
     /// snapshot or registry is wired.
-    fn plan_for_column(&self, name: &str) -> Option<super::column_presentation_plan::ColumnPresentationPlan> {
+    fn plan_for_column(
+        &self,
+        name: &str,
+    ) -> Option<super::column_presentation_plan::ColumnPresentationPlan> {
         let snapshot = self.presentation_snapshot?;
         let registry = self.presentation_registry?;
-        let column = self
-            .columns
-            .iter()
-            .find(|column| column.name == name)?;
+        let column = self.columns.iter().find(|column| column.name == name)?;
         let plan_column = PresentationPlanColumn {
             name: column.name.clone(),
             data_type: column.ty.clone(),
@@ -1201,7 +1337,11 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .key(format!("detail-field-{}-editor", column.name))
             .w_full()
             .min_w(0.0)
-            .min_h(if facts.is_long_text { EDITOR_MIN_H } else { INPUT_H })
+            .min_h(if facts.is_long_text {
+                EDITOR_MIN_H
+            } else {
+                INPUT_H
+            })
             .px(INPUT_PAD_X)
             .py(INPUT_PAD_Y)
             .radius(k.radius.sm)

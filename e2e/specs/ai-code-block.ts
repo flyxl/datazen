@@ -32,6 +32,7 @@ const DB_PATH = resolveSqliteFixturePath();
 
 const SQL_MSG =
   'Try this query:\n```sql\nSELECT id FROM users LIMIT 10;\n```\nLet me know if you need changes.';
+const expectedDark = process.env.E2E_THEME_MODE !== 'light';
 
 async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await browser.executeAsync(
@@ -164,6 +165,10 @@ describe('AI Chat inline code blocks (E2E)', () => {
     mainWindow = windows.mainWindow;
     await openQueryTabIfNeeded();
     await openAiChatPanel();
+    const renderedDark = await browser.execute(() =>
+      document.documentElement.classList.contains('dark'),
+    );
+    expect(renderedDark).toBe(expectedDark);
   });
 
   after(async () => {
@@ -242,5 +247,61 @@ describe('AI Chat inline code blocks (E2E)', () => {
       return false;
     });
     expect(hasJsonInsert).toBe(false);
+  });
+
+  it('E2E-CB-06: long assistant responses remain scrollable to the final paragraph', async () => {
+    const endMarker = 'Long offline answer reached the final paragraph.';
+    const paragraphs = Array.from(
+      { length: 40 },
+      (_, index) =>
+        `Section ${index + 1}: ${'The query plan remains readable inside the bounded chat panel. '.repeat(5)}`,
+    );
+    const longAnswer = `Long offline answer begins.\n\n${paragraphs.join('\n\n')}\n\n${endMarker}`;
+    expect(await injectAssistantMessage(longAnswer)).toBe(true);
+
+    const initial = await browser.execute(() => {
+      const anchor = document.querySelector('[data-testid="messages-end"]');
+      const viewport = anchor?.parentElement;
+      if (!(viewport instanceof HTMLElement)) return null;
+      return {
+        scrollHeight: viewport.scrollHeight,
+        clientHeight: viewport.clientHeight,
+        overflowY: getComputedStyle(viewport).overflowY,
+        containsEnd:
+          viewport.textContent?.includes('Long offline answer reached the final paragraph.') ??
+          false,
+      };
+    });
+    expect(initial).not.toBeNull();
+    expect(initial?.scrollHeight).toBeGreaterThan(initial?.clientHeight ?? 0);
+    expect(initial?.overflowY).toMatch(/auto|scroll/);
+    expect(initial?.containsEnd).toBe(true);
+
+    await browser.execute(() => {
+      const anchor = document.querySelector('[data-testid="messages-end"]');
+      const viewport = anchor?.parentElement;
+      if (!(viewport instanceof HTMLElement)) return;
+      viewport.scrollTop = viewport.scrollHeight;
+      viewport.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const anchor = document.querySelector('[data-testid="messages-end"]');
+          const viewport = anchor?.parentElement;
+          if (!(viewport instanceof HTMLElement)) return false;
+          const end = Array.from(viewport.querySelectorAll<HTMLElement>('p')).find((paragraph) =>
+            paragraph.textContent?.includes('Long offline answer reached the final paragraph.'),
+          );
+          if (!end) return false;
+          const frame = viewport.getBoundingClientRect();
+          const paragraph = end.getBoundingClientRect();
+          return paragraph.top >= frame.top - 1 && paragraph.bottom <= frame.bottom + 1;
+        }),
+      {
+        timeout: 5000,
+        timeoutMsg: 'long AI response final paragraph should scroll fully into view',
+      },
+    );
   });
 });

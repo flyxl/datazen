@@ -275,7 +275,9 @@ impl KvDbCountsCache {
         if let Value::Array(rows) = data {
             for row in rows {
                 let Some(obj) = row.as_object() else { continue };
-                let Some(db) = coerce_number(obj.get("db")) else { continue };
+                let Some(db) = coerce_number(obj.get("db")) else {
+                    continue;
+                };
                 let keys = coerce_number(obj.get("keys")).unwrap_or(0);
                 map.insert(db, keys);
             }

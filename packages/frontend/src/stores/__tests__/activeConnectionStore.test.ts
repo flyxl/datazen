@@ -39,7 +39,10 @@ describe('activeConnectionStore', () => {
   });
 
   it('connect succeeds and marks connected', async () => {
-    mockConnectionCommands.connect.mockResolvedValueOnce({ connectionId: 'cfg-1', dbSessionId: 'pool-abc' });
+    mockConnectionCommands.connect.mockResolvedValueOnce({
+      connectionId: 'cfg-1',
+      dbSessionId: 'pool-abc',
+    });
     mockConnectionCommands.testConnection.mockResolvedValueOnce({ version: '16' });
     mockConnectionCommands.getConnectionInfo.mockResolvedValueOnce({
       capabilities: {
@@ -97,6 +100,34 @@ describe('activeConnectionStore', () => {
     expect(useActiveConnectionStore.getState().connections['cfg-2'].error).toBe('timeout');
   });
 
+  it('replaces a lost runtime session without changing its connection identity', () => {
+    useActiveConnectionStore.setState({
+      connections: {
+        'cfg-2': {
+          dbSessionId: 'old-session',
+          connectionId: 'cfg-2',
+          status: 'connected',
+          serverInfo: null,
+          currentDatabase: 'removed_db',
+          error: null,
+        },
+      },
+    });
+
+    const previous = useActiveConnectionStore
+      .getState()
+      .replaceSession('cfg-2', 'fallback-session', 'postgres');
+
+    expect(previous).toBe('old-session');
+    expect(useActiveConnectionStore.getState().connections['cfg-2']).toMatchObject({
+      dbSessionId: 'fallback-session',
+      connectionId: 'cfg-2',
+      status: 'connected',
+      currentDatabase: 'postgres',
+      error: null,
+    });
+  });
+
   it('disconnect removes entry when no dbSessionId', async () => {
     useActiveConnectionStore.getState().markConnecting('cfg-3', null);
     await useActiveConnectionStore.getState().disconnect('cfg-3');
@@ -104,7 +135,10 @@ describe('activeConnectionStore', () => {
   });
 
   it('disconnect calls backend and removes entry', async () => {
-    mockConnectionCommands.connect.mockResolvedValueOnce({ connectionId: 'cfg-4', dbSessionId: 'pool-1' });
+    mockConnectionCommands.connect.mockResolvedValueOnce({
+      connectionId: 'cfg-4',
+      dbSessionId: 'pool-1',
+    });
     mockConnectionCommands.testConnection.mockResolvedValueOnce({});
     await useActiveConnectionStore.getState().connect(makeConfig({ id: 'cfg-4' }));
 

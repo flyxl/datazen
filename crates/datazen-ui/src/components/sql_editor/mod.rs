@@ -26,8 +26,8 @@ pub use sql_editor::{
 pub mod contracts;
 #[allow(unused_imports)] // the handle/extension tasks build on these
 pub use contracts::{
-    CmSqlDialect, DdlNavTarget, DroppedTablePayload, DroppedTableRef, SqlSchema,
-    StructureNavTarget, TableNavTarget, resolve_cm_dialect,
+    resolve_cm_dialect, CmSqlDialect, DdlNavTarget, DroppedTablePayload, DroppedTableRef,
+    SqlSchema, StructureNavTarget, TableNavTarget,
 };
 
 /// `editorExtensions.ts` (T139, split): the assembly's decision logic —
@@ -72,6 +72,9 @@ pub mod create_paste_extensions;
 /// dedicated Escape leaving the multi-cursor state (S1's collapse to a
 /// bare main-head cursor, S0's refusal).
 pub mod multi_cursor_escape;
+/// T302: the multi-cursor POINTER predicate (the platform chord
+/// CodeMirror's `clickAddsSelectionRange` override had dropped).
+pub mod multi_cursor_pointer;
 /// T320: the multiple-selections compartment's binding inventory
 /// (the chords, the precedence tiers, the Mod-D guard, the
 /// rectangular-drag filter).
@@ -81,9 +84,6 @@ pub mod multiple_selections;
 /// settings bag (G3) and the three generic EP hooks. Absorbed
 /// `ProSettingsBag`/`pro_setting_flag` from `fold` (re-exported there).
 pub mod pro_compartments;
-/// T302: the multi-cursor POINTER predicate (the platform chord
-/// CodeMirror's `clickAddsSelectionRange` override had dropped).
-pub mod multi_cursor_pointer;
 
 /// `components/sql-editor/format/formatEditorDocument.ts` (T220, split):
 /// the selection-aware beautifier command (the formatter stays
@@ -98,8 +98,8 @@ pub mod snippets;
 pub mod completion;
 #[allow(unused_imports)] // consumers land with the S2/S3 slices
 pub use completion::{
-    RelatedTableBoost, SHORT_PREFIX_COLUMN_CAP, SHORT_PREFIX_LEN, SchemaCompletionItem,
-    SchemaCompletionKind, SqlCompletionDialect, SqlToken, SqlTokenKind,
+    RelatedTableBoost, SchemaCompletionItem, SchemaCompletionKind, SqlCompletionDialect, SqlToken,
+    SqlTokenKind, SHORT_PREFIX_COLUMN_CAP, SHORT_PREFIX_LEN,
 };
 
 pub mod sql_editor;

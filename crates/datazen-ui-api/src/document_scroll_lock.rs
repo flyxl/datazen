@@ -83,7 +83,11 @@ impl ScrollLockState {
     }
 
     pub fn poll_changed(&mut self, current: ScrollPosition) -> bool {
-        let body_top = if current.body_present { current.body_top } else { 0 };
+        let body_top = if current.body_present {
+            current.body_top
+        } else {
+            0
+        };
         let changed = current.root_top != self.last_root_top || body_top != self.last_body_top;
         if changed {
             self.last_root_top = current.root_top;
@@ -133,9 +137,19 @@ mod tests {
         position.body_left = 0;
         assert_eq!(
             apply_snap(&mut position),
-            vec![ScrollAxis::RootTop, ScrollAxis::RootLeft, ScrollAxis::BodyTop]
+            vec![
+                ScrollAxis::RootTop,
+                ScrollAxis::RootLeft,
+                ScrollAxis::BodyTop
+            ]
         );
-        assert_eq!(position, ScrollPosition { body_present: true, ..Default::default() });
+        assert_eq!(
+            position,
+            ScrollPosition {
+                body_present: true,
+                ..Default::default()
+            }
+        );
     }
 
     #[test]
@@ -156,7 +170,13 @@ mod tests {
     fn install_is_idempotent_and_does_not_reinitialize_once_installed() {
         let mut state = ScrollLockState::default();
         assert!(state.install());
-        assert_eq!(state, ScrollLockState { installed: true, ..Default::default() });
+        assert_eq!(
+            state,
+            ScrollLockState {
+                installed: true,
+                ..Default::default()
+            }
+        );
         state.last_root_top = 7;
         assert!(!state.install());
         assert_eq!(state.last_root_top, 7);
@@ -181,7 +201,11 @@ mod tests {
     fn polling_uses_zero_for_an_absent_body() {
         let mut state = ScrollLockState::default();
         assert!(state.install());
-        let mut position = ScrollPosition { body_present: false, body_top: 99, ..Default::default() };
+        let mut position = ScrollPosition {
+            body_present: false,
+            body_top: 99,
+            ..Default::default()
+        };
         assert!(!state.poll_changed(position));
         position.root_top = 1;
         assert!(state.poll_changed(position));

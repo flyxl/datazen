@@ -9,9 +9,6 @@
 
 use std::collections::BTreeMap;
 
-// `DataSupport` is named at the one place the `data` domain is declared; the
-// `backup` cell is set with `Default::default()`, so `BackupSupport` is only
-// ever written in the comment that explains why it stays `Unknown`.
 use datazen_driver_api::capabilities::{
     Availability, CapabilitySet, ContextObservation, DdlAtomicitySupport, NamespaceSwitch,
     PreciseCancelSupport, ResetForReuse, SessionScopedHandleSupport, SnapshotSupport,
@@ -80,9 +77,8 @@ pub(crate) fn sqlite_capability_set() -> CapabilitySet {
     // the statement (`SqlTarget::qualify_sql_target`), so there is no session
     // state to switch: `change_context` answers `Unsupported`.
     capabilities.namespace_switch = NamespaceSwitch::Unsupported;
-    // The attached databases come back from `PRAGMA database_list`, but neither
-    // an identity nor an autocommit flag is ever read, so this is `Partial` and
-    // `ObservationConfidence::Partial` — never `Confirmed`.
+    // Attached databases and native transaction state are read back, but
+    // identity and other session context fields are unavailable.
     capabilities.context_observation = ContextObservation::Partial;
     capabilities.transaction_observation = TransactionObservationCap::Partial;
     // No prepared-statement / temporary-table / user-variable handle is handed
@@ -133,27 +129,8 @@ pub(crate) fn sqlite_capability_set() -> CapabilitySet {
     // exactly what this provider can do.
     capabilities.data = DataSupport::BufferedReadWrite;
 
-    // Declared, and left at `BackupSupport::Unknown`, on purpose.
-    //
-    // This crate overrides neither `dump_database` nor `restore_sql`, so a
-    // SQLite database is dumped and restored by the shared
-    // `sql_dump::dump_sql_database_with_progress` /
-    // `restore_sql_statements_with_progress` defaults
-    // (`driver-api/src/traits.rs:918` / `traits.rs:990`) — a real capability.
-    // But that path runs against `ConnectionHandle`, and `ResourceProvider`
-    // cannot reach it: `execute_on_resource` recognizes only `query` and
-    // `execute` (`resource.rs:394`).
-    //
-    // Neither filling variant would be honest. `ArtifactAndRestore` would
-    // advertise a surface this provider does not have, and a host that
-    // trusted it would clear `require_backup_artifact()` and then hit the
-    // dead end above. `Unsupported` is the opposite lie — it would tell the
-    // host a SQLite database cannot be backed up, hiding a feature that
-    // demonstrably works, and for a local file it is the obvious way anyone
-    // would back one up. "This contract cannot express the backup capability"
-    // and "this database cannot be backed up" are two different statements, so
-    // the cell stays undeclared (`Default::default()` is `Unknown`) and the
-    // caller asks.
+    // The generic provider cannot stream backups. The native factory adds
+    // ArtifactOnly when it installs the bounded backup implementation.
     capabilities.backup = Default::default();
 
     capabilities

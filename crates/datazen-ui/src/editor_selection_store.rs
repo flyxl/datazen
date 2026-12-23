@@ -39,7 +39,8 @@ impl EditorSelectionStore {
         if self.by_panel.get(panel_id).map(String::as_str) == Some(selection) {
             return;
         }
-        self.by_panel.insert(panel_id.to_owned(), selection.to_owned());
+        self.by_panel
+            .insert(panel_id.to_owned(), selection.to_owned());
     }
 
     /// `clearSelection`: drop the panel's entry (unmounting the editor).
@@ -49,7 +50,10 @@ impl EditorSelectionStore {
 
     /// The panel's current selection, or empty when nothing is reported.
     pub fn selection(&self, panel_id: &str) -> &str {
-        self.by_panel.get(panel_id).map(String::as_str).unwrap_or("")
+        self.by_panel
+            .get(panel_id)
+            .map(String::as_str)
+            .unwrap_or("")
     }
 }
 
@@ -63,9 +67,9 @@ thread_local! {
 /// subscribing — empty for a nullish panel or an unreported one.
 pub fn get_editor_selection(panel_id: Option<&str>) -> String {
     match panel_id {
-        Some(panel_id) => EDITOR_SELECTION.with_borrow(|store| {
-            store.selection(panel_id).to_owned()
-        }),
+        Some(panel_id) => {
+            EDITOR_SELECTION.with_borrow(|store| store.selection(panel_id).to_owned())
+        }
         None => String::new(),
     }
 }

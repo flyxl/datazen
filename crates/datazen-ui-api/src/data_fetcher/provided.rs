@@ -19,7 +19,10 @@ pub fn validation_error(
         ));
     }
     for (index, column) in columns.iter().enumerate() {
-        if columns[..index].iter().any(|earlier| earlier.name == column.name) {
+        if columns[..index]
+            .iter()
+            .any(|earlier| earlier.name == column.name)
+        {
             return Some(format!(
                 "provided data source '{table_name}' has a duplicate column name '{}'",
                 column.name
@@ -77,13 +80,21 @@ mod tests {
     use serde_json::json;
 
     fn columns(names: &[&str]) -> Vec<FetchColumn> {
-        names.iter().map(|name| FetchColumn { name: (*name).to_owned() }).collect()
+        names
+            .iter()
+            .map(|name| FetchColumn {
+                name: (*name).to_owned(),
+            })
+            .collect()
     }
 
     #[test]
     fn a_valid_provided_source_has_no_validation_error() {
         let rows = vec![vec![json!(1), json!("a")], vec![json!(2), json!("b")]];
-        assert_eq!(validation_error("users", &columns(&["id", "name"]), &rows), None);
+        assert_eq!(
+            validation_error("users", &columns(&["id", "name"]), &rows),
+            None
+        );
         assert_eq!(validation_error("users", &columns(&["id"]), &[]), None);
     }
 
@@ -133,9 +144,18 @@ mod tests {
 
     #[test]
     fn only_xlsx_takes_the_binary_branch_and_parquet_is_rejected() {
-        assert_eq!(format_plan(BatchExportDataFormat::Xlsx), Ok(ProvidedFormatPlan::Binary));
-        assert_eq!(format_plan(BatchExportDataFormat::Csv), Ok(ProvidedFormatPlan::Text));
-        assert_eq!(format_plan(BatchExportDataFormat::SqlUpdate), Ok(ProvidedFormatPlan::Text));
+        assert_eq!(
+            format_plan(BatchExportDataFormat::Xlsx),
+            Ok(ProvidedFormatPlan::Binary)
+        );
+        assert_eq!(
+            format_plan(BatchExportDataFormat::Csv),
+            Ok(ProvidedFormatPlan::Text)
+        );
+        assert_eq!(
+            format_plan(BatchExportDataFormat::SqlUpdate),
+            Ok(ProvidedFormatPlan::Text)
+        );
         assert_eq!(
             format_plan(BatchExportDataFormat::Parquet),
             Err("provided-data export cannot format 'parquet'".to_owned())
@@ -150,7 +170,14 @@ mod tests {
         assert_eq!(start.rows_total, Some(3));
         let (outcome, end) = finish(true, "users", 3);
         assert_eq!(outcome, FetchOutcome::Saved);
-        assert_eq!(end, Some(ExportProgress { table: "users".to_owned(), rows_written: 3, rows_total: Some(3) }));
+        assert_eq!(
+            end,
+            Some(ExportProgress {
+                table: "users".to_owned(),
+                rows_written: 3,
+                rows_total: Some(3)
+            })
+        );
     }
 
     #[test]

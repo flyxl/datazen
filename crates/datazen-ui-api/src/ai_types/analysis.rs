@@ -74,8 +74,7 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     #[test]
@@ -89,7 +88,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: BottleneckSeverity = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 

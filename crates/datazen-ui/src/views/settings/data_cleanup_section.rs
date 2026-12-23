@@ -98,7 +98,11 @@ pub enum CleanupRunDecision {
     /// confirm (the T038 host), and on OK calls
     /// [`DataCleanupSectionState::begin_purge`] then delivers the
     /// result through [`DataCleanupSectionState::note_purge_result`].
-    Confirm { scope: HistoryPurgeScope, retain_days: Option<u32>, message: String },
+    Confirm {
+        scope: HistoryPurgeScope,
+        retain_days: Option<u32>,
+        message: String,
+    },
 }
 
 /// The section's state (React's useState fields, owned).
@@ -188,7 +192,9 @@ impl DataCleanupSectionState {
         };
         let message = match retain_days {
             None => t("settings.dataCleanup.confirmClearAll").to_owned(),
-            Some(days) => t("settings.dataCleanup.confirmMessage").replace("{days}", &days.to_string()),
+            Some(days) => {
+                t("settings.dataCleanup.confirmMessage").replace("{days}", &days.to_string())
+            }
         };
         let id = self.confirm.open(ConfirmOptionsVm {
             title: t("settings.dataCleanup.confirmTitle").to_owned(),
@@ -369,8 +375,8 @@ impl<'a, S: 'static> DataCleanupSection<'a, S> {
                 30 => t("settings.dataCleanup.preset30"),
                 _ => t("settings.dataCleanup.preset90"),
             };
-            let selected = state.retention_mode == RetentionMode::Preset
-                && state.preset_days == days;
+            let selected =
+                state.retention_mode == RetentionMode::Preset && state.preset_days == days;
             let mut button = Button::new(label)
                 .variant(if selected {
                     ButtonVariant::Submit // the accent border/fill state
@@ -401,8 +407,11 @@ impl<'a, S: 'static> DataCleanupSection<'a, S> {
         section = section.child(field.build(dark));
 
         // The clear-all radio.
-        let mut clear_all = Checkbox::new("data-cleanup-clear-all", state.retention_mode == RetentionMode::ClearAll)
-            .label(t("settings.dataCleanup.clearAll"));
+        let mut clear_all = Checkbox::new(
+            "data-cleanup-clear-all",
+            state.retention_mode == RetentionMode::ClearAll,
+        )
+        .label(t("settings.dataCleanup.clearAll"));
         if let Some(on_clear) = &self.on_clear_all {
             let on_clear = Rc::clone(on_clear);
             clear_all = clear_all.on_toggle(move |s: &mut S| on_clear(s));
@@ -417,7 +426,10 @@ impl<'a, S: 'static> DataCleanupSection<'a, S> {
             let on_run = Rc::clone(on_run);
             run = run.on_press_tx(move |s: &mut S, tx: &mut Tx| on_run(s, tx));
         }
-        let mut run_row = row().key(format!("{}-run-row", self.key)).gap(12.0).center_y();
+        let mut run_row = row()
+            .key(format!("{}-run-row", self.key))
+            .gap(12.0)
+            .center_y();
         run_row = run_row.child(run.build(&k).key("data-cleanup-run"));
         if let Some(message) = &state.message {
             let (text_value, color) = match message {

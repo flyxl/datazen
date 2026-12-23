@@ -27,7 +27,10 @@ struct AuditScene {
 
 impl Default for AuditScene {
     fn default() -> Self {
-        Self { form: CreateUserState::default(), dark: true }
+        Self {
+            form: CreateUserState::default(),
+            dark: true,
+        }
     }
 }
 
@@ -48,7 +51,15 @@ fn view(s: &AuditScene, _cx: &mut Cx<AuditScene>) -> El {
 
 fn runtime(scene: AuditScene, size: (f32, f32)) -> Runtime<AuditScene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -74,7 +85,10 @@ fn select_all_toggles_back_to_empty_when_everything_is_selected() {
     form.select_all_privileges();
     assert_eq!(form.selected_privileges, form.privileges);
     form.select_all_privileges();
-    assert!(form.selected_privileges.is_empty(), "a second select-all deselects everything");
+    assert!(
+        form.selected_privileges.is_empty(),
+        "a second select-all deselects everything"
+    );
 }
 
 #[test]
@@ -85,9 +99,14 @@ fn a_failed_grant_keeps_the_form_for_a_retry() {
     form.privileges = vec!["SELECT".to_owned()];
     form.selected_privileges = vec!["SELECT".to_owned()];
     let _ = form.begin_grant();
-    assert!(form.apply_grant(Err("permission denied".to_owned())).is_empty());
+    assert!(form
+        .apply_grant(Err("permission denied".to_owned()))
+        .is_empty());
     assert_eq!(form.error, "permission denied");
-    assert_eq!(form.created_username, "alice", "the created user survives for a retry");
+    assert_eq!(
+        form.created_username, "alice",
+        "the created user survives for a retry"
+    );
     assert_eq!(form.target_database, "db1");
     assert!(!form.running);
 }
@@ -96,7 +115,10 @@ fn a_failed_grant_keeps_the_form_for_a_retry() {
 fn success_text_substitutes_the_created_username() {
     let mut form = CreateUserState::default();
     form.created_username = "alice".to_owned();
-    assert_eq!(form.success_text(), t("createUser.success").replace("{name}", "alice"));
+    assert_eq!(
+        form.success_text(),
+        t("createUser.success").replace("{name}", "alice")
+    );
 }
 
 #[test]
@@ -107,13 +129,29 @@ fn reset_preserves_host_supplied_facts_but_clears_the_form() {
     form.error = "boom".to_owned();
     form.privileges = vec!["SELECT".to_owned()];
     form.databases = vec!["db1".to_owned()];
+    form.target_database = "db1".to_owned();
+    form.current_database_only = true;
     form.show_grant_option = true;
     form.show_grant_step = true;
     form.reset();
-    assert!(form.username.text.is_empty() && form.password.text.is_empty() && form.error.is_empty());
+    assert!(
+        form.username.text.is_empty() && form.password.text.is_empty() && form.error.is_empty()
+    );
     assert_eq!(form.privileges, vec!["SELECT".to_owned()]);
     assert_eq!(form.databases, vec!["db1".to_owned()]);
+    assert_eq!(
+        form.target_database, "db1",
+        "Native grants remain bound to the attached database"
+    );
     assert!(form.show_grant_option && form.show_grant_step);
+
+    let mut all_databases = CreateUserState::default();
+    all_databases.target_database = "previous-database".to_owned();
+    all_databases.reset();
+    assert!(
+        all_databases.target_database.is_empty(),
+        "React's all-databases choice remains the default"
+    );
 }
 
 #[test]
@@ -136,7 +174,10 @@ fn a_grant_step_without_a_grant_schema_shows_only_the_success_banner() {
     scene.form.show_grant_step = false;
     let rt = runtime(scene, DESIGN);
     assert!(has_key(&rt, &format!("{ROOT}-success")));
-    assert!(!has_key(&rt, &format!("{ROOT}-database")), "no database select without a grant schema");
+    assert!(
+        !has_key(&rt, &format!("{ROOT}-database")),
+        "no database select without a grant schema"
+    );
     assert!(!has_key(&rt, &format!("{ROOT}-privileges")));
 }
 
@@ -147,20 +188,25 @@ fn both_steps_stay_inside_both_windows_via_visible_rects() {
             for dark in [true, false] {
                 let mut scene = grant_scene();
                 scene.form.step = step;
-                scene.form.error = "a long failure message that wraps across the dialog body".to_owned();
+                scene.form.error =
+                    "a long failure message that wraps across the dialog body".to_owned();
                 scene.dark = dark;
                 let rt = runtime(scene, size);
-                assert!(has_key(&rt, ROOT), "{step:?} {size:?} dark={dark}: root mounted");
+                assert!(
+                    has_key(&rt, ROOT),
+                    "{step:?} {size:?} dark={dark}: root mounted"
+                );
                 for e in rt.elements() {
                     let [x, y, w, h] = e.visible;
                     assert!(
                         x >= -0.5 && y >= -0.5 && x + w <= size.0 + 0.5 && y + h <= size.1 + 0.5,
                         "{step:?} {size:?} dark={dark}: {} visible={:?} rect={:?} crosses window",
-                        e.key.as_deref().unwrap_or(&e.path), e.visible, e.rect
+                        e.key.as_deref().unwrap_or(&e.path),
+                        e.visible,
+                        e.rect
                     );
                 }
             }
         }
     }
 }
-

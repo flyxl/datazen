@@ -14,7 +14,7 @@ from scenarios import fixture, tap, type_text, visible
 DIALOG = "column-stats-dialog"
 GRID = "data-grid-scroll"
 MENU = "table-column-freeze"
-ITEM = f"{MENU}-item3"
+ITEM = f"{MENU}-item5"
 
 
 def key(at, name):
@@ -37,6 +37,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--size", choices=["960x640", "700x560"], required=True)
+    parser.add_argument("--theme", choices=("light", "dark"), default="light")
     args = parser.parse_args()
     binary, out = args.binary.resolve(strict=True), args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -59,7 +60,7 @@ def main():
                 INSERT INTO customers SELECT id, 'fixture-many', 10 FROM numbers;
             ''')
         (root / "settings.json").write_text(json.dumps({
-            "ui": {"language": "en", "themeMode": "light", "tablePageSize": 25},
+            "ui": {"language": "en", "themeMode": args.theme, "tablePageSize": 25},
         }))
         before = database.read_bytes()
         env = {name: value for name, value in os.environ.items() if not name.startswith("DATAZEN_")}

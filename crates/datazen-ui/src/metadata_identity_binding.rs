@@ -29,8 +29,7 @@
 use std::rc::Rc;
 
 /// `MetadataIdentityBinder`: the schema store's binding action.
-pub type MetadataIdentityBinder =
-    Rc<dyn Fn(&str, &str, Option<&str>)>;
+pub type MetadataIdentityBinder = Rc<dyn Fn(&str, &str, Option<&str>)>;
 
 /// The disposer `registerMetadataIdentityBinder` returns: a plain
 /// value naming the binder it installed ([`Rc::ptr_eq`] is the
@@ -55,10 +54,7 @@ impl MetadataIdentityBinding {
     /// `registerMetadataIdentityBinder(next)`: install the schema-store
     /// binder. Installing over an existing one replaces it, exactly as
     /// the module write does.
-    pub fn register(
-        &mut self,
-        next: MetadataIdentityBinder,
-    ) -> MetadataIdentityRegistration {
+    pub fn register(&mut self, next: MetadataIdentityBinder) -> MetadataIdentityRegistration {
         self.binder = Some(Rc::clone(&next));
         MetadataIdentityRegistration { binder: next }
     }

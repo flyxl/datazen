@@ -90,7 +90,11 @@ impl DdlViewState {
             }
             Err(message) => {
                 self.ddl.clear();
-                self.error = if message.is_empty() { t("ddl.loadFailed").to_owned() } else { message };
+                self.error = if message.is_empty() {
+                    t("ddl.loadFailed").to_owned()
+                } else {
+                    message
+                };
             }
         }
     }
@@ -127,7 +131,11 @@ pub fn build<S: 'static>(
                 .min_h(0.0)
                 .center()
                 .gap(8.0)
-                .child(Spinner::new(format!("{root_key}-spinner")).size(SpinnerSize::Lg).build(dark))
+                .child(
+                    Spinner::new(format!("{root_key}-spinner"))
+                        .size(SpinnerSize::Lg)
+                        .build(dark),
+                )
                 .child(
                     text(t("ddl.generating"))
                         .key(format!("{root_key}-loading-text"))
@@ -143,21 +151,37 @@ pub fn build<S: 'static>(
                 .w_full()
                 .min_w(0.0)
                 .center()
-                .child(CopyableError::new(format!("{root_key}-error-text"), state.error.clone()).build::<S>(k)),
+                .child(
+                    CopyableError::new(format!("{root_key}-error-text"), state.error.clone())
+                        .build::<S>(k),
+                ),
         );
         return;
     }
 
     let copied = state.copied(now);
-    let mut root = col().key(root_key.to_owned()).w_full().h_full().min_w(0.0).min_h(0.0);
+    let mut root = col()
+        .key(root_key.to_owned())
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0);
 
-    let title = format!("{} · DDL", identity.table_name);
-    let mut copy = Button::new(if copied { t("common.copied") } else { t("common.copy") })
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .icon(if copied { &ICON_CHECK } else { &ICON_COPY })
-        .build(k)
-        .key(format!("{root_key}-copy"));
+    let title = if identity.table_name.is_empty() {
+        "DDL".to_owned()
+    } else {
+        format!("{} · DDL", identity.table_name)
+    };
+    let mut copy = Button::new(if copied {
+        t("common.copied")
+    } else {
+        t("common.copy")
+    })
+    .variant(ButtonVariant::Ghost)
+    .control_size(ControlSize::Small)
+    .icon(if copied { &ICON_CHECK } else { &ICON_COPY })
+    .build(k)
+    .key(format!("{root_key}-copy"));
     if !state.ddl.is_empty() {
         let ddl = state.ddl.clone();
         let on_action = on_action.clone();
@@ -181,7 +205,13 @@ pub fn build<S: 'static>(
             .min_w(0.0)
             .gap(8.0)
             .center_y()
-            .child(text(title).key(format!("{root_key}-title")).wrap())
+            .child(
+                text(title)
+                    .key(format!("{root_key}-title"))
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted)
+                    .wrap(),
+            )
             .child(row().grow(1.0).min_w(0.0))
             .child(copy),
     );
@@ -225,5 +255,14 @@ pub fn build_snapshot<S: 'static>(
         ddl: ddl.to_owned(),
         ..Default::default()
     };
-    build::<S>(&identity, &state, "db-object-ddl", 0.0, None, on_copy, dark, layer);
+    build::<S>(
+        &identity,
+        &state,
+        "db-object-ddl",
+        0.0,
+        None,
+        on_copy,
+        dark,
+        layer,
+    );
 }

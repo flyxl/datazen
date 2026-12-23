@@ -37,7 +37,9 @@ use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 use super::er_relation_legend::{er_relation_legend, ErRelationLegendVm};
-use super::table_node::{er_node_height, table_node, TableColumnVm, TableNodeHostPort, TableNodeVm, ER_NODE_WIDTH};
+use super::table_node::{
+    er_node_height, table_node, TableColumnVm, TableNodeHostPort, TableNodeVm, ER_NODE_WIDTH,
+};
 
 /// Keys mirrored from the React `data-testid`s.
 pub const ROOT_KEY: &str = "er-diagram-view";
@@ -67,7 +69,11 @@ pub struct Viewport {
 
 impl Default for Viewport {
     fn default() -> Self {
-        Self { x: 0, y: 0, zoom: 1.0 }
+        Self {
+            x: 0,
+            y: 0,
+            zoom: 1.0,
+        }
     }
 }
 
@@ -220,7 +226,10 @@ impl ErDiagramState {
 
     /// React's `stats`: declared + deduplicated predicted relations.
     pub fn declared_count(&self) -> usize {
-        self.schemas.iter().map(|schema| schema.foreign_keys.len()).sum()
+        self.schemas
+            .iter()
+            .map(|schema| schema.foreign_keys.len())
+            .sum()
     }
 
     pub fn predicted_count(&self) -> usize {
@@ -259,7 +268,13 @@ pub(crate) fn step_zoom(zoom: f32, zoom_in: bool) -> f32 {
 /// Host operations React owns (IPC, clipboard, native menus, export, settings).
 #[allow(dead_code)] // host port; remove with the canvas host.
 pub trait ErDiagramHost<S: 'static> {
-    fn export_png(&self, state: &mut S, filename: &str, background: &str, quality: u8) -> Result<(), String> {
+    fn export_png(
+        &self,
+        state: &mut S,
+        filename: &str,
+        background: &str,
+        quality: u8,
+    ) -> Result<(), String> {
         let _ = (state, filename, background, quality);
         Ok(())
     }
@@ -298,14 +313,18 @@ pub fn er_diagram_view<S: 'static>(
             .w_full()
             .h_full()
             .center()
-            .child(Spinner::new("er-diagram-loading-spinner")
-                .size(SpinnerSize::Lg)
-                .tone(SpinnerTone::Muted)
-                .build(dark))
-            .child(text(host.t("erDiagram.loading"))
-                .key("er-diagram-loading-label")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted));
+            .child(
+                Spinner::new("er-diagram-loading-spinner")
+                    .size(SpinnerSize::Lg)
+                    .tone(SpinnerTone::Muted)
+                    .build(dark),
+            )
+            .child(
+                text(host.t("erDiagram.loading"))
+                    .key("er-diagram-loading-label")
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted),
+            );
     }
     if let Some(error) = &state.error {
         return col()
@@ -314,11 +333,13 @@ pub fn er_diagram_view<S: 'static>(
             .h_full()
             .center()
             .padding(16.0)
-            .child(text(error.clone())
-                .key("er-diagram-error-text")
-                .font(k.ty.text_small)
-                .color(k.c.danger.fg)
-                .wrap_anywhere());
+            .child(
+                text(error.clone())
+                    .key("er-diagram-error-text")
+                    .font(k.ty.text_small)
+                    .color(k.c.danger.fg)
+                    .wrap_anywhere(),
+            );
     }
     if state.schemas.is_empty() {
         return col()
@@ -326,10 +347,12 @@ pub fn er_diagram_view<S: 'static>(
             .w_full()
             .h_full()
             .center()
-            .child(text(host.t("erDiagram.noTables"))
-                .key("er-diagram-empty-label")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted));
+            .child(
+                text(host.t("erDiagram.noTables"))
+                    .key("er-diagram-empty-label")
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted),
+            );
     }
 
     col()
@@ -340,11 +363,7 @@ pub fn er_diagram_view<S: 'static>(
         .child(canvas(state, dark, &host))
 }
 
-fn canvas<S: 'static>(
-    state: &ErDiagramState,
-    dark: bool,
-    host: &Rc<dyn ErDiagramHost<S>>,
-) -> El {
+fn canvas<S: 'static>(state: &ErDiagramState, dark: bool, host: &Rc<dyn ErDiagramHost<S>>) -> El {
     let k = kit(dark);
     // Non-overlapping header / graph / footer. Absolute panels would draw on
     // top of the toolbar buttons and swallow their presses.
@@ -392,7 +411,10 @@ fn node_view_model(schema: &TableSchema, state: &ErDiagramState) -> TableNodeVm 
         .iter()
         .flat_map(|fk| fk.columns.iter().cloned())
         .collect();
-    let collapsed = state.collapsed.iter().any(|name| name == &schema.table_name);
+    let collapsed = state
+        .collapsed
+        .iter()
+        .any(|name| name == &schema.table_name);
     let query = state.search_query.trim().to_ascii_lowercase();
     let matches = !query.is_empty() && schema.table_name.to_ascii_lowercase().contains(&query);
     TableNodeVm {
@@ -474,7 +496,11 @@ fn edges(state: &ErDiagramState, dark: bool) -> Vec<El> {
                 .child(
                     text(format!("{} → {}", edge.from_table, edge.to_table))
                         .font(k.ty.text_xsmall)
-                        .color(if edge.ambiguous { k.c.warning.fg } else { k.c.text_base })
+                        .color(if edge.ambiguous {
+                            k.c.warning.fg
+                        } else {
+                            k.c.text_base
+                        })
                         .truncate(),
                 )
         })
@@ -520,7 +546,8 @@ fn stats_bar<S: 'static>(
         let host = host.clone();
         let filename = filename.clone();
         png = png.on_press(move |s: &mut S| {
-            if let Err(error) = host.export_png(s, &filename, EXPORT_BACKGROUND, EXPORT_PNG_QUALITY) {
+            if let Err(error) = host.export_png(s, &filename, EXPORT_BACKGROUND, EXPORT_PNG_QUALITY)
+            {
                 host.export_failed(s, &error);
             }
         });
@@ -550,27 +577,28 @@ fn stats_bar<S: 'static>(
         .child(png.build(k).key(EXPORT_PNG_KEY))
         .child(svg.build(k).key(EXPORT_SVG_KEY))
         .child(
-            text(host.t("erDiagram.tableCount").replace("{count}", &state.schemas.len().to_string()))
-                .key("er-diagram-table-count")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            text(
+                host.t("erDiagram.tableCount")
+                    .replace("{count}", &state.schemas.len().to_string()),
+            )
+            .key("er-diagram-table-count")
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted),
         )
         .child(
-            text(host.t("erDiagram.relationCount").replace("{count}", &state.relation_count().to_string()))
-                .key("er-diagram-relation-count")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            text(
+                host.t("erDiagram.relationCount")
+                    .replace("{count}", &state.relation_count().to_string()),
+            )
+            .key("er-diagram-relation-count")
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted),
         )
 }
 
-fn zoom_controls<S: 'static>(
-    dark: bool,
-    host: &Rc<dyn ErDiagramHost<S>>,
-) -> El {
+fn zoom_controls<S: 'static>(dark: bool, host: &Rc<dyn ErDiagramHost<S>>) -> El {
     let k = kit(dark);
-    let mut controls = col()
-        .key(CONTROLS_KEY)
-        .gap(2.0);
+    let mut controls = col().key(CONTROLS_KEY).gap(2.0);
     // Controls are wired in the host through the same button keys; pressing them
     // here only emits the corresponding view action via `host` (a no-op default
     // keeps the pure view side-effect free).
@@ -590,11 +618,7 @@ fn zoom_controls<S: 'static>(
     controls
 }
 
-fn legend<S: 'static>(
-    state: &ErDiagramState,
-    dark: bool,
-    host: &Rc<dyn ErDiagramHost<S>>,
-) -> El {
+fn legend<S: 'static>(state: &ErDiagramState, dark: bool, host: &Rc<dyn ErDiagramHost<S>>) -> El {
     let vm = ErRelationLegendVm {
         declared_count: state.declared_count(),
         predicted_count: state.predicted_count(),
@@ -603,7 +627,5 @@ fn legend<S: 'static>(
     let h = host.clone();
     let on_toggle = Rc::new(move |s: &mut S, enabled: bool| h.update_prediction(s, enabled));
     let legend = er_relation_legend(&vm, dark, Some(on_toggle as Rc<dyn Fn(&mut S, bool)>));
-    col()
-        .key("er-diagram-legend-host")
-        .child(legend)
+    col().key("er-diagram-legend-host").child(legend)
 }

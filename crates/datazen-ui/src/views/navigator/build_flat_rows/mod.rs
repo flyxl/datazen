@@ -32,6 +32,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::i18n::t;
 
 pub mod deps;
+mod helpers;
 pub mod inputs;
 
 // The row union lives in `views/navigator/types.rs` since T572 (the formal
@@ -39,6 +40,10 @@ pub mod inputs;
 // through this module.
 pub use super::types::{row_key, DepthPair, NavigatorRow};
 
+use crate::views::navigator::utils::{
+    flatten_namespace_tree, group_by_schema, should_use_multi_database_tree,
+    CONNECTION_CHILD_DEPTH, DATABASE_CHILD_DEPTH,
+};
 use deps::categories::get_categories_for_driver;
 use deps::groups::format_group_label;
 use deps::locator::{connection_expand_key, rank_connections, PINNED_GROUP_KEY, RECENT_GROUP_KEY};
@@ -47,9 +52,8 @@ use deps::object_filter::{
     should_show_schema, ObjectFilterPrefs,
 };
 use deps::tree_rules::{effective_expanded, searched_row_levels};
-use crate::views::navigator::utils::{
-    flatten_namespace_tree, group_by_schema, should_use_multi_database_tree,
-    CONNECTION_CHILD_DEPTH, DATABASE_CHILD_DEPTH,
+use helpers::{
+    collapse_single_database_schema, is_database_open, items_matching, objects_matching,
 };
 use inputs::{
     ActiveEntrySnapshot, ConnectionSnapshot, DatabaseObject, DriverMeta, GroupedSection,
@@ -87,27 +91,6 @@ pub struct BuildFlatRowsParams {
     /// Overrides the derived usage state; the host passes its own caches when
     /// they differ from the row inputs (React's optional `usageState`).
     pub usage_state: Option<UsageStateSnapshot>,
-}
-
-/// React `isDatabaseOpen` — open means the user expanded it in the tree, or
-/// the driver still holds a per-database resource a "close database
-/// connection" could release (PostgreSQL caches one pool per foreign
-/// database). Deliberately does NOT consult the effective expand state: a
-/// global object search force-expands matching databases, which must not
-/// read as "open".
-fn is_database_open(
-    expanded_dbs: &HashSet<String>,
-    open_dbs: &HashMap<String, HashSet<String>>,
-    db_session_id: &str,
-    db_name: &str,
-    conn_id: &str,
-) -> bool {
-    if expanded_dbs.contains(&format!("{conn_id}::{db_name}")) {
-        return true;
-    }
-    open_dbs
-        .get(db_session_id)
-        .is_some_and(|set| set.contains(db_name))
 }
 
 /// React `buildNavigatorFlatRows`.
@@ -155,7 +138,10 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
             let meta = params.db_registry.get(db_type);
             for cat in get_categories_for_driver(meta) {
                 if !matches!(cat.id, "tables" | "views")
-                    && params.native_object_databases.as_ref().is_some_and(|databases| !databases.contains(db_name))
+                    && params
+                        .native_object_databases
+                        .as_ref()
+                        .is_some_and(|databases| !databases.contains(db_name))
                 {
                     continue;
                 }
@@ -568,23 +554,27 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
                             continue;
                         }
                     }
-                    let db_schema_names = params.db_schema_names.get(&table_key).cloned().unwrap_or_else(|| {
-                        let mut seen_schemas: Vec<String> = Vec::new();
-                        for item in &all_items {
-                            if let Some(schema) = item.schema.as_deref() {
-                                if !schema.is_empty() && !seen_schemas.iter().any(|s| s == schema) {
-                                    seen_schemas.push(schema.to_owned());
+                    let db_schema_names = params
+                        .db_schema_names
+                        .get(&table_key)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            let mut seen_schemas: Vec<String> = Vec::new();
+                            for item in &all_items {
+                                if let Some(schema) = item.schema.as_deref() {
+                                    if !schema.is_empty()
+                                        && !seen_schemas.iter().any(|s| s == schema)
+                                    {
+                                        seen_schemas.push(schema.to_owned());
+                                    }
                                 }
                             }
-                        }
-                        seen_schemas
-                    });
-                    let mut schema_groups = group_by_schema(&all_items, &db_schema_names);
-                    if let Some(groups) = &schema_groups {
-                        if groups.len() == 1 && groups.contains_key(&db_name) {
-                            schema_groups = None;
-                        }
-                    }
+                            seen_schemas
+                        });
+                    let schema_groups = collapse_single_database_schema(
+                        group_by_schema(&all_items, &db_schema_names),
+                        &db_name,
+                    );
 
                     match schema_groups {
                         Some(schema_groups) => {
@@ -721,7 +711,10 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
                         continue;
                     }
                 }
-                let schema_groups = group_by_schema(&all_items, &schema_data.schema_names);
+                let schema_groups = collapse_single_database_schema(
+                    group_by_schema(&all_items, &schema_data.schema_names),
+                    &db_name,
+                );
 
                 match schema_groups {
                     Some(schema_groups) => {
@@ -798,27 +791,4 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
     }
 
     rows
-}
-
-/// Count (or pass through) the table items a query keeps.
-fn items_matching(items: &[TableInfo], query_lower: &str) -> Vec<TableInfo> {
-    if query_lower.is_empty() {
-        return items.to_vec();
-    }
-    items
-        .iter()
-        .filter(|i| i.name.to_lowercase().contains(query_lower))
-        .cloned()
-        .collect()
-}
-
-fn objects_matching(objects: &[DatabaseObject], query_lower: &str) -> Vec<DatabaseObject> {
-    if query_lower.is_empty() {
-        return objects.to_vec();
-    }
-    objects
-        .iter()
-        .filter(|o| o.name.to_lowercase().contains(query_lower))
-        .cloned()
-        .collect()
 }

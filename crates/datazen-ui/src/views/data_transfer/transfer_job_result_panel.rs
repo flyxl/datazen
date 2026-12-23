@@ -1,4 +1,4 @@
-//! T246: `windows/data-transfer/TransferJobResultPanel.tsx` ported to
+//! T248: `windows/data-transfer/TransferJobResultPanel.tsx` ported to
 //! Rune (118 lines).
 //!
 //! The result surface for Data Transfer: the rendering is shared, only
@@ -57,8 +57,6 @@
 //!   was spent, so the only legal way forward is a fresh review — the
 //!   notice mounts the button only for `planConsumed` / `stalePlan`
 //!   and only when the callback is present.
-
-#![allow(dead_code)] // the Data Transfer window wiring task is the consumer
 
 use std::rc::Rc;
 
@@ -147,7 +145,10 @@ fn notice_failure(failure: &TransferRunFailure) -> NoticeFailure {
         TransferRunFailureKind::StalePlan => NoticeFailureKind::StalePlan,
         TransferRunFailureKind::Other => NoticeFailureKind::Other,
     };
-    NoticeFailure { kind, message: failure.message.clone() }
+    NoticeFailure {
+        kind,
+        message: failure.message.clone(),
+    }
 }
 
 /// The state line's job label (`role="status"`'s a11y name: the job's
@@ -232,7 +233,9 @@ impl<'a, S: 'static> TransferJobResultPanel<'a, S> {
     /// (`failed` with no verdict at all).
     fn attrs_mirror(
         &self,
-        verdict: Option<&crate::components::migration::migration_job_verdict_panel::MigrationJobVerdict>,
+        verdict: Option<
+            &crate::components::migration::migration_job_verdict_panel::MigrationJobVerdict,
+        >,
         apply: Option<&TransferApplyJobViewVm>,
     ) -> El {
         let run = self.run;
@@ -248,7 +251,9 @@ impl<'a, S: 'static> TransferJobResultPanel<'a, S> {
         let cancel_disposition = verdict
             .map(|verdict| verdict.cancel_disposition.as_str().to_owned())
             .unwrap_or_else(|| "none".to_owned());
-        let requires_reconcile = verdict.map(|verdict| verdict.requires_reconcile).unwrap_or(false);
+        let requires_reconcile = verdict
+            .map(|verdict| verdict.requires_reconcile)
+            .unwrap_or(false);
         let plan = plan_info(apply);
         let label = format!(
             "verdict_severity={severity}|completed={completed}|replayed={replayed}|cancel_disposition={cancel_disposition}|requires_reconcile={requires_reconcile}|plan_id={}",
@@ -329,8 +334,12 @@ impl<'a, S: 'static> TransferJobResultPanel<'a, S> {
         let vm = VerdictPanelVm {
             verdict: verdict.clone(),
             progress: apply.map(verdict_progress),
-            commit_boundaries: apply.map(|apply| apply.commit_boundaries.clone()).unwrap_or_default(),
-            artifact_ids: apply.map(|apply| apply.artifact_ids.clone()).unwrap_or_default(),
+            commit_boundaries: apply
+                .map(|apply| apply.commit_boundaries.clone())
+                .unwrap_or_default(),
+            artifact_ids: apply
+                .map(|apply| apply.artifact_ids.clone())
+                .unwrap_or_default(),
             cancel_requested: run.cancel_requested,
             cancel_acknowledged: run.cancel_acknowledged,
             replayed: apply.map(|apply| apply.replayed).unwrap_or(false),

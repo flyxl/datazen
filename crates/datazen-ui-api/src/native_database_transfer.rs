@@ -93,6 +93,57 @@ pub struct TableResult {
     pub target: String,
     pub rows_inserted: Option<u64>,
     pub outcome: Outcome,
+    /// Row count from a confirmed data transaction, independent of later DDL.
+    pub confirmed_data_rows: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransferProgress {
+    pub read: u64,
+    pub converted: u64,
+    pub attempted: u64,
+    pub committed: u64,
+    pub unknown: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferJobState {
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransferJobCommitBoundary {
+    pub stage_id: String,
+    pub batch_id: Option<String>,
+    pub committed_at: String,
+    pub evidence: Vec<String>,
+    pub operation_id: Option<String>,
+}
+
+/// Safe projection of the persisted JobDetails read model. The Native result
+/// panel uses these facts directly instead of reconstructing a verdict from a
+/// compact transfer receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransferJobDetails {
+    pub job_id: String,
+    pub state: TransferJobState,
+    pub effect_outcome: String,
+    pub progress: TransferProgress,
+    pub commit_boundaries: Vec<TransferJobCommitBoundary>,
+    pub artifact_ids: Vec<String>,
+    pub cancel_requested: bool,
+    pub replayed: bool,
+    pub error: Option<String>,
+    pub recovery_verdict: Option<String>,
+    pub recovery_reason: Option<String>,
+    pub recovery_resume_through: Option<u64>,
+    pub plan_id: Option<String>,
+    pub plan_digest: Option<String>,
+    pub selection_revision: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +151,9 @@ pub struct Applied {
     pub tables: Vec<TableResult>,
     pub rows_inserted: u64,
     pub cancelled: bool,
-    pub history_saved: bool,
+    pub history_run_id: Option<String>,
+    pub progress: TransferProgress,
+    pub job: Option<TransferJobDetails>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

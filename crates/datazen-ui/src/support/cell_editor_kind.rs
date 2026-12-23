@@ -332,8 +332,10 @@ fn coerce_number(input: &CoerceInput, text: &str) -> CoerceResult {
     if value.fract() == 0.0 && value.abs() < i64::MAX as f64 {
         CoerceResult::Ok(serde_json::Value::from(value as i64))
     } else {
-        CoerceResult::Ok(serde_json::from_str::<serde_json::Value>(text)
-            .unwrap_or(serde_json::Value::from(value)))
+        CoerceResult::Ok(
+            serde_json::from_str::<serde_json::Value>(text)
+                .unwrap_or(serde_json::Value::from(value)),
+        )
     }
 }
 
@@ -555,8 +557,7 @@ fn zoned_datetime_re(text: &str) -> Option<(i32, u32, u32, u32, u32, u32)> {
         };
         let five = !six && rest.len() >= 5 && {
             let bytes = &rest.as_bytes()[rest.len() - 5..];
-            (bytes[0] == b'+' || bytes[0] == b'-')
-                && bytes[1..5].iter().all(|b| b.is_ascii_digit())
+            (bytes[0] == b'+' || bytes[0] == b'-') && bytes[1..5].iter().all(|b| b.is_ascii_digit())
         };
         if six {
             rest = &rest[..rest.len() - 6];
@@ -634,4 +635,3 @@ fn parse_digits(bytes: &[u8]) -> Option<i32> {
     }
     std::str::from_utf8(bytes).ok()?.parse().ok()
 }
-

@@ -67,9 +67,9 @@ pub struct RiskDecision {
 
 const WRITE_VERBS: &[&str] = &[
     "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "CREATE", "ALTER", "DROP",
-    "TRUNCATE", "GRANT", "REVOKE", "RENAME", "COPY", "LOAD", "UNLOAD", "CALL", "EXEC",
-    "EXECUTE", "DO", "HANDLER", "OPTIMIZE", "REPAIR", "FLUSH", "RESET", "KILL", "SHUTDOWN",
-    "PURGE", "VACUUM", "LOCK", "UNLOCK", "COMMENT",
+    "TRUNCATE", "GRANT", "REVOKE", "RENAME", "COPY", "LOAD", "UNLOAD", "CALL", "EXEC", "EXECUTE",
+    "DO", "HANDLER", "OPTIMIZE", "REPAIR", "FLUSH", "RESET", "KILL", "SHUTDOWN", "PURGE", "VACUUM",
+    "LOCK", "UNLOCK", "COMMENT",
 ];
 const READ_VERBS: &[&str] = &[
     "SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "PRAGMA", "USE", "WITH", "VALUES",
@@ -103,7 +103,10 @@ fn comment_hides_write(sql: &str) -> bool {
         }
         let body = sql.get(i..end).unwrap_or("");
         let words = code_words(body);
-        if words.iter().any(|word| WRITE_VERBS.contains(&word.as_str())) {
+        if words
+            .iter()
+            .any(|word| WRITE_VERBS.contains(&word.as_str()))
+        {
             return true;
         }
         i = end.saturating_add(2);
@@ -175,12 +178,18 @@ pub fn assess(sql: &str, mode: &RiskMode) -> RiskDecision {
             hard_blocked = true;
             hard_block_reason = Some("readOnly");
         } else if mode.safe_mode
-            && statement.verb.as_deref().is_some_and(|v| v == "DROP" || v == "TRUNCATE")
+            && statement
+                .verb
+                .as_deref()
+                .is_some_and(|v| v == "DROP" || v == "TRUNCATE")
         {
             hard_blocked = true;
             hard_block_reason = Some("safeMode");
         } else if mode.safe_mode
-            && statement.verb.as_deref().is_some_and(|v| v == "UPDATE" || v == "DELETE")
+            && statement
+                .verb
+                .as_deref()
+                .is_some_and(|v| v == "UPDATE" || v == "DELETE")
             && !statement.has_top_level_where
         {
             hard_blocked = true;

@@ -487,6 +487,25 @@ describe('usePanelHandlers.handleSelectTable keys a tab by schema too (DBR-03)',
     useActiveConnectionStore.getState().reset();
   });
 
+  it('opens a navigator view before the panel schema cache is populated', async () => {
+    const { result } = renderHandler('postgresql', 'db_a');
+
+    await act(async () => {
+      result.current.handleSelectTable(
+        'v_report',
+        'reporting',
+        'db_a',
+        undefined,
+        undefined,
+        'view',
+      );
+    });
+
+    expect(usePanelStore.getState().panels).toMatchObject([
+      { type: 'view', viewName: 'v_report', viewSchema: 'reporting', database: 'db_a' },
+    ]);
+  });
+
   it('opens a second tab for a same-named table in another schema', async () => {
     const { result } = renderHandler('postgresql', 'db_a');
 
@@ -541,5 +560,93 @@ describe('usePanelHandlers.handleSelectTable keys a tab by schema too (DBR-03)',
 
     expect(usePanelStore.getState().activePanelId).toBe(firstId);
     expect(usePanelStore.getState().panels.filter((p) => p.type === 'table')).toHaveLength(1);
+  });
+});
+
+describe('usePanelHandlers.handleCreateTable from Navigator', () => {
+  it('opens the clicked schema in its live session and never reuses another schema draft', () => {
+    usePanelStore.getState().reset();
+    useActiveConnectionStore.getState().reset();
+    useActiveConnectionStore.setState({
+      connections: {
+        'conn-2': {
+          dbSessionId: 'sess-2',
+          connectionId: 'conn-2',
+          status: 'connected',
+          serverInfo: null,
+          currentDatabase: 'active_database',
+          error: null,
+        },
+      },
+    });
+    const { result } = renderHandler(driverType('postgresql'), 'sidebar_database');
+    const target = {
+      connectionId: 'conn-2',
+      connectionName: 'Second connection',
+      dbSessionId: 'sess-2',
+      databaseType: driverType('postgresql'),
+      database: 'target_database',
+      schema: 'reporting',
+    };
+
+    act(() => {
+      result.current.handleCreateTable({ ...target, dbSessionId: 'expired' });
+      result.current.handleCreateTable(target);
+      result.current.handleCreateTable({ ...target, schema: 'audit' });
+      result.current.handleCreateTable(target);
+    });
+
+    const panels = usePanelStore.getState().panels.filter((panel) => panel.type === 'create-table');
+    expect(panels).toHaveLength(2);
+    expect(
+      panels.map(({ dbSessionId, database, tableSchema }) => [dbSessionId, database, tableSchema]),
+    ).toEqual([
+      ['sess-2', 'target_database', 'reporting'],
+      ['sess-2', 'target_database', 'audit'],
+    ]);
+  });
+});
+
+describe('usePanelHandlers.handleOpenErDiagram from a Schema menu', () => {
+  it('rebinds to the clicked live connection and schema without retaining a previous focus', () => {
+    usePanelStore.getState().reset();
+    useActiveConnectionStore.getState().reset();
+    const target = {
+      connectionId: 'schema-connection',
+      connectionName: 'Schema connection',
+      dbSessionId: 'schema-session',
+      databaseType: driverType('postgresql'),
+      schema: 'reporting',
+    };
+    useActiveConnectionStore.setState({
+      connections: {
+        [target.connectionId]: {
+          connectionId: target.connectionId,
+          dbSessionId: target.dbSessionId,
+          status: 'connected',
+          serverInfo: null,
+          currentDatabase: 'current',
+          error: null,
+        },
+      },
+    });
+    const { result } = renderHandler(driverType('postgresql'), 'sidebar');
+    act(() => {
+      result.current.handleOpenErDiagram('shared', 'target', target);
+      result.current.handleOpenErDiagram(undefined, 'target', { ...target, schema: 'audit' });
+      result.current.handleOpenErDiagram(undefined, 'target', {
+        ...target,
+        dbSessionId: 'expired',
+      });
+    });
+
+    const panels = usePanelStore.getState().panels.filter((panel) => panel.type === 'er-diagram');
+    expect(panels).toHaveLength(1);
+    expect(panels[0]).toMatchObject({
+      dbSessionId: 'schema-session',
+      database: 'target',
+      schema: 'audit',
+      focusTable: undefined,
+    });
   });
 });

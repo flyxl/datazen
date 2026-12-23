@@ -9,8 +9,8 @@ use serde_json::value::RawValue;
 use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::{
-    Arc,
     atomic::{AtomicU64, Ordering},
+    Arc,
 };
 
 #[cfg(target_os = "linux")]
@@ -103,9 +103,11 @@ impl TimeDisplayEpoch {
             return;
         }
         #[cfg(target_os = "linux")]
-        if self.active.as_ref().is_some_and(|(current, _)| {
-            current.same_leaf(next)
-        }) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(current, _)| current.same_leaf(next))
+        {
             return;
         }
         self.active = next_revision().map(|id| (next.clone(), TimeDisplayLease(Arc::new(()), id)));
@@ -123,7 +125,9 @@ impl TimeDisplayEpoch {
     /// Check again when admitting a result, including an already mounted result
     /// before reusing its proof. Observed Off→On or failure never revives it.
     pub(crate) fn owns(&self, expected: &TimeDisplayLease) -> bool {
-        self.active.as_ref().is_some_and(|(_, current)| Arc::ptr_eq(&current.0, &expected.0))
+        self.active
+            .as_ref()
+            .is_some_and(|(_, current)| Arc::ptr_eq(&current.0, &expected.0))
     }
 }
 
@@ -255,7 +259,10 @@ impl<'a> Members<'a> {
 }
 
 fn required<'a>(object: &Members<'a>, key: &str) -> Result<&'a str, TimeDisplayRefusal> {
-    object.get(key)?.map(RawValue::get).ok_or(TimeDisplayRefusal::Malformed)
+    object
+        .get(key)?
+        .map(RawValue::get)
+        .ok_or(TimeDisplayRefusal::Malformed)
 }
 
 fn scalar<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, TimeDisplayRefusal> {
@@ -266,7 +273,9 @@ fn span(text: &str, child: &str) -> Result<Range<usize>, TimeDisplayRefusal> {
     let start = (child.as_ptr() as usize)
         .checked_sub(text.as_ptr() as usize)
         .ok_or(TimeDisplayRefusal::Malformed)?;
-    let end = start.checked_add(child.len()).ok_or(TimeDisplayRefusal::Malformed)?;
+    let end = start
+        .checked_add(child.len())
+        .ok_or(TimeDisplayRefusal::Malformed)?;
     if text.get(start..end) != Some(child) {
         return Err(TimeDisplayRefusal::Malformed);
     }
@@ -349,7 +358,11 @@ impl<'a> Leaf<'a> {
         let value = if desired { "true" } else { "false" };
         match &self.patch {
             Patch::ReplaceBool(range) => result.replace_range(range.clone(), value),
-            &Patch::Insert { position, comma, target } => {
+            &Patch::Insert {
+                position,
+                comma,
+                target,
+            } => {
                 let entry = format!(r#""{TIMESTAMP}":{{"enabled":{value},"options":{OPTIONS}}}"#);
                 let member = match target {
                     AbsentSetting::ValuePresentation => {

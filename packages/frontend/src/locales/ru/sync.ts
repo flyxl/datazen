@@ -43,7 +43,8 @@ const pack = {
   'migration.progress.counts':
     'Прочитано / преобразовано / предпринято / зафиксировано / неизвестно',
   'migration.cancel.none': 'Отмена не запрашивалась.',
-  'migration.cancel.notStarted': 'Отмена запрошена до запуска; ничего не записано.',
+  'migration.cancel.notStarted':
+    'Запрос на отмену записан, но подтверждённой границы фиксации нет.',
   'migration.cancel.requestedInFlight':
     'Отмена запрошена во время выполнения. Точка остановки пока неизвестна — проверьте вердикт ниже.',
   'migration.cancel.settledPartially':

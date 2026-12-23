@@ -64,7 +64,10 @@ fn parse_timestamp(value: &str) -> Option<f64> {
             second = digits_at(rest, 1, 3)?;
             rest = &rest[3..];
             if rest.starts_with('.') {
-                let count = rest[1..].chars().take_while(|ch| ch.is_ascii_digit()).count();
+                let count = rest[1..]
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_digit())
+                    .count();
                 if count == 0 {
                     return None;
                 }
@@ -100,7 +103,11 @@ fn parse_timestamp(value: &str) -> Option<f64> {
         return None;
     }
     let shifted_year = year - i64::from(month <= 2);
-    let era = if shifted_year >= 0 { shifted_year } else { shifted_year - 399 } / 400;
+    let era = if shifted_year >= 0 {
+        shifted_year
+    } else {
+        shifted_year - 399
+    } / 400;
     let year_of_era = shifted_year - era * 400;
     let shifted_month = month + if month > 2 { -3 } else { 9 };
     let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
@@ -132,7 +139,10 @@ pub fn group_query_history<T: HistoryGroupEntry + Clone>(
             }
         });
         let key = database.unwrap_or_else(|| HISTORY_UNKNOWN_DB_KEY.to_owned());
-        if let Some(bucket) = buckets.iter_mut().find(|(bucket_key, _)| bucket_key == &key) {
+        if let Some(bucket) = buckets
+            .iter_mut()
+            .find(|(bucket_key, _)| bucket_key == &key)
+        {
             bucket.1.push(entry.clone());
         } else {
             buckets.push((key, vec![entry.clone()]));
@@ -152,7 +162,10 @@ pub fn group_query_history<T: HistoryGroupEntry + Clone>(
         .collect();
     groups.sort_by(|left, right| {
         let left_time = left.entries.first().map_or("", |entry| entry.executed_at());
-        let right_time = right.entries.first().map_or("", |entry| entry.executed_at());
+        let right_time = right
+            .entries
+            .first()
+            .map_or("", |entry| entry.executed_at());
         match (parse_timestamp(left_time), parse_timestamp(right_time)) {
             (Some(left_ms), Some(right_ms)) => right_ms.total_cmp(&left_ms),
             _ => right_time.cmp(left_time),
@@ -247,18 +260,21 @@ mod tests {
 
     #[test]
     fn invalid_timestamps_fall_back_to_reverse_lexicographic() {
-        let entries = vec![
-            entry(Some("a"), "bad"),
-            entry(Some("b"), "worse"),
-        ];
+        let entries = vec![entry(Some("a"), "bad"), entry(Some("b"), "worse")];
         let groups = group_query_history(&entries, "U");
-        assert_eq!(groups[0].key, "b", "bt.localeCompare(at) puts larger text first");
+        assert_eq!(
+            groups[0].key, "b",
+            "bt.localeCompare(at) puts larger text first"
+        );
     }
 
     #[test]
     fn find_group_trims_and_returns_none_without_a_match() {
         let groups = group_query_history(&[entry(Some("main"), "2026-01-01")], "U");
-        assert_eq!(find_group_for_database(&groups, Some(" main ")).map(|group| group.key.as_str()), Some("main"));
+        assert_eq!(
+            find_group_for_database(&groups, Some(" main ")).map(|group| group.key.as_str()),
+            Some("main")
+        );
         assert!(find_group_for_database(&groups, None).is_none());
         assert!(find_group_for_database(&groups, Some("   ")).is_none());
         assert!(find_group_for_database(&groups, Some("other")).is_none());

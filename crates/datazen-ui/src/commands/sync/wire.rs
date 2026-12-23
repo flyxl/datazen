@@ -5,9 +5,9 @@
 //! shapers reproduce — the `schema_diff::wire` convention).
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use crate::commands::ai::workflow::{AiSubmissionTokenVm, with_submission_token};
+use crate::commands::ai::workflow::{with_submission_token, AiSubmissionTokenVm};
 
 /// The Data Sync `MethodMap` slice — one variant per domain method;
 /// `wire_name` is the transport call name.
@@ -152,10 +152,7 @@ pub fn delete_sync_task_request(task_id: &str) -> (SyncMethod, Value) {
 
 /// `checkSyncConflicts(taskId)`.
 pub fn check_sync_conflicts_request(task_id: &str) -> (SyncMethod, Value) {
-    (
-        SyncMethod::CheckSyncConflicts,
-        json!({ "taskId": task_id }),
-    )
+    (SyncMethod::CheckSyncConflicts, json!({ "taskId": task_id }))
 }
 
 /// The `DataSyncRunRequest` payload (executeDataSync's request body).
@@ -176,10 +173,7 @@ pub fn data_sync_run_request(
 
 /// `executeDataSync({ request, ...(profile ? { profile } : {}) })` —
 /// the profile spread is an ABSENT key without one.
-pub fn execute_data_sync_request(
-    request: &Value,
-    profile: Option<&Value>,
-) -> (SyncMethod, Value) {
+pub fn execute_data_sync_request(request: &Value, profile: Option<&Value>) -> (SyncMethod, Value) {
     let mut payload = json!({ "request": request });
     if let Some(profile) = profile {
         payload["profile"] = profile.clone();
@@ -189,10 +183,7 @@ pub fn execute_data_sync_request(
 
 /// `cancelDataSync({ jobId }, token)` — the second body-carrying
 /// write face.
-pub fn cancel_data_sync_request(
-    job_id: &str,
-    token: &AiSubmissionTokenVm,
-) -> (SyncMethod, Value) {
+pub fn cancel_data_sync_request(job_id: &str, token: &AiSubmissionTokenVm) -> (SyncMethod, Value) {
     (
         SyncMethod::CancelDataSync,
         with_submission_token(json!({ "jobId": job_id }), token),
@@ -405,13 +396,31 @@ mod tests {
 
     #[test]
     fn the_wire_names_are_the_transport_calls() {
-        assert_eq!(SyncMethod::ClassifyDataSyncPair.wire_name(), "classifyDataSyncPair");
-        assert_eq!(SyncMethod::StartDataSyncPrepareJob.wire_name(), "startDataSyncPrepareJob");
-        assert_eq!(SyncMethod::GetDataSyncJobPreview.wire_name(), "getDataSyncJobPreview");
-        assert_eq!(SyncMethod::StartDataSyncApplyJob.wire_name(), "startDataSyncApplyJob");
+        assert_eq!(
+            SyncMethod::ClassifyDataSyncPair.wire_name(),
+            "classifyDataSyncPair"
+        );
+        assert_eq!(
+            SyncMethod::StartDataSyncPrepareJob.wire_name(),
+            "startDataSyncPrepareJob"
+        );
+        assert_eq!(
+            SyncMethod::GetDataSyncJobPreview.wire_name(),
+            "getDataSyncJobPreview"
+        );
+        assert_eq!(
+            SyncMethod::StartDataSyncApplyJob.wire_name(),
+            "startDataSyncApplyJob"
+        );
         assert_eq!(SyncMethod::ExecuteDataSync.wire_name(), "executeDataSync");
-        assert_eq!(SyncMethod::GenerateDataSyncSql.wire_name(), "generateDataSyncSql");
-        assert_eq!(SyncMethod::VerifyDataSyncRecovery.wire_name(), "verifyDataSyncRecovery");
+        assert_eq!(
+            SyncMethod::GenerateDataSyncSql.wire_name(),
+            "generateDataSyncSql"
+        );
+        assert_eq!(
+            SyncMethod::VerifyDataSyncRecovery.wire_name(),
+            "verifyDataSyncRecovery"
+        );
     }
 
     #[test]
@@ -433,10 +442,8 @@ mod tests {
 
     #[test]
     fn the_write_faces_carry_the_submission_token() {
-        let (method, payload) = save_sync_profile_request(
-            &serde_json::json!({ "id": "p1" }),
-            &token(),
-        );
+        let (method, payload) =
+            save_sync_profile_request(&serde_json::json!({ "id": "p1" }), &token());
         assert_eq!(method, SyncMethod::SaveSyncProfile);
         assert_eq!(payload["profile"]["id"], "p1");
         assert_eq!(payload["submissionToken"]["idempotencyKey"], "idem-1");
@@ -450,10 +457,16 @@ mod tests {
     #[test]
     fn the_profile_spread_is_an_absent_key_without_one() {
         let request = serde_json::json!({ "planId": "plan-1" });
-        let (_, with) = execute_data_sync_request(&request, Some(&serde_json::json!({ "id": "p", "revision": "r" })));
+        let (_, with) = execute_data_sync_request(
+            &request,
+            Some(&serde_json::json!({ "id": "p", "revision": "r" })),
+        );
         assert_eq!(with["profile"]["id"], "p");
         let (_, without) = execute_data_sync_request(&request, None);
-        assert!(without.get("profile").is_none(), "no profile key without one");
+        assert!(
+            without.get("profile").is_none(),
+            "no profile key without one"
+        );
     }
 
     #[test]
@@ -461,14 +474,19 @@ mod tests {
         let options = SyncOptionsVm::default_options();
         let request = data_sync_run_request("plan-1", &serde_json::json!({}), &options, None);
         assert_eq!(request["jobId"], serde_json::Value::Null);
-        let request = data_sync_run_request("plan-1", &serde_json::json!({}), &options, Some("job-9"));
+        let request =
+            data_sync_run_request("plan-1", &serde_json::json!({}), &options, Some("job-9"));
         assert_eq!(request["jobId"], "job-9");
     }
 
     #[test]
     fn the_legacy_faces_keep_their_payload_shapes() {
         let page = get_data_sync_comparison_page_legacy_request(
-            "plan-1", "src", "tgt", Some("cursor-2"), 50,
+            "plan-1",
+            "src",
+            "tgt",
+            Some("cursor-2"),
+            50,
         );
         assert_eq!(page.command, "get_data_sync_comparison_page");
         assert_eq!(page.payload["request"]["planId"], "plan-1");
@@ -478,7 +496,15 @@ mod tests {
         assert_eq!(page.payload["request"]["limit"], 50);
 
         let apply = apply_data_sync_legacy_request(
-            "s1", "t1", &["a".to_owned(), "b".to_owned()], None, None, None, None, None, None,
+            "s1",
+            "t1",
+            &["a".to_owned(), "b".to_owned()],
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
         );
         assert_eq!(apply.command, "apply_data_sync");
         assert_eq!(apply.payload["tables"][0], "a");
@@ -489,7 +515,13 @@ mod tests {
     #[test]
     fn the_inspect_spread_is_an_absent_key_without_mappings() {
         let (_, with) = inspect_data_sync_request(
-            "s1", "t1", None, None, None, None, Some(&serde_json::json!([{ "source": "a" }])),
+            "s1",
+            "t1",
+            None,
+            None,
+            None,
+            None,
+            Some(&serde_json::json!([{ "source": "a" }])),
         );
         assert_eq!(with["tables"][0]["source"], "a");
         let (_, without) = inspect_data_sync_request("s1", "t1", None, None, None, None, None);

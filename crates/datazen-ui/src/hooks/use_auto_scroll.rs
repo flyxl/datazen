@@ -41,14 +41,21 @@ pub struct AutoScrollState {
 
 impl Default for AutoScrollState {
     fn default() -> Self {
-        Self { threshold: AUTO_SCROLL_THRESHOLD_DEFAULT, at_bottom: true, unread_count: 0 }
+        Self {
+            threshold: AUTO_SCROLL_THRESHOLD_DEFAULT,
+            at_bottom: true,
+            unread_count: 0,
+        }
     }
 }
 
 impl AutoScrollState {
     /// `useAutoScroll({ threshold })` — the hook's initial state.
     pub fn new(threshold: i64) -> Self {
-        Self { threshold, ..Self::default() }
+        Self {
+            threshold,
+            ..Self::default()
+        }
     }
 
     /// Whether the scroll container is at (or near) the bottom.

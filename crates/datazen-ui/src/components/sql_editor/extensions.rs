@@ -36,7 +36,7 @@
 
 use crate::components::sql_editor::completion::SqlTextRange;
 use crate::components::sql_editor::contracts::ExecutionStatus;
-use crate::components::sql_editor::sql_editor_context_menu::{Platform, format_mod_key};
+use crate::components::sql_editor::sql_editor_context_menu::{format_mod_key, Platform};
 
 // ---------------------------------------------------------------------------
 // types.ts — the re-export shell's semanticTypes contracts
@@ -193,7 +193,10 @@ pub const INITIAL_EXECUTION_STATE: EditorExecutionState = EditorExecutionState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionEffect {
     /// `StartExecutionEffect.of({ targetRange, documentVersion })`.
-    Start { target_range: Option<SqlTextRange>, document_version: u64 },
+    Start {
+        target_range: Option<SqlTextRange>,
+        document_version: u64,
+    },
     /// `CancelExecutionEffect.of()`.
     Cancel,
     /// `FinishExecutionEffect.of()`.
@@ -207,7 +210,10 @@ impl EditorExecutionStateValue {
     pub fn update(&self, effects: &[ExecutionEffect]) -> Self {
         for effect in effects {
             match effect {
-                ExecutionEffect::Start { target_range, document_version } => {
+                ExecutionEffect::Start {
+                    target_range,
+                    document_version,
+                } => {
                     return Self {
                         status: ExecutionStatus::Running,
                         target_range: *target_range,
@@ -215,7 +221,10 @@ impl EditorExecutionStateValue {
                     };
                 }
                 ExecutionEffect::Cancel => {
-                    return Self { status: ExecutionStatus::Cancelling, ..*self };
+                    return Self {
+                        status: ExecutionStatus::Cancelling,
+                        ..*self
+                    };
                 }
                 ExecutionEffect::Finish => {
                     return INITIAL_EXECUTION_STATE;
@@ -249,5 +258,8 @@ pub fn matches_running_target(
 /// `isIdleOrCancelled`: the execution is no longer running (idle or
 /// cancelling).
 pub fn is_idle_or_cancelled(state: &EditorExecutionState) -> bool {
-    matches!(state.status, ExecutionStatus::Idle | ExecutionStatus::Cancelling)
+    matches!(
+        state.status,
+        ExecutionStatus::Idle | ExecutionStatus::Cancelling
+    )
 }

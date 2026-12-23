@@ -32,10 +32,19 @@
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) mod native_sync_window;
+
+// Only a composited replay hosts detached windows. Ordinary replay keeps
+// the single-window fallbacks used by the main-window journeys.
+fn can_open_detached_window() -> bool {
+    !rune::is_headless() || rune::tooling::headless_run().is_some_and(|run| run.desktop().is_some())
+}
+
+pub(crate) mod dropped_sql;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) mod native_backup_window;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod native_onboarding;
+pub(crate) mod native_workspace_sql_file;
 pub(crate) mod query_favorite;
 mod query_shortcuts;
 #[cfg(target_arch = "wasm32")]
@@ -123,7 +132,17 @@ pub fn run_with_adapter(adapter: Box<dyn DesktopAdapter>) {
 /// installs its own process capabilities — a system tray, say — between the
 /// construction and `run`, over the handle the app hands out.
 pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
-    native_app(adapter, None)
+    native_app(adapter, None, None)
+}
+
+/// Compose a native application with its isolated Workspace App surface
+/// provider. The provider is optional so adapters without a real sandbox do
+/// not advertise contributed pages.
+pub fn app_with_adapter_and_wapp_page_host(
+    adapter: Box<dyn DesktopAdapter>,
+    host: std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>,
+) -> App<AppState> {
+    native_app(adapter, None, Some(host))
 }
 
 /// Opt in at the composition root. The ordinary and demo app paths do
@@ -132,12 +151,13 @@ pub fn app_with_adapter_and_query_tool(
     adapter: Box<dyn DesktopAdapter>,
     provider: Box<dyn crate::query_tool::NativeQueryTool>,
 ) -> App<AppState> {
-    native_app(adapter, Some(provider))
+    native_app(adapter, Some(provider), None)
 }
 
 fn native_app(
     adapter: Box<dyn DesktopAdapter>,
     provider: Option<Box<dyn crate::query_tool::NativeQueryTool>>,
+    wapp_page_host: Option<std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>>,
 ) -> App<AppState> {
     let app = App::new(AppSpec {
         on_key: Some(app_key),
@@ -149,7 +169,10 @@ fn native_app(
     })
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     #[cfg(target_os = "macos")]
-    let app = crate::native_window_close::install(crate::views::shell_menu::install_tools(app, adapter.as_ref()));
+    let app = crate::native_window_close::install(crate::views::shell_menu::install_tools(
+        app,
+        adapter.as_ref(),
+    ));
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let app = app.on_close_request(AppState::native_close_request);
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
@@ -159,6 +182,7 @@ fn native_app(
     app.init(move || {
         let mut state = crate::bootstrap::start_shared_app_state(Some(adapter));
         state.query_tool.provider = provider;
+        state.wapp_page_surface_host = wapp_page_host;
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         let state = {
             let mut state = state;
@@ -166,9 +190,10 @@ fn native_app(
             state
         };
         state
-    }).on_ime(app_ime)
-        .on_focus(crate::shell_feedback::window_focus)
-        .on_visibility(crate::shell_feedback::window_visibility)
+    })
+    .on_ime(app_ime)
+    .on_focus(crate::shell_feedback::window_focus)
+    .on_visibility(crate::shell_feedback::window_visibility)
 }
 
 /// The native demo starts with its in-memory adapter. The web build uses
@@ -189,6 +214,9 @@ pub fn init_state() -> AppState {
 pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
     crate::data_grid::detail::blocks_grid_keys(state)
         || state.table_commit_confirmation_active()
+        || state.native_row_deletion_active()
+        || crate::data_grid::binary_load::active(state)
+        || crate::views::structure::column_review_active(state)
         || state.sql_close_request.is_some()
         || crate::views::navigator_saved_delete::closing_live(state)
         || crate::views::navigator_saved_delete::blocks_keys(state)
@@ -196,9 +224,13 @@ pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
         || state.global_query_history_active()
         || crate::views::navigator::connection_export_live::active(state)
         || crate::views::navigator::native_monitor::confirmation_active(state)
+        || crate::views::navigator::native_objects::privileges::confirmation_active(state)
+        || crate::views::navigator::native_objects::privileges::grant_form_active(state)
+        || crate::views::navigator::native_objects::document::confirmation_active(state)
         || crate::views::navigator::native_batch_export::active(state)
         || crate::views::navigator::native_batch_export::single::active(state)
         || state.native_query_favorite_active()
+        || state.native_query_transactions.blocks_execution(state)
         || state.query_safety_notice_active()
         || crate::views::navigator::folder_live::blocks_keys(state)
         || state.query_editor_tabs.context_point.is_some()
@@ -234,7 +266,10 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // The Dashboard editor owns its shortcuts. Never dispatch application
     // accelerators to the obscured shell, while preserving text operations.
     if state.dashboard_widget_editor_active() {
-        return ev.mods.cmd && !['a', 'c', 'v', 'x', 'z', 'y'].into_iter().any(|c| ev.is_command(c));
+        return ev.mods.cmd
+            && !['a', 'c', 'v', 'x', 'z', 'y']
+                .into_iter()
+                .any(|c| ev.is_command(c));
     }
     if state.retained_dashboard_history_active() {
         return ev.mods.cmd && !ev.is_command('a') && !ev.is_command('c');
@@ -261,6 +296,14 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // get keys; the hidden editor/result/grid must not receive the fallback.
     if state.database_row_er_foreground() {
         return false;
+    }
+    if matches!(ev.key, Key::Delete | Key::Backspace)
+        && ev.mods == rune::Mods::default()
+        && tx.focused() == Some("data-grid-scroll")
+        && state.grid.has_row_selection()
+        && state.request_native_row_deletion("data-grid-scroll", tx)
+    {
+        return true;
     }
     if query_selected(state) {
         if state.query_tool_mounted() {
@@ -311,6 +354,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             return true;
         }
+        if query_shortcuts::execute(state, ev, tx) {
+            return true;
+        }
         if query_favorite::shortcut(state, ev, tx) {
             return true;
         }
@@ -339,7 +385,10 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 let matches = alternate.matches_tx(ev, tx);
                 if matches || old_run {
                     if matches && !tx.key_repeat() && state.owns_query_execution_shortcut(tx) {
-                        state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor);
+                        state.request_query_run_ask(
+                            tx,
+                            crate::query_editor_tabs::execution_ask::Opener::Editor,
+                        );
                     }
                     // A retired Mod+Enter must not reach the ordinary Enter
                     // handler (newline), and a held Mod+R must not re-run.
@@ -359,10 +408,16 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 if !tx.key_repeat() {
                     if results_rerun {
                         if let Some(id) = state.selected_query_result {
-                            state.run_query_from(tx, crate::query_editor_tabs::execution_ask::Opener::Results(id));
+                            state.run_query_from(
+                                tx,
+                                crate::query_editor_tabs::execution_ask::Opener::Results(id),
+                            );
                         }
                     } else if state.owns_query_execution_shortcut(tx) {
-                        state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor);
+                        state.request_query_run_ask(
+                            tx,
+                            crate::query_editor_tabs::execution_ask::Opener::Editor,
+                        );
                     }
                 }
                 // A reserved modified Enter is never an editor newline.
@@ -426,7 +481,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 state.result_focused = false;
             }
         }
-        if ev.key == Key::Escape { state.cancel_pending_alias_columns(); }
+        if ev.key == Key::Escape {
+            state.cancel_pending_alias_columns();
+        }
         if !state.catalog_completion_current() {
             state.sql.clear_catalog_completion();
         }
@@ -446,6 +503,12 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             && (format_before_edit || owns_select_line)
             && state.format_query_shortcut(ev, tx)
         {
+            return true;
+        }
+        // A user-assigned Close Tab chord can end in a printable key (for
+        // example Alt+W). Give it first refusal before the SQL editor turns
+        // that key into draft text.
+        if query_shortcuts::close_pristine_query(state, ev, tx) {
             return true;
         }
         if owns_select_line && state.owns_query_document_shortcut(tx) {
@@ -494,8 +557,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         if !consumed && owns_next_occurrence && state.owns_query_document_shortcut(tx) {
             use sql_editor::select_next_occurrence::SelectionAdvance;
-            if let Some(SelectionAdvance::Added(byte)) = state.sql.select_next_query_occurrence()
-            {
+            if let Some(SelectionAdvance::Added(byte)) = state.sql.select_next_query_occurrence() {
                 sql_editor::reveal_query_byte(state, tx, byte, false);
             }
             // The stock binding prevents its default even if all matches
@@ -506,8 +568,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             || (owns_format_shortcut
                 && !format_before_edit
                 && state.format_query_shortcut(ev, tx))
-            || (owns_format_shortcut && query_shortcuts::add_vertical_carets(state, ev, tx))
-            || query_shortcuts::close_pristine_query(state, ev, tx);
+            || (owns_format_shortcut && query_shortcuts::add_vertical_carets(state, ev, tx));
     }
     if query_shortcuts::close_clean_table(state, ev, tx) {
         return true;
@@ -522,12 +583,21 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // T144: the home's per-row copy marker carries a real deadline; when the
     // runtime wakes at expiry the label must revert on the next frame.
     let mut dirty = crate::views::home_copy_tick(state, now);
+    dirty |= crate::views::workspace::poll_workspace_pages(state, tx);
     dirty |= crate::data_grid::quick_filter::poll_blur(state, tx);
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     {
         dirty |= native_sync_window::poll_open(state, tx);
         dirty |= native_backup_window::poll_backup_window(state, tx);
     }
+    dirty |= crate::native_create_table::poll(state, tx);
+    dirty |= crate::native_admin_create::poll(state, tx);
+    dirty |= crate::native_create_user::poll(state, tx);
+    dirty |= crate::native_close_database::poll(state, tx);
+    dirty |= crate::native_drop_database::poll(state, tx);
+    dirty |= crate::native_drop_relation::poll(state, tx);
+    dirty |= crate::native_drop_schema::poll(state, tx);
+    dirty |= crate::native_truncate_table::poll(state, tx);
     dirty |= state.tick_global_query_history(now);
     dirty |= state.tick_home_recent_queries(tx);
     dirty |= crate::native_result_message::poll(state, now);
@@ -535,6 +605,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.expire_running_close_copy(now);
     let covered = state.app_approval_active() || shell_dialog_blocks_keys(state);
     dirty |= crate::shell_feedback::poll(state, now, tx, covered);
+    dirty |= native_workspace_sql_file::poll(state, tx);
+    dirty |= dropped_sql::poll(state, tx);
     dirty |= state.poll_native_legacy_snippets();
     dirty |= crate::views::navigator::connection_export_live::poll(state, now, tx);
     dirty |= state.retire_unmounted_workflow_csv();
@@ -561,6 +633,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.retire_alias_columns(query_canvas_focused);
     dirty |= state.poll_table_time_display(now, tx);
     dirty |= state.tick_toolbar_history_search(now, tx);
+    dirty |= crate::views::native_indexes::poll(state);
+    dirty |= crate::views::structure::poll_column_submission(state);
     for delivery in state.desktop.poll_jobs() {
         crate::views::workspace::native_query_export::refocus_failed_export(state, &delivery, tx);
         if let datazen_ui_api::AdapterDelivery::QueryTerminal { generation } = delivery {
@@ -570,12 +644,16 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         }
         dirty = true;
     }
+    if state.native_mcp_client.pending_epoch.is_some() {
+        tx.wake_after(std::time::Duration::from_millis(40));
+    }
     dirty |= crate::data_grid::table_toolbar::poll(state, tx);
     dirty |= state.poll_toolbar_history_clear(now, tx);
     state.restore_native_prompt_focus(tx);
     dirty |= crate::views::native_kv::poll_string_search(state, tx);
     dirty |= crate::views::native_kv::poll_pubsub(state, now, tx);
     state.restore_pending_cell_preview_focus(tx);
+    state.retire_stale_row_deletion();
     dirty |= state.retire_stale_database_row_er();
     if state.native_transfer.migration_history_pending()
         || state.native_transfer.database_transfer.busy()
@@ -597,6 +675,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.poll_navigator_sql_disconnect();
     dirty |= crate::views::er::metadata::poll(state, tx);
     dirty |= crate::views::navigator::native_objects::poll(state);
+    crate::views::navigator::native_objects::privileges::restore_focus(state, tx);
     dirty |= crate::views::navigator_object_structure::poll(state, tx);
     dirty |= crate::views::navigator::native_value_search::poll(state, tx);
     if crate::views::navigator::native_objects::has_pending(state) {
@@ -607,15 +686,24 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::views::navigator::native_batch_export::single::poll(state, tx);
     dirty |= crate::data_grid::native_export::poll(state, tx);
     if let Some(review) = state.desktop.poll_wapp_zip_review() {
-        dirty |= state.deliver_wapp_review(review);
+        dirty |= state.deliver_wapp_review(review, tx);
     }
     if let Some(delivery) = state.desktop.poll_wapp_list() {
         dirty |= state.deliver_wapp_list(delivery);
+    }
+    if let Some(delivery) = state.desktop.poll_wapp_action() {
+        dirty |= state.deliver_wapp_action(delivery);
+    }
+    if state.wapp_action_pending.is_some() {
+        tx.wake_after(std::time::Duration::from_millis(40));
     }
     // T009-S7: the AI panel's host sync runs on every section — its
     // mount tracking has to see the workspace being left, so the
     // unmount cancel fires on the transition.
     dirty = state.sync_ai_chat_panel(tx) || dirty;
+    dirty |= state.sync_query_nl2sql(tx);
+    dirty |= state.sync_query_error_diagnosis(tx);
+    dirty |= state.sync_query_error_retry();
     dirty |= state.poll_native_skill_inventory(tx);
     dirty |= state.poll_settings_context_open(tx);
     dirty |= state.sync_query_tool_target();
@@ -626,16 +714,27 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.retire_stale_query_ask(tx);
     dirty |= state.retire_stale_query_review(tx);
     dirty |= state.poll_query_database_switch(tx);
+    dirty |= state.poll_native_query_transactions(tx);
     dirty |= state.retire_stale_query_favorite();
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
-    { dirty |= state.poll_general_locale_entry(tx); }
+    {
+        dirty |= state.poll_general_locale_entry(tx);
+    }
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
     dirty |= crate::data_grid::detail::poll(state, tx);
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
+    dirty |= crate::data_grid::date_picker::retire_stale(state);
+    dirty |= crate::data_grid::binary_load::retire_stale(state);
     dirty |= crate::data_grid::native_column_stats::retire_stale(state);
+    dirty |= crate::data_grid::native_column_presentation::poll(state, tx);
+    dirty |= crate::data_grid::native_column_presentation::reconcile_grid_plans(state);
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
     dirty |= crate::data_grid::filter_sql::retire_stale(state, now);
-    if state.grid.view_read_only_tip_until.is_some_and(|deadline| now >= deadline) {
+    if state
+        .grid
+        .view_read_only_tip_until
+        .is_some_and(|deadline| now >= deadline)
+    {
         state.grid.view_read_only_tip_until = None;
         dirty = true;
     }
@@ -708,12 +807,20 @@ fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn shell_dialog_blocks_keys(state: &AppState) -> bool {
-    crate::native_app_archive::active(state)
+    state.workspace_sql_file.is_some()
+        || state.dropped_sql_retry_confirm
+        || crate::native_app_archive::active(state)
         || crate::native_result_message::active(state)
         || crate::views::navigator::connection_export_live::active(state)
         || state.running_close_request.is_some()
         || state.import_dialog_open
         || state.connection_dialog_open
+        || crate::native_admin_create::active(state)
+        || crate::native_create_user::active(state)
+        || crate::native_drop_database::active(state)
+        || crate::native_drop_relation::active(state)
+        || crate::native_drop_schema::active(state)
+        || crate::native_truncate_table::active(state)
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {

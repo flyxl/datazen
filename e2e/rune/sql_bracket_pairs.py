@@ -2,6 +2,7 @@
 import json
 
 from offline import key
+from query_editor_assertions import expect_sql_document, sql_document
 from scenarios import fixture, tap, visible
 
 
@@ -14,7 +15,7 @@ class SqlBracketPairJourney:
         db_before = self.db.read_bytes()
 
         editor = "sql-editor-scroll"
-        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "conn-toolbar-new-query"), tap(4.0, editor)]
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "home-quick-new-query"), tap(4.0, editor)]
 
         def paren(at, text):
             return {"t": at, "type": "key", "name": text,
@@ -24,11 +25,7 @@ class SqlBracketPairJourney:
             return {"t": at, "type": "paste", "text": text}
 
         def draft(tree, text):
-            line = next(node for node in tree["elements"]
-                        if node.get("key") == "sql-line-0" and not node.get("exiting"))
-            actual = "".join(node.get("text") or "" for node in tree["elements"]
-                             if node["path"].startswith(line["path"] + "/") and not node.get("exiting"))
-            self.assertEqual(actual, text)
+            expect_sql_document(self, tree, text)
             self.assertFalse(visible(tree, key="result-workspace"))
 
         paired = [*route, paste(4.5, "SELECT "), paren(5.05, "(")]
@@ -43,10 +40,11 @@ class SqlBracketPairJourney:
         wrapping = [*route, paste(4.5, selected), key(5.1, "a", cmd=True), paren(5.6, "(")]
         wrapped = self.replay(wrapping, until=6.2)
         draft(wrapped, f"({selected})")
-        self.expect_rendered(wrapped, key="sql-selected-0-1", text=selected)
         undone = self.replay([*wrapping, key(6.35, "z", cmd=True)], until=6.95)
         draft(undone, selected)
-        self.expect_rendered(undone, key="sql-selected-0-0", text=selected)
+        replaced = self.replay([*wrapping, key(6.35, "z", cmd=True), paste(7.0, "replacement")],
+                               until=7.65)
+        draft(replaced, "replacement")
 
         manual = [*route, paste(4.5, "SELECT ()"), key(5.0, "Left"), paren(5.55, ")")]
         draft(self.replay(manual, until=6.15), "SELECT ())")
@@ -65,7 +63,7 @@ class SqlBracketPairJourney:
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         before = self.db.read_bytes()
 
-        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "conn-toolbar-new-query"),
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "home-quick-new-query"),
                  tap(4.0, "sql-editor-scroll")]
 
         def press(at, glyph):
@@ -78,11 +76,7 @@ class SqlBracketPairJourney:
             return {"t": at, "type": "paste", "text": content}
 
         def draft(tree, expected):
-            line = next(n for n in tree["elements"]
-                        if n.get("key") == "sql-line-0" and not n.get("exiting"))
-            actual = "".join(n.get("text") or "" for n in tree["elements"]
-                             if n["path"].startswith(line["path"] + "/") and not n.get("exiting"))
-            self.assertEqual(actual, expected)
+            self.assertEqual(sql_document(tree), expected)
             self.assertFalse(visible(tree, key="result-workspace"))
 
         nested = [*route, paste(4.5, "SELECT "), press(5.0, "["), press(5.5, "{")]
@@ -97,10 +91,11 @@ class SqlBracketPairJourney:
         wrapped = [*route, paste(4.5, original), key(5.1, "a", cmd=True), press(5.65, "{")]
         tree = self.replay(wrapped, until=6.2)
         draft(tree, "{" + original + "}")
-        self.expect_rendered(tree, key="sql-selected-0-1", text=original)
         restored = self.replay([*wrapped, key(6.45, "z", cmd=True)], until=7.0)
         draft(restored, original)
-        self.expect_rendered(restored, key="sql-selected-0-0", text=original)
+        replaced = self.replay([*wrapped, key(6.45, "z", cmd=True), paste(7.15, "replacement")],
+                               until=7.8)
+        draft(replaced, "replacement")
 
         pasted = [*route, paste(4.5, "SELECT []"), key(5.05, "Left"), press(5.6, "]")]
         draft(self.replay(pasted, until=6.2), "SELECT []]")

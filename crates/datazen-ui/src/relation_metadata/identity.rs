@@ -61,7 +61,9 @@ impl QualifiedRelationId {
     }
 
     fn all_segments(&self) -> impl Iterator<Item = &SqlIdentifierSegment> {
-        self.namespace_path.iter().chain(std::iter::once(&self.name))
+        self.namespace_path
+            .iter()
+            .chain(std::iter::once(&self.name))
     }
 }
 

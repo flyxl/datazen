@@ -120,6 +120,9 @@ fn map_migration_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MigrationR
         cancelled: row.get::<_, i32>(15)? != 0,
         rollback_outcome: row.get(16)?,
         error_summary: row.get(17)?,
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     })
 }
 
@@ -178,6 +181,9 @@ mod tests {
             cancelled: false,
             rollback_outcome: "notRequired".into(),
             error_summary: None,
+            confirmed_data_rows: Vec::new(),
+            recovery_target_digest: None,
+            transfer_recovery_scope: None,
         }
     }
 

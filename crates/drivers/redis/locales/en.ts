@@ -304,6 +304,13 @@ const locale = {
   'redis.grp.bitmap': 'bitmap',
   // Real-time MONITOR
   'redis.monitorStart': 'Start Monitor',
+  'redis.monitor': 'Monitor',
+  'redis.monitorBufferSize': 'Event buffer',
+  'redis.monitorAutoScroll': 'Auto-scroll',
+  'redis.monitorTime': 'Time',
+  'redis.monitorDatabase': 'DB',
+  'redis.monitorClient': 'Client',
+  'redis.monitorCommand': 'Command',
   'redis.monitorStop': 'Stop Monitor',
   'redis.monitorPause': 'Pause',
   'redis.monitorResume': 'Resume',

@@ -272,6 +272,53 @@ pub async fn execute_transfer_data_with_write_observer(
 mod dispatcher;
 pub use dispatcher::execute_transfer_data_with_resume_checkpoint;
 
+/// Durable receipt sink for a table commit. Failure must prevent COMMIT.
+#[async_trait::async_trait]
+pub trait TransferCommitJournal: Send {
+    async fn record_before_commit(
+        &mut self,
+        source_table: &str,
+        receipt: Option<String>,
+    ) -> Result<(), String>;
+}
+
+/// Execute a table-boundary transfer and report its observed row counters.
+pub async fn execute_transfer_data_with_progress(
+    src_driver: &dyn DatabaseDriver,
+    src_handle: &ConnectionHandle,
+    tgt_driver: &dyn DatabaseDriver,
+    tgt_handle: &ConnectionHandle,
+    job: &TransferJob,
+    inspected: &[TableInspectResult],
+    source_schemas: &HashMap<String, TableSchema>,
+    formatter: &ValueFormatter<'_>,
+    drop_create: Option<&DropCreateContext<'_>>,
+    cancelled: Arc<AtomicBool>,
+    write_started: &AtomicBool,
+    progress: &mut crate::jobs::job::JobProgress,
+    journal: &mut dyn TransferCommitJournal,
+) -> Result<TransferExecutionResult, TransferError> {
+    dispatcher::execute_transfer_data_internal(
+        src_driver,
+        src_handle,
+        tgt_driver,
+        tgt_handle,
+        job,
+        inspected,
+        source_schemas,
+        formatter,
+        drop_create,
+        false,
+        Some(cancelled),
+        None,
+        Some(write_started),
+        None,
+        Some(progress),
+        Some(journal),
+    )
+    .await
+}
+
 pub async fn execute_same_family_data(
     src_driver: &dyn DatabaseDriver,
     src_handle: &ConnectionHandle,

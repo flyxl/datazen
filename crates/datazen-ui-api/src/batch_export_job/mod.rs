@@ -110,7 +110,9 @@ mod tests {
                     Ok(LoadedTableExportData {
                         columns: vec![
                             BatchExportColumn { name: "id".into() },
-                            BatchExportColumn { name: "name".into() },
+                            BatchExportColumn {
+                                name: "name".into(),
+                            },
                         ],
                         ..Default::default()
                     })
@@ -138,7 +140,11 @@ mod tests {
         }
 
         fn handle(&self) -> CancelHandle {
-            self.handles.borrow().first().cloned().expect("a handle was published")
+            self.handles
+                .borrow()
+                .first()
+                .cloned()
+                .expect("a handle was published")
         }
     }
 
@@ -152,11 +158,22 @@ mod tests {
         assert_eq!(
             rec.progress.borrow().as_slice(),
             &[
-                BatchExportProgress { current: 1, total: 2, table_name: "users".into() },
-                BatchExportProgress { current: 2, total: 2, table_name: "orders".into() },
+                BatchExportProgress {
+                    current: 1,
+                    total: 2,
+                    table_name: "users".into()
+                },
+                BatchExportProgress {
+                    current: 2,
+                    total: 2,
+                    table_name: "orders".into()
+                },
             ]
         );
-        assert_eq!(rec.loads.borrow().as_slice(), &["users".to_owned(), "orders".to_owned()]);
+        assert_eq!(
+            rec.loads.borrow().as_slice(),
+            &["users".to_owned(), "orders".to_owned()]
+        );
         assert_eq!(*rec.ids.borrow(), 1, "one UUID for the whole batch");
         assert!(rec.cancels.borrow().is_empty());
 
@@ -203,10 +220,16 @@ mod tests {
         let rec = Recorder::default();
         let mut options = rec.options(&["users"]);
         options.db_session_id.clear();
-        assert_eq!(run_batch_export_job(options).unwrap_err(), "Missing connection");
+        assert_eq!(
+            run_batch_export_job(options).unwrap_err(),
+            "Missing connection"
+        );
         assert_eq!(*rec.ids.borrow(), 0);
         assert!(rec.requests.borrow().is_empty());
-        assert!(rec.handles.borrow().is_empty(), "no handle is published on failure");
+        assert!(
+            rec.handles.borrow().is_empty(),
+            "no handle is published on failure"
+        );
     }
 
     #[test]
@@ -230,14 +253,26 @@ mod tests {
                 })
             }
         });
-        assert_eq!(run_batch_export_job(options).expect("run"), SingleTableExportResult::Saved);
+        assert_eq!(
+            run_batch_export_job(options).expect("run"),
+            SingleTableExportResult::Saved
+        );
 
         let requests = rec.requests.borrow();
-        assert_eq!(requests[0].tables[0].table_name, "users", "missing name falls back");
+        assert_eq!(
+            requests[0].tables[0].table_name, "users",
+            "missing name falls back"
+        );
         assert_eq!(requests[0].tables[0].schema.as_deref(), Some("custom"));
-        assert_eq!(requests[0].tables[0].ddl.as_deref(), Some("CREATE TABLE users (...)"));
+        assert_eq!(
+            requests[0].tables[0].ddl.as_deref(),
+            Some("CREATE TABLE users (...)")
+        );
         assert!(requests[0].tables[0].columns.is_empty());
-        assert_eq!(requests[0].tables[1].table_name, "", "an empty name is not a fallback");
+        assert_eq!(
+            requests[0].tables[1].table_name, "",
+            "an empty name is not a fallback"
+        );
         assert_eq!(requests[0].tables[1].columns, vec!["x".to_owned()]);
     }
 
@@ -259,10 +294,18 @@ mod tests {
 
         assert_eq!(
             run_batch_export_job(options).expect("resolved, not rejected"),
-            SingleTableExportResult::Aborted { partial_deleted: true }
+            SingleTableExportResult::Aborted {
+                partial_deleted: true
+            }
         );
-        assert_eq!(rec.loads.borrow().as_slice(), &["t1".to_owned(), "t2".to_owned()]);
-        assert!(rec.requests.borrow().is_empty(), "the exporter is never called after a cancel");
+        assert_eq!(
+            rec.loads.borrow().as_slice(),
+            &["t1".to_owned(), "t2".to_owned()]
+        );
+        assert!(
+            rec.requests.borrow().is_empty(),
+            "the exporter is never called after a cancel"
+        );
         assert_eq!(rec.cancels.borrow().as_slice(), &["token-1".to_owned()]);
     }
 
@@ -288,9 +331,15 @@ mod tests {
 
         assert_eq!(
             run_batch_export_job(options).expect("resolved, not rejected"),
-            SingleTableExportResult::Aborted { partial_deleted: true }
+            SingleTableExportResult::Aborted {
+                partial_deleted: true
+            }
         );
-        assert_eq!(*loads.borrow(), 2, "both loads happen; the final guard catches it");
+        assert_eq!(
+            *loads.borrow(),
+            2,
+            "both loads happen; the final guard catches it"
+        );
         assert!(rec.requests.borrow().is_empty());
     }
 
@@ -309,16 +358,30 @@ mod tests {
     #[test]
     fn exporter_results_map_to_the_three_honest_states() {
         let outcomes = [
-            (Some(ExportTablesResult::Saved(7)), SingleTableExportResult::Saved),
-            (Some(ExportTablesResult::Cancelled), SingleTableExportResult::Cancelled),
-            (None, SingleTableExportResult::Cancelled),
             (
-                Some(ExportTablesResult::Aborted { partial_deleted: false }),
-                SingleTableExportResult::Aborted { partial_deleted: false },
+                Some(ExportTablesResult::Saved(7)),
+                SingleTableExportResult::Saved,
             ),
             (
-                Some(ExportTablesResult::Aborted { partial_deleted: true }),
-                SingleTableExportResult::Aborted { partial_deleted: true },
+                Some(ExportTablesResult::Cancelled),
+                SingleTableExportResult::Cancelled,
+            ),
+            (None, SingleTableExportResult::Cancelled),
+            (
+                Some(ExportTablesResult::Aborted {
+                    partial_deleted: false,
+                }),
+                SingleTableExportResult::Aborted {
+                    partial_deleted: false,
+                },
+            ),
+            (
+                Some(ExportTablesResult::Aborted {
+                    partial_deleted: true,
+                }),
+                SingleTableExportResult::Aborted {
+                    partial_deleted: true,
+                },
             ),
         ];
         for (outcome, expected) in outcomes {
@@ -343,7 +406,10 @@ mod tests {
         let mut options = rec.options(&["t1", "t2"]);
         options.load_table_export_data = Box::new(|_| Err("load failed".into()));
         assert_eq!(run_batch_export_job(options).unwrap_err(), "load failed");
-        assert!(rec.requests.borrow().is_empty(), "a failed load stops before export");
+        assert!(
+            rec.requests.borrow().is_empty(),
+            "a failed load stops before export"
+        );
 
         let rec = Recorder::default();
         let mut options = rec.options(&["t1"]);
@@ -385,7 +451,10 @@ mod tests {
         let recorded = seen.borrow();
         let request = &recorded[0];
         assert_eq!(request.db_session_id, "s1");
-        assert_eq!(request.cancel_token, None, "the structure path mints no token");
+        assert_eq!(
+            request.cancel_token, None,
+            "the structure path mints no token"
+        );
         assert_eq!(request.mode, BatchExportMode::StructureOnly);
         assert_eq!(request.data_format, BatchExportDataFormat::SqlInsert);
         assert_eq!(request.output_mode, BatchExportOutputMode::Single);
@@ -403,7 +472,9 @@ mod tests {
         for outcome in [
             Some(ExportTablesResult::Cancelled),
             None,
-            Some(ExportTablesResult::Aborted { partial_deleted: true }),
+            Some(ExportTablesResult::Aborted {
+                partial_deleted: true,
+            }),
         ] {
             let seen = Rc::new(RefCell::new(Vec::new()));
             assert_eq!(
@@ -443,7 +514,10 @@ mod tests {
                 sql: sql.map(str::to_owned),
                 primary_key: Some("id".to_owned()),
                 fetch: Box::new(move |config| {
-                    assert!(*flag_read.borrow(), "the cancel handle is published before fetch");
+                    assert!(
+                        *flag_read.borrow(),
+                        "the cancel handle is published before fetch"
+                    );
                     sink.borrow_mut().push(config.clone());
                     Ok(outcome)
                 }),
@@ -456,14 +530,18 @@ mod tests {
         let published = Rc::new(RefCell::new(false));
         let result = export_single_table_via_rust(single_options(
             Some("SELECT * FROM users WHERE id = 1"),
-            SingleFetchOutcome::Aborted { partial_deleted: None },
+            SingleFetchOutcome::Aborted {
+                partial_deleted: None,
+            },
             &seen,
             &published,
         ))
         .expect("run");
         assert_eq!(
             result,
-            SingleTableExportResult::Aborted { partial_deleted: false },
+            SingleTableExportResult::Aborted {
+                partial_deleted: false
+            },
             "the ?? false fallback reports 'kept'"
         );
         let recorded = seen.borrow();
@@ -474,7 +552,10 @@ mod tests {
         assert_eq!(config.db_session_id, "s1");
         assert_eq!(config.database.as_deref(), Some("main"));
         assert_eq!(config.schema.as_deref(), Some("public"));
-        assert_eq!(config.column_names, vec!["id".to_owned(), "name".to_owned()]);
+        assert_eq!(
+            config.column_names,
+            vec!["id".to_owned(), "name".to_owned()]
+        );
         assert_eq!(config.primary_key.as_deref(), Some("id"));
         assert_eq!(config.mode, BatchExportMode::DataOnly);
         assert_eq!(config.output_mode, BatchExportOutputMode::Single);
@@ -496,7 +577,11 @@ mod tests {
             let recorded = seen.borrow();
             let config = &recorded[0];
             assert_eq!(config.scope, expected, "an empty statement is JS-falsy");
-            assert_eq!(config.sql.as_deref(), sql, "the statement is forwarded verbatim");
+            assert_eq!(
+                config.sql.as_deref(),
+                sql,
+                "the statement is forwarded verbatim"
+            );
         }
 
         let seen = Rc::new(RefCell::new(Vec::new()));
@@ -504,12 +589,16 @@ mod tests {
         assert_eq!(
             export_single_table_via_rust(single_options(
                 Some("select 1"),
-                SingleFetchOutcome::Aborted { partial_deleted: Some(true) },
+                SingleFetchOutcome::Aborted {
+                    partial_deleted: Some(true)
+                },
                 &seen,
                 &published,
             ))
             .expect("run"),
-            SingleTableExportResult::Aborted { partial_deleted: true }
+            SingleTableExportResult::Aborted {
+                partial_deleted: true
+            }
         );
 
         let seen = Rc::new(RefCell::new(Vec::new()));
@@ -562,9 +651,15 @@ mod tests {
         let cancellations = Rc::new(RefCell::new(0usize));
         let handle_slot = Rc::new(RefCell::new(None));
         let options = failing_options(&calls, &cancellations, &handle_slot);
-        assert_eq!(export_single_table_via_rust(options).unwrap_err(), "fetch failed");
+        assert_eq!(
+            export_single_table_via_rust(options).unwrap_err(),
+            "fetch failed"
+        );
         assert_eq!(*calls.borrow(), 1);
-        let handle = handle_slot.borrow().clone().expect("a handle was published");
+        let handle = handle_slot
+            .borrow()
+            .clone()
+            .expect("a handle was published");
         handle.cancel();
         handle.cancel();
         assert_eq!(*cancellations.borrow(), 1, "cancel_fetch is called once");

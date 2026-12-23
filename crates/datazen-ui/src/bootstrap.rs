@@ -40,11 +40,10 @@
 //!   (`cfg`) by construction; each bin binds what it has.
 
 use crate::state_def::AppState;
-use datazen_ui_api::DesktopAdapter;
-use crate::support::value_presentation::register_bundled_contributions::
-    register_bundled_value_presentation_contributions;
+use crate::support::value_presentation::register_bundled_contributions::register_bundled_value_presentation_contributions;
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
+use datazen_ui_api::DesktopAdapter;
 
 /// The shared startup chain's state product: see the module header. The
 /// host bins pass their adapter; the demo passes `None` for the
@@ -57,9 +56,11 @@ pub fn start_shared_app_state(adapter: Option<Box<dyn DesktopAdapter>>) -> AppSt
         }
         state.desktop = adapter;
     }
+    state.sync_native_theme_pack();
     // registerBundledValuePresentationContributions(): activation only
     // registers capability (design §6); the settings layer loads config.
     register_bundled_value_presentation_contributions(&mut state.value_presentation_registry);
+    crate::data_grid::native_column_presentation::initialize(&mut state);
     // The first-paint guarantee: the adapter is consulted before the
     // first frame, not after.
     state.sync_desktop_connections();
@@ -67,10 +68,14 @@ pub fn start_shared_app_state(adapter: Option<Box<dyn DesktopAdapter>>) -> AppSt
 }
 
 /// The registry the shared chain installed (testing/inspection seam).
-pub fn bundled_registry_snapshot(state: &AppState) -> Option<std::rc::Rc<
-    dyn crate::support::value_presentation::contracts::ValuePresentationContribution,
->> {
-    state.value_presentation_registry.get(TIMESTAMP_CONTRIBUTION_ID)
+pub fn bundled_registry_snapshot(
+    state: &AppState,
+) -> Option<
+    std::rc::Rc<dyn crate::support::value_presentation::contracts::ValuePresentationContribution>,
+> {
+    state
+        .value_presentation_registry
+        .get(TIMESTAMP_CONTRIBUTION_ID)
 }
 
 /// Keep a reference alive for the Default-registry path (documentation:

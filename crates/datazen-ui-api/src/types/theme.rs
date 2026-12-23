@@ -73,10 +73,7 @@ pub fn normalize_theme_preference(input: &Value) -> ThemePreference {
                     Some(Value::String(pack)) if !pack.is_empty() => Some(pack.clone()),
                     _ => None,
                 };
-                return SettingsThemePreference {
-                    mode,
-                    pack_id,
-                };
+                return SettingsThemePreference { mode, pack_id };
             }
         }
     }

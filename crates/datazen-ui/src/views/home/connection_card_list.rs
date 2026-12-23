@@ -8,18 +8,18 @@
 //! (`connection-{id}`, `conn-open-{id}`, `connections-*`) and the React markers
 //! (`home-conn-card-{id}`, `home-conn-connect-{id}`, `home-connections-*`).
 //!
-//! Leftover L1 (removal stage): when `views/connections_home.rs` is rewritten to
-//! mount this component, feed it from `AppState`, bind the host port to the
-//! existing actions, and drop the old inlined card helpers plus these allows.
+//! The host adapter in `views/connections_home/cards.rs` feeds this component
+//! from `AppState` and binds the existing connection actions.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit};
+use rune::{col, icon, row, text, Color, El, TextEdit};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
+use crate::components::db_type_badge::driver_badge;
 use crate::i18n::t;
-use crate::icons::{ICON_DOWNLOAD, ICON_LOADER2, ICON_PLUS, ICON_PLAY, ICON_SEARCH, ICON_X};
+use crate::icons::{ICON_DOWNLOAD, ICON_LOADER2, ICON_PLAY, ICON_PLUS, ICON_SEARCH, ICON_X};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::views::engine_label;
@@ -28,7 +28,6 @@ use crate::views::engine_label;
 pub const COLLAPSED_COUNT: usize = 6;
 
 /// React `ConnectionEntry['status']` subset this view reads.
-#[allow(dead_code)] // view VM; consumer: the home host (not wired).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CardConnectionStatus {
     #[default]
@@ -38,7 +37,6 @@ pub enum CardConnectionStatus {
 }
 
 /// The `ConnectionConfig` fields the card renders.
-#[allow(dead_code)] // view VM; consumer: the home host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionCardVm {
     pub id: String,
@@ -54,7 +52,6 @@ pub struct ConnectionCardVm {
 }
 
 /// React `ConnectionCardListProps` as a host-owned snapshot.
-#[allow(dead_code)] // view VM; consumer: the home host (not wired).
 #[derive(Clone, Debug, Default)]
 pub struct ConnectionCardListVm {
     pub connections: Vec<ConnectionCardVm>,
@@ -66,7 +63,6 @@ pub struct ConnectionCardListVm {
 }
 
 /// Host requests behind the three actions and the filter/paging state.
-#[allow(dead_code)] // host port; consumer: the home host (not wired).
 pub struct ConnectionCardListHostPort<S> {
     pub on_connect: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
     pub on_new_connection: Option<Rc<dyn Fn(&mut S) + 'static>>,
@@ -92,10 +88,7 @@ impl<S> Default for ConnectionCardListHostPort<S> {
 }
 
 /// React's `sortedConnections`: pinned first, newest `lastConnectedAt`, name.
-#[allow(dead_code)] // pure rule; pinned by the card-list tests.
-pub fn sorted_connections(
-    connections: &[ConnectionCardVm],
-) -> Vec<ConnectionCardVm> {
+pub fn sorted_connections(connections: &[ConnectionCardVm]) -> Vec<ConnectionCardVm> {
     let mut sorted = connections.to_vec();
     sorted.sort_by(|a, b| {
         if a.pinned != b.pinned {
@@ -113,7 +106,6 @@ pub fn sorted_connections(
 }
 
 /// React's filter haystack: name, host, database, group and the engine label.
-#[allow(dead_code)] // pure rule; pinned by the card-list tests.
 pub fn filtered_connections(
     connections: &[ConnectionCardVm],
     needle: &str,
@@ -141,7 +133,6 @@ pub fn filtered_connections(
 }
 
 /// React's `hostPort` fallback chain.
-#[allow(dead_code)] // pure rule; pinned by the card-list tests.
 pub fn host_port_label(conn: &ConnectionCardVm) -> String {
     match conn.host.as_deref() {
         Some(host) if !host.is_empty() => match conn.port.as_deref() {
@@ -168,8 +159,14 @@ fn status_pill(status: CardConnectionStatus, dark: bool) -> El {
             k.c.success.fg,
             k.c.success.fg,
         ),
-        CardConnectionStatus::Connecting => (t("conn.connecting"), k.c.text_accent, k.c.text_accent),
-        CardConnectionStatus::Offline => (t("connWin.home.status.offline"), k.c.text_muted, k.c.text_muted),
+        CardConnectionStatus::Connecting => {
+            (t("conn.connecting"), k.c.text_accent, k.c.text_accent)
+        }
+        CardConnectionStatus::Offline => (
+            t("connWin.home.status.offline"),
+            k.c.text_muted,
+            k.c.text_muted,
+        ),
     };
     row()
         .gap(6.0)
@@ -195,9 +192,15 @@ fn card<S: 'static>(
     };
     let mut row_el = row()
         .key(format!("connection-{}", conn.id))
-        .child(row().key(format!("home-conn-card-{}", conn.id)).a11y_hidden())
+        .child(
+            row()
+                .key(format!("home-conn-card-{}", conn.id))
+                .a11y_hidden(),
+        )
         .w_full()
-        .min_h(62.0)
+        .min_h(64.0)
+        .px(14.0)
+        .py(11.0)
         .gap(12.0)
         .center_y()
         .role("button")
@@ -208,21 +211,12 @@ fn card<S: 'static>(
         row_el = row_el.on_press(move |s: &mut S| on_connect(s, id.clone()));
     }
     row_el = row_el
-        .child(
-            col()
-                .key(format!("conn-chip-{}", conn.id))
-                .w(34.0)
-                .h(34.0)
-                .radius(8.0)
-                .fill(k.c.surface_base)
-                .border(1.0, k.c.border_base)
-                .center()
-                .child(
-                    text(conn.engine.chars().take(2).collect::<String>().to_uppercase())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_base),
-                ),
-        )
+        .child(driver_badge(
+            &conn.engine,
+            format!("conn-chip-{}", conn.id),
+            34.0,
+            dark,
+        ))
         .child(
             col()
                 .grow(1.0)
@@ -233,9 +227,13 @@ fn card<S: 'static>(
                         .key(format!("conn-name-row-{}", conn.id))
                         .gap(8.0)
                         .center_y()
-                        .child(text(conn.name.clone()).font(k.ty.text_small).color(k.c.text_base))
+                        .child(
+                            text(conn.name.clone())
+                                .font(k.ty.text_small)
+                                .color(k.c.text_base),
+                        )
                         // React renders `getDbLabel(databaseType)` beside the
-                        // name; the monogram chip above is decorative only.
+                        // name; the driver badge above is decorative only.
                         .child(
                             text(engine_label(&conn.engine))
                                 .font(k.ty.text_xsmall)
@@ -276,7 +274,11 @@ fn card<S: 'static>(
         };
         let mut action = row()
             .key(format!("conn-open-{}", conn.id))
-            .child(row().key(format!("home-conn-connect-{}", conn.id)).a11y_hidden())
+            .child(
+                row()
+                    .key(format!("home-conn-connect-{}", conn.id))
+                    .a11y_hidden(),
+            )
             .h(28.0)
             .gap(6.0)
             .center_y()
@@ -288,15 +290,38 @@ fn card<S: 'static>(
             action = action.on_press(move |s: &mut S| on_connect(s, id.clone()));
         }
         action
-            .child(icon(&ICON_PLAY, 12.0).color(k.c.text_accent))
-            .child(text(label).font(k.ty.text_xsmall).color(k.c.text_accent))
+            .px(10.0)
+            .fill(if status == CardConnectionStatus::Connected {
+                k.c.surface_base
+            } else {
+                k.c.text_accent
+            })
+            .border(
+                1.0,
+                if status == CardConnectionStatus::Connected {
+                    k.c.border_base
+                } else {
+                    Color::TRANSPARENT
+                },
+            )
+            .child(if status == CardConnectionStatus::Connected {
+                col().w(0.0).h(0.0)
+            } else {
+                icon(&ICON_PLAY, 12.0).color(k.c.text_inverse)
+            })
+            .child(text(label).font(k.ty.text_xsmall).color(
+                if status == CardConnectionStatus::Connected {
+                    k.c.text_base
+                } else {
+                    k.c.text_inverse
+                },
+            ))
     };
     row_el.child(action)
 }
 
 /// Build the section. `loading` and empty results are honest states, never
 /// faked data or IPC calls.
-#[allow(dead_code)] // view entry point; consumer: the home host (not wired).
 pub fn connection_card_list<S: 'static>(
     vm: &ConnectionCardListVm,
     dark: bool,
@@ -315,12 +340,15 @@ pub fn connection_card_list<S: 'static>(
         .key("connections-section-header")
         .w_full()
         .gap(8.0)
+        .flex_wrap()
         .center_y()
         .child(
             text(t("connWin.home.yourConnections"))
                 .key("connections-section-title")
                 .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+                .color(k.c.text_muted)
+                .grow(1.0)
+                .min_w(0.0),
         );
 
     let mut filter_field = TextField::new("home-connections-filter", &vm.filter)
@@ -333,7 +361,7 @@ pub fn connection_card_list<S: 'static>(
         filter_field = filter_field.disabled(true);
     }
     let mut filter = row()
-        .w(220.0)
+        .w(224.0)
         .h(28.0)
         .gap(6.0)
         .center_y()
@@ -366,9 +394,17 @@ pub fn connection_card_list<S: 'static>(
             .h(28.0)
             .gap(6.0)
             .center_y()
+            .role("button")
+            .focusable(true)
+            .focus_ring(2.0, 0.0, k.c.text_accent)
             .label(t("common.importConnections"))
             .child(icon(&ICON_DOWNLOAD, 13.0).color(k.c.text_muted))
-            .child(text(t("common.importConnections")).font(k.ty.text_xsmall).color(k.c.text_base));
+            .child(
+                text(t("common.importConnections"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_base),
+            )
+            .px(8.0);
         if let Some(on_import) = host.on_import.clone() {
             import = import.on_press(move |s: &mut S| on_import(s));
         }
@@ -380,10 +416,18 @@ pub fn connection_card_list<S: 'static>(
         .h(28.0)
         .gap(6.0)
         .center_y()
+        .px(8.0)
+        .role("button")
+        .focusable(true)
+        .focus_ring(2.0, 0.0, k.c.text_accent)
         .label(t("common.newConnection"))
         .fill(k.c.text_accent)
         .child(icon(&ICON_PLUS, 13.0).color(k.c.text_inverse))
-        .child(text(t("common.newConnection")).font(k.ty.text_xsmall).color(k.c.text_inverse));
+        .child(
+            text(t("common.newConnection"))
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_inverse),
+        );
     if let Some(on_new) = host.on_new_connection.clone() {
         new_connection = new_connection.on_press(move |s: &mut S| on_new(s));
     }
@@ -412,16 +456,15 @@ pub fn connection_card_list<S: 'static>(
             .center()
             .child(icon(&ICON_SEARCH, 20.0).color(k.c.text_muted));
         empty = empty.child(
-            text(
-                t("connWin.home.connections.noMatch")
-                    .replace("{query}", vm.filter.text.trim()),
-            )
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted),
+            text(t("connWin.home.connections.noMatch").replace("{query}", vm.filter.text.trim()))
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
         );
         if vm.can_import {
             empty = empty.child(
-                text(t("common.importConnections")).font(k.ty.text_xsmall).color(k.c.text_muted),
+                text(t("common.importConnections"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
             );
         }
         list = list.child(empty);
@@ -447,7 +490,8 @@ pub fn connection_card_list<S: 'static>(
             .label(if vm.expanded {
                 t("connWin.home.connections.showLess").to_owned()
             } else {
-                t("connWin.home.connections.showAll").replace("{count}", &filtered.len().to_string())
+                t("connWin.home.connections.showAll")
+                    .replace("{count}", &filtered.len().to_string())
             })
             .focusable(true);
         let show_all_label = if vm.expanded {

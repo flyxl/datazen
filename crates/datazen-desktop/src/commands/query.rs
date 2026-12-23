@@ -98,10 +98,18 @@ pub async fn cancel_query(
 }
 
 #[tauri::command]
-pub async fn clear_query_history(state: State<'_, AppState>) -> Result<(), CommandError> {
-    tracing::info!("clear_query_history");
+pub async fn clear_query_history(
+    state: State<'_, AppState>,
+    connection_id: Option<String>,
+    database: Option<String>,
+) -> Result<(), CommandError> {
+    tracing::info!(
+        scoped = connection_id.is_some(),
+        database_scoped = database.is_some(),
+        "clear_query_history"
+    );
     crate::platform::ipc::require_history_service(&state)?
-        .clear_query_history()
+        .clear_query_history(connection_id.as_deref(), database.as_deref())
         .await
         .map(|_| ())
         .cmd_err("clear_query_history")

@@ -84,7 +84,9 @@ pub enum PresentationResult {
 impl PresentationResult {
     /// React's `unchanged(reason)` helper.
     pub fn unchanged(reason: &str) -> Self {
-        PresentationResult::Unchanged { reason: Some(reason.to_string()) }
+        PresentationResult::Unchanged {
+            reason: Some(reason.to_string()),
+        }
     }
 }
 

@@ -33,8 +33,8 @@
 //!   the new `source` prop): the step's `on_source_change` slot is the cue.
 use std::{path::PathBuf, sync::Arc};
 
-use rune::{FileDialogOptions, TextEdit, Tx};
 use crate::ui::field::TextField;
+use rune::{FileDialogOptions, TextEdit, Tx};
 
 use crate::components::connection::connection_import_fields::{ImportAction, ImportVm};
 use crate::components::connection::connection_share_dialog::{
@@ -480,13 +480,19 @@ fn pick_import_file(s: &mut Journey) {
                                 s.import.manual_file_active = false;
                                 s.import.manual_file = TextEdit::new(String::new());
                             }
-                            drive(s, ImportInput::FilePicked(path.map(|path| path.to_string_lossy().into_owned())));
+                            drive(
+                                s,
+                                ImportInput::FilePicked(
+                                    path.map(|path| path.to_string_lossy().into_owned()),
+                                ),
+                            );
                         }
                         Err(_) => {
                             s.import.manual_file_active = true;
                             s.import.manual_file = TextEdit::new(String::new());
                             drive(s, ImportInput::FilePickFailed(String::new()));
-                            let message = fallback_text(s, "onboarding.native.importPickerUnavailable");
+                            let message =
+                                fallback_text(s, "onboarding.native.importPickerUnavailable");
                             s.import.machine.set_local_error(message);
                         }
                     }
@@ -546,10 +552,15 @@ fn deliver_verify(s: &mut Journey, epoch: u64, result: Result<PickedImport, ()>)
 fn manual_export_path_is_absolute_and_bounded() {
     assert!(!is_absolute_export_path(""));
     assert!(!is_absolute_export_path("relative/export.json"));
-    assert!(!is_absolute_export_path(&format!("{}/bad\nexport.json", std::env::temp_dir().display())));
+    assert!(!is_absolute_export_path(&format!(
+        "{}/bad\nexport.json",
+        std::env::temp_dir().display()
+    )));
     let valid = std::env::temp_dir().join("export with spaces.json");
     assert!(is_absolute_export_path(valid.to_str().unwrap()));
-    assert!(!is_absolute_export_path(&valid.join("a".repeat(4096)).to_string_lossy()));
+    assert!(!is_absolute_export_path(
+        &valid.join("a".repeat(4096)).to_string_lossy()
+    ));
 }
 
 #[cfg(test)]

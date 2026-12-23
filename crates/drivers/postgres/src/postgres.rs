@@ -72,6 +72,10 @@ impl DatabaseDriver for PostgresDriver {
         true
     }
 
+    fn supports_binary_resource_writes(&self) -> bool {
+        true
+    }
+
     /// The raw `WHERE` filter (DBR-04): a validated boolean fragment spliced
     /// into the `WHERE` of the host-built read. PostgreSQL's expression
     /// grammar covers everything the validator lets through (subqueries
@@ -155,6 +159,10 @@ impl DatabaseDriver for PostgresDriver {
 
     fn sync_family(&self) -> String {
         "postgresql".into()
+    }
+
+    fn transfer_inserts_require_commit(&self) -> bool {
+        true
     }
 
     fn supports_keyset_pagination(&self) -> bool {
@@ -614,6 +622,21 @@ impl DatabaseDriver for PostgresDriver {
 
     async fn commit(&self, tx: TransactionHandle) -> Result<(), DriverError> {
         Self::commit_impl(self, tx).await
+    }
+
+    async fn capture_transaction_receipt(
+        &self,
+        tx: &TransactionHandle,
+    ) -> Result<Option<String>, DriverError> {
+        self.capture_transfer_receipt(tx).await
+    }
+
+    async fn inspect_transaction_receipt(
+        &self,
+        handle: &ConnectionHandle,
+        receipt: &str,
+    ) -> Result<TransactionReceiptStatus, DriverError> {
+        self.inspect_transfer_receipt(handle, receipt).await
     }
 
     async fn rollback(&self, tx: TransactionHandle) -> Result<(), DriverError> {

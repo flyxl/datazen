@@ -3,9 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{SessionMetadataIdentity, SqlNamespace};
 
 use super::namespace::collect_table_leaf_names;
-use super::types::{
-    PathDatabaseEntry, SchemaSessionState, SchemaTableInfo, VisibleDatabases,
-};
+use super::types::{PathDatabaseEntry, SchemaSessionState, SchemaTableInfo, VisibleDatabases};
 
 pub const SCHEMA_STORE_HELPERS_SURFACE: [&str; 6] = [
     "computeIsMultiDatabase",
@@ -31,7 +29,9 @@ pub fn compute_is_multi_database(has_multi_database: bool, database_count: usize
 }
 
 pub fn is_system_database_name(name: &str) -> bool {
-    SYSTEM_DATABASES.iter().any(|system| system == &name.to_ascii_lowercase())
+    SYSTEM_DATABASES
+        .iter()
+        .any(|system| system == &name.to_ascii_lowercase())
 }
 
 pub fn is_schema_grouping_schema(schema: Option<&str>) -> bool {
@@ -74,7 +74,10 @@ pub fn resolve_visible_databases(
 
 pub fn parse_path_hierarchy_database_entry(entry: &str) -> PathDatabaseEntry {
     let Some(colon) = entry.find(':') else {
-        return PathDatabaseEntry { id: entry.to_owned(), name: entry.to_owned() };
+        return PathDatabaseEntry {
+            id: entry.to_owned(),
+            name: entry.to_owned(),
+        };
     };
     let id = &entry[..colon];
     let rest = &entry[colon + 1..];
@@ -89,7 +92,10 @@ pub fn parse_path_hierarchy_database_entry(entry: &str) -> PathDatabaseEntry {
             }
         }
     }
-    PathDatabaseEntry { id: id.to_owned(), name: rest.to_owned() }
+    PathDatabaseEntry {
+        id: id.to_owned(),
+        name: rest.to_owned(),
+    }
 }
 
 pub fn known_table_names(
@@ -104,7 +110,8 @@ pub fn known_table_names(
     }
     for items in path_items.values() {
         for item in items {
-            if item.schema.as_deref() == Some("CATALOG") || item.schema.as_deref() == Some("SCHEMA") {
+            if item.schema.as_deref() == Some("CATALOG") || item.schema.as_deref() == Some("SCHEMA")
+            {
                 continue;
             }
             let last = item.name.split('/').filter(|part| !part.is_empty()).last();

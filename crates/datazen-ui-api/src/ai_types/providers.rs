@@ -263,8 +263,7 @@ mod tests {
     /// Test decode helper: fails the test with the serde error instead of
     /// silently defaulting (the wire round-trips must be exact).
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     /// Every provider literal, one row per variant — the wire table is
@@ -295,7 +294,10 @@ mod tests {
         for (value, literal) in table {
             assert_eq!(value.as_str(), literal);
             // The serde wire spelling is the same literal.
-            assert_eq!(serde_json::to_value(value).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(value).ok(),
+                Some(serde_json::json!(literal))
+            );
             let parsed: AiProviderType = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
         }
@@ -310,16 +312,22 @@ mod tests {
         assert_eq!(AiDataEgressLevel::Unrestricted.as_str(), "unrestricted");
         assert_eq!(AiToolPermissionPolicy::Disabled.as_str(), "disabled");
         assert_eq!(AiToolPermissionPolicy::ReadOnly.as_str(), "read_only");
-        assert_eq!(AiToolPermissionPolicy::RequireConfirm.as_str(), "require_confirm");
-        assert_eq!(AiToolPermissionPolicy::Unrestricted.as_str(), "unrestricted");
+        assert_eq!(
+            AiToolPermissionPolicy::RequireConfirm.as_str(),
+            "require_confirm"
+        );
+        assert_eq!(
+            AiToolPermissionPolicy::Unrestricted.as_str(),
+            "unrestricted"
+        );
         // serde round-trips the same spellings, both directions.
-        for (literal, value) in [
-            ("ask", AiAgentMode::Ask),
-            ("agent", AiAgentMode::Agent),
-        ] {
+        for (literal, value) in [("ask", AiAgentMode::Ask), ("agent", AiAgentMode::Agent)] {
             let parsed: AiAgentMode = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
         for (literal, value) in [
             ("strict", AiDataEgressLevel::Strict),
@@ -328,7 +336,10 @@ mod tests {
         ] {
             let parsed: AiDataEgressLevel = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
         for (literal, value) in [
             ("disabled", AiToolPermissionPolicy::Disabled),
@@ -338,7 +349,10 @@ mod tests {
         ] {
             let parsed: AiToolPermissionPolicy = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -346,7 +360,13 @@ mod tests {
     /// here — the UI contract is exactly types/ai.ts.
     #[test]
     fn legacy_wire_aliases_are_rejected_like_the_react_union() {
-        for alias in ["minimax", "openai_compatible", "open_code", "open-code", "code-buddy"] {
+        for alias in [
+            "minimax",
+            "openai_compatible",
+            "open_code",
+            "open-code",
+            "code-buddy",
+        ] {
             assert!(
                 serde_json::from_value::<AiProviderType>(serde_json::json!(alias)).is_err(),
                 "alias {alias} is not a types/ai.ts spelling"

@@ -489,6 +489,20 @@ impl RuntimeConnectionUseCases {
         self.authorize(ctx, AuthorizationAction::Query).await?;
         self.inner.sink.chunk(ctx, &id, index)
     }
+    /// Save an immutable finalized result to a destination chosen by the host.
+    pub async fn save_published_artifact(
+        &self,
+        ctx: &RequestContext,
+        id: ArtifactId,
+        destination: std::path::PathBuf,
+        partial_confirmed: bool,
+    ) -> Result<crate::execution::domain::ExportReceipt, ApiError> {
+        self.authorize(ctx, AuthorizationAction::Query).await?;
+        self.inner
+            .sink
+            .save_published_artifact(ctx, id, destination, partial_confirmed)
+            .await
+    }
     async fn authorize(
         &self,
         ctx: &RequestContext,

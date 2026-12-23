@@ -181,7 +181,9 @@ pub fn stage_paste_writes_into(
             continue;
         }
         let match_ = find_pending_for_row(&working, *row_index, row_object, &pk_cols);
-        let identity = match_.as_ref().map(|(_, change)| change.row_identity.clone());
+        let identity = match_
+            .as_ref()
+            .map(|(_, change)| change.row_identity.clone());
         let identity = match identity {
             Some(identity) => identity,
             None => row_identity,
@@ -216,7 +218,8 @@ pub fn stage_paste_writes_into(
         let Some(key) = match_
             .as_ref()
             .map(|(key, _)| key.clone())
-            .or_else(|| row_identity_key(&identity)) else {
+            .or_else(|| row_identity_key(&identity))
+        else {
             problems.push(PasteCellProblem {
                 row_index: *row_index,
                 column_name: column_name.to_owned(),
@@ -232,12 +235,7 @@ pub fn stage_paste_writes_into(
                 prospective_rows[*row_index] = prospective_row.clone();
                 let mut prospective_ts = working.clone();
                 prospective_ts.rows = prospective_rows;
-                !row_identity_is_unique(
-                    &prospective_ts,
-                    *row_index,
-                    prospective,
-                    &pk_cols,
-                )
+                !row_identity_is_unique(&prospective_ts, *row_index, prospective, &pk_cols)
             }
         };
         let effective_prospective = prospective_identity.as_ref().unwrap_or(&identity);
@@ -274,7 +272,11 @@ pub fn stage_paste_writes_into(
                 pending_changes.remove(&key);
             }
             Some(change) => {
-                if change.changed_columns.iter().any(|column| column == column_name) {
+                if change
+                    .changed_columns
+                    .iter()
+                    .any(|column| column == column_name)
+                {
                     staged += 1;
                 }
                 pending_changes.insert(key.clone(), change);
@@ -372,7 +374,10 @@ pub fn compute_stage_result(input: StageEditInput) -> StageEditResult {
         }
     }
 
-    let delete_marked = input.existing.as_ref().is_some_and(|change| change.delete_marked);
+    let delete_marked = input
+        .existing
+        .as_ref()
+        .is_some_and(|change| change.delete_marked);
     if changed_columns.is_empty() && !delete_marked {
         return StageEditResult {
             change: None,
@@ -499,9 +504,7 @@ pub fn compute_stage_expression_value_result(
         original_values,
         current_values,
         changed_columns: changed_columns.clone(),
-        delete_marked: existing
-            .as_ref()
-            .is_some_and(|change| change.delete_marked),
+        delete_marked: existing.as_ref().is_some_and(|change| change.delete_marked),
         insert_marked: false,
         expression_values: Some(expression_values),
     };
@@ -517,9 +520,7 @@ pub fn compute_stage_expression_value_result(
 /// stage-edit rule, including "reverting the only changed column
 /// unstages the row"), `null` is a value like any other, and `None`
 /// (do not write) is the revert.
-pub fn compute_stage_cell_value_result(
-    input: StageCellValueInput,
-) -> StageCellValueResult {
+pub fn compute_stage_cell_value_result(input: StageCellValueInput) -> StageCellValueResult {
     if let Some(value) = input.value.clone() {
         let mut staged = compute_stage_result(StageEditInput {
             existing: input.existing.clone(),
@@ -605,14 +606,15 @@ pub fn compute_stage_cell_value_result(
 /// `restoredCellValue` (`stageCellValue.ts:176-184`): the value a cell
 /// goes back to when its change is undone — `Value::Null` when the
 /// column was never staged (the cell keeps whatever it holds).
-pub fn restored_cell_value(
-    existing: Option<&PendingRowChange>,
-    column: &str,
-) -> Value {
+pub fn restored_cell_value(existing: Option<&PendingRowChange>, column: &str) -> Value {
     let Some(existing) = existing else {
         return Value::Null;
     };
-    if !existing.changed_columns.iter().any(|changed| changed == column) {
+    if !existing
+        .changed_columns
+        .iter()
+        .any(|changed| changed == column)
+    {
         return Value::Null;
     }
     existing
@@ -712,11 +714,7 @@ impl PendingEditActions {
     /// `revertCellValue` (React 100-150): undo the staged change of one
     /// column ("revert this cell") — the column leaves the change list
     /// and the cell goes back to the value it had before the change.
-    fn revert_cell_value(
-        ts: &TableState,
-        row: usize,
-        col: &str,
-    ) -> Option<PendingEditOutcome> {
+    fn revert_cell_value(ts: &TableState, row: usize, col: &str) -> Option<PendingEditOutcome> {
         let row_obj = ts.rows.get(row)?;
         let pk_cols: Vec<ColumnSchema> = ts
             .columns
@@ -789,9 +787,10 @@ impl PendingEditActions {
             return Self::no_primary_key();
         }
         let row_identity = build_row_identity(row_obj, &pk_cols);
-        match row_identity.as_ref().map(|identity| {
-            row_identity_is_unique(ts, row, identity, &pk_cols)
-        }) {
+        match row_identity
+            .as_ref()
+            .map(|identity| row_identity_is_unique(ts, row, identity, &pk_cols))
+        {
             None | Some(false) => return Self::ambiguous(),
             Some(true) => {}
         }
@@ -810,9 +809,11 @@ impl PendingEditActions {
             return Self::ambiguous();
         }
         let original_value = match &existing {
-            Some(change) if change.original_values.contains_key(col) => {
-                change.original_values.get(col).cloned().unwrap_or(Value::Null)
-            }
+            Some(change) if change.original_values.contains_key(col) => change
+                .original_values
+                .get(col)
+                .cloned()
+                .unwrap_or(Value::Null),
             _ => to_cell_value(row_obj.get(col).cloned()),
         };
         let staged = compute_stage_expression_value_result(StageExpressionValueInput {
@@ -863,9 +864,10 @@ impl PendingEditActions {
         let value = value.unwrap_or(Value::Null);
 
         let row_identity = build_row_identity(row_obj, &pk_cols);
-        match row_identity.as_ref().map(|identity| {
-            row_identity_is_unique(ts, row, identity, &pk_cols)
-        }) {
+        match row_identity
+            .as_ref()
+            .map(|identity| row_identity_is_unique(ts, row, identity, &pk_cols))
+        {
             None | Some(false) => return Self::ambiguous(),
             Some(true) => {}
         }
@@ -877,9 +879,11 @@ impl PendingEditActions {
         let identity = identity.filter(|identity| !identity.is_empty())?;
         let existing = match_.as_ref().map(|(_, change)| change.clone());
         let original_value = match &existing {
-            Some(change) if change.original_values.contains_key(col) => {
-                change.original_values.get(col).cloned().unwrap_or(Value::Null)
-            }
+            Some(change) if change.original_values.contains_key(col) => change
+                .original_values
+                .get(col)
+                .cloned()
+                .unwrap_or(Value::Null),
             _ => to_cell_value(row_obj.get(col).cloned()),
         };
         let current_value = value;
@@ -954,10 +958,7 @@ impl PendingEditActions {
     }
 
     /// `stageRowDelete` (React 310-365): mark rows for deletion.
-    pub fn stage_row_delete(
-        ts: &TableState,
-        row_indices: &[usize],
-    ) -> Option<PendingEditOutcome> {
+    pub fn stage_row_delete(ts: &TableState, row_indices: &[usize]) -> Option<PendingEditOutcome> {
         let pk_cols: Vec<ColumnSchema> = ts
             .columns
             .iter()
@@ -982,9 +983,10 @@ impl PendingEditActions {
                 continue;
             };
             let row_identity = build_row_identity(row, &pk_cols);
-            match row_identity.as_ref().map(|identity| {
-                row_identity_is_unique(ts, row_index, identity, &pk_cols)
-            }) {
+            match row_identity
+                .as_ref()
+                .map(|identity| row_identity_is_unique(ts, row_index, identity, &pk_cols))
+            {
                 None | Some(false) => return Self::ambiguous(),
                 Some(true) => {}
             }
@@ -1023,7 +1025,9 @@ impl PendingEditActions {
                     .unwrap_or_default(),
                 delete_marked: true,
                 insert_marked: false,
-                expression_values: existing.as_ref().and_then(|change| change.expression_values.clone()),
+                expression_values: existing
+                    .as_ref()
+                    .and_then(|change| change.expression_values.clone()),
             };
             pending_changes.insert(key.clone(), next);
             row_identity_anchors.insert(row_index, key);
@@ -1104,10 +1108,7 @@ impl PendingEditActions {
 
     /// `unstageRowDelete` (React 404-431): undo the delete mark of one
     /// row.
-    pub fn unstage_row_delete(
-        ts: &TableState,
-        row_index: usize,
-    ) -> Option<PendingEditOutcome> {
+    pub fn unstage_row_delete(ts: &TableState, row_index: usize) -> Option<PendingEditOutcome> {
         let pk_cols: Vec<ColumnSchema> = ts
             .columns
             .iter()
@@ -1144,10 +1145,7 @@ impl PendingEditActions {
 
     /// `deleteRows` (React 433-444): delete rows — the selection
     /// semantics first (the unique filter), then the delete mark.
-    pub fn delete_rows(
-        ts: &TableState,
-        row_indices: &[usize],
-    ) -> Option<PendingEditOutcome> {
+    pub fn delete_rows(ts: &TableState, row_indices: &[usize]) -> Option<PendingEditOutcome> {
         let mut unique = row_indices.to_vec();
         unique.sort_unstable();
         unique.dedup();

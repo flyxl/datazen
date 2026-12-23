@@ -534,6 +534,7 @@ const pack = {
     'No se pudo generar la declaración de exportación filtrada; la página o la tabla completa permanecen disponibles.',
   'export.selectColumns': 'Seleccionar columnas',
   'export.willExport': 'Exportará {rows} filas, {cols} columnas',
+  'export.willExportAllRows': 'Exportará todas las filas, {cols} columnas',
   'export.formatAs': 'como',
   'export.exporting': 'Exportador…',
   'export.export': 'Exportar',

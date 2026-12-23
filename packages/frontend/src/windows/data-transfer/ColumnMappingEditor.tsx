@@ -84,7 +84,7 @@ export function ColumnMappingEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="data-transfer-column-editor">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm">
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-[5px] text-[13px] leading-[15px]">
           <span className="text-fg-muted">{t('transfer.mapping.targetTable')}</span>
           <Input
             value={table.targetTable}
@@ -94,6 +94,7 @@ export function ColumnMappingEditor({
             onBlur={() => onTargetTableBlur?.()}
             aria-invalid={table.createNew && !table.targetTable.trim() ? true : undefined}
             className={cn(
+              'h-[38px]',
               table.createNew && !table.targetTable.trim() && 'border-danger',
             )}
           />
@@ -125,6 +126,7 @@ export function ColumnMappingEditor({
           size="sm"
           data-testid="data-transfer-auto-match"
           disabled={disabled}
+          className="h-5"
           onClick={handleAutoMatch}
         >
           {t('transfer.mapping.autoMatch')}
@@ -134,6 +136,7 @@ export function ColumnMappingEditor({
           size="sm"
           data-testid="data-transfer-clear-unmapped"
           disabled={disabled}
+          className="h-5"
           onClick={handleClearUnmapped}
         >
           {t('transfer.mapping.clearUnmapped')}
@@ -141,14 +144,20 @@ export function ColumnMappingEditor({
       </div>
 
       {unmappedTargets.length > 0 && (
-        <p className="text-xs text-warning" data-testid="data-transfer-unmapped-target-warning">
+        <p
+          className="text-xs leading-[18px] text-warning"
+          data-testid="data-transfer-unmapped-target-warning"
+        >
           {t('transfer.mapping.unmappedTargetWarning', {
             columns: unmappedTargets.join(', '),
           })}
         </p>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-edge bg-surface">
+      <div
+        className="min-h-0 flex-1 overflow-auto rounded-lg border border-edge bg-surface"
+        data-testid="data-transfer-column-table"
+      >
         <div className="sticky top-0 flex items-center gap-3 border-b border-edge bg-surface-alt px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
           <div className="min-w-0 flex-1">{t('transfer.mapping.sourceColumn')}</div>
           {showTargetType && (

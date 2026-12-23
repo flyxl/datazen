@@ -61,13 +61,33 @@ pub fn kv_view<S: 'static>(
                 .font(k.ty.text_small)
                 .color(k.c.text_base),
         )
-        .child(row().key("panel-kv-session").label(panel.db_session_id.clone()).a11y_hidden())
-        .child(row().key("panel-kv-database").label(panel.kv_db_name.clone().unwrap_or_default()).a11y_hidden());
+        .child(
+            row()
+                .key("panel-kv-session")
+                .label(panel.db_session_id.clone())
+                .a11y_hidden(),
+        )
+        .child(
+            row()
+                .key("panel-kv-database")
+                .label(panel.kv_db_name.clone().unwrap_or_default())
+                .a11y_hidden(),
+        );
     if has_state {
         view = view
             .child(row().key("panel-kv-has-state").label("yes").a11y_hidden())
-            .child(row().key("panel-kv-selected-key").label(selected).a11y_hidden())
-            .child(row().key("panel-kv-dirty").label(dirty.to_string()).a11y_hidden());
+            .child(
+                row()
+                    .key("panel-kv-selected-key")
+                    .label(selected)
+                    .a11y_hidden(),
+            )
+            .child(
+                row()
+                    .key("panel-kv-dirty")
+                    .label(dirty.to_string())
+                    .a11y_hidden(),
+            );
     } else {
         view = view.child(row().key("panel-kv-has-state").label("no").a11y_hidden());
     }

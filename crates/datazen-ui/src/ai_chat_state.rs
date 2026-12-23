@@ -15,8 +15,9 @@
 //! | unmount cancel (371–379) | `cancel_in_flight` once, on the mounted → unmounted transition |
 //! | `loadConfig` (166–168) | read persisted model profiles for the Workflow tab on mount |
 //!
-//! Native chat consumes the send/cancel queues through the live adapter.
-//! Memory creation and stored chat history remain separate capabilities.
+//! Native chat consumes the send/cancel queues through the live adapter;
+//! explicit Remember actions are drained once and sent to the encrypted
+//! Native memory store. Stored chat history remains a separate capability.
 //!
 //! # Draft re-issue (tester S6 non-blocking #4)
 //!
@@ -35,14 +36,19 @@
 //! The panel VM defaults `memory_enabled` to `true` (effective
 //! `'auto'`), but React's memory is opt-in:
 //! `defaultAiMemorySettings.enabled: false`, so an unset config sends
-//! `'off'`. The sync writes `state.ai_memory_enabled` (host-owned,
-//! default `false`) into the panel on every poll, so the effective
-//! mode never depends on the VM default.
+//! `'off'`. The sync derives the switch from the persisted Native AI profile
+//! and writes that host-owned value into the panel on every poll, so the
+//! effective mode never depends on the VM default.
 
+use datazen_ui_api::{
+    AiMemoryCreateInput, AiMemoryKind, AiMemoryScopeKind, AiMemorySensitivity, AiMemorySource,
+    AiMemoryStatus,
+};
 use rune::Tx;
 
 use crate::components::ai::{
-    has_snapshot_content, AiChatContextSnapshot, AiChatResultPreview, AiPendingDraft,
+    has_snapshot_content, AiChatContextSnapshot, AiChatResultPreview, AiMemoryCreateRequest,
+    AiPendingDraft,
 };
 use crate::sql_editor::SqlEditor;
 use crate::{query_selected, Section};
@@ -73,12 +79,8 @@ impl crate::AppState {
     }
 
     /// The host entry for a draft request (React `ContentView`'s
-    /// `openAiChatDraft`: store the request and open the panel). No
-    /// production caller yet: the only producer is the query-error
-    /// panel's Ask-AI action (`queryErrorChatPrompt.ts`), and Rune's
-    /// query error surface is still a one-line `query_notice` — that
-    /// action wires this entry when it lands.
-    #[allow(dead_code)]
+    /// `openAiChatDraft`: store the request and open the panel). The
+    /// query-error panel uses this to prefill a safe diagnosis prompt.
     pub fn open_ai_chat_draft(&mut self, draft: AiPendingDraft) {
         self.ai_pending_draft = Some(draft);
         if !self.ai_chat_open {
@@ -115,10 +117,12 @@ impl crate::AppState {
     /// run exactly once; the prop writes run only while mounted.
     pub fn sync_ai_chat_panel(&mut self, tx: &mut Tx) -> bool {
         let mounted = self.active == Section::Workspace && self.ai_chat_open;
-        let profiles_changed = mounted && !self.ai_chat_mounted && self.refresh_native_ai_profiles();
+        let profiles_changed =
+            mounted && !self.ai_chat_mounted && self.refresh_native_ai_profiles();
         let editor_retired = !(self.active == Section::Settings && self.settings_section() == "ai")
             && self.retire_native_ai_profile_dialog();
-        let history_changed = self.sync_compact_workflow_history() || profiles_changed || editor_retired;
+        let history_changed =
+            self.sync_compact_workflow_history() || profiles_changed || editor_retired;
         if !mounted {
             if self.ai_chat_mounted {
                 self.ai_chat_mounted = false;
@@ -150,11 +154,33 @@ impl crate::AppState {
             changed = true;
         }
 
-        // S6 non-blocking #3: the host-owned memory switch seeds the
-        // panel every poll — never the VM's `true` default.
-        if self.ai_chat_panel.memory_enabled() != self.ai_memory_enabled {
+        let dialect = self
+            .desktop_connection
+            .as_ref()
+            .zip(self.desktop_connections.as_ref())
+            .and_then(|(connection, profiles)| {
+                profiles.iter().find(|profile| &profile.id == connection)
+            })
+            .and_then(|profile| {
+                crate::components::ai::ai_code_block_state::SqlDialect::from_value(&profile.engine)
+            })
+            .map(|dialect| dialect.value());
+        if self.ai_chat_panel.sql_dialect() != dialect {
             self.ai_chat_panel
-                .set_memory_enabled(self.ai_memory_enabled);
+                .set_sql_dialect(dialect.map(str::to_owned));
+            changed = true;
+        }
+
+        // Memory is opt-in in persisted Settings → AI. Seed the migrated
+        // panel from the live encrypted profile before applying its fallback
+        // mode, never from the component's default.
+        let memory_enabled = self.native_ai_profiles.memory_enabled();
+        if self.ai_memory_enabled != memory_enabled {
+            self.ai_memory_enabled = memory_enabled;
+            changed = true;
+        }
+        if self.ai_chat_panel.memory_enabled() != memory_enabled {
+            self.ai_chat_panel.set_memory_enabled(memory_enabled);
             changed = true;
         }
 
@@ -223,7 +249,71 @@ impl crate::AppState {
             self.ai_draft_acks_applied = acks.len();
         }
 
+        let memory_requests = self.ai_chat_panel.take_memory_create_requests();
+        for request in memory_requests {
+            let Some(input) = Self::native_memory_create_input(request) else {
+                self.ai_chat_panel.report_remember_failed();
+                changed = true;
+                continue;
+            };
+            if !self.desktop.supports_native_ai_memory_management()
+                || self.desktop.create_native_ai_memory(input).is_err()
+            {
+                self.ai_chat_panel.report_remember_failed();
+            }
+            changed = true;
+        }
+
         self.sync_native_ai_chat(tx) || changed
+    }
+
+    fn native_memory_create_input(request: AiMemoryCreateRequest) -> Option<AiMemoryCreateInput> {
+        let scope_type = match request.scope_type {
+            "user" => AiMemoryScopeKind::User,
+            "connection" => AiMemoryScopeKind::Connection,
+            _ => return None,
+        };
+        let kind = match request.kind {
+            "preference" => AiMemoryKind::Preference,
+            _ => return None,
+        };
+        let source = match request.source {
+            "explicit" => AiMemorySource::Explicit,
+            _ => return None,
+        };
+        let status = match request.status {
+            "candidate" => AiMemoryStatus::Candidate,
+            _ => return None,
+        };
+        let sensitivity = match request.sensitivity {
+            "normal" => AiMemorySensitivity::Normal,
+            _ => return None,
+        };
+        Some(AiMemoryCreateInput {
+            id: None,
+            scope_type,
+            scope_id: request
+                .connection_id
+                .as_ref()
+                .map(|id| id.to_owned())
+                .or_else(|| Some("datazen-native".to_owned())),
+            connection_id: request.connection_id,
+            database_name: None,
+            schema_name: None,
+            table_name: None,
+            column_name: None,
+            kind,
+            subject: request.subject,
+            content: request.content,
+            structured_json: None,
+            source: Some(source),
+            source_ref: request.source_ref,
+            confidence: Some(f64::from(request.confidence)),
+            sensitivity: Some(sensitivity),
+            status: Some(status),
+            pinned: Some(false),
+            expires_at: None,
+        })
     }
 
     /// React's `autoContext` memo (`ContentViewDrawers.tsx:186–224`),
@@ -284,5 +374,52 @@ impl crate::AppState {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod memory_create_tests {
+    use super::*;
+
+    fn request(scope_type: &'static str, connection_id: Option<&str>) -> AiMemoryCreateRequest {
+        AiMemoryCreateRequest {
+            scope_type,
+            connection_id: connection_id.map(str::to_owned),
+            kind: "preference",
+            subject: "Prefer explicit SQL".to_owned(),
+            content: "Show the generated SQL before applying changes.".to_owned(),
+            source: "explicit",
+            source_ref: Some("session-1".to_owned()),
+            status: "candidate",
+            sensitivity: "normal",
+            confidence: 0.6,
+        }
+    }
+
+    #[test]
+    fn explicit_user_memory_maps_to_the_private_native_scope() {
+        let input = crate::AppState::native_memory_create_input(request("user", None))
+            .expect("explicit user memory is supported");
+
+        assert_eq!(input.scope_type, AiMemoryScopeKind::User);
+        assert_eq!(input.scope_id.as_deref(), Some("datazen-native"));
+        assert_eq!(input.source, Some(AiMemorySource::Explicit));
+        assert_eq!(input.status, Some(AiMemoryStatus::Candidate));
+        assert_eq!(input.sensitivity, Some(AiMemorySensitivity::Normal));
+        assert!((input.confidence.unwrap_or_default() - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn explicit_connection_memory_keeps_its_owner_and_rejects_unknown_scope() {
+        let input =
+            crate::AppState::native_memory_create_input(request("connection", Some("conn-1")))
+                .expect("connection memory is supported");
+
+        assert_eq!(input.scope_type, AiMemoryScopeKind::Connection);
+        assert_eq!(input.scope_id.as_deref(), Some("conn-1"));
+        assert_eq!(input.connection_id.as_deref(), Some("conn-1"));
+        assert!(
+            crate::AppState::native_memory_create_input(request("organization", None)).is_none()
+        );
     }
 }

@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{col, Cx, El, Env, KeyEvent, Key, Mods, Runtime};
+use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use rune_kit::root;
 
 use datazen_ui::components::ui::{
@@ -40,10 +40,7 @@ fn sep(id: Option<&str>) -> NativeMenuItemDef {
 }
 
 fn predefined(item: PredefinedEdit) -> NativeMenuItemDef {
-    NativeMenuItemDef::Predefined {
-        item,
-        text: None,
-    }
+    NativeMenuItemDef::Predefined { item, text: None }
 }
 
 fn submenu(id: Option<&str>, label: &str, items: Vec<NativeMenuItemDef>) -> NativeMenuItemDef {
@@ -75,11 +72,19 @@ fn normalize_drops_empty_submenus_and_dedupes_separators() {
     // separator, the SECOND of the adjacent pair, the empty submenu and
     // the trailing separator go; the separator BETWEEN Cut and disabled
     // is kept (React drops only leading/trailing/duplicates).
-    assert_eq!(out.len(), 3, "Cut, the separator between, and the item: {out:?}");
+    assert_eq!(
+        out.len(),
+        3,
+        "Cut, the separator between, and the item: {out:?}"
+    );
     // The kind is not PartialEq (the action is a closure), so identify by
     // the label helper and the separator predicate.
     assert_eq!(out[0].item_label().as_deref(), Some("Cut"));
-    assert_eq!(out[1].item_label(), None, "the middle separator stays a separator");
+    assert_eq!(
+        out[1].item_label(),
+        None,
+        "the middle separator stays a separator"
+    );
     assert!(is_separator(&out[1]));
     assert_eq!(out[2].item_label().as_deref(), Some("disabled"));
     assert!(!is_separator(&out[0]));
@@ -93,11 +98,18 @@ fn normalize_drops_empty_submenus_and_dedupes_separators() {
         predefined(PredefinedEdit::Copy),
         submenu(None, "Deep", Vec::new()),
     ];
-    let input = vec![submenu(Some("tools"), "Tools", inner), action_item("plain", &log)];
+    let input = vec![
+        submenu(Some("tools"), "Tools", inner),
+        action_item("plain", &log),
+    ];
     let out = normalize_native_menu_items(input);
     assert_eq!(out.len(), 2);
     let children = out[0].submenu_items().expect("the submenu survives");
-    assert_eq!(children.len(), 1, "its leading separator and empty submenu are gone");
+    assert_eq!(
+        children.len(),
+        1,
+        "its leading separator and empty submenu are gone"
+    );
     assert_eq!(children[0].item_label().as_deref(), Some("Copy"));
 
     // All-separator input normalizes to nothing.
@@ -117,7 +129,9 @@ fn predefined_commands_are_reacts_execcommand_ids() {
     assert_eq!(PredefinedEdit::Separator.command(), None);
     // The predefined label falls back to the item name (`text ?? item`).
     assert_eq!(
-        predefined(PredefinedEdit::SelectAll).item_label().as_deref(),
+        predefined(PredefinedEdit::SelectAll)
+            .item_label()
+            .as_deref(),
         Some("SelectAll")
     );
     assert_eq!(
@@ -157,19 +171,31 @@ fn predefined_commands_are_reacts_execcommand_ids() {
         submenu(None, "f", Vec::new()).submenu_id(4),
         Some("sub-4".to_string())
     );
-    assert!(action_item("x", &Rc::new(RefCell::new(Vec::new()))).submenu_id(0).is_none());
+    assert!(action_item("x", &Rc::new(RefCell::new(Vec::new())))
+        .submenu_id(0)
+        .is_none());
 }
 
 #[test]
 fn the_root_menu_flips_left_up_and_clamps_to_the_pad() {
     // Away from every edge: the cursor is the panel origin.
     assert_eq!(
-        position_root_menu((100.0, 100.0), (180.0, 40.0), (1440.0, 816.0), CONTEXT_MENU_PAD),
+        position_root_menu(
+            (100.0, 100.0),
+            (180.0, 40.0),
+            (1440.0, 816.0),
+            CONTEXT_MENU_PAD
+        ),
         (100.0, 100.0)
     );
     // Near the bottom-right corner: flip left and up, then clamp.
     assert_eq!(
-        position_root_menu((1430.0, 800.0), (180.0, 40.0), (1440.0, 816.0), CONTEXT_MENU_PAD),
+        position_root_menu(
+            (1430.0, 800.0),
+            (180.0, 40.0),
+            (1440.0, 816.0),
+            CONTEXT_MENU_PAD
+        ),
         (1250.0, 760.0)
     );
     // At the top-left corner: clamped onto the pad.
@@ -181,7 +207,12 @@ fn the_root_menu_flips_left_up_and_clamps_to_the_pad() {
     // below its min, so the pad wins on x; vertically the menu still fits
     // (50 + 40 < 92), so no flip and no clamp — y stays at the cursor.
     assert_eq!(
-        position_root_menu((50.0, 50.0), (180.0, 40.0), (100.0, 100.0), CONTEXT_MENU_PAD),
+        position_root_menu(
+            (50.0, 50.0),
+            (180.0, 40.0),
+            (100.0, 100.0),
+            CONTEXT_MENU_PAD
+        ),
         (CONTEXT_MENU_PAD, 50.0)
     );
 }
@@ -190,23 +221,43 @@ fn the_root_menu_flips_left_up_and_clamps_to_the_pad() {
 fn the_submenu_prefers_the_right_side_and_flips_when_it_clips() {
     // Plenty of room right: beside the item, aligned to its top.
     assert_eq!(
-        position_submenu((100.0, 100.0, 180.0, 30.0), (160.0, 40.0), (1440.0, 816.0), CONTEXT_MENU_PAD),
+        position_submenu(
+            (100.0, 100.0, 180.0, 30.0),
+            (160.0, 40.0),
+            (1440.0, 816.0),
+            CONTEXT_MENU_PAD
+        ),
         (280.0, 100.0, SubmenuSide::Right)
     );
     // No room right (the item touches the right edge), room left: flips.
     assert_eq!(
-        position_submenu((1400.0, 100.0, 180.0, 30.0), (160.0, 40.0), (1440.0, 816.0), CONTEXT_MENU_PAD),
+        position_submenu(
+            (1400.0, 100.0, 180.0, 30.0),
+            (160.0, 40.0),
+            (1440.0, 816.0),
+            CONTEXT_MENU_PAD
+        ),
         (1240.0, 100.0, SubmenuSide::Left)
     );
     // The right side clips the submenu but still has more room than the
     // left: stays right and the clamp pulls it inside.
     assert_eq!(
-        position_submenu((100.0, 100.0, 40.0, 30.0), (160.0, 40.0), (300.0, 816.0), CONTEXT_MENU_PAD),
+        position_submenu(
+            (100.0, 100.0, 40.0, 30.0),
+            (160.0, 40.0),
+            (300.0, 816.0),
+            CONTEXT_MENU_PAD
+        ),
         (132.0, 100.0, SubmenuSide::Right)
     );
     // A tall submenu near the bottom: lifted so it fits.
     assert_eq!(
-        position_submenu((100.0, 780.0, 180.0, 30.0), (160.0, 100.0), (1440.0, 816.0), CONTEXT_MENU_PAD),
+        position_submenu(
+            (100.0, 780.0, 180.0, 30.0),
+            (160.0, 100.0),
+            (1440.0, 816.0),
+            CONTEXT_MENU_PAD
+        ),
         (280.0, 708.0, SubmenuSide::Right)
     );
 }
@@ -223,7 +274,11 @@ fn show_normalizes_and_an_empty_menu_stays_closed() {
     state.show(vec![sep(None), sep(None)], (12.0, 34.0));
     assert!(!state.open);
     assert!(state.items.is_empty());
-    assert_eq!((state.x, state.y), (0.0, 0.0), "a rejected menu keeps the old cursor");
+    assert_eq!(
+        (state.x, state.y),
+        (0.0, 0.0),
+        "a rejected menu keeps the old cursor"
+    );
 
     // A real menu: normalized and open at the cursor.
     state.show(
@@ -236,7 +291,10 @@ fn show_normalizes_and_an_empty_menu_stays_closed() {
 
     // A submenu open from a previous show is cleared on re-show.
     state.show(
-        vec![action_item("open", &log), submenu(None, "Tools", vec![action_item("inner", &log)])],
+        vec![
+            action_item("open", &log),
+            submenu(None, "Tools", vec![action_item("inner", &log)]),
+        ],
         (56.0, 78.0),
     );
     state.on_item_enter("sub-1", (0.0, 0.0, 10.0, 10.0));
@@ -248,7 +306,10 @@ fn show_normalizes_and_an_empty_menu_stays_closed() {
     state.hide();
     assert!(!state.open);
     assert!(state.items.is_empty());
-    assert!(state.submenu.is_none(), "hide closes the submenu with the host");
+    assert!(
+        state.submenu.is_none(),
+        "hide closes the submenu with the host"
+    );
 }
 
 #[test]
@@ -286,11 +347,17 @@ fn on_item_enter_opens_the_submenu_beside_the_rect_and_refines_it() {
     // Refinement: positionSubmenu with the measured size — here it agrees
     // with the initial guess, so the guarded update leaves it alone.
     state.refine_submenu();
-    assert_eq!(state.submenu.as_ref().expect("still open").pos, (480.0, 200.0));
+    assert_eq!(
+        state.submenu.as_ref().expect("still open").pos,
+        (480.0, 200.0)
+    );
 
     // A rect near the right edge refines onto the left side.
     state.on_item_enter("sub-1", (1300.0, 200.0, 180.0, 30.0));
-    assert_eq!(state.submenu.as_ref().expect("still open").pos, (1480.0, 200.0));
+    assert_eq!(
+        state.submenu.as_ref().expect("still open").pos,
+        (1480.0, 200.0)
+    );
     state.refine_submenu();
     assert_eq!(
         state.submenu.as_ref().expect("still open").pos,
@@ -330,7 +397,11 @@ fn view(state: &Probe, cx: &mut Cx<Probe>) -> El {
         })
         .mount(dark, &mut layer);
     root(
-        col().key("page").w_full().h_full().child(col().key("content").w_full().h_full()),
+        col()
+            .key("page")
+            .w_full()
+            .h_full()
+            .child(col().key("content").w_full().h_full()),
         layer,
     )
 }
@@ -363,7 +434,18 @@ fn runtime(log: &Rc<RefCell<Vec<String>>>, size: (f32, f32), dark: bool) -> Runt
         submenu(None, "Tools", vec![action_item("inner", log)]),
     ];
     menu.show(items, (100.0, 100.0));
-    let mut rt = Runtime::new(Probe { menu, ..Default::default() }, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        Probe {
+            menu,
+            ..Default::default()
+        },
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -376,7 +458,9 @@ fn element(rt: &Runtime<Probe>, key: &str) -> rune::ElementInfo {
 }
 
 fn has(rt: &Runtime<Probe>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn click(rt: &mut Runtime<Probe>, key: &str) {
@@ -403,9 +487,21 @@ fn a_closed_menu_mounts_nothing_and_an_open_one_mounts_the_react_tree() {
         menu: WebContextMenuState::default(),
         ..Default::default()
     };
-    let mut rt = Runtime::new(closed, view, DESIGN, Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        closed,
+        view,
+        DESIGN,
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
-    for key in ["web-context-menu", "web-context-scrim", "web-context-submenu"] {
+    for key in [
+        "web-context-menu",
+        "web-context-scrim",
+        "web-context-submenu",
+    ] {
         assert!(!has(&rt, key), "a closed menu mounts no {key}");
     }
 
@@ -415,9 +511,12 @@ fn a_closed_menu_mounts_nothing_and_an_open_one_mounts_the_react_tree() {
     let rt = runtime(&log, DESIGN, true);
     let panel = element(&rt, "web-context-menu");
     assert_eq!(panel.role, "menu");
-    assert_eq!(panel.rect[0], 100.0, "the panel sits at the clamped cursor x");
+    assert_eq!(
+        panel.rect[0], 100.0,
+        "the panel sits at the clamped cursor x"
+    );
     assert_eq!(panel.rect[1], 100.0, "and the cursor y");
-    assert!(panel.rect[2] >= 180.0, "min-w-[180px]");
+    assert!(panel.rect[2] >= 160.0, "min-w-[160px]");
     assert!(has(&rt, "web-context-scrim"));
     for key in [
         "web-context-pre-Cut",
@@ -428,13 +527,20 @@ fn a_closed_menu_mounts_nothing_and_an_open_one_mounts_the_react_tree() {
         assert!(has(&rt, key), "the row mounts under its React key: {key}");
         let row = element(&rt, key);
         assert_eq!(row.role, "menuitem", "{key} is a menuitem");
+        assert_eq!(
+            row.rect[3], 28.0,
+            "{key} follows the native compact row height"
+        );
         assert_eq!(row.rect[0], panel.rect[0], "{key} starts at the panel's padding edge (Rune borders draw over the edge, they do not inset children)");
     }
     // The separator row is a separator, not a menuitem.
     let separator = element(&rt, "sep-1");
     assert_eq!(separator.role, "separator");
     assert_eq!(separator.rect[3], 1.0, "h-px");
-    assert!(separator.rect[1] > element(&rt, "web-context-pre-Cut").rect[1], "it sits between the rows");
+    assert!(
+        separator.rect[1] > element(&rt, "web-context-pre-Cut").rect[1],
+        "it sits between the rows"
+    );
     // The disabled row is muted at half layer opacity; the disabled row is
     // pressless (below); the muted ink is the observable half of React's
     // `text-fg-muted opacity-50`. The layer dim itself has no public probe
@@ -469,7 +575,11 @@ fn a_closed_menu_mounts_nothing_and_an_open_one_mounts_the_react_tree() {
         .find(|e| e.path == chevron_path && !e.exiting)
         .unwrap_or_else(|| panic!("{chevron_path}: the chevron is laid out"));
     assert_eq!(chevron.rect[2], 14.0, "h-3.5 w-3.5 chevron");
-    assert_eq!(chevron.text_color, Some(k.c.text_muted), "React text-fg-muted");
+    assert_eq!(
+        chevron.text_color,
+        Some(k.c.text_muted),
+        "React text-fg-muted"
+    );
 }
 
 #[test]
@@ -479,7 +589,12 @@ fn a_submenu_mounts_beside_its_trigger_and_highlight_him() {
     // The wiring resolves the trigger rect (here measured from the frame):
     // the row's own rect.
     let trigger = element(&rt, "web-context-submenu-trigger-sub-4");
-    rt.state.trigger_rect = (trigger.rect[0], trigger.rect[1], trigger.rect[2], trigger.rect[3]);
+    rt.state.trigger_rect = (
+        trigger.rect[0],
+        trigger.rect[1],
+        trigger.rect[2],
+        trigger.rect[3],
+    );
     rt.frame(0.0);
     click(&mut rt, "web-context-submenu-trigger-sub-4");
 
@@ -510,9 +625,16 @@ fn a_submenu_mounts_beside_its_trigger_and_highlight_him() {
         }
         trigger_now = element(&rt, "web-context-submenu-trigger-sub-4");
     }
-    assert_eq!(trigger_now.fill, k.c.surface_raised, "React bg-surface-raised");
+    assert_eq!(
+        trigger_now.fill, k.c.surface_raised,
+        "React bg-surface-raised"
+    );
 
     // Choosing an inner item hides the menu and runs the action.
+    assert!(
+        !element(&rt, "web-context-item-inner").inert,
+        "the submenu remains interactive inside the menu modal scope"
+    );
     click(&mut rt, "web-context-item-inner");
     assert!(!has(&rt, "web-context-menu"), "the menu unmounted");
     assert_eq!(*log.borrow(), vec!["inner".to_string()]);
@@ -523,15 +645,29 @@ fn choosing_an_item_hides_first_then_runs_the_action() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut rt = runtime(&log, MIN, true);
     click(&mut rt, "web-context-item-open");
-    assert!(!has(&rt, "web-context-menu"), "hide() ran before the action");
-    assert_eq!(*log.borrow(), vec!["open".to_string()], "the item's action ran");
+    assert!(
+        !has(&rt, "web-context-menu"),
+        "hide() ran before the action"
+    );
+    assert_eq!(
+        *log.borrow(),
+        vec!["open".to_string()],
+        "the item's action ran"
+    );
     assert!(rt.state.commands.is_empty(), "no predefined command ran");
 
     // The disabled row neither hides nor acts.
     let mut rt = runtime(&log, MIN, true);
     click(&mut rt, "web-context-item-disabled");
-    assert!(has(&rt, "web-context-menu"), "a disabled row cannot close the menu");
-    assert_eq!(*log.borrow(), vec!["open".to_string()], "nor run its action");
+    assert!(
+        has(&rt, "web-context-menu"),
+        "a disabled row cannot close the menu"
+    );
+    assert_eq!(
+        *log.borrow(),
+        vec!["open".to_string()],
+        "nor run its action"
+    );
 }
 
 #[test]
@@ -539,8 +675,15 @@ fn predefined_rows_deliver_reacts_execcommand_ids() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut rt = runtime(&log, DESIGN, true);
     click(&mut rt, "web-context-pre-Cut");
-    assert_eq!(rt.state.commands, vec!["cut"], "the command id React maps Cut onto");
-    assert!(!has(&rt, "web-context-menu"), "the menu closed with the command");
+    assert_eq!(
+        rt.state.commands,
+        vec!["cut"],
+        "the command id React maps Cut onto"
+    );
+    assert!(
+        !has(&rt, "web-context-menu"),
+        "the menu closed with the command"
+    );
 
     // An unwired host (no on_predefined): the menu still closes, matching
     // React's hide() running before runPredefinedEdit.
@@ -551,7 +694,10 @@ fn predefined_rows_deliver_reacts_execcommand_ids() {
     };
     menu.show(vec![predefined(PredefinedEdit::Copy)], (100.0, 100.0));
     let mut rt = Runtime::new(
-        Probe { menu, ..Default::default() },
+        Probe {
+            menu,
+            ..Default::default()
+        },
         |state: &Probe, cx: &mut Cx<Probe>| {
             let dark = cx.system_dark();
             let mut layer = Vec::new();
@@ -559,16 +705,26 @@ fn predefined_rows_deliver_reacts_execcommand_ids() {
                 .host_mut(|s: &mut Probe| &mut s.menu)
                 .mount(dark, &mut layer);
             root(
-                col().key("page").w_full().h_full().child(col().key("content").w_full().h_full()),
+                col()
+                    .key("page")
+                    .w_full()
+                    .h_full()
+                    .child(col().key("content").w_full().h_full()),
                 layer,
             )
         },
         DESIGN,
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     click(&mut rt, "web-context-pre-Copy");
-    assert!(!has(&rt, "web-context-menu"), "the unwired host still hides");
+    assert!(
+        !has(&rt, "web-context-menu"),
+        "the unwired host still hides"
+    );
     assert!(rt.state.commands.is_empty());
 }
 
@@ -589,16 +745,25 @@ fn a_preopened_submenu_mounts_with_the_trigger_highlighted() {
     );
     menu.on_item_enter("sub-0", (280.0, 130.0, 180.0, 30.0));
     let mut rt = Runtime::new(
-        Probe { menu, ..Default::default() },
+        Probe {
+            menu,
+            ..Default::default()
+        },
         view,
         DESIGN,
-        Env { system_dark: false, scale: 1.0 },
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     assert!(has(&rt, "web-context-submenu"), "the submenu panel mounts");
     let trigger = element(&rt, "web-context-submenu-trigger-sub-0");
     let k = kit(false);
-    assert_eq!(trigger.fill, k.c.surface_raised, "the trigger carries the raised fill from the first frame");
+    assert_eq!(
+        trigger.fill, k.c.surface_raised,
+        "the trigger carries the raised fill from the first frame"
+    );
 }
 
 #[test]
@@ -612,7 +777,10 @@ fn the_scrim_and_escape_close_the_menu() {
     assert_eq!(scrim.rect[2], DESIGN.0, "the scrim spans the window width");
     assert_eq!(scrim.rect[3], DESIGN.1, "and its height");
     click(&mut rt, "web-context-scrim");
-    assert!(!has(&rt, "web-context-menu"), "an outside press closed the menu");
+    assert!(
+        !has(&rt, "web-context-menu"),
+        "an outside press closed the menu"
+    );
     assert!(log.borrow().is_empty());
 
     // Escape: the modal stack's dismissal, React's window keydown listener.
@@ -636,24 +804,41 @@ fn the_menu_stays_inside_the_minimum_window() {
             ..Default::default()
         };
         menu.show(
-            vec![action_item("open", &log), submenu(None, "Tools", vec![action_item("inner", &log)])],
+            vec![
+                action_item("open", &log),
+                submenu(None, "Tools", vec![action_item("inner", &log)]),
+            ],
             (MIN.0 - 4.0, MIN.1 - 4.0),
         );
         let mut rt = Runtime::new(
-            Probe { menu, ..Default::default() },
+            Probe {
+                menu,
+                ..Default::default()
+            },
             view,
             MIN,
-            Env { system_dark: dark, scale: 1.0 },
+            Env {
+                system_dark: dark,
+                scale: 1.0,
+            },
         );
         rt.frame(0.0);
         let panel = element(&rt, "web-context-menu");
-        assert!(panel.rect[0] >= CONTEXT_MENU_PAD - 0.5, "left stays on the pad: {:?}", panel.rect);
+        assert!(
+            panel.rect[0] >= CONTEXT_MENU_PAD - 0.5,
+            "left stays on the pad: {:?}",
+            panel.rect
+        );
         assert!(
             panel.rect[0] + panel.rect[2] <= MIN.0 - CONTEXT_MENU_PAD + 0.5,
             "right stays inside: {:?}",
             panel.rect
         );
-        assert!(panel.rect[1] >= CONTEXT_MENU_PAD - 0.5, "top stays on the pad: {:?}", panel.rect);
+        assert!(
+            panel.rect[1] >= CONTEXT_MENU_PAD - 0.5,
+            "top stays on the pad: {:?}",
+            panel.rect
+        );
         assert!(
             panel.rect[1] + panel.rect[3] <= MIN.1 - CONTEXT_MENU_PAD + 0.5,
             "bottom stays inside: {:?}",

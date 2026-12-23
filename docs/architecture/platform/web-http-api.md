@@ -245,7 +245,7 @@ legacy IPC 命令轨（`add_favorite_query` 等）收敛进 MethodMap 的第一�
 | `deleteQueryFavorite` | `DELETE /api/v1/query-favorites/{id}` | ✓ | 204 | 未知 id = 幂等 no-op 同码（防枚举不区分） |
 | `getQueryHistoryPage` | `GET /api/v1/query-history` | — | 200 | `?limit=&connectionId=&database=&schema=&search=&since=&until=&order=`（过滤平铺，search 在 limit 前）→ `QueryHistoryPage` |
 | `deleteQueryHistory` | `DELETE /api/v1/query-history/{id}` | ✓ | 200 | — → `{ deleted }`（行数让调用方拒绝 no-op，桌面同语义） |
-| `clearQueryHistory` | `DELETE /api/v1/query-history` | ✓ | 200 | — → `{ purged }`（经 purge 的 query 作用域） |
+| `clearQueryHistory` | `DELETE /api/v1/query-history` | ✓ | 200 | `{ connectionId?, database? }` → `{ purged }`（缺省全清；database 要求 connectionId） |
 | `purgeHistory` | `POST /api/v1/query-history/purge` | ✓ | 200 | `{ scope, retainDays? }` → `{ purged }`（`workflow` 作用域按 0 行如实回答） |
 
 - **桌面专属两命令不进 HTTP 面**：`get_favorites_root`（收藏目录路径，对接同步

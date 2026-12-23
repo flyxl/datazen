@@ -175,15 +175,15 @@ pub fn test_connection_request(config: &ConnectionConfig) -> ConnectionRequest {
 /// `connect(connectionId)` — the wire half; the join decision is
 /// [`ConnectJoiner`] below.
 pub fn connect_request(connection_id: &str) -> ConnectionRequest {
-    ConnectionRequest::native("connect", serde_json::json!({ "connectionId": connection_id }))
+    ConnectionRequest::native(
+        "connect",
+        serde_json::json!({ "connectionId": connection_id }),
+    )
 }
 
 /// `connectDedicated(connectionId, database?)` — sub-window only, never
 /// de-duplicated; `database ?? null` on the wire.
-pub fn connect_dedicated_request(
-    connection_id: &str,
-    database: Option<&str>,
-) -> ConnectionRequest {
+pub fn connect_dedicated_request(connection_id: &str, database: Option<&str>) -> ConnectionRequest {
     ConnectionRequest::native(
         "connect_dedicated",
         serde_json::json!({ "connectionId": connection_id, "database": database }),
@@ -192,7 +192,10 @@ pub fn connect_dedicated_request(
 
 /// `pingConnection(dbSessionId)`.
 pub fn ping_connection_request(db_session_id: &str) -> ConnectionRequest {
-    ConnectionRequest::native("ping_connection", serde_json::json!({ "dbSessionId": db_session_id }))
+    ConnectionRequest::native(
+        "ping_connection",
+        serde_json::json!({ "dbSessionId": db_session_id }),
+    )
 }
 
 /// `releaseConnection(dbSessionId)`.
@@ -205,7 +208,10 @@ pub fn release_connection_request(db_session_id: &str) -> ConnectionRequest {
 
 /// `disconnect(dbSessionId)`.
 pub fn disconnect_request(db_session_id: &str) -> ConnectionRequest {
-    ConnectionRequest::native("disconnect", serde_json::json!({ "dbSessionId": db_session_id }))
+    ConnectionRequest::native(
+        "disconnect",
+        serde_json::json!({ "dbSessionId": db_session_id }),
+    )
 }
 
 /// `closeDatabase(dbSessionId, database)` — releases one database's
@@ -251,10 +257,7 @@ pub fn save_groups_request(groups: &[String]) -> ConnectionRequest {
 /// `exportConnections(password, defaultFileName)` — merged IPC (native
 /// save dialog + encrypted export); the `override_path` hatch is
 /// E2E-only. Answers the connection count, or null when dismissed.
-pub fn export_connections_request(
-    password: &str,
-    default_file_name: &str,
-) -> ConnectionRequest {
+pub fn export_connections_request(password: &str, default_file_name: &str) -> ConnectionRequest {
     ConnectionRequest::native(
         "export_connections",
         serde_json::json!({ "password": password, "defaultFileName": default_file_name }),
@@ -284,15 +287,15 @@ pub fn import_connections_request(password: &str) -> ConnectionRequest {
 /// pickers merged into one host command; the webview only names the
 /// kind. Answers the picked path or null.
 pub fn pick_connections_import_file_request() -> ConnectionRequest {
-    ConnectionRequest::native("pick_import_file", serde_json::json!({ "kind": "connections" }))
+    ConnectionRequest::native(
+        "pick_import_file",
+        serde_json::json!({ "kind": "connections" }),
+    )
 }
 
 /// `importConnectionsAtPath(password, path)` — the import after the file
 /// is already chosen.
-pub fn import_connections_at_path_request(
-    password: &str,
-    path: &str,
-) -> ConnectionRequest {
+pub fn import_connections_at_path_request(password: &str, path: &str) -> ConnectionRequest {
     ConnectionRequest::native(
         "import_connections_at_path",
         serde_json::json!({ "password": password, "path": path }),

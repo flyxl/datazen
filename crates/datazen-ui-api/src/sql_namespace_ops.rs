@@ -65,7 +65,13 @@ pub fn merge_namespace_path(
     names: &[String],
     replace: bool,
 ) -> SqlNamespace {
-    SqlNamespace::Branch(set_at(as_branch(Some(tree)), segments, kind, names, replace))
+    SqlNamespace::Branch(set_at(
+        as_branch(Some(tree)),
+        segments,
+        kind,
+        names,
+        replace,
+    ))
 }
 
 pub fn omit_table_leaf(tree: &SqlNamespace, table_name: &str) -> SqlNamespace {
@@ -182,13 +188,24 @@ mod tests {
     #[test]
     fn merge_branch_creates_missing_nodes_and_resets_leaves() {
         let tree = branch(vec![("a", table(&["x"]))]);
-        let merged = merge_namespace_path(&tree, &segs(&["a"]), NamespaceMergeKind::Branch, &segs(&["b"]), false);
+        let merged = merge_namespace_path(
+            &tree,
+            &segs(&["a"]),
+            NamespaceMergeKind::Branch,
+            &segs(&["b"]),
+            false,
+        );
         assert_eq!(
             merged,
             branch(vec![("a", branch(vec![("b", branch(vec![]))]))])
         );
-        let merged = merge_namespace_path(&tree, &[], NamespaceMergeKind::Branch, &segs(&["a"]), false);
-        assert_eq!(merged, branch(vec![("a", branch(vec![]))]), "an existing leaf is reset for branch merges");
+        let merged =
+            merge_namespace_path(&tree, &[], NamespaceMergeKind::Branch, &segs(&["a"]), false);
+        assert_eq!(
+            merged,
+            branch(vec![("a", branch(vec![]))]),
+            "an existing leaf is reset for branch merges"
+        );
     }
 
     #[test]
@@ -197,21 +214,48 @@ mod tests {
             ("users", table(&["id"])),
             ("nested", branch(vec![("inner", table(&[]))])),
         ]);
-        let merged = merge_namespace_path(&tree, &[], NamespaceMergeKind::Tables, &segs(&["orders"]), false);
-        assert_eq!(collect_table_leaf_names(&merged), vec!["inner", "orders", "users"]);
+        let merged = merge_namespace_path(
+            &tree,
+            &[],
+            NamespaceMergeKind::Tables,
+            &segs(&["orders"]),
+            false,
+        );
+        assert_eq!(
+            collect_table_leaf_names(&merged),
+            vec!["inner", "orders", "users"]
+        );
 
-        let replaced = merge_namespace_path(&tree, &[], NamespaceMergeKind::Tables, &segs(&["orders"]), true);
+        let replaced = merge_namespace_path(
+            &tree,
+            &[],
+            NamespaceMergeKind::Tables,
+            &segs(&["orders"]),
+            true,
+        );
         assert_eq!(collect_table_leaf_names(&replaced), vec!["inner", "orders"]);
-        assert!(namespace_has_child(&replaced, &segs(&["nested", "inner"])), "catalog branches survive replace");
+        assert!(
+            namespace_has_child(&replaced, &segs(&["nested", "inner"])),
+            "catalog branches survive replace"
+        );
     }
 
     #[test]
     fn nested_merge_discards_a_table_leaf_on_the_path() {
         let tree = branch(vec![("db", table(&["x"]))]);
-        let merged = merge_namespace_path(&tree, &segs(&["db", "public"]), NamespaceMergeKind::Tables, &segs(&["users"]), false);
+        let merged = merge_namespace_path(
+            &tree,
+            &segs(&["db", "public"]),
+            NamespaceMergeKind::Tables,
+            &segs(&["users"]),
+            false,
+        );
         assert_eq!(
             merged,
-            branch(vec![("db", branch(vec![("public", branch(vec![("users", table(&[]))]))]))])
+            branch(vec![(
+                "db",
+                branch(vec![("public", branch(vec![("users", table(&[]))]))])
+            )])
         );
     }
 
@@ -219,7 +263,10 @@ mod tests {
     fn omit_removes_table_leaves_at_any_depth() {
         let tree = branch(vec![
             ("users", table(&[])),
-            ("db", branch(vec![("users", table(&[])), ("orders", table(&[]))])),
+            (
+                "db",
+                branch(vec![("users", table(&[])), ("orders", table(&[]))]),
+            ),
         ]);
         let omitted = omit_table_leaf(&tree, "users");
         assert_eq!(collect_table_leaf_names(&omitted), vec!["orders"]);
@@ -235,10 +282,16 @@ mod tests {
         assert!(namespace_has_child(&tree, &[]));
         assert!(namespace_has_child(&tree, &segs(&["public"])));
         assert!(!namespace_has_child(&tree, &segs(&["missing"])));
-        assert!(!namespace_has_child(&tree, &segs(&["users", "x"])), "a table leaf has no children");
+        assert!(
+            !namespace_has_child(&tree, &segs(&["users", "x"])),
+            "a table leaf has no children"
+        );
         assert_eq!(namespace_child_names(&tree, &[]), vec!["public", "users"]);
         assert_eq!(namespace_branch_child_names(&tree, &[]), vec!["public"]);
-        assert_eq!(namespace_child_names(&tree, &segs(&["users"])), Vec::<String>::new());
+        assert_eq!(
+            namespace_child_names(&tree, &segs(&["users"])),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

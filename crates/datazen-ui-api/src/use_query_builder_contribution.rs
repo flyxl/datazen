@@ -20,9 +20,7 @@ pub fn get_closed_snapshot() -> Option<String> {
     None
 }
 
-pub fn subscribe_falls_back_to_noop(
-    contribution: Option<&dyn QueryBuilderContribution>,
-) -> bool {
+pub fn subscribe_falls_back_to_noop(contribution: Option<&dyn QueryBuilderContribution>) -> bool {
     contribution.is_none()
 }
 
@@ -71,9 +69,14 @@ mod tests {
 
     #[test]
     fn an_installed_contribution_supplies_the_client_snapshot() {
-        let installed = Installed { panel: Some("panel-1".to_owned()) };
+        let installed = Installed {
+            panel: Some("panel-1".to_owned()),
+        };
         assert!(!subscribe_falls_back_to_noop(Some(&installed)));
-        assert_eq!(client_snapshot(Some(&installed)).as_deref(), Some("panel-1"));
+        assert_eq!(
+            client_snapshot(Some(&installed)).as_deref(),
+            Some("panel-1")
+        );
         let state = QueryBuilderRunState::resolve(Some(&installed));
         assert!(state.has_contribution);
         assert_eq!(state.open_panel_id.as_deref(), Some("panel-1"));
@@ -83,13 +86,23 @@ mod tests {
     fn an_installed_but_closed_builder_is_distinct_from_a_missing_one() {
         let closed = Installed { panel: None };
         let state = QueryBuilderRunState::resolve(Some(&closed));
-        assert!(state.has_contribution, "the contribution is still installed");
+        assert!(
+            state.has_contribution,
+            "the contribution is still installed"
+        );
         assert_eq!(state.open_panel_id, None, "its panel is simply not open");
-        assert_eq!(state, QueryBuilderRunState {
-            has_contribution: true,
-            open_panel_id: None,
-        });
-        assert_eq!(get_closed_snapshot(), None, "the server snapshot stays closed regardless");
+        assert_eq!(
+            state,
+            QueryBuilderRunState {
+                has_contribution: true,
+                open_panel_id: None,
+            }
+        );
+        assert_eq!(
+            get_closed_snapshot(),
+            None,
+            "the server snapshot stays closed regardless"
+        );
     }
 
     #[test]
@@ -97,7 +110,12 @@ mod tests {
         assert_eq!(USE_QUERY_BUILDER_CONTRIBUTION_SURFACE.len(), 4);
         assert_eq!(
             USE_QUERY_BUILDER_CONTRIBUTION_SURFACE,
-            ["useQueryBuilderContribution", "contribution", "openPanelId", "getClosedSnapshot"]
+            [
+                "useQueryBuilderContribution",
+                "contribution",
+                "openPanelId",
+                "getClosedSnapshot"
+            ]
         );
         assert_eq!(USE_QUERY_BUILDER_CONTRIBUTION_GAP.len(), 4);
         assert_eq!(crate::USE_QUERY_BUILDER_CONTRIBUTION_GAP.len(), 4);

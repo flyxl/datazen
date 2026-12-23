@@ -126,7 +126,7 @@ pub fn open_history_query(
         None => {
             return OpenHistoryOutcome::SavedConnectionMissing {
                 connection_id: target,
-            }
+            };
         }
     };
     if options.select_connection {

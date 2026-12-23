@@ -98,6 +98,7 @@ impl Column {
 /// One cell's content. `mono` and `muted` follow the kit table's cell variants.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CellValue {
+    key: Option<String>,
     pub text: String,
     pub mono: bool,
     pub muted: bool,
@@ -106,10 +107,16 @@ pub struct CellValue {
 impl CellValue {
     pub fn new(text: impl Into<String>) -> CellValue {
         CellValue {
+            key: None,
             text: text.into(),
             mono: false,
             muted: false,
         }
+    }
+
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
     }
 
     pub fn mono(mut self) -> CellValue {
@@ -258,10 +265,7 @@ impl<'a> DataTable<'a> {
 
     /// A row press (select and focus) and the focus movement keys. `f(state, row)` receives
     /// the rendered row index of the row that was pressed or focused.
-    pub fn on_select<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, usize) + 'static,
-    ) -> DataTable<'a> {
+    pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> DataTable<'a> {
         let f: Rc<dyn Fn(&mut S, usize)> = Rc::new(f);
         let row_f = Rc::clone(&f);
         let root_f = Rc::clone(&f);
@@ -322,10 +326,7 @@ impl<'a> DataTable<'a> {
 
     /// Enter, Space and a double press activate a row: `f(state, row)` receives the rendered
     /// row index that has focus (or was double-pressed).
-    pub fn on_activate<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, usize) + 'static,
-    ) -> DataTable<'a> {
+    pub fn on_activate<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> DataTable<'a> {
         let f: Rc<dyn Fn(&mut S, usize)> = Rc::new(f);
         self.activate = Some(Box::new(move |i| {
             let key_f = Rc::clone(&f);
@@ -579,7 +580,7 @@ fn cell(key: &str, i: usize, j: usize, c: &Column, value: CellValue, style: &Tab
                 .clip_soft(0.0),
             c,
         )
-        .key(format!("{key}-cell-{i}-{j}"))
+        .key(value.key.unwrap_or_else(|| format!("{key}-cell-{i}-{j}")))
         .child(inner),
         c.align,
     )

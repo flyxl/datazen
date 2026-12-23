@@ -920,8 +920,16 @@ impl TargetExecutor for DriverTargetExecutor {
         let affected = self
             .driver
             .execute_with_params(&self.handle, &statement.sql, &statement.parameters)
-            .await
-            .map_err(|error| DataSyncError::outcome_unknown(format!("execute: {error}")))?;
+            .await;
+        let affected = match affected {
+            Ok(affected) => affected,
+            Err(_) if self.cancel.load(Ordering::SeqCst) => {
+                return Err(cancelled("target write interrupted by cancellation"));
+            }
+            Err(error) => {
+                return Err(DataSyncError::statement_failed(format!("execute: {error}")));
+            }
+        };
         if let Some(target) = statement.identity_insert.as_ref() {
             let _ = self
                 .driver
@@ -974,10 +982,9 @@ impl TargetExecutor for DriverTargetExecutor {
 
     async fn rollback(&mut self) -> Result<(), DataSyncError> {
         if let Some(tx) = self.tx.take() {
-            self.driver
-                .rollback(tx)
-                .await
-                .map_err(|error| DataSyncError::validation(error.to_string()))?;
+            self.driver.rollback(tx).await.map_err(|error| {
+                DataSyncError::outcome_unknown(format!("rollback outcome unknown: {error}"))
+            })?;
         }
         Ok(())
     }

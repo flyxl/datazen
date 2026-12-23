@@ -57,12 +57,18 @@ mod tests {
 
     fn branch(entries: &[(&str, SqlNamespace)]) -> SqlNamespace {
         SqlNamespace::Branch(
-            entries.iter().map(|(name, node)| ((*name).to_owned(), node.clone())).collect(),
+            entries
+                .iter()
+                .map(|(name, node)| ((*name).to_owned(), node.clone()))
+                .collect(),
         )
     }
 
     fn map(entries: &[(&str, Vec<String>)]) -> BTreeMap<String, Vec<String>> {
-        entries.iter().map(|(name, columns)| ((*name).to_owned(), columns.clone())).collect()
+        entries
+            .iter()
+            .map(|(name, columns)| ((*name).to_owned(), columns.clone()))
+            .collect()
     }
 
     fn columns(names: &[&str]) -> Vec<String> {
@@ -75,7 +81,10 @@ mod tests {
         assert!(!is_leaf(&SqlNamespace::empty_branch()));
         assert!(is_namespace_empty(&SqlNamespace::empty_branch()));
         assert!(!is_namespace_empty(&SqlNamespace::table(&[])));
-        assert!(!is_namespace_empty(&branch(&[("a", SqlNamespace::table(&[]))])));
+        assert!(!is_namespace_empty(&branch(&[(
+            "a",
+            SqlNamespace::table(&[])
+        )])));
     }
 
     #[test]

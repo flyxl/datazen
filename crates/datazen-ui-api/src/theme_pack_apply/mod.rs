@@ -5,8 +5,8 @@ mod ids;
 
 pub use apply::{
     classify_theme_pack, invalid_wapp_theme_id_error, plan_theme_pack_apply,
-    unknown_theme_pack_error, ThemePackApplyPlan, ThemePackApplyResult, ThemePackSelection,
-    THEME_PACK_APPLY_GAP,
+    unknown_theme_pack_error, NativeThemePack, ThemePackApplyPlan, ThemePackApplyResult,
+    ThemePackSelection, THEME_PACK_APPLY_GAP,
 };
 pub use assets::{parse_charts_json, probe_icon};
 pub use css::rewrite_css_urls;

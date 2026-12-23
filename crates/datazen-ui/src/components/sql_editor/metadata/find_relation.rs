@@ -104,10 +104,7 @@ pub fn find_relation_metadata(
 /// The schema-tree fallback shape: everything the tree knows is a column
 /// name, so types degrade to `text`, nullability to `nullable`, and the
 /// primary key to "leading `id` column" (the React guess, kept verbatim).
-fn synthesize_from_tree(
-    relation: QualifiedRelationId,
-    cols: &[String],
-) -> EditorRelationMetadata {
+fn synthesize_from_tree(relation: QualifiedRelationId, cols: &[String]) -> EditorRelationMetadata {
     EditorRelationMetadata {
         // React keys the synthesized entry by the raw relation name.
         key: relation.name.name.clone(),

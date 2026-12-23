@@ -60,11 +60,11 @@ use std::rc::Rc;
 use rune::{col, row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
+use crate::commands::tunnel::TunnelUsage;
 use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::Dialog;
 use crate::views::settings::tunnel_deletion::DeleteTunnelOutcome;
-use crate::commands::tunnel::TunnelUsage;
 
 /// `text-xs` — the body copy.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
@@ -165,7 +165,10 @@ impl TunnelDeleteDialogState {
         if !self.open || self.tunnel.is_none() {
             return false;
         }
-        self.error = Some(DialogError::classify(error, "settings.tunnels.delete.failed"));
+        self.error = Some(DialogError::classify(
+            error,
+            "settings.tunnels.delete.failed",
+        ));
         self.loading = false;
         true
     }
@@ -197,7 +200,11 @@ impl TunnelDeleteDialogState {
                 self.open = false;
                 true
             }
-            DeleteTunnelOutcome::UnbindFailed { message, rolled_back, rollback_failed } => {
+            DeleteTunnelOutcome::UnbindFailed {
+                message,
+                rolled_back,
+                rollback_failed,
+            } => {
                 self.error = Some(DialogError::Message(format!(
                     "{} {}",
                     t("settings.tunnels.delete.unbindFailed"),
@@ -227,13 +234,19 @@ impl TunnelDeleteDialogState {
 
     /// The confirm's throw arm (`catch (e)`).
     pub fn note_confirm_error(&mut self, error: &str) {
-        self.error = Some(DialogError::classify(error, "settings.tunnels.delete.failed"));
+        self.error = Some(DialogError::classify(
+            error,
+            "settings.tunnels.delete.failed",
+        ));
         self.busy = false;
     }
 
     /// The affected connection names (`usage?.connectionNames ?? []`).
     pub fn affected_names(&self) -> &[String] {
-        self.usage.as_ref().map(|u| u.connection_names.as_slice()).unwrap_or(&[])
+        self.usage
+            .as_ref()
+            .map(|u| u.connection_names.as_slice())
+            .unwrap_or(&[])
     }
 }
 
@@ -454,7 +467,10 @@ mod tests {
         let mut state = TunnelDeleteDialogState::default();
         // A closed dialog reads nothing.
         assert!(!state.open_changed(false, None));
-        assert!(!state.open_changed(true, None), "an idless open reads nothing");
+        assert!(
+            !state.open_changed(true, None),
+            "an idless open reads nothing"
+        );
         // An open with an id arms the read.
         assert!(state.open_changed(true, Some(&summary())));
         assert!(state.loading);
@@ -498,7 +514,10 @@ mod tests {
             "an empty message uses the fallback key"
         );
         state.note_usage_error("ipc exploded");
-        assert_eq!(state.error, Some(DialogError::Message("ipc exploded".to_owned())));
+        assert_eq!(
+            state.error,
+            Some(DialogError::Message("ipc exploded".to_owned()))
+        );
         assert_eq!(
             DialogError::Key("settings.tunnels.delete.failed").text(),
             t("settings.tunnels.delete.failed")
@@ -527,11 +546,13 @@ mod tests {
         state.open_changed(true, Some(&summary()));
         state.note_usage(usage(&["Alpha"]));
         state.begin_confirm();
-        assert!(state.note_confirm_outcome(&DeleteTunnelOutcome::UnbindFailed {
-            message: "cannot save c1".to_owned(),
-            rolled_back: vec!["c2".to_owned(), "c1".to_owned()],
-            rollback_failed: Vec::new(),
-        }));
+        assert!(
+            state.note_confirm_outcome(&DeleteTunnelOutcome::UnbindFailed {
+                message: "cannot save c1".to_owned(),
+                rolled_back: vec!["c2".to_owned(), "c1".to_owned()],
+                rollback_failed: Vec::new(),
+            })
+        );
         assert!(!state.busy, "the finally cleared");
         assert!(state.open, "the dialog stays for the error");
         assert_eq!(
@@ -545,11 +566,13 @@ mod tests {
 
         // With stuck references the note rides.
         state.begin_confirm();
-        assert!(state.note_confirm_outcome(&DeleteTunnelOutcome::UnbindFailed {
-            message: "no".to_owned(),
-            rolled_back: vec!["c1".to_owned()],
-            rollback_failed: vec!["c2".to_owned(), "c3".to_owned()],
-        }));
+        assert!(
+            state.note_confirm_outcome(&DeleteTunnelOutcome::UnbindFailed {
+                message: "no".to_owned(),
+                rolled_back: vec!["c1".to_owned()],
+                rollback_failed: vec!["c2".to_owned(), "c3".to_owned()],
+            })
+        );
         let note = state.note.as_ref().unwrap();
         let expected = t("settings.tunnels.delete.rollbackNote")
             .replace("{restored}", "1")
@@ -559,10 +582,12 @@ mod tests {
         // A delete failure raises its own error and stays open.
         state.open_changed(true, Some(&summary()));
         state.begin_confirm();
-        assert!(state.note_confirm_outcome(&DeleteTunnelOutcome::DeleteFailed {
-            message: "cannot delete".to_owned(),
-            unbound_connection_ids: Vec::new(),
-        }));
+        assert!(
+            state.note_confirm_outcome(&DeleteTunnelOutcome::DeleteFailed {
+                message: "cannot delete".to_owned(),
+                unbound_connection_ids: Vec::new(),
+            })
+        );
         assert!(!state.busy);
         assert!(state.open);
         assert_eq!(

@@ -141,6 +141,371 @@ describe('统一 Tab Bar (UTB-001~UTB-008)', () => {
     });
   };
 
+  it('关闭活动查询后回到原表，最后一个标签关闭后回焦首页', async () => {
+    await closeAllTabs();
+    await clickTableInSidebar('product');
+    const tableTab = '[role="tab"][aria-label*="product"]';
+    await $(tableTab).waitForDisplayed();
+    const geometry = await browser.execute(() => {
+      const bar = document.querySelector('[data-testid="panel-tab-bar"]');
+      const content = bar?.nextElementSibling;
+      if (!bar || !content) throw new Error('Missing tab bar or panel content');
+      const tabBounds = bar.getBoundingClientRect();
+      const contentBounds = content.getBoundingClientRect();
+      return {
+        height: tabBounds.height,
+        contentGap: contentBounds.top - tabBounds.bottom,
+        contentHeight: contentBounds.height,
+        dark: document.documentElement.classList.contains('dark'),
+      };
+    });
+    expect(geometry.height).toBe(48);
+    expect(geometry.contentGap).toBe(0);
+    expect(geometry.contentHeight).toBeGreaterThan(0);
+    if (process.env.E2E_THEME_MODE === 'light') expect(geometry.dark).toBe(false);
+    const fixtureRowIsVisible = () =>
+      browser.execute(
+        () =>
+          document.body.innerText.includes('Widget') && document.body.innerText.includes('Gadget'),
+      );
+    await browser.waitUntil(fixtureRowIsVisible, {
+      timeoutMsg: 'The seeded table rows did not render',
+    });
+    const clickWorkspaceAction = (testId: string) =>
+      browser.execute((id) => {
+        const button = document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+        if (!button) throw new Error(`Missing workspace action ${id}`);
+        button.click();
+      }, testId);
+    await clickWorkspaceAction('workspace-nav-dashboard');
+    await browser.waitUntil(async () => !(await fixtureRowIsVisible()), {
+      timeoutMsg: 'Table rows remained visible in Dashboard',
+    });
+    await clickWorkspaceAction('workspace-nav-databases');
+    await browser.waitUntil(fixtureRowIsVisible, {
+      timeoutMsg: 'The table was not restored from Dashboard',
+    });
+    await clickWorkspaceAction('workspace-nav-settings');
+    await $('[data-testid="settings-page"]').waitForDisplayed();
+    await clickWorkspaceAction('settings-back');
+    await browser.waitUntil(fixtureRowIsVisible, {
+      timeoutMsg: 'The table was not restored from Settings',
+    });
+
+    await openQueryTab();
+    expect(await tabCount()).toBe(2);
+    expect(await fixtureRowIsVisible()).toBe(false);
+
+    const closeActiveTab = () =>
+      browser.execute(() => {
+        const activeTab = document.querySelector('[role="tab"][aria-selected="true"]');
+        const close = activeTab
+          ?.closest('[data-testid="panel-tab"]')
+          ?.querySelector<HTMLButtonElement>('[data-testid="panel-tab-close"]');
+        if (!close) throw new Error('The active tab has no close button');
+        close.focus();
+        close.click();
+      });
+
+    await closeActiveTab();
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          (selector) =>
+            document.activeElement?.matches(`${selector}[aria-selected="true"]`) === true &&
+            document.querySelectorAll('[role="tab"]').length === 1,
+          tableTab,
+        ),
+      {
+        timeoutMsg: 'The original table tab did not regain focus',
+      },
+    );
+    await browser.waitUntil(fixtureRowIsVisible, {
+      timeoutMsg: 'The seeded table rows did not return',
+    });
+
+    await closeActiveTab();
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          () =>
+            document.activeElement?.matches('[data-testid="home-quick-new-query"]') === true &&
+            document.querySelector('[data-testid="panel-tab-bar"]') === null,
+        ),
+      {
+        timeoutMsg: 'The connection home action did not regain focus',
+      },
+    );
+  });
+
+  function workspaceDivider(selector: string, axis: 'x' | 'y') {
+    const move = (delta: number) =>
+      browser.execute(
+        (target, direction, pixels) => {
+          const handle = document.querySelector(target);
+          if (!(handle instanceof HTMLElement)) throw new Error('Missing workspace divider');
+          // WebDriver sends mouse events. Emulate capture only on the current
+          // divider, since a synthetic PointerEvent cannot acquire it.
+          let captured: number | undefined;
+          handle.setPointerCapture = (id) => {
+            captured = id;
+          };
+          handle.hasPointerCapture = (id) => captured === id;
+          handle.releasePointerCapture = () => {
+            captured = undefined;
+          };
+          const bounds = handle.getBoundingClientRect();
+          const point = (offset: number) => ({
+            clientX: bounds.left + (direction === 'x' ? offset : 0),
+            clientY: bounds.top + (direction === 'y' ? offset : 0),
+            pointerId: 1,
+            button: 0,
+            bubbles: true,
+          });
+          handle.dispatchEvent(new PointerEvent('pointerdown', point(0)));
+          handle.dispatchEvent(new PointerEvent('pointermove', point(pixels)));
+        },
+        selector,
+        axis,
+        delta,
+      );
+    const finish = (end: 'pointerup' | 'pointercancel') =>
+      browser.execute(
+        (target, type) => {
+          const handle = document.querySelector(target);
+          if (!(handle instanceof HTMLElement)) throw new Error('Missing workspace divider');
+          handle.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true }));
+          for (const name of ['setPointerCapture', 'hasPointerCapture', 'releasePointerCapture']) {
+            Reflect.deleteProperty(handle, name);
+          }
+        },
+        selector,
+        end,
+      );
+    return { move, finish };
+  }
+
+  it('分隔线实时调整宽度，取消恢复，松手后保留', async () => {
+    await closeAllTabs();
+    await clickTableInSidebar('product');
+    const readLayout = () =>
+      browser.execute(() => {
+        const navigator = document.querySelector('[data-testid="connection-navigator-aside"]');
+        const strip = document.querySelector('[data-testid="panel-tab-bar"]');
+        if (!navigator || !strip) throw new Error('Missing navigator or tab strip');
+        const bounds = navigator.getBoundingClientRect();
+        return {
+          width: bounds.width,
+          rail: bounds.left,
+          left: strip.getBoundingClientRect().left,
+          stored: localStorage.getItem('resize:connection-sidebar-width'),
+        };
+      });
+    const { move, finish } = workspaceDivider(
+      '[data-testid="connection-navigator-aside"] + div',
+      'x',
+    );
+    const waitForWidth = (expected: number) =>
+      browser.waitUntil(async () => (await readLayout()).width === expected, {
+        timeoutMsg: `Navigator did not reach ${expected}px`,
+      });
+
+    const original = await readLayout();
+    try {
+      await move(280 - original.width);
+      await waitForWidth(280);
+      await finish('pointerup');
+      const start = await readLayout();
+
+      await move(80);
+      await waitForWidth(360);
+      expect(await readLayout()).toEqual({ ...start, width: 360, left: start.left + 80 });
+      await finish('pointercancel');
+      await waitForWidth(280);
+      expect(await readLayout()).toEqual(start);
+
+      await move(80);
+      await waitForWidth(360);
+      await finish('pointerup');
+      expect(await readLayout()).toEqual({
+        ...start,
+        width: 360,
+        left: start.left + 80,
+        stored: '360',
+      });
+      console.info(
+        `[unified-tab-bar] divider baseline rail=${start.rail}, tab strip x=${start.left}`,
+      );
+    } finally {
+      await finish('pointercancel');
+      await move(original.width - (await readLayout()).width);
+      await waitForWidth(original.width);
+      await finish('pointerup');
+      await browser.execute((saved) => {
+        const key = 'resize:connection-sidebar-width';
+        if (saved === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, saved);
+      }, original.stored);
+    }
+  });
+
+  it('查询结果纵向分栏调整后保留真实结果', async () => {
+    await closeAllTabs();
+    const savedHeight = await browser.execute(() => {
+      const key = 'resize:query-editor-height';
+      const previous = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      return previous;
+    });
+    try {
+      await openQueryTab();
+      // Match the ordered Native query-results-layout SQLite fixture.
+      await setEditorContent(`SELECT id, CASE id
+        WHEN 1 THEN 'fixture-ada'
+        WHEN 2 THEN 'fixture-lin'
+        ELSE 'split-row-' || lpad(id::text, 2, '0')
+        END AS customer_name
+        FROM generate_series(1, 96) AS rows(id) ORDER BY id`);
+      await $('[data-testid="editor-execute-button"]').click();
+      const grid = await $('[data-testid="result-grid-scroll"]');
+      await grid.waitForDisplayed();
+      await browser.waitUntil(async () => (await grid.getText()).includes('fixture-ada'));
+
+      const layout = () =>
+        browser.execute(() => {
+          const editor = document.querySelector('[data-testid="query-editor-host"]');
+          const result = document.querySelector('[data-testid="query-results-host"]');
+          const handle = document.querySelector('[title="Drag to resize editor"]');
+          if (!editor || !result || !handle) throw new Error('Missing editor, results or divider');
+          return {
+            editor: editor.getBoundingClientRect().height,
+            result: result.getBoundingClientRect().height,
+            divider: handle.getBoundingClientRect().height,
+            saved: localStorage.getItem('resize:query-editor-height'),
+          };
+        });
+      const start = await layout();
+      const delta = start.editor >= 180 ? -80 : -50;
+      const { move, finish } = workspaceDivider('[title="Drag to resize editor"]', 'y');
+      expect(start.saved).toBeNull();
+      expect(start.divider).toBe(6);
+      await move(delta);
+      const preview = await (async () => {
+        try {
+          await browser.waitUntil(
+            async () => Math.abs((await layout()).editor - start.editor - delta) <= 1,
+          );
+          return await layout();
+        } catch (error) {
+          await finish('pointercancel');
+          throw error;
+        }
+      })();
+      await finish('pointerup');
+      expect(preview.result).toBeGreaterThan(start.result);
+      expect(preview.saved).toBe(start.saved);
+      expect(Number((await layout()).saved)).toBe(Math.round(preview.editor));
+      const resizedRows = await grid.getText();
+      expect(resizedRows).toContain('fixture-ada');
+      expect(resizedRows).toContain('fixture-lin');
+      console.info(
+        `[unified-tab-bar] query split: editor ${start.editor}→${preview.editor}, results ${start.result}→${preview.result}`,
+      );
+
+      await openQueryTab();
+      expect(await $('[data-testid="result-grid-scroll"]').isExisting()).toBe(false);
+      await setEditorContent('SELECT * FROM missing_split_fixture');
+      await $('[data-testid="editor-execute-button"]').click();
+      await $('[data-testid="query-error-message"]').waitForDisplayed();
+      expect(await $('[data-testid="result-grid-scroll"]').isExisting()).toBe(false);
+
+      await browser.execute(() => {
+        const firstTab = document.querySelector<HTMLButtonElement>(
+          '[data-testid="panel-tab-select"]',
+        );
+        if (!firstTab) throw new Error('Missing successful query tab');
+        firstTab.click();
+      });
+      await browser.waitUntil(async () => {
+        const restored = await $('[data-testid="result-grid-scroll"]');
+        return (await restored.isExisting()) && (await restored.getText()).includes('fixture-ada');
+      });
+      expect(await $('[data-testid="query-error-message"]').isExisting()).toBe(false);
+      expect(Math.abs((await layout()).editor - preview.editor)).toBeLessThanOrEqual(1);
+    } finally {
+      await browser.execute((saved) => {
+        const key = 'resize:query-editor-height';
+        if (saved === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, saved);
+      }, savedHeight);
+      await closeAllTabs();
+    }
+  });
+
+  it('标签溢出时 Home / End 切换并滚动到目标标签', async () => {
+    await closeAllTabs();
+    await clickTableInSidebar('product');
+    const newQuery = '[data-testid="conn-toolbar-new-query"]';
+    for (let count = 2; count <= 13; count += 1) {
+      await browser.execute((selector) => {
+        const button = document.querySelector<HTMLButtonElement>(selector);
+        if (!button || button.disabled) throw new Error('New Query is unavailable');
+        button.click();
+      }, newQuery);
+      await browser.waitUntil(async () => (await tabCount()) === count);
+    }
+
+    const tabList = '[data-testid="panel-tab-bar"] [role="tablist"]';
+    const metrics = await browser.execute((selector) => {
+      const list = document.querySelector(selector);
+      if (!list) throw new Error('The workspace tab list is missing');
+      return { viewport: window.innerWidth, visible: list.clientWidth, total: list.scrollWidth };
+    }, tabList);
+    expect(metrics.total).toBeGreaterThan(metrics.visible);
+
+    for (const key of ['Home', 'End'] as const) {
+      await browser.execute(
+        (selector, name) => {
+          const selected = document.querySelector<HTMLButtonElement>(
+            `${selector} [aria-selected="true"]`,
+          );
+          if (!selected) throw new Error('No selected workspace tab');
+          selected.focus();
+          selected.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+        },
+        tabList,
+        key,
+      );
+      await browser.waitUntil(
+        () =>
+          browser.execute(
+            (selector, name) => {
+              const list = document.querySelector(selector);
+              const tabs = list?.querySelectorAll('[role="tab"]');
+              const expected = name === 'Home' ? tabs?.[0] : tabs?.[tabs.length - 1];
+              if (
+                !list ||
+                !expected ||
+                document.activeElement !== expected ||
+                expected.getAttribute('aria-selected') !== 'true'
+              )
+                return false;
+              const bounds = list.getBoundingClientRect();
+              const selected = expected.getBoundingClientRect();
+              return selected.left >= bounds.left - 1 && selected.right <= bounds.right + 1;
+            },
+            tabList,
+            key,
+          ),
+        { timeoutMsg: `${key} did not focus and reveal the expected tab` },
+      );
+    }
+    console.info(
+      `[unified-tab-bar] viewport=${metrics.viewport}, strip=${metrics.visible}, tabs=${metrics.total}`,
+    );
+    await closeAllTabs();
+  });
+
   /** Start a statement that outlives the test's next few actions. */
   const startLongRunningQuery = async () => {
     await openQueryTab();

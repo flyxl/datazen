@@ -9,7 +9,8 @@ fn editor(doc: &str, needle: &str) -> SqlEditor {
 
 #[test]
 fn literal_find_paint_uses_measured_rows_and_ignores_popup_height() {
-    let rows = |top, height, sheet, popup| visible_rows((top, height), sheet, 90, 20.0, 12.0, popup);
+    let rows =
+        |top, height, sheet, popup| visible_rows((top, height), sheet, 90, 20.0, 12.0, popup);
     assert_eq!(rows(100.0, 64.0, 100.0, None), Some(0..3));
     assert_eq!(rows(100.0, 64.0, 50.0, None), Some(1..6));
     assert_eq!(rows(100.0, 49.0, 50.0, None), Some(1..5));
@@ -22,9 +23,22 @@ fn literal_find_paint_uses_measured_rows_and_ignores_popup_height() {
 fn literal_find_paint_matches_the_pinned_viewport_cursor_not_global_overlap_phase() {
     let model = editor("aaaaaaa", "aa");
     let paint = FindPaint::for_window(&model, 3..5, false).unwrap();
-    assert_eq!(paint.0.iter().map(|hit| hit.range.clone()).collect::<Vec<_>>(), [3..5]);
+    assert_eq!(
+        paint
+            .0
+            .iter()
+            .map(|hit| hit.range.clone())
+            .collect::<Vec<_>>(),
+        [3..5]
+    );
     let all = FindPaint::for_window(&model, 0..7, false).unwrap();
-    assert_eq!(all.0.iter().map(|hit| hit.range.clone()).collect::<Vec<_>>(), [0..2, 2..4, 4..6]);
+    assert_eq!(
+        all.0
+            .iter()
+            .map(|hit| hit.range.clone())
+            .collect::<Vec<_>>(),
+        [0..2, 2..4, 4..6]
+    );
 }
 
 #[test]
@@ -35,8 +49,18 @@ fn literal_find_paint_only_marks_exact_selection_and_keeps_unicode_and_lf_bounds
     model.find_whole_word = true;
     model.set_main_selection(3, 6);
     let paint = FindPaint::for_window(&model, 0..doc.len(), false).unwrap();
-    let hits: Vec<_> = paint.0.iter().map(|hit| (&doc[hit.range.clone()], hit.fill.hex())).collect();
-    assert_eq!(hits, [("ﬃ", "#ff6a0054".to_owned()), ("fi", "#ffff0054".to_owned())]);
+    let hits: Vec<_> = paint
+        .0
+        .iter()
+        .map(|hit| (&doc[hit.range.clone()], hit.fill.hex()))
+        .collect();
+    assert_eq!(
+        hits,
+        [
+            ("ﬃ", "#ff6a0054".to_owned()),
+            ("fi", "#ffff0054".to_owned())
+        ]
+    );
     let parts: Vec<_> = paint.fragment(3..6).map(|mark| mark.range()).collect();
     assert_eq!(parts, [0..3]);
     assert_eq!(model.selected_text(), "ﬃ");
@@ -57,7 +81,14 @@ fn literal_find_paint_skips_unrepresentable_endpoints_without_changing_find_stat
     let doc = "x𝅗𝅥y 𝅥";
     let model = editor(doc, "𝅥");
     let paint = FindPaint::for_window(&model, 0..doc.len(), true).unwrap();
-    assert_eq!(paint.0.iter().map(|hit| &doc[hit.range.clone()]).collect::<Vec<_>>(), ["𝅥"]);
+    assert_eq!(
+        paint
+            .0
+            .iter()
+            .map(|hit| &doc[hit.range.clone()])
+            .collect::<Vec<_>>(),
+        ["𝅥"]
+    );
     assert!(model.selected_text().is_empty());
     assert!(!model.find_unsafe_range);
     assert_eq!(model.doc(), doc);
@@ -73,11 +104,11 @@ fn literal_find_paint_skips_unrepresentable_endpoints_without_changing_find_stat
 fn regex_context_can_cross_the_window_but_never_paints_hidden_rows() {
     let mut model = editor("ab\ncd\nef", "ab");
     model.set_main_selection(0, 8);
-    let paint = FindPaint::from_ranges(&model,[0..8],Some(3..5),false).unwrap();
+    let paint = FindPaint::from_ranges(&model, [0..8], Some(3..5), false).unwrap();
     assert_eq!(paint.0[0].fill.hex(), "#ff6a0054");
     assert!(paint.fragment(0..2).next().is_none());
-    assert_eq!(paint.fragment(3..5).next().unwrap().range(),0..2);
-    assert_eq!(paint.fragment(0..8).next().unwrap().range(),3..5);
+    assert_eq!(paint.fragment(3..5).next().unwrap().range(), 0..2);
+    assert_eq!(paint.fragment(0..8).next().unwrap().range(), 3..5);
     assert!(paint.fragment(6..8).next().is_none());
     assert!(model.undo_stack.is_empty());
 }

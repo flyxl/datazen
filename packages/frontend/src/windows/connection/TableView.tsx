@@ -8,7 +8,7 @@ import { TableColumnFilter } from './TableColumnFilter';
 import { useTableDataStore, orderRequest } from '../../stores/tableDataStore';
 import { keysetRequestFor } from '../../stores/tableData/keysetActions';
 import { resolvePanelCountStrategy } from '../../stores/tableData/countStrategy';
-import { tableManualHandle } from '../../lib/session/tableSession';
+import { tableManualHandle, tableSessionController } from '../../lib/session/tableSession';
 import { databaseCommands } from '../../commands/database';
 import { FilterSqlPreviewDialog } from '../../components/filter/FilterSqlPreviewDialog';
 import type { TableReadPreviewSql } from '@datazen/backend-client';
@@ -932,6 +932,19 @@ export function TableView({
     });
     if (!confirmed) return;
     const result = await actions.commitPendingChanges();
+    if (result.status === 'failed') {
+      // A failed write inside a PostgreSQL manual transaction moves the
+      // Runtime session from `active` to `aborted`, which advances its context
+      // revision. Refresh the shared controller before the user can roll back;
+      // otherwise the rollback button sends the stale revision and is rejected.
+      try {
+        const controller = await tableSessionController(panelId, context);
+        await controller.refresh();
+      } catch {
+        // Preserve the original write error. A later transaction action still
+        // refreshes the controller and reports any underlying session loss.
+      }
+    }
     // The insert rows have no returned primary key in this batch, so the new
     // row is often not locatable. The interface says so instead of claiming a
     // highlight it cannot deliver (04 §4.1) — and it says **nothing** when

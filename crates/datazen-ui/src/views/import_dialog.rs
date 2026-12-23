@@ -62,7 +62,9 @@ impl ImportFormat {
 
     pub fn detect(name: &str) -> Option<Self> {
         let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-        let ext = base.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase())?;
+        let ext = base
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())?;
         match ext.as_str() {
             "csv" => Some(Self::Csv),
             "json" => Some(Self::Json),
@@ -386,7 +388,9 @@ impl Default for ImportDialogVm {
 impl ImportDialogVm {
     /// React `detectImportFormat(file.name)`.
     pub fn format(&self) -> Option<ImportFormat> {
-        self.file.as_ref().and_then(|file| ImportFormat::detect(&file.name))
+        self.file
+            .as_ref()
+            .and_then(|file| ImportFormat::detect(&file.name))
     }
 
     /// React `duplicates` / `ragged` diagnostics.
@@ -449,19 +453,25 @@ impl ImportDialogVm {
     }
 
     pub(crate) fn row_count(&self) -> usize {
-        self.total_rows.unwrap_or_else(|| self.parsed.as_ref().map_or(0, |parsed| parsed.rows.len()))
+        self.total_rows
+            .unwrap_or_else(|| self.parsed.as_ref().map_or(0, |parsed| parsed.rows.len()))
     }
 
     /// React `canStart` — the single gate for the primary footer button.
     pub fn can_start(&self) -> bool {
         let plan = self.mapping_plan();
         self.phase == WizardPhase::Config
-            && self.parsed.as_ref().is_some_and(|parsed| !parsed.rows.is_empty())
+            && self
+                .parsed
+                .as_ref()
+                .is_some_and(|parsed| !parsed.rows.is_empty())
             && self.parse_error_message.is_empty()
             && !self.blocked_by_duplicates()
             && self.targets.columns.is_some()
             && self.targets.error.is_empty()
-            && plan.as_ref().is_some_and(|plan| mapping_is_executable(plan))
+            && plan
+                .as_ref()
+                .is_some_and(|plan| mapping_is_executable(plan))
     }
 }
 
@@ -480,7 +490,10 @@ pub enum ImportAction {
     SetSheetName(String),
     SetTargetTable(String),
     SetMappingMode(MappingMode),
-    SetOverride { source: String, target: Option<String> },
+    SetOverride {
+        source: String,
+        target: Option<String>,
+    },
     SetOnError(OnError),
     SetCommitMode(CommitMode),
     Start,
@@ -494,7 +507,10 @@ pub type ImportActionFn<S> = Rc<dyn Fn(&mut S, ImportAction) + 'static>;
 /// Accessor for the host-owned VM (needed by the fallback target name input).
 pub type ImportVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ImportDialogVm + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ImportActionFn<S>>, action: ImportAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ImportActionFn<S>>,
+    action: ImportAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -543,9 +559,8 @@ pub fn make_select<S: 'static>(
             )
         });
         let close = callback.clone();
-        select = select.on_close(move |s: &mut S| {
-            close(s, ImportAction::SetOpenSelect(OpenSelect::None))
-        });
+        select = select
+            .on_close(move |s: &mut S| close(s, ImportAction::SetOpenSelect(OpenSelect::None)));
         let chosen = callback;
         select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
             chosen(s, choose(value));
@@ -565,7 +580,15 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let close = emit(&on_action, ImportAction::Close);
-    build_with_close(vm, on_action, vm_edit, None, move |state, _| close(state), dark, layer);
+    build_with_close(
+        vm,
+        on_action,
+        vm_edit,
+        None,
+        move |state, _| close(state),
+        dark,
+        layer,
+    );
 }
 
 pub(crate) fn build_with_close<S: 'static>(
@@ -596,7 +619,11 @@ pub(crate) fn build_with_close<S: 'static>(
             .as_ref()
             .is_some_and(|plan| !mapping_is_executable(plan));
 
-    let config_actions = if phase == WizardPhase::Running { None } else { on_action.clone() };
+    let config_actions = if phase == WizardPhase::Running {
+        None
+    } else {
+        on_action.clone()
+    };
     let mut popovers = Vec::new();
     let mut body = col()
         .key(format!("{ROOT}-wizard"))
@@ -604,8 +631,17 @@ pub(crate) fn build_with_close<S: 'static>(
         .min_w(0.0)
         .px(20.0)
         .py(16.0)
-        .gap(if phase == WizardPhase::Done { 14.0 } else { 16.0 })
-        .child(steps::build_file_and_format(vm, &config_actions, dark, &mut popovers));
+        .gap(if phase == WizardPhase::Done {
+            14.0
+        } else {
+            16.0
+        })
+        .child(steps::build_file_and_format(
+            vm,
+            &config_actions,
+            dark,
+            &mut popovers,
+        ));
     if needs_mapping {
         body = body.child(
             text(t("import.needsMapping"))
@@ -618,14 +654,16 @@ pub(crate) fn build_with_close<S: 'static>(
     // failure (without one). Both are copyable error rows with the same style.
     if !vm.parse_error_message.is_empty() {
         body = body.child(
-            CopyableError::new(format!("{ROOT}-parse-error"), vm.parse_error_message.clone())
-                .build::<S>(k),
+            CopyableError::new(
+                format!("{ROOT}-parse-error"),
+                vm.parse_error_message.clone(),
+            )
+            .build::<S>(k),
         );
     }
     if (vm.file.is_none() || vm.native_table_import) && !vm.local_error.is_empty() {
         body = body.child(
-            CopyableError::new(format!("{ROOT}-pick-error"), vm.local_error.clone())
-                .build::<S>(k),
+            CopyableError::new(format!("{ROOT}-pick-error"), vm.local_error.clone()).build::<S>(k),
         );
     }
     if vm.native_table_import && vm.targets.loading {
@@ -635,7 +673,12 @@ pub(crate) fn build_with_close<S: 'static>(
     if let Some(parsed) = &vm.parsed {
         if !parsed.columns.is_empty() {
             body = body.child(steps::build_target_and_mapping(
-                vm, &config_actions, &vm_edit, target_field, dark, &mut popovers,
+                vm,
+                &config_actions,
+                &vm_edit,
+                target_field,
+                dark,
+                &mut popovers,
             ));
         }
         if !parsed.rows.is_empty() {
@@ -656,7 +699,11 @@ pub(crate) fn build_with_close<S: 'static>(
         .open(true)
         .description(t("import.description"))
         .fit()
-        .width(if vm.native_table_import { 768.0 } else { DIALOG_WIDTH })
+        .width(if vm.native_table_import {
+            768.0
+        } else {
+            DIALOG_WIDTH
+        })
         .body_max_height(vm.body_height_limit.unwrap_or(448.0))
         .body_pad((0.0, 0.0))
         .body_scrollbar::<S>(&format!("{ROOT}-wizard"))
@@ -667,14 +714,20 @@ pub(crate) fn build_with_close<S: 'static>(
     dialog_kit.c.bg_icon_button_contrast = k.c.bg_accent;
     let cancel = |label| {
         let key = format!("{ROOT}-cancel");
-        let button = Button::new(label).variant(ButtonVariant::Outline)
-            .control_size(ControlSize::ExtraLarge).on_press_tx(dismiss.clone())
-            .build(k).key(key.clone());
+        let button = Button::new(label)
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::ExtraLarge)
+            .on_press_tx(dismiss.clone())
+            .build(k)
+            .key(key.clone());
         crate::ui::dialog::focused_enter(button, key, dismiss.clone())
     };
     let confirm = |button: Button, action: ImportAction, enabled| {
         let key = format!("{ROOT}-confirm");
-        let button = button.on_press(emit(&on_action, action.clone())).build(&dialog_kit).key(key.clone());
+        let button = button
+            .on_press(emit(&on_action, action.clone()))
+            .build(&dialog_kit)
+            .key(key.clone());
         if enabled {
             let activated = emit(&on_action, action);
             crate::ui::dialog::focused_enter(button, key, move |state, _| activated(state))
@@ -692,32 +745,32 @@ pub(crate) fn build_with_close<S: 'static>(
                 .control_size(ControlSize::ExtraLarge)
                 .disabled(vm.cancelling)
                 .on_press(emit(&on_action, ImportAction::CancelImport))
-                .build(k).key(key.clone());
-            let button = if vm.cancelling { button } else {
+                .build(k)
+                .key(key.clone());
+            let button = if vm.cancelling {
+                button
+            } else {
                 let activate = emit(&on_action, ImportAction::CancelImport);
                 crate::ui::dialog::focused_enter(button, key, move |state, _| activate(state))
             };
-            dialog = dialog
-                .footer(button)
-                .footer(
-                    Button::new(t("import.importing"))
-                        .variant(ButtonVariant::Submit)
-                        .control_size(ControlSize::ExtraLarge)
-                        .icon(&ICON_LOADER2)
-                        .disabled(true)
-                        .build(&dialog_kit)
-                        .key(format!("{ROOT}-confirm")),
-                );
+            dialog = dialog.footer(button).footer(
+                Button::new(t("import.importing"))
+                    .variant(ButtonVariant::Submit)
+                    .control_size(ControlSize::ExtraLarge)
+                    .icon(&ICON_LOADER2)
+                    .disabled(true)
+                    .build(&dialog_kit)
+                    .key(format!("{ROOT}-confirm")),
+            );
         }
         WizardPhase::Done => {
-            dialog = dialog
-                .footer(cancel(t("common.close")))
-                .footer(confirm(
-                    Button::new(t("import.importAnother"))
-                        .variant(ButtonVariant::Submit)
-                        .control_size(ControlSize::ExtraLarge),
-                    ImportAction::ResetForAnother, true,
-                ));
+            dialog = dialog.footer(cancel(t("common.close"))).footer(confirm(
+                Button::new(t("import.importAnother"))
+                    .variant(ButtonVariant::Submit)
+                    .control_size(ControlSize::ExtraLarge),
+                ImportAction::ResetForAnother,
+                true,
+            ));
         }
         WizardPhase::Config => {
             let label = if row_count > 0 {
@@ -732,12 +785,16 @@ pub(crate) fn build_with_close<S: 'static>(
             if needs_mapping {
                 primary = primary.help(t("import.needsMapping"));
             }
-            dialog = dialog
-                .footer(cancel(t("common.cancel")))
-                .footer(confirm(primary, ImportAction::Start, vm.can_start()));
+            dialog = dialog.footer(cancel(t("common.cancel"))).footer(confirm(
+                primary,
+                ImportAction::Start,
+                vm.can_start(),
+            ));
         }
     }
-    dialog.on_close_tx_with_focused_enter::<S>(dismiss).build(&dialog_kit, layer);
+    dialog
+        .on_close_tx_with_focused_enter::<S>(dismiss)
+        .build(&dialog_kit, layer);
     // Rune resolves anchors against preceding elements in the render tree.
     layer.extend(popovers);
 }

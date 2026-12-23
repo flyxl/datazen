@@ -116,16 +116,7 @@ pub fn resolve_drop_database_fallback(
     dropping: &str,
     configured_db: Option<&str>,
 ) -> Option<String> {
-    if databases.iter().any(|d| d == "postgres") && dropping != "postgres" {
-        return Some("postgres".to_owned());
-    }
-    let configured = configured_db.map(str::trim).filter(|c| !c.is_empty());
-    if let Some(configured) = configured {
-        if configured != dropping && databases.iter().any(|d| d == configured) {
-            return Some(configured.to_owned());
-        }
-    }
-    databases.iter().find(|d| *d != dropping).cloned()
+    datazen_ui_api::native_drop_database::resolve_fallback(databases, dropping, configured_db)
 }
 
 /// React `extractErrorMessage` — the message to show for a failed command:
@@ -163,11 +154,7 @@ pub fn escape_ident(name: &str, quote_char: &str) -> String {
 /// React `quoteRelationName` — `schema.name` with both halves quoted by the
 /// driver's identifier quoter (the escape char arrives from the caller's
 /// registry snapshot; `"` is PostgreSQL's and the default).
-pub fn quote_relation_name(
-    name: &str,
-    schema: Option<&str>,
-    quote_char: &str,
-) -> String {
+pub fn quote_relation_name(name: &str, schema: Option<&str>, quote_char: &str) -> String {
     match schema {
         Some(schema) => format!(
             "{}.{}",
@@ -221,7 +208,11 @@ pub fn namespace_leaf_context(
     let table_name = segments[segments.len() - 1].clone();
     let parent_segments = &segments[..segments.len() - 1];
     if parent_segments.is_empty() {
-        return NamespaceLeafContext { table_name, schema: None, database: None };
+        return NamespaceLeafContext {
+            table_name,
+            schema: None,
+            database: None,
+        };
     }
     let root_id = path_aliases
         .get(&parent_segments[0])

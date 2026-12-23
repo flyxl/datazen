@@ -48,8 +48,8 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::support::value_presentation::timestamp_config::{
-    TimestampOptions, TimestampOptionsProblem, TimestampOptionsValidation,
-    validate_timestamp_options,
+    validate_timestamp_options, TimestampOptions, TimestampOptionsProblem,
+    TimestampOptionsValidation,
 };
 
 /// Rule count cap (design §5: count and input length both capped).
@@ -132,7 +132,10 @@ pub struct ValuePresentationRuleProblem {
 
 impl ValuePresentationRuleProblem {
     fn new(path: &str, message: &str) -> Self {
-        Self { path: path.to_string(), message: message.to_string() }
+        Self {
+            path: path.to_string(),
+            message: message.to_string(),
+        }
     }
 }
 
@@ -166,7 +169,10 @@ fn read_identifier_value(
         return None;
     }
     if trimmed.chars().any(char::is_whitespace) {
-        problems.push(ValuePresentationRuleProblem::new(path, "must not contain whitespace"));
+        problems.push(ValuePresentationRuleProblem::new(
+            path,
+            "must not contain whitespace",
+        ));
         return None;
     }
     if trimmed.chars().count() > MAX_MATCH_VALUE_LENGTH {
@@ -191,8 +197,11 @@ struct PatternNodeFlags {
     nullable: bool,
 }
 
-const EMPTY_FLAGS: PatternNodeFlags =
-    PatternNodeFlags { has_quantifier: false, has_alternation: false, nullable: true };
+const EMPTY_FLAGS: PatternNodeFlags = PatternNodeFlags {
+    has_quantifier: false,
+    has_alternation: false,
+    nullable: true,
+};
 
 fn merge_sequence_flags(terms: &[PatternNodeFlags]) -> PatternNodeFlags {
     PatternNodeFlags {
@@ -212,7 +221,10 @@ struct RestrictedPatternParser<'a> {
 
 impl<'a> RestrictedPatternParser<'a> {
     fn new(source: &'a str) -> Self {
-        Self { source: source.as_bytes(), pos: 0 }
+        Self {
+            source: source.as_bytes(),
+            pos: 0,
+        }
     }
 
     fn parse(&mut self) -> Result<PatternNodeFlags, String> {
@@ -305,9 +317,7 @@ impl<'a> RestrictedPatternParser<'a> {
                 let Some((min, max, width)) = self.peek_repetition() else {
                     return Ok(None);
                 };
-                if min > MAX_REPETITION_COUNT
-                    || max.is_some_and(|max| max > MAX_REPETITION_COUNT)
-                {
+                if min > MAX_REPETITION_COUNT || max.is_some_and(|max| max > MAX_REPETITION_COUNT) {
                     return Err(format!(
                         "repetition count must be at most {MAX_REPETITION_COUNT}"
                     ));
@@ -351,7 +361,10 @@ impl<'a> RestrictedPatternParser<'a> {
             }
             if i > max_start {
                 max = Some(
-                    std::str::from_utf8(&bytes[max_start..i]).ok()?.parse().ok()?,
+                    std::str::from_utf8(&bytes[max_start..i])
+                        .ok()?
+                        .parse()
+                        .ok()?,
                 );
             }
         }
@@ -501,8 +514,18 @@ impl<'a> RestrictedPatternParser<'a> {
         }
         if matches!(
             esc,
-            b'd' | b'D' | b'w' | b'W' | b's' | b'S' | b'b' | b'B' | b't' | b'r' | b'f'
-                | b'v' | b'0'
+            b'd' | b'D'
+                | b'w'
+                | b'W'
+                | b's'
+                | b'S'
+                | b'b'
+                | b'B'
+                | b't'
+                | b'r'
+                | b'f'
+                | b'v'
+                | b'0'
         ) {
             self.pos += 1;
             return Ok(());
@@ -619,10 +642,7 @@ fn is_strict_repetition(bytes: &[u8]) -> bool {
 
 /// Validate that a regex source + flags belong to the restricted subset
 /// (never panics). Returns Err(reason) on rejection.
-pub fn validate_restricted_pattern(
-    source: &str,
-    flags: Option<&str>,
-) -> Result<(), String> {
+pub fn validate_restricted_pattern(source: &str, flags: Option<&str>) -> Result<(), String> {
     match flags {
         None | Some("") | Some("i") => {}
         Some(_) => return Err("only the \"i\" flag is allowed".to_string()),
@@ -631,7 +651,9 @@ pub fn validate_restricted_pattern(
         return Err("pattern must not be empty".to_string());
     }
     if source.chars().count() > MAX_PATTERN_LENGTH {
-        return Err(format!("pattern must be at most {MAX_PATTERN_LENGTH} characters"));
+        return Err(format!(
+            "pattern must be at most {MAX_PATTERN_LENGTH} characters"
+        ));
     }
     RestrictedPatternParser::new(source)
         .parse()
@@ -695,7 +717,10 @@ fn read_name_pattern(
     let object = match value {
         Some(serde_json::Value::Object(map)) => map,
         _ => {
-            problems.push(ValuePresentationRuleProblem::new(path, "expected an object"));
+            problems.push(ValuePresentationRuleProblem::new(
+                path,
+                "expected an object",
+            ));
             return None;
         }
     };
@@ -788,7 +813,10 @@ fn read_rule_match(
     let object = match value {
         Some(serde_json::Value::Object(map)) => map,
         _ => {
-            problems.push(ValuePresentationRuleProblem::new("match", "expected an object"));
+            problems.push(ValuePresentationRuleProblem::new(
+                "match",
+                "expected an object",
+            ));
             return None;
         }
     };
@@ -796,9 +824,7 @@ fn read_rule_match(
     let mut condition_count = 0usize;
     if let Some(connection) = object.get("connectionId") {
         condition_count += 1;
-        if let Some(v) =
-            read_identifier_value(Some(connection), "match.connectionId", problems)
-        {
+        if let Some(v) = read_identifier_value(Some(connection), "match.connectionId", problems) {
             r#match.connection_id = Some(v);
         }
     }
@@ -828,9 +854,7 @@ fn read_rule_match(
     }
     if let Some(type_name) = object.get("databaseTypeName") {
         condition_count += 1;
-        if let Some(v) =
-            read_name_pattern(Some(type_name), "match.databaseTypeName", problems)
-        {
+        if let Some(v) = read_name_pattern(Some(type_name), "match.databaseTypeName", problems) {
             r#match.database_type_name = Some(v);
         }
     }
@@ -864,9 +888,10 @@ pub fn validate_value_presentation_rule(
     input: &serde_json::Value,
 ) -> ValuePresentationRuleValidation {
     let Some(object) = input.as_object() else {
-        return ValuePresentationRuleValidation::Err(vec![
-            ValuePresentationRuleProblem::new("", "expected an object"),
-        ]);
+        return ValuePresentationRuleValidation::Err(vec![ValuePresentationRuleProblem::new(
+            "",
+            "expected an object",
+        )]);
     };
     let mut problems: Vec<ValuePresentationRuleProblem> = Vec::new();
 
@@ -875,10 +900,15 @@ pub fn validate_value_presentation_rule(
         Some(serde_json::Value::String(name_value)) => {
             let trimmed = name_value.trim();
             if trimmed.is_empty() {
-                problems.push(ValuePresentationRuleProblem::new("name", "must not be empty"));
+                problems.push(ValuePresentationRuleProblem::new(
+                    "name",
+                    "must not be empty",
+                ));
             } else if trimmed.chars().any(char::is_whitespace) {
-                problems
-                    .push(ValuePresentationRuleProblem::new("name", "must not contain whitespace"));
+                problems.push(ValuePresentationRuleProblem::new(
+                    "name",
+                    "must not contain whitespace",
+                ));
             } else if trimmed.chars().count() > MAX_RULE_NAME_LENGTH {
                 problems.push(ValuePresentationRuleProblem::new(
                     "name",
@@ -888,13 +918,19 @@ pub fn validate_value_presentation_rule(
                 name = Some(trimmed.to_string());
             }
         }
-        _ => problems.push(ValuePresentationRuleProblem::new("name", "expected a string")),
+        _ => problems.push(ValuePresentationRuleProblem::new(
+            "name",
+            "expected a string",
+        )),
     }
 
     let mut enabled: Option<bool> = None;
     match object.get("enabled") {
         Some(serde_json::Value::Bool(value)) => enabled = Some(*value),
-        _ => problems.push(ValuePresentationRuleProblem::new("enabled", "expected a boolean")),
+        _ => problems.push(ValuePresentationRuleProblem::new(
+            "enabled",
+            "expected a boolean",
+        )),
     }
 
     let r#match = read_rule_match(object.get("match"), &mut problems);
@@ -933,9 +969,7 @@ pub fn validate_value_presentation_rule(
 /// Lenient rule-array parsing (storage boundary): non-arrays → empty;
 /// invalid entries drop (the store keeps its original text); at most
 /// MAX_VALUE_PRESENTATION_RULES valid entries survive.
-pub fn validate_value_presentation_rules(
-    input: &serde_json::Value,
-) -> Vec<ValuePresentationRule> {
+pub fn validate_value_presentation_rules(input: &serde_json::Value) -> Vec<ValuePresentationRule> {
     let Some(entries) = input.as_array() else {
         return Vec::new();
     };
@@ -944,8 +978,7 @@ pub fn validate_value_presentation_rules(
         if rules.len() >= MAX_VALUE_PRESENTATION_RULES {
             break;
         }
-        if let ValuePresentationRuleValidation::Ok(rule) = validate_value_presentation_rule(entry)
-        {
+        if let ValuePresentationRuleValidation::Ok(rule) = validate_value_presentation_rule(entry) {
             rules.push(*rule);
         }
     }

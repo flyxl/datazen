@@ -23,6 +23,12 @@ pub struct Attachment {
     pub server_status: bool,
     pub process_list: bool,
     pub terminate_process: bool,
+    pub privileges: bool,
+    pub grant_options: Vec<PrivilegeGroup>,
+    pub revoke_table_privilege: bool,
+    pub drop_privilege_role: bool,
+    pub document_reads: bool,
+    pub document_writes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +39,20 @@ pub struct SchemaObject {
     pub signature: Option<String>,
     pub target_schema: Option<String>,
     pub target_name: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivilegeGroup {
+    pub label: String,
+    pub privileges: Vec<String>,
+}
+
+impl Attachment {
+    pub fn grant_privileges(&self) -> impl Iterator<Item = &String> {
+        self.grant_options
+            .iter()
+            .flat_map(|group| &group.privileges)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +77,17 @@ pub struct ValuePredicate {
     pub columns: Vec<String>,
 }
 
+pub enum DocumentChange {
+    Insert(serde_json::Map<String, serde_json::Value>),
+    Update {
+        id: serde_json::Value,
+        fields: serde_json::Map<String, serde_json::Value>,
+    },
+    Delete {
+        id: serde_json::Value,
+    },
+}
+
 pub enum Operation {
     List {
         database: String,
@@ -72,6 +103,35 @@ pub enum Operation {
         cell_types: std::collections::BTreeSet<&'static str>,
     },
     DatabaseCounts,
+    Privileges {
+        database: String,
+    },
+    GrantPrivileges {
+        database: String,
+        username: String,
+        privileges: Vec<String>,
+        grant_option: bool,
+    },
+    RevokeTablePrivilege {
+        database: String,
+        grant: crate::PrivilegeGrant,
+    },
+    DropPrivilegeRole {
+        database: String,
+        username: String,
+    },
+    FindDocuments {
+        database: String,
+        collection: String,
+        filter: serde_json::Map<String, serde_json::Value>,
+        pipeline: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
+        limit: u32,
+    },
+    MutateDocument {
+        database: String,
+        collection: String,
+        change: DocumentChange,
+    },
     ServerStatus,
     ProcessList,
     TerminateProcess {
@@ -88,8 +148,20 @@ pub enum Reply {
     Objects(Vec<SchemaObject>),
     Definition(String),
     RelationSchema(TableSchema),
-    ValueMatches { count: u64, columns: Vec<String> },
+    ValueMatches {
+        count: u64,
+        columns: Vec<String>,
+    },
     DatabaseCounts(BTreeMap<u32, usize>),
+    Privileges(Vec<crate::PrivilegeGrant>),
+    PrivilegesGranted,
+    PrivilegeRevoked,
+    PrivilegeRoleDropped,
+    Documents {
+        columns: Vec<String>,
+        rows: Vec<Vec<serde_json::Value>>,
+    },
+    DocumentChanged,
     ServerStatus(serde_json::Value),
     ProcessList(serde_json::Value),
     ProcessTerminated,

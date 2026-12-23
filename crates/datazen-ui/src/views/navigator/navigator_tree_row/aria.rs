@@ -21,8 +21,19 @@ pub use crate::views::navigator::tree_status_dot::ConnectionStatus as RowConnect
 /// The 13 React `UnifiedRow` variants. Depth/level live in [`RowVm`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
-    Section { section: String, display_name: String, count: usize, expanded: bool },
-    Group { group_name: String, display_name: String, count: usize, expanded: bool, drop_target: bool },
+    Section {
+        section: String,
+        display_name: String,
+        count: usize,
+        expanded: bool,
+    },
+    Group {
+        group_name: String,
+        display_name: String,
+        count: usize,
+        expanded: bool,
+        drop_target: bool,
+    },
     Connection {
         id: String,
         name: String,
@@ -36,16 +47,65 @@ pub enum RowKind {
         drop_before: bool,
         drop_after: bool,
     },
-    Db { connection_id: String, db_session_id: String, db_name: String, expanded: bool, loading: bool, is_open: bool },
-    Schema { connection_id: String, db_name: String, schema_name: String, expanded: bool },
-    Category { key: String, cat_id: String, label_key: String, expanded: bool },
-    Table { name: String, schema: Option<String>, cat_id: String, is_selected: bool, connection_id: String, db_session_id: String, db_name: String },
-    Object { name: String, schema: Option<String>, cat_id: String },
-    KvDb { connection_id: String, db_session_id: String, db_name: String, is_selected: bool, count: Option<usize> },
-    DbLoading { owner_key: String },
-    DbError { message: String },
-    NamespaceNode { name: String, expanded: bool, is_leaf: bool, key: String, connection_id: String, db_session_id: String },
-    EmptyGroup { group_name: Option<String>, drop_target: bool },
+    Db {
+        connection_id: String,
+        db_session_id: String,
+        db_name: String,
+        expanded: bool,
+        loading: bool,
+        is_open: bool,
+    },
+    Schema {
+        connection_id: String,
+        db_name: String,
+        schema_name: String,
+        expanded: bool,
+    },
+    Category {
+        key: String,
+        cat_id: String,
+        label_key: String,
+        expanded: bool,
+    },
+    Table {
+        name: String,
+        schema: Option<String>,
+        cat_id: String,
+        is_selected: bool,
+        connection_id: String,
+        db_session_id: String,
+        db_name: String,
+    },
+    Object {
+        name: String,
+        schema: Option<String>,
+        cat_id: String,
+    },
+    KvDb {
+        connection_id: String,
+        db_session_id: String,
+        db_name: String,
+        is_selected: bool,
+        count: Option<usize>,
+    },
+    DbLoading {
+        owner_key: String,
+    },
+    DbError {
+        message: String,
+    },
+    NamespaceNode {
+        name: String,
+        expanded: bool,
+        is_leaf: bool,
+        key: String,
+        connection_id: String,
+        db_session_id: String,
+    },
+    EmptyGroup {
+        group_name: Option<String>,
+        drop_target: bool,
+    },
     NoConnections,
 }
 
@@ -71,7 +131,10 @@ pub fn indent_of(row: &RowVm) -> f32 {
 /// React `navigatorRowAria` returns `null` for the two decoration rows.
 #[allow(dead_code)] // pure rule; pinned by the row tests.
 pub fn is_decoration(row: &RowVm) -> bool {
-    matches!(row.kind, RowKind::EmptyGroup { .. } | RowKind::NoConnections)
+    matches!(
+        row.kind,
+        RowKind::EmptyGroup { .. } | RowKind::NoConnections
+    )
 }
 
 /// React `isNavigatorBranch`: connection is always a branch (its databases
@@ -95,9 +158,10 @@ pub fn is_navigator_branch(row: &RowVm) -> bool {
 #[allow(dead_code)] // pure rule; pinned by the row tests.
 pub fn connection_expanded_state(row: &RowVm) -> Option<bool> {
     match &row.kind {
-        RowKind::Connection { status, expanded, .. }
-            if *status == RowConnectionStatus::Connected
-                || *status == RowConnectionStatus::Connecting =>
+        RowKind::Connection {
+            status, expanded, ..
+        } if *status == RowConnectionStatus::Connected
+            || *status == RowConnectionStatus::Connecting =>
         {
             Some(*expanded)
         }

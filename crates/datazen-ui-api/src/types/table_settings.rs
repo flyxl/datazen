@@ -118,7 +118,9 @@ impl GridDensity {
     pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Relaxed];
 
     pub fn from_wire(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|density| density.as_str() == value)
+        Self::ALL
+            .into_iter()
+            .find(|density| density.as_str() == value)
     }
 
     pub fn label_key(self) -> &'static str {
@@ -179,13 +181,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
     #[test]
     fn the_table_read_settings_keep_their_literals() {

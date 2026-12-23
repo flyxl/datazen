@@ -18,7 +18,7 @@ import type { PlatformBindings } from '@datazen/frontend';
 
 export function createWebWindowRouter(): PlatformBindings['windows'] {
   return {
-    openSingletonWindow() {
+    async openSingletonWindow() {
       // No multi-window topology in a browser tab.
     },
     openMultiInstanceWindow() {

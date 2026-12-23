@@ -2,7 +2,7 @@
 //! driver additions and schema/semantic sources are not part of this source.
 use std::collections::BTreeMap;
 
-use datazen_ui_api::{FunctionCompletion, build_function_completions, last_bare_sql_keyword};
+use datazen_ui_api::{build_function_completions, last_bare_sql_keyword, FunctionCompletion};
 
 use super::model::starts_with_ignore_ascii_case;
 
@@ -28,24 +28,37 @@ pub(super) fn plain_select_expression(doc: &str, start: usize, prefix: &str) -> 
     if doc.len() > 8_192 {
         return false;
     }
-    let Some(before) = doc.get(..start) else { return false; };
-    let Some(after) = start.checked_add(prefix.len()).and_then(|end| doc.get(end..)) else {
+    let Some(before) = doc.get(..start) else {
+        return false;
+    };
+    let Some(after) = start
+        .checked_add(prefix.len())
+        .and_then(|end| doc.get(end..))
+    else {
         return false;
     };
     if before.contains([';', '\'', '"', '`', '$', '\\', '[', ']', '#'])
-        || before.contains("--") || before.contains("/*") || before.contains("*/")
-        || after.chars().next().is_some_and(|c|
-            c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '"' | '`' | '[' | ']'))
+        || before.contains("--")
+        || before.contains("/*")
+        || before.contains("*/")
+        || after.chars().next().is_some_and(|c| {
+            c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '"' | '`' | '[' | ']')
+        })
         || after.trim_start().starts_with('(')
     {
         return false;
     }
 
     let leading = before.trim_start();
-    let Some(rest) = leading.get(6..) else { return false; };
-    if !leading.get(..6).is_some_and(|w| w.eq_ignore_ascii_case("SELECT"))
+    let Some(rest) = leading.get(6..) else {
+        return false;
+    };
+    if !leading
+        .get(..6)
+        .is_some_and(|w| w.eq_ignore_ascii_case("SELECT"))
         || !rest.chars().next().is_some_and(char::is_whitespace)
-        || !last_bare_sql_keyword(before).is_some_and(|w| matches!(w.as_str(), "select" | "distinct"))
+        || !last_bare_sql_keyword(before)
+            .is_some_and(|w| matches!(w.as_str(), "select" | "distinct"))
     {
         return false;
     }
@@ -53,8 +66,12 @@ pub(super) fn plain_select_expression(doc: &str, start: usize, prefix: &str) -> 
     left.is_empty()
         || left.eq_ignore_ascii_case("DISTINCT")
         || left.eq_ignore_ascii_case("ALL")
-        || left.chars().next_back().is_some_and(|c|
-            matches!(c, ',' | '(' | '+' | '-' | '*' | '/' | '%' | '~' | '=' | '<' | '>' | '|' | '&'))
+        || left.chars().next_back().is_some_and(|c| {
+            matches!(
+                c,
+                ',' | '(' | '+' | '-' | '*' | '/' | '%' | '~' | '=' | '<' | '>' | '|' | '&'
+            )
+        })
 }
 
 #[cfg(test)]

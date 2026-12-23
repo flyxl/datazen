@@ -57,7 +57,10 @@ pub enum TableToolbarAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, TableToolbarAction) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: TableToolbarAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: TableToolbarAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -90,7 +93,17 @@ pub fn build<S: 'static>(
         .focusable(!vm.loading)
         .help(refresh_help.clone())
         .label(refresh_help)
-        .child(icon(if vm.loading { &ICON_LOADER2 } else { &ICON_REFRESH }, 14.0).color(k.c.text_muted));
+        .child(
+            icon(
+                if vm.loading {
+                    &ICON_LOADER2
+                } else {
+                    &ICON_REFRESH
+                },
+                14.0,
+            )
+            .color(k.c.text_muted),
+        );
     if !vm.loading {
         refresh = refresh.on_press(refresh_action);
     }

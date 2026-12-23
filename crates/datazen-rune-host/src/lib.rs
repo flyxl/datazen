@@ -4,51 +4,68 @@
 //! world. This host injects [`LiveAdapter`], which runs the native use cases
 //! against the file repositories and the driver registry.
 
+mod ai_memory;
 mod ai_profiles;
-#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-durable")))]
-mod native_ai_context_approval;
-#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
-mod native_ai_context_directory;
-#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal", feature = "native-settings-skill-inventory")))]
-mod native_ai_context_selected_dir;
-#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
-mod native_ai_context_open;
-#[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-mod native_ai_context_portal;
 pub mod backend;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod binary_file_save;
 pub mod dashboards;
 pub mod favorites;
 pub mod history;
-mod workflow_run_history;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod binary_file_save;
+mod installed_language_packs;
 pub mod jobs;
 pub mod live;
 mod live_tunnels;
 pub mod logging;
+#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-durable")))]
+mod native_ai_context_approval;
+#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
+mod native_ai_context_directory;
+mod native_ai_context_files;
+#[cfg(all(target_os = "linux", any(test, feature = "native-ai-context-portal")))]
+mod native_ai_context_open;
+#[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
+mod native_ai_context_portal;
+#[cfg(all(
+    target_os = "linux",
+    any(
+        test,
+        feature = "native-ai-context-portal",
+        feature = "native-settings-skill-inventory"
+    )
+))]
+mod native_ai_context_selected_dir;
 mod native_approval_bridge;
 pub mod native_mcp;
-#[cfg(feature = "native-sql-formatter")]
-pub mod native_sql_format;
-pub mod profile_archive;
-pub mod secrets;
-pub mod settings;
-#[cfg(target_os = "linux")]
-pub mod startup_diagnostics_consent;
+mod native_mcp_client;
 #[cfg(target_os = "linux")]
 pub mod native_mcp_consent;
+#[cfg(feature = "native-sql-formatter")]
+pub mod native_sql_format;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod onboarding_sample;
-mod installed_language_packs;
-pub mod snippets;
-pub mod store;
+pub mod profile_archive;
 #[cfg(unix)]
 mod saved_delete_controller;
 #[cfg(unix)]
 mod saved_object_filter_controller;
+pub mod secrets;
+pub mod settings;
+pub mod snippets;
+#[cfg(target_os = "linux")]
+pub mod startup_diagnostics_consent;
+pub mod store;
 pub mod tray;
+mod wapp_action;
+#[cfg(target_os = "macos")]
+mod wapp_bridge_runtime;
 mod wapp_listing;
+#[cfg(target_os = "macos")]
+pub use wapp_bridge_runtime::NativeWappBridgeDependencies;
+#[cfg(target_os = "macos")]
+pub mod wapp_pages;
 mod wapp_review;
+mod workflow_run_history;
 
 pub use dashboards::{FileDashboardStore, FileWorkflowStore};
 pub use history::{FileMigrationRuns, FileQueryHistory};
@@ -98,3 +115,5 @@ pub fn default_connections_path() -> PathBuf {
     };
     base.join("datazen-native").join("connections.json")
 }
+
+mod dropped_sql;

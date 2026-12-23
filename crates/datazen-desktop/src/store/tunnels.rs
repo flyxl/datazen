@@ -32,6 +32,7 @@ impl DesktopRepository {
         if !path.exists() {
             return Ok(Vec::new());
         }
+        Self::restrict_tunnel_file_permissions(&path).await?;
 
         let content = tokio::fs::read_to_string(&path)
             .await
@@ -45,6 +46,21 @@ impl DesktopRepository {
         }
 
         Ok(tunnels)
+    }
+
+    async fn restrict_tunnel_file_permissions(
+        path: &std::path::Path,
+    ) -> Result<(), DesktopRepositoryError> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .await
+                .map_err(|e| DesktopRepositoryError::WriteError(e.to_string()))?;
+        }
+        #[cfg(not(unix))]
+        let _ = path;
+        Ok(())
     }
 
     fn decrypt_tunnel_secrets(&self, t: &mut SavedTunnel) {
@@ -158,7 +174,9 @@ impl DesktopRepository {
         for t in tunnels {
             to_disk.push(self.encrypt_tunnel_secrets(t)?);
         }
-        self.save_json_file("tunnels.json", &to_disk).await
+        let content = serde_json::to_string_pretty(&to_disk)
+            .map_err(|e| DesktopRepositoryError::ParseError(e.to_string()))?;
+        Self::write_private_file_atomic(&self.data_dir.join("tunnels.json"), content).await
     }
 
     /// 名单（全量，含明文凭据）。
@@ -177,7 +195,7 @@ impl DesktopRepository {
         cache.tunnels.iter().find(|t| t.id == id).cloned()
     }
 
-    /// 保存（新建 / 更新）：先更新内存缓存，再加密落盘。
+    /// 保存（新建 / 更新）：先更新内存缓存，再加密并私有权限落盘。
     pub(crate) async fn save_tunnel(
         &self,
         tunnel: SavedTunnel,
@@ -198,19 +216,13 @@ impl DesktopRepository {
             cache.tunnels.clone()
         };
 
-        // Already holding write_lock — encrypt + atomic write without re-locking.
-        let mut to_disk = Vec::with_capacity(snapshot.len());
-        for t in &snapshot {
-            to_disk.push(self.encrypt_tunnel_secrets(t)?);
-        }
-        let content = serde_json::to_string_pretty(&to_disk)
-            .map_err(|e| DesktopRepositoryError::ParseError(e.to_string()))?;
-        let path = self.data_dir.join("tunnels.json");
-        Self::write_file_atomic(&path, content).await
+        // Already holding write_lock — encrypt + private atomic write without re-locking.
+        self.persist_tunnels(&snapshot).await
     }
 
     /// 删除：先改内存缓存，再加密落盘。**不做引用检查**。
     pub(crate) async fn delete_tunnel(&self, id: &str) -> Result<(), DesktopRepositoryError> {
+        let _guard = self.write_lock.lock().await;
         {
             let mut cache = self.cache.write().await;
             cache.tunnels.retain(|t| t.id != id);

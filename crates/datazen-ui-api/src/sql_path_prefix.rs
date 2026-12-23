@@ -164,7 +164,10 @@ pub fn extract_qualified_token(text: &str, pos: usize) -> Option<QualifiedToken>
     if value.is_empty() || !is_ident_char(chars[start]) {
         return None;
     }
-    Some(QualifiedToken { ends_with_dot: value.ends_with('.'), value })
+    Some(QualifiedToken {
+        ends_with_dot: value.ends_with('.'),
+        value,
+    })
 }
 
 /// React's `parseQualifiedPathParents`: the parent segments of the qualified
@@ -232,7 +235,11 @@ pub fn resolve_ensure_segments<'a>(
     }
     let use_current = opts.use_current_database_root && current.is_some();
     if parents.is_empty() {
-        return if use_current { current.into_iter().collect() } else { Vec::new() };
+        return if use_current {
+            current.into_iter().collect()
+        } else {
+            Vec::new()
+        };
     }
     if roots.contains(parents[0]) {
         return parents.to_vec();
@@ -259,7 +266,10 @@ mod tests {
     #[test]
     fn returns_parents_after_a_trailing_dot() {
         let sql = "SELECT * FROM hive.snap.";
-        assert_eq!(parse_qualified_path_parents(sql, sql.len()), vec!["hive", "snap"]);
+        assert_eq!(
+            parse_qualified_path_parents(sql, sql.len()),
+            vec!["hive", "snap"]
+        );
     }
 
     #[test]
@@ -271,7 +281,10 @@ mod tests {
     #[test]
     fn returns_empty_at_top_level_identifier() {
         let sql = "SELECT * FROM hi";
-        assert_eq!(parse_qualified_path_parents(sql, sql.len()), Vec::<String>::new());
+        assert_eq!(
+            parse_qualified_path_parents(sql, sql.len()),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -307,7 +320,10 @@ mod tests {
             known_roots: &["presto"],
             use_current_database_root: true,
         };
-        assert_eq!(resolve_ensure_segments(&["hive", "snap"], &opts), vec!["presto", "hive", "snap"]);
+        assert_eq!(
+            resolve_ensure_segments(&["hive", "snap"], &opts),
+            vec!["presto", "hive", "snap"]
+        );
     }
 
     #[test]
@@ -347,19 +363,28 @@ mod tests {
         let token = extract_qualified_token("SELECT hive.sn", 13);
         assert_eq!(
             token,
-            Some(QualifiedToken { value: "hive.sn".to_owned(), ends_with_dot: false })
+            Some(QualifiedToken {
+                value: "hive.sn".to_owned(),
+                ends_with_dot: false
+            })
         );
         // Cursor on the separator right after a token steps back into it.
         let token = extract_qualified_token("FROM hive , x", 9);
         assert_eq!(
             token,
-            Some(QualifiedToken { value: "hive".to_owned(), ends_with_dot: false })
+            Some(QualifiedToken {
+                value: "hive".to_owned(),
+                ends_with_dot: false
+            })
         );
         // A trailing dot stays part of the value.
         let token = extract_qualified_token("FROM hive.", 10);
         assert_eq!(
             token,
-            Some(QualifiedToken { value: "hive.".to_owned(), ends_with_dot: true })
+            Some(QualifiedToken {
+                value: "hive.".to_owned(),
+                ends_with_dot: true
+            })
         );
         // Inside a string literal there is no token.
         assert_eq!(extract_qualified_token("'hive.'", 2), None);
@@ -393,7 +418,10 @@ mod tests {
             known_roots: &["other"],
             use_current_database_root: true,
         };
-        assert_eq!(resolve_ensure_segments(&["app", "snap"], &opts), vec!["app", "snap"]);
+        assert_eq!(
+            resolve_ensure_segments(&["app", "snap"], &opts),
+            vec!["app", "snap"]
+        );
     }
 
     // [tester] Audit round — the identifier charset. React's `IDENT` is
@@ -409,12 +437,18 @@ mod tests {
         let token = extract_qualified_token("a$._b", 5);
         assert_eq!(
             token,
-            Some(QualifiedToken { value: "a$._b".to_owned(), ends_with_dot: false })
+            Some(QualifiedToken {
+                value: "a$._b".to_owned(),
+                ends_with_dot: false
+            })
         );
         // `é` ends no token: the text ends in a non-identifier character.
         let sql = "SELECT * FROM a.é";
         let cursor = sql.chars().count();
-        assert_eq!(parse_qualified_path_parents(sql, cursor), Vec::<String>::new());
+        assert_eq!(
+            parse_qualified_path_parents(sql, cursor),
+            Vec::<String>::new()
+        );
     }
 
     // [tester] Audit round — the doubled-quote escape straddling the
@@ -443,7 +477,10 @@ mod tests {
             known_roots: &["app"],
             use_current_database_root: false,
         };
-        assert_eq!(resolve_ensure_segments(&["hive", "snap"], &opts), vec!["hive", "snap"]);
+        assert_eq!(
+            resolve_ensure_segments(&["hive", "snap"], &opts),
+            vec!["hive", "snap"]
+        );
         let opts = ResolveEnsureOptions {
             current_database: None,
             known_roots: &[],
@@ -461,7 +498,10 @@ mod tests {
     fn extract_qualified_token_steps_back_onto_a_trailing_dot() {
         assert_eq!(
             extract_qualified_token("hive. , x", 5),
-            Some(QualifiedToken { value: "hive.".to_owned(), ends_with_dot: true })
+            Some(QualifiedToken {
+                value: "hive.".to_owned(),
+                ends_with_dot: true
+            })
         );
     }
 
@@ -475,8 +515,14 @@ mod tests {
     fn a_double_dot_does_not_join_the_left_segment() {
         assert_eq!(
             extract_qualified_token("a..b", 4),
-            Some(QualifiedToken { value: "b".to_owned(), ends_with_dot: false })
+            Some(QualifiedToken {
+                value: "b".to_owned(),
+                ends_with_dot: false
+            })
         );
-        assert_eq!(parse_qualified_path_parents("a..b", 4), Vec::<String>::new());
+        assert_eq!(
+            parse_qualified_path_parents("a..b", 4),
+            Vec::<String>::new()
+        );
     }
 }

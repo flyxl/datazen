@@ -121,7 +121,11 @@ impl UseThemeSyncState {
     /// unlisten.
     pub fn unmount(&mut self) {
         self.cancelled = true;
-        for slot in [&mut self.menu, &mut self.theme_changed, &mut self.pack_changed] {
+        for slot in [
+            &mut self.menu,
+            &mut self.theme_changed,
+            &mut self.pack_changed,
+        ] {
             if slot.subscribed() {
                 slot.unlistened = true;
                 slot.subscribed = Some(false);

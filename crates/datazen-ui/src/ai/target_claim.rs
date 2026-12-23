@@ -203,6 +203,9 @@ pub mod tests {
         // The claimed client instance never crosses into the attribution.
         assert!(!format!("{:?}", attribution_of(Some(&claim))).contains("client-7"));
         assert_eq!(attribution_of(None), AiRunAttribution::Independent);
-        assert_eq!(attribution_of(Some(&independent())), AiRunAttribution::Independent);
+        assert_eq!(
+            attribution_of(Some(&independent())),
+            AiRunAttribution::Independent
+        );
     }
 }

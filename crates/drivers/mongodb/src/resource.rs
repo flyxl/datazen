@@ -21,10 +21,10 @@
 //!    `change_context` refuses outright instead of pretending it moved
 //!    something. See `connection-management.md` §5.2.
 //! 3. **Nothing is reported that was not observed.** There is no session
-//!    context to read back, no transaction this driver opened, and no cursor
-//!    handle to interrupt, so `observe_session` reports `Unknown` rather than a
-//!    guess and `request_cancel` refuses rather than returning a receipt that
-//!    claims work nobody did.
+//!    context to read back, no transaction API or cursor handle to interrupt.
+//!    `observe_session` keeps namespace confidence `Unknown` and reports the
+//!    transaction capability as `Unsupported`; `request_cancel` refuses rather
+//!    than returning a receipt that claims work nobody did.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -170,11 +170,21 @@ impl MongodbResourceProvider {
     /// from a client either: a MongoDB client holds none.
     fn transaction_observation(&self) -> TransactionObservation {
         TransactionObservation {
-            state: TransactionState::Unknown,
+            state: TransactionState::Unsupported,
             transaction_id: None,
             effect: None,
             revision: 0,
         }
+    }
+
+    /// An unobserved namespace with the driver's explicit lack of transaction
+    /// support preserved. `SessionContext::unobserved` uses `Unknown` for both
+    /// fields, which would incorrectly make a non-transactional MongoDB session
+    /// impossible to close with `RequireNoTransaction` after a command.
+    fn unobservable_context(&self) -> SessionContext {
+        let mut context = SessionContext::unobserved();
+        context.transaction_state = TransactionState::Unsupported;
+        context
     }
 
     /// A completion that reports the driver command's own dispatch result.
@@ -195,8 +205,8 @@ impl MongodbResourceProvider {
             statement_results,
             // Not read on the hot path: `observe_session` is the method that
             // would pay for a read-back, and there is nothing there to read.
-            context_before: SessionContext::unobserved(),
-            context_after: SessionContext::unobserved(),
+            context_before: self.unobservable_context(),
+            context_after: self.unobservable_context(),
             transaction_observation: self.transaction_observation(),
             // `session_scoped_handles` is `Unsupported`: the provider issues
             // none, so it must not report any.
@@ -434,9 +444,10 @@ impl ResourceProvider for MongodbResourceProvider {
         // invented namespace. The revision still advances so a caller can tell
         // this observation from a remembered one.
         let mut observation = SessionObservation::unobservable();
-        // `unobservable()` already answers `Unsupported` for the transaction and
-        // `Unknown` for the context. Only the revision is this provider's to
-        // advance; every other field stays at the honest default.
+        observation.context = self.unobservable_context();
+        // Namespace/context confidence remains `Unknown`, while transaction
+        // support is explicitly `Unsupported`. Only the revision is this
+        // provider's to advance; no target is invented.
         observation.context_revision = self.next_revision();
         Ok(observation)
     }

@@ -26,7 +26,7 @@ use crate::components::chart::chart_canvas::{ChartType, ALL_CHART_TYPES};
 use crate::i18n::t;
 use crate::icons::{
     ICON_ALERT_TRIANGLE, ICON_CHART_COLUMN, ICON_CHART_LINE, ICON_CHART_PIE, ICON_CHART_SCATTER,
-    ICON_HISTORY, ICON_MAXIMIZE_2, ICON_PENCIL, ICON_REFRESH, ICON_TRENDING_UP, ICON_TRASH,
+    ICON_HISTORY, ICON_MAXIMIZE_2, ICON_PENCIL, ICON_REFRESH, ICON_TRASH, ICON_TRENDING_UP,
 };
 use crate::ui::palette;
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -42,10 +42,23 @@ pub(in crate::views) fn card_header_shell(key: impl Into<String>, title: El) -> 
         .child(title.grow(1.0).min_w(0.0).truncate())
 }
 
-pub(in crate::views) fn header_icon(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon) -> El {
-    row().key(key).role("button").label(label).help(label)
-        .size(BUTTON_SIDE, BUTTON_SIDE).center().radius(k.radius.md)
-        .hover(k.c.hover).focusable(true).focus_ring(2.0, 2.0, k.c.border_focus)
+pub(in crate::views) fn header_icon(
+    k: &Kit,
+    key: &str,
+    label: &str,
+    glyph: &'static rune::Icon,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(BUTTON_SIDE, BUTTON_SIDE)
+        .center()
+        .radius(k.radius.md)
+        .hover(k.c.hover)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.c.border_focus)
         .child(icon(glyph, ICON_SIZE).color(k.c.text_muted))
 }
 
@@ -208,8 +221,16 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
             .radius(k.radius.sm)
             .border(1.0, k.c.border_base);
         for (mode, key, label) in [
-            (TileViewMode::Chart, VIEW_CHART_KEY, t("dashboard.viewChart")),
-            (TileViewMode::Table, VIEW_TABLE_KEY, t("dashboard.viewTable")),
+            (
+                TileViewMode::Chart,
+                VIEW_CHART_KEY,
+                t("dashboard.viewChart"),
+            ),
+            (
+                TileViewMode::Table,
+                VIEW_TABLE_KEY,
+                t("dashboard.viewTable"),
+            ),
         ] {
             group = group.child(self.view_button(k, mode, key, label));
         }

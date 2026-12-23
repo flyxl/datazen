@@ -9,8 +9,8 @@ use crate::i18n::t;
 use crate::views::table_clipboard_status::{PasteProblem, PasteSummary};
 
 use super::{
-    build_rows_matrix, rows_to_draft_values, ClipValue, ClipboardColumn, ClipboardRow, ConfirmTexts,
-    RowCopy, COPY_FEEDBACK_MS, MAX_REPORTED_PROBLEMS,
+    build_rows_matrix, rows_to_draft_values, ClipValue, ClipboardColumn, ClipboardRow,
+    ConfirmTexts, RowCopy, COPY_FEEDBACK_MS, MAX_REPORTED_PROBLEMS,
 };
 
 /// React's `GRID_PASTE_CHUNK_CELLS` loop: a confirmed paste is staged in this
@@ -163,7 +163,15 @@ pub fn decide_paste_rows(
                 "dataTable.pasteDroppedColumns",
                 &[
                     ("count", dropped.len().to_string()),
-                    ("names", dropped.iter().take(5).cloned().collect::<Vec<_>>().join(", ")),
+                    (
+                        "names",
+                        dropped
+                            .iter()
+                            .take(5)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
                 ],
             ))
         };

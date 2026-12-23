@@ -42,7 +42,14 @@ mod tests {
 
     #[test]
     fn canonical_ids_are_stable_fixed_points() {
-        for id in ["postgresql", "sqlserver", "trino", "mysql", "sqlite", "redis"] {
+        for id in [
+            "postgresql",
+            "sqlserver",
+            "trino",
+            "mysql",
+            "sqlite",
+            "redis",
+        ] {
             assert_eq!(normalize_driver_id(id), id);
         }
     }

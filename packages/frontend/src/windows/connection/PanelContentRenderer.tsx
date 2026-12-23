@@ -48,7 +48,6 @@ export interface PanelContentRendererProps {
   /** Pane the active tab's editor actions route to; `null` = not split yet. */
   focusedPaneId?: string | null;
   currentDatabase: string | null;
-  lastTableSchema: string | null;
   onSetSubTab: (panelId: string, subTab: SubTabId) => void;
   onExitStructureEditing: (panelId: string) => void;
   onEditTableStructure: (name: string) => void;
@@ -72,7 +71,6 @@ export function PanelContentRenderer({
   activePanel,
   focusedPaneId,
   currentDatabase,
-  lastTableSchema,
   onSetSubTab,
   onExitStructureEditing,
   onEditTableStructure,
@@ -97,10 +95,28 @@ export function PanelContentRenderer({
     return null;
   }
 
-  // KV / document panels (Redis etc.) are routed via DB_REGISTRY metadata, not panel type literal.
-  if (DB_REGISTRY[activePanel.databaseType]?.isKeyValue === true) {
+  const databaseMeta = DB_REGISTRY[activePanel.databaseType];
+  if (databaseMeta?.connectionView === 'document' && activePanel.type === 'table') {
+    const DocumentView = getConnectionView(databaseMeta.connectionView);
+    return (
+      <DocumentView
+        key={activePanel.id}
+        panelId={activePanel.id}
+        onPanelClosed={registerPanelClose}
+        dbSessionId={activePanel.dbSessionId}
+        connectionId={activePanel.connectionId}
+        connectionName={activePanel.connectionName}
+        databaseType={activePanel.databaseType}
+        initialDatabase={activePanel.database}
+        initialCollection={activePanel.tableName}
+        isActive
+      />
+    );
+  }
+
+  if (databaseMeta?.isKeyValue === true) {
     const kvPanel = activePanel as RedisDbPanel;
-    const viewMode = DB_REGISTRY[activePanel.databaseType]?.connectionView ?? 'sql';
+    const viewMode = databaseMeta.connectionView ?? 'sql';
     const KvView = getConnectionView(viewMode);
     return (
       <KvView
@@ -125,7 +141,6 @@ export function PanelContentRenderer({
       panel={activePanel}
       focusedPaneId={focusedPaneId}
       currentDatabase={currentDatabase}
-      lastTableSchema={lastTableSchema}
       onSetSubTab={onSetSubTab}
       onExitStructureEditing={onExitStructureEditing}
       onEditTableStructure={onEditTableStructure}
@@ -144,7 +159,6 @@ interface SqlPanelContentProps {
   /** Pane the tab's editor actions route to; `null` = not split yet. */
   focusedPaneId?: string | null;
   currentDatabase: string | null;
-  lastTableSchema: string | null;
   onSetSubTab: (panelId: string, subTab: SubTabId) => void;
   onExitStructureEditing: (panelId: string) => void;
   onEditTableStructure: (name: string) => void;
@@ -190,7 +204,6 @@ function SqlPanelContent({
   panel,
   focusedPaneId,
   currentDatabase,
-  lastTableSchema,
   onSetSubTab,
   onExitStructureEditing,
   onEditTableStructure,
@@ -337,6 +350,8 @@ function SqlPanelContent({
           {(panel as ViewPanel).subTab === 'structure' && (
             <StructureView
               dbSessionId={panel.dbSessionId}
+              connectionId={panel.connectionId}
+              relationSchema={panel.viewSchema ?? null}
               tableName={(panel as ViewPanel).viewName}
               database={(panel as ViewPanel).database ?? currentDatabase ?? ''}
             />
@@ -344,6 +359,7 @@ function SqlPanelContent({
           {(panel as ViewPanel).subTab === 'ddl' && (
             <DDLView
               dbSessionId={panel.dbSessionId}
+              relationSchema={panel.viewSchema ?? null}
               tableName={(panel as ViewPanel).viewName}
               database={(panel as ViewPanel).database ?? currentDatabase ?? ''}
               databaseType={panel.databaseType}
@@ -377,7 +393,7 @@ function SqlPanelContent({
     const panelDatabase = createPanel.database ?? currentDatabase;
     const schema = resolveCreateTableSchema(panel.databaseType, {
       currentDatabase: panelDatabase,
-      contextSchema: createPanel.tableSchema ?? lastTableSchema,
+      contextSchema: createPanel.tableSchema,
     });
     return (
       <CreateTablePanelContent
@@ -417,6 +433,8 @@ function SqlPanelContent({
   if (panel.type === 'objects') {
     return (
       <ObjectBrowser
+        key={JSON.stringify([panel.dbSessionId, currentDatabase])}
+        readOnly={panelIsReadOnly}
         dbSessionId={panel.dbSessionId}
         databaseType={panel.databaseType}
         database={currentDatabase ?? ''}
@@ -427,6 +445,8 @@ function SqlPanelContent({
   if (panel.type === 'privileges') {
     return (
       <PrivilegeView
+        key={JSON.stringify([panel.dbSessionId, currentDatabase, panelIsReadOnly])}
+        readOnly={panelIsReadOnly}
         dbSessionId={panel.dbSessionId}
         databaseType={panel.databaseType}
         database={currentDatabase}
@@ -459,7 +479,8 @@ function SqlPanelContent({
     const pp = panel as ProcessesPanel;
     return (
       <ProcessListView
-        key={panel.id}
+        key={JSON.stringify([panel.id, panel.dbSessionId, panelIsReadOnly])}
+        readOnly={panelIsReadOnly}
         dbSessionId={panel.dbSessionId}
         connectionName={panel.connectionName}
         panelId={panel.id}
@@ -562,15 +583,16 @@ function SubTabBar({
   contextPath?: string;
 }) {
   return (
-    <div className="flex shrink-0 items-center border-b border-edge bg-surface-alt">
-      <div className="flex min-w-0 flex-1">
+    <div className="@container flex shrink-0 items-center border-b border-edge bg-surface-alt">
+      <div className="flex min-w-0 flex-1 overflow-x-auto">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             data-testid={`sub-tab-${tab.id}`}
+            aria-pressed={activeTab === tab.id}
             className={cn(
-              'relative px-5 py-2 text-[13px] transition-colors',
+              'relative shrink-0 whitespace-nowrap px-5 py-2 text-[13px] transition-colors',
               activeTab === tab.id
                 ? 'bg-surface text-fg font-medium'
                 : 'text-fg-secondary hover:text-fg',
@@ -590,7 +612,7 @@ function SubTabBar({
       {contextPath ? (
         <span
           data-testid="panel-context-path"
-          className="max-w-[45%] shrink-0 truncate px-4 text-xs text-fg-muted"
+          className="max-w-[45%] shrink-0 truncate px-4 text-xs text-fg-muted @max-[480px]:hidden"
           title={contextPath}
         >
           {contextPath}

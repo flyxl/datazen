@@ -6,7 +6,10 @@ const MIN: f32 = 260.0;
 pub(super) fn tracks(measured: Option<f32>) -> (usize, f32) {
     let width = measured.filter(|w| w.is_finite()).unwrap_or(MIN).max(MIN);
     let columns = ((width + GAP) / (MIN + GAP)).floor() as usize;
-    (columns, (width - (columns - 1) as f32 * GAP) / columns as f32)
+    (
+        columns,
+        (width - (columns - 1) as f32 * GAP) / columns as f32,
+    )
 }
 
 #[cfg(test)]

@@ -34,7 +34,8 @@ impl DatabaseOverride<'_> {
 }
 
 pub struct DedicatedSessionPorts {
-    pub connect_dedicated: Box<dyn FnMut(&str, Option<&str>) -> Result<DedicatedConnectResult, String>>,
+    pub connect_dedicated:
+        Box<dyn FnMut(&str, Option<&str>) -> Result<DedicatedConnectResult, String>>,
     pub release_connection: Box<dyn FnMut(&str) -> Result<(), String>>,
     pub ping_connection: Box<dyn FnMut(&str) -> Result<bool, String>>,
     pub get_databases: Box<dyn FnMut(&str, &str) -> Result<Vec<String>, String>>,
@@ -95,7 +96,8 @@ impl DedicatedSessionService {
         is_current: &dyn Fn() -> bool,
         database_override: DatabaseOverride<'_>,
     ) -> Result<Option<DedicatedSideSession>, String> {
-        let next = self.ensure_dedicated_session(current, connection_id, database, database_override)?;
+        let next =
+            self.ensure_dedicated_session(current, connection_id, database, database_override)?;
         if is_current() {
             return Ok(next);
         }
@@ -120,7 +122,10 @@ impl DedicatedSessionService {
         let result = (self.ports.get_databases)(&session_id, connection_id);
         self.release_dedicated_session(Some(&session_id));
         let databases = result?;
-        Ok(ListDatabasesResult { databases, db_session_id: None })
+        Ok(ListDatabasesResult {
+            databases,
+            db_session_id: None,
+        })
     }
 }
 
@@ -154,7 +159,10 @@ mod tests {
         let database_log = log.clone();
         DedicatedSessionService::new(DedicatedSessionPorts {
             connect_dedicated: Box::new(move |connection_id, database| {
-                connect_log.calls.borrow_mut().push(format!("connect:{connection_id}:{}", database.unwrap_or("<none>")));
+                connect_log.calls.borrow_mut().push(format!(
+                    "connect:{connection_id}:{}",
+                    database.unwrap_or("<none>")
+                ));
                 let mut results = connect_log.connect_results.borrow_mut();
                 let id = if results.is_empty() {
                     "new-session".to_owned()
@@ -176,10 +184,17 @@ mod tests {
                     return Err("ping failed".to_owned());
                 }
                 let mut results = ping_log.ping_results.borrow_mut();
-                Ok(if results.is_empty() { true } else { results.remove(0) })
+                Ok(if results.is_empty() {
+                    true
+                } else {
+                    results.remove(0)
+                })
             }),
             get_databases: Box::new(move |session_id, connection_id| {
-                database_log.calls.borrow_mut().push(format!("databases:{session_id}:{connection_id}"));
+                database_log
+                    .calls
+                    .borrow_mut()
+                    .push(format!("databases:{session_id}:{connection_id}"));
                 if *database_log.database_errors.borrow() {
                     return Err("databases failed".to_owned());
                 }
@@ -213,11 +228,15 @@ mod tests {
         let log = Rc::new(Log::default());
         let mut service = new_service(&log);
         assert_eq!(
-            service.ensure_dedicated_session(None, "", "main", DatabaseOverride::Default).expect("ok"),
+            service
+                .ensure_dedicated_session(None, "", "main", DatabaseOverride::Default)
+                .expect("ok"),
             None
         );
         assert_eq!(
-            service.ensure_dedicated_session(None, "c1", "", DatabaseOverride::Default).expect("ok"),
+            service
+                .ensure_dedicated_session(None, "c1", "", DatabaseOverride::Default)
+                .expect("ok"),
             None
         );
         assert!(log.calls().is_empty());
@@ -253,7 +272,14 @@ mod tests {
             assert_eq!(next.db_session_id, "s2");
             assert_eq!(next.connection_id, "c1");
             assert_eq!(next.database, "main");
-            assert_eq!(log.calls(), vec!["ping:s1".to_owned(), "release:s1".to_owned(), "connect:c1:main".to_owned()]);
+            assert_eq!(
+                log.calls(),
+                vec![
+                    "ping:s1".to_owned(),
+                    "release:s1".to_owned(),
+                    "connect:c1:main".to_owned()
+                ]
+            );
         }
     }
 
@@ -267,7 +293,10 @@ mod tests {
             .ensure_dedicated_session(Some(&current), "c1", "other", DatabaseOverride::Default)
             .expect("ok");
         assert_eq!(next.expect("session").database, "other");
-        assert_eq!(log.calls(), vec!["release:s1".to_owned(), "connect:c1:other".to_owned()]);
+        assert_eq!(
+            log.calls(),
+            vec!["release:s1".to_owned(), "connect:c1:other".to_owned()]
+        );
     }
 
     #[test]
@@ -277,9 +306,15 @@ mod tests {
         log.connect_results.borrow_mut().push("b".to_owned());
         log.connect_results.borrow_mut().push("c".to_owned());
         let mut service = new_service(&log);
-        service.ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Default).expect("ok");
-        service.ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Null).expect("ok");
-        service.ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Value("")).expect("ok");
+        service
+            .ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Default)
+            .expect("ok");
+        service
+            .ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Null)
+            .expect("ok");
+        service
+            .ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Value(""))
+            .expect("ok");
         assert_eq!(
             log.calls(),
             vec![
@@ -300,7 +335,9 @@ mod tests {
             get_databases: Box::new(|_, _| Ok(Vec::new())),
         });
         assert_eq!(
-            service.ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Default).unwrap_err(),
+            service
+                .ensure_dedicated_session(None, "c1", "main", DatabaseOverride::Default)
+                .unwrap_err(),
             "connect failed"
         );
         let _ = log;
@@ -317,21 +354,55 @@ mod tests {
         let current = session("s1");
 
         let stale = service
-            .ensure_dedicated_session_for_effect(Some(&current), "c1", "main", &|| false, DatabaseOverride::Default)
+            .ensure_dedicated_session_for_effect(
+                Some(&current),
+                "c1",
+                "main",
+                &|| false,
+                DatabaseOverride::Default,
+            )
             .expect("ok");
         assert_eq!(stale, None);
-        assert_eq!(log.calls(), vec!["ping:s1".to_owned(), "release:s1".to_owned(), "connect:c1:main".to_owned(), "release:s2".to_owned()]);
+        assert_eq!(
+            log.calls(),
+            vec![
+                "ping:s1".to_owned(),
+                "release:s1".to_owned(),
+                "connect:c1:main".to_owned(),
+                "release:s2".to_owned()
+            ]
+        );
 
         log.calls.borrow_mut().clear();
         let reused = service
-            .ensure_dedicated_session_for_effect(Some(&current), "c1", "main", &|| false, DatabaseOverride::Default)
+            .ensure_dedicated_session_for_effect(
+                Some(&current),
+                "c1",
+                "main",
+                &|| false,
+                DatabaseOverride::Default,
+            )
             .expect("ok");
         assert_eq!(reused, None);
-        assert_eq!(log.calls(), vec!["ping:s1".to_owned(), "release:s1".to_owned(), "connect:c1:main".to_owned()], "only ensure releases the old session; the effect adds no second release");
+        assert_eq!(
+            log.calls(),
+            vec![
+                "ping:s1".to_owned(),
+                "release:s1".to_owned(),
+                "connect:c1:main".to_owned()
+            ],
+            "only ensure releases the old session; the effect adds no second release"
+        );
 
         log.calls.borrow_mut().clear();
         let live = service
-            .ensure_dedicated_session_for_effect(Some(&current), "c1", "main", &|| true, DatabaseOverride::Default)
+            .ensure_dedicated_session_for_effect(
+                Some(&current),
+                "c1",
+                "main",
+                &|| true,
+                DatabaseOverride::Default,
+            )
             .expect("ok");
         assert_eq!(live, Some(current));
         assert_eq!(log.calls(), vec!["ping:s1".to_owned()]);
@@ -342,7 +413,9 @@ mod tests {
         let log = Rc::new(Log::default());
         log.connect_results.borrow_mut().push("tmp".to_owned());
         let mut service = new_service(&log);
-        let result = service.list_databases_dedicated("c1", Some("preferred")).expect("ok");
+        let result = service
+            .list_databases_dedicated("c1", Some("preferred"))
+            .expect("ok");
         assert_eq!(result.databases, vec!["db1".to_owned(), "db2".to_owned()]);
         assert_eq!(result.db_session_id, None);
         assert_eq!(
@@ -358,10 +431,17 @@ mod tests {
         log.connect_results.borrow_mut().push("tmp2".to_owned());
         *log.database_errors.borrow_mut() = true;
         let mut service = new_service(&log);
-        assert_eq!(service.list_databases_dedicated("c1", None).unwrap_err(), "databases failed");
+        assert_eq!(
+            service.list_databases_dedicated("c1", None).unwrap_err(),
+            "databases failed"
+        );
         assert_eq!(
             log.calls(),
-            vec!["connect:c1:<none>".to_owned(), "databases:tmp2:c1".to_owned(), "release:tmp2".to_owned()],
+            vec![
+                "connect:c1:<none>".to_owned(),
+                "databases:tmp2:c1".to_owned(),
+                "release:tmp2".to_owned()
+            ],
             "release still runs when listing fails"
         );
     }
@@ -371,7 +451,9 @@ mod tests {
         let log = Rc::new(Log::default());
         log.connect_results.borrow_mut().push("tmp".to_owned());
         let mut service = new_service(&log);
-        service.list_databases_dedicated("c1", Some("")).expect("ok");
+        service
+            .list_databases_dedicated("c1", Some(""))
+            .expect("ok");
         assert_eq!(log.calls()[0], "connect:c1:<none>".to_owned());
     }
 

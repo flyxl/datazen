@@ -55,8 +55,7 @@ fn decode_component(input: &str) -> String {
                 i += 1;
             }
             b'%' if i + 2 < bytes.len() => {
-                if let (Some(high), Some(low)) =
-                    (hex_value(bytes[i + 1]), hex_value(bytes[i + 2]))
+                if let (Some(high), Some(low)) = (hex_value(bytes[i + 1]), hex_value(bytes[i + 2]))
                 {
                     out.push((high << 4) | low);
                     i += 3;

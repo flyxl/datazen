@@ -185,7 +185,9 @@ impl<S: 'static> ExplainPlanTree<S> {
         } else {
             rows.key(format!("{}-scroll", self.key))
                 .max_h(280.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
         };
 
         col()
@@ -225,14 +227,12 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
         } else {
             (&ICON_CHEVRON_RIGHT, format!("{base}-glyph-right"))
         };
-        el()
-            .key(format!("{base}-chevron"))
+        el().key(format!("{base}-chevron"))
             .size(12.0, 12.0)
             .shrink()
             .child(icon(glyph, 12.0).key(glyph_key).color(k.c.icon_muted))
     } else {
-        el()
-            .key(format!("{base}-chevron"))
+        el().key(format!("{base}-chevron"))
             .size(12.0, 12.0)
             .shrink()
     };

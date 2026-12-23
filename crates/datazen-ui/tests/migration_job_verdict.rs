@@ -200,9 +200,21 @@ fn all_four_severities_render_the_exact_status_text_and_tone() {
     let k = kit(true);
     let cases = [
         (VerdictSeverity::Ok, "migration.verdict.ok", "ok"),
-        (VerdictSeverity::Partial, "migration.verdict.partial", "partial"),
-        (VerdictSeverity::Uncertain, "migration.verdict.uncertain", "uncertain"),
-        (VerdictSeverity::Failed, "migration.verdict.failed", "failed"),
+        (
+            VerdictSeverity::Partial,
+            "migration.verdict.partial",
+            "partial",
+        ),
+        (
+            VerdictSeverity::Uncertain,
+            "migration.verdict.uncertain",
+            "uncertain",
+        ),
+        (
+            VerdictSeverity::Failed,
+            "migration.verdict.failed",
+            "failed",
+        ),
     ];
     for (severity, key, name) in cases {
         let mut p = Probe::default();
@@ -213,7 +225,11 @@ fn all_four_severities_render_the_exact_status_text_and_tone() {
         assert!(has_key(&rt, &format!("{PREFIX}-verdict")), "{name}: root");
         let status = element(&rt, &format!("{PREFIX}-verdict-status"));
         assert_eq!(status.role, "status", "{name}: role");
-        assert_eq!(status.text.as_deref(), Some(t(key)), "{name}: exact status key text");
+        assert_eq!(
+            status.text.as_deref(),
+            Some(t(key)),
+            "{name}: exact status key text"
+        );
         assert_ne!(status.text.as_deref(), Some(key), "{name}: no key echo");
         assert!(has(key), "{name}: {key} in locale table");
 
@@ -240,12 +256,36 @@ fn all_four_severities_render_the_exact_status_text_and_tone() {
 fn cancel_dispositions_render_exact_keys_and_unknown_job_is_conditional() {
     let cases = [
         (CancelDisposition::None, "migration.cancel.none", "none"),
-        (CancelDisposition::NotStarted, "migration.cancel.notStarted", "notStarted"),
-        (CancelDisposition::RequestedInFlight, "migration.cancel.requestedInFlight", "requestedInFlight"),
-        (CancelDisposition::SettledPartially, "migration.cancel.settledPartially", "settledPartially"),
-        (CancelDisposition::SettledRolledBack, "migration.cancel.settledRolledBack", "settledRolledBack"),
-        (CancelDisposition::SettledCompleted, "migration.cancel.settledCompleted", "settledCompleted"),
-        (CancelDisposition::SettledUnknown, "migration.cancel.settledUnknown", "settledUnknown"),
+        (
+            CancelDisposition::NotStarted,
+            "migration.cancel.notStarted",
+            "notStarted",
+        ),
+        (
+            CancelDisposition::RequestedInFlight,
+            "migration.cancel.requestedInFlight",
+            "requestedInFlight",
+        ),
+        (
+            CancelDisposition::SettledPartially,
+            "migration.cancel.settledPartially",
+            "settledPartially",
+        ),
+        (
+            CancelDisposition::SettledRolledBack,
+            "migration.cancel.settledRolledBack",
+            "settledRolledBack",
+        ),
+        (
+            CancelDisposition::SettledCompleted,
+            "migration.cancel.settledCompleted",
+            "settledCompleted",
+        ),
+        (
+            CancelDisposition::SettledUnknown,
+            "migration.cancel.settledUnknown",
+            "settledUnknown",
+        ),
     ];
     for (disposition, key, name) in cases {
         let mut p = Probe::default();
@@ -254,9 +294,16 @@ fn cancel_dispositions_render_exact_keys_and_unknown_job_is_conditional() {
         rt.frame(0.0);
 
         let line = element(&rt, &format!("{PREFIX}-cancel"));
-        assert_eq!(line.text.as_deref(), Some(t(key)), "{name}: cancel key text");
+        assert_eq!(
+            line.text.as_deref(),
+            Some(t(key)),
+            "{name}: cancel key text"
+        );
         assert_ne!(line.text.as_deref(), Some(key), "{name}: no key echo");
-        assert!(!has_key(&rt, &format!("{PREFIX}-cancel-unknown-job")), "{name}: no unknown-job line by default");
+        assert!(
+            !has_key(&rt, &format!("{PREFIX}-cancel-unknown-job")),
+            "{name}: no unknown-job line by default"
+        );
         assert_eq!(disposition.as_str(), name, "{name}: as_str mirror");
         assert_eq!(disposition.key(), key, "{name}: key mirror");
     }
@@ -269,19 +316,29 @@ fn cancel_dispositions_render_exact_keys_and_unknown_job_is_conditional() {
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-cancel-unknown-job")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-cancel-unknown-job"))
+            .text
+            .as_deref(),
         Some(t("migration.cancel.unknownJob")),
         "unknown-job line uses its i18n key"
     );
-    let attrs = element(&rt, &format!("{PREFIX}-verdict-attrs")).label.unwrap_or_default();
-    assert!(attrs.contains("cancel_requested=true") && attrs.contains("cancel_acknowledged=false"), "cancel flags mirrored: {attrs}");
+    let attrs = element(&rt, &format!("{PREFIX}-verdict-attrs"))
+        .label
+        .unwrap_or_default();
+    assert!(
+        attrs.contains("cancel_requested=true") && attrs.contains("cancel_acknowledged=false"),
+        "cancel flags mirrored: {attrs}"
+    );
 
     let mut p = Probe::default();
     p.vm.cancel_requested = true;
     p.vm.cancel_acknowledged = true;
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(!has_key(&rt, &format!("{PREFIX}-cancel-unknown-job")), "acknowledged cancel has no unknown-job line");
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-cancel-unknown-job")),
+        "acknowledged cancel has no unknown-job line"
+    );
 }
 
 #[test]
@@ -292,9 +349,20 @@ fn counter_reader_and_row_counts_obey_the_react_wire_rules() {
     assert_eq!(read_job_counter(&None), None);
     assert_eq!(read_job_counter(&Some("abc".into())), None);
     assert_eq!(read_job_counter(&Some("-1".into())), None);
-    assert_eq!(read_job_counter(&Some("9007199254740992".into())), None, "above Number.MAX_SAFE_INTEGER");
-    assert_eq!(sum_job_counters(&[Some("6".into()), Some("7".into())]), Some(13));
-    assert_eq!(sum_job_counters(&[Some("bad".into()), Some("7".into())]), None, "one unreadable bucket fails the sum");
+    assert_eq!(
+        read_job_counter(&Some("9007199254740992".into())),
+        None,
+        "above Number.MAX_SAFE_INTEGER"
+    );
+    assert_eq!(
+        sum_job_counters(&[Some("6".into()), Some("7".into())]),
+        Some(13)
+    );
+    assert_eq!(
+        sum_job_counters(&[Some("bad".into()), Some("7".into())]),
+        None,
+        "one unreadable bucket fails the sum"
+    );
 
     let mut p = Probe::default();
     p.vm.progress = Some(JobProgress {
@@ -313,12 +381,12 @@ fn counter_reader_and_row_counts_obey_the_react_wire_rules() {
     );
     assert_eq!(
         element(&rt, &format!("{PREFIX}-rows")).text.as_deref(),
-        Some(format!("{}: 13", t("migration.verdict.committedRows")).as_str()),
-        "committed + unknown summed, not folded"
+        Some(format!("{}: 6", t("migration.verdict.committedRows")).as_str()),
+        "only committed rows are confirmed"
     );
 
     // Unreadable counters fall back to 0 on the progress line; an unreadable
-    // committed/unknown bucket leaves the rows count blank (React renders null).
+    // committed bucket leaves the rows count blank (React renders null).
     let mut p = Probe::default();
     p.vm.progress = Some(JobProgress {
         read: Some("oops".into()),
@@ -341,14 +409,17 @@ fn counter_reader_and_row_counts_obey_the_react_wire_rules() {
     );
 
     // Without a progress prop there is no progress line; React's
-    // sumJobCounters(undefined, undefined) is null, so the count is blank.
+    // readJobCounter(undefined) is null, so the count is blank.
     let mut rt = Runtime::new(Probe::default(), view, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(!has_key(&rt, &format!("{PREFIX}-progress")), "no progress prop, no line");
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-progress")),
+        "no progress prop, no line"
+    );
     assert_eq!(
         element(&rt, &format!("{PREFIX}-rows")).text.as_deref(),
         Some(format!("{}: ", t("migration.verdict.committedRows")).as_str()),
-        "null sum renders a blank count, matching React"
+        "an absent committed counter renders a blank count, matching React"
     );
 }
 
@@ -360,7 +431,10 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
     rt.frame(0.0);
 
     // Three per-boundary rows with the exact React testid suffix.
-    assert!(has_key(&rt, &format!("{PREFIX}-boundaries")), "boundaries list");
+    assert!(
+        has_key(&rt, &format!("{PREFIX}-boundaries")),
+        "boundaries list"
+    );
     for (stage, verified, key) in [
         ("write-a", true, "migration.boundary.verified"),
         ("write-b", true, "migration.boundary.verified"),
@@ -370,9 +444,15 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
             has_key(&rt, &format!("{PREFIX}-boundary-{stage}")),
             "{stage}: per-stage testid key mounted"
         );
-        assert!(texts(&rt).iter().any(|x| x.as_str() == t(key)), "{stage}: verdict key rendered as locale text");
         assert!(
-            has_key(&rt, &format!("{PREFIX}-boundary-{stage}-verified-{verified}")),
+            texts(&rt).iter().any(|x| x.as_str() == t(key)),
+            "{stage}: verdict key rendered as locale text"
+        );
+        assert!(
+            has_key(
+                &rt,
+                &format!("{PREFIX}-boundary-{stage}-verified-{verified}")
+            ),
             "{stage}: data-boundary-verified mirror"
         );
     }
@@ -392,21 +472,35 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
     // Recovery verdict/reason/resume lines map backend codes to i18n text.
     let verdict = element(&rt, &format!("{PREFIX}-recovery-verdict"));
     let verdict_text = verdict.text.clone().unwrap_or_default();
-    assert!(verdict_text.contains(t("migration.verdict.recoveryLabel")), "recovery label");
-    assert!(verdict_text.contains(t("migration.verdict.notExecuted")), "notExecuted mapped to i18n, not the raw code");
+    assert!(
+        verdict_text.contains(t("migration.verdict.recoveryLabel")),
+        "recovery label"
+    );
+    assert!(
+        verdict_text.contains(t("migration.verdict.notExecuted")),
+        "notExecuted mapped to i18n, not the raw code"
+    );
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-recovery-reason")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-recovery-reason"))
+            .text
+            .as_deref(),
         Some(t("migration.verdict.notDispatchedAfterRestart")),
         "restart-before-dispatch reason mapped to i18n"
     );
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-recovery-resume-through")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-recovery-resume-through"))
+            .text
+            .as_deref(),
         Some(format!("{}: 4", t("migration.verdict.resumeThrough")).as_str())
     );
 
     // Uncertainty badge + reconcile + replayed are all mounted.
     let badge = element(&rt, &format!("{PREFIX}-uncertainty"));
-    assert_eq!(badge.label.as_deref(), Some(t("migration.uncertainty.missingEvidence")), "warning badge text");
+    assert_eq!(
+        badge.label.as_deref(),
+        Some(t("migration.uncertainty.missingEvidence")),
+        "warning badge text"
+    );
     assert_eq!(
         element(&rt, &format!("{PREFIX}-reconcile")).text.as_deref(),
         Some(t("migration.verdict.requiresReconcile"))
@@ -415,8 +509,15 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
         element(&rt, &format!("{PREFIX}-replayed")).text.as_deref(),
         Some(t("migration.verdict.replayedReceipt"))
     );
-    assert_eq!(UncertaintyReason::MissingEvidence.key(), Some("migration.uncertainty.missingEvidence"));
-    assert_eq!(UncertaintyReason::None.key(), None, "no badge for no uncertainty");
+    assert_eq!(
+        UncertaintyReason::MissingEvidence.key(),
+        Some("migration.uncertainty.missingEvidence")
+    );
+    assert_eq!(
+        UncertaintyReason::None.key(),
+        None,
+        "no badge for no uncertainty"
+    );
 }
 
 #[test]
@@ -426,32 +527,57 @@ fn raw_recovery_strings_and_the_uncertainty_none_path_do_not_fabricate_copy() {
     p.vm.recovery_reason = Some("customReason".into());
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
-    let verdict_text = element(&rt, &format!("{PREFIX}-recovery-verdict")).text.unwrap_or_default();
-    assert!(verdict_text.contains("customVerdict"), "unrecognised verdict rendered verbatim");
+    let verdict_text = element(&rt, &format!("{PREFIX}-recovery-verdict"))
+        .text
+        .unwrap_or_default();
+    assert!(
+        verdict_text.contains("customVerdict"),
+        "unrecognised verdict rendered verbatim"
+    );
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-recovery-reason")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-recovery-reason"))
+            .text
+            .as_deref(),
         Some("customReason"),
         "unrecognised reason rendered verbatim"
     );
-    assert!(!has_key(&rt, &format!("{PREFIX}-uncertainty")), "no uncertainty badge");
-    assert!(!has_key(&rt, &format!("{PREFIX}-recovery-resume-through")), "no resume line without a through value");
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-uncertainty")),
+        "no uncertainty badge"
+    );
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-recovery-resume-through")),
+        "no resume line without a through value"
+    );
 
     // Empty boundary list + no uncertainty: the no-boundaries sentence exists,
     // but no `data-evidence-gap` marker.
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-boundaries-empty")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-boundaries-empty"))
+            .text
+            .as_deref(),
         Some(t("migration.verdict.noBoundaries"))
     );
-    assert!(!has_key(&rt, &format!("{PREFIX}-boundaries-empty-attrs-true")), "no evidence gap");
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-boundaries-empty-attrs-true")),
+        "no evidence gap"
+    );
 
     // Missing-evidence with an empty boundary list DOES mark the gap.
     let mut p = Probe::default();
     p.vm.verdict.uncertainty = UncertaintyReason::MissingEvidence;
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(has_key(&rt, &format!("{PREFIX}-boundaries-empty-attrs-true")), "evidence gap marked");
+    assert!(
+        has_key(&rt, &format!("{PREFIX}-boundaries-empty-attrs-true")),
+        "evidence gap marked"
+    );
     let empty = element(&rt, &format!("{PREFIX}-boundaries-empty"));
-    assert_eq!(empty.text_color, Some(kit(true).c.warning.fg), "gap uses warning tone");
+    assert_eq!(
+        empty.text_color,
+        Some(kit(true).c.warning.fg),
+        "gap uses warning tone"
+    );
 }
 
 #[test]
@@ -482,9 +608,14 @@ fn custom_prefix_and_plan_data_attributes_are_observable() {
     ] {
         assert!(has_key(&rt, key), "custom-prefix key: {key}");
     }
-    assert!(!has_key(&rt, &format!("{PREFIX}-verdict")), "default prefix not mounted alongside custom");
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-verdict")),
+        "default prefix not mounted alongside custom"
+    );
 
-    let attrs = element(&rt, "sync-diff-verdict-attrs").label.unwrap_or_default();
+    let attrs = element(&rt, "sync-diff-verdict-attrs")
+        .label
+        .unwrap_or_default();
     for expected in [
         "severity=uncertain",
         "cancel=settledUnknown",
@@ -495,11 +626,17 @@ fn custom_prefix_and_plan_data_attributes_are_observable() {
         "plan_digest=sha-abc",
         "selection_revision=7",
     ] {
-        assert!(attrs.contains(expected), "data-* mirror missing {expected}: {attrs}");
+        assert!(
+            attrs.contains(expected),
+            "data-* mirror missing {expected}: {attrs}"
+        );
     }
     assert_eq!(VerdictSeverity::Uncertain.as_str(), "uncertain");
     assert_eq!(CancelDisposition::SettledUnknown.as_str(), "settledUnknown");
-    assert_eq!(UncertaintyReason::MissingEvidence.as_str(), "missingEvidence");
+    assert_eq!(
+        UncertaintyReason::MissingEvidence.as_str(),
+        "missingEvidence"
+    );
 }
 
 #[test]
@@ -512,14 +649,18 @@ fn error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake()
     rt.frame(0.0);
 
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-error-text")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-error-text"))
+            .text
+            .as_deref(),
         Some("boom: exact backend detail"),
         "error message is the exact backend string"
     );
     let copy = element(&rt, &format!("{PREFIX}-error-copy"));
     assert!(copy.focusable, "copy control takes focus");
     assert!(
-        copy.label.as_deref().is_some_and(|l| l.contains("copy") || l.contains("复制")),
+        copy.label
+            .as_deref()
+            .is_some_and(|l| l.contains("copy") || l.contains("复制")),
         "copy control starts on common.copy: {:?}",
         copy.label
     );
@@ -530,11 +671,16 @@ fn error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake()
         Some("boom: exact backend detail"),
         "exact message copied to runtime clipboard"
     );
-    assert_eq!(rt.state.copy_calls, 1, "copy callback reached host exactly once");
+    assert_eq!(
+        rt.state.copy_calls, 1,
+        "copy callback reached host exactly once"
+    );
     let press_clock = rt.state.press_clock.expect("callback observed tx.clock()");
 
     // Pin the real timed wake: the runtime must produce a frame ~1500ms out.
-    let deadline = rt.wake_deadline().expect("copy press schedules a feedback wake");
+    let deadline = rt
+        .wake_deadline()
+        .expect("copy press schedules a feedback wake");
     assert!(
         (deadline - press_clock - 1.5).abs() <= 0.01,
         "wake deadline must be 1500ms after the press: press={press_clock} deadline={deadline}"
@@ -546,23 +692,42 @@ fn error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake()
     );
 
     // Feedback is visible immediately, holds just before expiry, reverts at it.
-    let label_of = |rt: &Runtime<Probe>| element(rt, &format!("{PREFIX}-error-copy")).label.unwrap_or_default();
+    let label_of = |rt: &Runtime<Probe>| {
+        element(rt, &format!("{PREFIX}-error-copy"))
+            .label
+            .unwrap_or_default()
+    };
     let shown = label_of(&rt);
-    assert!(shown.contains("copied") || shown.contains("已复制"), "immediately copied: {shown}");
+    assert!(
+        shown.contains("copied") || shown.contains("已复制"),
+        "immediately copied: {shown}"
+    );
     rt.state.now = until - 0.001;
     sync(&mut rt);
     let shown = label_of(&rt);
-    assert!(shown.contains("copied") || shown.contains("已复制"), "just before expiry still copied: {shown}");
+    assert!(
+        shown.contains("copied") || shown.contains("已复制"),
+        "just before expiry still copied: {shown}"
+    );
     rt.state.now = until;
     sync(&mut rt);
     let shown = label_of(&rt);
-    assert!(shown.contains("copy") || shown.contains("复制"), "at expiry reverted to copy: {shown}");
-    assert!(!(shown.contains("copied") || shown.contains("已复制")), "no copied label at expiry: {shown}");
+    assert!(
+        shown.contains("copy") || shown.contains("复制"),
+        "at expiry reverted to copy: {shown}"
+    );
+    assert!(
+        !(shown.contains("copied") || shown.contains("已复制")),
+        "no copied label at expiry: {shown}"
+    );
 
     // No error prop => no error block at all (no silent empty alert).
     let mut rt = Runtime::new(Probe::default(), view, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(!has_key(&rt, &format!("{PREFIX}-error")), "no error block without an error prop");
+    assert!(
+        !has_key(&rt, &format!("{PREFIX}-error")),
+        "no error block without an error prop"
+    );
 }
 
 #[test]

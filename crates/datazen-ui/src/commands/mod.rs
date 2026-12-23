@@ -42,6 +42,13 @@ pub mod sample;
 /// T388: the settings commands (the kernel/half-port split, the
 /// flattenShared transform and the merge order).
 pub mod settings;
+/// T406: the Data Sync commands (the dataSync domain rail, the two
+/// legacy faces, the selection folding, the poll/apply chains and
+/// the plan staging).
+pub mod sync;
+/// T415: the data-transfer legacy command family (the typed wire
+/// contracts + the eleven invoke shapers).
+pub mod transfer;
 /// T424: the data-transfer Job command layer (the prepare/apply
 /// split's four members + the reads).
 pub mod transfer_jobs;
@@ -52,22 +59,13 @@ pub mod tunnel;
 /// driver command rail, the pick-then-install pair, the storage
 /// triple, the file read, the audit entry).
 pub mod wapps;
-/// T415: the data-transfer legacy command family (the typed wire
-/// contracts + the eleven invoke shapers).
-pub mod transfer;
-/// T406: the Data Sync commands (the dataSync domain rail, the two
-/// legacy faces, the selection folding, the poll/apply chains and
-/// the plan staging).
-pub mod sync;
 
-
-
-/// T344: the saved-views menu's command adapter (the three database
-/// rail calls plus the two JSON file dialogs).
-pub mod named_views;
 /// T331: the language-pack family (list/read/inspect/install/remove
 /// shapers + the changed-event literal).
 pub mod language_packs;
+/// T344: the saved-views menu's command adapter (the three database
+/// rail calls plus the two JSON file dialogs).
+pub mod named_views;
 // T377: the schema-diff commands shell (pure helpers, wire folding, the
 // job-observer bus and the submit→poll→resolve machine).
 pub mod schema_diff;

@@ -105,6 +105,21 @@ export function dedupeSymmetricPredictions(
   return [...best.values()];
 }
 
+/** Match the Native ER layout edge budget. Declared and confident edges are always retained. */
+const ER_EDGE_BUDGET = 4096;
+
+export function limitErPredictions(
+  predicted: readonly ErPredictedRelation[],
+  declaredCount: number,
+): { shown: ErPredictedRelation[]; hiddenAmbiguous: number } {
+  const unique = dedupeSymmetricPredictions(predicted);
+  const shown =
+    declaredCount + unique.length > ER_EDGE_BUDGET
+      ? unique.filter((relation) => !relation.ambiguous)
+      : unique;
+  return { shown, hiddenAmbiguous: unique.length - shown.length };
+}
+
 /**
  * Build the ER diagram's nodes and edges.
  *

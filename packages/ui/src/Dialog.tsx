@@ -39,6 +39,7 @@ export interface DialogProps {
   onClose: () => void;
   footer?: ReactNode;
   className?: string;
+  bodyClassName?: string;
   /** E2E-only stable locator (see `tid()`); omitted in production builds. */
   testId?: string;
   /** Accessible label for the header close button. */
@@ -53,6 +54,7 @@ export function Dialog({
   onClose,
   footer,
   className,
+  bodyClassName,
   testId,
   closeLabel: closeLabelProp,
 }: DialogProps) {
@@ -75,24 +77,59 @@ export function Dialog({
       : localizedCloseLabel);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const titleId = useId();
   const descriptionId = useId();
 
   useEffect(() => {
+    const rememberExternalFocus = (event: FocusEvent) => {
+      if (openRef.current) return;
+      if (event.target instanceof HTMLElement) previousFocusRef.current = event.target;
+    };
+    document.addEventListener('focusin', rememberExternalFocus);
+    return () => document.removeEventListener('focusin', rememberExternalFocus);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
 
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
     const dialog = dialogRef.current;
+    if (!previousFocusRef.current && document.activeElement instanceof HTMLElement) {
+      const activeElement = document.activeElement;
+      if (!dialog?.contains(activeElement)) previousFocusRef.current = activeElement;
+    }
+    let focusObserver: MutationObserver | undefined;
     if (dialog) {
       const firstFocusable = dialog.querySelector<HTMLElement>(
         'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
       );
-      (firstFocusable ?? dialog).focus();
+      const firstFormControl = dialog.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+      );
+      const currentFocus = document.activeElement;
+      const initialFocus =
+        firstFormControl ??
+        (currentFocus instanceof HTMLElement && dialog.contains(currentFocus)
+          ? currentFocus
+          : (firstFocusable ?? dialog));
+      initialFocus.focus();
+      if (!firstFormControl) {
+        focusObserver = new MutationObserver(() => {
+          const formControl = dialog.querySelector<HTMLElement>(
+            'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+          );
+          if (formControl && document.activeElement === initialFocus) {
+            formControl.focus();
+            focusObserver?.disconnect();
+          }
+        });
+        focusObserver.observe(dialog, { childList: true, subtree: true });
+      }
     }
 
     return () => {
+      focusObserver?.disconnect();
       const previousFocus = previousFocusRef.current;
       if (previousFocus && previousFocus.isConnected) previousFocus.focus();
       previousFocusRef.current = null;
@@ -101,12 +138,14 @@ export function Dialog({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
+      event.stopPropagation();
       event.preventDefault();
       onClose();
       return;
     }
 
     if (event.key !== 'Tab') return;
+    event.stopPropagation();
 
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -180,7 +219,7 @@ export function Dialog({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="max-h-[70vh] overflow-auto px-5 py-4">{children}</div>
+        <div className={cn('max-h-[70vh] overflow-auto px-5 py-4', bodyClassName)}>{children}</div>
         {footer ? (
           <div className="flex items-center justify-end gap-2 border-t border-edge px-5 py-3">
             {footer}

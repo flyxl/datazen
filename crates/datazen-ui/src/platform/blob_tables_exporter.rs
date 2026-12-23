@@ -403,11 +403,7 @@ pub struct BlobDownload {
 /// Build the Blob download request for `contents` as `file_name`.
 /// `mime_type` defaults to `'text/csv'` in React; here it is explicit so
 /// S2 always passes the emitted plan's MIME type.
-pub fn download_blob(
-    contents: DeliveredContent,
-    file_name: &str,
-    mime_type: &str,
-) -> BlobDownload {
+pub fn download_blob(contents: DeliveredContent, file_name: &str, mime_type: &str) -> BlobDownload {
     BlobDownload {
         contents,
         file_name: file_name.to_owned(),

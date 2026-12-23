@@ -7,21 +7,25 @@
 //! that exists but does not parse refuses reads and mutations, so user data
 //! is never silently replaced by an empty store.
 
+pub(crate) mod connection_edit;
+pub(crate) mod connection_rename;
 #[cfg(test)]
 mod credential_tests;
 mod credentials;
 mod disk;
 mod driver_metadata;
-pub(crate) mod connection_rename;
+pub mod folders;
+mod inline_tunnel_credentials;
+mod record;
 #[cfg(unix)]
 pub(crate) mod redis_recent;
-pub mod folders;
-mod record;
 pub(crate) mod saved_delete;
 #[cfg(unix)]
 pub(crate) mod tunnel_dependencies;
 #[cfg(unix)]
-pub(crate) use disk::open_delete_store_file;
+pub(crate) mod tunnel_unbind;
+#[cfg(unix)]
+pub(crate) use disk::{open_delete_store_file, try_catalog_write_lock};
 use record::StoredConnection;
 
 use async_trait::async_trait;
@@ -149,7 +153,12 @@ impl ConnectionRepository for FileConnectionRepository {
     ) -> Result<(), ConnectionRepositoryError> {
         check_scope(scope)?;
         self.transaction(|state| {
-            if config.id.is_empty() || state.connections.iter().any(|row| row.config().id == config.id) {
+            if config.id.is_empty()
+                || state
+                    .connections
+                    .iter()
+                    .any(|row| row.config().id == config.id)
+            {
                 return Err(ConnectionRepositoryError::BackendUnavailable(
                     "fresh connection identity is unavailable".into(),
                 ));

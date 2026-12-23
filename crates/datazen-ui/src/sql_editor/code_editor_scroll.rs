@@ -4,7 +4,7 @@ use std::{cell::Cell, rc::Rc};
 
 use rune::{TextLine, TextStyle, Tx};
 
-use crate::{AppState, query_editor_tabs::QueryEditorViewport};
+use crate::{query_editor_tabs::QueryEditorViewport, AppState};
 
 pub(crate) const QUERY_EDITOR: &str = "query-code-editor";
 

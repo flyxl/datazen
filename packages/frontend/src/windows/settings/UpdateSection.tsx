@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { useI18n } from '../../hooks/useI18n';
 import { settingsCommands } from '../../commands/settings';
@@ -65,7 +65,11 @@ function ManualUpdateSection() {
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" onClick={() => void settingsCommands.openPath(RELEASES_URL)}>
+        <Button
+          variant="secondary"
+          onClick={() => void settingsCommands.openPath(RELEASES_URL)}
+          data-testid="settings-update-open-releases"
+        >
           {t('settings.updater.openReleases')}
         </Button>
       </div>
@@ -79,8 +83,17 @@ export function UpdateSection() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingRestartVersion, setPendingRestartVersion] = useState<string | null>(null);
+  const [focusRestartAction, setFocusRestartAction] = useState(false);
   const [confirmRestart, confirmRestartDialog] = useConfirmDialog();
   const updateChannel = getUpdateChannel();
+
+  useEffect(() => {
+    if (!focusRestartAction || busy || !pendingRestartVersion) return;
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="settings-update-restart-now"]')
+      ?.focus({ preventScroll: true });
+    setFocusRestartAction(false);
+  }, [busy, focusRestartAction, pendingRestartVersion]);
 
   const handleCheck = useCallback(async () => {
     if (!isUpdaterSupported()) {
@@ -150,6 +163,7 @@ export function UpdateSection() {
         }
       }
       setStatus(t('settings.updater.restartLaterHint').replace('{version}', result.version));
+      if (!restartNow) setFocusRestartAction(true);
     } else if (result.status === 'error') {
       setError(result.message);
       setStatus(null);
@@ -172,15 +186,30 @@ export function UpdateSection() {
       </SectionTitle>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" disabled={busy} onClick={() => void handleCheck()}>
+        <Button
+          variant="secondary"
+          disabled={busy}
+          onClick={() => void handleCheck()}
+          data-testid="settings-update-check"
+        >
           {t('settings.updater.check')}
         </Button>
         {!pendingRestartVersion ? (
-          <Button variant="primary" disabled={busy} onClick={() => void handleDownload()}>
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void handleDownload()}
+            data-testid="settings-update-download-install"
+          >
             {t('settings.updater.downloadInstall')}
           </Button>
         ) : (
-          <Button variant="primary" disabled={busy} onClick={() => void handleRestart()}>
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void handleRestart()}
+            data-testid="settings-update-restart-now"
+          >
             {t('settings.updater.restartNow')}
           </Button>
         )}

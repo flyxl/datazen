@@ -84,7 +84,11 @@ impl StoredProfile {
             tables,
             options,
         } = draft;
-        if kind == api::Kind::Schema && tables.iter().any(|table| table.source_selection.has_selection()) {
+        if kind == api::Kind::Schema
+            && tables
+                .iter()
+                .any(|table| table.source_selection.has_selection())
+        {
             return Err(api::Error::UnsupportedScope);
         }
         if tables.iter().any(|table| {
@@ -101,7 +105,8 @@ impl StoredProfile {
             (api::Kind::Transfer, api::Options::Transfer(options)) => {
                 use api::TransferDestination::{Database, SqlFile};
                 let file = matches!(options.destination, SqlFile { .. });
-                if !file && options.mode == NativeSqlFileMode::Data
+                if !file
+                    && options.mode == NativeSqlFileMode::Data
                     && options.write_mode != api::TransferWriteMode::DropCreateInsert
                     && tables.iter().any(|table| table.enabled && table.create_new)
                 {
@@ -250,21 +255,25 @@ impl StoredProfile {
                     target_schema: target.schema,
                     tables: tables
                         .into_iter()
-                        .map(|table| Ok(sync::TableMapping {
-                            source_table: table.source_table,
-                            target_table: table.target_table,
-                            enabled: table.enabled,
-                            matching_columns: table
-                                .columns
-                                .into_iter()
-                                .map(|(source_column, target_column)| sync::ColumnMapping {
-                                    source_column,
-                                    target_column,
-                                })
-                                .collect(),
-                            source_filter: super::super::live_data_sync::scope::to_core(&table.source_selection)
+                        .map(|table| {
+                            Ok(sync::TableMapping {
+                                source_table: table.source_table,
+                                target_table: table.target_table,
+                                enabled: table.enabled,
+                                matching_columns: table
+                                    .columns
+                                    .into_iter()
+                                    .map(|(source_column, target_column)| sync::ColumnMapping {
+                                        source_column,
+                                        target_column,
+                                    })
+                                    .collect(),
+                                source_filter: super::super::live_data_sync::scope::to_core(
+                                    &table.source_selection,
+                                )
                                 .map_err(|_| api::Error::Invalid)?,
-                        }))
+                            })
+                        })
                         .collect::<Result<_, api::Error>>()?,
                     options: sync::SyncOptions {
                         insert: options.insert,
@@ -315,8 +324,16 @@ impl StoredProfile {
                     target_schema: target.schema,
                     tables: names,
                     target_only_tables: options.target_only_tables,
-                    source_objects: options.source_objects.into_iter().map(to_kernel_object).collect(),
-                    target_objects: options.target_objects.into_iter().map(to_kernel_object).collect(),
+                    source_objects: options
+                        .source_objects
+                        .into_iter()
+                        .map(to_kernel_object)
+                        .collect(),
+                    target_objects: options
+                        .target_objects
+                        .into_iter()
+                        .map(to_kernel_object)
+                        .collect(),
                     allow_destructive: options.allow_destructive,
                     include_indexes: options.include_indexes,
                     require_rollback: options.require_rollback,
@@ -391,20 +408,33 @@ fn transfer_draft(profile: transfer::TransferProfile) -> Result<api::Draft, api:
             // port. An empty column list means metadata will choose the mappings.
             let source_selection = super::super::live_transfer_scope::read(&table)
                 .map_err(|_| api::Error::UnsupportedScope)?;
-            let target_type_overrides: Vec<_> = table.column_mappings.iter()
+            let target_type_overrides: Vec<_> = table
+                .column_mappings
+                .iter()
                 .filter(|mapping| !mapping.skip)
-                .filter_map(|mapping| mapping.target_native_type.as_ref().map(|native| (mapping, native)))
+                .filter_map(|mapping| {
+                    mapping
+                        .target_native_type
+                        .as_ref()
+                        .map(|native| (mapping, native))
+                })
                 .map(|(mapping, native)| {
-                    datazen_driver_api::transfer_column_type::canonical_transfer_column_type(native)
-                        .map_err(|_| api::Error::UnsupportedScope)?;
-                    Ok(datazen_ui_api::native_database_transfer::TargetTypeOverride {
-                        source_column: mapping.source_column.clone(),
-                        native_type: native.clone(),
-                    })
+                    datazen_driver_api::transfer_column_type::canonical_transfer_column_type(
+                        native,
+                    )
+                    .map_err(|_| api::Error::UnsupportedScope)?;
+                    Ok(
+                        datazen_ui_api::native_database_transfer::TargetTypeOverride {
+                            source_column: mapping.source_column.clone(),
+                            native_type: native.clone(),
+                        },
+                    )
                 })
                 .collect::<Result<_, api::Error>>()?;
             if !target_type_overrides.is_empty()
-                && (file || (!table.create_new && profile.write_mode != transfer::WriteMode::DropCreateInsert))
+                && (file
+                    || (!table.create_new
+                        && profile.write_mode != transfer::WriteMode::DropCreateInsert))
             {
                 return Err(api::Error::UnsupportedScope);
             }
@@ -471,8 +501,9 @@ fn sync_draft(profile: sync::profile::SyncProfile) -> Result<api::Draft, api::Er
         .tables
         .into_iter()
         .map(|table| {
-            let source_selection = super::super::live_data_sync::scope::from_core(table.source_filter)
-                .map_err(|_| api::Error::UnsupportedScope)?;
+            let source_selection =
+                super::super::live_data_sync::scope::from_core(table.source_filter)
+                    .map_err(|_| api::Error::UnsupportedScope)?;
             Ok(api::Table {
                 source_table: table.source_table,
                 target_table: table.target_table,
@@ -558,29 +589,52 @@ fn schema_draft(profile: SchemaDiffProfile) -> Result<api::Draft, api::Error> {
             include_indexes: profile.include_indexes,
             require_rollback: profile.require_rollback,
             target_only_tables: profile.target_only_tables,
-            source_objects: profile.source_objects.into_iter().map(to_port_object).collect(),
-            target_objects: profile.target_objects.into_iter().map(to_port_object).collect(),
+            source_objects: profile
+                .source_objects
+                .into_iter()
+                .map(to_port_object)
+                .collect(),
+            target_objects: profile
+                .target_objects
+                .into_iter()
+                .map(to_port_object)
+                .collect(),
         }),
     })
 }
 
-fn to_kernel_object(object: datazen_ui_api::native_schema_deploy::SchemaObject) -> datazen_driver_api::DatabaseObject {
+fn to_kernel_object(
+    object: datazen_ui_api::native_schema_deploy::SchemaObject,
+) -> datazen_driver_api::DatabaseObject {
     datazen_driver_api::DatabaseObject {
-        kind: object.kind, schema: object.schema, name: object.name,
-        signature: object.signature, target_schema: object.target_schema, target_name: object.target_name,
+        kind: object.kind,
+        schema: object.schema,
+        name: object.name,
+        signature: object.signature,
+        target_schema: object.target_schema,
+        target_name: object.target_name,
     }
 }
 
-fn to_port_object(object: datazen_driver_api::DatabaseObject) -> datazen_ui_api::native_schema_deploy::SchemaObject {
+fn to_port_object(
+    object: datazen_driver_api::DatabaseObject,
+) -> datazen_ui_api::native_schema_deploy::SchemaObject {
     datazen_ui_api::native_schema_deploy::SchemaObject {
-        kind: object.kind, schema: object.schema, name: object.name,
-        signature: object.signature, target_schema: object.target_schema, target_name: object.target_name,
+        kind: object.kind,
+        schema: object.schema,
+        name: object.name,
+        signature: object.signature,
+        target_schema: object.target_schema,
+        target_name: object.target_name,
     }
 }
 
 /// Profiles share storage with the React tool. Save the scoped, serialized
 /// CREATE, so loading the profile cannot carry executable comments or escapes.
-pub(super) fn validate_ddl_edits(engine: &datazen_driver_api::DatabaseType, draft: &mut api::Draft) -> Result<(), api::Error> {
+pub(super) fn validate_ddl_edits(
+    engine: &datazen_driver_api::DatabaseType,
+    draft: &mut api::Draft,
+) -> Result<(), api::Error> {
     let Some(target) = draft.target.as_ref() else {
         return Err(api::Error::UnsupportedScope);
     };
@@ -589,22 +643,30 @@ pub(super) fn validate_ddl_edits(engine: &datazen_driver_api::DatabaseType, draf
     }
     let adapters =
         datazen::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry::new();
-    adapters.ensure_type(engine).map_err(|_| api::Error::UnsupportedScope)?;
-    let adapter = adapters.get_target(engine).ok_or(api::Error::UnsupportedScope)?;
+    adapters
+        .ensure_type(engine)
+        .map_err(|_| api::Error::UnsupportedScope)?;
+    let adapter = adapters
+        .get_target(engine)
+        .ok_or(api::Error::UnsupportedScope)?;
     for table in &mut draft.tables {
         let Some(ddl) = table.ddl_override.as_ref() else {
             continue;
         };
         let relation = adapter.qualify_relation(
-            target.database.as_deref().ok_or(api::Error::UnsupportedScope)?,
+            target
+                .database
+                .as_deref()
+                .ok_or(api::Error::UnsupportedScope)?,
             target.schema.as_deref(),
             &table.target_table,
         );
-        table.ddl_override = Some(datazen_driver_api::transfer_create_ddl::profile_transfer_create_ddl(
-            engine,
-            &relation,
-            ddl,
-        ).map_err(|_| api::Error::Invalid)?);
+        table.ddl_override = Some(
+            datazen_driver_api::transfer_create_ddl::profile_transfer_create_ddl(
+                engine, &relation, ddl,
+            )
+            .map_err(|_| api::Error::Invalid)?,
+        );
     }
     Ok(())
 }

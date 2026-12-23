@@ -18,6 +18,7 @@ pub(crate) fn mount(
     elapsed_ms: Option<u64>,
     truncated_to: Option<u32>,
     adaptive: bool,
+    layer: &mut Vec<El>,
 ) -> El {
     let kit = crate::ui::kit::kit(dark);
     let body = if adaptive {
@@ -49,33 +50,64 @@ pub(crate) fn mount(
         && rune::memo::layout_size("result-table-view")
             .or_else(|| rune::memo::layout_size("query-main"))
             .is_some_and(|[width, _]| width >= 880.0);
-    col()
+    let readonly_reason = reason.filter(|_| !inline_reason).map(|reason| {
+        text(t(reason))
+            .key("result-grid-readonly-reason")
+            .w_full()
+            .px(8.0)
+            .py(8.0)
+            .font(kit.ty.text_xsmall)
+            .color(kit.c.text_faint)
+            .wrap()
+    });
+    let notice = live_write::notice(state, dark);
+    let status = result_status_bar(
+        state,
+        grid,
+        dark,
+        elapsed_ms,
+        truncated_to,
+        reason.filter(|_| inline_reason),
+    );
+    let find_height = if state.native_result_find_open() {
+        super::result_find_bar::RESULT_FIND_BAR_HEIGHT
+    } else {
+        0.0
+    };
+    let prioritize_grid = adaptive
+        && rune::memo::layout_size("result-table-view").is_some_and(|[_, height]| {
+            height - find_height < data_grid::query_result_viewport_floor(state, dark) + 32.0
+        });
+    let mut content = col()
+        .key("result-grid-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        });
+    if prioritize_grid {
+        content = content
+            .child(body)
+            .children(readonly_reason)
+            .children(notice)
+            .child(status);
+    } else {
+        content = content
+            .children(readonly_reason)
+            .children(notice)
+            .child(status)
+            .child(body);
+    }
+    let mut root = col()
         .key("result-table-view")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .children(live_write::pending_bar(state, dark))
-        .children(native_result_find::panel(state, grid, dark))
-        .children(reason.filter(|_| !inline_reason).map(|reason| {
-            text(t(reason))
-                .key("result-grid-readonly-reason")
-                .w_full()
-                .px(8.0)
-                .py(8.0)
-                .font(kit.ty.text_xsmall)
-                .color(kit.c.text_faint)
-                .wrap()
-        }))
-        .children(live_write::notice(state, dark))
-        .child(result_status_bar(
-            state,
-            grid,
-            dark,
-            elapsed_ms,
-            truncated_to,
-            reason.filter(|_| inline_reason),
-        ))
-        .child(body)
+        .children(native_result_find::panel(state, grid, dark, layer));
+    root = root.child(content);
+    root
 }
 
 fn result_status_bar(

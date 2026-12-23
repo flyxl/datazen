@@ -117,11 +117,11 @@ mod workflow;
 // the connection facade.
 
 pub use crate::connection_types::{
-    ConnectionConfig, ContextEntry, DatabaseObject, DatabaseObjectKind, DatabaseType,
+    ColumnSchema, ConnectionConfig, ContextEntry, DatabaseObject, DatabaseObjectKind, DatabaseType,
     DriverCapabilities, ExplainPlanDetail, ExplainPlanNode, ExplainResult, ForeignKeyInfo,
     HttpProxyTunnelConfig, IndexInfo, PrivilegeGrant, QueryHistoryEntry, SavedTunnel, ServerInfo,
     SshAuthMethod, SshTunnelConfig, SslMode, TableInfo, TableSchema, TableType, TunnelKind, Value,
-    WebSocketTunnelConfig, ColumnSchema,
+    WebSocketTunnelConfig,
 };
 
 // ── Re-export group: the context, filter and keyset families ───────────────
@@ -133,8 +133,8 @@ pub use crate::context_items::{ContextItem, ContextKind};
 // `'and' | 'or'` union inside `FilterCondition`; T188 exported it at the
 // crate root the same way).
 pub use crate::filter_types::{
-    DIALECT_FILTER_OPERATORS, EXISTING_FILTER_OPERATORS, FilterCondition, FilterConnector,
-    FilterOperator, SHARED_FILTER_OPERATORS,
+    FilterCondition, FilterConnector, FilterOperator, DIALECT_FILTER_OPERATORS,
+    EXISTING_FILTER_OPERATORS, SHARED_FILTER_OPERATORS,
 };
 
 // React's keyset re-export block — the five names `types/index.ts` lists.
@@ -187,7 +187,8 @@ pub use crate::types::extension_points::CountStrategy;
 // ── Re-export group: backend-client's query-stream half ─────────────────────
 
 pub use crate::types::query::{
-    ColumnInfo, MultiQueryResult, QueryResult, QueryStreamEvent, ResultCompleteness, StatementResult,
+    ColumnInfo, MultiQueryResult, QueryResult, QueryStreamEvent, ResultCompleteness,
+    StatementResult,
 };
 
 // ── Re-export group: backend-client's driver-command catalog ───────────────
@@ -205,16 +206,16 @@ pub use crate::types::driver_commands::{
 // submodule path — React imports them without re-exporting them too.
 
 pub use crate::types::client_settings::{
-    SettingsMcpPermissionMode as McpPermissionMode, SettingsSqlExecutionStrategy as
-    SqlExecutionStrategy, SettingsSqlFormatOptions as SqlFormatOptions,
-    WorkflowStepResultOrder,
+    SettingsMcpPermissionMode as McpPermissionMode,
+    SettingsSqlExecutionStrategy as SqlExecutionStrategy,
+    SettingsSqlFormatOptions as SqlFormatOptions, WorkflowStepResultOrder,
 };
 
 // ── Re-export group: frontend `types/settings.ts` (the table-read trio) ─────
 
 pub use crate::types::table_settings::{
     DefaultTableSort, GridDensity, RowCountMode, DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
-    DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS,
+    DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
 };
 
 // ── Re-export group: driver-sdk's tunnel and table-options members ──────────
@@ -234,12 +235,12 @@ pub use crate::connection_types::SshTunnelConfig as SavedTunnelSshConfig;
 pub use crate::types::app_settings::{AppSettings, LogLevel, OnboardingState};
 pub use crate::types::favorites::FavoriteQuery;
 pub use crate::types::mcp::{
-    McpApprovalDecision, McpApprovalRequest, McpAuditDecision, McpAuditRecord, McpHttpStatus,
-    McpHttpTransport, is_valid_mcp_server_id,
+    is_valid_mcp_server_id, McpApprovalDecision, McpApprovalRequest, McpAuditDecision,
+    McpAuditRecord, McpHttpStatus, McpHttpTransport,
 };
 pub use crate::types::sync_diff::{
-    ChangedColumnDiff, CheckConstraintDiffEntry, ColumnDiffEntry, SyncObjectKind, TableCompareStatus,
-    TableComparison, TableOptionsDiff, TableSchemaDiff,
+    ChangedColumnDiff, CheckConstraintDiffEntry, ColumnDiffEntry, SyncObjectKind,
+    TableCompareStatus, TableComparison, TableOptionsDiff, TableSchemaDiff,
 };
 pub use crate::types::table_data::{
     KeyDetail, KeyEntry, KeyScanResult, SortCondition, TableDataResult,
@@ -256,8 +257,8 @@ pub use crate::types::workflow::{
     ErrorHandlingConfig, ErrorHandlingStrategy, MergeSource, TransformColumn, WorkflowBlock,
     WorkflowBlockRetry, WorkflowBlockType, WorkflowDefinition, WorkflowExecuteRequest,
     WorkflowIdRequest, WorkflowOutput, WorkflowRunGetRequest, WorkflowRunListItem,
-    WorkflowRunRecord, WorkflowRunsListRequest, WorkflowSaveRequest, WorkflowSchedule, WorkflowStep,
-    WorkflowStepType, WorkflowVisibility, WorkflowYamlSaveRequest,
+    WorkflowRunRecord, WorkflowRunsListRequest, WorkflowSaveRequest, WorkflowSchedule,
+    WorkflowStep, WorkflowStepType, WorkflowVisibility, WorkflowYamlSaveRequest,
 };
 
 pub use crate::types::workflow::WorkflowRunListItem as HistoryListItem;
@@ -269,8 +270,8 @@ pub use crate::types::workflow::WorkflowRunRecord as HistoryEntry;
 // surface's own types are nameable, the `FilterConnector` precedent.
 
 pub use crate::types::query::{
-    Counter, ExecutionTarget, Id, NamespaceTarget, ObjectTarget, RuntimeResultBinding,
-    ResultProvenance, SessionContext, SessionContextConfidence, SessionHandle, Timestamp,
+    Counter, ExecutionTarget, Id, NamespaceTarget, ObjectTarget, ResultProvenance,
+    RuntimeResultBinding, SessionContext, SessionContextConfidence, SessionHandle, Timestamp,
     TransactionState, WritableMapping,
 };
 

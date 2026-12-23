@@ -159,12 +159,24 @@ fn plan_create_table(
         col_defs.push(format!("PRIMARY KEY ({})", pk_cols.join(", ")));
     }
     let sql = format!("CREATE TABLE {table} (\n  {}\n)", col_defs.join(",\n  "));
-    Ok(StructureChangePlan {
-        statements: vec![PlanStatement {
-            sql,
-            summary: format!("Create table {}", table),
+    let mut statements = vec![PlanStatement {
+        sql,
+        summary: format!("Create table {table}"),
+        risk: StatementRisk::Additive,
+    }];
+    for index in request
+        .current_indexes
+        .iter()
+        .filter(|index| !index.is_primary)
+    {
+        statements.push(PlanStatement {
+            sql: build_create_index_sql(request.schema.as_deref(), &request.table, index, caps)?,
+            summary: format!("Create index {}", quote_ident(&index.name)),
             risk: StatementRisk::Additive,
-        }],
+        });
+    }
+    Ok(StructureChangePlan {
+        statements,
         warnings: vec![],
     })
 }
@@ -669,6 +681,36 @@ mod tests {
             .starts_with(r#"CREATE TABLE "public"."users" ("#));
         assert!(plan.statements[0].sql.contains(r#""id" integer NOT NULL"#));
         assert!(plan.statements[0].sql.contains(r#"PRIMARY KEY ("id")"#));
+    }
+
+    #[test]
+    fn create_table_plans_secondary_indexes_in_the_same_schema() {
+        let request = StructureChangeRequest {
+            mode: StructureChangeMode::Create,
+            schema: Some("reviewed".into()),
+            table: "customers".into(),
+            original_columns: vec![],
+            current_columns: vec![sample_column("c1", "email")],
+            original_indexes: vec![],
+            current_indexes: vec![StructureIndexDraft {
+                id: "i1".into(),
+                name: "customers_email_idx".into(),
+                columns: vec!["email".into()],
+                is_unique: true,
+                is_primary: false,
+                index_type: "btree".into(),
+                include_columns: vec![],
+                filter: None,
+                comment: None,
+            }],
+        };
+        let plan = plan_structure_changes_with_caps(&caps_for_version("14.5"), &request).unwrap();
+        assert_eq!(plan.statements.len(), 2);
+        assert_eq!(plan.statements[1].risk, StatementRisk::Additive);
+        assert_eq!(
+            plan.statements[1].sql,
+            r#"CREATE UNIQUE INDEX "customers_email_idx" ON "reviewed"."customers" USING btree ("email")"#
+        );
     }
 
     #[test]

@@ -74,7 +74,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Tx};
+use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::Kit;
 
 use crate::i18n::t;
@@ -367,6 +367,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             .gap(12.0)
             .radius(8.0)
             .border(1.0, k.c.border_base)
+            .border_layout()
             .fill(k.c.layer_02)
             .padding(24.0);
 
@@ -384,7 +385,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             text(t(verdict.severity.key()))
                 .key(format!("{prefix}-verdict-status"))
                 .role("status")
-                .font(k.ty.ui_medium)
+                .font(TextStyle::new(16.0, 500.0).lh(24.0))
                 .color(tone),
         );
 
@@ -392,7 +393,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         root = root.child(
             text(t(verdict.cancel_disposition.key()))
                 .key(format!("{prefix}-cancel"))
-                .font(k.ty.text_small)
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
                 .color(k.c.text_muted)
                 .wrap(),
         );
@@ -400,7 +401,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             root = root.child(
                 text(t("migration.cancel.unknownJob"))
                     .key(format!("{prefix}-cancel-unknown-job"))
-                    .font(k.ty.text_small)
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
                     .color(k.c.warning.fg)
                     .wrap(),
             );
@@ -419,7 +420,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             root = root.child(
                 text(counts)
                     .key(format!("{prefix}-progress"))
-                    .font(k.ty.text_small)
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
                     .color(k.c.text_base)
                     .wrap(),
             );
@@ -429,8 +430,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         let committed_rows = vm
             .progress
             .as_ref()
-            .map(|p| sum_job_counters(&[p.committed.clone(), p.unknown.clone()]))
-            .unwrap_or_else(|| sum_job_counters(&[None, None]));
+            .and_then(|p| read_job_counter(&p.committed));
         let rows_line = match committed_rows {
             Some(count) => format!("{}: {}", t("migration.verdict.committedRows"), count),
             None => format!("{}: ", t("migration.verdict.committedRows")),
@@ -438,7 +438,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         root = root.child(
             text(rows_line)
                 .key(format!("{prefix}-rows"))
-                .font(k.ty.text_small)
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
                 .color(k.c.text_base),
         );
 
@@ -446,7 +446,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             root = root.child(
                 text(t("migration.verdict.replayedReceipt"))
                     .key(format!("{prefix}-replayed"))
-                    .font(k.ty.text_small)
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
                     .color(k.c.text_muted)
                     .wrap(),
             );
@@ -455,10 +455,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         root = build_boundaries(root, k, &prefix, &vm);
 
         if !vm.artifact_ids.is_empty() {
-            let mut list = col()
-                .key(format!("{prefix}-artifacts"))
-                .gap(4.0)
-                .min_w(0.0);
+            let mut list = col().key(format!("{prefix}-artifacts")).gap(4.0).min_w(0.0);
             for artifact_id in &vm.artifact_ids {
                 // React uses the same testid on every row; the runtime's #dupN
                 // suffix is the faithful equivalent of React's $$() query.
@@ -487,7 +484,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             root = root.child(
                 text(t("migration.verdict.requiresReconcile"))
                     .key(format!("{prefix}-reconcile"))
-                    .font(k.ty.text_small)
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
                     .color(k.c.warning.fg)
                     .wrap(),
             );
@@ -534,19 +531,24 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
                 .gap(2.0)
                 .radius(4.0)
                 .border(1.0, k.c.border_base)
+                .border_layout()
                 .fill(k.c.layer_02)
                 .px(8.0)
                 .py(8.0)
                 .min_w(0.0)
                 .child(
                     text(boundary.stage_id.clone())
-                        .font(k.ty.small_medium)
+                        .font(TextStyle::new(12.0, 500.0).lh(16.0))
                         .color(k.c.text_base),
                 )
-                .child(text("·").font(k.ty.text_xsmall).color(k.c.text_muted))
+                .child(
+                    text("·")
+                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                        .color(k.c.text_muted),
+                )
                 .child(
                     text(t(verdict_key))
-                        .font(k.ty.text_xsmall)
+                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
                         .color(verdict_tone)
                         .wrap(),
                 );
@@ -576,10 +578,14 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
             );
             if let Some(operation_id) = boundary.operation_id.as_ref() {
                 row_el = row_el
-                    .child(text("·").font(k.ty.text_xsmall).color(k.c.text_muted))
+                    .child(
+                        text("·")
+                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                            .color(k.c.text_muted),
+                    )
                     .child(
                         text(operation_id.clone())
-                            .font(k.ty.text_xsmall)
+                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
                             .color(k.c.text_muted)
                             .wrap_anywhere(),
                     );
@@ -592,7 +598,7 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
         root = root.child(
             text(t("migration.verdict.noBoundaries"))
                 .key(format!("{prefix}-boundaries-empty"))
-                .font(k.ty.text_small)
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
                 .color(if evidence_gap {
                     k.c.warning.fg
                 } else {
@@ -615,12 +621,7 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
 }
 
 /// Build the recovery verdict / reason / resume-through sentences.
-fn build_recovery<'a>(
-    mut root: El,
-    k: &'static Kit,
-    prefix: &str,
-    vm: &VerdictPanelVm,
-) -> El {
+fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm) -> El {
     if let Some(recovery_verdict) = vm.recovery_verdict.as_ref() {
         let shown = if recovery_verdict == "notExecuted" {
             t("migration.verdict.notExecuted")
@@ -634,7 +635,7 @@ fn build_recovery<'a>(
                 shown
             ))
             .key(format!("{prefix}-recovery-verdict"))
-            .font(k.ty.text_small)
+            .font(TextStyle::new(14.0, 400.0).lh(20.0))
             .color(k.c.text_base)
             .wrap(),
         );
@@ -651,7 +652,7 @@ fn build_recovery<'a>(
         root = root.child(
             text(shown)
                 .key(format!("{prefix}-recovery-reason"))
-                .font(k.ty.text_small)
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
                 .color(k.c.text_muted)
                 .wrap(),
         );
@@ -666,7 +667,7 @@ fn build_recovery<'a>(
                     through
                 ))
                 .key(format!("{prefix}-recovery-resume-through"))
-                .font(k.ty.text_small)
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
                 .color(k.c.text_muted),
             );
         }

@@ -66,10 +66,7 @@ const NULL_CATEGORY: &str = "__null__";
 const SERIES_SEPARATOR: &str = "·";
 
 /// React `transformData`: the full pipeline.
-pub fn transform_data(
-    result: &StatementResult,
-    config: &ChartConfig,
-) -> TransformResult {
+pub fn transform_data(result: &StatementResult, config: &ChartConfig) -> TransformResult {
     // React builds `records` (name-keyed row objects) once; the port keeps
     // the row slices plus a name → index map, the same lookup without the
     // per-row allocation.
@@ -96,7 +93,11 @@ pub fn transform_data(
 
 /// The cell at `column` of a row — `None` when the column is unknown or the
 /// row is short (React's `undefined`).
-fn cell_at<'a>(row: &'a [StatementCell], index: &HashMap<&str, usize>, column: &str) -> Option<&'a StatementCell> {
+fn cell_at<'a>(
+    row: &'a [StatementCell],
+    index: &HashMap<&str, usize>,
+    column: &str,
+) -> Option<&'a StatementCell> {
     index.get(column).and_then(|i| row.get(*i))
 }
 
@@ -177,7 +178,10 @@ fn transform_direct(
                 );
             }
             if let Some(group) = &config.group_by {
-                point.insert(GROUP_KEY, ChartValue::Text(cell_display(cell_at(row, index, group))));
+                point.insert(
+                    GROUP_KEY,
+                    ChartValue::Text(cell_display(cell_at(row, index, group))),
+                );
             }
             point
         })
@@ -232,9 +236,7 @@ fn transform_aggregated(
             if composite.is_some() {
                 point.insert(GROUP_KEY, ChartValue::Text(g_val));
             }
-            let members = groups
-                .remove(&key)
-                .expect("every ordered key has a group");
+            let members = groups.remove(&key).expect("every ordered key has a group");
             for y in &config.y_axes {
                 let values: Vec<Option<&StatementCell>> = members
                     .iter()
@@ -254,7 +256,10 @@ fn transform_aggregated(
 
 /// React `pivotByGroup` — one row per x category, one series per group × y.
 fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformResult {
-    let x_key = config.x_axis.clone().unwrap_or_else(|| INDEX_KEY.to_owned());
+    let x_key = config
+        .x_axis
+        .clone()
+        .unwrap_or_else(|| INDEX_KEY.to_owned());
 
     // The distinct group values, in first-appearance order.
     let mut group_values: Vec<String> = Vec::new();
@@ -291,9 +296,7 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
             pivot.insert(x_val.clone(), row);
             pivot_order.push(x_val.clone());
         }
-        let row = pivot
-            .get_mut(&x_val)
-            .expect("the row was just inserted");
+        let row = pivot.get_mut(&x_val).expect("the row was just inserted");
         let g_val = value_display(point.get(GROUP_KEY));
         for y in &config.y_axes {
             let key = series_key(&g_val, y);
@@ -315,11 +318,7 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
 
     let data: Vec<ChartDataPoint> = pivot_order
         .into_iter()
-        .map(|x_val| {
-            pivot
-                .remove(&x_val)
-                .expect("every ordered key has a row")
-        })
+        .map(|x_val| pivot.remove(&x_val).expect("every ordered key has a row"))
         .collect();
     TransformResult {
         data: sort_data(data, config),
@@ -380,13 +379,18 @@ fn sort_data(data: Vec<ChartDataPoint>, config: &ChartConfig) -> Vec<ChartDataPo
     if config.sort_by == ChartSort::None {
         return data;
     }
-    let x_key = config.x_axis.clone().unwrap_or_else(|| INDEX_KEY.to_owned());
+    let x_key = config
+        .x_axis
+        .clone()
+        .unwrap_or_else(|| INDEX_KEY.to_owned());
     let Some(y_key) = config.y_axes.first().cloned() else {
         return data;
     };
 
     let x_of = |point: &ChartDataPoint| value_display(point.get(&x_key));
-    let y_of = |point: &ChartDataPoint| to_number(point.get(&y_key).unwrap_or(&ChartValue::Null)).unwrap_or(0.0);
+    let y_of = |point: &ChartDataPoint| {
+        to_number(point.get(&y_key).unwrap_or(&ChartValue::Null)).unwrap_or(0.0)
+    };
 
     let mut data = data;
     match config.sort_by {
@@ -443,31 +447,25 @@ mod transform_tests {
     }
 
     fn x_of(point: &ChartDataPoint) -> String {
-        point.get("x").map(|v| value_display(Some(v))).unwrap_or_default()
+        point
+            .get("x")
+            .map(|v| value_display(Some(v)))
+            .unwrap_or_default()
     }
 
     #[test]
     fn direct_transform_maps_x_and_ys() {
         let res = result(
             &["x", "y"],
-            vec![
-                vec![text("a"), num(1.0)],
-                vec![text("b"), num(2.5)],
-            ],
+            vec![vec![text("a"), num(1.0)], vec![text("b"), num(2.5)]],
         );
         let cfg = config(Some("x"), &["y"], AggregationType::None);
         let out = transform_data(&res, &cfg);
         assert_eq!(out.series_keys, vec!["y".to_owned()]);
         assert_eq!(out.data.len(), 2);
         assert_eq!(x_of(&out.data[0]), "a");
-        assert_eq!(
-            out.data[0].get("y"),
-            Some(&ChartValue::Number(1.0))
-        );
-        assert_eq!(
-            out.data[1].get("y"),
-            Some(&ChartValue::Number(2.5))
-        );
+        assert_eq!(out.data[0].get("y"), Some(&ChartValue::Number(1.0)));
+        assert_eq!(out.data[1].get("y"), Some(&ChartValue::Number(2.5)));
     }
 
     #[test]
@@ -557,9 +555,15 @@ mod transform_tests {
         assert_eq!(agg(with_nulls.clone(), AggregationType::Sum), Some(1.0));
         // distinct over raw values, not their numbers.
         let distinct = vec![text("a"), text("a"), text("b")];
-        assert_eq!(agg(distinct.clone(), AggregationType::DistinctCount), Some(2.0));
+        assert_eq!(
+            agg(distinct.clone(), AggregationType::DistinctCount),
+            Some(2.0)
+        );
         let distinct_nums = vec![num(1.0), num(1.0), num(2.0)];
-        assert_eq!(agg(distinct_nums.clone(), AggregationType::DistinctCount), Some(2.0));
+        assert_eq!(
+            agg(distinct_nums.clone(), AggregationType::DistinctCount),
+            Some(2.0)
+        );
         // No numeric member: every numeric reducer returns null.
         let empty = vec![StatementCell::Null, text("x")];
         assert_eq!(agg(empty.clone(), AggregationType::Sum), None);
@@ -669,7 +673,10 @@ mod transform_tests {
         assert_eq!(
             out.data
                 .iter()
-                .map(|p| p.get("y").map(|v| value_display(Some(v))).unwrap_or_default())
+                .map(|p| p
+                    .get("y")
+                    .map(|v| value_display(Some(v)))
+                    .unwrap_or_default())
                 .collect::<Vec<_>>(),
             vec!["3", "2", "1"]
         );
@@ -678,7 +685,10 @@ mod transform_tests {
         assert_eq!(
             out.data
                 .iter()
-                .map(|p| p.get("y").map(|v| value_display(Some(v))).unwrap_or_default())
+                .map(|p| p
+                    .get("y")
+                    .map(|v| value_display(Some(v)))
+                    .unwrap_or_default())
                 .collect::<Vec<_>>(),
             vec!["1", "2", "3"]
         );

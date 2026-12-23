@@ -10,9 +10,7 @@ use super::strategy::{
 /// `sqlite_master`, DDL in the first column.
 fn table_ddl_query(table_name: &str, _schema: Option<&str>) -> DdlQuery {
     DdlQuery {
-        sql: format!(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='{table_name}'"
-        ),
+        sql: format!("SELECT sql FROM sqlite_master WHERE type='table' AND name='{table_name}'"),
         extract_column_index: 0,
     }
 }
@@ -20,9 +18,7 @@ fn table_ddl_query(table_name: &str, _schema: Option<&str>) -> DdlQuery {
 /// `sqliteDialect.ddl.getViewDdlQuery`.
 fn view_ddl_query(view_name: &str, _schema: Option<&str>) -> DdlQuery {
     DdlQuery {
-        sql: format!(
-            "SELECT sql FROM sqlite_master WHERE type='view' AND name='{view_name}'"
-        ),
+        sql: format!("SELECT sql FROM sqlite_master WHERE type='view' AND name='{view_name}'"),
         extract_column_index: 0,
     }
 }
@@ -68,11 +64,26 @@ pub static SQLITE_DIALECT: SqlDialectStrategy = SqlDialectStrategy {
         create_index: create_index_sql,
     },
     backup_options: &[
-        BackupOption { id: "schema-only", label: "--schema-only" },
-        BackupOption { id: "data-only", label: "--data-only" },
-        BackupOption { id: "clean", label: "--clean" },
-        BackupOption { id: "no-owner", label: "--no-owner" },
-        BackupOption { id: "single-transaction", label: "--single-transaction" },
+        BackupOption {
+            id: "schema-only",
+            label: "--schema-only",
+        },
+        BackupOption {
+            id: "data-only",
+            label: "--data-only",
+        },
+        BackupOption {
+            id: "clean",
+            label: "--clean",
+        },
+        BackupOption {
+            id: "no-owner",
+            label: "--no-owner",
+        },
+        BackupOption {
+            id: "single-transaction",
+            label: "--single-transaction",
+        },
     ],
     truncate_table_sql: Some(truncate_table_sql),
     table_sql: Some(super::base_table_sql::BaseTableSqlGenerator::new('"')),

@@ -17,6 +17,7 @@ struct Request {
     nonce: u32,
     generation: u32,
     tab: Option<u32>,
+    opener: &'static str,
     ring: bool,
     batch: CellEditBatch,
 }
@@ -35,13 +36,16 @@ pub(crate) struct NativeEditPreview {
     ready: Option<Ready>,
     confirmation: Option<Request>,
     committing: Option<u32>,
+    auto_commit_after_preview: Option<u32>,
+    pub(super) row_deletion: Option<crate::native_row_deletion::Deletion>,
     error: Option<(u32, String)>,
-    refocus: Option<(u32, bool)>,
+    refocus: Option<(u32, &'static str, bool)>,
 }
 
 impl NativeEditPreview {
     pub(crate) fn blocks_session_close(&self) -> bool {
-        self.pending.is_some()
+        self.row_deletion.is_some()
+            || self.pending.is_some()
             || self.confirmation.is_some()
             || self.ready.as_ref().is_some_and(|ready| ready.open)
             || self.committing.is_some()
@@ -67,6 +71,17 @@ impl AppState {
     }
 
     pub(crate) fn request_table_commit(&mut self, tx: &mut Tx) {
+        self.request_table_commit_from(COMMIT_BUTTON, tx);
+    }
+
+    pub(crate) fn request_pending_table_commit(&mut self, tx: &mut Tx) {
+        self.request_table_commit_from(
+            crate::views::table_pending_changes_bar::PENDING_COMMIT_KEY,
+            tx,
+        );
+    }
+
+    fn request_table_commit_from(&mut self, opener: &'static str, tx: &mut Tx) {
         if self.edit_preview.confirmation.is_some()
             || self.commit_loading.is_some()
             || self.grid.dirty_cells() == 0
@@ -83,6 +98,7 @@ impl AppState {
             nonce: self.edit_preview.nonce,
             generation: self.read_generation,
             tab: self.tabs.selected().map(|tab| tab.id),
+            opener,
             ring: tx.by_keys() || tx.focus_visible(),
             batch,
         };
@@ -108,9 +124,16 @@ impl AppState {
         else {
             return;
         };
+        let deletes = request
+            .batch
+            .rows
+            .iter()
+            .filter(|row| row.delete_originals.is_some())
+            .count();
+        let updates = request.batch.rows.len() - deletes;
         let message = t("tableData.confirmCommit")
-            .replace("{updates}", &request.batch.rows.len().to_string())
-            .replace("{deletes}", "0");
+            .replace("{updates}", &updates.to_string())
+            .replace("{deletes}", &deletes.to_string());
         let title = t("tableData.commit");
         let nonce = request.nonce;
         ConfirmDialog::new(COMMIT_DIALOG, title, &message)
@@ -122,7 +145,13 @@ impl AppState {
     }
 
     fn answer_table_commit(&mut self, nonce: u32, confirmed: bool, tx: &mut Tx) {
-        if self.edit_preview.confirmation.as_ref().map(|request| request.nonce) != Some(nonce) {
+        if self
+            .edit_preview
+            .confirmation
+            .as_ref()
+            .map(|request| request.nonce)
+            != Some(nonce)
+        {
             return;
         }
         let Some(request) = self.edit_preview.confirmation.take() else {
@@ -132,12 +161,42 @@ impl AppState {
             return;
         }
         if confirmed {
-            self.commit_staged_edits();
+            if request
+                .batch
+                .rows
+                .iter()
+                .any(|row| row.delete_originals.is_some())
+                && !self.edit_preview.ready.as_ref().is_some_and(|ready| {
+                    !ready.open
+                        && ready.request.batch == request.batch
+                        && self.owns_edit_preview(&ready.request)
+                })
+            {
+                self.start_cell_preview(request.opener, tx.by_keys() || tx.focus_visible());
+                self.edit_preview.auto_commit_after_preview = self
+                    .edit_preview
+                    .pending
+                    .as_ref()
+                    .map(|pending| pending.nonce);
+            } else {
+                self.commit_staged_edits();
+            }
         }
-        tx.return_focus(COMMIT_BUTTON, request.ring || tx.by_keys() || tx.focus_visible());
+        tx.return_focus(
+            request.opener,
+            request.ring || tx.by_keys() || tx.focus_visible(),
+        );
     }
 
     pub(crate) fn request_cell_preview(&mut self, tx: &mut rune::Tx) {
+        self.start_cell_preview("pending-preview", tx.by_keys() || tx.focus_visible());
+    }
+
+    pub(crate) fn request_cell_preview_unfocused(&mut self) {
+        self.start_cell_preview("pending-preview", false);
+    }
+
+    fn start_cell_preview(&mut self, opener: &'static str, ring: bool) {
         if self.commit_loading.is_some()
             || self.table_loading.is_some()
             || self.connect_loading.is_some()
@@ -163,7 +222,8 @@ impl AppState {
             nonce: self.edit_preview.nonce,
             generation: self.read_generation,
             tab: self.tabs.selected().map(|tab| tab.id),
-            ring: tx.by_keys() || tx.focus_visible(),
+            opener,
+            ring,
             batch,
         };
         self.edit_preview.ready = None;
@@ -188,6 +248,10 @@ impl AppState {
         nonce: u32,
         result: Result<CellEditPreview, String>,
     ) {
+        let auto_commit = self.edit_preview.auto_commit_after_preview == Some(nonce);
+        if auto_commit {
+            self.edit_preview.auto_commit_after_preview = None;
+        }
         if self
             .edit_preview
             .pending
@@ -206,7 +270,8 @@ impl AppState {
             Ok(preview) => preview,
             Err(error) => {
                 self.edit_preview.error = Some((request.generation, error));
-                self.edit_preview.refocus = Some((request.generation, request.ring));
+                self.edit_preview.refocus =
+                    Some((request.generation, request.opener, request.ring));
                 return;
             }
         };
@@ -215,6 +280,14 @@ impl AppState {
             table: request.batch.table.clone(),
             updates: preview
                 .updates
+                .into_iter()
+                .map(|(sql_template, parameter_summary)| PlannedStatement {
+                    sql_template,
+                    parameter_summary,
+                })
+                .collect(),
+            deletes: preview
+                .deletes
                 .into_iter()
                 .map(|(sql_template, parameter_summary)| PlannedStatement {
                     sql_template,
@@ -232,8 +305,11 @@ impl AppState {
             request,
             review: preview.review,
             dialog,
-            open: true,
+            open: !auto_commit,
         });
+        if auto_commit {
+            self.try_commit_reviewed_cells();
+        }
     }
 
     pub(crate) fn active_cell_preview(&self) -> Option<&RowChangePlanVm> {
@@ -282,13 +358,13 @@ impl AppState {
         {
             self.edit_preview.pending = None;
         }
-        if let Some((generation, ring)) = self.edit_preview.refocus.take() {
+        if let Some((generation, opener, ring)) = self.edit_preview.refocus.take() {
             if self.active == Section::Workspace
                 && self.table_view == TableView::Data
                 && self.read_generation == generation
                 && tx.focused().is_none()
             {
-                tx.return_focus("pending-preview", ring);
+                tx.return_focus(opener, ring);
             }
         }
     }
@@ -298,6 +374,7 @@ impl AppState {
             return;
         };
         let nonce = ready.request.nonce;
+        let opener = ready.request.opener;
         let ring = ready.request.ring;
         crate::views::pending_plan_dialog::mount(
             &ready.dialog,
@@ -312,10 +389,7 @@ impl AppState {
                     .filter(|ready| ready.open && ready.request.nonce == nonce)
                 {
                     ready.open = false;
-                    tx.return_focus(
-                        "pending-preview",
-                        ring || tx.by_keys() || tx.focus_visible(),
-                    );
+                    tx.return_focus(opener, ring || tx.by_keys() || tx.focus_visible());
                 }
             },
         );
@@ -337,7 +411,9 @@ impl AppState {
             return false;
         }
         let generation = ready.request.generation;
-        if !self.matches_edit_preview(&ready.request) || ready.dialog.updates.is_empty() {
+        if !self.matches_edit_preview(&ready.request)
+            || (ready.dialog.updates.is_empty() && ready.dialog.deletes.is_empty())
+        {
             self.edit_preview.ready = Some(ready);
             self.edit_preview.error = Some((
                 generation,

@@ -81,15 +81,36 @@ pub const KEYMAP_ACTIONS: [(&str, &str); 6] = [
 pub const KEYMAP_PRESET_SHORTCUTS: [(&str, [&str; 6]); 3] = [
     (
         "default",
-        ["Mod-Enter", "Mod-Shift-Enter", "Mod-n", "Mod-w", "Mod-s", "Mod-Shift-f"],
+        [
+            "Mod-Enter",
+            "Mod-Shift-Enter",
+            "Mod-n",
+            "Mod-w",
+            "Mod-s",
+            "Mod-Shift-f",
+        ],
     ),
     (
         "dbeaver",
-        ["Mod-Enter", "Alt-x", "Ctrl-]", "Mod-w", "Mod-s", "Ctrl-Shift-f"],
+        [
+            "Mod-Enter",
+            "Alt-x",
+            "Ctrl-]",
+            "Mod-w",
+            "Mod-s",
+            "Ctrl-Shift-f",
+        ],
     ),
     (
         "navicat",
-        ["Mod-r", "Mod-Shift-r", "Mod-q", "Mod-w", "Mod-s", "Mod-Shift-f"],
+        [
+            "Mod-r",
+            "Mod-Shift-r",
+            "Mod-q",
+            "Mod-w",
+            "Mod-s",
+            "Mod-Shift-f",
+        ],
     ),
 ];
 
@@ -108,11 +129,7 @@ fn preset_shortcut(preset: &str, action: &str) -> Option<&'static str> {
 
 /// `getActionShortcut(action, preset, custom)`: the custom map wins,
 /// then the preset's row, then the default preset's row.
-pub fn get_action_shortcut(
-    action: &str,
-    preset: &str,
-    custom: &[(String, String)],
-) -> String {
+pub fn get_action_shortcut(action: &str, preset: &str, custom: &[(String, String)]) -> String {
     if let Some((_, value)) = custom.iter().find(|(id, _)| id.as_str() == action) {
         if !value.is_empty() {
             return value.clone();
@@ -405,12 +422,7 @@ impl SettingsMirror {
 
     /// `updateExtensionSetting`'s optimistic half: the next
     /// `driverSettings` with `extensionId`'s `key` set to `value`.
-    pub fn with_extension_setting(
-        &self,
-        extension_id: &str,
-        key: &str,
-        value: &str,
-    ) -> Self {
+    pub fn with_extension_setting(&self, extension_id: &str, key: &str, value: &str) -> Self {
         let mut next = self.clone();
         match next
             .driver_settings
@@ -460,6 +472,9 @@ pub struct SettingsContentState {
     pub(crate) native_startup_diagnostics: super::startup_diagnostics_live::Panel,
     pub(crate) native_log_level_error: Option<String>,
     pub(crate) native_logging_route: Option<Result<datazen_ui_api::types::LogLevel, ()>>,
+    pub(crate) native_log_path_route: Option<Result<datazen_ui_api::NativeLogPath, ()>>,
+    pub(crate) native_log_path_error: Option<()>,
+    pub(crate) native_log_directory_error: Option<()>,
     pub(super) format_binding_draft: Option<TextEdit>,
 
     /// The local mirror of the store's settings.
@@ -476,6 +491,15 @@ pub struct SettingsContentState {
     /// — controlled; [`sync_edits_from_mirror`] reseeds it).
     pub pool_size_edit: TextEdit,
     pub(crate) native_time_display: super::native_time_display_live::Panel,
+    /// Settings read by the mounted Rune port of React's table-data section.
+    pub(crate) native_table_data_settings:
+        Option<super::table_data_settings_section::TableDataSettingsState>,
+    /// Persisted value-presentation settings backing the migrated editor.
+    pub(crate) native_value_presentation_settings:
+        Option<super::value_presentation_settings_section::ValuePresentationSettingsSectionState>,
+    pub(crate) native_value_presentation_environment: Option<
+        crate::support::value_presentation::presentation_plan::PresentationEnvironmentSnapshot,
+    >,
     pub(crate) pool_default_at_open: Option<u32>,
     pub(crate) pool_default_route: Result<Option<u32>, String>,
     /// The editor font family input.
@@ -510,6 +534,9 @@ impl Default for SettingsContentState {
             native_startup_diagnostics: Default::default(),
             native_log_level_error: None,
             native_logging_route: None,
+            native_log_path_route: None,
+            native_log_path_error: None,
+            native_log_directory_error: None,
             format_binding_draft: None,
             mirror: SettingsMirror::default(),
             open_select: None,
@@ -517,6 +544,9 @@ impl Default for SettingsContentState {
             open_contribution_select: None,
             pool_size_edit: TextEdit::default(),
             native_time_display: Default::default(),
+            native_table_data_settings: None,
+            native_value_presentation_settings: None,
+            native_value_presentation_environment: None,
             pool_default_at_open: None,
             pool_default_route: Ok(None),
             font_family_edit: TextEdit::default(),
@@ -662,11 +692,7 @@ impl SettingsContentState {
     }
 
     pub fn keymap_edit_mut(&mut self, action: &str) -> &mut TextEdit {
-        match self
-            .keymap_edits
-            .iter_mut()
-            .find(|(id, _)| *id == action)
-        {
+        match self.keymap_edits.iter_mut().find(|(id, _)| *id == action) {
             Some((_, edit)) => edit,
             None => &mut self.scratch_edit,
         }
@@ -696,11 +722,7 @@ impl SettingsContentState {
             .unwrap_or(&self.scratch_edit)
     }
 
-    pub fn contribution_edit_mut(
-        &mut self,
-        extension_id: &str,
-        key: &str,
-    ) -> &mut TextEdit {
+    pub fn contribution_edit_mut(&mut self, extension_id: &str, key: &str) -> &mut TextEdit {
         match self
             .contribution_edits
             .iter_mut()
@@ -720,7 +742,11 @@ impl SettingsContentState {
         self.font_family_edit = TextEdit::new(self.mirror.editor_font_family.clone());
         self.log_path_edit = TextEdit::new(self.mirror.log_path.clone());
         for (action, edit) in self.keymap_edits.iter_mut() {
-            let current = get_action_shortcut(action, &self.mirror.keymap_preset, &self.mirror.custom_keymap);
+            let current = get_action_shortcut(
+                action,
+                &self.mirror.keymap_preset,
+                &self.mirror.custom_keymap,
+            );
             *edit = TextEdit::new(format_shortcut_for_display(&current, is_mac));
         }
     }
@@ -775,7 +801,9 @@ pub fn updater_enabled(capabilities: Option<&PlatformCapabilities>) -> bool {
 /// desktop-shaped window).
 pub fn version_read_enabled(capabilities: Option<&PlatformCapabilities>) -> bool {
     capabilities
-        .map(|caps| caps.version_source != crate::platform::capabilities::VersionSource::BuildConstant)
+        .map(|caps| {
+            caps.version_source != crate::platform::capabilities::VersionSource::BuildConstant
+        })
         .unwrap_or(true)
 }
 
@@ -832,7 +860,16 @@ mod tests {
             .into_iter()
             .map(|section| section.id)
             .collect();
-        assert_eq!(ids, ["general", "appearance", "dataBrowsing", "editor", "behavior"]);
+        assert_eq!(
+            ids,
+            [
+                "general",
+                "appearance",
+                "dataBrowsing",
+                "editor",
+                "behavior"
+            ]
+        );
         assert!(!updater_enabled(Some(&web)));
         assert!(updater_enabled(None));
         assert!(updater_enabled(Some(
@@ -844,10 +881,15 @@ mod tests {
 
     #[test]
     fn the_language_options_dedup_by_value() {
-        let packs = vec![("zh-CN".to_owned(), "重复包".to_owned()), ("ja".to_owned(), "日本語".to_owned())];
-        let extensions = vec![("ja".to_owned(), "重複拡張".to_owned()), ("ko".to_owned(), "한국어".to_owned())];
-        let options =
-            language_options(&BUILTIN_LOCALE_OPTIONS, &packs, &extensions);
+        let packs = vec![
+            ("zh-CN".to_owned(), "重复包".to_owned()),
+            ("ja".to_owned(), "日本語".to_owned()),
+        ];
+        let extensions = vec![
+            ("ja".to_owned(), "重複拡張".to_owned()),
+            ("ko".to_owned(), "한국어".to_owned()),
+        ];
+        let options = language_options(&BUILTIN_LOCALE_OPTIONS, &packs, &extensions);
         assert_eq!(
             options,
             vec![
@@ -861,14 +903,15 @@ mod tests {
 
     #[test]
     fn keymap_shortcuts_resolve_custom_first() {
-        assert_eq!(
-            get_action_shortcut("execute", "default", &[]),
-            "Mod-Enter"
-        );
+        assert_eq!(get_action_shortcut("execute", "default", &[]), "Mod-Enter");
         assert_eq!(get_action_shortcut("executeAll", "dbeaver", &[]), "Alt-x");
         assert_eq!(get_action_shortcut("newQuery", "navicat", &[]), "Mod-q");
         assert_eq!(
-            get_action_shortcut("newQuery", "navicat", &[("newQuery".to_owned(), "Ctrl-t".to_owned())]),
+            get_action_shortcut(
+                "newQuery",
+                "navicat",
+                &[("newQuery".to_owned(), "Ctrl-t".to_owned())]
+            ),
             "Ctrl-t"
         );
         // An empty custom value does not shadow (React's `custom[action]`
@@ -887,11 +930,17 @@ mod tests {
 
     #[test]
     fn shortcut_display_and_normalize_round_trip() {
-        assert_eq!(format_shortcut_for_display("Mod-Enter", false), "Ctrl+Enter");
+        assert_eq!(
+            format_shortcut_for_display("Mod-Enter", false),
+            "Ctrl+Enter"
+        );
         assert_eq!(format_shortcut_for_display("Mod-Enter", true), "Cmd+Enter");
         assert_eq!(format_shortcut_for_display("Alt-x", true), "Option+X");
         assert_eq!(format_shortcut_for_display("Alt-x", false), "Alt+X");
-        assert_eq!(format_shortcut_for_display("Mod-Shift-f", false), "Ctrl+Shift+F");
+        assert_eq!(
+            format_shortcut_for_display("Mod-Shift-f", false),
+            "Ctrl+Shift+F"
+        );
         assert_eq!(normalize_shortcut_input("  cmd + enter "), "Mod-Enter");
         assert_eq!(normalize_shortcut_input("option - x"), "Alt-x");
         assert_eq!(normalize_shortcut_input("ctrl-shift-f"), "Ctrl-Shift-f");

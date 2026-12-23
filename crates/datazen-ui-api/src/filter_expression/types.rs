@@ -67,7 +67,11 @@ pub enum FilterExpression {
 }
 
 impl FilterExpression {
-    pub fn condition(column: &str, operator: FilterExpressionOperator, value: FilterExpressionValue) -> Self {
+    pub fn condition(
+        column: &str,
+        operator: FilterExpressionOperator,
+        value: FilterExpressionValue,
+    ) -> Self {
         Self::Condition {
             column: column.to_owned(),
             operator,
@@ -142,8 +146,16 @@ mod tests {
 
     #[test]
     fn expression_constructors_box_both_children() {
-        let left = FilterExpression::condition("a", FilterExpressionOperator::Eq, FilterExpressionValue::Null);
-        let right = FilterExpression::condition("b", FilterExpressionOperator::IsNotNull, FilterExpressionValue::Null);
+        let left = FilterExpression::condition(
+            "a",
+            FilterExpressionOperator::Eq,
+            FilterExpressionValue::Null,
+        );
+        let right = FilterExpression::condition(
+            "b",
+            FilterExpressionOperator::IsNotNull,
+            FilterExpressionValue::Null,
+        );
         let tree = FilterExpression::logical(FilterExpressionLogic::And, left, right);
         match tree {
             FilterExpression::Logical { left, right, .. } => {

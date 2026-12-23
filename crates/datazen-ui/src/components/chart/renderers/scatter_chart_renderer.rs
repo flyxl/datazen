@@ -99,10 +99,10 @@ use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
-use super::area_chart_renderer::{js_string, lean_y_domain, series_palette, to_number};
 /// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
 /// re-exported so the scatter engine's callers wire it through this module.
 pub use super::area_chart_renderer::FormatSeams;
+use super::area_chart_renderer::{js_string, lean_y_domain, series_palette, to_number};
 use crate::ui::kit::kit;
 use rune_kit::Kit;
 
@@ -229,8 +229,8 @@ pub fn scatter_chart_plan(
     let mut xs = Vec::new();
     let mut ys = Vec::new();
     for point in data {
-        if let Some(v) = to_number(point.get(&x_key).unwrap_or(&ChartValue::Null))
-            .filter(|v| v.is_finite())
+        if let Some(v) =
+            to_number(point.get(&x_key).unwrap_or(&ChartValue::Null)).filter(|v| v.is_finite())
         {
             xs.push(v);
         }
@@ -345,8 +345,20 @@ fn grid_shape(plan: &ScatterChartPlan, k: &Kit, show_grid: bool) -> Shape {
 fn axes_shape(k: &Kit) -> Shape {
     Shape::new()
         .view_box(1.0, 1.0)
-        .line([0.0, 0.0], [0.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
-        .line([0.0, 1.0], [1.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
+        .line(
+            [0.0, 0.0],
+            [0.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
+        .line(
+            [0.0, 1.0],
+            [1.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
 }
 
 /// Every drawable dot, in the one palette colour (`colors[0]`).
@@ -363,8 +375,20 @@ fn dots_shape(plan: &ScatterChartPlan) -> Shape {
 fn cursor_shape(point: [f32; 2], k: &Kit) -> Shape {
     Shape::new()
         .view_box(1.0, 1.0)
-        .line([point[0], 0.0], [point[0], 1.0], GRID_LINE_W, LineCap::Butt, k.c.border_base)
-        .line([0.0, point[1]], [1.0, point[1]], GRID_LINE_W, LineCap::Butt, k.c.border_base)
+        .line(
+            [point[0], 0.0],
+            [point[0], 1.0],
+            GRID_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
+        .line(
+            [0.0, point[1]],
+            [1.0, point[1]],
+            GRID_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
 }
 
 // ---- The tooltip ---------------------------------------------------------------
@@ -458,9 +482,7 @@ fn hit_cell<S: 'static>(
         (r as f32 + 0.5) / HIT_GRID as f32,
     ];
     let owner = dot_at(plan, centre[0], centre[1]);
-    let mut cell = el()
-        .key(format!("{HIT_CELL_PREFIX}{r}-{c}"))
-        .a11y_hidden();
+    let mut cell = el().key(format!("{HIT_CELL_PREFIX}{r}-{c}")).a11y_hidden();
     let hover_state = Rc::clone(state);
     cell = cell.on_hover(move |_s: &mut S| {
         hover_state.borrow_mut().hovered = owner;

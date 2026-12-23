@@ -71,7 +71,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, KeyEvent, Key, ScrollSpec};
+use rune::{col, icon, row, text, El, Key, KeyEvent, ScrollSpec};
 
 use super::ai_egress_notice::{ContextItem, ContextKind};
 use crate::i18n::t;
@@ -202,7 +202,11 @@ pub fn table_label(schema: Option<&str>, name: &str) -> String {
 /// React's `entryToItem`: the entry's kind/id/name.
 pub fn entry_to_item(entry: &ContextEntry) -> ContextItem {
     ContextItem {
-        kind: if entry.is_dir { ContextKind::Dir } else { ContextKind::File },
+        kind: if entry.is_dir {
+            ContextKind::Dir
+        } else {
+            ContextKind::File
+        },
         id: entry.path.clone(),
         name: entry.name.clone(),
     }
@@ -356,6 +360,11 @@ impl ContextPickerState {
         self.active_index = self.active_index.min(rows_len.saturating_sub(1));
     }
 
+    /// React's query-change effect resets the active row to the first result.
+    pub fn reset_active_index(&mut self) {
+        self.active_index = 0;
+    }
+
     /// React's `pushRecent` + `setRecent` pair: the picked item moves to
     /// the front (a duplicate by kind + id drops out first), the list caps
     /// at [`MAX_RECENT`].
@@ -428,8 +437,10 @@ pub struct ContextPicker<'a, S: 'static> {
     query: String,
     position: PickerPosition,
     db_session: Option<&'a str>,
+    show_tables: Option<bool>,
     state_access: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ContextPickerState>>,
     on_select: Option<Rc<dyn Fn(&mut S, ContextItem) + 'static>>,
+    on_select_tx: Option<Rc<dyn Fn(&mut S, ContextItem, &mut rune::Tx) + 'static>>,
     on_close: Option<Rc<dyn Fn(&mut S) + 'static>>,
 }
 
@@ -440,8 +451,10 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             query: String::new(),
             position: PickerPosition::Above,
             db_session: None,
+            show_tables: None,
             state_access: None,
             on_select: None,
+            on_select_tx: None,
             on_close: None,
         }
     }
@@ -466,6 +479,13 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
         self
     }
 
+    /// Host-neutral equivalent of React's `Boolean(dbSessionId)` gate for
+    /// showing the Tables category when a host owns a non-IPC session key.
+    pub fn show_tables(mut self, show: bool) -> Self {
+        self.show_tables = Some(show);
+        self
+    }
+
     /// The wire that binds the picker's rows to the host's state: the
     /// presses (drill-in, back, pick) and the standalone key router
     /// mutate through it.
@@ -483,6 +503,16 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
         self
     }
 
+    /// Selection callback with the event transaction, for restoring focus
+    /// after the picker row is removed from the tree.
+    pub fn on_select_tx(
+        mut self,
+        f: impl Fn(&mut S, ContextItem, &mut rune::Tx) + 'static,
+    ) -> Self {
+        self.on_select_tx = Some(Rc::new(f));
+        self
+    }
+
     /// React's `onClose` (the root view's Escape; the click-away is the
     /// host layer's job).
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
@@ -492,7 +522,8 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
 
     /// React's `needsTables` / `needsFiles` / `loading` computation.
     fn loading(&self) -> bool {
-        let needs_tables = self.state.view() == PickerView::Tables && self.db_session.is_some();
+        let needs_tables = self.state.view() == PickerView::Tables
+            && self.show_tables.unwrap_or(self.db_session.is_some());
         let needs_files = self.state.view() == PickerView::Files;
         (needs_tables && self.state.loading_tables()) || (needs_files && self.state.loading_files())
     }
@@ -513,7 +544,7 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
     /// mounts it).
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
-        let show_tables = self.db_session.is_some();
+        let show_tables = self.show_tables.unwrap_or(self.db_session.is_some());
         let rows = self.state.rows(&self.query, show_tables);
         // React's rows-length effect clamps after each rows change; the
         // render reads a render-time clamp so a stale host state cannot
@@ -526,7 +557,9 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             .max_h(MAX_H)
             // React's `overflow-y-auto`: the vertical viewport (the same
             // `.max_h` + `.scroll` pair the sql-preview dialogs use).
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .radius(k.radius.lg)
             .border(1.0, k.c.border_base)
             .fill(k.c.layer_01);
@@ -668,14 +701,22 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             .child(
                 icon(source, ICON_PT)
                     .key(format!("context-cat-{}-icon", id.as_str()))
-                    .color(if active { k.c.text_accent } else { k.c.text_muted })
+                    .color(if active {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    })
                     .a11y_hidden(),
             )
             .child(
                 text(label.to_owned())
                     .key(format!("context-cat-{}-label", id.as_str()))
                     .font(k.ty.text_xsmall)
-                    .color(if active { k.c.text_accent } else { k.c.text_muted })
+                    .color(if active {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    })
                     .truncate(),
             );
         if let Some(access) = self.state_access.clone() {
@@ -736,28 +777,39 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             .child(
                 icon(item_icon(item), ICON_PT)
                     .key(format!("{key}-icon"))
-                    .color(if active { k.c.text_accent } else { k.c.text_muted })
+                    .color(if active {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    })
                     .a11y_hidden(),
             )
             .child(
                 text(item.name.clone())
                     .key(format!("{key}-name"))
                     .font(k.ty.text_xsmall)
-                    .color(if active { k.c.text_accent } else { k.c.text_muted })
+                    .color(if active {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    })
                     .truncate(),
             );
         if let Some(access) = self.state_access.clone() {
             let picked = item.clone();
             let on_select = self.on_select.clone();
+            let on_select_tx = self.on_select_tx.clone();
             let rows_snapshot = rows.to_vec();
             el = el
                 .focusable(true)
                 .focus_selected(active)
-                .on_press(move |s: &mut S| {
+                .on_press_tx(move |s: &mut S, tx| {
                     // React's handleSelectItem: the recents advance, then
                     // the host's onSelect.
                     access(s).push_recent(picked.clone());
-                    if let Some(on_select) = &on_select {
+                    if let Some(on_select_tx) = &on_select_tx {
+                        on_select_tx(s, picked.clone(), tx);
+                    } else if let Some(on_select) = &on_select {
                         on_select(s, picked.clone());
                     }
                 })
@@ -775,6 +827,7 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
     ) -> impl Fn(&mut S, &KeyEvent, &mut rune::Tx) -> bool + 'static {
         let access = self.state_access.clone();
         let on_select = self.on_select.clone();
+        let on_select_tx = self.on_select_tx.clone();
         let on_close = self.on_close.clone();
         move |s: &mut S, event: &KeyEvent, _tx: &mut rune::Tx| {
             let Some(access) = &access else {
@@ -785,7 +838,9 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
                 PickerKeyOutcome::Ignored => false,
                 PickerKeyOutcome::Consumed => true,
                 PickerKeyOutcome::Selected(item) => {
-                    if let Some(on_select) = &on_select {
+                    if let Some(on_select_tx) = &on_select_tx {
+                        on_select_tx(s, item, _tx);
+                    } else if let Some(on_select) = &on_select {
                         on_select(s, item);
                     }
                     true

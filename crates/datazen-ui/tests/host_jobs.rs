@@ -603,8 +603,8 @@ fn the_commit_batch_addresses_rows_by_the_primary_key_with_originals() {
         batch.rows[0].changes,
         vec![(
             "name".to_string(),
-            "alice".to_string(),
-            "alice-carol".to_string()
+            Some("alice".to_string()),
+            Some("alice-carol".to_string())
         )],
         "the change carries the original the page loaded and the staged value"
     );
@@ -613,7 +613,7 @@ fn the_commit_batch_addresses_rows_by_the_primary_key_with_originals() {
         vec![("id".to_string(), "8".to_string())],
         "the second row by its own PK"
     );
-    assert_eq!(batch.rows[1].changes[0].2, "bob-dave");
+    assert_eq!(batch.rows[1].changes[0].2.as_deref(), Some("bob-dave"));
 
     // A page without a primary key builds identity-less rows: the host's
     // commit use case refuses them, which is the honest answer (and the
@@ -719,6 +719,7 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
             self.writes.push(setting.clone());
             let slot = |setting: &Setting| match setting {
                 Setting::Theme { .. } | Setting::ThemeMode { .. } => "theme".to_string(),
+                Setting::ThemePack { .. } => "themePack".to_string(),
                 Setting::BuiltinLanguage { .. } => "language".to_string(),
                 Setting::EditorFontSize { .. } => "editorFontSize".to_string(),
                 Setting::EditorFontFamily { .. } => "editorFontFamily".to_string(),

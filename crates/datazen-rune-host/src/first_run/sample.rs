@@ -3,7 +3,12 @@
 //! This helper neither admits profiles nor creates connections/settings.
 
 use super::super::fs::{missing, verify_directory, StagedFile};
-use std::{ffi::OsStr, fs::File, io, path::{Path, PathBuf}};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+};
 
 const NAME: &str = "playground.db";
 const SEED: &str = "
@@ -17,11 +22,17 @@ INSERT INTO demo_sales VALUES
 /// The directory descriptor must have been opened by the caller while acquiring
 /// ownership of a fresh private staging directory. Refuse a moved directory,
 /// symlink path, relative path, or any competing/preexisting artifact.
-pub(in crate::onboarding_sample) fn initialize(owned_dir: &File, absolute_dir: &Path) -> io::Result<PathBuf> {
+pub(in crate::onboarding_sample) fn initialize(
+    owned_dir: &File,
+    absolute_dir: &Path,
+) -> io::Result<PathBuf> {
     verify_directory(owned_dir, absolute_dir)?;
     let name = OsStr::new(NAME);
     if !missing(owned_dir, name)? {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Sample already exists"));
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "Sample already exists",
+        ));
     }
     let staged = StagedFile::new(owned_dir)?;
     let file_path = absolute_dir.join(staged.name());
@@ -31,9 +42,14 @@ pub(in crate::onboarding_sample) fn initialize(owned_dir: &File, absolute_dir: &
         let mut connection = rusqlite::Connection::open_with_flags(
             &file_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        ).map_err(sql_error)?;
-        connection.busy_timeout(std::time::Duration::ZERO).map_err(sql_error)?;
-        connection.pragma_update(None, "journal_mode", "MEMORY").map_err(sql_error)?;
+        )
+        .map_err(sql_error)?;
+        connection
+            .busy_timeout(std::time::Duration::ZERO)
+            .map_err(sql_error)?;
+        connection
+            .pragma_update(None, "journal_mode", "MEMORY")
+            .map_err(sql_error)?;
         let transaction = connection.transaction().map_err(sql_error)?;
         transaction.execute_batch(SEED).map_err(sql_error)?;
         transaction.commit().map_err(sql_error)?;
@@ -56,15 +72,44 @@ mod tests {
         let owner = File::open(&directory).unwrap();
         let file = initialize(&owner, &directory).unwrap();
         let before = fs::read(&file).unwrap();
-        let connection = rusqlite::Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let mut query = connection.prepare("SELECT region, amount, quarter FROM demo_sales ORDER BY region, quarter").unwrap();
-        let rows = query.query_map([], |row| Ok((row.get::<_,String>(0)?, row.get::<_,f64>(1)?, row.get::<_,String>(2)?)))
-            .unwrap().collect::<Result<Vec<_>,_>>().unwrap();
-        assert_eq!(rows.iter().map(|(a,b,c)| (a.as_str(),*b,c.as_str())).collect::<Vec<_>>(), [
-            ("East",1200.0,"Q1"),("East",950.0,"Q2"),("North",800.0,"Q1"),("North",1100.0,"Q2"),
-            ("South",650.0,"Q1"),("South",900.0,"Q2"),("West",750.0,"Q1"),("West",950.0,"Q2"),
-        ]);
-        assert_eq!(initialize(&owner, &directory).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let connection = rusqlite::Connection::open_with_flags(
+            &file,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut query = connection
+            .prepare("SELECT region, amount, quarter FROM demo_sales ORDER BY region, quarter")
+            .unwrap();
+        let rows = query
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, f64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|(a, b, c)| (a.as_str(), *b, c.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("East", 1200.0, "Q1"),
+                ("East", 950.0, "Q2"),
+                ("North", 800.0, "Q1"),
+                ("North", 1100.0, "Q2"),
+                ("South", 650.0, "Q1"),
+                ("South", 900.0, "Q2"),
+                ("West", 750.0, "Q1"),
+                ("West", 950.0, "Q2"),
+            ]
+        );
+        assert_eq!(
+            initialize(&owner, &directory).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
         assert_eq!(fs::read(file).unwrap(), before);
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
     }

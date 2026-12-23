@@ -1,118 +1,149 @@
-//! Explicitly requested inventory of an already approved directory. No HOME
-//! discovery or custom-path resolution; no tool dispatch, bodies or writes.
-use rustix::fs::{openat, Dir, FileType, Mode, OFlags};
-use std::{collections::HashSet, fs::File, os::fd::BorrowedFd, os::unix::fs::MetadataExt};
+//! Bounded, summary-only inventory for the Native AI Skills settings panel.
+//! Skill body reads remain behind the Agent's explicit use-skill tool.
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum InventoryError { Unavailable, Limit }
+use datazen_ui_api::{AiSkillSource, AiSkillSummary, AiSkillsSettings};
+use std::path::PathBuf;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct SkillRow {
-    pub name: String,
-    pub selected: bool,
+#[cfg(any(feature = "native-settings-skill-inventory", target_os = "macos"))]
+pub(crate) fn begin(
+    settings: AiSkillsSettings,
+) -> Option<std::sync::mpsc::Receiver<Result<Vec<AiSkillSummary>, ()>>> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    begin_with_home(settings, home)
 }
 
-pub(crate) fn read(
-    directory: BorrowedFd<'_>,
-    selected: &HashSet<String>,
-) -> Result<Vec<SkillRow>, InventoryError> {
-    use InventoryError::*;
-    let mut rows = Vec::new();
-    let safe = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-    for (index, entry) in Dir::read_from(directory).map_err(|_| Unavailable)?.enumerate() {
-        if index >= 258 { return Err(Limit); }
-        let entry = entry.map_err(|_| Unavailable)?;
-        let id = entry.file_name();
-        if id.to_bytes().len() > 255 || matches!(id.to_bytes(), b"." | b"..") { continue; }
-        if entry.file_type() == FileType::Symlink { continue; }
-        let Ok(key) = id.to_str() else { continue; };
-        let child = match openat(directory, id, safe | OFlags::DIRECTORY, Mode::empty()) {
-            Ok(value) => value,
-            Err(rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) => continue,
-            Err(_) => return Err(Unavailable),
-        };
-        let fd = match openat(&child, "SKILL.md", safe, Mode::empty()) {
-            Ok(value) => value,
-            Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP) => continue,
-            Err(_) => return Err(Unavailable),
-        };
-        let f = File::from(fd);
-        let meta = f.metadata().map_err(|_| Unavailable)?;
-        if !meta.is_file() || meta.nlink() != 1 { continue; }
-        if let Some(name) = datazen::ai::skills::inventory_name(f, key) {
-            rows.push((key.to_owned(), SkillRow { name, selected: selected.contains(&format!("custom:{key}")) }));
+fn begin_with_home(
+    settings: AiSkillsSettings,
+    home: Option<PathBuf>,
+) -> Option<std::sync::mpsc::Receiver<Result<Vec<AiSkillSummary>, ()>>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            BUSY.store(false, Ordering::Release);
         }
     }
-    rows.sort_by(|a,b| a.0.cmp(&b.0));
-    Ok(rows.into_iter().map(|(_, row)| row).collect())
-}
-
-#[cfg(feature = "native-settings-skill-inventory")]
-pub(crate) fn begin(path: std::path::PathBuf) -> Option<std::sync::mpsc::Receiver<Result<Vec<String>, ()>>> {
-    use std::{os::fd::AsFd, sync::atomic::{AtomicBool, Ordering}};
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if BUSY.swap(true, Ordering::AcqRel) { return None; }
-    struct Slot;
-    impl Drop for Slot { fn drop(&mut self) { BUSY.store(false, Ordering::Release); } }
     let slot = Slot;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    std::thread::Builder::new().name("skill-inventory".into()).spawn(move || {
-        let slot = slot;
-        let found = crate::native_ai_context_selected_dir::open_exact(&path)
-            .ok_or(()).and_then(|root| read(root.as_fd(), &HashSet::new()).map_err(|_| ()))
-            .map(|rows| rows.into_iter().map(|row| row.name).collect());
-        drop(slot);
-        let _ = tx.send(found);
-    }).ok()?;
+    std::thread::Builder::new()
+        .name("skill-inventory".into())
+        .spawn(move || {
+            let _slot = slot;
+            let catalog_settings = datazen::ai::AiSkillsSettings {
+                enabled: settings.enabled,
+                custom_dir: settings.custom_dir,
+                auto_use: settings.auto_use,
+                selected: settings.selected,
+            };
+            let catalog =
+                datazen::ai::skills::SkillCatalog::from_settings_and_home(&catalog_settings, home);
+            let rows = catalog
+                .list_all()
+                .into_iter()
+                .map(|skill| AiSkillSummary {
+                    id: skill.id,
+                    name: skill.name,
+                    description: skill.description,
+                    source: match skill.source {
+                        datazen::ai::skills::SkillSource::User => AiSkillSource::User,
+                        datazen::ai::skills::SkillSource::Custom => AiSkillSource::Custom,
+                    },
+                    path: skill.path,
+                    version: skill.version,
+                })
+                .collect();
+            drop(_slot);
+            let _ = tx.send(Ok(rows));
+        })
+        .ok()?;
     Some(rx)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::{fd::AsFd, unix::fs::symlink}};
-    #[test]
-    fn approved_directory_only_no_body_or_decoy() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("approved");
-        fs::create_dir_all(root.join("one")).unwrap();
-        fs::write(root.join("one/SKILL.md"), b"---\nname: example\n---\n\xffsecret").unwrap();
-        let other = temp.path().join("outside");
-        fs::create_dir(&other).unwrap();
-        fs::write(other.join("SKILL.md"), "---\nname: outside\n---\n").unwrap();
-        symlink(&other, root.join("decoy")).unwrap();
-        let dir = File::open(root).unwrap();
-        assert_eq!(read(dir.as_fd(), &HashSet::from(["custom:one".into()])),
-                   Ok(vec![SkillRow{name:"example".into(),selected:true}]));
-    }
+    use std::sync::Mutex;
+    use std::time::Duration;
 
-    #[cfg(feature = "native-settings-skill-inventory")]
-    #[test]
-    fn worker_returns_names_empty_or_denial_without_persisting_anything() {
-        use std::{os::unix::fs::DirBuilderExt, time::Duration};
-        let fixture = tempfile::tempdir().unwrap();
-        let root = fixture.path().canonicalize().unwrap().join("approved");
-        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
-        let lookup = |path| begin(path).unwrap().recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(lookup(root.clone()), Ok(vec![]));
-        fs::create_dir(root.join("sample")).unwrap();
-        let manifest = root.join("sample/SKILL.md");
-        let original = b"---\nname: example\n---\nsynthetic body";
-        fs::write(&manifest, original).unwrap();
-        assert_eq!(lookup(root.clone()), Ok(vec!["example".to_string()]));
-        assert_eq!(lookup(root.join("missing")), Err(()));
-        assert_eq!(fs::read(manifest).unwrap(), original);
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
-        assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 1);
-    }
+    // The production worker is intentionally single-flight. Keep these fixtures
+    // from racing each other for that slot under Rust's parallel test runner.
+    static INVENTORY_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    #[test]
-    fn scan_fails_closed_on_excess_candidates() {
-        let fixture = tempfile::tempdir().unwrap();
-        for i in 0..259 {
-            fs::create_dir(fixture.path().join(format!("not-a-skill-{i}"))).unwrap();
+    fn settings(custom_dir: Option<String>) -> AiSkillsSettings {
+        AiSkillsSettings {
+            enabled: true,
+            custom_dir,
+            auto_use: false,
+            selected: vec!["user:from-home".into()],
         }
-        let dir = File::open(fixture.path()).unwrap();
-        assert_eq!(read(dir.as_fd(), &HashSet::new()), Err(InventoryError::Limit));
+    }
+
+    #[test]
+    fn inventory_returns_only_safe_summaries_from_enabled_roots() {
+        let _guard = INVENTORY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let user_skill = home.join(".agents/skills/from-home");
+        let custom = temp.path().join("custom");
+        let custom_skill = custom.join("from-custom");
+        std::fs::create_dir_all(&user_skill).unwrap();
+        std::fs::create_dir_all(&custom_skill).unwrap();
+        std::fs::write(
+            user_skill.join("SKILL.md"),
+            "---\nname: User-Skill\ndescription: Synthetic user skill\n---\nprivate body marker\n",
+        )
+        .unwrap();
+        std::fs::write(
+            custom_skill.join("SKILL.md"),
+            "---\nname: Custom-Skill\n---\nprivate custom body marker\n",
+        )
+        .unwrap();
+
+        let receiver = begin_with_home(
+            settings(Some(custom.to_string_lossy().into_owned())),
+            Some(home),
+        )
+        .unwrap();
+        let rows = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        let user = rows.iter().find(|row| row.id == "user:from-home").unwrap();
+        assert_eq!(user.source, AiSkillSource::User);
+        let custom = rows
+            .iter()
+            .find(|row| row.id == "custom:from-custom")
+            .unwrap();
+        assert_eq!(custom.source, AiSkillSource::Custom);
+        let serialized = serde_json::to_string(&rows).unwrap();
+        assert!(!serialized.contains("private body marker"));
+        assert!(!serialized.contains(temp.path().to_string_lossy().as_ref()));
+    }
+
+    #[test]
+    fn disabled_inventory_does_not_discover_user_skills() {
+        let _guard = INVENTORY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("home/.agents/skills");
+        std::fs::create_dir_all(root.join("hidden")).unwrap();
+        std::fs::write(root.join("hidden/SKILL.md"), "---\nname: Hidden\n---\n").unwrap();
+        let mut disabled = settings(None);
+        disabled.enabled = false;
+
+        let receiver = begin_with_home(disabled, Some(temp.path().join("home"))).unwrap();
+        assert!(receiver
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap()
+            .is_empty());
     }
 }

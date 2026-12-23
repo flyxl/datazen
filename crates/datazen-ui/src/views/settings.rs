@@ -21,7 +21,10 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 // The windows/settings/ai subtree port (T015: AiContextSettings). One mod
 // line per ported React file; the ai/ directory mirrors the React layout.
 pub mod ai;
-#[cfg(any(test, all(target_os = "linux", feature = "native-settings-locale-render-witness")))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", feature = "native-settings-locale-render-witness")
+))]
 mod view_locale;
 #[cfg(test)]
 mod view_locale_test;
@@ -34,11 +37,14 @@ pub mod ai_tool_bridge_section;
 // T222: the appearance section (color scheme, theme packs).
 pub mod appearance_section;
 // T244: the history-data cleanup section.
-pub mod data_cleanup_section;
-pub(crate) mod native_time_display_live;
 mod data_browsing_live;
-mod startup_diagnostics_live;
+pub mod data_cleanup_section;
+mod editor_keymap_live;
 mod editor_syntax_live;
+pub(crate) mod native_data_browsing_settings;
+pub(crate) mod native_time_display_live;
+mod native_update_section;
+mod startup_diagnostics_live;
 // T265: the driver settings section (per-driver blocks over the
 // generated entries seam).
 pub mod driver_settings_section;
@@ -47,15 +53,18 @@ pub mod driver_settings_section;
 pub mod json_schema_settings_form;
 // T285: the install-language-pack dialog (pick → review → install).
 pub mod install_language_pack_dialog;
+pub mod manual_update_section;
 // T321: the language-packs card (the installed list, install/remove,
 // the active pack's English-fallback-first removal).
+mod mcp_client_inventory_live;
+pub(crate) mod mcp_client_live;
 /// `windows/settings/McpClientSection.tsx` (T336, split): the MCP
 /// client administration surface — the saved stdio server configs
 /// (add/edit/delete/enable), the per-server connect/reconnect actions
 /// with their error strips, and the runtime connected list with its
 /// expandable tool inventories.
 pub mod mcp_client_section;
-mod mcp_client_inventory_live;
+pub(crate) mod mcp_server_live;
 pub(crate) mod mcp_stdio_editor;
 /// `windows/settings/MemorySection.tsx` (T360, split): the AI memory
 /// administration surface — the settings card (the first-use privacy
@@ -66,6 +75,7 @@ pub mod memory_section;
 /// merge plan and the settings-draft rules (split for the file-size
 /// rule).
 pub mod memory_section_state;
+pub(crate) mod native_appearance_live;
 
 /// `windows/settings/McpSettingsSection.tsx` (T348, split): the MCP
 /// host service's administration surface — the stdio toggle, the HTTP
@@ -78,6 +88,8 @@ pub mod mcp_settings_section;
 /// for the file-size rule; T557 absorbs the carry).
 pub mod mcp_settings_section_state;
 
+pub(crate) mod installed_language_packs_live;
+pub mod language_packs_card;
 /// T336's state half: the view-models, the env converters, the form
 /// draft and the section state machine (split for the file-size rule).
 pub mod mcp_client_section_state;
@@ -87,15 +99,13 @@ pub mod mcp_client_section_state;
 /// confirm).
 pub mod prompt_settings_section;
 pub(crate) mod prompts_live;
-pub mod language_packs_card;
-pub(crate) mod installed_language_packs_live;
 // T381: the "?" help hint (hover/focus tooltip with the 120ms close
 // grace and the focus-retention rule).
-pub mod setting_hint;
 pub(super) mod behavior_live;
+pub mod setting_hint;
 // T417: the SQL snippet add/edit/duplicate dialog.
-pub mod snippet_edit_dialog;
 pub(super) mod snippet_add_live;
+pub mod snippet_edit_dialog;
 // T426: the SQL snippets card (the custom list, the builtin list,
 // the export/import row) over the T417 dialog + the confirm hook.
 pub mod sql_snippets_card;
@@ -158,10 +168,17 @@ fn owns_native_log_level(state: &AppState) -> bool {
         && matches!(state.settings_content.native_logging_route, Some(Ok(_)))
 }
 
-fn toggle_native_log_level_select(state: &mut AppState, which: settings_content_state::SettingsSelect) {
+fn toggle_native_log_level_select(
+    state: &mut AppState,
+    which: settings_content_state::SettingsSelect,
+) {
     use settings_content_state::SettingsSelect;
-    if owns_native_log_level(state) && which == SettingsSelect::LogLevel
-        && state.settings_content.open_select.is_none_or(|open| open == SettingsSelect::LogLevel)
+    if owns_native_log_level(state)
+        && which == SettingsSelect::LogLevel
+        && state
+            .settings_content
+            .open_select
+            .is_none_or(|open| open == SettingsSelect::LogLevel)
     {
         state.settings_content.toggle_select(which);
     }
@@ -169,24 +186,108 @@ fn toggle_native_log_level_select(state: &mut AppState, which: settings_content_
 
 fn close_native_log_level_select(state: &mut AppState) {
     use settings_content_state::SettingsSelect;
-    if owns_native_log_level(state) && state.settings_content.open_select == Some(SettingsSelect::LogLevel) {
+    if owns_native_log_level(state)
+        && state.settings_content.open_select == Some(SettingsSelect::LogLevel)
+    {
         state.settings_content.close_select();
     }
 }
 
-fn choose_native_log_level(state: &mut AppState, field: settings_content_state::SettingsField) {
-    use settings_content_state::{SettingsField, SettingsSelect};
-    let SettingsField::LogLevel(value) = field else { return; };
-    if !owns_native_log_level(state) || state.settings_content.open_select != Some(SettingsSelect::LogLevel) {
+fn save_native_log_path(state: &mut AppState, value: String) {
+    if !owns_native_log_level(state)
+        || !matches!(state.settings_content.native_log_path_route, Some(Ok(_)))
+    {
         return;
     }
-    state.settings_content.close_select();
-    if let Some(level) = datazen_ui_api::types::LogLevel::from_wire(&value) {
-        state.settings_content.native_log_level_error = state.desktop.set_native_log_level(level).err();
-        if state.settings_content.native_log_level_error.is_none() {
-            state.settings_content.native_logging_route = Some(Ok(level));
+    let error = state.desktop.set_native_log_path(&value).err();
+    state.settings_content.native_log_path_error = error.as_ref().map(|_| ());
+    if error.is_none() {
+        state.settings_content.mirror.log_path = value.clone();
+        if let Some(Ok(path)) = state.settings_content.native_log_path_route.as_mut() {
+            path.configured = value;
         }
     }
+}
+
+fn save_native_logging_field(state: &mut AppState, field: settings_content_state::SettingsField) {
+    use settings_content_state::{SettingsField, SettingsSelect};
+    match field {
+        SettingsField::LogPath(value) => save_native_log_path(state, value),
+        SettingsField::LogLevel(value) => {
+            if !owns_native_log_level(state)
+                || state.settings_content.open_select != Some(SettingsSelect::LogLevel)
+            {
+                return;
+            }
+            state.settings_content.close_select();
+            if let Some(level) = datazen_ui_api::types::LogLevel::from_wire(&value) {
+                state.settings_content.native_log_level_error =
+                    state.desktop.set_native_log_level(level).err();
+                if state.settings_content.native_log_level_error.is_none() {
+                    state.settings_content.native_logging_route = Some(Ok(level));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn open_native_log_directory(state: &mut AppState) {
+    if !owns_native_log_level(state) {
+        return;
+    }
+    state.settings_content.native_log_directory_error =
+        state.desktop.open_native_log_directory().err().map(|_| ());
+}
+
+fn browse_native_log_path(state: &mut AppState, tx: &mut rune::Tx) {
+    if !owns_native_log_level(state)
+        || !matches!(state.settings_content.native_log_path_route, Some(Ok(_)))
+    {
+        return;
+    }
+    let initial = state
+        .settings_content
+        .native_log_path_route
+        .as_ref()
+        .and_then(|route| route.as_ref().ok())
+        .map(|path| {
+            if path.configured.is_empty() {
+                path.default.clone()
+            } else {
+                path.configured.clone()
+            }
+        });
+    tx.open_folder(
+        rune::FileDialogOptions {
+            title: t("settings.logPath").to_owned(),
+            directory: initial.map(std::path::PathBuf::from),
+            ..Default::default()
+        },
+        move |state: &mut AppState, result, tx| {
+            if owns_native_log_level(state)
+                && matches!(state.settings_content.native_log_path_route, Some(Ok(_)))
+            {
+                match result {
+                    Ok(Some(path)) => match path.into_os_string().into_string() {
+                        Ok(value) => {
+                            save_native_log_path(state, value.clone());
+                            if state.settings_content.native_log_path_error.is_none() {
+                                state.settings_content.log_path_edit = rune::TextEdit::new(value);
+                            }
+                        }
+                        Err(_) => state.settings_content.native_log_path_error = Some(()),
+                    },
+                    Ok(None) => {}
+                    Err(_) => state.settings_content.native_log_path_error = Some(()),
+                }
+            }
+            tx.return_focus(
+                "settings-log-path-browse",
+                tx.by_keys() || tx.focus_visible(),
+            );
+        },
+    );
 }
 
 /// A6: grouped settings navigation (2 groups, 12 sections) with deep-link
@@ -201,6 +302,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         dark,
         cfg!(target_os = "macos"),
     )
+    .log_path_edit(|state: &mut AppState| &mut state.settings_content.log_path_edit)
     .nav_space_target(|state: &mut AppState| &mut state.settings_content.nav_space_target)
     .on_select_section(|state: &mut AppState, section| state.set_settings_section(section));
     if active == "logging" {
@@ -211,20 +313,75 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             return match route {
                 Some(Err(())) => shell.native_logging_unavailable().build(),
                 Some(Ok(level)) => {
-                    let error = state.settings_content.native_log_level_error.as_ref().map(|_| {
-                        text(t("settings.nativeLogLevelSaveFailed").to_owned()).key("settings-log-level-error").role("status").wrap()
-                            .font(type_::LABEL).color(theme.text_secondary)
+                    let error = state
+                        .settings_content
+                        .native_log_level_error
+                        .as_ref()
+                        .map(|_| {
+                            text(t("settings.nativeLogLevelSaveFailed").to_owned())
+                                .key("settings-log-level-error")
+                                .role("status")
+                                .wrap()
+                                .font(type_::LABEL)
+                                .color(theme.text_secondary)
+                        });
+                    let path_error = state.settings_content.native_log_path_error.map(|_| {
+                        text(t("settings.nativeLogPathSaveFailed").to_owned())
+                            .key("settings-log-path-error")
+                            .role("status")
+                            .wrap()
+                            .font(type_::LABEL)
+                            .color(theme.text_secondary)
                     });
+                    let directory_error =
+                        state.settings_content.native_log_directory_error.map(|_| {
+                            text(t("settings.nativeLogDirectoryOpenFailed").to_owned())
+                                .key("settings-log-directory-error")
+                                .role("status")
+                                .wrap()
+                                .font(type_::LABEL)
+                                .color(theme.text_secondary)
+                        });
+                    let shell = shell.native_log_level(level, error);
+                    let shell = if state
+                        .settings_content
+                        .native_log_path_route
+                        .as_ref()
+                        .is_some_and(Result::is_ok)
+                    {
+                        let shell = shell
+                            .native_log_path(path_error, directory_error)
+                            .on_browse_log_path_tx(browse_native_log_path);
+                        if state.desktop.supports_native_log_directory() {
+                            shell.on_open_log_dir(open_native_log_directory)
+                        } else {
+                            shell
+                        }
+                    } else {
+                        shell
+                    };
                     shell
-                        .native_log_level(level, error)
                         .on_select_toggle(toggle_native_log_level_select)
                         .on_select_close(close_native_log_level_select)
-                        .on_update_field(choose_native_log_level)
+                        .on_update_field(save_native_logging_field)
                         .build()
                 }
                 None => shell.build(),
             };
         }
+    }
+    if active == "behavior" {
+        let content_state = native_behavior_content_state(state);
+        return settings_content::SettingsContent::new(
+            &content_state,
+            dark,
+            cfg!(target_os = "macos"),
+        )
+        .nav_space_target(|state: &mut AppState| &mut state.settings_content.nav_space_target)
+        .on_select_section(|state: &mut AppState, section| state.set_settings_section(section))
+        .on_update_field(save_native_behavior_field)
+        .data_cleanup_section(Some(behavior_live::retention_view(state, dark)))
+        .build();
     }
     if active == "general" {
         #[cfg(all(
@@ -238,7 +395,10 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             #[cfg(not(feature = "native-settings-locale-entry-witness"))]
             let (builtin, active) = (state.builtin_language(), active_pack.as_deref());
             #[cfg(feature = "native-settings-locale-entry-witness")]
-            let (builtin, active) = state.general_locale_entry.cached.as_ref()
+            let (builtin, active) = state
+                .general_locale_entry
+                .cached
+                .as_ref()
                 .map(|delivery| (delivery.builtin, delivery.custom.as_deref()))
                 .unwrap_or_else(|| (state.builtin_language(), None));
             let witness = view_locale::ViewLocale {
@@ -262,16 +422,20 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
                     state.save_builtin_language(&code);
                 }
             })
-            .language_packs_card(state.installed_language_packs.as_ref()
-                .filter(|result| !matches!(result,
-                    Err(datazen_ui_api::NativeInstalledLanguagePacksError::Unsupported)))
-                .map(|_| installed_language_packs_live::view(state, theme, dark, layer)))
-            .general_footer(
-                col()
-                    .gap(12.0)
-                    .child(settings_error_row(state, theme))
-                    .child(favorites_section(state, theme, dark)),
+            .language_packs_card(
+                state
+                    .installed_language_packs
+                    .as_ref()
+                    .filter(|result| {
+                        !matches!(
+                            result,
+                            Err(datazen_ui_api::NativeInstalledLanguagePacksError::Unsupported)
+                        )
+                    })
+                    .map(|_| installed_language_packs_live::view(state, theme, dark, layer)),
             )
+            .update_section(Some(native_update_section::view(dark, layer)))
+            .general_footer(settings_error_row(state, theme))
             .build()
     } else {
         shell
@@ -280,38 +444,131 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
     }
 }
 
-fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &str, layer: &mut Vec<El>) -> El {
+fn native_behavior_content_state(state: &AppState) -> settings_content_state::SettingsContentState {
+    let mut content = state.settings_content.clone();
+    content.mirror.confirm_on_delete = state
+        .desktop
+        .read_native_confirm_row_delete()
+        .unwrap_or(true);
+    content.mirror.auto_commit = state.desktop.read_native_auto_commit().unwrap_or(true);
+    content.mirror.safe_mode = state.desktop.read_native_safe_mode().unwrap_or(true);
+    content.mirror.confirm_dangerous_execution = state
+        .desktop
+        .read_native_confirm_dangerous_execution()
+        .unwrap_or(true);
+    content
+}
+
+fn save_native_behavior_field(state: &mut AppState, field: settings_content_state::SettingsField) {
+    use settings_content_state::SettingsField;
+
+    if state.active != Section::Settings || state.settings_section() != "behavior" {
+        return;
+    }
+    let result = match &field {
+        SettingsField::ConfirmOnDelete(enabled) => {
+            state.desktop.write_native_confirm_row_delete(*enabled)
+        }
+        SettingsField::AutoCommit(enabled) => state.desktop.write_native_auto_commit(*enabled),
+        SettingsField::SafeMode(enabled) => state.desktop.write_native_safe_mode(*enabled),
+        SettingsField::ConfirmDangerousExecution(enabled) => state
+            .desktop
+            .write_native_confirm_dangerous_execution(*enabled),
+        _ => return,
+    };
+    if result.is_ok() {
+        state.settings_content.apply_field(&field);
+    }
+    state.settings_error = result.err();
+}
+
+fn settings_content(
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    active: &str,
+    layer: &mut Vec<El>,
+) -> El {
     let body = match active {
-        "appearance" => appearance_section(state, dark),
+        "appearance" => native_appearance_live::view(state, dark),
         "dataBrowsing" => data_browsing_live::view(state, theme, dark),
         "editor" => editor_section(state, theme, dark),
         "behavior" => behavior_live::view(state, dark),
         "logging" => placeholder_section("logging", t("settings.logging"), theme),
-        "ai" if state.desktop.supports_native_ai_profiles() => native_ai_profiles::view(state, dark, layer),
+        "ai" if state.desktop.supports_native_ai_profiles() => {
+            native_ai_profiles::view(state, dark, layer)
+        }
         "ai" => placeholder_section("ai", t("common.aiAssistant"), theme),
         "prompts" => prompts_live::view(state, dark),
         "mcpServer" if state.desktop.supports_native_mcp_stdio() => col()
-            .key("settings-section-mcpServer").w_full().gap(12.0)
+            .key("settings-section-mcpServer")
+            .w_full()
+            .gap(12.0)
             .child(section_title(t("settings.mcp.title"), theme))
-            .child(text(t("settings.nativeMcpLaunch")).color(theme.text).w_full().wrap())
-            .child(text("datazen-native --mcp-server").key("native-mcp-command").color(theme.text).w_full().wrap())
-            .child(text(t("settings.nativeMcpConsent")).color(theme.text_secondary).w_full().wrap())
+            .child(
+                text(t("settings.nativeMcpLaunch"))
+                    .color(theme.text)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                text("datazen-native --mcp-server")
+                    .key("native-mcp-command")
+                    .color(theme.text)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                text(t("settings.nativeMcpConsent"))
+                    .color(theme.text_secondary)
+                    .w_full()
+                    .wrap(),
+            )
             .child(mcp_launch_controls(state, theme, dark))
-            .child(text("datazen-native --enable-mcp-server").key("native-mcp-enable-command").color(theme.text).w_full().wrap())
-            .child(text("datazen-native --disable-mcp-server").key("native-mcp-disable-command").color(theme.text).w_full().wrap())
-            .child(text(t("settings.nativeMcpScope")).color(theme.text_secondary).w_full().wrap()),
-        "mcpServer" => col().key("settings-section-mcpServer").w_full().gap(12.0)
+            .child(
+                text("datazen-native --enable-mcp-server")
+                    .key("native-mcp-enable-command")
+                    .color(theme.text)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                text("datazen-native --disable-mcp-server")
+                    .key("native-mcp-disable-command")
+                    .color(theme.text)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                text(t("settings.nativeMcpScope"))
+                    .color(theme.text_secondary)
+                    .w_full()
+                    .wrap(),
+            ),
+        "mcpServer" if state.desktop.supports_native_mcp_server_settings() => {
+            mcp_server_live::view(state, dark, layer)
+        }
+        "mcpServer" => col()
+            .key("settings-section-mcpServer")
+            .w_full()
+            .gap(12.0)
             .child(section_title(t("settings.mcp.title"), theme))
-            .child(text(t("settings.nativeMcpUnavailable")).color(theme.text_secondary).w_full().wrap()),
-        "mcpClient" => mcp_client_inventory_live::view(state, theme, dark),
-        "tunnels" if state.desktop.supports_native_saved_tunnels() => tunnels_live::view(state, dark, layer),
+            .child(
+                text(t("settings.nativeMcpUnavailable"))
+                    .color(theme.text_secondary)
+                    .w_full()
+                    .wrap(),
+            ),
+        "mcpClient" => mcp_client_live::view(state, theme, dark),
+        "tunnels" if state.desktop.supports_native_saved_tunnels() => {
+            tunnels_live::view(state, dark, layer)
+        }
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
         // Runtime contributions are distinct from workspace app management.
-        "extensions" => col().key("settings-section-extensions").w_full().child(
-            driver_settings_section::native_capabilities(
-                &state.desktop.native_driver_settings_contributions(), dark,
-            ),
-        ),
+        "extensions" => col()
+            .key("settings-section-extensions")
+            .w_full()
+            .child(driver_settings_section::native_settings(state, dark, layer)),
         _ => placeholder_section(active, t("settings.title"), theme),
     };
     col()
@@ -319,48 +576,6 @@ fn settings_content(state: &AppState, theme: tok::Theme, dark: bool, active: &st
         .w_full()
         .gap(12.0)
         .child(body)
-}
-
-const NATIVE_SCHEME_LISTBOX: usize = 0;
-
-fn owns_appearance_settings(state: &AppState) -> bool {
-    state.active == Section::Settings && state.settings_section() == "appearance"
-}
-
-fn set_native_appearance_listbox(state: &mut AppState, open: Option<usize>) {
-    if owns_appearance_settings(state) && open.is_none_or(|slot| slot == NATIVE_SCHEME_LISTBOX) {
-        state.appearance_select = open;
-    }
-}
-
-fn choose_native_scheme(state: &mut AppState, mode: appearance_section::ThemeMode) {
-    if owns_appearance_settings(state) && state.appearance_select == Some(NATIVE_SCHEME_LISTBOX) {
-        state.appearance_select = None;
-        state.save_theme_mode(mode);
-    }
-}
-
-fn appearance_section(state: &AppState, dark: bool) -> El {
-    use appearance_section::{AppearanceSection, ThemeMode, ThemePreference};
-
-    let preference = ThemePreference { mode: state.theme_mode(), pack_id: None };
-    let mut overlays = Vec::new();
-    let section = AppearanceSection::new(&preference, &[])
-        .supported_modes(&ThemeMode::MODES)
-        .show_theme_packs(false)
-        .error(state.appearance_error.as_deref())
-        .on_mode_change(choose_native_scheme)
-        .listbox(
-            |state| state.appearance_select,
-            set_native_appearance_listbox,
-        )
-        .build(state, dark, &mut overlays);
-
-    col()
-        .key("settings-section-appearance")
-        .w_full()
-        .child(section)
-        .children(overlays)
 }
 
 fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
@@ -394,27 +609,51 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .gap(20.0)
         .child(heading)
         .child(font_size)
-        .child(editor_syntax_live::font_family_row(state, &k, &mut overlays))
-        .children(soft_wrap)
+        .child(editor_syntax_live::font_family_row(
+            state,
+            &k,
+            &mut overlays,
+        ))
         .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
-        .child(editor_syntax_live::completion_quote_policy_row(state, &k, &mut overlays))
+        .child(editor_syntax_live::completion_quote_policy_row(
+            state,
+            &k,
+            &mut overlays,
+        ))
+        .child(editor_syntax_live::completion_include_table_prefix_row(
+            state,
+            &k,
+            &mut overlays,
+        ))
         .children(state.desktop.native_fk_prediction().map(|preference| {
-            settings_ui::toggle_row(&k, &mut overlays, settings_ui::ToggleRow {
-                key: "settings-toggle-enableFkPrediction".into(),
-                label: t("settings.enableFkPrediction"),
-                hint: Some(t("settings.enableFkPredictionHint")),
-                checked: preference.enabled,
-                disabled: false,
-            }, std::rc::Rc::new(move |state: &mut AppState, enabled| {
-                if state.active == Section::Settings && state.settings_section() == "editor" {
-                    state.settings_error = state.save_fk_prediction(preference, enabled).err();
-                }
-            }))
+            settings_ui::toggle_row(
+                &k,
+                &mut overlays,
+                settings_ui::ToggleRow {
+                    key: "settings-toggle-enableFkPrediction".into(),
+                    label: t("settings.enableFkPrediction"),
+                    hint: Some(t("settings.enableFkPredictionHint")),
+                    checked: preference.enabled,
+                    disabled: false,
+                },
+                std::rc::Rc::new(move |state: &mut AppState, enabled| {
+                    if state.active == Section::Settings && state.settings_section() == "editor" {
+                        state.settings_error = state.save_fk_prediction(preference, enabled).err();
+                    }
+                }),
+            )
         }))
-        .children(editor_syntax_live::execute_shortcut_card(state, &k, &mut overlays))
-        .children(state.settings_error.as_ref().map(|_| settings_error_row(state, theme)))
+        .children(editor_keymap_live::view(state, &k, &mut overlays))
+        .children(
+            state
+                .settings_error
+                .as_ref()
+                .map(|_| settings_error_row(state, theme)),
+        )
         // The custom list uses the native name/SQL store for Add, Edit and Delete.
         .child(snippet_add_live::section(state, &k))
+        // This Native-only preference follows every row shared with React.
+        .children(soft_wrap)
         .children(overlays)
 }
 
@@ -455,7 +694,6 @@ fn font_size_row(state: &AppState, dark: bool, k: &rune_kit::Kit, overlays: &mut
     )
 }
 
-
 fn section_title(label: &str, theme: tok::Theme) -> El {
     row()
         .w_full()
@@ -474,8 +712,8 @@ fn placeholder_section(id: &str, label: &str, theme: tok::Theme) -> El {
             text(format!("{label}设置在此 Rune 构建中尚不可用"))
                 .font(type_::LABEL)
                 .color(theme.text_secondary)
-            .w_full()
-            .wrap(),
+                .w_full()
+                .wrap(),
         )
 }
 
@@ -599,7 +837,11 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                         .center_y()
                         .radius(4.0)
                         .fill(theme.control_off)
-                        .child(text(t("filter.view.rename")).font(type_::LABEL).color(theme.text))
+                        .child(
+                            text(t("filter.view.rename"))
+                                .font(type_::LABEL)
+                                .color(theme.text),
+                        )
                         .on_press(move |state: &mut AppState| state.rename_favorite_row(index)),
                 )
                 .child(
@@ -648,7 +890,11 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
         .center_y()
         .radius(6.0)
         .fill(theme.control_off)
-        .child(text(t("backup.startBackup")).font(type_::LABEL).color(theme.text));
+        .child(
+            text(t("backup.startBackup"))
+                .font(type_::LABEL)
+                .color(theme.text),
+        );
     let start = start.on_press_tx(|state: &mut AppState, tx: &mut Tx| state.begin_backup_form(tx));
     let mut section = col()
         .key("backup-section")
@@ -667,7 +913,8 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                 .gap(8.0)
                 .center_y()
                 .children(state.backup_start_available().then_some(start))
-                .children(state.backup_job.is_some().then(|| row()
+                .children(state.backup_job.is_some().then(|| {
+                    row()
                         .key("backup-stop")
                         .h(24.0)
                         .px(8.0)
@@ -675,8 +922,10 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                         .radius(6.0)
                         .fill(theme.control_off)
                         .child(text(t("common.stop")).font(type_::LABEL).color(theme.text))
-                        .on_press(|state: &mut AppState| state.stop_backup())))
-                .children(state.backup_job.is_some().then(|| row()
+                        .on_press(|state: &mut AppState| state.stop_backup())
+                }))
+                .children(state.backup_job.is_some().then(|| {
+                    row()
                         .key("backup-refresh")
                         .h(24.0)
                         .px(8.0)
@@ -684,11 +933,16 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                         .radius(6.0)
                         .fill(theme.control_off)
                         .child(text("Refresh").font(type_::LABEL).color(theme.text))
-                        .on_press(|state: &mut AppState| state.refresh_backup_progress()))),
+                        .on_press(|state: &mut AppState| state.refresh_backup_progress())
+                })),
         );
     if state.current_backup_source().is_none() {
-        section = section.child(text(t("backup.unsupportedType")).key("backup-source-unavailable")
-            .font(type_::LABEL).color(theme.text_secondary));
+        section = section.child(
+            text(t("backup.unsupportedType"))
+                .key("backup-source-unavailable")
+                .font(type_::LABEL)
+                .color(theme.text_secondary),
+        );
     }
     if let Some(error) = &state.backup_error {
         section = section.child(
@@ -917,7 +1171,11 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .center_y()
                         .radius(6.0)
                         .fill(theme.control_off)
-                        .child(text(t("export.export")).font(type_::LABEL).color(theme.text))
+                        .child(
+                            text(t("export.export"))
+                                .font(type_::LABEL)
+                                .color(theme.text),
+                        )
                         .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
                             state.begin_export_form(tx)
                         }),
@@ -1014,11 +1272,10 @@ pub fn progress_panel(snapshot: &ProgressSnapshot, prefix: &str, theme: tok::The
     panel
 }
 
-
 fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    use crate::types::Section;
     use datazen_ui_api::NativeMcpLaunchPermission as P;
     use rune_kit::Button;
-    use crate::types::Section;
     let permission = state.native_mcp_launch_permission;
     let status = match permission {
         P::Disabled => "settings.nativeMcpDisabled",
@@ -1027,32 +1284,75 @@ fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         P::Invalid => "settings.nativeMcpInvalid",
     };
     let k = crate::ui::kit::kit(dark);
-    let mut controls = col().key("native-mcp-permission").w_full().gap(8.0)
-        .child(text(t(status)).key("native-mcp-permission-status").role("status")
-            .color(theme.text_secondary).w_full().wrap())
-        .child(Button::new(t("settings.nativeMcpRefresh")).build(&k).key("native-mcp-refresh")
-            .on_press(|state: &mut AppState| {
-                if state.active == Section::Settings && state.settings_section() == "mcpServer" {
-                    state.native_mcp_launch_permission = state.desktop.native_mcp_launch_permission();
-                    state.native_mcp_launch_saved = None;
-                }
-            }));
+    let mut controls = col()
+        .key("native-mcp-permission")
+        .w_full()
+        .gap(8.0)
+        .child(
+            text(t(status))
+                .key("native-mcp-permission-status")
+                .role("status")
+                .color(theme.text_secondary)
+                .w_full()
+                .wrap(),
+        )
+        .child(
+            Button::new(t("settings.nativeMcpRefresh"))
+                .build(&k)
+                .key("native-mcp-refresh")
+                .on_press(|state: &mut AppState| {
+                    if state.active == Section::Settings && state.settings_section() == "mcpServer"
+                    {
+                        state.native_mcp_launch_permission =
+                            state.desktop.native_mcp_launch_permission();
+                        state.native_mcp_launch_saved = None;
+                    }
+                }),
+        );
     if matches!(permission, P::Enabled | P::Disabled) {
         let enable = permission == P::Disabled;
-        controls = controls.child(Button::new(t(if enable { "settings.nativeMcpEnable" } else { "settings.nativeMcpDisable" }))
-            .build(&k).key(if enable { "native-mcp-enable" } else { "native-mcp-disable" })
+        controls = controls.child(
+            Button::new(t(if enable {
+                "settings.nativeMcpEnable"
+            } else {
+                "settings.nativeMcpDisable"
+            }))
+            .build(&k)
+            .key(if enable {
+                "native-mcp-enable"
+            } else {
+                "native-mcp-disable"
+            })
             .on_press(move |state: &mut AppState| {
-                if state.active != Section::Settings || state.settings_section() != "mcpServer"
-                    || state.native_mcp_launch_permission != permission { return; }
-                let saved = state.desktop.change_native_mcp_launch_permission(permission, enable);
+                if state.active != Section::Settings
+                    || state.settings_section() != "mcpServer"
+                    || state.native_mcp_launch_permission != permission
+                {
+                    return;
+                }
+                let saved = state
+                    .desktop
+                    .change_native_mcp_launch_permission(permission, enable);
                 let latest = state.desktop.native_mcp_launch_permission();
                 state.native_mcp_launch_permission = latest;
-                state.native_mcp_launch_saved = Some(saved && latest == if enable { P::Enabled } else { P::Disabled });
-            }));
+                state.native_mcp_launch_saved =
+                    Some(saved && latest == if enable { P::Enabled } else { P::Disabled });
+            }),
+        );
     }
     if let Some(saved) = state.native_mcp_launch_saved {
-        controls = controls.child(text(t(if saved { "settings.nativeMcpSaved" } else { "settings.nativeMcpSaveFailed" }))
-            .key("native-mcp-permission-outcome").role("status").color(theme.text_secondary).w_full().wrap());
+        controls = controls.child(
+            text(t(if saved {
+                "settings.nativeMcpSaved"
+            } else {
+                "settings.nativeMcpSaveFailed"
+            }))
+            .key("native-mcp-permission-outcome")
+            .role("status")
+            .color(theme.text_secondary)
+            .w_full()
+            .wrap(),
+        );
     }
     controls
 }

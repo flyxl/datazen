@@ -240,6 +240,74 @@ async function waitForSampleCard(timeout = 15000) {
   return card;
 }
 
+async function assertDialogGeometry(maxWidth: number, surface: string) {
+  const dialog = await $('[role="dialog"]');
+  const position = await dialog.getLocation();
+  const size = await dialog.getSize();
+  const viewport = await browser.execute(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  expect(size.width).toBeLessThanOrEqual(maxWidth + 1);
+  expect(position.x).toBeGreaterThanOrEqual(-1);
+  expect(position.y).toBeGreaterThanOrEqual(-1);
+  expect(position.x + size.width).toBeLessThanOrEqual(viewport.width + 1);
+  expect(position.y + size.height).toBeLessThanOrEqual(viewport.height + 1);
+  expect(Math.abs(position.x + size.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
+
+  const measured = await browser.execute(() => {
+    const rect = (element: Element | null) => {
+      if (!element) return null;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height];
+    };
+    const dialog = document.querySelector('[role="dialog"]');
+    return {
+      viewport: [window.innerWidth, window.innerHeight],
+      panel: rect(dialog),
+      actions: Array.from(dialog?.querySelectorAll('button') ?? []).map((button) => ({
+        testId: button.getAttribute('data-testid'),
+        rect: rect(button),
+      })),
+    };
+  });
+  console.log(
+    `[WAPP_LAYOUT] task=${surface} theme=light fixture=datazen.sample@1.0.0 ${JSON.stringify(measured)}`,
+  );
+
+  const buttons = await dialog.$$('button');
+  for (const button of buttons) {
+    const buttonPosition = await button.getLocation();
+    const buttonSize = await button.getSize();
+    expect(buttonPosition.x).toBeGreaterThanOrEqual(position.x - 1);
+    expect(buttonPosition.x + buttonSize.width).toBeLessThanOrEqual(position.x + size.width + 1);
+    expect(buttonPosition.y).toBeGreaterThanOrEqual(position.y - 1);
+    expect(buttonPosition.y + buttonSize.height).toBeLessThanOrEqual(position.y + size.height + 1);
+  }
+}
+
+async function assertDialogActionsOrdered(leftId: string, rightId: string) {
+  const left = await $(`[data-testid="${leftId}"]`);
+  const right = await $(`[data-testid="${rightId}"]`);
+  const leftPosition = await left.getLocation();
+  const leftSize = await left.getSize();
+  const rightPosition = await right.getLocation();
+  const rightSize = await right.getSize();
+  expect(leftPosition.x + leftSize.width).toBeLessThanOrEqual(rightPosition.x + 1);
+  expect(
+    Math.abs(leftPosition.y + leftSize.height / 2 - rightPosition.y - rightSize.height / 2),
+  ).toBeLessThanOrEqual(1);
+}
+
+async function activeTestId() {
+  return browser.execute(
+    () =>
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement.dataset.testid
+        : null) ?? null,
+  );
+}
+
 async function openSampleTabFromNavigator() {
   const item = await $(`[data-testid="workspace-nav-item"][data-page-key="${PAGE_KEY}"]`);
   await item.waitForDisplayed({ timeout: 10000 });
@@ -256,6 +324,8 @@ describe('UI extensions (sample extension + bridge + appearance)', () => {
     // Clean slate: drop any leftover install and theme selection.
     await browser.url('tauri://localhost');
     await browser.pause(1500);
+    const settings = await invokeBackend<PersistedSettings>('get_host_settings');
+    expect(settings.theme.mode).toBe('light');
     await removeSampleWappViaIpc();
     // remove_wapp deletes {wapps_dir}/{id} (incl. .storage.json); unlink
     // defensively so J2 probe assertions can only pass from this run's writes.
@@ -273,6 +343,41 @@ describe('UI extensions (sample extension + bridge + appearance)', () => {
       await expect(emptyState).toBeDisplayed(); // sanity: starts without our wapp
     }
 
+    const originalSize = await browser.getWindowSize();
+    for (const width of [960, 760]) {
+      await browser.setWindowSize(width, 640);
+      const installButton = await $('[data-testid="extension-install-button"]');
+      await installButton.click();
+      await $('[role="dialog"]').waitForDisplayed({ timeout: 10000 });
+      await assertDialogGeometry(576, `R74-select-${width}x640`);
+      await assertDialogActionsOrdered(
+        'extension-install-browse-zip',
+        'extension-install-browse-folder',
+      );
+      await browser.keys('Escape');
+      await browser.waitUntil(async () => !(await $('[role="dialog"]').isExisting()));
+      expect(await activeTestId()).toBe('extension-install-button');
+    }
+
+    // Exercise review cancellation at the narrower width before the real
+    // installation. No package is added until the explicit confirmation below.
+    await browser.setWindowSize(760, 640);
+    await $('[data-testid="extension-install-button"]').click();
+    await $('[role="dialog"]').waitForDisplayed({ timeout: 10000 });
+    await resetDialogQueue();
+    await injectDialogPath(FIXTURE_DIR);
+    await $('[data-testid="extension-install-browse-folder"]').click();
+    await $('[data-testid="extension-install-review"]').waitForDisplayed({ timeout: 15000 });
+    await assertDialogGeometry(576, 'R74-review-760x640');
+    await assertDialogActionsOrdered('extension-install-back', 'extension-install-confirm');
+    await browser.keys('Escape');
+    await browser.waitUntil(async () => !(await $('[role="dialog"]').isExisting()));
+    expect(await activeTestId()).toBe('extension-install-button');
+    expect(
+      (await invokeBackend<WappSummaryRow[]>('list_wapps')).some((row) => row.id === WAPP_ID),
+    ).toBe(false);
+
+    await browser.setWindowSize(originalSize.width, originalSize.height);
     await $('[data-testid="extension-install-button"]').click();
     const dialog = await $('[role="dialog"]');
     await dialog.waitForDisplayed({ timeout: 10000 });
@@ -616,6 +721,27 @@ describe('UI extensions (sample extension + bridge + appearance)', () => {
 
   it('J4-002: uninstalling asks for confirmation and removes the management card', async () => {
     await openWappsPage();
+    const originalSize = await browser.getWindowSize();
+    for (const width of [960, 760]) {
+      await browser.setWindowSize(width, 640);
+      const card = await waitForSampleCard();
+      const uninstall = await card.$('[data-testid="extension-uninstall"]');
+      await browser.execute(() => {
+        document.querySelector<HTMLElement>('[data-testid="extension-uninstall"]')?.focus();
+      });
+      await uninstall.click();
+      await $('[data-testid="confirm-dialog-ok"]').waitForDisplayed({ timeout: 10000 });
+      await assertDialogGeometry(512, `R75-confirm-${width}x640`);
+      await assertDialogActionsOrdered('confirm-dialog-cancel', 'confirm-dialog-ok');
+      await browser.keys('Escape');
+      await browser.waitUntil(async () => !(await $('[role="dialog"]').isExisting()));
+      expect(await activeTestId()).toBe('extension-uninstall');
+      expect(
+        (await invokeBackend<WappSummaryRow[]>('list_wapps')).some((row) => row.id === WAPP_ID),
+      ).toBe(true);
+    }
+
+    await browser.setWindowSize(originalSize.width, originalSize.height);
     const card = await waitForSampleCard();
     await (await card.$('[data-testid="extension-uninstall"]')).click();
 

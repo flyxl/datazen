@@ -34,8 +34,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
-use crate::ui::theme::colors;
 use crate::ui::kit::kit;
+use crate::ui::theme::colors;
 use crate::ui::toggle::Checkbox;
 use crate::views::schema_diff::schema_diff_object_identity::{
     schema_diff_object_identity_key, SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm,
@@ -84,14 +84,18 @@ pub fn display_object_identity(object: &SchemaDiffObjectIdentityVm) -> String {
         .as_ref()
         .map(|signature| format!("({signature})"))
         .unwrap_or_default();
-    let target = object.target_name.as_ref().map(|target_name| {
-        let prefix = object
-            .target_schema
-            .as_ref()
-            .map(|schema| format!("{schema}."))
-            .unwrap_or_default();
-        format!(" → {prefix}{target_name}")
-    }).unwrap_or_default();
+    let target = object
+        .target_name
+        .as_ref()
+        .map(|target_name| {
+            let prefix = object
+                .target_schema
+                .as_ref()
+                .map(|schema| format!("{schema}."))
+                .unwrap_or_default();
+            format!(" → {prefix}{target_name}")
+        })
+        .unwrap_or_default();
     format!("{name}{signature}{target}")
 }
 
@@ -215,10 +219,7 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
     }
 
     /// `onSelectAll(side, selected)`.
-    pub fn on_select_all(
-        mut self,
-        f: impl Fn(&mut S, PickerSide, bool) + 'static,
-    ) -> Self {
+    pub fn on_select_all(mut self, f: impl Fn(&mut S, PickerSide, bool) + 'static) -> Self {
         self.on_select_all = Some(Rc::new(f));
         self
     }
@@ -255,23 +256,30 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
             .border(1.0, k.c.border_base);
 
         // The header: the title + hint, the retry when any side failed.
-        let mut header = row().key("schema-diff-unified-object-picker-head")
+        let mut header = row()
+            .key("schema-diff-unified-object-picker-head")
             .w_full()
             .justify_between()
             .gap(8.0)
             .flex_wrap();
         header = header.child(
-            col().w(0.0).grow(1.0).min_w(0.0).gap(4.0).child(
-                text(t("schemaDiff.schemaObjects").to_owned())
-                    .font(tok::type_::LABEL)
-                    .color(k.c.text_base),
-            ).child(
-                text(t("schemaDiff.schemaObjectsHint").to_owned())
-                    .font(tok::type_::LABEL)
-                    .color(k.c.text_muted)
-                    .w_full()
-                    .wrap(),
-            ),
+            col()
+                .w(0.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(
+                    text(t("schemaDiff.schemaObjects").to_owned())
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_base),
+                )
+                .child(
+                    text(t("schemaDiff.schemaObjectsHint").to_owned())
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_muted)
+                        .w_full()
+                        .wrap(),
+                ),
         );
         if any_errors {
             let mut retry = Button::new(t("schemaDiff.objectRetry"))
@@ -296,8 +304,16 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                 .py(8.0)
                 .radius(6.0)
                 .border(1.0, k.c.warning.fg)
-                .child(text(t("schemaDiff.crossDialectNote").to_owned()).font(tok::type_::LABEL).color(k.c.text_muted))
-                .child(text(t("schemaDiff.crossDialectObjectNote").to_owned()).font(tok::type_::LABEL).color(k.c.text_muted));
+                .child(
+                    text(t("schemaDiff.crossDialectNote").to_owned())
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_muted),
+                )
+                .child(
+                    text(t("schemaDiff.crossDialectObjectNote").to_owned())
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_muted),
+                );
             if has_selected {
                 let mut clear = Button::new(t("schemaDiff.clearObjectSelections"))
                     .variant(ButtonVariant::Ghost)
@@ -332,8 +348,10 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
         }
 
         let grid = if self.stacked { col() } else { row() };
-        let mut grid = grid.key("schema-diff-unified-object-picker-grid")
-            .w_full().gap(12.0);
+        let mut grid = grid
+            .key("schema-diff-unified-object-picker-grid")
+            .w_full()
+            .gap(12.0);
         grid = grid.child(self.build_side(&k, PickerSide::Source));
         grid = grid.child(self.build_side(&k, PickerSide::Target));
         section.child(grid)
@@ -341,16 +359,33 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
 
     fn build_side(&self, k: &Kit, side: PickerSide) -> El {
         let (objects, selected, errors) = match side {
-            PickerSide::Source => (self.source_objects, self.selected_source_keys, self.source_errors),
-            PickerSide::Target => (self.target_objects, self.selected_target_keys, self.target_errors),
+            PickerSide::Source => (
+                self.source_objects,
+                self.selected_source_keys,
+                self.source_errors,
+            ),
+            PickerSide::Target => (
+                self.target_objects,
+                self.selected_target_keys,
+                self.target_errors,
+            ),
         };
         let selected_set: std::collections::BTreeSet<&str> =
             selected.iter().map(String::as_str).collect();
-        let side_index = match side { PickerSide::Source => 0, PickerSide::Target => 1 };
+        let side_index = match side {
+            PickerSide::Source => 0,
+            PickerSide::Target => 1,
+        };
 
-        let column = col().key(format!("schema-diff-object-side-{}", side.as_str()))
-            .min_w(0.0).gap(6.0);
-        let mut column = if self.stacked { column.w_full() } else { column.w(0.0).grow(1.0) };
+        let column = col()
+            .key(format!("schema-diff-object-side-{}", side.as_str()))
+            .min_w(0.0)
+            .gap(6.0);
+        let mut column = if self.stacked {
+            column.w_full()
+        } else {
+            column.w(0.0).grow(1.0)
+        };
 
         // The side's selection-count + select-all/none row.
         let count_text = t("schemaDiff.objectSideSelectionCount")
@@ -358,8 +393,14 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
             .replace("{total}", &objects.len().to_string());
         let mut controls = row().gap(8.0);
         let (all_key, all_label) = match side {
-            PickerSide::Source => ("schema-diff-object-select-all-source", t("schemaDiff.objectSelectAllSource")),
-            PickerSide::Target => ("schema-diff-object-select-all-target", t("schemaDiff.objectSelectAllTarget")),
+            PickerSide::Source => (
+                "schema-diff-object-select-all-source",
+                t("schemaDiff.objectSelectAllSource"),
+            ),
+            PickerSide::Target => (
+                "schema-diff-object-select-all-target",
+                t("schemaDiff.objectSelectAllTarget"),
+            ),
         };
         let mut select_all = Button::new(all_label)
             .variant(ButtonVariant::Ghost)
@@ -372,8 +413,14 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
         }
         controls = controls.child(select_all.build(k).key(all_key));
         let (none_key, none_label) = match side {
-            PickerSide::Source => ("schema-diff-object-select-none-source", t("schemaDiff.objectSelectNoneSource")),
-            PickerSide::Target => ("schema-diff-object-select-none-target", t("schemaDiff.objectSelectNoneTarget")),
+            PickerSide::Source => (
+                "schema-diff-object-select-none-source",
+                t("schemaDiff.objectSelectNoneSource"),
+            ),
+            PickerSide::Target => (
+                "schema-diff-object-select-none-target",
+                t("schemaDiff.objectSelectNoneTarget"),
+            ),
         };
         let mut select_none = Button::new(none_label)
             .variant(ButtonVariant::Ghost)
@@ -381,16 +428,22 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
         if let Some(on_select_all) = &self.on_select_all {
             let on_select_all = Rc::clone(on_select_all);
             let side_value = side;
-            select_none = select_none.on_press(move |s: &mut S| on_select_all(s, side_value, false));
+            select_none =
+                select_none.on_press(move |s: &mut S| on_select_all(s, side_value, false));
         }
         controls = controls.child(select_none.build(k).key(none_key));
 
         column = column.child(
-            row().key(format!("schema-diff-object-side-head-{}", side.as_str()))
+            row()
+                .key(format!("schema-diff-object-side-head-{}", side.as_str()))
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(text(count_text).font(tok::type_::LABEL).color(k.c.text_muted))
+                .child(
+                    text(count_text)
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_muted),
+                )
                 .child(controls),
         );
 
@@ -411,8 +464,10 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
             list = list.fill(k.c.surface_base).border(1.0, k.c.border_base);
         }
         for kind in OBJECT_KINDS {
-            let rows: Vec<&SchemaDiffObjectIdentityVm> =
-                objects.iter().filter(|object| object.kind == kind).collect();
+            let rows: Vec<&SchemaDiffObjectIdentityVm> = objects
+                .iter()
+                .filter(|object| object.kind == kind)
+                .collect();
             let error = error_for(errors, kind);
             if rows.is_empty() && error.is_none() {
                 continue;
@@ -422,17 +477,41 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                 (kind == SchemaDiffObjectKindVm::View) ^ overrides.contains(&(side, kind))
             });
             let label = t(&kind.label_key()).to_owned();
-            let mut header = row().w_full().gap(8.0).center_y().px(8.0).py(6.0)
+            let mut header = row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .px(8.0)
+                .py(6.0)
                 .child(
-                    icon(if expanded { &ICON_CHEVRON_DOWN } else { &ICON_CHEVRON_RIGHT }, 12.0)
-                        .color(k.c.text_muted).a11y_hidden(),
+                    icon(
+                        if expanded {
+                            &ICON_CHEVRON_DOWN
+                        } else {
+                            &ICON_CHEVRON_RIGHT
+                        },
+                        12.0,
+                    )
+                    .color(k.c.text_muted)
+                    .a11y_hidden(),
                 )
-                .child(text(label.clone()).font(tok::type_::LABEL).color(k.c.text_base))
-                .child(text(rows.len().to_string()).font(tok::type_::LABEL).color(k.c.text_muted));
+                .child(
+                    text(label.clone())
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_base),
+                )
+                .child(
+                    text(rows.len().to_string())
+                        .font(tok::type_::LABEL)
+                        .color(k.c.text_muted),
+                );
             if let Some(toggle) = &self.on_toggle_kind {
                 let toggle = Rc::clone(toggle);
                 header = header
-                    .key(format!("schema-diff-object-kind-toggle-{}-{kind_id}", side.as_str()))
+                    .key(format!(
+                        "schema-diff-object-kind-toggle-{}-{kind_id}",
+                        side.as_str()
+                    ))
                     .role("button")
                     .focusable(true)
                     .label(label)
@@ -440,7 +519,10 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                     .on_press(move |state: &mut S| toggle(state, side, kind));
             }
             let mut block = col()
-                .key(format!("schema-diff-object-kind-{}-{kind_id}", side.as_str()))
+                .key(format!(
+                    "schema-diff-object-kind-{}-{kind_id}",
+                    side.as_str()
+                ))
                 .w_full()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                 .child(header);
@@ -453,7 +535,10 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                     text(t("schemaDiff.objectLoadFailed").replace("{error}", error))
                         .font(tok::type_::LABEL)
                         .color(k.c.danger.fg)
-                        .key(format!("schema-diff-object-error-{}-{kind_id}", side.as_str())),
+                        .key(format!(
+                            "schema-diff-object-error-{}-{kind_id}",
+                            side.as_str()
+                        )),
                 );
             } else if rows.is_empty() {
                 block = block.child(
@@ -482,11 +567,19 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                         });
                     }
                     rows_list = rows_list.child(
-                        row().w_full().gap(8.0).center_y().px(8.0).py(4.0)
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .px(8.0)
+                            .py(4.0)
                             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
-                            .child(checkbox.build(k).label(format!("{}: {label}", t(side.label_key()))))
+                            .child(
+                                checkbox
+                                    .build(k)
+                                    .label(format!("{}: {label}", t(side.label_key()))),
+                            )
                             .child(text(label).font(k.ty.mono).color(k.c.text_muted)),
-
                     );
                 }
                 block = block.child(rows_list);

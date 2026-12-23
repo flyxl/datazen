@@ -2,8 +2,8 @@ use super::*;
 use crate::{live::LiveAdapter, store::FileConnectionRepository};
 use datazen_driver_api::ConnectionConfig;
 use datazen_ui_api::{
+    native_transfer::{NativeSqlScope, TransferChoice, TransferEndpoint, TransferSide},
     AdapterDelivery, AdapterJob, DesktopAdapter,
-    native_transfer::{TransferChoice, TransferEndpoint, TransferSide},
 };
 use serde_json::json;
 
@@ -26,11 +26,13 @@ fn endpoint(
     side: TransferSide,
     id: &str,
     allow_sql: bool,
+    requested_scope: Option<NativeSqlScope>,
 ) -> TransferEndpoint {
     assert!(port.begin_job(AdapterJob::ReadNativeTransfer {
         epoch: 1,
         side,
         choice: TransferChoice {
+            requested_scope,
             connection_id: id.into(),
             table: Some("records".into()),
         },
@@ -44,6 +46,7 @@ fn endpoint(
     };
     let catalog = result.unwrap();
     TransferEndpoint {
+        explicit_scope: catalog.choice.requested_scope.is_some(),
         connection_id: catalog.choice.connection_id,
         table: catalog.choice.table.unwrap(),
         identity: catalog.identity,
@@ -121,8 +124,8 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
         epoch: 2,
         request: Request::Discard
     }));
-    let source = endpoint(port.as_mut(), TransferSide::Source, "source", false);
-    let target = endpoint(port.as_mut(), TransferSide::Target, "target", false);
+    let source = endpoint(port.as_mut(), TransferSide::Source, "source", false, None);
+    let target = endpoint(port.as_mut(), TransferSide::Target, "target", false, None);
     let compare = Request::Compare {
         source: source.clone(),
         target,
@@ -189,41 +192,41 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
         confirm_delete: true,
     };
     assert!(request(other.as_mut(), apply.clone()).is_err());
-    assert!(
-        request(port.as_mut(), apply)
-            .unwrap_err()
-            .contains("read-only")
-    );
-    assert!(
-        request(
-            port.as_mut(),
-            Request::Preview {
-                plan: comparison.plan.clone(),
-                rows: vec![usize::MAX],
-            }
-        )
-        .is_err()
-    );
+    assert!(request(port.as_mut(), apply)
+        .unwrap_err()
+        .contains("read-only"));
+    assert!(request(
+        port.as_mut(),
+        Request::Preview {
+            plan: comparison.plan.clone(),
+            rows: vec![usize::MAX],
+        }
+    )
+    .is_err());
     assert!(matches!(
         request(port.as_mut(), Request::Discard),
         Ok(Response::Discarded)
     ));
-    assert!(
-        request(
-            port.as_mut(),
-            Request::Preview {
-                plan: comparison.plan,
-                rows: comparison.default_rows
-            }
-        )
-        .is_err()
-    );
+    assert!(request(
+        port.as_mut(),
+        Request::Preview {
+            plan: comparison.plan,
+            rows: comparison.default_rows
+        }
+    )
+    .is_err());
     use datazen_ui_api::{
-        FilterConnector, FilterOperator,
         native_transfer_scope::{Bound, Condition, Predicate, Recordset, SourceSelection},
+        FilterConnector, FilterOperator,
     };
 
-    let Request::Compare { target, tables, options, .. } = &compare else {
+    let Request::Compare {
+        target,
+        tables,
+        options,
+        ..
+    } = &compare
+    else {
         unreachable!()
     };
     let Response::Inspected(metadata) = request(
@@ -233,7 +236,8 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
             target: target.clone(),
             table: tables[0].clone(),
         },
-    ).unwrap() else {
+    )
+    .unwrap() else {
         panic!("unexpected table metadata");
     };
     assert_eq!(metadata.primary_keys, ["id"]);
@@ -259,29 +263,46 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
     let range = SourceSelection {
         recordset: Some(Recordset {
             order_by: Some("id".into()),
-            end: Some(Bound { value: json!(3), inclusive: false }),
+            end: Some(Bound {
+                value: json!(3),
+                inclusive: false,
+            }),
             ..Default::default()
         }),
         ..Default::default()
     };
     let limited = SourceSelection {
-        recordset: Some(Recordset { limit: Some(3), ..Default::default() }),
+        recordset: Some(Recordset {
+            limit: Some(3),
+            ..Default::default()
+        }),
         ..Default::default()
     };
     for (selection, inserts) in [(row_filter, 1), (range, 0), (limited, 1)] {
-        let Response::Compared(scoped) = request(port.as_mut(), scoped_compare(selection)).unwrap() else {
+        let Response::Compared(scoped) = request(port.as_mut(), scoped_compare(selection)).unwrap()
+        else {
             panic!("unexpected scoped comparison");
         };
         let table = &scoped.tables[0];
-        assert_eq!((table.inserts, table.updates, table.deletes, table.unchanged), (inserts, 1, 0, 1));
-        let Response::Preview(preview) = request(port.as_mut(), Request::Preview {
-            plan: scoped.plan,
-            rows: scoped.default_rows,
-        }).unwrap() else {
+        assert_eq!(
+            (table.inserts, table.updates, table.deletes, table.unchanged),
+            (inserts, 1, 0, 1)
+        );
+        let Response::Preview(preview) = request(
+            port.as_mut(),
+            Request::Preview {
+                plan: scoped.plan,
+                rows: scoped.default_rows,
+            },
+        )
+        .unwrap() else {
             panic!("unexpected scoped preview");
         };
         assert_eq!(preview.deletes, 0);
-        assert!(preview.statements.iter().all(|statement| !statement.starts_with("DELETE")));
+        assert!(preview
+            .statements
+            .iter()
+            .all(|statement| !statement.starts_with("DELETE")));
     }
     let note_is = |value: &str| SourceSelection {
         predicate: Some(Predicate {
@@ -299,17 +320,28 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
         ("old", 0, 0, 0),     // The source key still exists outside the filter.
         ("delete", 0, 0, 1),  // The matching target key is genuinely absent in source.
     ] {
-        let Response::Compared(scoped) = request(port.as_mut(), scoped_compare(note_is(value))).unwrap() else {
+        let Response::Compared(scoped) =
+            request(port.as_mut(), scoped_compare(note_is(value))).unwrap()
+        else {
             panic!("unexpected scoped comparison for {value}");
         };
         let table = &scoped.tables[0];
-        assert_eq!((table.inserts, table.updates, table.deletes), (inserts, updates, deletes), "{value}");
+        assert_eq!(
+            (table.inserts, table.updates, table.deletes),
+            (inserts, updates, deletes),
+            "{value}"
+        );
     }
     let invalid = SourceSelection {
-        recordset: Some(Recordset { order_by: Some("note".into()), ..Default::default() }),
+        recordset: Some(Recordset {
+            order_by: Some("note".into()),
+            ..Default::default()
+        }),
         ..Default::default()
     };
-    assert!(request(port.as_mut(), scoped_compare(invalid)).unwrap_err().contains("invalid"));
+    assert!(request(port.as_mut(), scoped_compare(invalid))
+        .unwrap_err()
+        .contains("invalid"));
     let Request::Compare {
         target,
         tables,
@@ -321,20 +353,174 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
     };
     let mut changed = source;
     changed.identity = "changed-file".into();
-    assert!(
-        request(
-            port.as_mut(),
-            Request::Compare {
-                source: changed,
-                target,
-                tables,
-                scopes: Default::default(),
-                options
-            }
-        )
-        .unwrap_err()
-        .contains("identity")
-    );
+    assert!(request(
+        port.as_mut(),
+        Request::Compare {
+            source: changed,
+            target,
+            tables,
+            scopes: Default::default(),
+            options
+        }
+    )
+    .unwrap_err()
+    .contains("identity"));
     assert_eq!(std::fs::read(source_path).unwrap(), source_before);
     assert_eq!(std::fs::read(target_path).unwrap(), target_before);
+}
+
+#[test]
+#[ignore = "requires an isolated local PostgreSQL Data Sync fixture"]
+fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
+    let port = std::env::var("DATAZEN_SYNC_SCOPE_TEST_PG_PORT")
+        .expect("isolated fixture port")
+        .parse::<u16>()
+        .expect("TCP port");
+    let dir = tempfile::tempdir().unwrap();
+    let repo =
+        Arc::new(FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap());
+    let service = ConnectionService::new(repo.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let driver = crate::live::host_registry().get(&"postgresql".into()).await.unwrap();
+        for (id, schema, read_only) in [
+            ("source", "public", true),
+            ("readonly", "qa_target", true),
+            ("target", "qa_target", false),
+        ] {
+            let config: ConnectionConfig = serde_json::from_value(json!({
+                "id": id, "name": id, "databaseType": "postgresql", "database": "datazen_sync_default",
+                "schema": schema, "host": "127.0.0.1", "port": port, "username": "datazen_e2e",
+                "readOnly": read_only
+            })).unwrap();
+            let handle = driver.connect(&config).await.unwrap();
+            let marker = driver.query(&handle, "SELECT marker FROM public.rune_e2e_fixture").await.unwrap();
+            assert_eq!(marker.rows, [vec![Some(datazen_driver_api::Value::String("datazen-sync-scope-fixture".into()))]]);
+            driver.disconnect(handle).await.unwrap();
+            service.save(&crate::host_connection_scope(), config).await.unwrap();
+        }
+    });
+
+    let adapter = LiveAdapter::with_data_dir(repo, dir.path());
+    let mut port = adapter.open_native_sync_window_port().unwrap();
+    let scope = NativeSqlScope {
+        engine: "postgresql".into(),
+        database: "datazen_sync_actual".into(),
+        schema: Some("qa_source".into()),
+    };
+    assert!(port.begin_job(AdapterJob::ReadNativeTransfer {
+        epoch: 1,
+        side: TransferSide::Target,
+        choice: TransferChoice {
+            requested_scope: Some(NativeSqlScope {
+                engine: "mysql".into(),
+                ..scope.clone()
+            }),
+            connection_id: "target".into(),
+            table: None,
+        },
+        allow_sql: true,
+    }));
+    assert!(matches!(
+        answer(port.as_mut()),
+        AdapterDelivery::NativeTransferRead { result: Err(_), .. }
+    ));
+    let source = endpoint(
+        port.as_mut(),
+        TransferSide::Source,
+        "source",
+        true,
+        Some(scope),
+    );
+    let destination = NativeSqlScope {
+        engine: "postgresql".into(),
+        database: "datazen_sync_destination".into(),
+        schema: Some("qa_selected_target".into()),
+    };
+    let preview_for = |port: &mut dyn DesktopAdapter, target_id, read_only: bool| {
+        let target = endpoint(
+            port,
+            TransferSide::Target,
+            target_id,
+            true,
+            Some(destination.clone()),
+        );
+        assert_eq!(target.sql_scope.as_ref(), Some(&destination));
+        let Response::Compared(comparison) = request(
+            port,
+            Request::Compare {
+                source: source.clone(),
+                target,
+                tables: vec![TablePair {
+                    source_table: "records".into(),
+                    target_table: "records".into(),
+                }],
+                scopes: Default::default(),
+                options: profile::SyncOptions::default(),
+            },
+        )
+        .unwrap() else {
+            panic!("expected a comparison");
+        };
+        if read_only {
+            assert!(comparison
+                .apply_unavailable
+                .as_deref()
+                .is_some_and(|reason| reason.contains("read-only")));
+        } else {
+            assert_eq!(comparison.apply_unavailable, None);
+        }
+        let table = &comparison.tables[0];
+        assert_eq!((table.inserts, table.updates), (1, 1));
+        let Response::Preview(preview) = request(
+            port,
+            Request::Preview {
+                plan: comparison.plan,
+                rows: comparison.default_rows,
+            },
+        )
+        .unwrap() else {
+            panic!("expected a preview");
+        };
+        assert!(preview
+            .statements
+            .iter()
+            .any(|sql| sql.contains("scoped-insert")));
+        assert!(preview.statements.iter().all(|sql| !sql.contains("decoy")));
+        preview
+    };
+    let read_only = preview_for(port.as_mut(), "readonly", true);
+    assert!(read_only.apply_unavailable.is_some());
+    assert!(request(
+        port.as_mut(),
+        Request::Apply {
+            review: read_only.review,
+            confirm_delete: false,
+        }
+    )
+    .unwrap_err()
+    .contains("read-only"));
+    let preview = preview_for(port.as_mut(), "target", false);
+    let Response::Applied(applied) = request(
+        port.as_mut(),
+        Request::Apply {
+            review: preview.review,
+            confirm_delete: false,
+        },
+    )
+    .unwrap() else {
+        panic!("expected an apply result");
+    };
+    assert_eq!(
+        applied.outcome,
+        datazen_ui_api::DataSyncExecutionOutcome::Committed,
+        "{applied:?}"
+    );
+    assert_eq!(
+        (applied.inserted, applied.updated, applied.deleted),
+        (1, 1, 0)
+    );
 }

@@ -100,6 +100,10 @@ pub struct AdminCreateDialogConfig {
     /// keeps the render order deterministic).
     pub field_labels: Vec<(String, String)>,
     pub database: Option<String>,
+    /// Some native operations cannot be cancelled after dispatch. Their
+    /// host keeps the dialog open until the worker returns so Escape cannot
+    /// make a committed operation look abandoned.
+    pub keep_open_while_running: bool,
 }
 
 impl AdminCreateDialogConfig {
@@ -118,6 +122,7 @@ impl AdminCreateDialogConfig {
             name_placeholder: name_placeholder.into(),
             field_labels: Vec::new(),
             database: None,
+            keep_open_while_running: false,
         }
     }
 
@@ -126,11 +131,12 @@ impl AdminCreateDialogConfig {
         self
     }
 
-    pub fn field_label(
-        mut self,
-        field: impl Into<String>,
-        label: impl Into<String>,
-    ) -> Self {
+    pub fn keep_open_while_running(mut self) -> Self {
+        self.keep_open_while_running = true;
+        self
+    }
+
+    pub fn field_label(mut self, field: impl Into<String>, label: impl Into<String>) -> Self {
         self.field_labels.push((field.into(), label.into()));
         self
     }
@@ -339,6 +345,10 @@ impl AdminCreateDialogState {
         self.error_copied = copied;
     }
 
+    pub fn set_error_message(&mut self, message: impl Into<String>) {
+        self.error = Some(message.into());
+    }
+
     pub fn execute_requests(&self) -> &[AdminCreateExecuteRequest] {
         &self.execute_requests
     }
@@ -383,6 +393,12 @@ impl AdminCreateDialogState {
 
     /// React's `handleClose` (56–59): reset, then close.
     pub fn close(&mut self) {
+        // The host cannot retract an accepted database command. Keep the
+        // dialog present until its result lands so Cancel/Escape never
+        // suggests that an in-flight create was undone.
+        if self.running && self.config.keep_open_while_running {
+            return;
+        }
         self.reset_form();
         self.open = false;
     }

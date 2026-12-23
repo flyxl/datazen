@@ -185,10 +185,7 @@ fn build_rows<S: 'static>(
     };
 
     // ── Title row ────────────────────────────────────────────────────
-    let mut buttons = row()
-        .key("navigator-toolbar-buttons")
-        .gap(2.0)
-        .center_y();
+    let mut buttons = row().key("navigator-toolbar-buttons").gap(2.0).center_y();
     if let Some(press) = host.on_export.clone() {
         buttons = buttons.child(tool_button::<S>(
             "navigator-export",
@@ -316,7 +313,11 @@ fn build_rows<S: 'static>(
                 .center_y()
                 .child(field.build(dark).radius(6.0).border(
                     1.0,
-                    if vm.search_query.focused { palette.accent } else { rune::Color::TRANSPARENT },
+                    if vm.search_query.focused {
+                        palette.accent
+                    } else {
+                        rune::Color::TRANSPARENT
+                    },
                 ))
                 .child(
                     icon(&ICON_SEARCH, 14.0)
@@ -333,7 +334,8 @@ fn build_rows<S: 'static>(
             &ICON_TEXT_SEARCH,
             None,
             dark,
-        ).on_press_tx({
+        )
+        .on_press_tx({
             let press = press.clone();
             move |state: &mut S, tx: &mut rune::Tx| press(state, tx)
         });

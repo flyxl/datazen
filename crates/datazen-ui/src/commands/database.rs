@@ -35,7 +35,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------
 // The target rail (T311's vocabulary, projected)
@@ -190,8 +190,14 @@ pub fn er_table_schema_request(
     relation: &Value,
 ) -> Option<TargetCommandRequest> {
     let ref_name = relation.pointer("/ref/name")?.as_str()?.to_owned();
-    let database = relation.pointer("/ref/database").and_then(Value::as_str).map(str::to_owned);
-    let schema = relation.pointer("/ref/schema").and_then(Value::as_str).map(str::to_owned);
+    let database = relation
+        .pointer("/ref/database")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let schema = relation
+        .pointer("/ref/schema")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let mut target = base.clone();
     target.namespace.database = database.clone();
     target.namespace.schema = schema.clone();
@@ -214,7 +220,9 @@ pub fn er_table_schema_request(
 /// `getErData`'s per-relation validation: a schema with a columns array,
 /// else `Invalid schema result`.
 pub fn validate_table_schema(answer: &Value) -> Result<(), String> {
-    let schema = answer.get("schema").ok_or_else(|| "Invalid schema result".to_owned())?;
+    let schema = answer
+        .get("schema")
+        .ok_or_else(|| "Invalid schema result".to_owned())?;
     if schema.get("columns").is_some_and(Value::is_array) {
         Ok(())
     } else {
@@ -414,12 +422,14 @@ impl DiscoveryJoiner {
 
     /// The settled promise frees its slot (`.finally`'s delete).
     pub fn finish(&mut self, db_session_id: Option<&str>, connection_id: Option<&str>) {
-        self.in_flight.remove(&Self::key(db_session_id, connection_id));
+        self.in_flight
+            .remove(&Self::key(db_session_id, connection_id));
     }
 
     /// Whether a discovery for this key is in flight.
     pub fn is_in_flight(&self, db_session_id: Option<&str>, connection_id: Option<&str>) -> bool {
-        self.in_flight.contains(&Self::key(db_session_id, connection_id))
+        self.in_flight
+            .contains(&Self::key(db_session_id, connection_id))
     }
 }
 

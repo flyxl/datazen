@@ -93,7 +93,12 @@ pub struct PasteProblem {
 impl PasteProblem {
     /// `PasteProblem`'s object literal: row/column default to `null`.
     pub fn new(code: &'static str) -> Self {
-        Self { code, row: None, column: None, detail: None }
+        Self {
+            code,
+            row: None,
+            column: None,
+            detail: None,
+        }
     }
 }
 
@@ -248,7 +253,10 @@ impl BlockScanner {
 /// Scan the block one character at a time (React's per-code-unit loop;
 /// every structural character is ASCII, so multi-byte content copies
 /// through untouched and surrogate pairs cannot tear).
-fn scan_block(text: &str, delimiter: ClipboardDelimiter) -> (Vec<Vec<String>>, Vec<Vec<bool>>, bool) {
+fn scan_block(
+    text: &str,
+    delimiter: ClipboardDelimiter,
+) -> (Vec<Vec<String>>, Vec<Vec<bool>>, bool) {
     let mut scanner = BlockScanner {
         cells: Vec::new(),
         quoted: Vec::new(),
@@ -529,10 +537,7 @@ pub fn row_to_named_record(
 ) -> serde_json::Map<String, Value> {
     let mut record = serde_json::Map::new();
     for (index, name) in column_names.iter().enumerate() {
-        record.insert(
-            name.clone(),
-            row.get(index).cloned().unwrap_or(Value::Null),
-        );
+        record.insert(name.clone(), row.get(index).cloned().unwrap_or(Value::Null));
     }
     record
 }
@@ -616,7 +621,9 @@ pub fn serialize_cells(rows: &[Vec<Value>], options: &SerializeCellsOptions) -> 
 
     let width = table_width(rows, column_names);
     let cells_of = |row: &[Value]| -> Vec<String> {
-        (0..width).map(|index| cell_to_text(row.get(index).unwrap_or(&Value::Null), null_literal)).collect()
+        (0..width)
+            .map(|index| cell_to_text(row.get(index).unwrap_or(&Value::Null), null_literal))
+            .collect()
     };
 
     match format {
@@ -667,23 +674,33 @@ pub fn serialize_cells(rows: &[Vec<Value>], options: &SerializeCellsOptions) -> 
             } else {
                 vec![""; width]
             };
-            let head_cells: Vec<String> =
-                head.iter().map(|name| escape_markdown_cell_text(name)).collect();
+            let head_cells: Vec<String> = head
+                .iter()
+                .map(|name| escape_markdown_cell_text(name))
+                .collect();
             let separator: Vec<&str> = head.iter().map(|_| "---").collect();
             let mut lines = vec![
                 format!("| {} |", head_cells.join(" | ")),
                 format!("| {} |", separator.join(" | ")),
             ];
             for row in rows {
-                let cells: Vec<String> =
-                    cells_of(row).iter().map(|cell| escape_markdown_cell_text(cell)).collect();
+                let cells: Vec<String> = cells_of(row)
+                    .iter()
+                    .map(|cell| escape_markdown_cell_text(cell))
+                    .collect();
                 lines.push(format!("| {} |", cells.join(" | ")));
             }
             lines.join("\n")
         }
         ClipboardFormat::Tsv | ClipboardFormat::Csv => {
-            let delimiter = if format == ClipboardFormat::Csv { ',' } else { '\t' };
-            let include_header = options.include_header.unwrap_or(format == ClipboardFormat::Csv);
+            let delimiter = if format == ClipboardFormat::Csv {
+                ','
+            } else {
+                '\t'
+            };
+            let include_header = options
+                .include_header
+                .unwrap_or(format == ClipboardFormat::Csv);
             // A caller with no column list (whole-row copy over
             // positional arrays) still needs the widest row as the width;
             // an empty header must not collapse every row to a blank line.

@@ -11,8 +11,7 @@ pub const KEY_CANCEL: &str = "common.cancel";
 pub const KEY_EXECUTE_UNAVAILABLE: &str = "sync.executeUnavailable";
 pub const KEY_EXECUTING: &str = "sync.executing";
 pub const KEY_EXECUTE: &str = "sync.execute";
-pub const CONTAINER_CLASS: &str =
-    "flex shrink-0 items-center gap-3 border-t border-edge px-6 py-3";
+pub const CONTAINER_CLASS: &str = "flex shrink-0 items-center gap-3 border-t border-edge px-6 py-3";
 pub const READ_ONLY_CLASS: &str = "text-xs text-amber-600 dark:text-amber-400";
 pub const DELETE_CLASS: &str = "text-xs text-red-600 dark:text-red-400";
 
@@ -90,11 +89,7 @@ pub fn build_execute_bar_view(input: ExecuteBarInput, t: &TranslateFn<'_>) -> Ex
     };
     ExecuteBarView {
         enabled,
-        container_test_id: if enabled {
-            Some(EXECUTE_TEST_ID)
-        } else {
-            None
-        },
+        container_test_id: if enabled { Some(EXECUTE_TEST_ID) } else { None },
         container_class: CONTAINER_CLASS.to_owned(),
         selected_rows_text: t(
             KEY_SELECTED_ROWS,

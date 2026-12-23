@@ -1,5 +1,5 @@
 import { AlertTriangle, Copy } from 'lucide-react';
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { useI18n } from './i18n';
@@ -18,6 +18,7 @@ export interface ConfirmDialogProps {
   codePreview?: string;
   /** Optional longer description displayed below the message. */
   description?: string;
+  children?: ReactNode;
   /**
    * Accessible label for the header close button. Defaults to the localized
    * `common.close`; pass an explicit non-empty value to override it.
@@ -56,6 +57,7 @@ export function ConfirmDialog({
   badge,
   codePreview,
   description,
+  children,
   closeLabel,
   onConfirm,
   onCancel,
@@ -116,6 +118,7 @@ export function ConfirmDialog({
           </div>
         </div>
 
+        {children}
         {preview && (
           <div className="rounded-md border border-edge bg-surface-alt">
             <div className="flex items-center justify-between border-b border-edge px-3 py-1.5">

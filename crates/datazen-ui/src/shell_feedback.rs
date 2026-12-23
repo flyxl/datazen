@@ -1,6 +1,6 @@
 //! Transient shell feedback stays attached to the active main window.
 
-use rune::{El, Tx, col};
+use rune::{col, El, Tx};
 use rune_kit::{ToastEffect, ToastEvent, ToastPage};
 
 use crate::i18n::t;
@@ -15,12 +15,14 @@ pub(crate) struct ShellFeedback {
     pending_stop_error: bool,
     notices: ToastHost<Notice>,
     pending_monitor: Vec<(String, String)>,
+    pending_failure: Vec<(String, String)>,
     now: f64,
 }
 
 enum Notice {
     WindowQueryStop,
     Dashboard { title: String, body: String },
+    OperationFailure { title: String, body: String },
 }
 
 impl Default for ShellFeedback {
@@ -32,6 +34,7 @@ impl Default for ShellFeedback {
             pending_stop_error: false,
             notices: ToastHost::new(),
             pending_monitor: Vec::new(),
+            pending_failure: Vec::new(),
             now: 0.0,
         }
     }
@@ -52,6 +55,10 @@ impl ShellFeedback {
 
     pub(crate) fn dashboard_notification(&mut self, title: String, body: String) {
         self.pending_monitor.push((title, body));
+    }
+
+    pub(crate) fn operation_failed(&mut self, title: String, body: String) {
+        self.pending_failure.push((title, body));
     }
 
     pub(crate) fn stop_failed(&mut self) {
@@ -136,6 +143,19 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx, covered: bool) -
         );
         dirty = true;
     }
+    for (title, body) in std::mem::take(&mut feedback.pending_failure) {
+        let key = format!("operation-failed-{title}-{body}");
+        apply_effects(
+            feedback.notices.show(
+                key,
+                Notice::OperationFailure { title, body },
+                Some(8.0),
+                now,
+            ),
+            tx,
+        );
+        dirty = true;
+    }
     dirty | apply_effects(feedback.notices.tick(now), tx)
 }
 
@@ -166,6 +186,10 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
             ),
             Notice::Dashboard { title, body } => {
                 Toast::new(format!("dashboard-monitor-notice-{id}"), title.clone())
+                    .description(body.clone())
+            }
+            Notice::OperationFailure { title, body } => {
+                Toast::new(format!("operation-failed-notice-{id}"), title.clone())
                     .description(body.clone())
             }
         }

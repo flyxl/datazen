@@ -11,9 +11,8 @@
 //! (`priv-mode-*`, `priv-sql-*`, `priv-grant-*`) named after the controls so
 //! tests can observe them without viewport coordinates.
 //!
-//! Leftover L1 (removal stage): mount this from the panel host, feed grants and
-//! command definitions from its store slice, bind the host port to the real
-//! commands, and drop the per-item allows.
+//! The Native Navigator host mounts the grant form and mutation confirmations
+//! in the shared modal layer so the privilege tree stays in the background.
 
 use std::rc::Rc;
 
@@ -32,20 +31,19 @@ mod model;
 pub use grant_dialog::GrantDialogVm;
 pub use model::{
     build_object_tree, build_user_tree, PrivilegeAction, PrivilegeGrantVm, PrivilegeHostPort,
-    PrivilegeVm, ViewMode,
+    PrivilegeNode, PrivilegeVm, ViewMode,
 };
 
-use grant_dialog::grant_dialog;
+pub(crate) use grant_dialog::grant_dialog;
 use grants::privilege_tree;
 
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 /// Build the whole privilege panel.
-#[allow(dead_code)] // view entry point; consumer: the panel host (not wired).
 pub fn privilege_view<S: 'static>(
     vm: &PrivilegeVm,
     grant: Option<&GrantDialogVm>,
-    privilege_options: &[String],
+    privilege_options: &[datazen_ui_api::native_navigator_objects::PrivilegeGroup],
     dark: bool,
     host: &PrivilegeHostPort<S>,
     sql_edit: Option<EditFn<S>>,
@@ -64,29 +62,48 @@ pub fn privilege_view<S: 'static>(
         .px(8.0)
         .center_y()
         .focusable(true)
-        .fill(if by_user_active { k.c.text_accent } else { k.c.surface_weak })
+        .fill(if by_user_active {
+            k.c.text_accent
+        } else {
+            k.c.surface_weak
+        })
         .child(
             text(t("privileges.byUser"))
                 .font(k.ty.text_xsmall)
-                .color(if by_user_active { k.c.text_inverse } else { k.c.text_muted }),
+                .color(if by_user_active {
+                    k.c.text_inverse
+                } else {
+                    k.c.text_muted
+                }),
         );
-    let mut by_object = row()
-        .key("priv-mode-by-object")
-        .label(t("privileges.byObject"))
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .focusable(true)
-        .fill(if by_user_active { k.c.surface_weak } else { k.c.text_accent })
-        .child(
-            text(t("privileges.byObject"))
-                .font(k.ty.text_xsmall)
-                .color(if by_user_active { k.c.text_muted } else { k.c.text_inverse }),
-        );
+    let mut by_object =
+        row()
+            .key("priv-mode-by-object")
+            .label(t("privileges.byObject"))
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .focusable(true)
+            .fill(if by_user_active {
+                k.c.surface_weak
+            } else {
+                k.c.text_accent
+            })
+            .child(text(t("privileges.byObject")).font(k.ty.text_xsmall).color(
+                if by_user_active {
+                    k.c.text_muted
+                } else {
+                    k.c.text_inverse
+                },
+            ));
     if let Some(on_action) = host.on_action.clone() {
         let by_user_action = on_action.clone();
-        by_user = by_user.on_press(move |s: &mut S| by_user_action(s, PrivilegeAction::SetViewMode(ViewMode::ByUser)));
-        by_object = by_object.on_press(move |s: &mut S| on_action(s, PrivilegeAction::SetViewMode(ViewMode::ByObject)));
+        by_user = by_user.on_press(move |s: &mut S| {
+            by_user_action(s, PrivilegeAction::SetViewMode(ViewMode::ByUser))
+        });
+        by_object = by_object.on_press(move |s: &mut S| {
+            on_action(s, PrivilegeAction::SetViewMode(ViewMode::ByObject))
+        });
     }
     let mut grant_button = icon(&ICON_PLUS, 14.0)
         .color(k.c.text_muted)
@@ -102,8 +119,17 @@ pub fn privilege_view<S: 'static>(
         .focusable(true);
     if let Some(on_action) = host.on_action.clone() {
         let grant_action = on_action.clone();
-        grant_button = grant_button.on_press(move |s: &mut S| grant_action(s, PrivilegeAction::OpenGrantDialog(None)));
-        refresh_button = refresh_button.on_press(move |s: &mut S| on_action(s, PrivilegeAction::Load));
+        let open = move |s: &mut S, tx: &mut rune::Tx| {
+            grant_action(s, PrivilegeAction::OpenGrantDialog(None));
+            tx.focus("priv-grant-user", tx.by_keys());
+        };
+        grant_button = crate::ui::dialog::focused_enter(
+            grant_button.on_press_tx(open.clone()),
+            "priv-grant-open".into(),
+            open,
+        );
+        refresh_button =
+            refresh_button.on_press(move |s: &mut S| on_action(s, PrivilegeAction::Load));
     }
     root = root.child(
         row()
@@ -112,20 +138,30 @@ pub fn privilege_view<S: 'static>(
             .h(36.0)
             .gap(8.0)
             .center_y()
-            .child(text(t("privileges.title")).font(k.ty.text_small).color(k.c.text_base))
+            .child(
+                text(t("privileges.title"))
+                    .font(k.ty.text_small)
+                    .color(k.c.text_base),
+            )
             .child(row().grow(1.0))
-            .child(row().key("priv-mode-switch").gap(2.0).child(by_user).child(by_object))
-            .child(grant_button)
+            .child(
+                row()
+                    .key("priv-mode-switch")
+                    .gap(2.0)
+                    .child(by_user)
+                    .child(by_object),
+            )
+            .children((!vm.read_only || !privilege_options.is_empty()).then_some(grant_button))
             .child(refresh_button),
     );
 
     if vm.loading {
         root = root.child(
-            row()
-                .key("priv-loading")
-                .w_full()
-                .gap(6.0)
-                .child(text(t("common.loading")).font(k.ty.text_xsmall).color(k.c.text_muted)),
+            row().key("priv-loading").w_full().gap(6.0).child(
+                text(t("common.loading"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            ),
         );
     }
     if let Some(error) = &vm.error {
@@ -138,12 +174,24 @@ pub fn privilege_view<S: 'static>(
     }
 
     if !vm.loading && vm.error.is_none() {
-        let nodes = if vm.view_mode == ViewMode::ByUser {
-            build_user_tree(&vm.grants)
-        } else {
-            build_object_tree(&vm.grants)
-        };
-        root = root.child(privilege_tree(vm, dark, host, nodes));
+        root = root.child(privilege_tree(vm, dark, host, vm.tree()));
+    }
+
+    if vm.show_grant {
+        if let Some(dialog) = grant {
+            root = root.child(col().key("priv-grant-dialog").child(grant_dialog(
+                dialog,
+                privilege_options,
+                &vm.unique_grantees(),
+                dark,
+                host,
+                grant_user_edit,
+                grant_db_edit,
+            )));
+        }
+    }
+    if vm.read_only {
+        return root;
     }
 
     // SQL box: the executed statement and the panel database pin are separate
@@ -162,16 +210,26 @@ pub fn privilege_view<S: 'static>(
         .disabled(vm.running || vm.sql.text.trim().is_empty());
     if let Some(on_action) = host.on_action.clone() {
         let (sql, database) = (vm.sql.text.clone(), vm.database.clone());
-        execute = execute.on_press(move |s: &mut S| on_action(s, PrivilegeAction::ExecuteSql {
-            sql: sql.clone(), database: database.clone(),
-        }));
+        execute = execute.on_press(move |s: &mut S| {
+            on_action(
+                s,
+                PrivilegeAction::ExecuteSql {
+                    sql: sql.clone(),
+                    database: database.clone(),
+                },
+            )
+        });
     }
     root = root.child(
         col()
             .key("priv-sql-box")
             .w_full()
             .gap(6.0)
-            .child(text(t("privileges.sqlHint")).font(k.ty.text_xsmall).color(k.c.text_muted))
+            .child(
+                text(t("privileges.sqlHint"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            )
             .child(sql_field.build(dark))
             .child(
                 row()
@@ -187,13 +245,5 @@ pub fn privilege_view<S: 'static>(
             ),
     );
 
-    if vm.show_grant {
-        if let Some(dialog) = grant {
-            root = root.child(grant_dialog(
-                dialog, privilege_options, &vm.unique_grantees(), dark, host,
-                grant_user_edit, grant_db_edit,
-            ));
-        }
-    }
     root
 }

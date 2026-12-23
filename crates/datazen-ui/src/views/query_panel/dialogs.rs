@@ -12,8 +12,8 @@ use crate::i18n::t;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
 
-use crate::ui::result_message::ResultMessageDialog;
 use super::{QueryPanelAction, QueryPanelActionFn, QueryPanelVm};
+use crate::ui::result_message::ResultMessageDialog;
 
 /// Build all open dialogs into `layer`.
 #[allow(dead_code)] // dialog builder; remove when the workspace wires the panel host.
@@ -59,7 +59,9 @@ fn message_dialog<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    let Some(on_close) = on_action.clone() else { return };
+    let Some(on_close) = on_action.clone() else {
+        return;
+    };
     let on_copy = on_close.clone();
     ResultMessageDialog::<S> {
         message: &vm.message,
@@ -67,7 +69,12 @@ fn message_dialog<S: 'static>(
         copied: vm.message_copied,
         on_close: Rc::new(move |state, _| on_close(state, QueryPanelAction::CloseMessage)),
         on_copy: Some(Rc::new(move |state: &mut S, _: &mut Tx, text: &str| {
-            on_copy(state, QueryPanelAction::CopyMessage { text: text.to_owned() });
+            on_copy(
+                state,
+                QueryPanelAction::CopyMessage {
+                    text: text.to_owned(),
+                },
+            );
         })),
     }
     .mount(dark, layer);
@@ -130,22 +137,40 @@ fn strategy_ask<S: 'static>(
         .key("query-panel-strategy-entire");
     if let Some(callback) = on_action.clone() {
         current = current.on_press(move |s: &mut S| {
-            callback(s, QueryPanelAction::ChooseStrategy { entire_script: false })
+            callback(
+                s,
+                QueryPanelAction::ChooseStrategy {
+                    entire_script: false,
+                },
+            )
         });
     }
     if let Some(callback) = on_action.clone() {
         entire = entire.on_press(move |s: &mut S| {
-            callback(s, QueryPanelAction::ChooseStrategy { entire_script: true })
+            callback(
+                s,
+                QueryPanelAction::ChooseStrategy {
+                    entire_script: true,
+                },
+            )
         });
     }
-    let mut dialog = Dialog::new("query-panel-strategy-ask", t("query.executionStrategy.askTitle"))
-        .open(true)
-        .width(448.0)
-        .child(current)
-        .child(entire);
+    let mut dialog = Dialog::new(
+        "query-panel-strategy-ask",
+        t("query.executionStrategy.askTitle"),
+    )
+    .open(true)
+    .width(448.0)
+    .child(current)
+    .child(entire);
     if let Some(callback) = on_action.clone() {
         dialog = dialog.on_close(move |s: &mut S| {
-            callback(s, QueryPanelAction::ChooseStrategy { entire_script: false })
+            callback(
+                s,
+                QueryPanelAction::ChooseStrategy {
+                    entire_script: false,
+                },
+            )
         });
     }
     dialog.build(k, layer);

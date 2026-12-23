@@ -38,6 +38,12 @@ interface ActiveConnectionStore {
   markConnecting: (connectionId: string, database: string | null) => void;
   /** Mark a connection as 'connected' (called from cross-window event). */
   markConnected: (connectionId: string, dbSessionId: string) => void;
+  /** Replace a retired runtime session while keeping its saved connection identity. */
+  replaceSession: (
+    connectionId: string,
+    dbSessionId: string,
+    currentDatabase: string,
+  ) => string | null;
   /** Mark a connection as failed (called from cross-window event). */
   markError: (connectionId: string, error: string) => void;
   disconnect: (connectionId: string) => Promise<void>;
@@ -233,6 +239,30 @@ export const useActiveConnectionStore = create<ActiveConnectionStore>((set, get)
         // leave cancellation in the safe `unknown` state.
         console.warn('[connect] capability discovery failed', error);
       });
+  },
+
+  replaceSession: (connectionId, dbSessionId, currentDatabase) => {
+    const previousSessionId = get().connections[connectionId]?.dbSessionId || null;
+    if (!previousSessionId || previousSessionId === dbSessionId) return previousSessionId;
+    set((s) => {
+      const entry = s.connections[connectionId];
+      if (!entry) return s;
+      return {
+        connections: {
+          ...s.connections,
+          [connectionId]: {
+            ...entry,
+            dbSessionId,
+            status: 'connected',
+            currentDatabase,
+            error: null,
+          },
+        },
+      };
+    });
+    bindSessionMetadataIdentity(dbSessionId, connectionId);
+    void emitCrossWindow('datazen:connection-ready', { connectionId, dbSessionId });
+    return previousSessionId;
   },
 
   markError: (connectionId, error) => {

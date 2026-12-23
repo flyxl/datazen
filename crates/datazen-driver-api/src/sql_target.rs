@@ -26,7 +26,7 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    ObjectName, ObjectNamePart, ObjectType, Query, Statement, VisitMut, VisitorMut,
+    ObjectName, ObjectNamePart, ObjectType, Query, Statement, TableFactor, VisitMut, VisitorMut,
 };
 use sqlparser::dialect::Dialect;
 use sqlparser::parser::Parser;
@@ -123,6 +123,8 @@ struct RelationQualifier {
     /// Quote style applied to the rewritten table identifier itself.
     table_quote: char,
     cte_names: HashSet<String>,
+    skip_table_functions: bool,
+    table_function_stack: Vec<bool>,
     changed: bool,
 }
 
@@ -188,7 +190,24 @@ impl VisitorMut for RelationQualifier {
     }
 
     fn pre_visit_relation(&mut self, relation: &mut ObjectName) -> ControlFlow<Self::Break> {
-        self.qualify_relation(relation);
+        if !self.table_function_stack.last().copied().unwrap_or(false) {
+            self.qualify_relation(relation);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_table_factor(&mut self, factor: &mut TableFactor) -> ControlFlow<Self::Break> {
+        let is_table_function = self.skip_table_functions
+            && matches!(
+                factor,
+                TableFactor::Table { args: Some(_), .. } | TableFactor::Function { .. }
+            );
+        self.table_function_stack.push(is_table_function);
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_table_factor(&mut self, _factor: &mut TableFactor) -> ControlFlow<Self::Break> {
+        self.table_function_stack.pop();
         ControlFlow::Continue(())
     }
 }
@@ -222,6 +241,16 @@ pub fn qualify_sql_with(
     prefix_parts: &[&str],
     sql: &str,
 ) -> QualifiedSql {
+    qualify_sql_with_options(dialect, quote, prefix_parts, sql, false)
+}
+
+fn qualify_sql_with_options(
+    dialect: &dyn Dialect,
+    quote: QualifierQuote,
+    prefix_parts: &[&str],
+    sql: &str,
+    skip_table_functions: bool,
+) -> QualifiedSql {
     if prefix_parts.is_empty() || sql.trim().is_empty() {
         return QualifiedSql {
             sql: sql.to_string(),
@@ -251,6 +280,8 @@ pub fn qualify_sql_with(
         prefix,
         table_quote: quote.table_quote_char(),
         cte_names: HashSet::new(),
+        skip_table_functions,
+        table_function_stack: Vec::new(),
         changed: false,
     };
     let mut statements = statements;
@@ -304,7 +335,7 @@ pub fn qualify_schema_inline(dialect: &dyn Dialect, sql: &str, schema: Option<&s
         .filter(|s| !s.is_empty())
         .into_iter()
         .collect();
-    qualify_sql_with(dialect, QualifierQuote::DoubleQuote, &parts, sql).sql
+    qualify_sql_with_options(dialect, QualifierQuote::DoubleQuote, &parts, sql, true).sql
 }
 
 /// `[db].[schema]` shape (SQL Server): both dimensions inline, but the schema
@@ -393,6 +424,19 @@ mod tests {
         assert!(out.contains("FROM t"), "{out}");
         assert!(out.contains("public.real"), "{out}");
         assert!(!out.contains("\"app\""), "{out}");
+    }
+
+    #[test]
+    fn schema_target_does_not_qualify_a_table_valued_function() {
+        let out = qualify_schema_inline(
+            &PostgreSqlDialect {},
+            "SELECT u.id FROM users AS u CROSS JOIN generate_series(1, 60) AS s(i)",
+            Some("public"),
+        );
+        assert!(out.contains("FROM \"public\".\"users\" AS u"), "{out}");
+        assert!(out.contains("generate_series(1, 60)"), "{out}");
+        assert!(out.contains("AS s (i)"), "{out}");
+        assert!(!out.contains("\"public\".\"generate_series\""), "{out}");
     }
 
     #[test]

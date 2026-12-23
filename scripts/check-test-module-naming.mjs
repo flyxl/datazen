@@ -384,7 +384,10 @@ export function checkTestModuleNaming(opts = {}) {
       let gated = false;
       for (const attr of attrLines) {
         const cfg = attr.match(CFG_GROUP_RE);
-        if (cfg && BARE_TEST_TOKEN_RE.test(cfg[1])) {
+        // A feature may be named `test-retained-read`; `test` inside its
+        // string literal is not Rust's built-in cfg(test) predicate.
+        const cfgPredicates = cfg?.[1].replace(/"(?:\\.|[^"\\])*"/g, '') ?? '';
+        if (cfg && BARE_TEST_TOKEN_RE.test(cfgPredicates)) {
           gated = true;
           break;
         }

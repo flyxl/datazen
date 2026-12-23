@@ -64,8 +64,16 @@ pub fn is_chinese_ui_language(language: &str) -> bool {
 }
 
 pub fn build_docs_url(language: &str, section: Option<&str>) -> String {
-    let base = if is_chinese_ui_language(language) { DOCS_BASE_ZH } else { DOCS_BASE_EN };
-    match section.map(str::trim).filter(|id| !id.is_empty()).and_then(DocsSectionId::parse) {
+    let base = if is_chinese_ui_language(language) {
+        DOCS_BASE_ZH
+    } else {
+        DOCS_BASE_EN
+    };
+    match section
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .and_then(DocsSectionId::parse)
+    {
         Some(id) => format!("{base}#{}", id.anchor()),
         None => base.to_owned(),
     }
@@ -78,7 +86,10 @@ mod tests {
     #[test]
     fn the_two_bases_are_the_official_manual_urls() {
         assert_eq!(DOCS_BASE_EN, "https://flyxl.github.io/datazen/manual.html");
-        assert_eq!(DOCS_BASE_ZH, "https://flyxl.github.io/datazen/zh/manual.html");
+        assert_eq!(
+            DOCS_BASE_ZH,
+            "https://flyxl.github.io/datazen/zh/manual.html"
+        );
     }
 
     #[test]
@@ -123,7 +134,14 @@ mod tests {
 
     #[test]
     fn unknown_blank_and_absent_sections_return_the_bare_base() {
-        for section in [None, Some(""), Some("   "), Some("unknown"), Some("datasync"), Some("OVERVIEW")] {
+        for section in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("unknown"),
+            Some("datasync"),
+            Some("OVERVIEW"),
+        ] {
             assert_eq!(build_docs_url("en", section), DOCS_BASE_EN, "{section:?}");
             assert_eq!(build_docs_url("zh", section), DOCS_BASE_ZH, "{section:?}");
         }

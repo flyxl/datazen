@@ -541,3 +541,114 @@ async fn the_ipc_session_answer_is_the_kernel_wire_object() {
         "the kernel wire is camelCase, not snake_case: {wire}"
     );
 }
+
+#[cfg(feature = "driver-sqlite")]
+#[tokio::test]
+async fn completed_read_only_query_closes_through_the_desktop_commands() {
+    use datazen::execution::application::requests::{
+        CloseMode, CommandCall, ExecuteInSessionRequest,
+    };
+    use datazen::execution::target::{ExecutionTarget, NamespaceTarget};
+    use datazen::execution::{ExecutionReceipt, ExecutionState, ExecutionView, SessionState};
+    use datazen_desktop::platform::session_commands::{
+        execute_in_session, get_execution, ExecutionRequest,
+    };
+    use std::time::Duration;
+
+    let ipc = sessions_harness().await;
+    let database = ipc.host.harness._temp.path().join("fixture.sqlite");
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE samples(value INTEGER); INSERT INTO samples VALUES (42);")
+        .unwrap();
+    let original = std::fs::read(&database).unwrap();
+    let profile = serde_json::from_value(serde_json::json!({
+        "id": "sqlite-close",
+        "name": "SQLite close fixture",
+        "databaseType": "sqlite",
+        "database": database,
+        "readOnly": true,
+    }))
+    .unwrap();
+    ipc.host
+        .harness
+        .store
+        .save_connection(profile)
+        .await
+        .unwrap();
+
+    let token = ipc
+        .issue_session_token(IdempotentOperation::OpenSession, None)
+        .await
+        .unwrap();
+    let receipt = ipc
+        .open(OpenSessionRequest::new(
+            ExecutionTarget::new(
+                ConnectionId::new("sqlite-close"),
+                NamespaceTarget::database("main"),
+            ),
+            ipc.client_owner().await,
+            token.idempotency_key,
+        ))
+        .await
+        .unwrap();
+    let handle = receipt.session.handle;
+    let token = ipc
+        .issue_session_token(IdempotentOperation::ExecuteInSession, Some(&handle))
+        .await
+        .unwrap();
+    let execution: ExecutionReceipt = decode(
+        execute_in_session(
+            ipc.host.app.state(),
+            ExecuteInSessionRequest {
+                handle: handle.clone(),
+                expected_context_revision: Some(receipt.session.context_revision),
+                call: CommandCall {
+                    command: "query".into(),
+                    input: serde_json::json!({"sql": "SELECT value FROM samples"}),
+                },
+                idempotency_key: token.idempotency_key,
+            },
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let view: ExecutionView = decode(
+                get_execution(
+                    ipc.host.app.state(),
+                    ExecutionRequest {
+                        execution_id: execution.execution_id.clone(),
+                    },
+                )
+                .await
+                .unwrap(),
+            )
+            .unwrap();
+            if view.state.is_terminal() {
+                break view;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the read-only SQLite query reaches a terminal state");
+    assert_eq!(
+        result.state,
+        ExecutionState::Succeeded,
+        "{:?}",
+        result.error_code
+    );
+    assert!(!result.artifact_ids.is_empty());
+    let closed = ipc
+        .close(CloseSessionRequest::new(
+            handle,
+            CloseMode::RequireNoTransaction,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(closed.state, SessionState::Closed);
+    assert_eq!(std::fs::read(database).unwrap(), original);
+}

@@ -160,6 +160,7 @@ describe('classifyMemberDir', () => {
       'crates/datazen-desktop',
       'crates/datazen-server',
       'crates/datazen-ui',
+      'crates/datazen-er-layout',
       'crates/datazen',
       'crates/datazen-infra',
       'crates/datazen-driver-api',
@@ -170,6 +171,7 @@ describe('classifyMemberDir', () => {
     }
     expect(layerIdOf('crates/datazen')).toBe('modules');
     expect(layerIdOf('crates/datazen-ui')).toBe('ui');
+    expect(layerIdOf('crates/datazen-er-layout')).toBe('ui');
     expect(layerIdOf('crates/datazen-rune-host')).toBe('host');
     expect(layerIdOf('crates/datazen-ui-api')).toBe('ui-api');
     expect(layerIdOf('crates/datazen-sql')).toBe('sql');
@@ -398,12 +400,18 @@ describe('checkPlatformCrateBoundaries', () => {
   });
 
   it('F-17 forbids transitive JS engines and F-15 keeps the worker out of shared UI', () => {
-    const result = run(fixture(CORE, {
-      ...clean,
-      'datazen-ui': ['datazen-regex-worker'],
-      'datazen-regex-worker': ['accidental-wrapper'],
-      'accidental-wrapper': ['rquickjs-core'],
-    }, [{ name: 'accidental-wrapper' }, { name: 'rquickjs-core' }]));
+    const result = run(
+      fixture(
+        CORE,
+        {
+          ...clean,
+          'datazen-ui': ['datazen-regex-worker'],
+          'datazen-regex-worker': ['accidental-wrapper'],
+          'accidental-wrapper': ['rquickjs-core'],
+        },
+        [{ name: 'accidental-wrapper' }, { name: 'rquickjs-core' }],
+      ),
+    );
     expect(result.violations.join('\n')).toMatch(/F-17.*datazen-regex-worker.*rquickjs-core/);
     expect(result.violations.join('\n')).toMatch(/F-15.*datazen-ui.*datazen-regex-worker/);
   });

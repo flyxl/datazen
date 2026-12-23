@@ -1,7 +1,11 @@
 //! Prefix folders over the keys loaded by the cursor-based Redis scan.
 use std::collections::BTreeMap;
 
-use rune::{col, row, text, tok::{type_, Theme}, El};
+use rune::{
+    col, row, text,
+    tok::{type_, Theme},
+    El,
+};
 
 use super::{control, AppState, KvWorkbench};
 
@@ -39,23 +43,48 @@ fn key_button(state: &KvWorkbench, index: usize, depth: usize, theme: Theme) -> 
     let item = &state.keys[index];
     let key = item.key.clone();
     let selected = state.selected.as_deref() == Some(item.key.as_str());
-    let badge = |id: String, value: String| row().key(id)
-        .h(18.0).px(4.0).center_y().radius(4.0)
-        .fill(theme.control_off)
-        .child(text(value).font(type_::LABEL).color(theme.text));
-    let key_type = (!item.key_type.is_empty()).then(|| {
-        badge(format!("native-kv-key-type-{index}"), item.key_type.clone())
-    });
+    let badge = |id: String, value: String| {
+        row()
+            .key(id)
+            .h(18.0)
+            .px(4.0)
+            .center_y()
+            .radius(4.0)
+            .fill(theme.control_off)
+            .child(text(value).font(type_::LABEL).color(theme.text))
+    };
+    let key_type = (!item.key_type.is_empty())
+        .then(|| badge(format!("native-kv-key-type-{index}"), item.key_type.clone()));
     let ttl = ttl_badge(item.ttl).map(|value| badge(format!("native-kv-key-ttl-{index}"), value));
-    row().key(format!("native-kv-key-{index}")).role("button")
-        .label(item.key.clone()).help(item.key.clone()).focusable(true)
-        .w_full().min_w(0.0).h(26.0).px(6.0).center_y().gap(4.0).radius(4.0)
+    row()
+        .key(format!("native-kv-key-{index}"))
+        .role("button")
+        .label(item.key.clone())
+        .help(item.key.clone())
+        .focusable(true)
+        .w_full()
+        .min_w(0.0)
+        .h(26.0)
+        .px(6.0)
+        .center_y()
+        .gap(4.0)
+        .radius(4.0)
         .focus_selected(selected)
-        .fill(if selected { theme.card } else { theme.control_off })
+        .fill(if selected {
+            theme.card
+        } else {
+            theme.control_off
+        })
         .child(row().w((depth * 8) as f32).h(1.0))
         .children(key_type)
-        .child(text(item.key.clone()).font(type_::LABEL).color(theme.text)
-            .grow(1.0).min_w(0.0).truncate())
+        .child(
+            text(item.key.clone())
+                .font(type_::LABEL)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
         .children(ttl)
         .on_press(move |s: &mut AppState| s.kv_select(key.clone()))
 }
@@ -117,7 +146,6 @@ pub(super) fn key_list(state: &KvWorkbench, theme: Theme) -> El {
         (0..state.keys.len()).fold(out, |out, i| out.child(key_button(state, i, 0, theme)))
     }
 }
-
 
 #[cfg(test)]
 mod tests {

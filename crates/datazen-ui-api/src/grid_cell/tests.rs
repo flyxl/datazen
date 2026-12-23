@@ -43,9 +43,18 @@ fn view(input: &GridCellInput) -> GridCellView {
 #[test]
 fn the_base_contract_is_always_present() {
     let cell = view(&input());
-    assert_eq!(cell.attributes.get("data-testid").map(String::as_str), Some(CELL_TEST_ID));
-    assert_eq!(cell.attributes.get("data-dt-row").map(String::as_str), Some("2"));
-    assert_eq!(cell.attributes.get("data-dt-col").map(String::as_str), Some("email"));
+    assert_eq!(
+        cell.attributes.get("data-testid").map(String::as_str),
+        Some(CELL_TEST_ID)
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-row").map(String::as_str),
+        Some("2")
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-col").map(String::as_str),
+        Some("email")
+    );
     assert_eq!(cell.attributes.len(), 3);
     assert_eq!(cell.classes, vec![CLASS_BASE]);
     assert_eq!(cell.width, 120);
@@ -89,21 +98,41 @@ fn every_optional_attribute_is_added_not_overwritten() {
     });
 
     let cell = view(&cell_input);
-    assert_eq!(cell.attributes.get("data-dt-selected").map(String::as_str), Some("true"));
-    assert_eq!(cell.attributes.get("data-dt-active").map(String::as_str), Some("true"));
-    assert_eq!(cell.attributes.get("data-dt-cell-type").map(String::as_str), Some("number"));
-    assert_eq!(cell.attributes.get("data-dt-editing").map(String::as_str), Some("true"));
-    assert_eq!(cell.attributes.get("data-dt-cell-error").map(String::as_str), Some("true"));
-    assert_eq!(cell.attributes.get("data-dt-dirty").map(String::as_str), Some("true"));
-    assert_eq!(cell.attributes.get("data-dt-readonly").map(String::as_str), Some("editor-locked"));
+    assert_eq!(
+        cell.attributes.get("data-dt-selected").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-active").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-cell-type").map(String::as_str),
+        Some("number")
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-editing").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        cell.attributes
+            .get("data-dt-cell-error")
+            .map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-dirty").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        cell.attributes.get("data-dt-readonly").map(String::as_str),
+        Some("editor-locked")
+    );
     assert!(!cell.attributes.contains_key("data-dt-null"));
     assert_eq!(cell.role, Some(ROLE_GRIDCELL));
     assert_eq!(cell.aria_selected, Some("true"));
     assert_eq!(cell.write_target, CellWriteTarget::Editor);
-    assert_eq!(
-        cell.classes,
-        vec![CLASS_BASE, CLASS_DIRTY_BORDER]
-    );
+    assert_eq!(cell.classes, vec![CLASS_BASE, CLASS_DIRTY_BORDER]);
 }
 
 #[test]
@@ -111,13 +140,19 @@ fn null_undefined_and_readonly_fallbacks_are_pinned() {
     let mut null_value = input();
     null_value.value = None;
     assert_eq!(
-        view(&null_value).attributes.get("data-dt-null").map(String::as_str),
+        view(&null_value)
+            .attributes
+            .get("data-dt-null")
+            .map(String::as_str),
         Some("true")
     );
     let mut explicit_null = input();
     explicit_null.value = Some(Value::Null);
     assert_eq!(
-        view(&explicit_null).attributes.get("data-dt-null").map(String::as_str),
+        view(&explicit_null)
+            .attributes
+            .get("data-dt-null")
+            .map(String::as_str),
         Some("true")
     );
 
@@ -128,7 +163,10 @@ fn null_undefined_and_readonly_fallbacks_are_pinned() {
         read_only_reason: Some("column-locked".to_owned()),
     });
     let cell = view(&column_only);
-    assert_eq!(cell.attributes.get("data-dt-readonly").map(String::as_str), Some("column-locked"));
+    assert_eq!(
+        cell.attributes.get("data-dt-readonly").map(String::as_str),
+        Some("column-locked")
+    );
     match &cell.children[0] {
         CellChild::Renderer(renderer) => {
             assert!(!renderer.nullable);
@@ -146,11 +184,20 @@ fn sticky_cells_add_an_opaque_base_and_an_overlay() {
         bg_class: "bg-surface-alt".to_owned(),
     });
     let cell = view(&sticky_input);
-    assert_eq!(cell.sticky_style, Some(StickyStyle { left: 48, z_index: 2 }));
+    assert_eq!(
+        cell.sticky_style,
+        Some(StickyStyle {
+            left: 48,
+            z_index: 2
+        })
+    );
     assert_eq!(cell.classes, vec![CLASS_BASE, CLASS_STICKY]);
     match &cell.children[0] {
         CellChild::StickyOverlay { classes } => {
-            assert_eq!(classes, &vec![CLASS_STICKY_OVERLAY.to_owned(), "bg-surface-alt".to_owned()]);
+            assert_eq!(
+                classes,
+                &vec![CLASS_STICKY_OVERLAY.to_owned(), "bg-surface-alt".to_owned()]
+            );
         }
         other => panic!("expected an overlay, got {other:?}"),
     }
@@ -166,7 +213,10 @@ fn foreign_key_buttons_follow_navigable_pickable_and_editing() {
         pickable: Some(true),
     });
     let cell = view(&fk_input);
-    assert_eq!(cell.attributes.get("data-dt-fk").map(String::as_str), Some("customers.id"));
+    assert_eq!(
+        cell.attributes.get("data-dt-fk").map(String::as_str),
+        Some("customers.id")
+    );
     assert_eq!(cell.title.as_deref(), Some("jump:customers.id"));
     assert_eq!(cell.aria_label.as_deref(), Some("jump:customers.id"));
     assert_eq!(cell.children.len(), 3);
@@ -191,7 +241,9 @@ fn foreign_key_buttons_follow_navigable_pickable_and_editing() {
     let editing = view(&fk_input);
     assert_eq!(editing.children.len(), 1);
     match &editing.children[0] {
-        CellChild::Renderer(renderer) => assert_eq!(renderer.editor_kind_override, Some(EDITOR_KIND_ENUM)),
+        CellChild::Renderer(renderer) => {
+            assert_eq!(renderer.editor_kind_override, Some(EDITOR_KIND_ENUM))
+        }
         other => panic!("expected a renderer, got {other:?}"),
     }
 
@@ -228,7 +280,9 @@ fn dirty_tooltip_and_aria_label_win_over_foreign_key_text() {
     assert_eq!(cell.aria_label.as_deref(), Some("changed"));
     assert_eq!(cell.classes, vec![CLASS_BASE, CLASS_DIRTY_BORDER]);
     match cell.children.last() {
-        Some(CellChild::DirtyMark { classes }) => assert_eq!(classes, &vec![CLASS_DIRTY_MARK.to_owned()]),
+        Some(CellChild::DirtyMark { classes }) => {
+            assert_eq!(classes, &vec![CLASS_DIRTY_MARK.to_owned()])
+        }
         other => panic!("expected a dirty mark, got {other:?}"),
     }
     let mut unselected = dirty_input;
@@ -323,5 +377,7 @@ fn crate_root_reexports_the_grid_cell_surface() {
     resolves::<crate::CellCommand>();
     assert_eq!(crate::CELL_TEST_ID, "data-table-cell");
     assert_eq!(crate::EDITOR_KIND_ENUM, "enum");
-    assert!(crate::build_grid_cell_view(&input(), &text).attributes.contains_key("data-dt-row"));
+    assert!(crate::build_grid_cell_view(&input(), &text)
+        .attributes
+        .contains_key("data-dt-row"));
 }

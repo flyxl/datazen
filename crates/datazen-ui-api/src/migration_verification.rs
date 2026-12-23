@@ -1,8 +1,12 @@
 pub const VERIFIED_MIGRATION_TYPES: [&str; 2] = ["postgresql", "mysql"];
 
 pub fn is_verified_migration_pair(source_type: &str, target_type: &str) -> bool {
-    VERIFIED_MIGRATION_TYPES.iter().any(|candidate| candidate.eq_ignore_ascii_case(source_type))
-        && VERIFIED_MIGRATION_TYPES.iter().any(|candidate| candidate.eq_ignore_ascii_case(target_type))
+    VERIFIED_MIGRATION_TYPES
+        .iter()
+        .any(|candidate| candidate.eq_ignore_ascii_case(source_type))
+        && VERIFIED_MIGRATION_TYPES
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(target_type))
 }
 
 #[cfg(test)]

@@ -29,15 +29,18 @@ def run_r26(self, primary, alternate, theme, size, *, layout_only=False):
     self.addCleanup(primary.query, f"DROP TABLE {relation};")
 
     def run(at, sql):
-        return [
+        steps = [
             tap(at, "sql-editor-scroll"), key(at + .25, "a", cmd=True),
             {"t": at + .5, "type": "paste", "text": sql}, tap(at + 1, "sql-run"),
         ]
+        if sql.lstrip().upper().startswith(("BEGIN", "START TRANSACTION")):
+            steps.append(tap(at + 1.6, "query-tx-unclosed-confirm"))
+        return steps
 
     def pick(at):
         return [tap(at, PICKER), tap(at + .7, option)]
 
-    opened = [tap(.5, "conn-open-e2e-tcp-sql"), tap(4, "conn-toolbar-new-query")]
+    opened = [tap(.5, "conn-open-e2e-tcp-sql"), tap(4, "home-quick-new-query")]
     active = [
         *opened, *run(5, "BEGIN;"), *run(7, f"INSERT INTO {relation} VALUES (26);"),
         *run(9, f"SELECT value AS r26_draft FROM {relation};"), *pick(11),
@@ -150,9 +153,9 @@ def run_r26_rollback_failure(self, primary, alternate):
         self.assertEqual(primary.query(f"SELECT pg_terminate_backend({int(pid)});"), "t")
 
     final = self.replay([
-        tap(.5, "conn-open-e2e-tcp-sql"), tap(4, "conn-toolbar-new-query"),
+        tap(.5, "conn-open-e2e-tcp-sql"), tap(4, "home-quick-new-query"),
         tap(5, "sql-editor-scroll"), {"t": 5.4, "type": "paste", "text": "BEGIN;"},
-        tap(6, "sql-run"),
+        tap(6, "sql-run"), tap(6.6, "query-tx-unclosed-confirm"),
         tap(7, "sql-editor-scroll"), key(7.25, "a", cmd=True),
         {"t": 7.5, "type": "paste", "text": f"SET LOCAL application_name = '{tag}';"},
         tap(8, "sql-run"),

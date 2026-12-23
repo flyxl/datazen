@@ -59,7 +59,7 @@ export interface WindowChromePort {
 }
 
 export interface WindowRouter {
-  openSingletonWindow(label: string, options: OpenWindowOptions): void;
+  openSingletonWindow(label: string, options: OpenWindowOptions): Promise<void>;
   openMultiInstanceWindow(label: string, options: OpenWindowOptions): void;
   focusMainWindow(): Promise<void>;
   hasOpenChildWindows(): Promise<boolean>;

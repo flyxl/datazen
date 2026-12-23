@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 
 use datazen_ui_api::{
     native_data_sync::TablePair,
-    native_transfer::{TransferEndpoint, TransferSide},
+    native_transfer::{TransferChoice, TransferEndpoint, TransferSide},
 };
-use rune::{col, text, El, TextStyle};
+use rune::{col, text, El, ScrollSpec, TextStyle, Tx};
 
 use crate::{
     i18n::t,
@@ -32,23 +32,49 @@ pub(super) fn selected_tables(state: &AppState) -> Vec<TablePair> {
     let Some(anchor) = selected_pair(state) else {
         return Vec::new();
     };
-    mapping_candidates(state, &anchor)
+    let mut mappings = mapping_candidates(state, &anchor);
+    if state.using_formal_sync() && draft.sync_recovery_scope.is_none() {
+        let Some(inspections) = draft.formal_sync.mapping_inspections.as_ref() else {
+            return Vec::new();
+        };
+        mappings.retain(|table| {
+            inspections.iter().any(|inspection| {
+                inspection.table == *table && inspection.incompatible_reason.is_none()
+            })
+        });
+    }
+    mappings
         .into_iter()
         .filter(|pair| !draft.sync_excluded_tables.contains(&pair.source_table))
         .collect()
 }
 
-pub(crate) fn sync_tables_for_profile(state: &AppState) -> Option<Vec<datazen_ui_api::native_migration_profiles::Table>> {
-    let Some(anchor) = selected_pair(state) else { return Some(Vec::new()) };
-    mapping_candidates(state, &anchor).into_iter().map(|pair| {
-        let enabled = !state.native_transfer.sync_excluded_tables.contains(&pair.source_table);
-        let source_selection = state.formal_sync_scope(&pair.source_table).ok()?;
-        Some(datazen_ui_api::native_migration_profiles::Table {
-            source_table: pair.source_table, target_table: pair.target_table, enabled, create_new: false, target_type_overrides: Vec::new(), ddl_override: None,
-            columns: Vec::new(),
-            source_selection,
+pub(crate) fn sync_tables_for_profile(
+    state: &AppState,
+) -> Option<Vec<datazen_ui_api::native_migration_profiles::Table>> {
+    let Some(anchor) = selected_pair(state) else {
+        return Some(Vec::new());
+    };
+    mapping_candidates(state, &anchor)
+        .into_iter()
+        .map(|pair| {
+            let enabled = !state
+                .native_transfer
+                .sync_excluded_tables
+                .contains(&pair.source_table);
+            let source_selection = state.formal_sync_scope(&pair.source_table).ok()?;
+            Some(datazen_ui_api::native_migration_profiles::Table {
+                source_table: pair.source_table,
+                target_table: pair.target_table,
+                enabled,
+                create_new: false,
+                target_type_overrides: Vec::new(),
+                ddl_override: None,
+                columns: Vec::new(),
+                source_selection,
+            })
         })
-    }).collect()
+        .collect()
 }
 
 fn selected_endpoint(endpoint: &EndpointState) -> Option<TransferEndpoint> {
@@ -76,7 +102,7 @@ fn selected_pair(state: &AppState) -> Option<(TransferEndpoint, TransferEndpoint
 
 /// Catalog table names are exact within their already resolved database and schema.
 /// The explicitly selected anchor reserves both of its names for this mapping.
-fn mapping_candidates(
+pub(super) fn mapping_candidates(
     state: &AppState,
     (source, target): &(TransferEndpoint, TransferEndpoint),
 ) -> Vec<TablePair> {
@@ -94,9 +120,14 @@ fn mapping_candidates(
         return candidates;
     };
     if let Some(saved) = &draft.sync_profile_pairs {
-        return saved.iter().filter(|pair| {
-            source_catalog.tables.contains(&pair.source_table) && target_catalog.tables.contains(&pair.target_table)
-        }).cloned().collect();
+        return saved
+            .iter()
+            .filter(|pair| {
+                source_catalog.tables.contains(&pair.source_table)
+                    && target_catalog.tables.contains(&pair.target_table)
+            })
+            .cloned()
+            .collect();
     }
     let source_names = source_catalog.tables.iter().collect::<BTreeSet<_>>();
     let target_names = target_catalog.tables.iter().collect::<BTreeSet<_>>();
@@ -113,19 +144,49 @@ fn mapping_candidates(
     candidates
 }
 
+pub(super) fn selected_mapping_candidates(state: &AppState) -> Vec<TablePair> {
+    selected_pair(state)
+        .map(|anchor| mapping_candidates(state, &anchor))
+        .unwrap_or_default()
+}
+
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let draft = &state.native_transfer;
-    let reading = draft.source.loading || draft.target.loading;
+    let mapping_inspecting = state.using_formal_sync()
+        && draft.sync_recovery_scope.is_none()
+        && (draft.formal_sync.inspecting_mappings()
+            || draft.formal_sync.mapping_inspections.is_none());
+    let reading = draft.source.loading || draft.target.loading || mapping_inspecting;
     let pair = selected_pair(state);
     let candidates = pair
         .as_ref()
         .map(|anchor| mapping_candidates(state, anchor))
         .unwrap_or_default();
-    let rows = candidates.iter().map(|mapping| DataSyncTableResult {
-            source_table: mapping.source_table.clone(),
-            target_table: mapping.target_table.clone(),
-            status: DataSyncMappingStatus::Matched,
-            ..Default::default()
+    let rows = candidates
+        .iter()
+        .map(|mapping| {
+            let inspected = (state.using_formal_sync() && draft.sync_recovery_scope.is_none())
+                .then(|| draft.formal_sync.mapping_inspections.as_ref())
+                .flatten()
+                .and_then(|inspections| {
+                    inspections
+                        .iter()
+                        .find(|inspection| inspection.table == *mapping)
+                });
+            DataSyncTableResult {
+                source_table: mapping.source_table.clone(),
+                target_table: mapping.target_table.clone(),
+                status: if inspected.is_some_and(|row| row.incompatible_reason.is_some()) {
+                    DataSyncMappingStatus::Incompatible
+                } else {
+                    DataSyncMappingStatus::Matched
+                },
+                incompatible_reason: inspected.and_then(|row| row.incompatible_reason.clone()),
+                columns: inspected.map_or_else(Vec::new, |row| row.columns.clone()),
+                column_types: inspected.map_or_else(Vec::new, |row| row.column_types.clone()),
+                primary_keys: inspected.map_or_else(Vec::new, |row| row.primary_keys.clone()),
+                ..Default::default()
+            }
         })
         .collect();
     let phase = if reading {
@@ -152,20 +213,54 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     excluded.insert(table);
                 }
             });
-    if state.using_formal_sync() && draft.sync_recovery_scope.is_none() {
-        let editor = draft.formal_sync.scope_table.as_ref().filter(|table| candidates.contains(table))
-            .map(|table| (table.source_table.clone(), wizard_sync_scope::view(state, table, dark, layer)));
-        let endpoints = selected_pair(state);
-        step = step.scope_editor(move |source| {
-            editor.as_ref().filter(|(table, _)| table == source).map(|(_, editor)| editor.clone())
-        }).on_toggle_filter_editor(move |state, table| {
-            let Some(anchor) = endpoints.as_ref() else { return };
-            if endpoints == selected_pair(state) {
-                if let Some(pair) = mapping_candidates(state, anchor).into_iter().find(|pair| pair.source_table == table) {
-                    state.toggle_formal_sync_scope(pair);
-                }
-            }
+    step = step
+        .on_open_schema_diff_tx(|state, tx| {
+            open_migration_tool(
+                state,
+                tx,
+                crate::native_transfer_state::NativeTool::SchemaDiff,
+            )
+        })
+        .on_open_data_transfer_tx(|state, tx| {
+            open_migration_tool(
+                state,
+                tx,
+                crate::native_transfer_state::NativeTool::Transfer,
+            )
         });
+    if state.using_formal_sync() && draft.sync_recovery_scope.is_none() {
+        let editor = draft
+            .formal_sync
+            .scope_table
+            .as_ref()
+            .filter(|table| candidates.contains(table))
+            .map(|table| {
+                (
+                    table.source_table.clone(),
+                    wizard_sync_scope::view(state, table, dark, layer),
+                )
+            });
+        let endpoints = selected_pair(state);
+        step = step
+            .scope_editor(move |source| {
+                editor
+                    .as_ref()
+                    .filter(|(table, _)| table == source)
+                    .map(|(_, editor)| editor.clone())
+            })
+            .on_toggle_filter_editor(move |state, table| {
+                let Some(anchor) = endpoints.as_ref() else {
+                    return;
+                };
+                if endpoints == selected_pair(state) {
+                    if let Some(pair) = mapping_candidates(state, anchor)
+                        .into_iter()
+                        .find(|pair| pair.source_table == table)
+                    {
+                        state.toggle_formal_sync_scope(pair);
+                    }
+                }
+            });
     }
     let theme = app_theme(dark);
     let choices = if reading {
@@ -180,7 +275,123 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .gap(12.0)
         .children(sync_history_scope::view(state, theme, dark))
         .child(step.build(dark))
+        // Formal Sync already exposes the full inspect mapping list here;
+        // the endpoint table pickers duplicate that selection surface.
+        .children(if state.using_formal_sync() {
+            None
+        } else {
+            server_table_choices(state, dark)
+        })
         .children(choices)
+}
+
+fn open_migration_tool(state: &mut AppState, tx: &mut Tx, tool: NativeTool) {
+    let opener = state
+        .native_sync_child_lifetime
+        .as_ref()
+        .and_then(|lifetime| lifetime.opener.clone());
+    let open = move |parent: &mut AppState, parent_tx: &mut Tx| match tool {
+        NativeTool::SchemaDiff => {
+            crate::app::native_sync_window::open_schema_or_focus(parent, parent_tx);
+        }
+        NativeTool::Transfer => {
+            crate::app::native_sync_window::open_transfer_or_focus(parent, parent_tx);
+        }
+        NativeTool::SyncPreview => {}
+    };
+    if let Some(opener) = opener {
+        opener.update(open);
+    } else {
+        open(state, tx);
+    }
+}
+
+/// Server catalogs already carry the full table list. Let users choose the
+/// Native Sync anchor directly, using the same table selection action as the
+/// migration endpoint picker; SQLite keeps its identity-checked file picker.
+fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
+    let theme = app_theme(dark);
+    let mut sections = Vec::new();
+    for (side, caption) in [
+        (TransferSide::Source, "sync.source"),
+        (TransferSide::Target, "sync.target"),
+    ] {
+        let endpoint = state.native_transfer.side(side);
+        let Some(catalog) = endpoint
+            .catalog
+            .as_ref()
+            .filter(|catalog| catalog.sql_scope.is_some() && !catalog.tables.is_empty())
+        else {
+            continue;
+        };
+        if catalog.tables.len() <= 1 && catalog.choice.table.is_some() {
+            continue;
+        }
+        let current = catalog.choice.table.as_deref();
+        let identity = catalog.identity.clone();
+        let scope = catalog.sql_scope.clone();
+        let choices = catalog.tables.iter().fold(
+            col()
+                .key(format!("data-sync-{}-server-table-options", side.key()))
+                .w_full()
+                .max_h(112.0)
+                .gap(2.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                }),
+            |options, table| {
+                let selected = current == Some(table.as_str());
+                let choice = TransferChoice {
+                    table: Some(table.clone()),
+                    ..catalog.choice.clone()
+                };
+                let expected_table = table.clone();
+                let expected_identity = identity.clone();
+                let expected_scope = scope.clone();
+                options.child(
+                    super::button(
+                        format!("data-sync-{}-pick-table-{table}", side.key()),
+                        if selected {
+                            format!("✓ {table}")
+                        } else {
+                            table.clone()
+                        },
+                        theme,
+                        move |state| {
+                            let current = state.native_transfer.side(side).catalog.as_ref();
+                            if current.is_some_and(|catalog| {
+                                catalog.identity == expected_identity
+                                    && catalog.sql_scope == expected_scope
+                                    && catalog.tables.contains(&expected_table)
+                            }) {
+                                state.choose_transfer(side, choice.clone());
+                            }
+                        },
+                    )
+                    .w_full(),
+                )
+            },
+        );
+        sections.push(
+            col()
+                .key(format!("data-sync-{}-server-tables", side.key()))
+                .w_full()
+                .gap(4.0)
+                .child(
+                    text(t(caption))
+                        .font(TextStyle::new(12.0, 600.0).lh(16.0))
+                        .color(colors(dark).fg_muted),
+                )
+                .child(choices),
+        );
+    }
+    (!sections.is_empty()).then(|| {
+        col()
+            .key("data-sync-server-table-choices")
+            .w_full()
+            .gap(8.0)
+            .children(sections)
+    })
 }
 
 /// Keep the existing picker for a recovered scope or catalogs with alternatives.
@@ -213,10 +424,13 @@ fn table_choices(state: &AppState, dark: bool) -> Option<El> {
 mod tests {
     use super::*;
     use datazen_ui_api::{
-        native_transfer::{NativeSyncHistoryReview, TransferCatalog, TransferChoice},
-        ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        native_transfer::{
+            NativeSqlScope, NativeSyncHistoryReview, TransferCatalog, TransferChoice,
+        },
+        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
     };
     use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime};
+    use std::{cell::RefCell, rc::Rc};
 
     use crate::native_transfer_state::SyncRecoveryScope;
 
@@ -244,19 +458,52 @@ mod tests {
         }
     }
 
+    struct CaptureAdapter(Rc<RefCell<Vec<AdapterJob>>>);
+
+    impl DesktopAdapter for CaptureAdapter {
+        fn supports_native_data_sync(&self) -> bool {
+            true
+        }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            self.0.borrow_mut().push(job);
+            true
+        }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("rendering a server table choice should not read rows")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("rendering a server table choice should not write rows")
+        }
+    }
+
     const ROW: &str = "data-sync-mapping-row-source_table->target_table";
     const CHECKBOX: &str = "data-sync-mapping-row-source_table->target_table-include";
 
     fn endpoint(id: &str, table: &str, target: &mut EndpointState) {
         let choice = TransferChoice {
+            requested_scope: None,
             connection_id: id.into(),
             table: Some(table.into()),
         };
         target.active = Some(choice.clone());
         target.catalog = Some(TransferCatalog {
+            scope_databases: Vec::new(),
+            scope_schemas: Vec::new(),
             choice,
             tables: vec![table.into()],
-            columns: vec!["id".into()], column_types: Vec::new(), primary_keys: vec!["id".into()],
+            columns: vec!["id".into()],
+            column_types: Vec::new(),
+            primary_keys: vec!["id".into()],
             identity: id.into(),
             read_only: false,
             sql_scope: None,
@@ -299,6 +546,21 @@ mod tests {
             ]
             .map(str::to_owned),
         );
+        let anchor = selected_pair(&state).expect("formal test fixture has a selected pair");
+        state.native_transfer.formal_sync.mapping_inspections = Some(
+            mapping_candidates(&state, &anchor)
+                .into_iter()
+                .map(
+                    |table| datazen_ui_api::native_data_sync::MappingInspection {
+                        table,
+                        incompatible_reason: None,
+                        columns: vec!["id".into()],
+                        column_types: vec!["INTEGER".into()],
+                        primary_keys: vec!["id".into()],
+                    },
+                )
+                .collect(),
+        );
         state
     }
 
@@ -312,6 +574,30 @@ mod tests {
     fn mounted(state: &AppState, cx: &mut Cx<AppState>) -> El {
         cx.web_focus();
         view(state, false, &mut Vec::new())
+    }
+
+    fn server_catalog(id: &str, database: &str, read_only: bool) -> TransferCatalog {
+        let scope = NativeSqlScope {
+            engine: "postgresql".into(),
+            database: database.into(),
+            schema: Some("public".into()),
+        };
+        TransferCatalog {
+            scope_databases: vec![database.into()],
+            scope_schemas: vec!["public".into()],
+            choice: TransferChoice {
+                requested_scope: Some(scope.clone()),
+                connection_id: id.into(),
+                table: None,
+            },
+            tables: vec!["alpha".into(), "beta".into()],
+            columns: Vec::new(),
+            column_types: Vec::new(),
+            primary_keys: Vec::new(),
+            identity: format!("identity-{id}"),
+            read_only,
+            sql_scope: Some(scope),
+        }
     }
 
     fn press(runtime: &mut Runtime<AppState>, key: Key) {
@@ -371,6 +657,27 @@ mod tests {
             .find("data-sync-mapping-row-target_table->target_table")
             .is_none());
 
+        for _ in 0..10 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let status = runtime.presented(&format!("{ROW}-status")).unwrap().0;
+        let filter = runtime
+            .presented(&format!("{ROW}-data-sync-source-filter"))
+            .unwrap()
+            .0;
+        let range = runtime
+            .presented(&format!("{ROW}-data-sync-recordset"))
+            .unwrap()
+            .0;
+        assert!(
+            status[0] + status[2] < filter[0],
+            "{status:?} overlaps {filter:?}"
+        );
+        assert!(
+            filter[0] + filter[2] < range[0],
+            "{filter:?} overlaps {range:?}"
+        );
+
         for key in [
             CHECKBOX,
             "data-sync-mapping-row-source_table->target_table-data-sync-source-filter",
@@ -378,9 +685,13 @@ mod tests {
             "data-sync-mapping-row-people->people-include",
         ] {
             press(&mut runtime, Key::Tab);
-            assert!(runtime.elements().iter().any(|element| {
-                element.key.as_deref() == Some(key) && element.focused
-            }), "expected focus on {key}");
+            assert!(
+                runtime
+                    .elements()
+                    .iter()
+                    .any(|element| { element.key.as_deref() == Some(key) && element.focused }),
+                "expected focus on {key}"
+            );
         }
         press(&mut runtime, Key::Text(" ".into()));
         assert_eq!(
@@ -423,5 +734,55 @@ mod tests {
             .tables
             .clear();
         assert!(!object_selected(&state));
+    }
+
+    #[test]
+    fn server_catalog_table_choice_requests_the_exact_current_scope() {
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.native_transfer.tool = NativeTool::SyncPreview;
+        state.native_transfer.step = MigrationStep::Objects;
+        state.desktop = Box::new(CaptureAdapter(jobs.clone()));
+        for (side, id, database, read_only) in [
+            (TransferSide::Source, "source", "source_db", true),
+            (TransferSide::Target, "target", "target_db", false),
+        ] {
+            let catalog = server_catalog(id, database, read_only);
+            let endpoint = match side {
+                TransferSide::Source => &mut state.native_transfer.source,
+                TransferSide::Target => &mut state.native_transfer.target,
+            };
+            endpoint.active = Some(catalog.choice.clone());
+            endpoint.catalog = Some(catalog);
+        }
+        let mut runtime = Runtime::new(state, mounted, (900.0, 640.0), Env::new(false, 1.0));
+        runtime.frame(0.0);
+        assert!(runtime.find("data-sync-server-table-choices").is_some());
+        let (x, y) = runtime
+            .find("data-sync-source-pick-table-alpha")
+            .expect("server table choice is visible");
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(1.0 / 60.0);
+        let jobs = jobs.borrow();
+        assert!(matches!(
+            jobs.as_slice(),
+            [AdapterJob::ReadNativeTransfer {
+                side: TransferSide::Source,
+                choice: TransferChoice {
+                    connection_id,
+                    requested_scope: Some(NativeSqlScope {
+                        database,
+                        schema: Some(schema),
+                        ..
+                    }),
+                    table: Some(table),
+                },
+                ..
+            }] if connection_id == "source"
+                && database == "source_db"
+                && schema == "public"
+                && table == "alpha"
+        ));
     }
 }

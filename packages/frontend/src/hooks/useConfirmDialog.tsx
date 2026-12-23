@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { bindConfirmDialog } from '@datazen/driver-sdk';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
@@ -23,6 +23,7 @@ type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
  * Returns [confirmFn, DialogElement]. Render `DialogElement` once in your tree.
  */
 export function useConfirmDialog(): [ConfirmFn, React.ReactNode] {
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [state, setState] = useState<{
     options: ConfirmOptions;
     resolve: (value: boolean) => void;
@@ -31,6 +32,11 @@ export function useConfirmDialog(): [ConfirmFn, React.ReactNode] {
   const confirm: ConfirmFn = useCallback(
     (options) =>
       new Promise<boolean>((resolve) => {
+        const activeElement = document.activeElement;
+        returnFocusRef.current =
+          activeElement instanceof HTMLElement && activeElement !== document.body
+            ? activeElement
+            : null;
         setState({ options, resolve });
       }),
     [],
@@ -40,6 +46,13 @@ export function useConfirmDialog(): [ConfirmFn, React.ReactNode] {
     (result: boolean) => {
       state?.resolve(result);
       setState(null);
+      const returnFocusTarget = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (returnFocusTarget?.isConnected) {
+        window.setTimeout(() => {
+          if (returnFocusTarget.isConnected) returnFocusTarget.focus({ preventScroll: true });
+        }, 0);
+      }
     },
     [state],
   );

@@ -27,6 +27,52 @@ pub struct MigrationRunRecord {
     pub cancelled: bool,
     pub rollback_outcome: String,
     pub error_summary: Option<String>,
+    /// Verified data-commit row counts in selected table order. A hole means
+    /// no data boundary was confirmed for that table; an empty list is legacy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub confirmed_data_rows: Vec<Option<u64>>,
+    /// Digest of the verified physical write target for recovery admission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_target_digest: Option<String>,
+    /// Reviewed namespace for read-only inspection of a pending or unresolved run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer_recovery_scope: Option<TransferRecoveryScope>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferRecoveryScope {
+    pub database: String,
+    pub schema: Option<String>,
+    /// Reviewed table ordinals while pending; unresolved tables after execution.
+    pub unknown_tables: Vec<(usize, String)>,
+    /// Opaque engine-issued receipts for reviewed table ordinals, including
+    /// confirmed tables that preceded an uncertain transaction.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<(usize, Option<String>)>,
+    /// Every data commit attempt is journaled, including unavailable receipts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub journals_all_commits: bool,
+    /// Table ordinals that the finished data-only worker never started.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_started: Vec<usize>,
+    /// Process epoch of the Native writer holding the profile lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_epoch: Option<String>,
+    /// Exact reviewed plan and table order for a data-only insert with no DDL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insert_plan: Option<TransferInsertRecoveryPlan>,
+    /// Original unresolved run whose verified rolled-back tables are retried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_of: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferInsertRecoveryPlan {
+    pub fingerprint: String,
+    pub source_scope_digest: String,
+    pub target_tables: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -80,10 +126,20 @@ mod tests {
             cancelled: false,
             rollback_outcome: "notRequired".into(),
             error_summary: None,
+            confirmed_data_rows: Vec::new(),
+            recovery_target_digest: None,
+            transfer_recovery_scope: None,
         };
         let json = serde_json::to_value(&record).unwrap();
         assert_eq!(json["profileRevision"], "3");
         assert_eq!(json["committedCount"], 10);
+        assert!(json.get("confirmedDataRows").is_none());
+        assert!(json.get("recoveryTargetDigest").is_none());
+        assert!(json.get("transferRecoveryScope").is_none());
+        let legacy: MigrationRunRecord = serde_json::from_value(json).unwrap();
+        assert!(legacy.confirmed_data_rows.is_empty());
+        assert!(legacy.recovery_target_digest.is_none());
+        assert!(legacy.transfer_recovery_scope.is_none());
 
         let r#ref = MigrationProfileRef {
             id: "p1".into(),

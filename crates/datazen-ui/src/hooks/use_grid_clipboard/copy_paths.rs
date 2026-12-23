@@ -35,10 +35,7 @@ impl GridClipboardHook {
 
     /// Rows the row-level actions act on — derived, never written back
     /// into `selected_rows` (`coveredRows`).
-    pub fn covered_rows(
-        &self,
-        env: &GridClipboardEnv<'_>,
-    ) -> std::collections::HashSet<usize> {
+    pub fn covered_rows(&self, env: &GridClipboardEnv<'_>) -> std::collections::HashSet<usize> {
         rows_covered_by_selection(env.grid_selection, env.selected_rows)
     }
 
@@ -52,12 +49,7 @@ impl GridClipboardHook {
 
     /// `rememberSource`: the copy source travels with the exact text,
     /// so a paste can tell whether the clipboard still holds it.
-    fn remember_source(
-        &mut self,
-        env: &GridClipboardEnv<'_>,
-        column_names: &[String],
-        text: &str,
-    ) {
+    fn remember_source(&mut self, env: &GridClipboardEnv<'_>, column_names: &[String], text: &str) {
         let column_types: Vec<_> = column_names
             .iter()
             .map(|name| {
@@ -242,7 +234,9 @@ impl GridClipboardHook {
         if self.covered_rows(env).is_empty() {
             return None;
         }
-        let target = GridCopyTarget::Row { row_indices: self.sorted_covered_rows(env) };
+        let target = GridCopyTarget::Row {
+            row_indices: self.sorted_covered_rows(env),
+        };
         let text = self.build_text(env, &target, ClipboardFormat::Tsv, None)?;
         self.arm_copy(env, &text, None)
     }
@@ -257,13 +251,18 @@ impl GridClipboardHook {
         if !env.is_editable || self.covered_rows(env).is_empty() {
             return false;
         }
-        let target = GridCopyTarget::Row { row_indices: self.sorted_covered_rows(env) };
+        let target = GridCopyTarget::Row {
+            row_indices: self.sorted_covered_rows(env),
+        };
         let Some((matrix, column_names)) = self.build_matrix(env, &target) else {
             return false;
         };
         let drafts = rows_to_draft_values(&column_names, &matrix, env.columns);
         if drafts.is_empty() {
-            self.report(env, PasteProblem::new(paste_code::PASTE_ROWS_NO_WRITABLE_COLUMN));
+            self.report(
+                env,
+                PasteProblem::new(paste_code::PASTE_ROWS_NO_WRITABLE_COLUMN),
+            );
             return false;
         }
         add_draft_rows(&drafts);
@@ -286,7 +285,9 @@ impl GridClipboardHook {
         if self.covered_rows(env).is_empty() {
             return None;
         }
-        Some(GridCopyTarget::Row { row_indices: self.sorted_covered_rows(env) })
+        Some(GridCopyTarget::Row {
+            row_indices: self.sorted_covered_rows(env),
+        })
     }
 
     /// Arm the copy feedback and produce the host's write. An empty
@@ -298,7 +299,10 @@ impl GridClipboardHook {
         text: &str,
         rich_html: Option<&str>,
     ) -> Option<(u64, ClipboardCopyWrite)> {
-        match self.copy_feedback.copy(text, rich_html, env.now_ms, COPY_FEEDBACK_MS) {
+        match self
+            .copy_feedback
+            .copy(text, rich_html, env.now_ms, COPY_FEEDBACK_MS)
+        {
             Ok(write) => Some(write),
             Err(()) => {
                 self.report(env, PasteProblem::new(paste_code::CLIPBOARD_WRITE_FAILED));

@@ -97,7 +97,9 @@ impl BinaryViewer {
             .min_h(0.0)
             .max_h(360.0)
             .gap(0.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false });
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            });
 
         if !self.bytes.is_empty() {
             let row_bytes = self.row_bytes;
@@ -111,10 +113,12 @@ impl BinaryViewer {
             }
             if total_rows > shown_rows {
                 body = body.child(
-                    text(format!("… truncated: showing {shown_rows} of {total_rows} rows"))
-                        .key(format!("{}-hex-truncated", self.key))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    text(format!(
+                        "… truncated: showing {shown_rows} of {total_rows} rows"
+                    ))
+                    .key(format!("{}-hex-truncated", self.key))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
                 );
             }
         }

@@ -218,8 +218,12 @@ fn not_started_and_unknown_outcomes_have_distinct_fences() {
     });
     let effects = plan(&input(), &not_started);
     assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::Error { message, open } if message == "T:sync.executionNotStarted" && *open)));
-    assert!(effects.iter().any(|effect| *effect == ExecutionEffect::State(DataSyncSyncState::Compared)));
-    assert!(effects.iter().any(|effect| *effect == ExecutionEffect::Uncertain(false)));
+    assert!(effects
+        .iter()
+        .any(|effect| *effect == ExecutionEffect::State(DataSyncSyncState::Compared)));
+    assert!(effects
+        .iter()
+        .any(|effect| *effect == ExecutionEffect::Uncertain(false)));
 
     let mut unknown = responses();
     unknown.execute = Some(ExecuteResult {
@@ -229,34 +233,40 @@ fn not_started_and_unknown_outcomes_have_distinct_fences() {
     });
     let effects = plan(&input(), &unknown);
     assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::Error { message, .. } if message == "T:sync.executionUnknown timeout")));
-    assert!(effects.iter().any(|effect| *effect == ExecutionEffect::Uncertain(true)));
-    assert!(effects.iter().any(|effect| *effect == ExecutionEffect::State(DataSyncSyncState::Unknown)));
+    assert!(effects
+        .iter()
+        .any(|effect| *effect == ExecutionEffect::Uncertain(true)));
+    assert!(effects
+        .iter()
+        .any(|effect| *effect == ExecutionEffect::State(DataSyncSyncState::Unknown)));
     assert!(effects.contains(&ExecutionEffect::StepResult));
 }
 
 #[test]
 fn a_committed_write_recompares_merges_and_finishes() {
     let effects = plan(&input(), &responses());
-    let call = effects
-        .iter()
-        .find_map(|effect| match effect {
-            ExecutionEffect::ExecuteCall {
-                source_session,
-                target_session,
-                job_id,
-                ..
-            } => Some((source_session.as_str(), target_session.as_str(), job_id.as_str())),
-            _ => None,
-        });
+    let call = effects.iter().find_map(|effect| match effect {
+        ExecutionEffect::ExecuteCall {
+            source_session,
+            target_session,
+            job_id,
+            ..
+        } => Some((
+            source_session.as_str(),
+            target_session.as_str(),
+            job_id.as_str(),
+        )),
+        _ => None,
+    });
     assert_eq!(call, Some(("s1", "s2", "job-1")));
-    let compare = effects
-        .iter()
-        .find_map(|effect| match effect {
-            ExecutionEffect::CompareCall { job_id, tables, filters } => {
-                Some((job_id.as_str(), tables.clone(), filters.clone()))
-            }
-            _ => None,
-        });
+    let compare = effects.iter().find_map(|effect| match effect {
+        ExecutionEffect::CompareCall {
+            job_id,
+            tables,
+            filters,
+        } => Some((job_id.as_str(), tables.clone(), filters.clone())),
+        _ => None,
+    });
     assert_eq!(
         compare,
         Some((
@@ -272,10 +282,17 @@ fn a_committed_write_recompares_merges_and_finishes() {
             .count(),
         2
     );
-    assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::LastResult(Some(value)) if value == "committed")));
+    assert!(effects.iter().any(
+        |effect| matches!(effect, ExecutionEffect::LastResult(Some(value)) if value == "committed")
+    ));
     assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::MergeMappings(rows) if rows[0].rows.as_ref().map(|r| r[0].selected).unwrap_or(false))));
-    assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::SelectedRows(rows) if rows.len() == 1)));
-    assert_eq!(effects.last(), Some(&ExecutionEffect::Status(String::new())));
+    assert!(effects
+        .iter()
+        .any(|effect| matches!(effect, ExecutionEffect::SelectedRows(rows) if rows.len() == 1)));
+    assert_eq!(
+        effects.last(),
+        Some(&ExecutionEffect::Status(String::new()))
+    );
 }
 
 #[test]
@@ -284,10 +301,16 @@ fn a_failed_recompare_fences_the_write_as_done() {
     failed.compare = Some(CompareResult::Failed("compare offline".to_owned()));
     let effects = plan(&input(), &failed);
     assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::Error { message, .. } if message == "compare offline")));
-    assert!(effects.iter().any(|effect| *effect == ExecutionEffect::Uncertain(false)));
-    assert!(effects.iter().any(|effect| *effect == ExecutionEffect::State(DataSyncSyncState::Done)));
+    assert!(effects
+        .iter()
+        .any(|effect| *effect == ExecutionEffect::Uncertain(false)));
+    assert!(effects
+        .iter()
+        .any(|effect| *effect == ExecutionEffect::State(DataSyncSyncState::Done)));
     assert!(effects.contains(&ExecutionEffect::StepResult));
-    assert!(!effects.iter().any(|effect| matches!(effect, ExecutionEffect::MergeMappings(_))));
+    assert!(!effects
+        .iter()
+        .any(|effect| matches!(effect, ExecutionEffect::MergeMappings(_))));
 }
 
 #[test]
@@ -299,8 +322,12 @@ fn a_paged_recompare_clears_the_selection_and_drops_rows() {
     });
     let effects = plan(&input(), &paged);
     assert!(effects.contains(&ExecutionEffect::ClearSelection));
-    assert!(effects.iter().any(|effect| matches!(effect, ExecutionEffect::MergeMappings(rows) if rows[0].rows.is_none())));
-    assert!(!effects.iter().any(|effect| matches!(effect, ExecutionEffect::SelectedRows(_))));
+    assert!(effects.iter().any(
+        |effect| matches!(effect, ExecutionEffect::MergeMappings(rows) if rows[0].rows.is_none())
+    ));
+    assert!(!effects
+        .iter()
+        .any(|effect| matches!(effect, ExecutionEffect::SelectedRows(_))));
 }
 
 #[test]

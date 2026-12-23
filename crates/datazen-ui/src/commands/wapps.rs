@@ -308,10 +308,11 @@ pub fn get_wapp_manifest_request(id: &str) -> (WappMethod, Value) {
 
 /// `executeDriverCommand({ wappId, connectionId, command, args })` —
 /// the request rides under its own key.
-pub fn execute_driver_command_request(
-    request: &WappDriverCommandRequest,
-) -> (WappMethod, Value) {
-    (WappMethod::ExecuteDriverCommand, json!({ "request": request }))
+pub fn execute_driver_command_request(request: &WappDriverCommandRequest) -> (WappMethod, Value) {
+    (
+        WappMethod::ExecuteDriverCommand,
+        json!({ "request": request }),
+    )
 }
 
 /// `inspectWappPackageWithDialog(packageKind, overridePath?)` — the
@@ -328,10 +329,7 @@ pub fn inspect_wapp_package_with_dialog_request(
 }
 
 /// `installWapp(pickToken, overridePath?)`.
-pub fn install_wapp_request(
-    pick_token: &str,
-    override_path: Option<&str>,
-) -> (WappMethod, Value) {
+pub fn install_wapp_request(pick_token: &str, override_path: Option<&str>) -> (WappMethod, Value) {
     let mut payload = json!({ "pickToken": pick_token });
     if let Some(path) = override_path {
         payload["overridePath"] = json!(path);
@@ -346,20 +344,22 @@ pub fn remove_wapp_request(id: &str) -> (WappMethod, Value) {
 
 /// `setWappEnabled(id, enabled)`.
 pub fn set_wapp_enabled_request(id: &str, enabled: bool) -> (WappMethod, Value) {
-    (WappMethod::SetWappEnabled, json!({ "id": id, "enabled": enabled }))
+    (
+        WappMethod::SetWappEnabled,
+        json!({ "id": id, "enabled": enabled }),
+    )
 }
 
 /// `wappStorageGet(wappId, key)`.
 pub fn wapp_storage_get_request(wapp_id: &str, key: &str) -> (WappMethod, Value) {
-    (WappMethod::WappStorageGet, json!({ "wappId": wapp_id, "key": key }))
+    (
+        WappMethod::WappStorageGet,
+        json!({ "wappId": wapp_id, "key": key }),
+    )
 }
 
 /// `wappStorageSet(wappId, key, value)`.
-pub fn wapp_storage_set_request(
-    wapp_id: &str,
-    key: &str,
-    value: &Value,
-) -> (WappMethod, Value) {
+pub fn wapp_storage_set_request(wapp_id: &str, key: &str, value: &Value) -> (WappMethod, Value) {
     (
         WappMethod::WappStorageSet,
         json!({ "wappId": wapp_id, "key": key, "value": value }),
@@ -368,7 +368,10 @@ pub fn wapp_storage_set_request(
 
 /// `wappStorageRemove(wappId, key)`.
 pub fn wapp_storage_remove_request(wapp_id: &str, key: &str) -> (WappMethod, Value) {
-    (WappMethod::WappStorageRemove, json!({ "wappId": wapp_id, "key": key }))
+    (
+        WappMethod::WappStorageRemove,
+        json!({ "wappId": wapp_id, "key": key }),
+    )
 }
 
 /// `readWappFile(id, relativePath)` — the answer is the byte array
@@ -383,11 +386,7 @@ pub fn read_wapp_file_request(id: &str, relative_path: &str) -> (WappMethod, Val
 /// `auditLog(wappId, event, detail)` — fire-and-forget; the
 /// transport swallows a down IPC (the host's policy). The detail
 /// must never contain argument contents.
-pub fn wapp_audit_log_request(
-    wapp_id: &str,
-    event: &str,
-    detail: &str,
-) -> (WappMethod, Value) {
+pub fn wapp_audit_log_request(wapp_id: &str, event: &str, detail: &str) -> (WappMethod, Value) {
     (
         WappMethod::WappAuditLog,
         json!({ "wappId": wapp_id, "event": event, "detail": detail }),
@@ -402,7 +401,10 @@ mod tests {
     fn the_wire_names_are_the_react_invokes() {
         assert_eq!(WappMethod::ListWapps.wire_name(), "list_wapps");
         assert_eq!(WappMethod::GetWappManifest.wire_name(), "get_wapp_manifest");
-        assert_eq!(WappMethod::ExecuteDriverCommand.wire_name(), "execute_wapp_driver_command");
+        assert_eq!(
+            WappMethod::ExecuteDriverCommand.wire_name(),
+            "execute_wapp_driver_command"
+        );
         assert_eq!(
             WappMethod::InspectWappPackageWithDialog.wire_name(),
             "inspect_wapp_package_with_dialog"
@@ -412,7 +414,10 @@ mod tests {
         assert_eq!(WappMethod::SetWappEnabled.wire_name(), "set_wapp_enabled");
         assert_eq!(WappMethod::WappStorageGet.wire_name(), "wapp_storage_get");
         assert_eq!(WappMethod::WappStorageSet.wire_name(), "wapp_storage_set");
-        assert_eq!(WappMethod::WappStorageRemove.wire_name(), "wapp_storage_remove");
+        assert_eq!(
+            WappMethod::WappStorageRemove.wire_name(),
+            "wapp_storage_remove"
+        );
         assert_eq!(WappMethod::ReadWappFile.wire_name(), "read_wapp_file");
         assert_eq!(WappMethod::WappAuditLog.wire_name(), "wapp_audit_log");
         assert_eq!(WAPPS_CHANGED_EVENT, "wapps:changed");
@@ -437,9 +442,15 @@ mod tests {
         let (_, payload) = wapp_storage_remove_request("w-1", "k");
         assert_eq!(payload, json!({ "wappId": "w-1", "key": "k" }));
         let (_, payload) = read_wapp_file_request("w-1", "assets/icon.png");
-        assert_eq!(payload, json!({ "id": "w-1", "relativePath": "assets/icon.png" }));
+        assert_eq!(
+            payload,
+            json!({ "id": "w-1", "relativePath": "assets/icon.png" })
+        );
         let (_, payload) = wapp_audit_log_request("w-1", "sensitive_call", "query on c-9");
-        assert_eq!(payload, json!({ "wappId": "w-1", "event": "sensitive_call", "detail": "query on c-9" }));
+        assert_eq!(
+            payload,
+            json!({ "wappId": "w-1", "event": "sensitive_call", "detail": "query on c-9" })
+        );
     }
 
     #[test]
@@ -470,7 +481,11 @@ mod tests {
     #[test]
     fn the_pick_pair_rides_the_kind_and_the_escape_hatch() {
         let (_, payload) = inspect_wapp_package_with_dialog_request(WappPackageKind::Zip, None);
-        assert_eq!(payload, json!({ "packageKind": "zip" }), "no override in production");
+        assert_eq!(
+            payload,
+            json!({ "packageKind": "zip" }),
+            "no override in production"
+        );
         let (_, payload) =
             inspect_wapp_package_with_dialog_request(WappPackageKind::Folder, Some("/tmp/w"));
         assert_eq!(payload["packageKind"], "folder");
@@ -518,9 +533,15 @@ mod tests {
         let wire = serde_json::to_value(&manifest).unwrap();
         assert_eq!(wire["id"], "acme.tools");
         assert_eq!(wire["apiVersion"], 1);
-        assert_eq!(wire["permissions"], json!(["command:invoke", "storage:local"]));
+        assert_eq!(
+            wire["permissions"],
+            json!(["command:invoke", "storage:local"])
+        );
         assert_eq!(wire["contributes"]["pages"][0]["showIn"], "workspace");
-        assert_eq!(wire["contributes"]["themes"][0]["tokensCss"], "themes/acme.css");
+        assert_eq!(
+            wire["contributes"]["themes"][0]["tokensCss"],
+            "themes/acme.css"
+        );
         assert!(wire.get("description").is_none(), "absent stays absent");
         let back: WappManifest = serde_json::from_value(wire).unwrap();
         assert_eq!(back, manifest);
@@ -568,7 +589,11 @@ mod tests {
         assert_eq!(wire["permissions"], json!(["ui:notify"]));
         assert_eq!(wire["pages"][0]["icon"], "i.png");
         assert_eq!(wire["aiTools"][0]["readOnly"], true);
-        assert_eq!(wire["themes"], json!([]), "a required list rides even empty");
+        assert_eq!(
+            wire["themes"],
+            json!([]),
+            "a required list rides even empty"
+        );
         let back: WappSummary = serde_json::from_value(wire).unwrap();
         assert_eq!(back, summary);
         // The required fields refuse an absent spelling (React's

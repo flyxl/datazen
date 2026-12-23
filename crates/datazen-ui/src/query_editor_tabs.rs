@@ -2,17 +2,21 @@
 //! and rendering entry points. The selected draft lives in `AppState::sql`;
 //! switching moves it, with its undo and redo history, into the parked map.
 
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
 use datazen_ui_api::{NativeExecuteShortcut, TabKind, WorkspaceApi};
 use rune::Tx;
 
-use crate::{state_def::AppState, types::Section, sql_editor::SqlEditor};
+use crate::{sql_editor::SqlEditor, state_def::AppState, types::Section};
 
 pub(crate) mod execution_ask;
+pub(crate) mod execution_review;
 #[allow(dead_code)] // Prerequisite only; there are intentionally no production callers.
 mod largest_target;
-pub(crate) mod execution_review;
 
 type EditorScroll = Rc<Cell<[f32; 2]>>;
 
@@ -46,6 +50,7 @@ struct ParkedDraft {
     editor: SqlEditor,
     scroll: EditorScroll,
     connection: Option<String>,
+    bind_param_edits: BTreeMap<String, rune::TextEdit>,
 }
 
 #[derive(Default)]
@@ -67,14 +72,25 @@ struct RetainedResults {
     notice: Option<String>,
 }
 
+struct ResultDelivery {
+    generation: u32,
+    editor: u32,
+    delivered: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct QueryEditorTabs {
     active: Option<u32>,
     scroll: EditorScroll,
     connection: Option<String>,
     parked: HashMap<u32, ParkedDraft>,
+    pub(crate) bind_param_edits: BTreeMap<String, rune::TextEdit>,
+    /// Non-sensitive submitted values shared by parameter stable ID.
+    pub(crate) bind_param_history: BTreeMap<String, Vec<String>>,
+    pub(crate) bind_param_history_open: Option<String>,
+    pub(crate) bind_param_history_index: usize,
     results: HashMap<u32, RetainedResults>,
-    running_result: Option<(u32, u32)>,
+    running_result: Option<ResultDelivery>,
     scroll_mount: Option<u32>,
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
@@ -105,8 +121,14 @@ impl AppState {
             find_owner: std::mem::replace(&mut self.result_find_owner, next.find_owner),
             find_query: std::mem::replace(&mut self.result_find_query, next.find_query),
             find_replace: std::mem::replace(&mut self.result_find_replace, next.find_replace),
-            find_column_open: std::mem::replace(&mut self.result_find_column_open, next.find_column_open),
-            find_operator_open: std::mem::replace(&mut self.result_find_operator_open, next.find_operator_open),
+            find_column_open: std::mem::replace(
+                &mut self.result_find_column_open,
+                next.find_column_open,
+            ),
+            find_operator_open: std::mem::replace(
+                &mut self.result_find_operator_open,
+                next.find_operator_open,
+            ),
             export_dialog: std::mem::replace(&mut self.query_export_dialog, next.export_dialog),
             export_form: std::mem::replace(&mut self.query_export_form, next.export_form),
             edit_input: std::mem::replace(&mut self.result_edit_input, next.edit_input),
@@ -115,27 +137,58 @@ impl AppState {
     }
 
     pub(crate) fn bind_query_result_delivery(&mut self, generation: u32) {
-        self.query_editor_tabs.running_result = self.query_editor_tabs.active.map(|tab| (generation, tab));
+        self.query_editor_tabs.running_result =
+            self.query_editor_tabs.active.map(|editor| ResultDelivery {
+                generation,
+                editor,
+                delivered: false,
+            });
     }
 
     pub(crate) fn query_loading_for_editor(&self) -> bool {
         self.query_loading.is_some_and(|generation| {
-            self.query_editor_tabs.running_result
-                .filter(|(owner, _)| *owner == generation)
-                .is_none_or(|(_, editor)| self.query_editor_tabs.active == Some(editor))
+            self.query_editor_tabs
+                .running_result
+                .as_ref()
+                .filter(|owner| owner.generation == generation)
+                .is_none_or(|owner| self.query_editor_tabs.active == Some(owner.editor))
         })
     }
 
-    pub(crate) fn deliver_to_query_editor(&mut self, generation: u32, deliver: impl FnOnce(&mut Self)) {
-        let Some((_, owner)) = self.query_editor_tabs.running_result.filter(|(current, _)| *current == generation) else {
+    pub(crate) fn deliver_to_query_editor(
+        &mut self,
+        generation: u32,
+        deliver: impl FnOnce(&mut Self),
+    ) {
+        let Some(delivery) = self
+            .query_editor_tabs
+            .running_result
+            .as_mut()
+            .filter(|owner| owner.generation == generation)
+        else {
             deliver(self);
             return;
         };
-        self.query_editor_tabs.running_result = None;
+        if delivery.delivered {
+            return;
+        }
+        // Retain the delivery record until the next run so a duplicate
+        // completion cannot take the unbound path into the visible tab.
+        delivery.delivered = true;
+        let owner = delivery.editor;
         if self.query_editor_tabs.active == Some(owner) {
             deliver(self);
-        } else if self.tabs.tabs().iter().any(|tab| tab.id == owner && tab.kind == TabKind::Query) {
-            let destination = self.query_editor_tabs.results.remove(&owner).unwrap_or_default();
+        } else if self
+            .tabs
+            .tabs()
+            .iter()
+            .any(|tab| tab.id == owner && tab.kind == TabKind::Query)
+        {
+            let destination = self
+                .query_editor_tabs
+                .results
+                .remove(&owner)
+                .unwrap_or_default();
             let visible = self.replace_query_results(destination);
             deliver(self);
             let destination = self.replace_query_results(visible);
@@ -143,11 +196,16 @@ impl AppState {
         }
     }
 
-    pub(crate) fn retained_query_result_mut(&mut self, id: u32) -> Option<&mut crate::state_def::QueryResultTab> {
+    pub(crate) fn retained_query_result_mut(
+        &mut self,
+        id: u32,
+    ) -> Option<&mut crate::state_def::QueryResultTab> {
         if let Some(index) = self.query_result_tabs.iter().position(|tab| tab.id == id) {
             return self.query_result_tabs.get_mut(index);
         }
-        self.query_editor_tabs.results.values_mut()
+        self.query_editor_tabs
+            .results
+            .values_mut()
             .find_map(|results| results.tabs.iter_mut().find(|tab| tab.id == id))
     }
 
@@ -174,30 +232,44 @@ impl AppState {
     }
 
     pub(crate) fn query_drafts_allow_sql_disconnect(&self) -> bool {
-        self.tabs.tabs().iter().all(|tab| {
-            tab.kind != TabKind::Query || self.can_context_close_query_tab(tab.id)
-        })
+        self.tabs
+            .tabs()
+            .iter()
+            .all(|tab| tab.kind != TabKind::Query || self.can_context_close_query_tab(tab.id))
     }
 
     pub(crate) fn can_context_close_query_tab(&self, id: u32) -> bool {
-        self.active == Section::Workspace && self.native_kv.is_none() && self.connect_loading.is_none()
+        self.active == Section::Workspace
+            && self.native_kv.is_none()
+            && self.connect_loading.is_none()
             && self.query_tab_draft_is_pristine(id)
     }
 
     pub(crate) fn query_tab_draft_is_pristine(&self, id: u32) -> bool {
-        if !self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query) {
+        if !self
+            .tabs
+            .tabs()
+            .iter()
+            .any(|tab| tab.id == id && tab.kind == TabKind::Query)
+        {
             return false;
         }
         if self.query_editor_tabs.active == Some(id) {
             self.sql.is_pristine_empty()
         } else {
-            self.query_editor_tabs.parked.get(&id).is_some_and(|draft| draft.editor.is_pristine_empty())
+            self.query_editor_tabs
+                .parked
+                .get(&id)
+                .is_some_and(|draft| draft.editor.is_pristine_empty())
         }
     }
 
-
     pub(crate) fn sync_query_editor_to_selected_tab(&mut self) {
-        let next = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query).map(|tab| tab.id);
+        let next = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)
+            .map(|tab| tab.id);
         let previous = self.query_editor_tabs.active;
         if next == previous {
             return;
@@ -215,9 +287,15 @@ impl AppState {
             editor: std::mem::replace(&mut self.sql, SqlEditor::from_doc("")),
             scroll: std::mem::take(&mut self.query_editor_tabs.scroll),
             connection: self.query_editor_tabs.connection.take(),
+            bind_param_edits: std::mem::take(&mut self.query_editor_tabs.bind_param_edits),
         };
         if let Some(id) = previous {
-            if self.tabs.tabs().iter().any(|tab| tab.id == id && tab.kind == TabKind::Query) {
+            if self
+                .tabs
+                .tabs()
+                .iter()
+                .any(|tab| tab.id == id && tab.kind == TabKind::Query)
+            {
                 self.query_editor_tabs.parked.insert(id, old);
             }
         }
@@ -228,7 +306,9 @@ impl AppState {
             tab.chart.dismiss_overlays();
             tab.result_edits.dismiss();
         }
-        let results = next.and_then(|id| self.query_editor_tabs.results.remove(&id)).unwrap_or_default();
+        let results = next
+            .and_then(|id| self.query_editor_tabs.results.remove(&id))
+            .unwrap_or_default();
         let previous_results = self.replace_query_results(results);
         if let Some(id) = previous.filter(|id| self.tabs.tabs().iter().any(|tab| tab.id == *id)) {
             self.query_editor_tabs.results.insert(id, previous_results);
@@ -242,6 +322,7 @@ impl AppState {
                 self.sql = draft.editor;
                 self.query_editor_tabs.scroll = draft.scroll;
                 self.query_editor_tabs.connection = draft.connection;
+                self.query_editor_tabs.bind_param_edits = draft.bind_param_edits;
             } else {
                 self.query_editor_tabs.connection = self.query_editor_current_connection();
             }
@@ -251,7 +332,12 @@ impl AppState {
     }
 
     pub(crate) fn discard_query_editor_tab(&mut self, tab: u32) {
-        if self.query_editor_tabs.tab_close_menu.as_ref().is_some_and(|menu| menu.id == tab) {
+        if self
+            .query_editor_tabs
+            .tab_close_menu
+            .as_ref()
+            .is_some_and(|menu| menu.id == tab)
+        {
             self.query_editor_tabs.tab_close_menu = None;
         }
         self.query_editor_tabs.parked.remove(&tab);
@@ -276,19 +362,29 @@ impl AppState {
         self.query_export_dialog = None;
     }
 
-    pub(crate) fn release_result_resources(&mut self, tabs: impl IntoIterator<Item = crate::state_def::QueryResultTab>) {
-        for source in tabs.into_iter().filter_map(|tab| tab.artifact)
+    pub(crate) fn release_result_resources(
+        &mut self,
+        tabs: impl IntoIterator<Item = crate::state_def::QueryResultTab>,
+    ) {
+        for source in tabs
+            .into_iter()
+            .filter_map(|tab| tab.artifact)
             .filter(|source| !source.writable_keys.is_empty())
         {
-            self.desktop.begin_job(datazen_ui_api::AdapterJob::ReleaseNativeQueryResult {
-                execution_id: source.execution_id,
-            });
+            self.desktop
+                .begin_job(datazen_ui_api::AdapterJob::ReleaseNativeQueryResult {
+                    execution_id: source.execution_id,
+                });
         }
     }
 
     pub(crate) fn cancel_query_editor_input(&mut self) {
         self.query_export_dialog = None;
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| Some(tab.id) == self.selected_query_result) {
+        if let Some(tab) = self
+            .query_result_tabs
+            .iter_mut()
+            .find(|tab| Some(tab.id) == self.selected_query_result)
+        {
             tab.chart.dismiss_overlays();
             tab.result_edits.dismiss();
         }
@@ -302,35 +398,46 @@ impl AppState {
         self.sql.goto_lease = None;
         self.sql.blur();
         self.query_editor_tabs.scroll_mount = None;
-        if self.query_editor_tabs.active.is_some() && self.query_editor_tabs.pending_scroll.is_none() {
+        if self.query_editor_tabs.active.is_some()
+            && self.query_editor_tabs.pending_scroll.is_none()
+        {
             self.query_editor_tabs.pending_scroll = Some(self.query_editor_tabs.scroll.get());
         }
     }
 
     pub(crate) fn query_snippet_menu_owner(&self) -> Option<u32> {
-        self.query_editor_tabs.snippets_menu.filter(|owner| {
-            self.snippet_edit_owner() == Some(*owner)
-        })
+        self.query_editor_tabs
+            .snippets_menu
+            .filter(|owner| self.snippet_edit_owner() == Some(*owner))
     }
 
     pub(crate) fn snippet_edit_owner(&self) -> Option<u32> {
-        if self.active != Section::Workspace || self.native_kv.is_some()
-            || self.query_loading.is_some() || self.native_query_selected()
+        if self.active != Section::Workspace
+            || self.native_kv.is_some()
+            || self.query_loading.is_some()
+            || self.native_query_selected()
             || self.sql.composition().is_some()
         {
             return None;
         }
-        let tab = self.tabs.selected().filter(|tab| tab.kind == TabKind::Query)?;
+        let tab = self
+            .tabs
+            .selected()
+            .filter(|tab| tab.kind == TabKind::Query)?;
         (self.query_editor_tabs.active == Some(tab.id)).then_some(tab.id)
     }
 
     pub(crate) fn set_query_snippet_menu_owner(&mut self, owner: Option<u32>) {
-        if owner.is_some() { self.dismiss_query_point_menus(); }
+        if owner.is_some() {
+            self.dismiss_query_point_menus();
+        }
         self.query_editor_tabs.snippets_menu = owner;
     }
 
     pub(crate) fn retire_invalid_query_snippet_menu(&mut self) -> bool {
-        if self.query_editor_tabs.snippets_menu.is_some() && self.query_snippet_menu_owner().is_none() {
+        if self.query_editor_tabs.snippets_menu.is_some()
+            && self.query_snippet_menu_owner().is_none()
+        {
             self.query_editor_tabs.snippets_menu = None;
             return true;
         }
@@ -358,7 +465,10 @@ impl AppState {
             // Defer the actual move until Rune commits the selected viewport.
             // Target a unique child: a queued click may switch tabs again after
             // poll but before commit; then a stale request must match nothing.
-            let offset = self.query_editor_tabs.pending_scroll.take()
+            let offset = self
+                .query_editor_tabs
+                .pending_scroll
+                .take()
                 .unwrap_or_else(|| self.query_editor_tabs.scroll.get());
             self.query_editor_tabs.scroll.set(offset);
             if self.native_editor_soft_wrap_policy() != Some(true) {
@@ -377,14 +487,28 @@ impl AppState {
             if self.desktop_catalog.is_some() {
                 return None;
             }
-            self.workspace.session().map(|session| session.connection_id.clone())
+            self.workspace
+                .session()
+                .map(|session| session.connection_id.clone())
         })
     }
 
     pub(crate) fn query_editor_matches_connection(&self) -> bool {
-        self.query_editor_tabs.connection.as_ref().is_none_or(|owner| {
-            self.query_editor_current_connection().as_ref() == Some(owner)
-        })
+        self.query_editor_tabs
+            .connection
+            .as_ref()
+            .is_none_or(|owner| self.query_editor_current_connection().as_ref() == Some(owner))
+    }
+
+    pub(crate) fn query_tab_connection(&self, id: u32) -> Option<&str> {
+        if self.query_editor_tabs.active == Some(id) {
+            self.query_editor_tabs.connection.as_deref()
+        } else {
+            self.query_editor_tabs
+                .parked
+                .get(&id)
+                .and_then(|draft| draft.connection.as_deref())
+        }
     }
 
     pub(crate) fn uses_alternate_execute_shortcut(&self) -> bool {
@@ -404,7 +528,10 @@ impl AppState {
         tx.focused() == Some("result-data-grid-scroll")
             && self.result_focused
             && self.selected_query_result.is_some()
-            && self.result_grid.as_ref().is_some_and(|grid| grid.has_selection())
+            && self
+                .result_grid
+                .as_ref()
+                .is_some_and(|grid| grid.has_selection())
             && self.effective_result_view() == crate::types::ResultView::Table
             && self.connect_loading.is_none()
             && self.snippet_edit_owner().is_some()
@@ -450,11 +577,17 @@ mod tests {
         state.open_query_tab("B").unwrap();
         assert!(!owner.owns_current_query(&state));
         assert!(state.select_tab(a));
-        assert!(owner.owns_current_query(&state), "the parked draft retains its identity");
+        assert!(
+            owner.owns_current_query(&state),
+            "the parked draft retains its identity"
+        );
         state.reset_query_editor_tabs();
         state.sync_query_editor_to_selected_tab();
         assert_eq!(state.tabs.selected().unwrap().id, a);
-        assert!(!owner.owns_current_query(&state), "an old dock cannot hit a new editor");
+        assert!(
+            !owner.owns_current_query(&state),
+            "an old dock cannot hit a new editor"
+        );
     }
 
     #[test]
@@ -469,7 +602,10 @@ mod tests {
         assert!(s.restore_query_editor_scroll(&mut Tx::default()));
         let b_frame = s.query_editor_viewport().unwrap();
         b_frame.offset.set([19.0, 212.0]);
-        assert_ne!(a_frame.anchor, b_frame.anchor, "queued A scroll cannot find B's viewport");
+        assert_ne!(
+            a_frame.anchor, b_frame.anchor,
+            "queued A scroll cannot find B's viewport"
+        );
 
         assert!(s.select_tab(a));
         // In Rune the new view's first layout can run before the next poll.

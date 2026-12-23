@@ -6,13 +6,19 @@ use rune::{text, El, FileDialogOptions, Tx};
 use crate::{
     i18n::{t, with_language},
     state_def::AppState,
-    ui::{confirm_dialog::ConfirmDialog, dialog::Dialog, kit::kit, result_message::MessageKind},
+    ui::{
+        confirm_dialog::{ConfirmDialog, ConfirmKind},
+        dialog::Dialog,
+        kit::kit,
+        result_message::MessageKind,
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Intent {
     Export,
     Import,
+    BackupKey,
 }
 
 impl Intent {
@@ -20,6 +26,7 @@ impl Intent {
         match self {
             Self::Export => "common.exportAppData",
             Self::Import => "common.importAppData",
+            Self::BackupKey => "appData.backupKeyTitle",
         }
     }
 }
@@ -30,6 +37,8 @@ enum Phase {
     Idle,
     Picking,
     Confirming(PathBuf),
+    AfterExport,
+    ConfirmBackupKey,
     Working(Intent),
     Restarting,
 }
@@ -57,8 +66,12 @@ pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
     let mut options = FileDialogOptions {
         title: with_language(state.builtin_language(), || t(intent.title()).to_owned()),
         ..Default::default()
-    }
-    .filter("ZIP", &["zip"]);
+    };
+    options = if intent == Intent::BackupKey {
+        options.filter("Encryption Key", &["key"])
+    } else {
+        options.filter("ZIP", &["zip"])
+    };
     state.app_archive.phase = Phase::Picking;
     state.app_archive.picker_epoch = state.app_archive.picker_epoch.wrapping_add(1);
     let epoch = state.app_archive.picker_epoch;
@@ -70,12 +83,23 @@ pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
         }
         state.app_archive.phase = Phase::Idle;
         match result {
+            Ok(None) if intent == Intent::BackupKey => {
+                state.desktop.discard_native_app_archive_key_backup()
+            }
             Ok(None) => {}
+            Ok(Some(destination)) if intent == Intent::BackupKey => {
+                start(state, intent, Request::BackupKey { destination });
+            }
             Ok(Some(destination)) if intent == Intent::Export => {
                 start(state, intent, Request::Export { destination });
             }
             Ok(Some(source)) => state.app_archive.phase = Phase::Confirming(source),
-            Err(_) => show_failure(state, intent, Failure::Unavailable),
+            Err(_) => {
+                if intent == Intent::BackupKey {
+                    state.desktop.discard_native_app_archive_key_backup();
+                }
+                show_failure(state, intent, Failure::Unavailable);
+            }
         }
     };
     match intent {
@@ -84,6 +108,10 @@ pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
             tx.save_file(options, answer);
         }
         Intent::Import => tx.open_file(options, answer),
+        Intent::BackupKey => {
+            options.file_name = Some("datazen.key".into());
+            tx.save_file(options, answer);
+        }
     }
 }
 
@@ -105,6 +133,7 @@ fn show_failure(state: &mut AppState, intent: Intent, error: Failure) {
         Failure::KeyUnavailable => "appData.nativeKeyUnavailable",
         Failure::PathInsideProfile => "appData.nativeInsideProfile",
         Failure::Unavailable if intent == Intent::Export => "common.exportFailed",
+        Failure::Unavailable if intent == Intent::BackupKey => "appData.backupKeyFailed",
         Failure::Unavailable => "common.importFailed",
     };
     let message = with_language(state.builtin_language(), || t(key).to_owned());
@@ -119,6 +148,12 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
         return true;
     }
+    if matches!(state.app_archive.phase, Phase::AfterExport)
+        && !crate::native_result_message::active(state)
+    {
+        state.app_archive.phase = Phase::ConfirmBackupKey;
+        return true;
+    }
     let Phase::Working(intent) = state.app_archive.phase else {
         return false;
     };
@@ -128,7 +163,13 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     };
     state.app_archive.phase = Phase::Idle;
     match result {
-        Ok(Outcome::Exported) => show_success(state, "appData.exportSuccess"),
+        Ok(Outcome::Exported { key_available }) => {
+            show_success(state, "appData.exportSuccess");
+            if key_available {
+                state.app_archive.phase = Phase::AfterExport;
+            }
+        }
+        Ok(Outcome::KeySaved) => show_success(state, "appData.backupKeySaved"),
         Ok(Outcome::RestoreQueued) => {
             state.app_archive.phase = Phase::Restarting;
             tx.relaunch();
@@ -157,6 +198,27 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .on_cancel(|state: &mut AppState| {
             if matches!(state.app_archive.phase, Phase::Confirming(_)) {
                 state.app_archive.phase = Phase::Idle;
+            }
+        })
+        .build(dark, layer),
+        Phase::ConfirmBackupKey => ConfirmDialog::new(
+            "app-data-backup-key-confirm",
+            t("appData.backupKeyTitle"),
+            t("appData.backupKeyMessage"),
+        )
+        .kind(ConfirmKind::Info)
+        .confirm_label(t("common.save"))
+        .desktop_layout()
+        .on_confirm_tx(|state: &mut AppState, tx| {
+            if matches!(state.app_archive.phase, Phase::ConfirmBackupKey) {
+                state.app_archive.phase = Phase::Idle;
+                choose(state, Intent::BackupKey, tx);
+            }
+        })
+        .on_cancel(|state: &mut AppState| {
+            if matches!(state.app_archive.phase, Phase::ConfirmBackupKey) {
+                state.app_archive.phase = Phase::Idle;
+                state.desktop.discard_native_app_archive_key_backup();
             }
         })
         .build(dark, layer),

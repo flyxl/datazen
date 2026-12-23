@@ -6,44 +6,34 @@
 //! renders the centered empty state. Import and the connection form ride the
 //! root modal layer (`views/modals.rs`); interaction keys/tests are preserved.
 
+mod cards;
+mod landing;
 mod recent;
-pub(super) use recent::recent_queries_card;
-
 use super::*;
-use super::home::{
-    mcp_promo_bar::{build_mcp_promo_bar, McpPromoVm},
-    shortcut_footer::resolved_shortcut_footer,
-};
 use crate::components::db_type_badge::{canonical_db_type, driver_badge};
 use crate::i18n::t;
+use landing::landing;
+pub(super) use recent::recent_queries_card;
 
-use crate::icons::{
-    ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PLAY, ICON_PLUS, ICON_SEARCH,
-};
+use crate::icons::{ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PLUS};
 use crate::state_def::AppState;
 use crate::ui::dialog::focused_enter;
-use crate::ui::field::TextField;
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};
-use rune::{
-    col, icon, rich, row, text, Align, Color, El, ScrollSpec, Span,
-    TextCase, TextStyle,
-};
+use rune::{col, icon, rich, row, text, Align, Color, El, Span, TextStyle};
 
 use crate::ui::palette;
 
 fn import_control(el: El) -> El {
     focused_enter(
-        el.key("import-connections").role("button").focusable(true).on_press(AppState::open_import_dialog),
+        el.key("import-connections")
+            .role("button")
+            .focusable(true)
+            .on_press(AppState::open_import_dialog),
         "import-connections".to_owned(),
         |state: &mut AppState, _| state.open_import_dialog(),
     )
 }
-
-/// How many cards render before the show-all row appears (React `COLLAPSED_COUNT`).
-const COLLAPSED_COUNT: usize = 6;
-/// The centered content column's width (React `max-w-5xl`).
-const CONTENT_WIDTH: f32 = 1024.0;
 
 /// The connections page body: banners, and the centered empty state or the
 /// landing. The connection form and import dialogs ride the root modal layer
@@ -52,42 +42,49 @@ pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     // React state 3b: a driver-claimed connection home takes the whole surface.
     // The host only sets the slot for a live session (React's "no context → no
     // takeover" case), so its presence is the context gate.
-    if state.home_slot.is_some() {
-        return kv_connection_home(state, theme, dark);
-    }
-    let connections = state.visible_connections();
-    if connections.is_empty() {
-        return empty_page(state, theme, dark);
-    }
-    landing(state, theme, dark, connections)
+    let body = if state.home_slot.is_some() {
+        kv_connection_home(state, theme, dark)
+    } else {
+        let connections = state.visible_connections();
+        if connections.is_empty() {
+            empty_page(state, theme, dark)
+        } else {
+            landing(state, theme, dark, connections)
+        }
+    };
+
+    super::connection_open_view::compose_home(state, dark, body)
 }
 
 /// The honest banners the connections page shows over either body: the
 /// desktop adapter's failure sentence and an open job in flight.
-fn banners(state: &AppState, theme: tok::Theme) -> Vec<El> {
+pub(super) fn banners(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut found = Vec::new();
-    if let Some(message) = &state.desktop_error {
-        found.push(
-            row()
-                .key("desktop-adapter-banner")
-                .w_full()
-                .min_h(30.0)
-                .px(12.0)
-                .py(6.0)
-                .gap(8.0)
-                .center_y()
-                .radius(8.0)
-                .fill(palette::warning_banner_fill(false))
-                .child(
-                    text(message.clone())
-                        .key("desktop-adapter-message")
-                        .font(type_::LABEL)
-                        .color(theme.text)
-                        .w_full(),
-                ),
-        );
+    if state.failed_connection_open.is_none() {
+        if let Some(message) = &state.desktop_error {
+            found.push(
+                row()
+                    .key("desktop-adapter-banner")
+                    .w_full()
+                    .min_h(30.0)
+                    .px(12.0)
+                    .py(6.0)
+                    .gap(8.0)
+                    .center_y()
+                    .radius(8.0)
+                    .fill(palette::warning_banner_fill(false))
+                    .child(
+                        text(message.clone())
+                            .key("desktop-adapter-message")
+                            .font(type_::LABEL)
+                            .color(theme.text)
+                            .w_full(),
+                    ),
+            );
+        }
     }
-    if state.connect_loading.is_some() {
+    if state.connect_loading.is_some() && !super::connection_open_view::shows_connecting_open(state)
+    {
         found.push(
             row()
                 .key("connect-loading-row")
@@ -123,12 +120,14 @@ fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .w_full()
         .px(24.0)
         .center();
-    for banner in banners(state, theme) {
+    for banner in banners(state, theme, dark) {
         page = page.child(banner.mb(12.0));
     }
     page.child(react_key("connection-workspace-home")).child(
         col()
             .key("connections-empty")
+            // Equal-viewport captures place the Native center 8pt below React.
+            .offset(0.0, -8.0)
             .w_full()
             .max_w(384.0)
             .items_center()
@@ -184,7 +183,11 @@ fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .radius(9.0)
                             .hover(colors.surface_raised)
                             .child(icon(&ICON_DOWNLOAD, 16.0).color(colors.fg_secondary))
-                            .child(text(import_label).font(button_font).color(colors.fg_secondary)),
+                            .child(
+                                text(import_label)
+                                    .font(button_font)
+                                    .color(colors.fg_secondary),
+                            ),
                     ))
                     .child(
                         row()
@@ -221,68 +224,17 @@ fn empty_icon_fill(dark: bool, accent: Color) -> Color {
     rune::color::hex(painted).unwrap_or(accent.alpha(0.10))
 }
 
-/// React State 3: the landing — hero, header row, card list, recent queries,
-/// MCP promo and shortcut footer, inside a centered scroll column.
-fn landing(
-    state: &AppState,
-    theme: tok::Theme,
-    dark: bool,
-    connections: Vec<ConnectionProfile>,
-) -> El {
-    let light_landing = !dark && state.desktop_connections.is_some() && state.connect_loading.is_none();
-    let mut page = col()
-        .key("connection-list")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
-        .px(if light_landing { 32.0 } else { 24.0 })
-        .py(if light_landing { 32.0 } else { 20.0 })
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-    for banner in banners(state, theme) {
-        page = page.child(banner);
-    }
-    // The React root testid is carried by the empty and KV states only: the
-    // landing already has `connection-list`, and a second `connection-*` key
-    // there would be counted as a card by the legacy A1 paging probe.
-    let mut content = col()
-        .w_full()
-        .max_w(CONTENT_WIDTH)
-        .self_center()
-        .gap(if light_landing { 24.0 } else { 22.0 })
-        .child(home_hero(state, theme, dark, &connections, light_landing));
-    let header = home_header(state, theme, dark, light_landing);
-    let cards = connection_cards(state, theme, dark, &connections, light_landing);
-    content = if light_landing {
-        content.child(col().w_full().gap(10.0).child(header).child(cards))
-    } else {
-        content.child(header).child(cards)
-    };
-    let content = content
-        .child(recent::recent_queries_card(state, theme))
-        .child(build_mcp_promo_bar(
-            &McpPromoVm::with_default_command(),
-            state,
-            theme,
-            dark,
-        ))
-        .children(resolved_shortcut_footer(dark, cfg!(target_os = "macos"), |action| {
-            state.landing_query_binding(action)
-        }));
-    page.child(content)
-}
-
 /// A1 hero: title, live counts and the engine badge cluster (React HomeHero).
-fn home_hero(
+pub(super) fn home_hero(
     state: &AppState,
     theme: tok::Theme,
     dark: bool,
     connections: &[ConnectionProfile],
-    light_landing: bool,
+    parity_layout: bool,
 ) -> El {
     let mut seen = std::collections::HashSet::new();
-    let engines: Vec<String> = connections.iter()
+    let engines: Vec<String> = connections
+        .iter()
         .map(|profile| canonical_db_type(&profile.engine))
         .filter(|engine| seen.insert(engine.clone()))
         .collect();
@@ -290,12 +242,18 @@ fn home_hero(
     let connection_count = connections.len();
     // Match React's distinct nonempty group labels among saved connections,
     // not the navigator's folder inventory (which can include empty folders).
-    let group_count = state.native_folders.view.as_ref()
+    let group_count = state
+        .native_folders
+        .view
+        .as_ref()
         // Never assign saved groups to fallback demo rows.
         .filter(|_| state.desktop_connections.is_some())
         .map_or(0, |view| {
             use std::collections::HashSet;
-            let saved_ids: HashSet<_> = connections.iter().map(|profile| profile.id.as_str()).collect();
+            let saved_ids: HashSet<_> = connections
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect();
             view.memberships
                 .iter()
                 .filter(|(id, group)| saved_ids.contains(id.as_str()) && !group.is_empty())
@@ -319,13 +277,21 @@ fn home_hero(
                 .child(
                     text(t("connWin.home.selectConnectionTitle"))
                         .key("connections-home-title")
-                        .font(if light_landing { TextStyle::new(20.0, 700.0).lh(28.0) } else { TextStyle::new(20.0, 700.0) })
+                        .font(if parity_layout {
+                            TextStyle::new(20.0, 700.0).lh(28.0)
+                        } else {
+                            TextStyle::new(20.0, 700.0)
+                        })
                         .color(theme.text),
                 )
                 .child(
                     rich(count_text, count_spans)
                         .key("connections-home-subtitle")
-                        .font(if light_landing { TextStyle::new(13.0, 400.0).lh(20.0) } else { TextStyle::new(13.0, 400.0) })
+                        .font(if parity_layout {
+                            TextStyle::new(13.0, 400.0).lh(20.0)
+                        } else {
+                            TextStyle::new(13.0, 400.0)
+                        })
                         .color(theme.text_secondary),
                 )
                 .child(react_key("home-hero-subtitle")),
@@ -366,7 +332,10 @@ fn counts_line(
 
 /// Up to four overlapping engine badges (React's cluster).
 fn badge_cluster(theme: tok::Theme, dark: bool, engines: &[String]) -> El {
-    let mut cluster = row().key("connections-badge-cluster").items_center().pb(4.0);
+    let mut cluster = row()
+        .key("connections-badge-cluster")
+        .items_center()
+        .pb(4.0);
     for (index, engine) in engines.iter().take(4).enumerate() {
         let badge = row()
             .size(26.0, 26.0)
@@ -375,362 +344,15 @@ fn badge_cluster(theme: tok::Theme, dark: bool, engines: &[String]) -> El {
             .fill(theme.bg)
             .ml(if index == 0 { 0.0 } else { -6.0 })
             .help(engine_label(engine))
-            .child(driver_badge(engine, format!("conn-badge-{engine}"), 22.0, dark));
+            .child(driver_badge(
+                engine,
+                format!("conn-badge-{engine}"),
+                22.0,
+                dark,
+            ));
         cluster = cluster.child(badge);
     }
     cluster
-}
-
-/// The header row: section label left, filter / import / new connection right.
-fn home_header(state: &AppState, theme: tok::Theme, dark: bool, light_landing: bool) -> El {
-    let accent = crate::ui::theme::accent(dark);
-    let filter_active = !state.connection_search.text.is_empty();
-    row()
-        .key("connections-header")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text("Your connections")
-                .key("connections-section-title")
-                .font(TextStyle::new(11.5, 600.0).tracking(0.7))
-                .color(theme.text_secondary)
-                .text_case(TextCase::Uppercase)
-                .grow(1.0),
-        )
-        .child({
-            let field = TextField::new("home-connections-filter", &state.connection_search)
-                .height(28.0)
-                .placeholder(t("connWin.home.connections.filter"))
-                .on_edit(|state: &mut AppState| &mut state.connection_search);
-            let mut filter = if light_landing {
-                row().w(224.0).h(28.0)
-                    .child(field.w_full().pad_x(28.0).build(dark))
-                    .child(icon(&ICON_SEARCH, 13.0).color(theme.text_secondary)
-                        .absolute(9.0, 7.5).a11y_hidden())
-            } else {
-                row().w(220.0).h(28.0).px(9.0).gap(6.0).center_y().radius(7.0)
-                    .fill(theme.card).border(1.0, theme.card_border)
-                    .child(icon(&ICON_SEARCH, 13.0).color(theme.text_secondary))
-                    .child(field.grow().build(dark))
-            };
-            if filter_active {
-                let clear = row()
-                    .key("home-connections-filter-clear")
-                    .role("button")
-                    .focusable(true)
-                    .focus_ring(2.0, 0.0, accent)
-                    .size(16.0, 16.0)
-                    .center()
-                    .label(t("connWin.home.connections.clearFilter"))
-                    .on_press(|state: &mut AppState| state.connection_search.clear());
-                filter = filter.child(if light_landing { clear.absolute(201.0, 6.0) } else { clear });
-            }
-            filter
-        })
-        .child(import_control(
-            row()
-                .h(28.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(7.0)
-                .fill(theme.card)
-                .border(1.0, theme.card_border)
-                .hover(theme.hover)
-                .label(t("common.importConnections"))
-                .child(icon(&ICON_DOWNLOAD, 13.0).color(theme.text_secondary))
-                .child(text(t("common.importConnections")).font(type_::LABEL).color(theme.text)),
-        ))
-        .child(
-            row()
-                .key("connection-new")
-                .h(28.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(7.0)
-                .fill(accent)
-                .label("New connection")
-                // The dialog it opens must hand focus back here, so the trigger
-                // has to take focus (it was pointer-only).
-                .focusable(true)
-                .child(icon(&ICON_PLUS, 13.0).color(on_accent()))
-                .child(text("New connection").font(type_::LABEL).color(on_accent()))
-                .on_press(|state: &mut AppState| state.open_connection_dialog()),
-        )
-}
-
-/// The bordered card list: one row per connection, paged at six.
-fn connection_cards(
-    state: &AppState,
-    theme: tok::Theme,
-    dark: bool,
-    connections: &[ConnectionProfile],
-    light_landing: bool,
-) -> El {
-    let display_query = state.connection_search.display().0;
-    let entered = display_query.trim();
-    let needle = entered.to_lowercase();
-    let matched: Vec<&ConnectionProfile> = connections
-        .iter()
-        .filter(|profile| {
-            needle.is_empty()
-                || profile.name.to_lowercase().contains(&needle)
-                || profile.engine.to_lowercase().contains(&needle)
-                || engine_label(&profile.engine).to_lowercase().contains(&needle)
-                || profile.host.as_deref().is_some_and(|host| host.to_lowercase().contains(&needle))
-                || profile.id.to_lowercase().contains(&needle)
-        })
-        .collect();
-    let total = matched.len();
-    let visible_count = if state.connections_show_all || total <= COLLAPSED_COUNT {
-        total
-    } else {
-        COLLAPSED_COUNT
-    };
-
-    let mut section = col()
-        .key("connections-cards-section")
-        .w_full()
-        .gap(if light_landing { 0.0 } else { 8.0 })
-        .child(react_key("home-connections-section"));
-    let mut cards = col()
-        .key("connections-card-list")
-        .w_full()
-        .radius(12.0)
-        .fill(theme.card)
-        .border(1.0, theme.card_border)
-        .clip_rounded(12.0)
-        .px(if light_landing { 1.0 } else { 0.0 })
-        .py(if light_landing { 1.0 } else { 0.0 });
-    if total == 0 {
-        cards = cards.child(no_match_state(theme, entered));
-        return section.child(cards);
-    }
-    for (index, profile) in matched.iter().take(visible_count).enumerate() {
-        let id = profile.id.clone();
-        let open = state.connection_is_open(&id);
-        let mut card = row()
-            .key(format!("connection-{id}"))
-            .child(react_key(&format!("home-conn-card-{id}")))
-            .w_full()
-            .min_h(if light_landing { 64.0 } else { 62.0 })
-            .px(14.0)
-            .py(11.0)
-            .gap(12.0)
-            .center_y()
-            .hover(theme.hover)
-            .label(format!("Connect {}", profile.name))
-            .child(driver_badge(&profile.engine, format!("conn-badge-{id}"), 34.0, dark))
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(4.0)
-                    .child(
-                        row()
-                            .key(format!("conn-name-row-{id}"))
-                            .gap(8.0)
-                            .center_y()
-                            .child(
-                                text(profile.name.clone())
-                                    .font(TextStyle::new(13.5, 600.0))
-                                    .color(theme.text),
-                            )
-                            .child(engine_chip(&id, &profile.engine, theme)),
-                    )
-                    .child(
-                        text(engine_label(&profile.engine))
-                            .key(format!("conn-meta-{id}"))
-                            .font(type_::MONO_CAPTION)
-                            .color(theme.text_secondary),
-                    ),
-            )
-            .child(status_pill(state, theme, dark, &id))
-            .child(
-                row()
-                    .key(format!("conn-open-{id}"))
-                    .child(react_key(&format!("home-conn-connect-{id}")))
-                    .h(28.0)
-                    .px(12.0)
-                    .gap(6.0)
-                    .center_y()
-                    .radius(8.0)
-                    .fill(if open {
-                        theme.control_off
-                    } else {
-                        crate::ui::theme::accent(dark)
-                    })
-                    .border(
-                        1.0,
-                        if open {
-                            theme.card_border
-                        } else {
-                            Color::TRANSPARENT
-                        },
-                    )
-                    .child(if open {
-                        col().w(0.0).h(0.0)
-                    } else {
-                        icon(&ICON_PLAY, 12.0).color(on_accent())
-                    })
-                    .child(
-                        text(if open { t("connWin.home.connections.open") } else { t("connWin.home.connections.connect") })
-                            .font(type_::LABEL)
-                            .color(if open { theme.text } else { on_accent() }),
-                    ),
-            )
-            .on_press(move |state: &mut AppState| state.open_connection(&id));
-        if index > 0 {
-            card = card.border_sides([1.0, 0.0, 0.0, 0.0], theme.separator);
-        }
-        cards = cards.child(card);
-    }
-    section = section.child(cards);
-    if total > COLLAPSED_COUNT || state.connections_show_all {
-        section = section.child(paging_row(state, theme, visible_count, total, light_landing));
-    }
-    section
-}
-
-/// "Showing X of Y · Show all" (React's paging row).
-fn paging_row(state: &AppState, theme: tok::Theme, visible_count: usize, total: usize, light_landing: bool) -> El {
-    let show_all_label = if state.connections_show_all {
-        t("connWin.home.connections.showLess").to_owned()
-    } else {
-        t("connWin.home.connections.showAll").replace("{count}", &total.to_string())
-    };
-    row()
-        .key("connections-paging")
-        .mt(if light_landing { 10.0 } else { 0.0 })
-        .w_full()
-        .px(2.0)
-        .h(if light_landing { 16.0 } else { 24.0 })
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(
-                t("connWin.home.connections.showing")
-                    .replace("{visible}", &visible_count.to_string())
-                    .replace("{total}", &total.to_string()),
-            )
-                .key("connections-showing")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        )
-        .child(col().grow(1.0))
-        .child(
-            row()
-                .key("connections-show-all")
-                .role("button")
-                .focusable(true)
-                .focus_ring(2.0, 0.0, theme.text_secondary)
-                .child(react_key("home-connections-show-all"))
-                .h(if light_landing { 16.0 } else { 22.0 })
-                .px(if light_landing { 0.0 } else { 8.0 })
-                .center_y()
-                .radius(6.0)
-                .hover(theme.hover)
-                .label(show_all_label.clone())
-                .child(
-                    text(show_all_label)
-                        .font(type_::LABEL)
-                        .color(crate::ui::theme::accent(true)),
-                )
-                .on_press(|state: &mut AppState| {
-                    state.connections_show_all = !state.connections_show_all;
-                }),
-        )
-}
-
-/// The filter matched nothing: the card list shows the search's empty state.
-fn no_match_state(theme: tok::Theme, needle: &str) -> El {
-    col()
-        .key("connections-no-match")
-        .child(react_key("home-connections-no-match"))
-        .w_full()
-        .py(28.0)
-        .gap(6.0)
-        .center()
-        .child(icon(&ICON_SEARCH, 20.0).color(theme.text_secondary))
-        .child(
-            text(t("connWin.home.connections.noMatch").replace("{query}", needle))
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        )
-        .child(
-            text(t("common.importConnections"))
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        )
-}
-
-/// The per-connection status pill: connected (green), connecting (accent) or
-/// offline (muted). A connect in flight names the row the last press opened.
-fn status_pill(state: &AppState, theme: tok::Theme, dark: bool, id: &str) -> El {
-    let open = state.connection_is_open(id);
-    let connecting = state.connect_loading.is_some()
-        && state
-            .recent_connection_ids
-            .first()
-            .is_some_and(|first| first == id);
-    let (bg, fg, dot, label) = if open {
-        (
-            palette::status_pill_connected_bg(dark),
-            tok::accent(4, dark),
-            tok::accent(4, dark),
-            t("conn.connected"),
-        )
-    } else if connecting {
-        (
-            palette::status_pill_connecting_bg(dark),
-            crate::ui::theme::accent(dark),
-            crate::ui::theme::accent(dark),
-            t("conn.connecting"),
-        )
-    } else {
-        (
-            theme.control_track,
-            theme.text_secondary,
-            theme.text_secondary,
-            t("connWin.home.status.offline"),
-        )
-    };
-    row()
-        .key(format!("conn-status-{id}"))
-        .h(20.0)
-        .px(8.0)
-        .gap(5.0)
-        .center_y()
-        .radius(10.0)
-        .fill(bg)
-        .child(
-            col()
-                .key(format!("conn-status-dot-{id}"))
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(dot),
-        )
-        .child(text(label).font(TextStyle::new(10.5, 500.0)).color(fg))
-}
-
-/// The small bordered chip naming the engine (React's type chip).
-fn engine_chip(id: &str, engine: &str, theme: tok::Theme) -> El {
-    row()
-        .key(format!("conn-chip-{id}"))
-        .h(16.0)
-        .px(6.0)
-        .center_y()
-        .radius(5.0)
-        .fill(theme.bg)
-        .border(1.0, theme.card_border)
-        .child(
-            text(engine_label(engine))
-                .font(TextStyle::new(9.5, 500.0))
-                .color(theme.text_secondary),
-        )
 }
 
 /// Display label for an engine id ("postgres" → "PostgreSQL").
@@ -753,11 +375,6 @@ pub fn engine_label(engine: &str) -> String {
             }
         }
     }
-}
-
-/// Text that stays readable on the accent fill in both appearances.
-fn on_accent() -> Color {
-    palette::on_accent(false)
 }
 
 #[cfg(test)]

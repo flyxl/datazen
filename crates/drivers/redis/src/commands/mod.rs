@@ -6,6 +6,7 @@
 //! plugin channel was deleted with the last of redis's `tauri` edges.
 
 pub(crate) mod exec;
+mod list;
 
 #[allow(unused_imports)]
 pub use exec::execute_redis_command;
@@ -31,12 +32,11 @@ fn redis_command_metadata(id: &str) -> DriverCommandMetadata {
         }
         "dump_keys" | "restore_keys" => CommandCategory::Io,
         "flush_db" | "flush_all" | "slowlog_reset" => CommandCategory::Admin,
-        "scan_keys" | "get_key" | "get_key_raw" | "db_sizes" | "list_children" | "info"
-        | "memory_sample" | "slowlog_get" | "modules_list" | "cluster_nodes" | "count_matching"
-        | "key_probe" | "scan_values" | "scan_abort" | "decode_value" | "monitor_start"
-        | "monitor_stop" | "monitor_get_buffer" | "type_distribution" | "key_object_info" => {
-            CommandCategory::Observe
-        }
+        "scan_keys" | "get_key" | "get_key_raw" | "list_range" | "db_sizes" | "list_children"
+        | "info" | "memory_sample" | "slowlog_get" | "modules_list" | "cluster_nodes"
+        | "count_matching" | "key_probe" | "scan_values" | "scan_abort" | "decode_value"
+        | "monitor_start" | "monitor_stop" | "monitor_get_buffer" | "type_distribution"
+        | "key_object_info" => CommandCategory::Observe,
         _ => CommandCategory::Mutate,
     };
     let mut metadata = DriverCommandMetadata {
@@ -49,7 +49,7 @@ fn redis_command_metadata(id: &str) -> DriverCommandMetadata {
     metadata
 }
 
-fn cmd(
+pub(super) fn cmd(
     id: &str,
     name: &str,
     description: &str,
@@ -67,7 +67,7 @@ fn cmd(
     }
 }
 
-fn object_schema(properties: JsonValue, required: &[&str]) -> JsonValue {
+pub(super) fn object_schema(properties: JsonValue, required: &[&str]) -> JsonValue {
     serde_json::json!({
         "type": "object",
         "properties": properties,
@@ -263,6 +263,7 @@ pub fn redis_command_definitions() -> Vec<DriverCommandDefinition> {
                 &["key", "side", "values"],
             ),
         ),
+        list::range(),
         cmd(
             "list_set",
             "List set",
@@ -563,8 +564,8 @@ pub fn redis_command_definitions() -> Vec<DriverCommandDefinition> {
             "Start a real-time MONITOR session on a dedicated connection",
             "redis:allow-monitor",
             object_schema(
-                serde_json::json!({ "dbSessionId": { "type": "string" }, "bufferSize": { "type": "integer" } }),
-                &["dbSessionId"],
+                serde_json::json!({ "bufferSize": { "type": "integer" } }),
+                &[],
             ),
         ),
         cmd(
@@ -573,8 +574,8 @@ pub fn redis_command_definitions() -> Vec<DriverCommandDefinition> {
             "Stop an active MONITOR session",
             "redis:allow-monitor",
             object_schema(
-                serde_json::json!({ "dbSessionId": { "type": "string" }, "monitorId": { "type": "string" } }),
-                &["dbSessionId", "monitorId"],
+                serde_json::json!({ "monitorId": { "type": "string" } }),
+                &["monitorId"],
             ),
         ),
         cmd(
@@ -583,8 +584,8 @@ pub fn redis_command_definitions() -> Vec<DriverCommandDefinition> {
             "Retrieve buffered MONITOR events",
             "redis:allow-monitor",
             object_schema(
-                serde_json::json!({ "dbSessionId": { "type": "string" }, "monitorId": { "type": "string" } }),
-                &["dbSessionId", "monitorId"],
+                serde_json::json!({ "monitorId": { "type": "string" } }),
+                &["monitorId"],
             ),
         ),
         cmd(
@@ -793,3 +794,6 @@ pub fn redis_command_definitions() -> Vec<DriverCommandDefinition> {
     cmds.extend(schema_catalog_command_definitions());
     cmds
 }
+
+#[cfg(test)]
+mod tests;

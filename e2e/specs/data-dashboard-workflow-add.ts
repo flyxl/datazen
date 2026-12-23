@@ -1,6 +1,7 @@
 import { expect, browser, $, $$ } from '@wdio/globals';
 import { closeExtraWindows } from '../helpers.js';
 import {
+  assertDashboardDarkTheme,
   E2E_DASHBOARD_PREFIX,
   chartConfig,
   cleanupDashboard,
@@ -78,11 +79,18 @@ describe('数据看板 Workflow 添加 (UJ-04, UJ-10)', () => {
 
   it('UJ-04: 从 Workflow 创建组件并显示磁贴', async () => {
     await openDashboardFromMain(mainWindow, DASHBOARD_ID);
+    await assertDashboardDarkTheme();
 
-    await browser.waitUntil(async () => (await $$('[data-testid="dashboard-tile"]')).length >= 1, {
-      timeout: 10000,
-      timeoutMsg: '等待 workflow widget tile',
-    });
+    await browser.waitUntil(
+      async () => {
+        const tiles = await $$('[data-testid="dashboard-tile"]');
+        return (await tiles.length) >= 1;
+      },
+      {
+        timeout: 10000,
+        timeoutMsg: '等待 workflow widget tile',
+      },
+    );
 
     const body = await $('body').getText();
     expect(body).toContain(WIDGET_TITLE);

@@ -483,9 +483,7 @@ pub fn draft_to_timestamp_options(draft: &ColumnPresentationDraft) -> TimestampO
 }
 
 /// 草稿 → 列覆盖（非 custom 模式不带 options）。
-pub fn draft_to_column_override(
-    draft: &ColumnPresentationDraft,
-) -> ColumnPresentationOverride {
+pub fn draft_to_column_override(draft: &ColumnPresentationDraft) -> ColumnPresentationOverride {
     match draft.mode {
         PresentationMode::Inherit => ColumnPresentationOverride::Inherit,
         PresentationMode::Raw => ColumnPresentationOverride::Raw,

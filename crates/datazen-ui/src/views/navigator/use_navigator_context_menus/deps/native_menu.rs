@@ -12,9 +12,17 @@
 /// dispatches; separators and submenus carry none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuNode<A> {
-    Item { id: String, label: String, action: Option<A> },
+    Item {
+        id: String,
+        label: String,
+        action: Option<A>,
+    },
     Separator,
-    Submenu { id: String, label: String, items: Vec<MenuNode<A>> },
+    Submenu {
+        id: String,
+        label: String,
+        items: Vec<MenuNode<A>>,
+    },
 }
 
 impl<A> MenuNode<A> {

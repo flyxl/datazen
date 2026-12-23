@@ -12,9 +12,11 @@ import { t } from '../i18n.js';
 import {
   closeExtraWindows,
   connectSeededPgInWorkspace,
+  E2E_PG_CONNECTION_ID,
   E2E_PG_CONN_NAME,
   executeSQL,
   executeSQLChecked,
+  invokeBackend,
   openQueryTab,
   waitForTableInSidebar,
   withSafeModeOff,
@@ -331,6 +333,92 @@ describe('运维: 对象过滤器 (OPS-FILTER)', () => {
       btn?.click();
     }, t('common.cancel'));
     await browser.pause(400);
+  });
+
+  it('OPS-FILTER-001b: Escape 关闭对话框并恢复焦点，且不写入', async () => {
+    type ConnectionFilterProfile = {
+      id: string;
+      options?: { objectFilter?: unknown };
+    };
+    const readSavedFilter = async () => {
+      const profiles = await invokeBackend<ConnectionFilterProfile[]>('get_connections');
+      return JSON.stringify(
+        profiles.find((profile) => profile.id === E2E_PG_CONNECTION_ID)?.options?.objectFilter ??
+          null,
+      );
+    };
+    const before = await readSavedFilter();
+
+    await openObjectFilterDialog();
+    const geometry = await browser.execute(() => {
+      const dialog = document.querySelector<HTMLElement>('[data-testid="object-filter-dialog"]');
+      if (!dialog) return null;
+      const rect = dialog.getBoundingClientRect();
+      return {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    });
+    expect(geometry).not.toBeNull();
+    if (!geometry) throw new Error('Object Filter dialog has no rendered bounds');
+    const rect = geometry;
+    const viewport = geometry.viewport;
+    console.info(`[R14] object filter geometry: ${JSON.stringify({ viewport, rect })}`);
+    expect(rect.width).toBeCloseTo(576, 0);
+    expect(rect.x + rect.width / 2).toBeCloseTo(viewport.width / 2, 0);
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.height);
+
+    const focusBeforeEscape = await browser.execute(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const dialog = document.querySelector<HTMLElement>('[data-testid="object-filter-dialog"]');
+      document.documentElement.dataset.r14LastKey = 'none';
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          document.documentElement.dataset.r14LastKey = event.key;
+        },
+        { capture: true, once: true },
+      );
+      return {
+        activeTag: active?.tagName ?? null,
+        activeId: active?.id ?? null,
+        activeTestId: active?.dataset.testid ?? null,
+        dialogHasFocus: active != null && dialog?.contains(active) === true,
+        documentHasFocus: document.hasFocus(),
+      };
+    });
+    console.info(`[R14] focus before Escape: ${JSON.stringify(focusBeforeEscape)}`);
+
+    await browser.keys('Escape');
+    await browser.pause(100);
+    const focusAfterKey = await browser.execute(() => ({
+      activeTag: document.activeElement?.tagName ?? null,
+      activeId: (document.activeElement as HTMLElement | null)?.id ?? null,
+      activeTestId: (document.activeElement as HTMLElement | null)?.dataset.testid ?? null,
+      lastKey: document.documentElement.dataset.r14LastKey ?? null,
+      dialogOpen: document.querySelector('[data-testid="object-filter-dialog"]') != null,
+    }));
+    console.info(`[R14] focus after Escape: ${JSON.stringify(focusAfterKey)}`);
+    await browser.waitUntil(
+      async () => !(await $('[data-testid="object-filter-dialog"]').isDisplayed()),
+    );
+    const focusAfterEscape = async () =>
+      browser.execute(
+        () =>
+          document.activeElement
+            ?.closest<HTMLElement>('[data-conn-item]')
+            ?.getAttribute('data-conn-name') ?? null,
+      );
+    await browser.waitUntil(async () => (await focusAfterEscape()) === E2E_PG_CONN_NAME, {
+      timeout: 1000,
+      interval: 25,
+      timeoutMsg: 'Escape did not restore focus to the saved connection row',
+    });
+    expect(await readSavedFilter()).toBe(before);
   });
 
   it('OPS-FILTER-002: 设置 include=e2e_* 与隐藏系统库并保存', async () => {

@@ -266,10 +266,7 @@ pub struct LogScaleHint {
 /// `transform.ts`'s `computeLogScaleHint`, arm by arm (the module docs own the
 /// full-file attribution to T182): two-plus series, no negatives, a positive
 /// max, and a >10x max/min-positive spread.
-pub fn compute_log_scale_hint(
-    data: &[ChartDataPoint],
-    series_keys: &[String],
-) -> LogScaleHint {
+pub fn compute_log_scale_hint(data: &[ChartDataPoint], series_keys: &[String]) -> LogScaleHint {
     let off = LogScaleHint {
         use_log: false,
         domain_min: 1.0,
@@ -342,22 +339,17 @@ pub fn map_to_log_scale(
 /// `colors.ts`'s `STROKE_DASH_PATTERNS` as on/off point lengths (`undefined`
 /// is solid).
 pub const STROKE_DASH_PATTERNS: [Option<&'static [f32]>; 6] = [
-    None,                          // undefined — solid
-    Some(&[8.0, 4.0]),             // '8 4' dashed
-    Some(&[2.0, 4.0]),             // '2 4' dotted
-    Some(&[8.0, 4.0, 2.0, 4.0]),   // '8 4 2 4' dash-dot
-    Some(&[12.0, 4.0]),            // '12 4' long dash
-    Some(&[4.0, 4.0]),             // '4 4' short dash
+    None,                        // undefined — solid
+    Some(&[8.0, 4.0]),           // '8 4' dashed
+    Some(&[2.0, 4.0]),           // '2 4' dotted
+    Some(&[8.0, 4.0, 2.0, 4.0]), // '8 4 2 4' dash-dot
+    Some(&[12.0, 4.0]),          // '12 4' long dash
+    Some(&[4.0, 4.0]),           // '4 4' short dash
 ];
 
 /// `seriesOverlap.ts`'s `areSeriesTooClose`: every point's difference under
 /// `threshold` (points with a non-finite side are skipped, as JS skips them).
-fn series_too_close(
-    data: &[ChartDataPoint],
-    key_a: &str,
-    key_b: &str,
-    threshold: f64,
-) -> bool {
+fn series_too_close(data: &[ChartDataPoint], key_a: &str, key_b: &str, threshold: f64) -> bool {
     let mut max_diff = 0.0;
     for point in data {
         let (Some(a), Some(b)) = (
@@ -790,25 +782,23 @@ pub fn area_chart_plan(
     let series: Vec<SeriesPlan> = y_axes
         .iter()
         .enumerate()
-        .map(|(i, key)| {
-            SeriesPlan {
-                key: key.clone(),
-                color: palette[i % palette.len()],
-                dash: dash_map.get(key).and_then(|d| *d),
-                hidden: hidden.contains(key),
-                points: chart_data
-                    .iter()
-                    .enumerate()
-                    .map(|(row, point)| {
-                        let x = x_fraction(row, point, &x_key, config, row_count);
-                        let y = y_fraction(point, key, y_domain);
-                        match (x, y) {
-                            (Some(x), Some(y)) => Some([x, y]),
-                            _ => None,
-                        }
-                    })
-                    .collect(),
-            }
+        .map(|(i, key)| SeriesPlan {
+            key: key.clone(),
+            color: palette[i % palette.len()],
+            dash: dash_map.get(key).and_then(|d| *d),
+            hidden: hidden.contains(key),
+            points: chart_data
+                .iter()
+                .enumerate()
+                .map(|(row, point)| {
+                    let x = x_fraction(row, point, &x_key, config, row_count);
+                    let y = y_fraction(point, key, y_domain);
+                    match (x, y) {
+                        (Some(x), Some(y)) => Some([x, y]),
+                        _ => None,
+                    }
+                })
+                .collect(),
         })
         .collect();
 
@@ -961,8 +951,20 @@ fn grid_shape(plan: &AreaChartPlan, k: &Kit, show_grid: bool) -> Shape {
 fn axes_shape(k: &Kit) -> Shape {
     Shape::new()
         .view_box(1.0, 1.0)
-        .line([0.0, 0.0], [0.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
-        .line([0.0, 1.0], [1.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
+        .line(
+            [0.0, 0.0],
+            [0.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
+        .line(
+            [0.0, 1.0],
+            [1.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
 }
 
 /// One series: the area polygon (points → baseline → back) at
@@ -1069,13 +1071,7 @@ fn plain_tooltip_box(entries: &[LogScaleTooltipEntry], k: &Kit) -> El {
 }
 
 /// The tooltip element, anchored at the hovered bucket's top-left.
-fn tooltip_el(
-    plan: &AreaChartPlan,
-    index: usize,
-    seams: &FormatSeams,
-    dark: bool,
-    k: &Kit,
-) -> El {
+fn tooltip_el(plan: &AreaChartPlan, index: usize, seams: &FormatSeams, dark: bool, k: &Kit) -> El {
     let entries = tooltip_entries(plan, index, seams);
     let body = if plan.log_hint.use_log {
         LogScaleTooltip::new(&entries).build(dark)
@@ -1297,7 +1293,7 @@ fn build_el<S: 'static>(
         .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 clear_state.borrow_mut().hovered = None; // the pointer left the chart
-                // recharts' tooltip has no exit animation: it unmounts at once.
+                                                         // recharts' tooltip has no exit animation: it unmounts at once.
                 tx.instant();
             }
         });
@@ -1348,8 +1344,7 @@ fn build_el<S: 'static>(
             None => x_axis = x_axis.child(el().w_frac(band)),
         }
     }
-    root = root
-        .child(row().child(el().w(Y_AXIS_W)).child(x_axis));
+    root = root.child(row().child(el().w(Y_AXIS_W)).child(x_axis));
 
     // ---- The legend (multiSeries gate, as React mounts it) ----------------
     if plan.multi_series {
@@ -1361,11 +1356,7 @@ fn build_el<S: 'static>(
 /// The legend row: one pressable entry per series (recharts' default entry —
 /// a colour swatch and the series name; the name dims to 0.35 when hidden,
 /// React's formatter span).
-fn legend_row<S: 'static>(
-    plan: &AreaChartPlan,
-    k: &Kit,
-    state: &Rc<RefCell<EngineState>>,
-) -> El {
+fn legend_row<S: 'static>(plan: &AreaChartPlan, k: &Kit, state: &Rc<RefCell<EngineState>>) -> El {
     let mut bar = row()
         .key(LEGEND_KEY)
         .h(LEGEND_H)

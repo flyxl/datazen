@@ -6,7 +6,6 @@ import {
   type BackupProgressPayload,
 } from './backupProgress';
 import type { I18nKey } from '../locales';
-import { schemaClient } from '@datazen/driver-sdk';
 
 type TFunc = (key: I18nKey, params?: Record<string, string | number>) => string;
 
@@ -14,8 +13,8 @@ export interface RunSqlFileExecutionOptions {
   dbSessionId: string;
   database: string;
   t: TFunc;
-  /** Restore flow: confirm dropping existing objects when the database is non-empty. */
-  confirmOverwrite?: (tableCount: number) => Promise<boolean>;
+  /** Restore flow: choose whether to replace existing objects, or cancel. */
+  confirmRestore?: (fileName: string) => Promise<{ overwrite: boolean } | null>;
   /** Execute SQL file flow: generic warning before opening the file picker (no auto-drop). */
   confirmBeforeExecute?: () => Promise<boolean>;
   onProgress?: (payload: BackupProgressPayload | null, statusLine: string) => void;
@@ -23,6 +22,36 @@ export interface RunSqlFileExecutionOptions {
   logPump?: ReturnType<typeof createProgressLogPump>;
   /** Defaults to `backup.restoreSuccess`. */
   successMessageKey?: I18nKey;
+}
+
+export function restoreErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'restoreOutcome' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+  return String(error);
+}
+
+export function restoreStatusMessage(error: unknown): string {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'restoreOutcome' &&
+    'summary' in error &&
+    typeof error.summary === 'string' &&
+    error.summary.trim()
+  ) {
+    return error.summary;
+  }
+  return restoreErrorMessage(error);
 }
 
 /**
@@ -34,7 +63,7 @@ export async function runSqlFileExecution({
   dbSessionId,
   database,
   t,
-  confirmOverwrite,
+  confirmRestore,
   confirmBeforeExecute,
   onProgress,
   onError,
@@ -42,20 +71,26 @@ export async function runSqlFileExecution({
   successMessageKey = 'backup.restoreSuccess',
 }: RunSqlFileExecutionOptions): Promise<boolean> {
   const options: string[] = [];
+  let pickToken: string | undefined;
 
   if (confirmBeforeExecute) {
     const ok = await confirmBeforeExecute();
     if (!ok) return false;
-  } else if (confirmOverwrite) {
-    const { relations: tables } = await schemaClient.listCatalog(dbSessionId, {
-      database,
-      schema: null,
-    });
-    if (tables.length > 0) {
-      const ok = await confirmOverwrite(tables.length);
-      if (!ok) return false;
-      options.push('overwrite');
+  } else if (confirmRestore) {
+    const pick = await invoke<{ pickToken: string; fileName: string } | null>(
+      'pick_restore_sql_file',
+      { dbSessionId, database },
+    );
+    if (!pick) return false;
+    let choice: { overwrite: boolean } | null = null;
+    try {
+      choice = await confirmRestore(pick.fileName);
+    } finally {
+      if (!choice) await invoke('discard_restore_sql_file_pick', { pickToken: pick.pickToken });
     }
+    if (!choice) return false;
+    pickToken = pick.pickToken;
+    if (choice.overwrite) options.push('overwrite');
   }
 
   const logPump =
@@ -83,6 +118,7 @@ export async function runSqlFileExecution({
       dbSessionId,
       database,
       options,
+      ...(pickToken ? { pickToken } : {}),
     });
     if (!executed) {
       logPump.reset([]);
@@ -95,21 +131,11 @@ export async function runSqlFileExecution({
     onProgress?.({ current: 0, total: 0, objectName: '', phase: 'done' }, doneLine);
     return true;
   } catch (e) {
-    const message =
-      e instanceof Error
-        ? e.message
-        : typeof e === 'object' &&
-            e !== null &&
-            'code' in e &&
-            e.code === 'restoreOutcome' &&
-            'message' in e &&
-            typeof e.message === 'string'
-          ? e.message
-          : String(e);
+    const message = restoreErrorMessage(e);
     logPump.push(message);
     logPump.flush();
     onError?.(message);
-    onProgress?.(null, message);
+    onProgress?.(null, confirmRestore ? restoreStatusMessage(e) : message);
     throw e;
   } finally {
     unlisten();

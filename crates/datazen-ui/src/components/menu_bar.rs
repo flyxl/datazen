@@ -27,16 +27,10 @@
 //!
 //! # Deliberate deviations from the React source
 //!
-//! * **Hover-to-switch is scrim-blocked (documented gap).** React's
-//!   `onMouseEnter` switch (`if (openMenu) setOpenMenu(menu.id)`) rides the
-//!   DOM, where the open dropdown's outside-press listener does not block
-//!   hover. The kit dropdown's dismiss scrim is a window-wide hit target
-//!   (it must be, to close on outside press), so once a dropdown is open
-//!   the pointer over the bar hits the scrim, not the bar button — the
-//!   hover switch cannot fire. The Left/Right keyboard navigation and the
-//!   click-to-open/close toggle are the working switches; the `on_hover`
-//!   channel stays wired for hosts that mount the bar with no dropdown
-//!   open (its React guard makes it inert then anyway).
+//! * **Hover-to-switch observes the scrim.** The open dropdown's outside-
+//!   press scrim covers the trigger row, so the host reads the trigger rects
+//!   during pointer movement and switches only when the pointer is over a
+//!   sibling trigger. Outside presses still dismiss the menu.
 //! * **The portal is the kit's anchored overlay** — `createPortal` +
 //!   `document.body` + `position: fixed` is exactly the problem the T0-07
 //!   wrapper (the kit `Menu` at a trigger, gutter 2pt, min width 200pt)
@@ -93,8 +87,11 @@ impl MenuBarTheme {
 }
 
 /// React `PRODUCT_FEATURES` — the static product-level feature gates.
-pub const PRODUCT_FEATURES: &[(&str, bool)] =
-    &[("schemaDiff", true), ("dataSync", true), ("dataTransfer", true)];
+pub const PRODUCT_FEATURES: &[(&str, bool)] = &[
+    ("schemaDiff", true),
+    ("dataSync", true),
+    ("dataTransfer", true),
+];
 
 /// React `isProductFeatureEnabled(key)` — the static table lookup.
 pub fn product_feature_enabled(key: &str) -> bool {
@@ -118,7 +115,7 @@ pub struct MenuBarItem {
 }
 
 impl MenuBarItem {
-    fn item(id: &str, label: String) -> Self {
+    pub(crate) fn item(id: &str, label: String) -> Self {
         MenuBarItem {
             id: id.to_owned(),
             label,
@@ -126,7 +123,7 @@ impl MenuBarItem {
         }
     }
 
-    fn separator(id: &str) -> Self {
+    pub(crate) fn separator(id: &str) -> Self {
         MenuBarItem {
             id: id.to_owned(),
             separator: true,
@@ -165,11 +162,17 @@ pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
     // ── the Tools items, in React's gated order ──
     let mut tools: Vec<MenuBarItem> = Vec::new();
     if product_feature_enabled("schemaDiff") {
-        tools.push(MenuBarItem::item("schema-diff", t("common.schemaDiff").to_owned()));
+        tools.push(MenuBarItem::item(
+            "schema-diff",
+            t("common.schemaDiff").to_owned(),
+        ));
         tools.push(MenuBarItem::separator("sep-3"));
     }
     if product_feature_enabled("dataSync") {
-        tools.push(MenuBarItem::item("data-sync", t("common.dataSync").to_owned()));
+        tools.push(MenuBarItem::item(
+            "data-sync",
+            t("common.dataSync").to_owned(),
+        ));
         tools.push(MenuBarItem::separator("sep-3b"));
     }
     if product_feature_enabled("dataTransfer") {
@@ -194,11 +197,8 @@ pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
             id: "file".to_owned(),
             label: t("menu.file").to_owned(),
             items: vec![
-                MenuBarItem::item(
-                    "new-connection",
-                    t("common.newConnection").to_owned(),
-                )
-                .shortcut("Ctrl+N"),
+                MenuBarItem::item("new-connection", t("common.newConnection").to_owned())
+                    .shortcut("Ctrl+N"),
                 MenuBarItem::separator("sep-f1"),
                 MenuBarItem::item("export-config", t("common.exportAppData").to_owned()),
                 MenuBarItem::item("import-config", t("common.importAppData").to_owned()),
@@ -211,10 +211,7 @@ pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
                     t("common.importConnections").to_owned(),
                 )
                 .children(vec![
-                    MenuBarItem::item(
-                        "import-connections-dbx",
-                        t("menu.importFromDbx").to_owned(),
-                    ),
+                    MenuBarItem::item("import-connections-dbx", t("menu.importFromDbx").to_owned()),
                     MenuBarItem::item(
                         "import-connections-navicat",
                         t("menu.importFromNavicat").to_owned(),
@@ -294,7 +291,9 @@ pub enum MenuBarAction {
     OpenDataSync,
     OpenDataTransfer,
     /// `backup` / `restore`: the backup window, in its mode.
-    OpenBackup { restore: bool },
+    OpenBackup {
+        restore: bool,
+    },
     /// `view-logs`: the log directory.
     OpenLogDir,
     /// `fullscreen`: the platform toggle.
@@ -370,6 +369,7 @@ pub struct MenuBar<'a, S: 'static> {
     on_close: Option<ActionFn<S>>,
     on_hover: Option<HoverFn<S>>,
     on_navigate: Option<NavigateFn<S>>,
+    modal_scope: Option<String>,
 }
 
 impl<'a, S: 'static> MenuBar<'a, S> {
@@ -385,6 +385,7 @@ impl<'a, S: 'static> MenuBar<'a, S> {
             on_close: None,
             on_hover: None,
             on_navigate: None,
+            modal_scope: None,
         }
     }
 
@@ -434,11 +435,14 @@ impl<'a, S: 'static> MenuBar<'a, S> {
 
     /// Left/Right over the bar buttons (React's `navigateMenu`): the host
     /// writes the next id (the wrapper's focus group moves the focus).
-    pub fn on_navigate(
-        mut self,
-        f: impl Fn(&mut S, &str, bool) + 'static,
-    ) -> Self {
+    pub fn on_navigate(mut self, f: impl Fn(&mut S, &str, bool) + 'static) -> Self {
         self.on_navigate = Some(Rc::new(f));
+        self
+    }
+
+    /// Limit the popup's modal input scope to the page content host.
+    pub fn modal_scope(mut self, host: impl Into<String>) -> Self {
+        self.modal_scope = Some(host.into());
         self
     }
 
@@ -454,8 +458,7 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         menus
             .iter()
             .map(|entry| {
-                rune::text::measure(&entry.label, &[], style, None).0
-                    + 2.0 * Self::TRIGGER_PADDING
+                rune::text::measure(&entry.label, &[], style, None).0 + 2.0 * Self::TRIGGER_PADDING
             })
             .sum::<f32>()
             + menus.len().saturating_sub(1) as f32 * Self::TRIGGER_GAP
@@ -542,11 +545,7 @@ impl<'a, S: 'static> MenuBar<'a, S> {
 
             let trigger_text = text(menu.label.clone())
                 .font(k.ty.text_xsmall)
-                .color(if open {
-                    k.c.text_base
-                } else {
-                    k.c.text_muted
-                });
+                .color(if open { k.c.text_base } else { k.c.text_muted });
             button = button.child(trigger_text);
             // React's open trigger paints `bg-surface-raised text-fg`.
             let button = button.fill(if open {
@@ -563,6 +562,9 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                 .placement(Placement::BottomStart)
                 .gutter(2.0)
                 .min_width(200.0);
+            if let Some(scope) = &self.modal_scope {
+                dropdown = dropdown.modal_scope(scope.clone());
+            }
             if let Some(close) = self.on_close.clone() {
                 dropdown = dropdown.on_close(move |s: &mut S| close(s));
             }
@@ -571,6 +573,32 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                     dropdown = dropdown.separator();
                 } else {
                     dropdown = dropdown.item(self.entry(item));
+                }
+            }
+            if open {
+                if let Some(hover) = self.on_hover.clone() {
+                    let active_id = menu.id.clone();
+                    let hover_targets: Vec<String> = self
+                        .menus
+                        .iter()
+                        .filter(|candidate| candidate.id.as_str() != active_id.as_str())
+                        .map(|candidate| candidate.id.clone())
+                        .collect();
+                    dropdown = dropdown.on_scrim_pointer_move(move |s, pointer, tx| {
+                        for id in &hover_targets {
+                            let id = id.clone();
+                            let hover = hover.clone();
+                            let x = pointer.window_x;
+                            let y = pointer.window_y;
+                            tx.read_layout(format!("menu-bar-{id}-trigger"), move |s, rect, _| {
+                                if rect.is_some_and(|[left, top, width, height]| {
+                                    x >= left && x <= left + width && y >= top && y <= top + height
+                                }) {
+                                    hover(s, &id);
+                                }
+                            });
+                        }
+                    });
                 }
             }
             bar = bar.child(dropdown.build(&k, layer));
@@ -630,3 +658,7 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         crate::ui::menu::Entry::Item(entry)
     }
 }
+
+#[cfg(test)]
+#[path = "menu_bar_tests.rs"]
+mod tests;

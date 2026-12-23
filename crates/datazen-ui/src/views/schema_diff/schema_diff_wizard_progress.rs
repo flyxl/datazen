@@ -199,9 +199,15 @@ mod tests {
             SchemaDiffWizardStep::Endpoints.index_in(&SCHEMA_DIFF_STEPS),
             Some(0)
         );
-        assert_eq!(SchemaDiffWizardStep::Deploy.index_in(&SCHEMA_DIFF_STEPS), Some(4));
+        assert_eq!(
+            SchemaDiffWizardStep::Deploy.index_in(&SCHEMA_DIFF_STEPS),
+            Some(4)
+        );
         // The compare step is not in the narrow rail.
-        assert_eq!(SchemaDiffWizardStep::Compare.index_in(&SCHEMA_DIFF_NARROW_STEPS), None);
+        assert_eq!(
+            SchemaDiffWizardStep::Compare.index_in(&SCHEMA_DIFF_NARROW_STEPS),
+            None
+        );
     }
 
     #[test]
@@ -210,10 +216,17 @@ mod tests {
             SchemaDiffWizardStep::Endpoints.label_key(),
             "schemaDiff.step.endpoints"
         );
-        assert_eq!(SchemaDiffWizardStep::Deploy.label_key(), "schemaDiff.step.deploy");
+        assert_eq!(
+            SchemaDiffWizardStep::Deploy.label_key(),
+            "schemaDiff.step.deploy"
+        );
         // The keys translate (the packs carry all five).
         for step in SCHEMA_DIFF_STEPS {
-            assert!(crate::i18n::has(&step.label_key()), "{} is untranslated", step.label_key());
+            assert!(
+                crate::i18n::has(&step.label_key()),
+                "{} is untranslated",
+                step.label_key()
+            );
         }
     }
 

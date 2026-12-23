@@ -263,9 +263,12 @@ impl FkNavigationStore {
     /// Drop every entry whose tab is gone — both stacks and the
     /// viewport snapshots.
     pub fn prune(&mut self, existing_panel_ids: &HashSet<String>) {
-        self.back.retain(|entry| existing_panel_ids.contains(&entry.panel_id));
-        self.forward.retain(|entry| existing_panel_ids.contains(&entry.panel_id));
-        self.viewports.retain(|panel_id, _| existing_panel_ids.contains(panel_id));
+        self.back
+            .retain(|entry| existing_panel_ids.contains(&entry.panel_id));
+        self.forward
+            .retain(|entry| existing_panel_ids.contains(&entry.panel_id));
+        self.viewports
+            .retain(|panel_id, _| existing_panel_ids.contains(panel_id));
     }
 
     /// Forget everything (the session ends): both stacks, the flag, the

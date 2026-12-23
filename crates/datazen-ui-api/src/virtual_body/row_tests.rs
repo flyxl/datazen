@@ -35,7 +35,10 @@ fn dirty_cells_and_row_state_are_per_row() {
     assert_eq!(cells.len(), 1);
     assert_eq!(cells["name"].original, Some(json!("old")));
     assert!(dirty_cells(None).is_empty());
-    assert_eq!(row_state(Some(&dirty_row(DirtyRowState::Deleted))), Some(DirtyRowState::Deleted));
+    assert_eq!(
+        row_state(Some(&dirty_row(DirtyRowState::Deleted))),
+        Some(DirtyRowState::Deleted)
+    );
     assert_eq!(row_state(None), None);
     assert!(row_deleted(Some(&dirty_row(DirtyRowState::Deleted))));
     assert!(!row_deleted(Some(&dirty_row(DirtyRowState::Dirty))));
@@ -68,14 +71,25 @@ fn frozen_offsets_start_after_the_optional_gutter() {
     assert!(frozen_lefts(&columns, &widths, 0, true).is_empty());
     assert_eq!(frozen_lefts(&columns, &widths, 2, true), vec![40, 140, 340]);
     assert_eq!(frozen_lefts(&columns, &widths, 2, false), vec![0, 100, 300]);
-    assert_eq!(frozen_lefts(&columns, &[], 2, true), vec![40, 200, 360], "160px fallback width");
+    assert_eq!(
+        frozen_lefts(&columns, &[], 2, true),
+        vec![40, 200, 360],
+        "160px fallback width"
+    );
 
     let tint = vec!["bg-surface-raised/50".to_owned()];
-    assert_eq!(sticky_info(0, 2, &[40, 140, 340], &tint), Some(StickyInfo {
-        left: 40,
-        bg_class: "bg-surface-raised/50".to_owned(),
-    }));
-    assert_eq!(sticky_info(2, 2, &[40, 140, 340], &tint), None, "unpinned cells render as before");
+    assert_eq!(
+        sticky_info(0, 2, &[40, 140, 340], &tint),
+        Some(StickyInfo {
+            left: 40,
+            bg_class: "bg-surface-raised/50".to_owned(),
+        })
+    );
+    assert_eq!(
+        sticky_info(2, 2, &[40, 140, 340], &tint),
+        None,
+        "unpinned cells render as before"
+    );
 }
 
 #[test]
@@ -90,10 +104,7 @@ fn fk_affordances_carry_resolving_navigable_and_pickable() {
     let mut composite = group.clone();
     composite.local_columns.push("b".to_owned());
     let foreign_keys = FkNavigationData {
-        index: BTreeMap::from([
-            ("a".to_owned(), group),
-            ("c".to_owned(), composite),
-        ]),
+        index: BTreeMap::from([("a".to_owned(), group), ("c".to_owned(), composite)]),
         resolving: BTreeSet::from(["3:a".to_owned()]),
         ..Default::default()
     };
@@ -102,8 +113,16 @@ fn fk_affordances_carry_resolving_navigable_and_pickable() {
     assert_eq!(affordances["a"].target_label, "users.id");
     assert!(affordances["a"].navigable);
     assert!(affordances["a"].resolving);
-    assert_eq!(affordances["a"].pickable, Some(true), "single-column and writable");
-    assert_eq!(affordances["c"].pickable, Some(false), "composite key is not pickable");
+    assert_eq!(
+        affordances["a"].pickable,
+        Some(true),
+        "single-column and writable"
+    );
+    assert_eq!(
+        affordances["c"].pickable,
+        Some(false),
+        "composite key is not pickable"
+    );
     assert!(!affordances["c"].navigable);
     assert!(!affordances["c"].resolving);
 
@@ -155,13 +174,22 @@ fn cell_inputs_derive_editing_selection_dirty_and_fk_flags() {
     assert!(name_input.error, "the cell error key matches");
     assert!(name_input.dirty);
     assert_eq!(name_input.id.as_deref(), Some("cell-r2c1"));
-    assert!(name_input.sticky.is_none(), "only the first column is frozen");
-    assert_eq!(name_input.fk.as_ref().map(|fk| fk.target_label.as_str()), Some("t"));
+    assert!(
+        name_input.sticky.is_none(),
+        "only the first column is frozen"
+    );
+    assert_eq!(
+        name_input.fk.as_ref().map(|fk| fk.target_label.as_str()),
+        Some("t")
+    );
     assert_eq!(
         name_input.dirty_tooltip.as_deref(),
         Some("old \u{2192} new")
     );
-    assert!(name_input.dirty_aria_label.as_deref().is_some_and(|label| label.contains("dirtyCellAria")));
+    assert!(name_input
+        .dirty_aria_label
+        .as_deref()
+        .is_some_and(|label| label.contains("dirtyCellAria")));
 
     let id_input = build_cell_input(&context, &config.columns[0], 0, &row);
     assert!(!id_input.editing);
@@ -180,10 +208,19 @@ fn row_cell_views_cover_every_column() {
     };
     let views = build_row_cell_views(&config, 0, &config.rows[0], None, None);
     assert_eq!(views.len(), 2);
-    assert_eq!(views[0].attributes.get("data-dt-col").map(String::as_str), Some("id"));
-    assert_eq!(views[1].attributes.get("data-dt-col").map(String::as_str), Some("name"));
+    assert_eq!(
+        views[0].attributes.get("data-dt-col").map(String::as_str),
+        Some("id")
+    );
+    assert_eq!(
+        views[1].attributes.get("data-dt-col").map(String::as_str),
+        Some("name")
+    );
     assert_eq!(views[0].role, Some("gridcell"));
-    assert!(views[0].children.iter().any(|child| matches!(child, crate::CellChild::Renderer(_))));
+    assert!(views[0]
+        .children
+        .iter()
+        .any(|child| matches!(child, crate::CellChild::Renderer(_))));
 }
 
 #[test]

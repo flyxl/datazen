@@ -8,12 +8,12 @@
 #![allow(dead_code)] // consumers: T004 CellRenderer, T015 GridCell, T009 DetailPanel
 
 pub mod cell_editor_kind;
-pub mod sql_dialects; // lib/sqlDialects/ (T035: dialectProfile + extra)
 pub mod cell_types;
 pub mod chart_export;
 pub mod chart_field_inference;
 pub mod chart_format;
-// T117: the post-query table-vs-chart decision (lib/chart/postQueryView.ts).
+pub mod sql_dialects; // lib/sqlDialects/ (T035: dialectProfile + extra)
+                      // T117: the post-query table-vs-chart decision (lib/chart/postQueryView.ts).
 pub mod chart_post_query_view;
 // T151: chart type recommendation (lib/chart/recommend.ts).
 pub mod chart_recommend;

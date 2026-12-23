@@ -9,11 +9,11 @@
 //! a draw-time `text_case` transform — the dev tree keeps the authored
 //! text — so label text is asserted as authored.
 
-use rune::{Cx, El, Env, Runtime, col};
+use rune::{col, Cx, El, Env, Runtime};
 use serde_json::json;
 
 use datazen_ui::components::admin::{
-    PrivilegeGroup, PrivilegeSelector, all_privileges, privilege_groups, visible_privilege_groups,
+    all_privileges, privilege_groups, visible_privilege_groups, PrivilegeGroup, PrivilegeSelector,
 };
 use datazen_ui::ui::kit::kit;
 
@@ -144,8 +144,14 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 /// The kit checkbox's check mark: opacity 1 when on, 0 when off. The
 /// mark key is the kit's own (unprefixed), so this only pins one
 /// checkbox at a time — single-privilege scenes below.
-fn mark_opacity<S>(rt: &Runtime<S>) -> f32 {
-    element(rt, "mark").opacity
+fn a11y_node<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    if tree["key"] == key {
+        return Some(tree);
+    }
+    tree["children"]
+        .as_array()?
+        .iter()
+        .find_map(|child| a11y_node(child, key))
 }
 
 fn item_key(group: &str, privilege: &str) -> String {
@@ -317,18 +323,38 @@ fn exactly_the_selected_privileges_are_checked() {
         element(&rt, &format!("{}-checkbox", item_key("Tables", "SELECT"))).role,
         "checkbox"
     );
+    let selected_tree = rt.accessibility_json();
+    let selected = a11y_node(
+        &selected_tree,
+        &format!("{}-checkbox", item_key("Tables", "SELECT")),
+    )
+    .expect("selected privilege has an accessible checkbox");
+    assert_eq!(
+        selected["name"], "SELECT",
+        "the adjacent privilege label names its checkbox"
+    );
     assert!(
-        (mark_opacity(&rt) - 1.0).abs() < 0.001,
-        "a selected privilege shows its check mark"
+        selected["states"]
+            .as_array()
+            .is_some_and(|states| states.iter().any(|state| state.as_str() == Some("checked"))),
+        "a selected privilege reports the checked state to assistive technology"
     );
 
     let rt = mount(
         Scene::with(vec![PrivilegeGroup::new("Tables", ["SELECT"])], &[]),
         (800.0, 600.0),
     );
+    let unselected_tree = rt.accessibility_json();
+    let unselected = a11y_node(
+        &unselected_tree,
+        &format!("{}-checkbox", item_key("Tables", "SELECT")),
+    )
+    .expect("unselected privilege has an accessible checkbox");
     assert!(
-        mark_opacity(&rt).abs() < 0.001,
-        "an unselected privilege hides its check mark"
+        unselected["states"].as_array().is_some_and(|states| states
+            .iter()
+            .any(|state| state.as_str() == Some("unchecked"))),
+        "an unselected privilege reports the unchecked state to assistive technology"
     );
 }
 

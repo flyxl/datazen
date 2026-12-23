@@ -196,11 +196,7 @@ impl<S: 'static> OptionsBar<S> {
             .items_center()
             .gap(8.0)
             .child(checkbox.build(k))
-            .child(
-                text(label)
-                    .font(k.ty.text_small)
-                    .color(k.c.text_base),
-            )
+            .child(text(label).font(k.ty.text_small).color(k.c.text_base))
     }
 
     /// The delete checkbox: checking asks for the confirmation; unchecking

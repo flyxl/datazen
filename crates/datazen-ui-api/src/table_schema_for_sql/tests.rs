@@ -184,7 +184,10 @@ fn a_mismatched_or_failed_column_row_does_not_produce_a_schema() {
 #[test]
 fn the_column_map_is_the_last_resort_and_empty_lists_do_not_count() {
     let mut columns = BTreeMap::new();
-    columns.insert("users".to_owned(), vec!["id".to_owned(), "email".to_owned()]);
+    columns.insert(
+        "users".to_owned(),
+        vec!["id".to_owned(), "email".to_owned()],
+    );
     columns.insert("empty".to_owned(), Vec::new());
     let input = FetchTableSchemaInput {
         db_session_id: "sess-1",
@@ -201,7 +204,10 @@ fn the_column_map_is_the_last_resort_and_empty_lists_do_not_count() {
     };
     assert_eq!(
         fetch_table_schema_for_sql_generation(&input),
-        Some(build_pseudo_table_schema("users", &["id".to_owned(), "email".to_owned()]))
+        Some(build_pseudo_table_schema(
+            "users",
+            &["id".to_owned(), "email".to_owned()]
+        ))
     );
 
     let empty = FetchTableSchemaInput {
@@ -274,8 +280,5 @@ fn crate_root_reexports_the_schema_for_sql_surface() {
     resolves::<crate::ReadColumnsRow>();
     resolves::<crate::FetchTableSchemaInput>();
     resolves::<crate::GenerateFallbackOptions>();
-    assert_eq!(
-        crate::build_pseudo_table_schema("t", &[]).table_name,
-        "t"
-    );
+    assert_eq!(crate::build_pseudo_table_schema("t", &[]).table_name, "t");
 }

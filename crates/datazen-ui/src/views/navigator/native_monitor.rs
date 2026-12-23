@@ -10,11 +10,11 @@ use rune::{El, Tx};
 use serde_json::Value;
 
 use super::native_objects::{begin, receive};
-use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
+use crate::hooks::confirm_dialog::{ConfirmDialogState, ConfirmOptionsVm};
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::ui::confirm_dialog::ConfirmKind;
+use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
 use crate::views::process_list_view::{
     self, ProcessColumn, ProcessListAction, ProcessListViewVm, ProcessResult,
 };
@@ -161,6 +161,14 @@ pub(crate) fn close_tab(state: &mut AppState, id: u32) {
         state.native_monitor.confirm.pending = None;
         state.native_monitor.termination = None;
     }
+}
+
+pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
+    state
+        .native_monitor
+        .tabs
+        .get(&id)
+        .map(|panel| panel.owner.connection.as_str())
 }
 
 fn owned(state: &AppState, id: u32) -> bool {
@@ -537,8 +545,26 @@ pub(crate) fn confirmation_active(state: &AppState) -> bool {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let id = state.native_monitor.confirm.pending_id;
-    ConfirmDialogHost::new(&state.native_monitor.confirm)
-        .on_resolved(move |state, accepted| answer_termination(state, id, accepted))
+    let Some(options) = state.native_monitor.confirm.pending.as_ref() else {
+        return;
+    };
+    ConfirmDialog::new("confirm-dialog", &options.title, &options.message)
+        .kind(options.kind)
+        .desktop_warning_style()
+        .confirm_label(
+            options
+                .confirm_label
+                .as_deref()
+                .unwrap_or_else(|| t("common.confirm")),
+        )
+        .on_cancel_tx(move |state, tx| {
+            answer_termination(state, id, false);
+            tx.return_focus("process-list-kill", tx.by_keys() || tx.focus_visible());
+        })
+        .on_confirm_tx(move |state, tx| {
+            answer_termination(state, id, true);
+            tx.return_focus("process-list-refresh", tx.by_keys() || tx.focus_visible());
+        })
         .build(dark, layer);
 }
 

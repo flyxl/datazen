@@ -111,7 +111,10 @@ pub const QUERY_EXECUTION_RISK_GAP: [&str; 2] = [
     "Host check_sql enforcement parity fixture",
 ];
 
-fn statement_block_reason(statement: &SqlStatementRisk, mode: HostGuardMode) -> Option<HardBlockReason> {
+fn statement_block_reason(
+    statement: &SqlStatementRisk,
+    mode: HostGuardMode,
+) -> Option<HardBlockReason> {
     let verb = statement.verb.as_deref().unwrap_or("");
     if mode.read_only && statement.strict_write {
         return Some(HardBlockReason::ReadOnly);
@@ -119,10 +122,7 @@ fn statement_block_reason(statement: &SqlStatementRisk, mode: HostGuardMode) -> 
     if mode.safe_mode && (verb == "DROP" || verb == "TRUNCATE") {
         return Some(HardBlockReason::SafeMode);
     }
-    if mode.safe_mode
-        && (verb == "UPDATE" || verb == "DELETE")
-        && !statement.has_top_level_where
-    {
+    if mode.safe_mode && (verb == "UPDATE" || verb == "DELETE") && !statement.has_top_level_where {
         return Some(HardBlockReason::SafeMode);
     }
     if (mode.read_only || mode.safe_mode)
@@ -170,17 +170,21 @@ pub fn assess_classified_execution_risk(
         }
     }
     let assessment = SqlRiskAssessment {
-        statements: canonical.statements.into_iter().map(|statement| SqlStatementRisk {
-            index: statement.index,
-            verb: statement.verb,
-            classification: classification(statement.classification),
-            findings: statement.findings.into_iter().map(finding).collect(),
-            comment_hides_write_verb: statement.comment_hides_write_verb,
-            has_top_level_where: statement.has_top_level_where,
-            strict_write: statement.strict_write,
-            range_from: statement.range.from,
-            range_to: statement.range.to,
-        }).collect(),
+        statements: canonical
+            .statements
+            .into_iter()
+            .map(|statement| SqlStatementRisk {
+                index: statement.index,
+                verb: statement.verb,
+                classification: classification(statement.classification),
+                findings: statement.findings.into_iter().map(finding).collect(),
+                comment_hides_write_verb: statement.comment_hides_write_verb,
+                has_top_level_where: statement.has_top_level_where,
+                strict_write: statement.strict_write,
+                range_from: statement.range.from,
+                range_to: statement.range.to,
+            })
+            .collect(),
         classification: classification(canonical.classification),
         findings: canonical.findings.into_iter().map(finding).collect(),
         has_high_risk: canonical.has_high_risk,

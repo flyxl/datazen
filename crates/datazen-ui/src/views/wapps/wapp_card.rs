@@ -20,8 +20,9 @@
 //!   is enabled — React's same `!iconPath || !wapp.enabled` gate) still shows
 //!   the letter avatar, which is exactly the fallback React renders when the
 //!   read fails. The icon path rides [`WappSummaryVm::icon`] for the wiring.
-//! - The stock native registry is read-only. Its cards expose the persisted
-//!   enabled state, but cannot change it, launch a page, or remove a package.
+//! - On Unix Native cards can toggle and uninstall packages through the host.
+//!   The Open action stays disabled until the host can mount an isolated Wapp
+//!   page surface; declared package icons still use the initial-letter fallback.
 //!
 //! ## Keys
 //!
@@ -49,14 +50,21 @@ use crate::ui::badge::{Badge, BadgeTone};
 use crate::ui::kit::kit;
 use crate::ui::toggle::Switch;
 use crate::views::wapps::permission_labels::wapp_permission_label;
-use crate::views::wapps::wapp_summary::{has_pages, has_themes, WAPP_API_VERSION, WappSummaryVm};
+use crate::views::wapps::wapp_summary::{has_pages, has_themes, WappSummaryVm, WAPP_API_VERSION};
 use rune::{col, row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 /// One installed wapp's card. `dark` carries the theme the hosting page built
 /// with; the card is a pure function of the wapp row (React's `renderCard`
 /// closes over nothing but the wapp).
-pub fn wapp_card(wapp: &WappSummaryVm, dark: bool, read_only: bool, width: f32) -> El {
+pub fn wapp_card(
+    wapp: &WappSummaryVm,
+    dark: bool,
+    read_only: bool,
+    busy: bool,
+    can_open_pages: bool,
+    width: f32,
+) -> El {
     let k = kit(dark);
     let card_key = format!("extension-card-{}", wapp.id);
     let api_mismatch = wapp.api_version != WAPP_API_VERSION;
@@ -190,7 +198,15 @@ pub fn wapp_card(wapp: &WappSummaryVm, dark: bool, read_only: bool, width: f32) 
     // aligned (the wrap row stretches its children).
     card = card.child(col().key(format!("{card_key}-spacer")).grow(1.0).min_h(0.0));
 
-    card = card.child(card_footer(wapp, &k, &card_key, api_mismatch, read_only));
+    card = card.child(card_footer(
+        wapp,
+        &k,
+        &card_key,
+        api_mismatch,
+        read_only,
+        busy,
+        can_open_pages,
+    ));
 
     // React: `dimmed && 'opacity-60'` — the whole card composites at 60%.
     // The element's own opacity is the one the a11y tree's opacity channel
@@ -274,7 +290,15 @@ fn card_byline(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
 /// The card's action row (React: `mt-auto flex items-center gap-2 border-t
 /// border-edge pt-2.5`) — the enable switch, the Open action, the spacer and
 /// the uninstall.
-fn card_footer(wapp: &WappSummaryVm, k: &Kit, card_key: &str, api_mismatch: bool, read_only: bool) -> El {
+fn card_footer(
+    wapp: &WappSummaryVm,
+    k: &Kit,
+    card_key: &str,
+    api_mismatch: bool,
+    read_only: bool,
+    busy: bool,
+    can_open_pages: bool,
+) -> El {
     let mut footer = row()
         .key(format!("{card_key}-footer"))
         .w_full()
@@ -291,8 +315,10 @@ fn card_footer(wapp: &WappSummaryVm, k: &Kit, card_key: &str, api_mismatch: bool
     // hand-drawn 32 × 18.
     let disabled_help = t("extensions.page.nativeReadOnly");
     let mut toggle = Switch::new(format!("{card_key}-toggle"), wapp.enabled)
-        .web().label(t("extensions.page.toggle")).disabled(api_mismatch || read_only);
-    if !read_only {
+        .web()
+        .label(t("extensions.page.toggle"))
+        .disabled(api_mismatch || read_only || busy);
+    if !read_only && !busy {
         let wapp_id = wapp.id.clone();
         toggle = toggle.on_toggle(move |state: &mut AppState| state.toggle_wapp(&wapp_id));
     }
@@ -310,8 +336,8 @@ fn card_footer(wapp: &WappSummaryVm, k: &Kit, card_key: &str, api_mismatch: bool
         let mut open = Button::new(t("extensions.page.open"))
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Large)
-            .disabled(!wapp.enabled || read_only);
-        if !read_only {
+            .disabled(!wapp.enabled || read_only || !can_open_pages);
+        if !read_only && can_open_pages {
             let wapp_id = wapp.id.clone();
             open = open.on_press(move |state: &mut AppState| {
                 state.open_wapp_page(&wapp_id);
@@ -332,9 +358,13 @@ fn card_footer(wapp: &WappSummaryVm, k: &Kit, card_key: &str, api_mismatch: bool
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Large)
         .label(t("extensions.page.uninstall"))
-        .help(if read_only { disabled_help } else { t("extensions.page.uninstall") })
-        .disabled(read_only);
-    if !read_only {
+        .help(if read_only {
+            disabled_help
+        } else {
+            t("extensions.page.uninstall")
+        })
+        .disabled(read_only || busy);
+    if !read_only && !busy {
         let wapp_id = wapp.id.clone();
         uninstall = uninstall.on_press(move |state: &mut AppState| state.ask_remove_wapp(&wapp_id));
     }

@@ -71,8 +71,13 @@ fn type_hint() -> TextStyle {
 }
 
 /// React's `CHART_TYPES` (the select's option order).
-const CHART_TYPES: [ChartType; 5] =
-    [ChartType::Bar, ChartType::Line, ChartType::Pie, ChartType::Scatter, ChartType::Area];
+const CHART_TYPES: [ChartType; 5] = [
+    ChartType::Bar,
+    ChartType::Line,
+    ChartType::Pie,
+    ChartType::Scatter,
+    ChartType::Area,
+];
 /// React's `ALERT_OPS` (the select's option order).
 const ALERT_OPS: [AlertOperatorVm; 6] = [
     AlertOperatorVm::Gt,
@@ -102,7 +107,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false }) // overflow-auto
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }) // overflow-auto
             .padding(BODY_PAD)
             .gap(BODY_GAP) // space-y-4
             .child(self.title_block(k, dark));
@@ -110,8 +117,10 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         // siblings of the column (the fragment), the workflow branch is its
         // own `space-y-2` block.
         if self.state.hidden_mode() {
-            body = body.child(self.connection_block(k, layer))
-                .children(self.database_field.iter().cloned()).child(self.sql_block(k));
+            body = body
+                .child(self.connection_block(k, layer))
+                .children(self.database_field.iter().cloned())
+                .child(self.sql_block(k));
         } else {
             body = body.child(self.workflow_block(k, layer));
         }
@@ -129,10 +138,16 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         // React's `draft.viewMode === 'chart' && draft.chartConfig` gate.
         if self.state.draft.view_mode == TileViewMode::Chart {
             if let Some((columns, preview)) = &self.stock_axes {
-                body = body.child(preview.clone()).child(self.chart_type_block(k, layer));
-                if !columns.is_empty() { body = body.child(self.stock_axis_selects(columns, k, layer)); }
+                body = body
+                    .child(preview.clone())
+                    .child(self.chart_type_block(k, layer));
+                if !columns.is_empty() {
+                    body = body.child(self.stock_axis_selects(columns, k, layer));
+                }
             } else if self.state.draft.chart_config.is_some() {
-                body = body.child(self.chart_type_block(k, layer)).child(self.y_axes_block(k, dark));
+                body = body
+                    .child(self.chart_type_block(k, layer))
+                    .child(self.y_axes_block(k, dark));
             }
         }
         body.child(self.alert_card(k, dark, layer))
@@ -151,7 +166,11 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The title `Input` — the kit field at React's `h-10` in the mono face.
     fn title_field(&self, dark: bool) -> El {
-        let key = if self.edit_modal { "dashboard-widget-title-input" } else { "widget-editor-title-field" };
+        let key = if self.edit_modal {
+            "dashboard-widget-title-input"
+        } else {
+            "widget-editor-title-field"
+        };
         let mut field = TextField::new(key, &self.state.title_edit)
             .text_style(MONO_INPUT)
             .height(INPUT_H)
@@ -159,15 +178,18 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .placeholder(t("dashboard.widgetTitlePlaceholder"));
         if self.edit_modal {
             let k = crate::ui::kit::kit(dark);
-            field = field.fill(k.c.page).radius(k.radius.md).border(1.0, k.c.border_base);
+            field = field
+                .fill(k.c.page)
+                .radius(k.radius.md)
+                .border(1.0, k.c.border_base);
         }
         match &self.state_fn {
             Some(state_fn) => {
                 let edit_fn = Rc::clone(state_fn);
                 field = field.on_edit(move |s: &mut S| &mut edit_fn(s).title_edit);
                 let change_fn = Rc::clone(state_fn);
-                field = field
-                    .on_change(move |s: &mut S, _tx: &mut Tx| change_fn(s).apply_title_text());
+                field =
+                    field.on_change(move |s: &mut S, _tx: &mut Tx| change_fn(s).apply_title_text());
             }
             None => {
                 // The unwired host: the kit's field contract keeps the caret
@@ -176,17 +198,25 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             }
         }
         if let (true, Some(save), Some(close)) = (self.edit_modal, &self.on_save, &self.on_close) {
-            let (save, close, state_fn) = (Rc::clone(save), Rc::clone(close), self.state_fn.clone());
+            let (save, close, state_fn) =
+                (Rc::clone(save), Rc::clone(close), self.state_fn.clone());
             field = field.on_key(move |state, event, tx| {
-                if !tx.by_keys() || event.mods != rune::Mods::default() ||
-                    !matches!(event.key, rune::Key::Enter | rune::Key::Escape) {
+                if !tx.by_keys()
+                    || event.mods != rune::Mods::default()
+                    || !matches!(event.key, rune::Key::Enter | rune::Key::Escape)
+                {
                     return false;
                 }
                 if let Some(form) = state_fn.as_ref().map(|get| get(state)) {
-                    if form.title_edit.preedit().is_some() { return false; }
+                    if form.title_edit.preedit().is_some() {
+                        return false;
+                    }
                     if !tx.key_repeat() {
-                        if event.key == rune::Key::Escape { close(state, tx); }
-                        else if let Some(payload) = form.save_payload() { save(state, payload, tx); }
+                        if event.key == rune::Key::Escape {
+                            close(state, tx);
+                        } else if let Some(payload) = form.save_payload() {
+                            save(state, payload, tx);
+                        }
                     }
                 }
                 true
@@ -218,7 +248,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             k,
             layer,
         );
-        label_block("widget-editor-connection", t("dashboard.connection"), k, select)
+        label_block(
+            "widget-editor-connection",
+            t("dashboard.connection"),
+            k,
+            select,
+        )
     }
 
     /// The SQL editor's label block: React's `h-40 overflow-hidden
@@ -251,8 +286,8 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 .iter()
                 .map(|w| (w.name.clone(), w.id.clone()))
                 .collect();
-            let current =
-                (!self.state.draft.workflow_id.is_empty()).then(|| self.state.draft.workflow_id.as_str());
+            let current = (!self.state.draft.workflow_id.is_empty())
+                .then(|| self.state.draft.workflow_id.as_str());
             self.select_field(
                 "widget-editor-workflow-select",
                 options,
@@ -346,7 +381,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             k,
             layer,
         );
-        label_block("widget-editor-refresh-mode", t("dashboard.refreshMode"), k, select)
+        label_block(
+            "widget-editor-refresh-mode",
+            t("dashboard.refreshMode"),
+            k,
+            select,
+        )
     }
 
     /// The interval block (`space-y-1`): the caption, the value/unit row,
@@ -441,8 +481,13 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         // Hosts without a monitor authorization port render the saved refresh
         // policy without an inert authorize/revoke action.
         if self.edit_modal && self.on_monitor_authorize.is_none() {
-            return Some(text(t("dashboard.nativeIntervalAuthorizationUnavailable")).role("status")
-                .font(type_hint()).color(crate::ui::kit::kit(dark).c.text_muted).wrap());
+            return Some(
+                text(t("dashboard.nativeIntervalAuthorizationUnavailable"))
+                    .role("status")
+                    .font(type_hint())
+                    .color(crate::ui::kit::kit(dark).c.text_muted)
+                    .wrap(),
+            );
         }
         let mut card = MonitorScheduleAuthorization::<S>::new(&self.state.monitor, self.now_ms)
             .dirty(self.monitor_dirty || self.state.is_dirty());
@@ -461,9 +506,8 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The enabled checkbox row: `flex items-center gap-2 text-xs text-fg`.
     fn enabled_row(&self, k: &Kit) -> El {
-        let mut checkbox =
-            Checkbox::new("widget-editor-enabled", self.state.draft.enabled)
-                .label(t("dashboard.widgetEnabled"));
+        let mut checkbox = Checkbox::new("widget-editor-enabled", self.state.draft.enabled)
+            .label(t("dashboard.widgetEnabled"));
         if let Some(state_fn) = &self.state_fn {
             let state_fn = Rc::clone(state_fn);
             checkbox = checkbox.on_toggle(move |s: &mut S| {
@@ -477,8 +521,14 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// The default-view select's label block.
     fn view_mode_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let options = vec![
-            (t("dashboard.viewChart").to_owned(), TileViewMode::Chart.as_str().to_owned()),
-            (t("dashboard.viewTable").to_owned(), TileViewMode::Table.as_str().to_owned()),
+            (
+                t("dashboard.viewChart").to_owned(),
+                TileViewMode::Chart.as_str().to_owned(),
+            ),
+            (
+                t("dashboard.viewTable").to_owned(),
+                TileViewMode::Table.as_str().to_owned(),
+            ),
         ];
         let select = self.select_field(
             "widget-editor-view-mode-select",
@@ -491,7 +541,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             k,
             layer,
         );
-        label_block("widget-editor-view-mode", t("dashboard.defaultView"), k, select)
+        label_block(
+            "widget-editor-view-mode",
+            t("dashboard.defaultView"),
+            k,
+            select,
+        )
     }
 
     /// The chart-type select's label block — the raw React labels
@@ -518,25 +573,73 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             k,
             layer,
         );
-        label_block("widget-editor-chart-type", t("dashboard.chartType"), k, select)
+        label_block(
+            "widget-editor-chart-type",
+            t("dashboard.chartType"),
+            k,
+            select,
+        )
     }
 
     fn stock_axis_selects(&self, columns: &[String], k: &Kit, layer: &mut Vec<El>) -> El {
-        let options = || columns.iter().map(|name| (name.clone(), name.clone())).collect();
+        let options = || {
+            columns
+                .iter()
+                .map(|name| (name.clone(), name.clone()))
+                .collect()
+        };
         let config = self.state.draft.chart_config.as_ref();
-        let x = self.select_field("widget-editor-stock-x", options(), config.and_then(|c| c.x_axis.as_deref()),
-            Some(t("chart.xAxis")), None, WidgetEditorSelect::ChartX, |state, value| {
-                state.draft.chart_config.get_or_insert_with(Default::default).x_axis = Some(value.to_owned());
+        let x = self.select_field(
+            "widget-editor-stock-x",
+            options(),
+            config.and_then(|c| c.x_axis.as_deref()),
+            Some(t("chart.xAxis")),
+            None,
+            WidgetEditorSelect::ChartX,
+            |state, value| {
+                state
+                    .draft
+                    .chart_config
+                    .get_or_insert_with(Default::default)
+                    .x_axis = Some(value.to_owned());
                 state.open_select = None;
-            }, k, layer);
-        let y = self.select_field("widget-editor-stock-y", options(), config.and_then(|c| c.y_axes.first().map(String::as_str)),
-            Some(t("dashboard.yAxis")), None, WidgetEditorSelect::ChartY, |state, value| {
-                state.draft.chart_config.get_or_insert_with(Default::default).y_axes = vec![value.to_owned()];
+            },
+            k,
+            layer,
+        );
+        let y = self.select_field(
+            "widget-editor-stock-y",
+            options(),
+            config.and_then(|c| c.y_axes.first().map(String::as_str)),
+            Some(t("dashboard.yAxis")),
+            None,
+            WidgetEditorSelect::ChartY,
+            |state, value| {
+                state
+                    .draft
+                    .chart_config
+                    .get_or_insert_with(Default::default)
+                    .y_axes = vec![value.to_owned()];
                 state.open_select = None;
-            }, k, layer);
-        col().w_full().gap(BODY_GAP)
-            .child(label_block("widget-editor-stock-x-field", t("chart.xAxis"), k, x))
-            .child(label_block("widget-editor-stock-y-field", t("dashboard.yAxis"), k, y))
+            },
+            k,
+            layer,
+        );
+        col()
+            .w_full()
+            .gap(BODY_GAP)
+            .child(label_block(
+                "widget-editor-stock-x-field",
+                t("chart.xAxis"),
+                k,
+                x,
+            ))
+            .child(label_block(
+                "widget-editor-stock-y-field",
+                t("dashboard.yAxis"),
+                k,
+                y,
+            ))
     }
 
     /// The y-axes `Input` (placeholder `v, count`) — React's
@@ -557,15 +660,23 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             }
             None => field = field.disabled(true),
         }
-        label_block("widget-editor-y-axes", t("dashboard.yAxis"), k, field.build(dark))
+        label_block(
+            "widget-editor-y-axes",
+            t("dashboard.yAxis"),
+            k,
+            field.build(dark),
+        )
     }
 
     /// The alert card: `space-y-3 rounded-md border border-edge p-3` with
     /// the enable checkbox and (while a rule is armed) the column /
     /// operator / threshold fields.
     fn alert_card(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        let mut checkbox = Checkbox::new("widget-editor-alert-enabled", self.state.draft.alert.is_some())
-            .label(t("dashboard.alertEnabled"));
+        let mut checkbox = Checkbox::new(
+            "widget-editor-alert-enabled",
+            self.state.draft.alert.is_some(),
+        )
+        .label(t("dashboard.alertEnabled"));
         if let Some(state_fn) = &self.state_fn {
             let state_fn = Rc::clone(state_fn);
             checkbox = checkbox.on_toggle(move |s: &mut S| {
@@ -620,7 +731,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             }
             None => field = field.disabled(true),
         }
-        label_block("widget-editor-alert-column", t("dashboard.alertColumn"), k, field.build(dark))
+        label_block(
+            "widget-editor-alert-column",
+            t("dashboard.alertColumn"),
+            k,
+            field.build(dark),
+        )
     }
 
     /// The operator select — the raw React labels (`>`, `>=`, …).
@@ -646,7 +762,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             k,
             layer,
         );
-        label_block("widget-editor-alert-operator", t("dashboard.alertOperator"), k, select)
+        label_block(
+            "widget-editor-alert-operator",
+            t("dashboard.alertOperator"),
+            k,
+            select,
+        )
     }
 
     /// The threshold `Input type="number"`.
@@ -669,7 +790,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             }
             None => field = field.disabled(true),
         }
-        label_block("widget-editor-alert-threshold", t("dashboard.alertThreshold"), k, field.build(dark))
+        label_block(
+            "widget-editor-alert-threshold",
+            t("dashboard.alertThreshold"),
+            k,
+            field.build(dark),
+        )
     }
 
     // ---- the shared select -----------------------------------------------------

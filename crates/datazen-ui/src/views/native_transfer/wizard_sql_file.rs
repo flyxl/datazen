@@ -3,7 +3,7 @@ use datazen_ui_api::native_transfer::{
     NativeSqlFileCompression as Compression, NativeSqlFileEncoding as Encoding,
     NativeSqlFileMode as Mode,
 };
-use rune::{El, TextEdit, TextStyle, Tx, col, row, text, tok::Family};
+use rune::{col, row, text, tok::Family, El, TextEdit, TextStyle, Tx};
 
 use crate::{
     i18n::t,
@@ -311,7 +311,14 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         ),
     ];
     for (mode, id, label, description) in choices {
-        let selected = mode == if form.active { form.mode } else if database { mode_before } else { Mode::Data };
+        let selected = mode
+            == if form.active {
+                form.mode
+            } else if database {
+                mode_before
+            } else {
+                Mode::Data
+            };
         let select = move |s: &mut AppState| {
             if s.native_transfer.sql_file.active {
                 s.native_transfer.sql_file.mode = mode;
@@ -329,22 +336,22 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             }
         };
         let item = rune_kit::RadioItem::new(t(label), selected)
-                .description(t(description))
-                .disabled(!form.active && !database && !selected)
-                .on_select(select)
-                .build(kit(dark))
-                .key(id)
-                .w_full()
-                .min_h(66.0)
-                .px(16.0)
-                .py(12.0)
-                .radius(12.0)
-                .fill(c.surface)
-                .border(
-                    if selected { 2.0 } else { 1.0 },
-                    if selected { c.accent } else { c.edge },
-                )
-                .border_layout();
+            .description(t(description))
+            .disabled(!form.active && !database && !selected)
+            .on_select(select)
+            .build(kit(dark))
+            .key(id)
+            .w_full()
+            .min_h(66.0)
+            .px(16.0)
+            .py(12.0)
+            .radius(12.0)
+            .fill(c.surface)
+            .border(
+                if selected { 2.0 } else { 1.0 },
+                if selected { c.accent } else { c.edge },
+            )
+            .border_layout();
         rows = rows.child(focused_enter(
             item,
             id.to_owned(),
@@ -395,24 +402,47 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             &t("transfer.setup.optionsSection").to_uppercase(),
             dark,
         ))
-        .children(((form.active || database)
-            && (if form.active { form.mode } else { mode_before } != Mode::Data
-                || draft.write_mode == TransferWriteMode::DropCreateInsert))
-            .then(|| {
-                row().w_full().min_w(0.0).gap(8.0).items_start().padding(8.0)
-                    .radius(5.0).border(1.0, kit(dark).c.warning.border)
-                    .child(
-                        crate::ui::toggle::Checkbox::new(
-                            "data-transfer-use-target-default-collation", draft.use_target_default_collation,
-                        ).on_toggle(|s: &mut AppState| {
-                            let draft = &mut s.native_transfer.profiles.transfer_options;
-                            draft.use_target_default_collation = !draft.use_target_default_collation;
-                        }).build(kit(dark)).label(t("transfer.mapping.targetDefaultCollation")),
-                    )
-                    .child(col().w(0.0).min_w(0.0).grow(1.0)
-                        .child(note(t("transfer.mapping.targetDefaultCollation"), dark).wrap())
-                        .child(note(t("transfer.mapping.targetDefaultCollationHint"), dark).wrap()))
-            }))
+        .children(
+            ((form.active || database)
+                && (if form.active { form.mode } else { mode_before } != Mode::Data
+                    || draft.write_mode == TransferWriteMode::DropCreateInsert))
+                .then(|| {
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .gap(8.0)
+                        .items_start()
+                        .padding(8.0)
+                        .radius(5.0)
+                        .border(1.0, kit(dark).c.warning.border)
+                        .child(
+                            crate::ui::toggle::Checkbox::new(
+                                "data-transfer-use-target-default-collation",
+                                draft.use_target_default_collation,
+                            )
+                            .on_toggle(|s: &mut AppState| {
+                                let draft = &mut s.native_transfer.profiles.transfer_options;
+                                draft.use_target_default_collation =
+                                    !draft.use_target_default_collation;
+                            })
+                            .build(kit(dark))
+                            .label(t("transfer.mapping.targetDefaultCollation")),
+                        )
+                        .child(
+                            col()
+                                .w(0.0)
+                                .min_w(0.0)
+                                .grow(1.0)
+                                .child(
+                                    note(t("transfer.mapping.targetDefaultCollation"), dark).wrap(),
+                                )
+                                .child(
+                                    note(t("transfer.mapping.targetDefaultCollationHint"), dark)
+                                        .wrap(),
+                                ),
+                        )
+                }),
+        )
         .child(
             col()
                 .gap(4.0)
@@ -420,18 +450,20 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 .child(mode),
         )
         .children(
-            ((form.active || database) && draft.write_mode != TransferWriteMode::Insert).then(|| {
-                crate::ui::toggle::Checkbox::new(
-                    "data-transfer-destructive-confirm",
-                    draft.confirmed_destructive,
-                )
-                .label(t("transfer.destructiveConfirm"))
-                .on_toggle(|s: &mut AppState| {
-                    let draft = &mut s.native_transfer.profiles.transfer_options;
-                    draft.confirmed_destructive = !draft.confirmed_destructive;
-                })
-                .build(kit(dark))
-            }),
+            ((form.active || database) && draft.write_mode != TransferWriteMode::Insert).then(
+                || {
+                    crate::ui::toggle::Checkbox::new(
+                        "data-transfer-destructive-confirm",
+                        draft.confirmed_destructive,
+                    )
+                    .label(t("transfer.destructiveConfirm"))
+                    .on_toggle(|s: &mut AppState| {
+                        let draft = &mut s.native_transfer.profiles.transfer_options;
+                        draft.confirmed_destructive = !draft.confirmed_destructive;
+                    })
+                    .build(kit(dark))
+                },
+            ),
         )
         .child(
             col()

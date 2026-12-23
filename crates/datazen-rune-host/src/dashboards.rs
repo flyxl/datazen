@@ -11,41 +11,42 @@
 //! multi-tenant hosts; this store ignores it — the adapter only ever passes
 //! the one scope.
 
-mod native_chart_config;
 mod connection_impact;
+mod native_chart_config;
 pub(crate) use connection_impact::persistent_workflow_and_dashboard_impact;
-mod writer_gate;
 mod native_delete;
-pub(crate) mod native_widget_edit;
-pub(crate) mod stock_sql_add;
-pub(crate) mod report_edit;
 mod native_query;
+pub(crate) mod native_widget_edit;
 pub(crate) mod pending_query_report;
-mod workflow_widget_lifetime;
+pub(crate) mod report_edit;
+pub(crate) mod stock_sql_add;
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 mod workflow_projection_recipe;
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 pub(crate) mod workflow_widget_history;
-pub(crate) use native_query::RunResult as DashboardQueryRunResult;
-#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+mod workflow_widget_lifetime;
+mod writer_gate;
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 pub(crate) use native_query::CapturedAddSource;
-#[cfg(target_os = "linux")]
-mod workflow_observation;
-#[cfg(all(target_os = "linux", any(test, feature = "native-legacy-dashboard-report")))]
+pub(crate) use native_query::RunResult as DashboardQueryRunResult;
+#[cfg(all(
+    target_os = "linux",
+    any(test, feature = "native-legacy-dashboard-report")
+))]
 pub(crate) mod legacy_report_candidate;
-#[cfg(all(target_os = "linux", any(test, feature = "native-legacy-dashboard-report")))]
+#[cfg(all(
+    target_os = "linux",
+    any(test, feature = "native-legacy-dashboard-report")
+))]
 pub(crate) mod legacy_report_title;
 mod workflow_edit;
+#[cfg(target_os = "linux")]
+mod workflow_observation;
 #[cfg(target_os = "linux")]
 mod workflow_transaction_lock;
 
 use async_trait::async_trait;
-use datazen_ui_api::{
-    NativeDashboardBoard, NativeDashboardCatalogError, NativeWorkflowDashboardBindError,
-    NativeWorkflowDashboardBinding, NativeWorkflowDashboardTarget, NativeDashboardReadback,
-    NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
-};
-use datazen::dashboard::application::create::{WidgetCreationHost, visible_workflow_widget};
+use datazen::dashboard::application::create::{visible_workflow_widget, WidgetCreationHost};
 use datazen::dashboard::domain::records::{DashboardRecord, WidgetRecord};
 use datazen::dashboard::domain::repository as dashboard_rules;
 use datazen::dashboard::domain::repository::{DashboardRepository, DashboardRepositoryError};
@@ -58,6 +59,11 @@ use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, Workflo
 use datazen::workflow::domain::repository::{
     WorkflowDefinitionRecord, WorkflowDefinitionRepository,
 };
+use datazen_ui_api::{
+    NativeDashboardBoard, NativeDashboardCatalogError, NativeDashboardReadback,
+    NativeDashboardWidgetIdentity, NativeDashboardWidgetSource, NativeWorkflowDashboardBindError,
+    NativeWorkflowDashboardBinding, NativeWorkflowDashboardTarget,
+};
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -68,14 +74,20 @@ use std::sync::{Arc, Mutex};
 pub(crate) const DEFAULT_DASHBOARD_ID: &str = "default";
 
 const UNSUPPORTED_BOARDS: &str = "This native workspace can only open its default dashboard. Existing dashboards were not changed.";
-const DASHBOARD_UNAVAILABLE: &str = "Could not open the local dashboard. Existing dashboards were not changed.";
+const DASHBOARD_UNAVAILABLE: &str =
+    "Could not open the local dashboard. Existing dashboards were not changed.";
 
 fn empty_dashboard(id: &str, name: &str) -> Dashboard {
     let now = chrono::Utc::now().to_rfc3339();
     Dashboard {
-        id: id.to_owned(), name: name.to_owned(),
-        created_at: now.clone(), updated_at: now,
-        layout: DashboardLayout { cols: 12, row_height: 4 },
+        id: id.to_owned(),
+        name: name.to_owned(),
+        created_at: now.clone(),
+        updated_at: now,
+        layout: DashboardLayout {
+            cols: 12,
+            row_height: 4,
+        },
         widgets: Vec::new(),
         enabled: true,
         refresh_paused: false,
@@ -173,7 +185,9 @@ impl FileWorkflowStore {
         };
         Ok(Self {
             path: path.to_owned(),
-            edit_root: path.parent().and_then(|parent| std::fs::canonicalize(parent).ok()),
+            edit_root: path
+                .parent()
+                .and_then(|parent| std::fs::canonicalize(parent).ok()),
             state: Arc::new(Mutex::new(records)),
             strict_stock_append: false,
         })
@@ -195,16 +209,22 @@ impl FileWorkflowStore {
     }
 }
 
-#[cfg(all(target_os = "linux",feature="native-workflow-widget-run"))]
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 impl FileWorkflowStore {
-    pub(crate) fn verified_captured_query_recipe(&self,
-        anchor:&crate::startup_diagnostics_consent::ProfileAnchor,data:&Path,id:&str)
-        -> Option<(WorkflowDefinition,[u8;32])> {
-        let cached=self.get_workflow(&host_scope(),id).ok()??;
-        let saved=workflow_observation::observe_hidden_dashboard_workflow(anchor,data,&cached).ok()?;
-        let definition=datazen::workflow::domain::repository::decode_definition(&saved.record.definition_yaml).ok()?;
-        (definition.id==id && definition.visibility==WorkflowVisibility::DashboardHidden)
-            .then_some((definition,saved.content_revision))
+    pub(crate) fn verified_captured_query_recipe(
+        &self,
+        anchor: &crate::startup_diagnostics_consent::ProfileAnchor,
+        data: &Path,
+        id: &str,
+    ) -> Option<(WorkflowDefinition, [u8; 32])> {
+        let cached = self.get_workflow(&host_scope(), id).ok()??;
+        let saved =
+            workflow_observation::observe_hidden_dashboard_workflow(anchor, data, &cached).ok()?;
+        let definition =
+            datazen::workflow::domain::repository::decode_definition(&saved.record.definition_yaml)
+                .ok()?;
+        (definition.id == id && definition.visibility == WorkflowVisibility::DashboardHidden)
+            .then_some((definition, saved.content_revision))
     }
 }
 
@@ -236,18 +256,25 @@ impl WorkflowDefinitionRepository for FileWorkflowStore {
         _scope: &OrganizationScope,
         record: &WorkflowDefinitionRecord,
     ) -> Result<(), String> {
-        let mut records = self.state.lock().map_err(|_| "The workflow store is unavailable.")?;
+        let mut records = self
+            .state
+            .lock()
+            .map_err(|_| "The workflow store is unavailable.")?;
         // A Dashboard SQL Save creates one fresh hidden recipe. Do not rewrite
         // the entire cached workflows.json (or use its legacy fixed .tmp path)
         // just to append this one row. Existing workflow updates are unchanged.
         if record.visibility == WorkflowVisibility::DashboardHidden
             && !records.iter().any(|existing| existing.id == record.id)
         {
-            return self.append_new_record(&mut records, record.clone(), self.strict_stock_append)
+            return self
+                .append_new_record(&mut records, record.clone(), self.strict_stock_append)
                 .map_err(|_| "The workflow store changed or is unavailable.".to_owned());
         }
         let mut candidate = records.clone();
-        match candidate.iter_mut().find(|existing| existing.id == record.id) {
+        match candidate
+            .iter_mut()
+            .find(|existing| existing.id == record.id)
+        {
             Some(existing) => *existing = record.clone(),
             None => candidate.push(record.clone()),
         }
@@ -261,8 +288,11 @@ impl WorkflowDefinitionRepository for FileWorkflowStore {
         if !records.iter().any(|record| record.id == id) {
             return Ok(());
         }
-        let updated = records.iter().filter(|record| record.id != id)
-            .cloned().collect::<Vec<_>>();
+        let updated = records
+            .iter()
+            .filter(|record| record.id != id)
+            .cloned()
+            .collect::<Vec<_>>();
         self.persist(&updated)?;
         *records = updated;
         Ok(())
@@ -330,7 +360,8 @@ impl FileDashboardStore {
             Err(error) => return Err(format!("read {}: {error}", path.display())),
             Ok(text) if text.trim().is_empty() => (DashboardDocument::default(), true),
             Ok(text) => (
-                serde_json::from_str(&text).map_err(|error| format!("parse {}: {error}", path.display()))?,
+                serde_json::from_str(&text)
+                    .map_err(|error| format!("parse {}: {error}", path.display()))?,
                 known_dashboard_document(&text, false),
             ),
         };
@@ -343,22 +374,36 @@ impl FileDashboardStore {
 
     /// Cache-only read for the native route. An unknown or inconsistent
     /// document must not be surfaced as a newly empty workspace.
-    pub(crate) fn native_board(&self) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
+    pub(crate) fn native_board(
+        &self,
+    ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
         if !self.known_board_shape {
             return Err(UNSUPPORTED_BOARDS.into());
         }
-        let current = self.state.lock().map_err(|_| DASHBOARD_UNAVAILABLE.to_owned())?;
+        let current = self
+            .state
+            .lock()
+            .map_err(|_| DASHBOARD_UNAVAILABLE.to_owned())?;
         Self::native_board_in(&current)
     }
 
-    fn native_board_in(document: &DashboardDocument) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
+    fn native_board_in(
+        document: &DashboardDocument,
+    ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
         match document.dashboards.as_slice() {
             [] if document.widgets.is_empty() => Ok(None),
-            [row] if row.id == DEFAULT_DASHBOARD_ID
-                && !row.name.trim().is_empty()
-                && document.widgets.iter().all(|widget| widget.dashboard_id == row.id) =>
+            [row]
+                if row.id == DEFAULT_DASHBOARD_ID
+                    && !row.name.trim().is_empty()
+                    && document
+                        .widgets
+                        .iter()
+                        .all(|widget| widget.dashboard_id == row.id) =>
             {
-                Ok(Some(datazen_ui_api::NativeDashboardBoard { id: row.id.clone(), name: row.name.clone() }))
+                Ok(Some(datazen_ui_api::NativeDashboardBoard {
+                    id: row.id.clone(),
+                    name: row.name.clone(),
+                }))
             }
             _ => Err(UNSUPPORTED_BOARDS.into()),
         }
@@ -383,7 +428,10 @@ impl FileDashboardStore {
         Ok(current
             .dashboards
             .iter()
-            .map(|row| NativeDashboardBoard { id: row.id.clone(), name: row.name.clone() })
+            .map(|row| NativeDashboardBoard {
+                id: row.id.clone(),
+                name: row.name.clone(),
+            })
             .collect())
     }
 
@@ -391,7 +439,10 @@ impl FileDashboardStore {
         &self,
         id: &str,
     ) -> Result<Option<NativeDashboardBoard>, NativeDashboardCatalogError> {
-        Ok(self.list_native_dashboard_boards()?.into_iter().find(|board| board.id == id))
+        Ok(self
+            .list_native_dashboard_boards()?
+            .into_iter()
+            .find(|board| board.id == id))
     }
 
     pub(crate) fn read_native_dashboard(
@@ -413,76 +464,262 @@ impl FileDashboardStore {
             let Some(board) = current.dashboards.iter().find(|row| row.id == id) else {
                 return Ok(None);
             };
-            let widgets = current.widgets.iter().filter(|row| row.dashboard_id == id)
-                .cloned().collect::<Vec<_>>();
-            let captures = current.workflow_captures.iter().filter(|capture| capture.board_id == id)
+            let widgets = current
+                .widgets
+                .iter()
+                .filter(|row| row.dashboard_id == id)
+                .cloned()
+                .collect::<Vec<_>>();
+            let captures = current
+                .workflow_captures
+                .iter()
+                .filter(|capture| capture.board_id == id)
                 .map(|capture| (capture.widget_id.clone(), capture.run_id.clone()))
                 .collect::<std::collections::HashMap<_, _>>();
-            let query_widgets = current.query_captures.iter().filter(|capture| capture.board_id == id)
-                .map(|capture| capture.widget_id.clone()).collect::<HashSet<_>>();
-            let pending_widgets=current.pending_query_reports.iter().filter(|recipe|recipe.board_id==id)
-                .map(|recipe|recipe.widget_id.clone()).collect::<HashSet<_>>();
-            (NativeDashboardBoard { id: board.id.clone(), name: board.name.clone() }, widgets, captures, query_widgets,pending_widgets)
+            let query_widgets = current
+                .query_captures
+                .iter()
+                .filter(|capture| capture.board_id == id)
+                .map(|capture| capture.widget_id.clone())
+                .collect::<HashSet<_>>();
+            let pending_widgets = current
+                .pending_query_reports
+                .iter()
+                .filter(|recipe| recipe.board_id == id)
+                .map(|recipe| recipe.widget_id.clone())
+                .collect::<HashSet<_>>();
+            (
+                NativeDashboardBoard {
+                    id: board.id.clone(),
+                    name: board.name.clone(),
+                },
+                widgets,
+                captures,
+                query_widgets,
+                pending_widgets,
+            )
         };
         widgets.sort_by_key(|row| row.sort_order);
         let mut native_ids = std::collections::HashMap::new();
         for row in &widgets {
             *native_ids.entry(widget_ui_id(&row.id)).or_insert(0) += 1;
         }
-        let widgets = widgets.into_iter().map(|row| {
-            if pending_widgets.contains(&row.id) {
-                return Ok(NativeDashboardWidgetIdentity { id:row.id,title:row.title,workflow_id:row.workflow_id,
-                    source:NativeDashboardWidgetSource::PendingQueryReport,captured_run_id:None });
-            }
-            let record = registry.get_workflow(&host_scope(), &row.workflow_id)
-                .map_err(|_| Error::Unavailable)?;
-            #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
-            let scalar_chart=record.as_ref().filter(|r|r.id==row.workflow_id && id==DEFAULT_DASHBOARD_ID
-                && !captures.contains_key(&row.id) && !query_widgets.contains(&row.id))
-                .and_then(|r|workflow_observation::scalar_chart_source(&row,r));
-            let source = match record {
-                None => NativeDashboardWidgetSource::MissingWorkflow,
-                Some(record) if record.id != row.workflow_id => {
-                    return Err(Error::InvalidCatalog);
+        let widgets = widgets
+            .into_iter()
+            .map(|row| {
+                if pending_widgets.contains(&row.id) {
+                    return Ok(NativeDashboardWidgetIdentity {
+                        id: row.id,
+                        title: row.title,
+                        workflow_id: row.workflow_id,
+                        source: NativeDashboardWidgetSource::PendingQueryReport,
+                        captured_run_id: None,
+                        layout: datazen_ui_api::native_dashboard_layout::WidgetLayout {
+                            x: row.layout_x,
+                            y: row.layout_y,
+                            w: row.layout_w,
+                            h: row.layout_h,
+                        },
+                    });
                 }
-                Some(record) if record.visibility == WorkflowVisibility::User
-                    && row.view_mode == "table" => NativeDashboardWidgetSource::SavedWorkflowTable,
-                Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
-                    && query_widgets.contains(&row.id) => NativeDashboardWidgetSource::RetainedQueryChart,
-                Some(record) if row.view_mode == "table" && row.enabled && row.refresh_mode == "manual"
-                    && row.refresh_sec.is_none() && !captures.contains_key(&row.id)
-                    && stock_sql_add::is_generated_sql_recipe(&row, &record) => NativeDashboardWidgetSource::IdleSqlTable,
-                #[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
-                Some(_) if scalar_chart.is_some() => scalar_chart.unwrap(),
-                Some(record) if record.visibility == WorkflowVisibility::DashboardHidden
-                    && row.view_mode == "chart"
-                    && (id == DEFAULT_DASHBOARD_ID || stock_sql_add::is_generated_sql_recipe(&row, &record))
-                    && uuid::Uuid::parse_str(&row.id).is_ok()
-                    && native_ids.get(&widget_ui_id(&row.id)) == Some(&1) => {
-                    NativeDashboardWidgetSource::LegacyDefaultChart { native_id: widget_ui_id(&row.id) }
-                }
-                Some(_) => NativeDashboardWidgetSource::UnsupportedWidget,
-            };
-            let captured_run_id = captures.get(&row.id).cloned();
-            Ok(NativeDashboardWidgetIdentity { id: row.id, title: row.title, workflow_id: row.workflow_id, source, captured_run_id })
-        }).collect::<Result<_, _>>()?;
+                let record = registry
+                    .get_workflow(&host_scope(), &row.workflow_id)
+                    .map_err(|_| Error::Unavailable)?;
+                #[cfg(all(
+                    target_os = "linux",
+                    feature = "native-workflow-widget-run",
+                    feature = "native-legacy-dashboard-report"
+                ))]
+                let scalar_chart = record
+                    .as_ref()
+                    .filter(|r| {
+                        r.id == row.workflow_id
+                            && id == DEFAULT_DASHBOARD_ID
+                            && !captures.contains_key(&row.id)
+                            && !query_widgets.contains(&row.id)
+                    })
+                    .and_then(|r| workflow_observation::scalar_chart_source(&row, r));
+                let source = match record {
+                    None => NativeDashboardWidgetSource::MissingWorkflow,
+                    Some(record) if record.id != row.workflow_id => {
+                        return Err(Error::InvalidCatalog);
+                    }
+                    Some(record)
+                        if record.visibility == WorkflowVisibility::User
+                            && row.view_mode == "table" =>
+                    {
+                        NativeDashboardWidgetSource::SavedWorkflowTable
+                    }
+                    Some(record)
+                        if record.visibility == WorkflowVisibility::DashboardHidden
+                            && query_widgets.contains(&row.id) =>
+                    {
+                        NativeDashboardWidgetSource::RetainedQueryChart
+                    }
+                    Some(record)
+                        if row.view_mode == "table"
+                            && row.enabled
+                            && row.refresh_mode == "manual"
+                            && row.refresh_sec.is_none()
+                            && !captures.contains_key(&row.id)
+                            && stock_sql_add::is_generated_sql_recipe(&row, &record) =>
+                    {
+                        NativeDashboardWidgetSource::IdleSqlTable
+                    }
+                    #[cfg(all(
+                        target_os = "linux",
+                        feature = "native-workflow-widget-run",
+                        feature = "native-legacy-dashboard-report"
+                    ))]
+                    Some(_) if scalar_chart.is_some() => scalar_chart.unwrap(),
+                    Some(record)
+                        if record.visibility == WorkflowVisibility::DashboardHidden
+                            && row.view_mode == "chart"
+                            && (id == DEFAULT_DASHBOARD_ID
+                                || stock_sql_add::is_generated_sql_recipe(&row, &record))
+                            && uuid::Uuid::parse_str(&row.id).is_ok()
+                            && native_ids.get(&widget_ui_id(&row.id)) == Some(&1) =>
+                    {
+                        NativeDashboardWidgetSource::LegacyDefaultChart {
+                            native_id: widget_ui_id(&row.id),
+                        }
+                    }
+                    Some(_) => NativeDashboardWidgetSource::UnsupportedWidget,
+                };
+                let captured_run_id = captures.get(&row.id).cloned();
+                Ok(NativeDashboardWidgetIdentity {
+                    id: row.id,
+                    title: row.title,
+                    workflow_id: row.workflow_id,
+                    source,
+                    captured_run_id,
+                    layout: datazen_ui_api::native_dashboard_layout::WidgetLayout {
+                        x: row.layout_x,
+                        y: row.layout_y,
+                        w: row.layout_w,
+                        h: row.layout_h,
+                    },
+                })
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Some(NativeDashboardReadback { board, widgets }))
     }
 
+    pub(crate) fn set_native_dashboard_layout(
+        &self,
+        request: datazen_ui_api::native_dashboard_layout::Request,
+    ) -> Result<(), datazen_ui_api::native_dashboard_layout::Error> {
+        use datazen_ui_api::native_dashboard_layout::{validate, Error, Placement};
+
+        if !self.known_board_shape {
+            return Err(Error::InvalidCatalog);
+        }
+        let mut current = self.state.lock().map_err(|_| Error::Unavailable)?;
+        if !Self::catalog_is_valid(&current) {
+            return Err(Error::InvalidCatalog);
+        }
+        let board = current
+            .dashboards
+            .iter()
+            .find(|board| board.id == request.board_id)
+            .ok_or(Error::BoardNotFound)?;
+        let columns = board.layout_cols;
+        if !validate(&request.placements, columns) {
+            return Err(Error::InvalidLayout);
+        }
+
+        let mut rows = current
+            .widgets
+            .iter()
+            .filter(|widget| widget.dashboard_id == request.board_id)
+            .map(|widget| Placement {
+                widget_id: widget.id.clone(),
+                layout: datazen_ui_api::native_dashboard_layout::WidgetLayout {
+                    x: widget.layout_x,
+                    y: widget.layout_y,
+                    w: widget.layout_w,
+                    h: widget.layout_h,
+                },
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|left, right| left.widget_id.cmp(&right.widget_id));
+
+        let mut expected = request.expected.clone();
+        expected.sort_by(|left, right| left.widget_id.cmp(&right.widget_id));
+        let mut placements = request.placements.clone();
+        placements.sort_by(|left, right| left.widget_id.cmp(&right.widget_id));
+        if rows != expected
+            || rows.len() != placements.len()
+            || rows
+                .iter()
+                .zip(&placements)
+                .any(|(before, after)| before.widget_id != after.widget_id)
+        {
+            return Err(Error::Stale);
+        }
+
+        let mut document = current.clone();
+        for placement in &placements {
+            let widget = document
+                .widgets
+                .iter_mut()
+                .find(|widget| {
+                    widget.dashboard_id == request.board_id && widget.id == placement.widget_id
+                })
+                .ok_or(Error::Stale)?;
+            widget.layout_x = placement.layout.x;
+            widget.layout_y = placement.layout.y;
+            widget.layout_w = placement.layout.w;
+            widget.layout_h = placement.layout.h;
+            widget.updated_at = chrono::Utc::now().to_rfc3339();
+        }
+
+        let mut order = placements;
+        order.sort_by(|left, right| {
+            (left.layout.y, left.layout.x, &left.widget_id).cmp(&(
+                right.layout.y,
+                right.layout.x,
+                &right.widget_id,
+            ))
+        });
+        for (index, placement) in order.into_iter().enumerate() {
+            let widget = document
+                .widgets
+                .iter_mut()
+                .find(|widget| {
+                    widget.dashboard_id == request.board_id && widget.id == placement.widget_id
+                })
+                .ok_or(Error::Stale)?;
+            widget.sort_order = i32::try_from(index).map_err(|_| Error::InvalidLayout)?;
+        }
+
+        self.persist(&current, &document)
+            .map_err(|_| Error::PersistFailed)?;
+        *current = document;
+        Ok(())
+    }
+
     pub(crate) fn supports_native_board_rename(&self) -> bool {
-        self.known_board_shape && self.state.lock().is_ok_and(|document| {
-            !document.dashboards.is_empty() && Self::catalog_is_valid(&document)
-        })
+        self.known_board_shape
+            && self.state.lock().is_ok_and(|document| {
+                !document.dashboards.is_empty() && Self::catalog_is_valid(&document)
+            })
     }
 
     pub(crate) fn rename_native_board(
         &self,
         request: datazen_ui_api::native_dashboard_board_rename::Request,
-    ) -> Result<datazen_ui_api::native_dashboard_board_rename::Outcome, datazen_ui_api::native_dashboard_board_rename::Error> {
+    ) -> Result<
+        datazen_ui_api::native_dashboard_board_rename::Outcome,
+        datazen_ui_api::native_dashboard_board_rename::Error,
+    > {
         use datazen_ui_api::native_dashboard_board_rename::{Error, Outcome, MAX_NAME_BYTES};
 
         let name = request.name.trim();
-        if request.name.len() > MAX_NAME_BYTES || name.is_empty() || request.name.chars().any(char::is_control) {
+        if request.name.len() > MAX_NAME_BYTES
+            || name.is_empty()
+            || request.name.chars().any(char::is_control)
+        {
             return Err(Error::InvalidName);
         }
         if !self.known_board_shape {
@@ -492,9 +729,11 @@ impl FileDashboardStore {
         if !Self::catalog_is_valid(&current) {
             return Err(Error::InvalidCatalog);
         }
-        let Some(index) = current.dashboards.iter().position(|row| {
-            row.id == request.expected.id && row.name == request.expected.name
-        }) else {
+        let Some(index) = current
+            .dashboards
+            .iter()
+            .position(|row| row.id == request.expected.id && row.name == request.expected.name)
+        else {
             return Err(Error::CatalogChanged);
         };
         let changed = name != request.expected.name;
@@ -508,12 +747,20 @@ impl FileDashboardStore {
         let row = &mut candidate.dashboards[index];
         row.name = name.to_owned();
         row.updated_at = chrono::Utc::now().to_rfc3339();
-        let identity = NativeDashboardBoard { id: row.id.clone(), name: row.name.clone() };
-        let raw_row = disk.get_mut("dashboards").and_then(serde_json::Value::as_array_mut)
-            .and_then(|rows| rows.get_mut(index)).and_then(serde_json::Value::as_object_mut)
+        let identity = NativeDashboardBoard {
+            id: row.id.clone(),
+            name: row.name.clone(),
+        };
+        let raw_row = disk
+            .get_mut("dashboards")
+            .and_then(serde_json::Value::as_array_mut)
+            .and_then(|rows| rows.get_mut(index))
+            .and_then(serde_json::Value::as_object_mut)
             .ok_or(Error::InvalidCatalog)?;
-        if raw_row.get("id").and_then(serde_json::Value::as_str) != Some(request.expected.id.as_str())
-            || raw_row.get("name").and_then(serde_json::Value::as_str) != Some(request.expected.name.as_str())
+        if raw_row.get("id").and_then(serde_json::Value::as_str)
+            != Some(request.expected.id.as_str())
+            || raw_row.get("name").and_then(serde_json::Value::as_str)
+                != Some(request.expected.name.as_str())
         {
             return Err(Error::CatalogChanged);
         }
@@ -525,18 +772,28 @@ impl FileDashboardStore {
     }
 
     fn verified_rename_document(
-        raw: &[u8], expected: &DashboardDocument,
+        raw: &[u8],
+        expected: &DashboardDocument,
     ) -> Result<serde_json::Value, datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
 
-        let native_widget_edit::UniqueJson(original) = serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
+        let native_widget_edit::UniqueJson(original) =
+            serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
         let mut comparison = original.as_object().cloned().ok_or(Error::InvalidCatalog)?;
         let expected = serde_json::to_value(expected).map_err(|_| Error::InvalidCatalog)?;
         // These two known arrays are omitted by the canonical serializer when
         // empty. Normalize their encoding ONLY for comparison; everything else,
         // including unknown nested fields, must still match the live snapshot.
-        for key in ["workflow_captures", "query_captures", "pending_query_reports"] {
-            if comparison.get(key).and_then(serde_json::Value::as_array).is_some_and(Vec::is_empty) {
+        for key in [
+            "workflow_captures",
+            "query_captures",
+            "pending_query_reports",
+        ] {
+            if comparison
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(Vec::is_empty)
+            {
                 comparison.remove(key);
             }
         }
@@ -547,14 +804,21 @@ impl FileDashboardStore {
     }
 
     fn rename_disk_snapshot(
-        &self, writable: bool,
-    ) -> Result<(std::fs::File, Vec<u8>, std::fs::Metadata), datazen_ui_api::native_dashboard_board_rename::Error> {
+        &self,
+        writable: bool,
+    ) -> Result<
+        (std::fs::File, Vec<u8>, std::fs::Metadata),
+        datazen_ui_api::native_dashboard_board_rename::Error,
+    > {
         use datazen_ui_api::native_dashboard_board_rename::Error;
         use std::io::Read;
 
         let named = std::fs::symlink_metadata(&self.path).map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound { Error::CatalogChanged }
-            else { Error::PersistFailed }
+            if error.kind() == io::ErrorKind::NotFound {
+                Error::CatalogChanged
+            } else {
+                Error::PersistFailed
+            }
         })?;
         if !named.is_file() {
             return Err(Error::InvalidCatalog);
@@ -562,18 +826,29 @@ impl FileDashboardStore {
         #[cfg(unix)]
         let mut file = {
             use rustix::fs::{open, Mode, OFlags};
-            let access = if writable { OFlags::RDWR } else { OFlags::RDONLY };
-            let fd = open(&self.path, access | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty())
-                .map_err(|error| match error {
-                    rustix::io::Errno::NOENT => Error::CatalogChanged,
-                    rustix::io::Errno::LOOP => Error::InvalidCatalog,
-                    _ => Error::PersistFailed,
-                })?;
+            let access = if writable {
+                OFlags::RDWR
+            } else {
+                OFlags::RDONLY
+            };
+            let fd = open(
+                &self.path,
+                access | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|error| match error {
+                rustix::io::Errno::NOENT => Error::CatalogChanged,
+                rustix::io::Errno::LOOP => Error::InvalidCatalog,
+                _ => Error::PersistFailed,
+            })?;
             std::fs::File::from(fd)
         };
         #[cfg(not(unix))]
-        let mut file = std::fs::OpenOptions::new().read(true).write(writable)
-            .open(&self.path).map_err(|_| Error::PersistFailed)?;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(writable)
+            .open(&self.path)
+            .map_err(|_| Error::PersistFailed)?;
         let opened = file.metadata().map_err(|_| Error::PersistFailed)?;
         if !opened.is_file() {
             return Err(Error::InvalidCatalog);
@@ -582,7 +857,8 @@ impl FileDashboardStore {
             return Err(Error::PersistFailed);
         }
         let mut raw = Vec::new();
-        file.read_to_end(&mut raw).map_err(|_| Error::PersistFailed)?;
+        file.read_to_end(&mut raw)
+            .map_err(|_| Error::PersistFailed)?;
         let current = std::fs::symlink_metadata(&self.path).map_err(|_| Error::CatalogChanged)?;
         if !current.is_file() {
             return Err(Error::InvalidCatalog);
@@ -603,34 +879,60 @@ impl FileDashboardStore {
     }
 
     fn publish_renamed_document(
-        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata, document: &impl serde::Serialize,
+        &self,
+        original: &std::fs::File,
+        raw: &[u8],
+        metadata: &std::fs::Metadata,
+        document: &impl serde::Serialize,
     ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
         self.publish_checked_document(original, raw, metadata, document, || true)
     }
 
     fn publish_checked_document(
-        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata,
-        document: &impl serde::Serialize, eligible: impl FnOnce() -> bool,
+        &self,
+        original: &std::fs::File,
+        raw: &[u8],
+        metadata: &std::fs::Metadata,
+        document: &impl serde::Serialize,
+        eligible: impl FnOnce() -> bool,
     ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
         let writer = writer_gate::Gate::acquire(&self.path).map_err(|_| Error::PersistFailed)?;
-        self.publish_checked_document_under_gate(original, raw, metadata, document, eligible, &writer)
+        self.publish_checked_document_under_gate(
+            original, raw, metadata, document, eligible, &writer,
+        )
     }
 
     fn publish_checked_document_under_gate(
-        &self, original: &std::fs::File, raw: &[u8], metadata: &std::fs::Metadata,
-        document: &impl serde::Serialize, eligible: impl FnOnce() -> bool,
+        &self,
+        original: &std::fs::File,
+        raw: &[u8],
+        metadata: &std::fs::Metadata,
+        document: &impl serde::Serialize,
+        eligible: impl FnOnce() -> bool,
         writer: &writer_gate::Gate,
     ) -> Result<(), datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
 
-        let parent = self.path.parent().filter(|path| !path.as_os_str().is_empty())
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        let mut stage = tempfile::Builder::new().prefix(".dashboard-rename-").tempfile_in(parent)
+        let mut stage = tempfile::Builder::new()
+            .prefix(".dashboard-rename-")
+            .tempfile_in(parent)
             .map_err(|_| Error::PersistFailed)?;
-        serde_json::to_writer_pretty(stage.as_file_mut(), document).map_err(|_| Error::PersistFailed)?;
-        stage.as_file().set_permissions(metadata.permissions()).map_err(|_| Error::PersistFailed)?;
-        stage.as_file_mut().sync_all().map_err(|_| Error::PersistFailed)?;
+        serde_json::to_writer_pretty(stage.as_file_mut(), document)
+            .map_err(|_| Error::PersistFailed)?;
+        stage
+            .as_file()
+            .set_permissions(metadata.permissions())
+            .map_err(|_| Error::PersistFailed)?;
+        stage
+            .as_file_mut()
+            .sync_all()
+            .map_err(|_| Error::PersistFailed)?;
 
         // The exact original bytes (not the comparison projection) are the
         // revision; retain the original fd through the final rename and reject
@@ -638,7 +940,8 @@ impl FileDashboardStore {
         // publisher, this is not compare-and-swap across processes.
         let (_latest_file, latest_raw, latest_metadata) = self.rename_disk_snapshot(true)?;
         let held = original.metadata().map_err(|_| Error::PersistFailed)?;
-        if latest_raw != raw || latest_metadata.permissions() != metadata.permissions()
+        if latest_raw != raw
+            || latest_metadata.permissions() != metadata.permissions()
             || held.permissions() != metadata.permissions()
         {
             return Err(Error::CatalogChanged);
@@ -646,25 +949,43 @@ impl FileDashboardStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            if (held.dev(), held.ino()) != (latest_metadata.dev(), latest_metadata.ino()) || held.nlink() != 1 {
+            if (held.dev(), held.ino()) != (latest_metadata.dev(), latest_metadata.ino())
+                || held.nlink() != 1
+            {
                 return Err(Error::CatalogChanged);
             }
         }
-        if !eligible() { return Err(Error::CatalogChanged); }
-        writer.verify(&self.path).map_err(|_| Error::PersistFailed)?;
-        stage.persist(&self.path).map(|_| ()).map_err(|_| Error::PersistFailed)
+        if !eligible() {
+            return Err(Error::CatalogChanged);
+        }
+        writer
+            .verify(&self.path)
+            .map_err(|_| Error::PersistFailed)?;
+        stage
+            .persist(&self.path)
+            .map(|_| ())
+            .map_err(|_| Error::PersistFailed)
     }
 
     pub(crate) fn has_exact_capture(
-        &self, board_id: &str, widget_id: &str, workflow_id: &str, run_id: &str,
+        &self,
+        board_id: &str,
+        widget_id: &str,
+        workflow_id: &str,
+        run_id: &str,
     ) -> Result<bool, NativeDashboardCatalogError> {
-        let current = self.state.lock().map_err(|_| NativeDashboardCatalogError::Unavailable)?;
+        let current = self
+            .state
+            .lock()
+            .map_err(|_| NativeDashboardCatalogError::Unavailable)?;
         if !self.known_board_shape || !Self::catalog_is_valid(&current) {
             return Err(NativeDashboardCatalogError::InvalidCatalog);
         }
         Ok(current.workflow_captures.iter().any(|capture| {
-            capture.board_id == board_id && capture.widget_id == widget_id
-                && capture.workflow_id == workflow_id && capture.run_id == run_id
+            capture.board_id == board_id
+                && capture.widget_id == widget_id
+                && capture.workflow_id == workflow_id
+                && capture.run_id == run_id
         }))
     }
 
@@ -675,32 +996,46 @@ impl FileDashboardStore {
         }) && {
             let mut widgets = std::collections::HashMap::with_capacity(document.widgets.len());
             document.widgets.iter().all(|widget| {
-                !widget.id.trim().is_empty() && widgets.insert(widget.id.as_str(), widget).is_none()
+                !widget.id.trim().is_empty()
+                    && widgets.insert(widget.id.as_str(), widget).is_none()
                     && ids.contains(widget.dashboard_id.as_str())
             }) && {
                 let mut linked = HashSet::with_capacity(document.workflow_captures.len());
                 document.workflow_captures.iter().all(|capture| {
-                    !capture.run_id.trim().is_empty() && linked.insert(capture.widget_id.as_str())
+                    !capture.run_id.trim().is_empty()
+                        && linked.insert(capture.widget_id.as_str())
                         && widgets.get(capture.widget_id.as_str()).is_some_and(|row| {
-                            row.dashboard_id == capture.board_id && row.workflow_id == capture.workflow_id
+                            row.dashboard_id == capture.board_id
+                                && row.workflow_id == capture.workflow_id
                                 && row.view_mode == "table"
                         })
                 }) && document.query_captures.iter().all(|capture| {
-                    linked.insert(capture.widget_id.as_str()) && capture.is_valid()
+                    linked.insert(capture.widget_id.as_str())
+                        && capture.is_valid()
                         && widgets.get(capture.widget_id.as_str()).is_some_and(|row| {
-                            row.dashboard_id == capture.board_id && row.workflow_id == capture.workflow_id
+                            row.dashboard_id == capture.board_id
+                                && row.workflow_id == capture.workflow_id
                                 && row.view_mode == "chart"
                         })
                 }) && {
-                    let mut known_recipes=HashSet::new();
+                    let mut known_recipes = HashSet::new();
                     document.pending_query_reports.iter().all(|recipe| {
-                    linked.insert(recipe.widget_id.as_str()) && known_recipes.insert(recipe.recipe_id.as_str())
-                        && recipe.structurally_valid()
-                        && document.dashboards.iter().any(|board|board.id==recipe.board_id && board.created_at==recipe.board_birth)
-                        && widgets.get(recipe.widget_id.as_str()).is_some_and(|row|
-                            row.dashboard_id==recipe.board_id && row.workflow_id==recipe.recipe_id
-                            && row.view_mode=="table" && row.refresh_mode=="manual" && row.refresh_sec.is_none()
-                            && row.chart_config_json.is_none() && row.alert_json.is_none())
+                        linked.insert(recipe.widget_id.as_str())
+                            && known_recipes.insert(recipe.recipe_id.as_str())
+                            && recipe.structurally_valid()
+                            && document.dashboards.iter().any(|board| {
+                                board.id == recipe.board_id
+                                    && board.created_at == recipe.board_birth
+                            })
+                            && widgets.get(recipe.widget_id.as_str()).is_some_and(|row| {
+                                row.dashboard_id == recipe.board_id
+                                    && row.workflow_id == recipe.recipe_id
+                                    && row.view_mode == "table"
+                                    && row.refresh_mode == "manual"
+                                    && row.refresh_sec.is_none()
+                                    && row.chart_config_json.is_none()
+                                    && row.alert_json.is_none()
+                            })
                     })
                 }
             }
@@ -722,7 +1057,8 @@ impl FileDashboardStore {
         if !Self::catalog_is_valid(&current) {
             return Err(Error::InvalidCatalog);
         }
-        let workflow = registry.get_workflow(&host_scope(), workflow_id)
+        let workflow = registry
+            .get_workflow(&host_scope(), workflow_id)
             .map_err(|_| Error::WorkflowStoreUnavailable)?
             .filter(|record| record.id == workflow_id)
             .ok_or(Error::WorkflowNotFound)?;
@@ -732,42 +1068,69 @@ impl FileDashboardStore {
         let mut candidate = current.clone();
         let board = match target {
             NativeWorkflowDashboardTarget::Existing { id } => {
-                let record = candidate.dashboards.iter().find(|row| row.id == id)
+                let record = candidate
+                    .dashboards
+                    .iter()
+                    .find(|row| row.id == id)
                     .ok_or(Error::BoardNotFound)?;
-                let mut rows: Vec<_> = candidate.widgets.iter()
+                let mut rows: Vec<_> = candidate
+                    .widgets
+                    .iter()
                     .filter(|row| row.dashboard_id == id)
                     .collect();
                 rows.sort_by_key(|row| row.sort_order);
-                let widgets = rows.into_iter().map(dashboard_rules::widget_from_record)
-                    .collect::<Result<Vec<_>, _>>().map_err(|_| Error::InvalidCatalog)?;
+                let widgets = rows
+                    .into_iter()
+                    .map(dashboard_rules::widget_from_record)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| Error::InvalidCatalog)?;
                 dashboard_rules::dashboard_from_record(record, widgets)
             }
             NativeWorkflowDashboardTarget::New { name } => {
                 let name = name.trim();
-                if name.is_empty() { return Err(Error::InvalidBoardName); }
+                if name.is_empty() {
+                    return Err(Error::InvalidBoardName);
+                }
                 let id = uuid::Uuid::new_v4().to_string();
                 if candidate.dashboards.iter().any(|row| row.id == id) {
                     return Err(Error::CatalogChanged);
                 }
                 let board = empty_dashboard(&id, name);
-                candidate.dashboards.push(dashboard_rules::dashboard_to_record(&board));
+                candidate
+                    .dashboards
+                    .push(dashboard_rules::dashboard_to_record(&board));
                 board
             }
         };
-        if board.widgets.iter().any(|widget| widget.layout.y.checked_add(widget.layout.h).is_none()) {
+        if board
+            .widgets
+            .iter()
+            .any(|widget| widget.layout.y.checked_add(widget.layout.h).is_none())
+        {
             return Err(Error::InvalidCatalog);
         }
-        let widget = visible_workflow_widget(&board, workflow_id, workflow.name, ViewMode::Table, None);
+        let widget =
+            visible_workflow_widget(&board, workflow_id, workflow.name, ViewMode::Table, None);
         if candidate.widgets.iter().any(|row| row.id == widget.id) {
             return Err(Error::CatalogChanged);
         }
-        let order = candidate.widgets.iter().filter(|row| row.dashboard_id == board.id)
-            .map(|row| row.sort_order).max()
-            .map_or(Some(0), |last| last.checked_add(1)).ok_or(Error::InvalidCatalog)?;
-        let row = candidate.dashboards.iter_mut().find(|row| row.id == board.id)
+        let order = candidate
+            .widgets
+            .iter()
+            .filter(|row| row.dashboard_id == board.id)
+            .map(|row| row.sort_order)
+            .max()
+            .map_or(Some(0), |last| last.checked_add(1))
+            .ok_or(Error::InvalidCatalog)?;
+        let row = candidate
+            .dashboards
+            .iter_mut()
+            .find(|row| row.id == board.id)
             .ok_or(Error::CatalogChanged)?;
         row.updated_at = chrono::Utc::now().to_rfc3339();
-        candidate.widgets.push(dashboard_rules::widget_to_record(&widget, &board.id, order));
+        candidate
+            .widgets
+            .push(dashboard_rules::widget_to_record(&widget, &board.id, order));
         if let Some(run_id) = run_id {
             candidate.workflow_captures.push(DashboardWorkflowCapture {
                 board_id: board.id.clone(),
@@ -776,11 +1139,16 @@ impl FileDashboardStore {
                 run_id: run_id.to_owned(),
             });
         }
-        if !Self::catalog_is_valid(&candidate) { return Err(Error::InvalidCatalog); }
+        if !Self::catalog_is_valid(&candidate) {
+            return Err(Error::InvalidCatalog);
+        }
         self.publish_workflow_binding(&current, &candidate)?;
         *current = candidate;
         Ok(NativeWorkflowDashboardBinding {
-            board: NativeDashboardBoard { id: board.id, name: board.name },
+            board: NativeDashboardBoard {
+                id: board.id,
+                name: board.name,
+            },
             widget_id: widget.id,
         })
     }
@@ -799,10 +1167,15 @@ impl FileDashboardStore {
             match std::fs::symlink_metadata(path) {
                 Ok(meta) if meta.is_file() => {
                     let permissions = meta.permissions();
-                    if permissions.readonly() || std::fs::OpenOptions::new().write(true).open(path).is_err() {
+                    if permissions.readonly()
+                        || std::fs::OpenOptions::new().write(true).open(path).is_err()
+                    {
                         return Err(Error::PersistFailed);
                     }
-                    Ok(Some((std::fs::read(path).map_err(|_| Error::PersistFailed)?, permissions)))
+                    Ok(Some((
+                        std::fs::read(path).map_err(|_| Error::PersistFailed)?,
+                        permissions,
+                    )))
                 }
                 Ok(_) => Err(Error::InvalidCatalog),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -813,42 +1186,65 @@ impl FileDashboardStore {
         let was_empty = before.dashboards.is_empty() && before.widgets.is_empty();
         match &original {
             None if was_empty => {}
-            Some((raw, _)) if was_empty && std::str::from_utf8(raw).is_ok_and(|text| {
-                known_dashboard_document(text, true)
-            }) => {}
+            Some((raw, _))
+                if was_empty
+                    && std::str::from_utf8(raw)
+                        .is_ok_and(|text| known_dashboard_document(text, true)) => {}
             Some((raw, _)) => {
                 let snapshot = serde_json::to_value(before).map_err(|_| Error::InvalidCatalog)?;
-                let native_widget_edit::UniqueJson(disk) = serde_json::from_slice(raw)
-                    .map_err(|_| Error::InvalidCatalog)?;
-                if disk != snapshot { return Err(Error::CatalogChanged); }
+                let native_widget_edit::UniqueJson(disk) =
+                    serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
+                if disk != snapshot {
+                    return Err(Error::CatalogChanged);
+                }
             }
             None => return Err(Error::CatalogChanged),
         }
-        if !Self::catalog_is_valid(after) { return Err(Error::InvalidCatalog); }
-        let parent = self.path.parent().filter(|path| !path.as_os_str().is_empty())
+        if !Self::catalog_is_valid(after) {
+            return Err(Error::InvalidCatalog);
+        }
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        let mut stage = tempfile::Builder::new().prefix(".dashboard-bind-").tempfile_in(parent)
+        let mut stage = tempfile::Builder::new()
+            .prefix(".dashboard-bind-")
+            .tempfile_in(parent)
             .map_err(|_| Error::PersistFailed)?;
         let data = serde_json::to_vec_pretty(after).map_err(|_| Error::PersistFailed)?;
         stage.write_all(&data).map_err(|_| Error::PersistFailed)?;
         if let Some((_, permissions)) = &original {
-            stage.as_file().set_permissions(permissions.clone()).map_err(|_| Error::PersistFailed)?;
+            stage
+                .as_file()
+                .set_permissions(permissions.clone())
+                .map_err(|_| Error::PersistFailed)?;
         }
-        stage.as_file_mut().sync_all().map_err(|_| Error::PersistFailed)?;
-        if checked(&self.path)?.as_ref().map(|(bytes, _)| bytes) !=
-            original.as_ref().map(|(bytes, _)| bytes) {
+        stage
+            .as_file_mut()
+            .sync_all()
+            .map_err(|_| Error::PersistFailed)?;
+        if checked(&self.path)?.as_ref().map(|(bytes, _)| bytes)
+            != original.as_ref().map(|(bytes, _)| bytes)
+        {
             return Err(Error::CatalogChanged);
         }
-        writer.verify(&self.path).map_err(|_| Error::PersistFailed)?;
-        let result = if original.is_some() { stage.persist(&self.path) }
-            else { stage.persist_noclobber(&self.path) };
+        writer
+            .verify(&self.path)
+            .map_err(|_| Error::PersistFailed)?;
+        let result = if original.is_some() {
+            stage.persist(&self.path)
+        } else {
+            stage.persist_noclobber(&self.path)
+        };
         result.map(|_| ()).map_err(|_| Error::PersistFailed)
     }
 
     pub(crate) fn supports_native_board_creation(&self) -> bool {
-        self.known_board_shape && self.state.lock().is_ok_and(|current| {
-            current.dashboards.len() >= 2 && Self::catalog_is_valid(&current)
-        })
+        self.known_board_shape
+            && self.state.lock().is_ok_and(|current| {
+                !current.dashboards.is_empty() && Self::catalog_is_valid(&current)
+            })
     }
 
     pub(crate) fn create_native_board(
@@ -866,7 +1262,10 @@ impl FileDashboardStore {
         use datazen_ui_api::native_dashboard_board_create::{Error, MAX_NAME_BYTES};
 
         let name = request.name.trim();
-        if request.name.len() > MAX_NAME_BYTES || name.is_empty() || request.name.chars().any(char::is_control) {
+        if request.name.len() > MAX_NAME_BYTES
+            || name.is_empty()
+            || request.name.chars().any(char::is_control)
+        {
             return Err(Error::InvalidName);
         }
         if !self.known_board_shape {
@@ -876,37 +1275,41 @@ impl FileDashboardStore {
         if !Self::catalog_is_valid(&current) {
             return Err(Error::InvalidCatalog);
         }
-        // New Panel is released only on an already-multiboard route. Creating
-        // the second board would retire default-only controls; leave that to
-        // the separate route-preservation work.
-        if current.dashboards.len() < 2 {
+        // The selected persisted board is the authority for creating another
+        // empty panel. The first board still uses its separate explicit flow.
+        if current.dashboards.is_empty() {
             return Err(Error::Unavailable);
         }
-        if !current.dashboards.iter().any(|row| {
-            row.id == request.expected.id && row.name == request.expected.name
-        }) {
+        if !current
+            .dashboards
+            .iter()
+            .any(|row| row.id == request.expected.id && row.name == request.expected.name)
+        {
             return Err(Error::CatalogChanged);
         }
 
         let id = new_id();
-        if id == DEFAULT_DASHBOARD_ID || uuid::Uuid::parse_str(&id).is_err()
+        if id == DEFAULT_DASHBOARD_ID
+            || uuid::Uuid::parse_str(&id).is_err()
             || current.dashboards.iter().any(|row| row.id == id)
         {
             return Err(Error::CatalogChanged);
         }
         let board = dashboard_rules::dashboard_to_record(&empty_dashboard(&id, name));
-        let identity = NativeDashboardBoard { id, name: board.name.clone() };
+        let identity = NativeDashboardBoard {
+            id,
+            name: board.name.clone(),
+        };
         let mut candidate = current.clone();
         candidate.dashboards.push(board);
         // Same guarded document publisher as real workflow binding; operating
         // under this store mutex is not a cross-process compare-and-swap.
-        self.publish_workflow_binding(&current, &candidate).map_err(|error| {
-            match error {
+        self.publish_workflow_binding(&current, &candidate)
+            .map_err(|error| match error {
                 NativeWorkflowDashboardBindError::CatalogChanged => Error::CatalogChanged,
                 NativeWorkflowDashboardBindError::InvalidCatalog => Error::InvalidCatalog,
                 _ => Error::PersistFailed,
-            }
-        })?;
+            })?;
         *current = candidate;
         Ok(identity)
     }
@@ -914,19 +1317,33 @@ impl FileDashboardStore {
     pub(crate) fn legacy_native_report_board(
         &self,
         registry: &dyn WorkflowDefinitionRepository,
-    ) -> Result<Option<NativeDashboardBoard>, datazen_ui_api::native_dashboard_board_create::Error> {
+    ) -> Result<Option<NativeDashboardBoard>, datazen_ui_api::native_dashboard_board_create::Error>
+    {
         use datazen_ui_api::native_dashboard_board_create::Error;
-        let readback = self.read_native_dashboard(registry, DEFAULT_DASHBOARD_ID)
+        let readback = self
+            .read_native_dashboard(registry, DEFAULT_DASHBOARD_ID)
             .map_err(|error| match error {
                 NativeDashboardCatalogError::InvalidCatalog => Error::InvalidCatalog,
                 _ => Error::Unavailable,
             })?;
-        Ok(readback.and_then(|readback| readback.widgets.iter().all(|widget| {
-            matches!(widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. })
-        }).then_some(readback.board)))
+        Ok(readback.and_then(|readback| {
+            readback
+                .widgets
+                .iter()
+                .all(|widget| {
+                    matches!(
+                        widget.source,
+                        NativeDashboardWidgetSource::LegacyDefaultChart { .. }
+                    )
+                })
+                .then_some(readback.board)
+        }))
     }
 
-    pub(crate) fn create_first_board(&self, name: &str) -> Result<datazen_ui_api::NativeDashboardBoard, String> {
+    pub(crate) fn create_first_board(
+        &self,
+        name: &str,
+    ) -> Result<datazen_ui_api::NativeDashboardBoard, String> {
         self.create_first_board_using(name, Self::publish_first_board)
     }
 
@@ -938,7 +1355,10 @@ impl FileDashboardStore {
         if !self.known_board_shape {
             return Err(UNSUPPORTED_BOARDS.into());
         }
-        let mut current = self.state.lock().map_err(|_| DASHBOARD_UNAVAILABLE.to_owned())?;
+        let mut current = self
+            .state
+            .lock()
+            .map_err(|_| DASHBOARD_UNAVAILABLE.to_owned())?;
         if let Some(existing) = Self::native_board_in(&current)? {
             return Ok(existing); // stable identity/label; do not rewrite file or widgets
         }
@@ -946,8 +1366,12 @@ impl FileDashboardStore {
         if name.is_empty() {
             return Err(DASHBOARD_UNAVAILABLE.into());
         }
-        let row = dashboard_rules::dashboard_to_record(&empty_dashboard(DEFAULT_DASHBOARD_ID, name));
-        let board = datazen_ui_api::NativeDashboardBoard { id: row.id.clone(), name: row.name.clone() };
+        let row =
+            dashboard_rules::dashboard_to_record(&empty_dashboard(DEFAULT_DASHBOARD_ID, name));
+        let board = datazen_ui_api::NativeDashboardBoard {
+            id: row.id.clone(),
+            name: row.name.clone(),
+        };
         let mut candidate = current.clone();
         candidate.dashboards.push(row);
         publish(self, &candidate).map_err(|_| DASHBOARD_UNAVAILABLE.to_owned())?;
@@ -960,11 +1384,18 @@ impl FileDashboardStore {
         let (mut stage, replace) = self.stage_first_board(document)?;
         stage.as_file_mut().sync_all()?;
         writer.verify(&self.path)?;
-        let result = if replace { stage.persist(&self.path) } else { stage.persist_noclobber(&self.path) };
+        let result = if replace {
+            stage.persist(&self.path)
+        } else {
+            stage.persist_noclobber(&self.path)
+        };
         result.map(|_| ()).map_err(|error| error.error)
     }
 
-    fn stage_first_board(&self, document: &DashboardDocument) -> io::Result<(tempfile::NamedTempFile, bool)> {
+    fn stage_first_board(
+        &self,
+        document: &DashboardDocument,
+    ) -> io::Result<(tempfile::NamedTempFile, bool)> {
         // Re-read before replacing a previously empty file. A new/modified
         // store, unknown keys/rows, links and malformed data are not consent
         // to discard an existing document. This check is process-local, not
@@ -973,16 +1404,36 @@ impl FileDashboardStore {
             Ok(meta) if meta.is_file() => {
                 let bytes = std::fs::read_to_string(&self.path)?;
                 if !known_dashboard_document(&bytes, true) {
-                    return Err(io::Error::new(io::ErrorKind::AlreadyExists, "dashboard store is no longer empty"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "dashboard store is no longer empty",
+                    ));
                 }
-                Some(std::fs::OpenOptions::new().write(true).open(&self.path)?.metadata()?.permissions())
+                Some(
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&self.path)?
+                        .metadata()?
+                        .permissions(),
+                )
             }
-            Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "dashboard store is not a regular file")),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "dashboard store is not a regular file",
+                ));
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-        let mut stage = tempfile::Builder::new().prefix(".dashboard-first-").tempfile_in(parent)?;
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut stage = tempfile::Builder::new()
+            .prefix(".dashboard-first-")
+            .tempfile_in(parent)?;
         stage.write_all(&serde_json::to_vec_pretty(document).map_err(io::Error::other)?)?;
         let replace = permissions.is_some();
         if let Some(permissions) = permissions {
@@ -991,10 +1442,16 @@ impl FileDashboardStore {
         Ok((stage, replace))
     }
 
-    fn persist(&self, before: &DashboardDocument, after: &DashboardDocument) -> Result<(), DashboardRepositoryError> {
-        self.publish_workflow_binding(before, after)
-            .map_err(|_| DashboardRepositoryError::Db("dashboard document changed or could not be written".into()))
-
+    fn persist(
+        &self,
+        before: &DashboardDocument,
+        after: &DashboardDocument,
+    ) -> Result<(), DashboardRepositoryError> {
+        self.publish_workflow_binding(before, after).map_err(|_| {
+            DashboardRepositoryError::Db(
+                "dashboard document changed or could not be written".into(),
+            )
+        })
     }
 }
 
@@ -1002,11 +1459,23 @@ fn known_dashboard_document(text: &str, require_empty: bool) -> bool {
     if text.trim().is_empty() {
         return true;
     }
-    let Ok(native_widget_edit::UniqueJson(serde_json::Value::Object(document))) = serde_json::from_str(text) else {
+    let Ok(native_widget_edit::UniqueJson(serde_json::Value::Object(document))) =
+        serde_json::from_str(text)
+    else {
         return false;
     };
-    document.iter().all(|(key, value)| matches!(key.as_str(), "dashboards" | "widgets" | "workflow_captures" | "query_captures" | "pending_query_reports")
-        && value.as_array().is_some_and(|rows| !require_empty || rows.is_empty()))
+    document.iter().all(|(key, value)| {
+        matches!(
+            key.as_str(),
+            "dashboards"
+                | "widgets"
+                | "workflow_captures"
+                | "query_captures"
+                | "pending_query_reports"
+        ) && value
+            .as_array()
+            .is_some_and(|rows| !require_empty || rows.is_empty())
+    })
 }
 
 impl DashboardRepository for FileDashboardStore {
@@ -1132,12 +1601,16 @@ impl DashboardRepository for FileDashboardStore {
             None => document.widgets.push(row.clone()),
         }
         document.workflow_captures.retain(|link| {
-            link.widget_id != row.id || (link.board_id == row.dashboard_id
-                && link.workflow_id == row.workflow_id && row.view_mode == "table")
+            link.widget_id != row.id
+                || (link.board_id == row.dashboard_id
+                    && link.workflow_id == row.workflow_id
+                    && row.view_mode == "table")
         });
         document.query_captures.retain(|link| {
-            link.widget_id != row.id || (link.board_id == row.dashboard_id
-                && link.workflow_id == row.workflow_id && row.view_mode == "chart")
+            link.widget_id != row.id
+                || (link.board_id == row.dashboard_id
+                    && link.workflow_id == row.workflow_id
+                    && row.view_mode == "chart")
         });
         self.persist(&current, &document)?;
         *current = document;
@@ -1199,7 +1672,12 @@ pub(crate) struct HostWidgets {
 
 impl HostWidgets {
     pub fn new(registry: Arc<WorkflowRegistry>, store: Arc<FileDashboardStore>) -> Self {
-        Self { registry, store, report_database: None, stock_add: None }
+        Self {
+            registry,
+            store,
+            report_database: None,
+            stock_add: None,
+        }
     }
 
     pub(crate) fn with_stock_add(mut self, lease: stock_sql_add::BoardLease) -> Self {
@@ -1217,7 +1695,9 @@ impl HostWidgets {
 impl WidgetCreationHost for HostWidgets {
     fn dashboard(&self, scope: &OrganizationScope, id: &str) -> Result<Dashboard, String> {
         if let Some(lease) = self.stock_add.as_ref() {
-            if *scope != host_scope() || id != lease.board_id() { return Err("wrong report owner".into()); }
+            if *scope != host_scope() || id != lease.board_id() {
+                return Err("wrong report owner".into());
+            }
             return self.store.stock_add_board(lease);
         }
         match dashboard_rules::get_dashboard(scope, self.store.as_ref(), id) {
@@ -1240,7 +1720,9 @@ impl WidgetCreationHost for HostWidgets {
         dashboard: Dashboard,
     ) -> Result<(), String> {
         if let Some(lease) = self.stock_add.as_ref() {
-            if *scope != host_scope() { return Err("wrong report owner".into()); }
+            if *scope != host_scope() {
+                return Err("wrong report owner".into());
+            }
             return self.store.stock_add_append(lease, &dashboard);
         }
         dashboard_rules::save_dashboard(scope, self.store.as_ref(), dashboard)
@@ -1291,8 +1773,11 @@ pub(crate) fn form_view_mode() -> ViewMode {
 
 #[cfg(test)]
 fn entries_without_writer_lock(path: &Path) -> usize {
-    std::fs::read_dir(path).unwrap().map(Result::unwrap)
-        .filter(|e| e.file_name() != ".datazen-dashboard-writer-v1.lock").count()
+    std::fs::read_dir(path)
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|e| e.file_name() != ".datazen-dashboard-writer-v1.lock")
+        .count()
 }
 
 #[cfg(test)]
@@ -1313,25 +1798,34 @@ mod tests {
 
     #[test]
     fn fresh_hidden_workflow_append_preserves_unknown_rows_and_rejects_stale_disk() {
-        let root=tempfile::tempdir().unwrap();
-        let path=root.path().join("workflows.json");
-        let raw=r#"{"id":"keep","name":"keep","description":"","visibility":"user","definitionYaml":"existing","createdAt":"t","updatedAt":"t","unknown":{"v":1.00}}"#;
-        std::fs::write(&path,format!("[{raw}]")).unwrap();
-        let store=FileWorkflowStore::open(&path).unwrap();
-        let record=WorkflowDefinitionRecord { id:"dash-wf-one".into(), name:"one".into(), description:String::new(),
-            definition_yaml:"synthetic".into(), visibility:WorkflowVisibility::DashboardHidden,
-            created_at:"t".into(), updated_at:"t".into() };
-        store.upsert_workflow(&host_scope(),&record).unwrap();
-        let new=std::fs::read_to_string(&path).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("workflows.json");
+        let raw = r#"{"id":"keep","name":"keep","description":"","visibility":"user","definitionYaml":"existing","createdAt":"t","updatedAt":"t","unknown":{"v":1.00}}"#;
+        std::fs::write(&path, format!("[{raw}]")).unwrap();
+        let store = FileWorkflowStore::open(&path).unwrap();
+        let record = WorkflowDefinitionRecord {
+            id: "dash-wf-one".into(),
+            name: "one".into(),
+            description: String::new(),
+            definition_yaml: "synthetic".into(),
+            visibility: WorkflowVisibility::DashboardHidden,
+            created_at: "t".into(),
+            updated_at: "t".into(),
+        };
+        store.upsert_workflow(&host_scope(), &record).unwrap();
+        let new = std::fs::read_to_string(&path).unwrap();
         assert!(new.contains(raw));
-        let updated=new.replace(r#""name":"keep""#,r#""name":"external edit""#);
-        assert_ne!(new,updated);
-        std::fs::write(&path,&updated).unwrap();
-        let mut next=record;
-        next.id="dash-wf-two".into();
-        assert!(store.upsert_workflow(&host_scope(),&next).is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(),updated);
-        assert!(store.get_workflow(&host_scope(),&next.id).unwrap().is_none());
+        let updated = new.replace(r#""name":"keep""#, r#""name":"external edit""#);
+        assert_ne!(new, updated);
+        std::fs::write(&path, &updated).unwrap();
+        let mut next = record;
+        next.id = "dash-wf-two".into();
+        assert!(store.upsert_workflow(&host_scope(), &next).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), updated);
+        assert!(store
+            .get_workflow(&host_scope(), &next.id)
+            .unwrap()
+            .is_none());
     }
 
     #[cfg(target_os = "linux")]
@@ -1357,20 +1851,29 @@ mod tests {
 
     #[test]
     fn dashboard_publishers_refuse_duplicate_keys_even_if_last_value_matches_cache() {
-        let root=tempfile::tempdir().unwrap();
-        let path=root.path().join("dashboards.json");
-        let store=FileDashboardStore::open(&path).unwrap();
-        let board=store.create_first_board("winner").unwrap();
-        let canonical=std::fs::read_to_string(&path).unwrap();
-        let duplicate=canonical.replacen(r#""name": "winner""#,
-            r#""name": "different", "name": "winner""#,1);
-        assert_ne!(duplicate,canonical);
-        std::fs::write(&path,&duplicate).unwrap();
-        let row=dashboard_rules::dashboard_to_record(&empty_dashboard("new","not added"));
-        assert!(store.upsert_dashboard_row(&host_scope(),&row).is_err());
-        use datazen_ui_api::native_dashboard_board_rename::{Error,Request};
-        assert_eq!(store.rename_native_board(Request {expected:board,name:"not renamed".into()}), Err(Error::InvalidCatalog));
-        assert_eq!(std::fs::read_to_string(path).unwrap(),duplicate);
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("dashboards.json");
+        let store = FileDashboardStore::open(&path).unwrap();
+        let board = store.create_first_board("winner").unwrap();
+        let canonical = std::fs::read_to_string(&path).unwrap();
+        let duplicate = canonical.replacen(
+            r#""name": "winner""#,
+            r#""name": "different", "name": "winner""#,
+            1,
+        );
+        assert_ne!(duplicate, canonical);
+        std::fs::write(&path, &duplicate).unwrap();
+        let row = dashboard_rules::dashboard_to_record(&empty_dashboard("new", "not added"));
+        assert!(store.upsert_dashboard_row(&host_scope(), &row).is_err());
+        use datazen_ui_api::native_dashboard_board_rename::{Error, Request};
+        assert_eq!(
+            store.rename_native_board(Request {
+                expected: board,
+                name: "not renamed".into()
+            }),
+            Err(Error::InvalidCatalog)
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), duplicate);
     }
 
     #[cfg(target_os = "linux")]
@@ -1496,6 +1999,107 @@ mod tests {
     }
 
     #[test]
+    fn native_dashboard_layout_reorders_resizes_and_rejects_stale_write() {
+        use datazen_ui_api::native_dashboard_layout::{Placement, Request, WidgetLayout};
+
+        let root = tempfile::tempdir().unwrap();
+        let workflows = root.path().join("workflows.json");
+        let dashboards = root.path().join("dashboards.json");
+        let registry = Arc::new(WorkflowRegistry::new(
+            Arc::new(FileWorkflowStore::open(&workflows).unwrap()),
+            Vec::new(),
+        ));
+        let store = Arc::new(FileDashboardStore::open(&dashboards).unwrap());
+        let host = HostWidgets::new(Arc::clone(&registry), Arc::clone(&store));
+        let scope = host_scope();
+
+        let mut ids = Vec::new();
+        for title in ["First report", "Second report"] {
+            let result = futures_executor::block_on(create_widget_from_sql(
+                &scope,
+                &host,
+                DEFAULT_DASHBOARD_ID,
+                "isolated",
+                "SELECT 1 AS value",
+                Some(title.into()),
+                form_view_mode(),
+                None,
+            ))
+            .expect("the isolated widget is created without running its query");
+            ids.push(result.widget.id);
+        }
+
+        let before = store
+            .list_widget_rows(&scope, DEFAULT_DASHBOARD_ID)
+            .expect("the two saved widgets are readable");
+        assert_eq!(before.len(), 2);
+        let expected = before
+            .iter()
+            .map(|widget| Placement {
+                widget_id: widget.id.clone(),
+                layout: WidgetLayout {
+                    x: widget.layout_x,
+                    y: widget.layout_y,
+                    w: widget.layout_w,
+                    h: widget.layout_h,
+                },
+            })
+            .collect::<Vec<_>>();
+        let reordered = datazen_ui_api::native_dashboard_layout::repack(
+            vec![expected[1].clone(), expected[0].clone()],
+            12,
+        )
+        .expect("the requested layout packs within the board");
+        store
+            .set_native_dashboard_layout(Request {
+                board_id: DEFAULT_DASHBOARD_ID.into(),
+                expected: expected.clone(),
+                placements: reordered.clone(),
+            })
+            .expect("the layout write commits");
+
+        let reopened = FileDashboardStore::open(&dashboards).unwrap();
+        let after = reopened
+            .list_widget_rows(&scope, DEFAULT_DASHBOARD_ID)
+            .expect("a fresh store reads the committed layout");
+        assert_eq!(
+            after
+                .iter()
+                .map(|widget| widget.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![ids[1].as_str(), ids[0].as_str()]
+        );
+        for (widget, placement) in after.iter().zip(&reordered) {
+            assert_eq!(widget.id, placement.widget_id);
+            assert_eq!(
+                (
+                    widget.layout_x,
+                    widget.layout_y,
+                    widget.layout_w,
+                    widget.layout_h
+                ),
+                (
+                    placement.layout.x,
+                    placement.layout.y,
+                    placement.layout.w,
+                    placement.layout.h,
+                )
+            );
+        }
+
+        let bytes = std::fs::read(&dashboards).unwrap();
+        assert_eq!(
+            reopened.set_native_dashboard_layout(Request {
+                board_id: DEFAULT_DASHBOARD_ID.into(),
+                expected,
+                placements: reordered,
+            }),
+            Err(datazen_ui_api::native_dashboard_layout::Error::Stale)
+        );
+        assert_eq!(std::fs::read(&dashboards).unwrap(), bytes);
+    }
+
+    #[test]
     fn widget_ui_ids_are_stable_and_workflow_ids_slug_cleanly() {
         assert_eq!(
             widget_ui_id("6f2c1b4a-9d3e-4f5a-8b7c-1d2e3f4a5b6c"),
@@ -1530,14 +2134,20 @@ mod native_first_board_tests {
         let store = FileDashboardStore::open(&file).unwrap();
         assert!(store.native_board().unwrap().is_none() && !file.exists());
         let created = store.create_first_board("New Dashboard").unwrap();
-        assert_eq!((created.id.as_str(), created.name.as_str()), ("default", "New Dashboard"));
+        assert_eq!(
+            (created.id.as_str(), created.name.as_str()),
+            ("default", "New Dashboard")
+        );
         let bytes = std::fs::read(&file).unwrap();
         let raw: DashboardDocument = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(raw.dashboards.len(), 1);
         assert!(raw.widgets.is_empty());
         assert!(raw.dashboards[0].enabled);
         assert!(!root.path().join("workflows.json").exists());
-        assert_eq!(store.create_first_board("Must not rename").unwrap(), created);
+        assert_eq!(
+            store.create_first_board("Must not rename").unwrap(),
+            created
+        );
         assert_eq!(std::fs::read(&file).unwrap(), bytes);
         let reopened = FileDashboardStore::open(&file).unwrap();
         assert_eq!(reopened.native_board().unwrap(), Some(created));
@@ -1559,7 +2169,11 @@ mod native_first_board_tests {
         assert_eq!(result, Err(DASHBOARD_UNAVAILABLE.into()));
         assert_eq!(std::fs::read(&file).unwrap(), prior);
         assert!(store.native_board().unwrap().is_none());
-        assert!(FileDashboardStore::open(&file).unwrap().native_board().unwrap().is_none());
+        assert!(FileDashboardStore::open(&file)
+            .unwrap()
+            .native_board()
+            .unwrap()
+            .is_none());
         assert_eq!(entries_without_writer_lock(root.path()), 1);
     }
 
@@ -1571,13 +2185,19 @@ mod native_first_board_tests {
         std::fs::write(&file, unrecognized).unwrap();
         let unknown = FileDashboardStore::open(&file).unwrap();
         assert_eq!(unknown.native_board(), Err(UNSUPPORTED_BOARDS.into()));
-        assert_eq!(unknown.create_first_board("No overwrite"), Err(UNSUPPORTED_BOARDS.into()));
+        assert_eq!(
+            unknown.create_first_board("No overwrite"),
+            Err(UNSUPPORTED_BOARDS.into())
+        );
         assert_eq!(std::fs::read(&file).unwrap(), unrecognized);
 
         std::fs::remove_file(&file).unwrap();
         let stale = FileDashboardStore::open(&file).unwrap();
         let foreign = DashboardDocument {
-            dashboards: vec![dashboard_rules::dashboard_to_record(&empty_dashboard("outside", "Foreign board"))],
+            dashboards: vec![dashboard_rules::dashboard_to_record(&empty_dashboard(
+                "outside",
+                "Foreign board",
+            ))],
             widgets: Vec::new(),
             workflow_captures: Vec::new(),
             query_captures: Vec::new(),
@@ -1587,8 +2207,14 @@ mod native_first_board_tests {
         std::fs::write(&file, &bytes).unwrap();
         let current = FileDashboardStore::open(&file).unwrap();
         assert_eq!(current.native_board(), Err(UNSUPPORTED_BOARDS.into()));
-        assert_eq!(current.create_first_board("Must refuse"), Err(UNSUPPORTED_BOARDS.into()));
-        assert_eq!(stale.create_first_board("Stale local snapshot"), Err(DASHBOARD_UNAVAILABLE.into()));
+        assert_eq!(
+            current.create_first_board("Must refuse"),
+            Err(UNSUPPORTED_BOARDS.into())
+        );
+        assert_eq!(
+            stale.create_first_board("Stale local snapshot"),
+            Err(DASHBOARD_UNAVAILABLE.into())
+        );
         assert_eq!(std::fs::read(&file).unwrap(), bytes);
     }
 }
@@ -1599,35 +2225,76 @@ mod native_dashboard_board_create_tests {
     use datazen_ui_api::native_dashboard_board_create::{Error, Request, MAX_NAME_BYTES};
 
     fn request(expected: &NativeDashboardBoard, name: impl Into<String>) -> Request {
-        Request { expected: expected.clone(), name: name.into() }
+        Request {
+            expected: expected.clone(),
+            name: name.into(),
+        }
     }
 
     fn with_second_board(path: &Path) -> (FileDashboardStore, NativeDashboardBoard) {
-        let first = FileDashboardStore::open(path).unwrap().create_first_board("Same name").unwrap();
-        let mut document: DashboardDocument = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        document.dashboards.push(dashboard_rules::dashboard_to_record(&empty_dashboard("fixture-second", "Earlier board")));
+        let first = FileDashboardStore::open(path)
+            .unwrap()
+            .create_first_board("Same name")
+            .unwrap();
+        let mut document: DashboardDocument =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        document
+            .dashboards
+            .push(dashboard_rules::dashboard_to_record(&empty_dashboard(
+                "fixture-second",
+                "Earlier board",
+            )));
         std::fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
         (FileDashboardStore::open(path).unwrap(), first)
     }
 
     #[test]
-    fn empty_and_singleton_lack_capability_and_do_not_write_or_allocate_an_id() {
+    fn empty_catalog_lacks_capability_but_singleton_can_append_an_empty_board() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dashboards.json");
         let store = FileDashboardStore::open(&path).unwrap();
-        let nonexistent = NativeDashboardBoard { id: "default".into(), name: "First".into() };
+        let nonexistent = NativeDashboardBoard {
+            id: "default".into(),
+            name: "First".into(),
+        };
         assert!(!store.supports_native_board_creation());
-        assert_eq!(store.create_native_board_using(request(&nonexistent, "Panel"), || panic!("empty catalog allocated an ID")),
-            Err(Error::Unavailable));
+        assert_eq!(
+            store.create_native_board_using(request(&nonexistent, "Panel"), || panic!(
+                "empty catalog allocated an ID"
+            )),
+            Err(Error::Unavailable)
+        );
         assert!(!path.exists());
 
         let first = store.create_first_board("First").unwrap();
-        let prior = std::fs::read(&path).unwrap();
-        assert!(!store.supports_native_board_creation());
-        assert_eq!(store.create_native_board_using(request(&first, "Panel"), || panic!("singleton allocated an ID")),
-            Err(Error::Unavailable));
-        assert_eq!(std::fs::read(&path).unwrap(), prior);
-        assert_eq!(store.native_board().unwrap(), Some(first));
+        assert!(store.supports_native_board_creation());
+        let id = "b70263ea-b23c-4700-8e7d-047d1e2271d2".to_owned();
+        let added = store
+            .create_native_board_using(request(&first, "Panel"), || id.clone())
+            .unwrap();
+        assert_eq!(
+            added,
+            NativeDashboardBoard {
+                id,
+                name: "Panel".into()
+            }
+        );
+        assert_ne!(added.id, first.id);
+        let reopened = FileDashboardStore::open(&path).unwrap();
+        assert_eq!(
+            reopened.list_native_dashboard_boards().unwrap(),
+            vec![first.clone(), added.clone()]
+        );
+        let document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(document["dashboards"][0]["id"], first.id);
+        assert_eq!(document["dashboards"][0]["name"], first.name);
+        assert_eq!(document["dashboards"][1]["id"], added.id);
+        assert_eq!(document["widgets"], serde_json::json!([]));
+        assert!(document
+            .get("workflow_captures")
+            .and_then(serde_json::Value::as_array)
+            .is_none_or(Vec::is_empty));
     }
 
     #[test]
@@ -1637,13 +2304,23 @@ mod native_dashboard_board_create_tests {
         let (store, first) = with_second_board(&path);
         assert!(store.supports_native_board_creation());
         let before = store.list_native_dashboard_boards().unwrap();
-        let prior: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let prior: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
 
         let id = "310422ca-853a-4ca5-906b-4192c9d18c88".to_owned();
-        let added = store.create_native_board_using(request(&first, " Same name "), || id.clone()).unwrap();
-        assert_eq!(added, NativeDashboardBoard { id, name: first.name.clone() });
+        let added = store
+            .create_native_board_using(request(&first, " Same name "), || id.clone())
+            .unwrap();
+        assert_eq!(
+            added,
+            NativeDashboardBoard {
+                id,
+                name: first.name.clone()
+            }
+        );
         assert_ne!(first.id, added.id);
-        let next: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let next: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let mut without_new = next.clone();
         let boards = without_new["dashboards"].as_array_mut().unwrap();
         assert_eq!(boards.len(), 3);
@@ -1651,14 +2328,30 @@ mod native_dashboard_board_create_tests {
         assert_eq!(without_new, prior);
 
         let registry = FileWorkflowStore::open(&dir.path().join("workflows.json")).unwrap();
-        assert_eq!(store.legacy_native_report_board(&registry).unwrap(), Some(first.clone()));
+        assert_eq!(
+            store.legacy_native_report_board(&registry).unwrap(),
+            Some(first.clone())
+        );
         let mut expected = before;
         expected.push(added.clone());
-        assert_eq!(FileDashboardStore::open(&path).unwrap().list_native_dashboard_boards().unwrap(), expected);
-        assert!(store.read_native_dashboard(&registry, &added.id).unwrap().unwrap().widgets.is_empty());
+        assert_eq!(
+            FileDashboardStore::open(&path)
+                .unwrap()
+                .list_native_dashboard_boards()
+                .unwrap(),
+            expected
+        );
+        assert!(store
+            .read_native_dashboard(&registry, &added.id)
+            .unwrap()
+            .unwrap()
+            .widgets
+            .is_empty());
         let unchanged = std::fs::read(&path).unwrap();
-        assert_eq!(store.create_native_board_using(request(&first, "Collision"), || added.id.clone()),
-            Err(Error::CatalogChanged));
+        assert_eq!(
+            store.create_native_board_using(request(&first, "Collision"), || added.id.clone()),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), unchanged);
     }
 
@@ -1669,20 +2362,38 @@ mod native_dashboard_board_create_tests {
         let (store, first) = with_second_board(&path);
         let before = store.list_native_dashboard_boards().unwrap();
         let original = std::fs::read(&path).unwrap();
-        for bad in ["  ".to_owned(), "New\nPanel".to_owned(), "é".repeat(MAX_NAME_BYTES)] {
-            assert_eq!(store.create_native_board_using(request(&first, bad), || panic!("invalid name reached ID allocation")),
-                Err(Error::InvalidName));
+        for bad in [
+            "  ".to_owned(),
+            "New\nPanel".to_owned(),
+            "é".repeat(MAX_NAME_BYTES),
+        ] {
+            assert_eq!(
+                store.create_native_board_using(request(&first, bad), || panic!(
+                    "invalid name reached ID allocation"
+                )),
+                Err(Error::InvalidName)
+            );
         }
-        let forged = NativeDashboardBoard { id: first.id.clone(), name: "Stale name".into() };
-        assert_eq!(store.create_native_board_using(request(&forged, "Panel"), || panic!("stale owner reached ID allocation")),
-            Err(Error::CatalogChanged));
+        let forged = NativeDashboardBoard {
+            id: first.id.clone(),
+            name: "Stale name".into(),
+        };
+        assert_eq!(
+            store.create_native_board_using(request(&forged, "Panel"), || panic!(
+                "stale owner reached ID allocation"
+            )),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), original);
 
         let mut changed: serde_json::Value = serde_json::from_slice(&original).unwrap();
         changed["dashboards"][0]["name"] = "External rename".into();
         let changed = serde_json::to_vec(&changed).unwrap();
         std::fs::write(&path, &changed).unwrap();
-        assert_eq!(store.create_native_board(request(&first, "Panel")), Err(Error::CatalogChanged));
+        assert_eq!(
+            store.create_native_board(request(&first, "Panel")),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), changed);
         assert_eq!(store.list_native_dashboard_boards().unwrap(), before);
 
@@ -1691,7 +2402,10 @@ mod native_dashboard_board_create_tests {
         let unknown = serde_json::to_vec(&unknown).unwrap();
         std::fs::write(&path, &unknown).unwrap();
         let reopened = FileDashboardStore::open(&path).unwrap();
-        assert_eq!(reopened.create_native_board(request(&first, "Panel")), Err(Error::InvalidCatalog));
+        assert_eq!(
+            reopened.create_native_board(request(&first, "Panel")),
+            Err(Error::InvalidCatalog)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), unknown);
     }
 }
@@ -1702,11 +2416,21 @@ mod native_dashboard_board_rename_tests {
     use datazen_ui_api::native_dashboard_board_rename::{Error, Outcome, Request, MAX_NAME_BYTES};
 
     fn expected(id: &str, name: &str) -> NativeDashboardBoard {
-        NativeDashboardBoard { id: id.into(), name: name.into() }
+        NativeDashboardBoard {
+            id: id.into(),
+            name: name.into(),
+        }
     }
 
-    fn rename(store: &FileDashboardStore, expected: &NativeDashboardBoard, new: &str) -> Result<Outcome, Error> {
-        store.rename_native_board(Request { expected: expected.clone(), name: new.into() })
+    fn rename(
+        store: &FileDashboardStore,
+        expected: &NativeDashboardBoard,
+        new: &str,
+    ) -> Result<Outcome, Error> {
+        store.rename_native_board(Request {
+            expected: expected.clone(),
+            name: new.into(),
+        })
     }
 
     #[test]
@@ -1719,12 +2443,19 @@ mod native_dashboard_board_rename_tests {
         a.refresh_paused = true;
         a.enabled = false;
         let b = empty_dashboard("other", "Same");
-        let widget = visible_workflow_widget(&a, "fixture-flow", "Report".into(), ViewMode::Table, None);
+        let widget =
+            visible_workflow_widget(&a, "fixture-flow", "Report".into(), ViewMode::Table, None);
         let before = DashboardDocument {
-            dashboards: vec![dashboard_rules::dashboard_to_record(&a), dashboard_rules::dashboard_to_record(&b)],
+            dashboards: vec![
+                dashboard_rules::dashboard_to_record(&a),
+                dashboard_rules::dashboard_to_record(&b),
+            ],
             widgets: vec![dashboard_rules::widget_to_record(&widget, &a.id, 0)],
             workflow_captures: vec![DashboardWorkflowCapture {
-                board_id: a.id.clone(), widget_id: widget.id, workflow_id: "fixture-flow".into(), run_id: "fixture-run".into(),
+                board_id: a.id.clone(),
+                widget_id: widget.id,
+                workflow_id: "fixture-flow".into(),
+                run_id: "fixture-run".into(),
             }],
             query_captures: Vec::new(),
             pending_query_reports: Vec::new(),
@@ -1733,15 +2464,25 @@ mod native_dashboard_board_rename_tests {
         std::fs::write(&path, serde_json::to_vec(&prior).unwrap()).unwrap();
         let store = FileDashboardStore::open(&path).unwrap();
         assert!(store.supports_native_board_rename());
-        assert_eq!(rename(&store, &expected(&a.id, "Prior"), " Same "), Ok(Outcome::Renamed(expected(&a.id, "Same"))));
-        let mut written: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            rename(&store, &expected(&a.id, "Prior"), " Same "),
+            Ok(Outcome::Renamed(expected(&a.id, "Same")))
+        );
+        let mut written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(written["dashboards"][0]["name"], "Same");
-        assert_ne!(written["dashboards"][0]["updatedAt"], prior["dashboards"][0]["updatedAt"]);
+        assert_ne!(
+            written["dashboards"][0]["updatedAt"],
+            prior["dashboards"][0]["updatedAt"]
+        );
         written["dashboards"][0]["name"] = prior["dashboards"][0]["name"].clone();
         written["dashboards"][0]["updatedAt"] = prior["dashboards"][0]["updatedAt"].clone();
         assert_eq!(written, prior);
         let reopened = FileDashboardStore::open(&path).unwrap();
-        assert_eq!(reopened.list_native_dashboard_boards().unwrap(), vec![expected(&a.id, "Same"), expected(&b.id, "Same")]);
+        assert_eq!(
+            reopened.list_native_dashboard_boards().unwrap(),
+            vec![expected(&a.id, "Same"), expected(&b.id, "Same")]
+        );
     }
 
     #[test]
@@ -1761,19 +2502,35 @@ mod native_dashboard_board_rename_tests {
         std::fs::write(&path, &bytes).unwrap();
         let store = FileDashboardStore::open(&path).unwrap();
         let board = expected(DEFAULT_DASHBOARD_ID, "QA Empty Board Comparison");
-        assert_eq!(rename(&store, &board, "QA Empty Board Comparison"), Ok(Outcome::Unchanged(board.clone())));
+        assert_eq!(
+            rename(&store, &board, "QA Empty Board Comparison"),
+            Ok(Outcome::Unchanged(board.clone()))
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let target = expected(DEFAULT_DASHBOARD_ID, "QA Renamed Default Board");
-        assert_eq!(rename(&store, &board, &target.name), Ok(Outcome::Renamed(target.clone())));
-        let mut after: serde_json::Value = serde_json::from_reader(std::fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(
+            rename(&store, &board, &target.name),
+            Ok(Outcome::Renamed(target.clone()))
+        );
+        let mut after: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(&path).unwrap()).unwrap();
         assert_eq!(after["workflow_captures"], serde_json::json!([]));
         assert!(after.get("query_captures").is_none());
         assert_eq!(after["dashboards"][0]["name"], target.name);
-        assert_ne!(after["dashboards"][0]["updatedAt"], original["dashboards"][0]["updatedAt"]);
+        assert_ne!(
+            after["dashboards"][0]["updatedAt"],
+            original["dashboards"][0]["updatedAt"]
+        );
         after["dashboards"][0]["name"] = original["dashboards"][0]["name"].clone();
         after["dashboards"][0]["updatedAt"] = original["dashboards"][0]["updatedAt"].clone();
         assert_eq!(after, original);
-        assert_eq!(FileDashboardStore::open(&path).unwrap().native_board().unwrap(), Some(target));
+        assert_eq!(
+            FileDashboardStore::open(&path)
+                .unwrap()
+                .native_board()
+                .unwrap(),
+            Some(target)
+        );
     }
 
     #[test]
@@ -1789,17 +2546,29 @@ mod native_dashboard_board_rename_tests {
         representation_only["query_captures"] = serde_json::json!([]);
         let rep = serde_json::to_vec(&representation_only).unwrap();
         std::fs::write(&path, &rep).unwrap();
-        assert_eq!(store.publish_renamed_document(&held, &raw, &metadata, &candidate), Err(Error::CatalogChanged));
+        assert_eq!(
+            store.publish_renamed_document(&held, &raw, &metadata, &candidate),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), rep);
-        assert_eq!(rename(&store, &board, &board.name), Ok(Outcome::Unchanged(board.clone())));
+        assert_eq!(
+            rename(&store, &board, &board.name),
+            Ok(Outcome::Unchanged(board.clone()))
+        );
 
         let mut nested = representation_only;
         nested["dashboards"][0]["futureFlag"] = serde_json::json!({"keep": true});
         let unknown = serde_json::to_vec(&nested).unwrap();
         std::fs::write(&path, &unknown).unwrap();
         let reopened = FileDashboardStore::open(&path).unwrap();
-        assert_eq!(rename(&reopened, &board, "Replacement"), Err(Error::CatalogChanged));
-        assert_eq!(rename(&reopened, &board, &board.name), Err(Error::CatalogChanged));
+        assert_eq!(
+            rename(&reopened, &board, "Replacement"),
+            Err(Error::CatalogChanged)
+        );
+        assert_eq!(
+            rename(&reopened, &board, &board.name),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), unknown);
     }
 
@@ -1812,12 +2581,25 @@ mod native_dashboard_board_rename_tests {
         let board = store.create_first_board("Original").unwrap();
         assert!(store.supports_native_board_rename());
         let prior = std::fs::read(&path).unwrap();
-        assert_eq!(rename(&store, &board, "  Original  "), Ok(Outcome::Unchanged(board.clone())));
-        for invalid in ["  ".to_owned(), "name\n".to_owned(), "é".repeat(MAX_NAME_BYTES)] {
+        assert_eq!(
+            rename(&store, &board, "  Original  "),
+            Ok(Outcome::Unchanged(board.clone()))
+        );
+        for invalid in [
+            "  ".to_owned(),
+            "name\n".to_owned(),
+            "é".repeat(MAX_NAME_BYTES),
+        ] {
             assert_eq!(rename(&store, &board, &invalid), Err(Error::InvalidName));
         }
-        assert_eq!(rename(&store, &expected("missing", "Original"), "Replacement"), Err(Error::CatalogChanged));
-        assert_eq!(rename(&store, &expected(&board.id, "Old"), "Replacement"), Err(Error::CatalogChanged));
+        assert_eq!(
+            rename(&store, &expected("missing", "Original"), "Replacement"),
+            Err(Error::CatalogChanged)
+        );
+        assert_eq!(
+            rename(&store, &expected(&board.id, "Old"), "Replacement"),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), prior);
         assert_eq!(store.native_board().unwrap(), Some(board.clone()));
 
@@ -1825,8 +2607,14 @@ mod native_dashboard_board_rename_tests {
         drift["dashboards"][0]["enabled"] = serde_json::json!(false);
         let drift = serde_json::to_vec(&drift).unwrap();
         std::fs::write(&path, &drift).unwrap();
-        assert_eq!(rename(&store, &board, "Original"), Err(Error::CatalogChanged));
-        assert_eq!(rename(&store, &board, "Replacement"), Err(Error::CatalogChanged));
+        assert_eq!(
+            rename(&store, &board, "Original"),
+            Err(Error::CatalogChanged)
+        );
+        assert_eq!(
+            rename(&store, &board, "Replacement"),
+            Err(Error::CatalogChanged)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), drift);
 
         let mut unknown: serde_json::Value = serde_json::from_slice(&prior).unwrap();
@@ -1835,7 +2623,10 @@ mod native_dashboard_board_rename_tests {
         std::fs::write(&path, &unknown).unwrap();
         let other = FileDashboardStore::open(&path).unwrap();
         assert!(!other.supports_native_board_rename());
-        assert_eq!(rename(&other, &board, "Replacement"), Err(Error::InvalidCatalog));
+        assert_eq!(
+            rename(&other, &board, "Replacement"),
+            Err(Error::InvalidCatalog)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), unknown);
 
         let mut duplicate: serde_json::Value = serde_json::from_slice(&prior).unwrap();
@@ -1845,7 +2636,10 @@ mod native_dashboard_board_rename_tests {
         std::fs::write(&path, &duplicate).unwrap();
         let other = FileDashboardStore::open(&path).unwrap();
         assert!(!other.supports_native_board_rename());
-        assert_eq!(rename(&other, &board, "Replacement"), Err(Error::InvalidCatalog));
+        assert_eq!(
+            rename(&other, &board, "Replacement"),
+            Err(Error::InvalidCatalog)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), duplicate);
     }
 }
@@ -1876,8 +2670,20 @@ mod native_dashboard_catalog_tests {
         assert_eq!(rows[0].id, "default");
         assert_eq!(rows[1].id, "ops");
         assert_eq!(rows[0].name, rows[1].name);
-        assert_eq!(store.resolve_native_dashboard_board("ops").unwrap().as_ref(), Some(&rows[1]));
-        assert_eq!(store.resolve_native_dashboard_board("default").unwrap().as_ref(), Some(&rows[0]));
+        assert_eq!(
+            store
+                .resolve_native_dashboard_board("ops")
+                .unwrap()
+                .as_ref(),
+            Some(&rows[1])
+        );
+        assert_eq!(
+            store
+                .resolve_native_dashboard_board("default")
+                .unwrap()
+                .as_ref(),
+            Some(&rows[0])
+        );
         for missing in ["not-found", "Shared name", "OPS", " ops ", ""] {
             assert_eq!(store.resolve_native_dashboard_board(missing).unwrap(), None);
         }
@@ -1893,7 +2699,10 @@ mod native_dashboard_catalog_tests {
         let path = root.path().join("dashboards.json");
         let store = FileDashboardStore::open(&path).unwrap();
         assert!(store.list_native_dashboard_boards().unwrap().is_empty());
-        assert_eq!(store.resolve_native_dashboard_board("default").unwrap(), None);
+        assert_eq!(
+            store.resolve_native_dashboard_board("default").unwrap(),
+            None
+        );
         assert!(!path.exists());
 
         let document = DashboardDocument {
@@ -1968,23 +2777,51 @@ mod native_dashboard_binding_tests {
         std::fs::write(&path, serde_json::to_vec(&two_boards()).unwrap()).unwrap();
         let registry = FileWorkflowStore::open(&workflows).unwrap();
         let store = FileDashboardStore::open(&path).unwrap();
-        let a = store.bind_visible_workflow(&registry, existing("ops"), "saved-id", None).unwrap();
-        let b = store.bind_visible_workflow(&registry, existing("ops"), "saved-id", None).unwrap();
-        let original = store.workflow_table_lifetime("ops", &a.widget_id, "saved-id").unwrap();
-        assert_ne!(store.workflow_table_lifetime("ops", &b.widget_id, "saved-id"), Some(original.clone()));
-        assert!(store.workflow_table_lifetime("default", &a.widget_id, "saved-id").is_none());
-        assert!(store.workflow_table_lifetime("ops", &a.widget_id, "other").is_none());
+        let a = store
+            .bind_visible_workflow(&registry, existing("ops"), "saved-id", None)
+            .unwrap();
+        let b = store
+            .bind_visible_workflow(&registry, existing("ops"), "saved-id", None)
+            .unwrap();
+        let original = store
+            .workflow_table_lifetime("ops", &a.widget_id, "saved-id")
+            .unwrap();
+        assert_ne!(
+            store.workflow_table_lifetime("ops", &b.widget_id, "saved-id"),
+            Some(original.clone())
+        );
+        assert!(store
+            .workflow_table_lifetime("default", &a.widget_id, "saved-id")
+            .is_none());
+        assert!(store
+            .workflow_table_lifetime("ops", &a.widget_id, "other")
+            .is_none());
         let reopened = FileDashboardStore::open(&path).unwrap();
-        assert_eq!(reopened.workflow_table_lifetime("ops", &a.widget_id, "saved-id"), Some(original.clone()));
-        let mut document: DashboardDocument = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let row = document.widgets.iter_mut().find(|w| w.id == a.widget_id).unwrap();
+        assert_eq!(
+            reopened.workflow_table_lifetime("ops", &a.widget_id, "saved-id"),
+            Some(original.clone())
+        );
+        let mut document: DashboardDocument =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let row = document
+            .widgets
+            .iter_mut()
+            .find(|w| w.id == a.widget_id)
+            .unwrap();
         row.created_at = "2020-01-01T00:00:00Z".into();
         let changed = serde_json::to_vec(&document).unwrap();
         std::fs::write(&path, &changed).unwrap();
-        assert!(reopened.workflow_table_lifetime("ops", &a.widget_id, "saved-id").is_none());
+        assert!(reopened
+            .workflow_table_lifetime("ops", &a.widget_id, "saved-id")
+            .is_none());
         let replaced = FileDashboardStore::open(&path).unwrap();
-        assert_ne!(replaced.workflow_table_lifetime("ops", &a.widget_id, "saved-id"), Some(original));
-        assert!(replaced.workflow_table_lifetime("ops", &a.widget_id, "saved-id").is_some());
+        assert_ne!(
+            replaced.workflow_table_lifetime("ops", &a.widget_id, "saved-id"),
+            Some(original)
+        );
+        assert!(replaced
+            .workflow_table_lifetime("ops", &a.widget_id, "saved-id")
+            .is_some());
         assert_eq!(std::fs::read(&path).unwrap(), changed);
     }
 
@@ -2000,13 +2837,19 @@ mod native_dashboard_binding_tests {
         let registry = FileWorkflowStore::open(&workflows).unwrap();
         let dashboards = FileDashboardStore::open(&path).unwrap();
 
-        let a = dashboards.bind_visible_workflow(&registry, existing("ops"), "saved-id", Some("run-a")).unwrap();
-        let b = dashboards.bind_visible_workflow(
-            &registry,
-            NativeWorkflowDashboardTarget::New { name: " Same ".into() },
-            "saved-id",
-            Some("run-b"),
-        ).unwrap();
+        let a = dashboards
+            .bind_visible_workflow(&registry, existing("ops"), "saved-id", Some("run-a"))
+            .unwrap();
+        let b = dashboards
+            .bind_visible_workflow(
+                &registry,
+                NativeWorkflowDashboardTarget::New {
+                    name: " Same ".into(),
+                },
+                "saved-id",
+                Some("run-b"),
+            )
+            .unwrap();
         assert_eq!(a.board.id, "ops");
         assert_ne!(b.board.id, "default");
         assert_ne!(b.board.id, "ops");
@@ -2015,31 +2858,64 @@ mod native_dashboard_binding_tests {
 
         let reopened = FileDashboardStore::open(&path).unwrap();
         let scope = host_scope();
-        assert!(dashboard_rules::get_dashboard(&scope, &reopened, "default").unwrap().widgets.is_empty());
+        assert!(dashboard_rules::get_dashboard(&scope, &reopened, "default")
+            .unwrap()
+            .widgets
+            .is_empty());
         assert_eq!(reopened.list_native_dashboard_boards().unwrap().len(), 3);
-        assert!(reopened.read_native_dashboard(&registry, "not-found").unwrap().is_none());
-        assert!(reopened.read_native_dashboard(&registry, "default").unwrap().unwrap().widgets.is_empty());
+        assert!(reopened
+            .read_native_dashboard(&registry, "not-found")
+            .unwrap()
+            .is_none());
+        assert!(reopened
+            .read_native_dashboard(&registry, "default")
+            .unwrap()
+            .unwrap()
+            .widgets
+            .is_empty());
         for (binding, run_id) in [(a, "run-a"), (b, "run-b")] {
-            let readback = reopened.read_native_dashboard(&registry, &binding.board.id)
-                .unwrap().unwrap();
+            let readback = reopened
+                .read_native_dashboard(&registry, &binding.board.id)
+                .unwrap()
+                .unwrap();
             assert_eq!(readback.board, binding.board);
             assert_eq!(readback.widgets.len(), 1);
             assert_eq!(readback.widgets[0].id, binding.widget_id);
-            assert_eq!(readback.widgets[0].source, NativeDashboardWidgetSource::SavedWorkflowTable);
+            assert_eq!(
+                readback.widgets[0].source,
+                NativeDashboardWidgetSource::SavedWorkflowTable
+            );
             assert_eq!(readback.widgets[0].workflow_id, "saved-id");
             assert_eq!(readback.widgets[0].captured_run_id.as_deref(), Some(run_id));
-            assert!(reopened.has_exact_capture(&binding.board.id, &binding.widget_id, "saved-id", run_id).unwrap());
-            assert!(!reopened.has_exact_capture("default", &binding.widget_id, "saved-id", run_id).unwrap());
-            assert!(!reopened.has_exact_capture(&binding.board.id, &binding.widget_id, "different", run_id).unwrap());
-            assert!(!reopened.has_exact_capture(&binding.board.id, &binding.widget_id, "saved-id", "other-run").unwrap());
-            let board = dashboard_rules::get_dashboard(&scope, &reopened, &binding.board.id).unwrap();
+            assert!(reopened
+                .has_exact_capture(&binding.board.id, &binding.widget_id, "saved-id", run_id)
+                .unwrap());
+            assert!(!reopened
+                .has_exact_capture("default", &binding.widget_id, "saved-id", run_id)
+                .unwrap());
+            assert!(!reopened
+                .has_exact_capture(&binding.board.id, &binding.widget_id, "different", run_id)
+                .unwrap());
+            assert!(!reopened
+                .has_exact_capture(
+                    &binding.board.id,
+                    &binding.widget_id,
+                    "saved-id",
+                    "other-run"
+                )
+                .unwrap());
+            let board =
+                dashboard_rules::get_dashboard(&scope, &reopened, &binding.board.id).unwrap();
             assert_eq!(board.widgets.len(), 1);
             let widget = &board.widgets[0];
             assert_eq!(widget.id, binding.widget_id);
             assert_eq!(widget.workflow_id, "saved-id");
             assert_eq!(widget.title, "Existing Workflow");
             assert_eq!(widget.view_mode, ViewMode::Table);
-            assert_eq!(widget.refresh.mode, datazen::dashboard::domain::types::RefreshMode::Manual);
+            assert_eq!(
+                widget.refresh.mode,
+                datazen::dashboard::domain::types::RefreshMode::Manual
+            );
         }
         assert_eq!(std::fs::read(&workflows).unwrap(), workflow_bytes);
         assert!(!root.path().join("workflow-history.json").exists());
@@ -2066,9 +2942,16 @@ mod native_dashboard_binding_tests {
             (existing("OPS"), "saved-id", Error::BoardNotFound),
             (existing("ops"), "missing", Error::WorkflowNotFound),
             (existing("ops"), "hidden-id", Error::WorkflowNotVisible),
-            (NativeWorkflowDashboardTarget::New { name: " ".into() }, "saved-id", Error::InvalidBoardName),
+            (
+                NativeWorkflowDashboardTarget::New { name: " ".into() },
+                "saved-id",
+                Error::InvalidBoardName,
+            ),
         ] {
-            assert_eq!(dashboards.bind_visible_workflow(&registry, target, id, None), Err(error));
+            assert_eq!(
+                dashboards.bind_visible_workflow(&registry, target, id, None),
+                Err(error)
+            );
             assert_eq!(std::fs::read(&path).unwrap(), dashboard_bytes);
         }
 
@@ -2077,7 +2960,14 @@ mod native_dashboard_binding_tests {
         let external = serde_json::to_vec(&diverged).unwrap();
         std::fs::write(&path, &external).unwrap();
         assert_eq!(
-            dashboards.bind_visible_workflow(&registry, NativeWorkflowDashboardTarget::New { name: "Do not create".into() }, "saved-id", None),
+            dashboards.bind_visible_workflow(
+                &registry,
+                NativeWorkflowDashboardTarget::New {
+                    name: "Do not create".into()
+                },
+                "saved-id",
+                None
+            ),
             Err(Error::CatalogChanged),
         );
         assert_eq!(dashboards.list_native_dashboard_boards().unwrap().len(), 2);
@@ -2089,7 +2979,13 @@ mod native_dashboard_binding_tests {
 
 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
 pub(crate) use workflow_observation::{observe_integer_table, IntegerTableObservation};
-#[cfg(all(target_os="linux",feature="native-workflow-widget-run",feature="native-legacy-dashboard-report"))]
-pub(crate) fn stock_scalar_plan(sql:&str)->Option<datazen_driver_api::retained_report::IntegerReportProjection> {
+#[cfg(all(
+    target_os = "linux",
+    feature = "native-workflow-widget-run",
+    feature = "native-legacy-dashboard-report"
+))]
+pub(crate) fn stock_scalar_plan(
+    sql: &str,
+) -> Option<datazen_driver_api::retained_report::IntegerReportProjection> {
     workflow_observation::parse_integer_table(sql)
 }

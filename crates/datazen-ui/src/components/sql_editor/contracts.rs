@@ -203,14 +203,29 @@ pub mod tests {
     fn resolve_follows_the_react_order() {
         // No db type: StandardSQL.
         assert_eq!(resolve_cm_dialect(None, None), CmSqlDialect::StandardSql);
-        assert_eq!(resolve_cm_dialect(None, Some("mysql")), CmSqlDialect::StandardSql);
+        assert_eq!(
+            resolve_cm_dialect(None, Some("mysql")),
+            CmSqlDialect::StandardSql
+        );
         // The db type's own key wins over the family.
-        assert_eq!(resolve_cm_dialect(Some("sqlite"), Some("mysql")), CmSqlDialect::Sqlite);
+        assert_eq!(
+            resolve_cm_dialect(Some("sqlite"), Some("mysql")),
+            CmSqlDialect::Sqlite
+        );
         // An unmapped db type falls to the registry family (kiwi → mysql).
-        assert_eq!(resolve_cm_dialect(Some("kiwi"), Some("mysql")), CmSqlDialect::MySql);
+        assert_eq!(
+            resolve_cm_dialect(Some("kiwi"), Some("mysql")),
+            CmSqlDialect::MySql
+        );
         // Both unmapped: StandardSQL.
-        assert_eq!(resolve_cm_dialect(Some("duckdb"), None), CmSqlDialect::StandardSql);
-        assert_eq!(resolve_cm_dialect(Some("duckdb"), Some("oracle")), CmSqlDialect::StandardSql);
+        assert_eq!(
+            resolve_cm_dialect(Some("duckdb"), None),
+            CmSqlDialect::StandardSql
+        );
+        assert_eq!(
+            resolve_cm_dialect(Some("duckdb"), Some("oracle")),
+            CmSqlDialect::StandardSql
+        );
         // The arm names are the React imports (the wiring pin).
         assert_eq!(CmSqlDialect::StandardSql.react_name(), "StandardSQL");
         assert_eq!(CmSqlDialect::MariaSql.react_name(), "MariaSQL");

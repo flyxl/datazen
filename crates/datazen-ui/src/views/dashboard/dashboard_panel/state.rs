@@ -12,14 +12,12 @@ use rune::TextEdit;
 
 use crate::components::chart::chart_canvas::{ChartConfig, ChartType};
 use crate::i18n::t;
-use crate::views::dashboard::chart_widget_tile::{
-    ChartWidgetTileState, TileViewMode, WidgetRunVm,
-};
+use crate::views::dashboard::chart_widget_tile::{ChartWidgetTileState, TileViewMode, WidgetRunVm};
 use crate::views::dashboard::run_history_drawer::RunHistoryDrawerState;
 
 use super::{
-    BoardListItemVm, DashboardSnapshotVm, DashboardVm, EditorWorkflowVm, PanelWidgetVm,
-    RefreshModeVm, RefreshPolicyVm, WidgetLayoutVm, create_empty_dashboard, next_widget_layout,
+    create_empty_dashboard, next_widget_layout, BoardListItemVm, DashboardSnapshotVm, DashboardVm,
+    EditorWorkflowVm, PanelWidgetVm, RefreshModeVm, RefreshPolicyVm, WidgetLayoutVm,
 };
 
 /// The mount effect's two arms (React lines 152–177): the explicit-open early
@@ -544,11 +542,7 @@ impl DashboardPanelState {
     /// one widget patched. The local `current` is **not** touched — React's
     /// store patch lands only when `saveDashboard` resolves, and the host
     /// delivers that through [`Self::deliver_dashboard`].
-    pub fn board_with_view_mode(
-        &self,
-        widget_id: &str,
-        mode: TileViewMode,
-    ) -> Option<DashboardVm> {
+    pub fn board_with_view_mode(&self, widget_id: &str, mode: TileViewMode) -> Option<DashboardVm> {
         let mut board = self.current.clone()?;
         for widget in &mut board.widgets {
             if widget.id == widget_id {
@@ -623,6 +617,11 @@ impl DashboardPanelState {
     /// `handleExport` (the sanitizer itself is the parent module's
     /// [`super::sanitize_export_stem`]).
     pub fn widget_layout_floor() -> WidgetLayoutVm {
-        WidgetLayoutVm { x: 0, y: 0, w: 6, h: 4 }
+        WidgetLayoutVm {
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4,
+        }
     }
 }

@@ -1,10 +1,11 @@
 """Rune UI transfer from an exact PostgreSQL namespace to real MySQL tables."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import re
 from time import monotonic, sleep
 import uuid
 
-from scenarios import tap, visible, open_tool_steps
+from scenarios import desktop_backdrop, tap, visible, open_tool_steps
 from tcp_sql import DisposableSql
 
 
@@ -64,7 +65,363 @@ class TcpTransferJourneys:
             profile(target, "xfer-dst", labels[target.engine], **(target_options or {})),
         ])
 
-    def sql_transfer_fixture(self, configs, scale, *, engine="InnoDB"):
+    def run_detached_postgresql_write_mode(self, config, mode, option):
+        """Exercise the detached production wizard through a destructive write mode."""
+        source = DisposableSql("postgresql", config)
+        target = DisposableSql("postgresql", config, alternate=True)
+        table = "rune_mode_" + uuid.uuid4().hex[:12]
+        source_relation = f"public.{table}"
+        target_relation = source_relation
+        source.query(
+            f"CREATE TABLE {source_relation} (id INTEGER PRIMARY KEY, label TEXT NOT NULL); "
+            f"INSERT INTO {source_relation} VALUES (1, 'source-one'), (2, 'source-two');"
+        )
+        self.addCleanup(source.query, f"DROP TABLE IF EXISTS {source_relation};")
+        target.query(
+            f"CREATE TABLE {target_relation} (id INTEGER PRIMARY KEY, label TEXT NOT NULL, "
+            "target_marker TEXT NOT NULL DEFAULT 'target-default'); "
+            f"INSERT INTO {target_relation} VALUES (8, 'target-existing', 'sentinel');"
+        )
+        self.addCleanup(target.query, f"DROP TABLE IF EXISTS {target_relation};")
+        self.write_transfer_profiles(
+            source,
+            target,
+            source_options={"schema": "public", "readOnly": True},
+            target_options={"schema": "public"},
+        )
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+        )
+
+        def rows(database, relation, *, include_marker):
+            marker = " || '|' || target_marker" if include_marker else ""
+            return database.query(
+                f"SELECT id::text || '|' || label{marker} FROM {relation} ORDER BY id;"
+            ).splitlines()
+
+        def columns(database, relation):
+            return database.query(
+                "SELECT column_name FROM information_schema.columns "
+                f"WHERE table_schema='public' AND table_name='{table}' "
+                "ORDER BY ordinal_position;"
+            ).splitlines()
+
+        source_before = ["1|source-one", "2|source-two"]
+        target_before = ["8|target-existing|sentinel"]
+        self.assertEqual(rows(source, source_relation, include_marker=False), source_before)
+        self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
+        self.assertEqual(columns(source, source_relation), ["id", "label"])
+        self.assertEqual(columns(target, target_relation), ["id", "label", "target_marker"])
+
+        desktop = desktop_backdrop(self.root)
+        actions = [
+            *open_tool_steps(.5, .9, "data-transfer"),
+            tap(1.8, "data-transfer-source-connection-field-trigger"),
+            tap(2.1, "option1"),
+            tap(4.0, "data-transfer-target-connection-field-trigger"),
+            tap(4.3, "option2"),
+            tap(7.0, "data-transfer-next"),
+            tap(8.4, "data-transfer-write-mode-trigger"),
+            tap(8.9, f"option{option}"),
+            tap(9.5, "data-transfer-destructive-confirm"),
+            tap(10.2, "data-transfer-next"),
+        ]
+        window = "data-transfer-singleton"
+
+        def save_stage(name, tree):
+            if self.artifacts:
+                (self.artifacts / f"postgres-transfer-{name}.tree.json").write_text(
+                    json.dumps(tree, ensure_ascii=False, indent=2), encoding="utf-8",
+                )
+
+        objects = self.replay(
+            actions,
+            until=11.6,
+            checkpoints=(7.8, 11.6),
+            desktop=desktop,
+            window=window,
+            theme="light",
+            size="1000x720",
+        )
+        save_stage("setup", json.loads((self.root / "tree.0.json").read_bytes()))
+        save_stage("objects", json.loads((self.root / "tree.1.json").read_bytes()))
+        self.expect_rendered(objects, key="data-transfer-table-check-1")
+        self.expect_rendered(objects, text="rune_e2e_fixture", within="data-transfer-table-row-0")
+        self.expect_rendered(objects, text=table, within="data-transfer-table-row-1")
+        self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
+
+        actions.extend([
+            tap(12.3, "data-transfer-deselect-all"),
+            tap(13.0, "data-transfer-table-check-1"),
+            tap(14.0, "data-transfer-next"),
+            tap(16.2, "data-transfer-next"),
+        ])
+        preview = self.replay(
+            actions, until=19.4, checkpoints=(11.6, 15.0, 19.4), desktop=desktop,
+            window=window, theme="light", size="1000x720",
+        )
+        objects, mapping, preview_tree = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes())
+            for index in range(3)
+        ]
+        save_stage("objects", objects)
+        save_stage("mapping", mapping)
+        save_stage("preview", preview_tree)
+        self.expect_rendered(preview, key="data-transfer-preview")
+        write_mode = "truncateInsert" if mode == "TruncateInsert" else "dropCreateInsert"
+        self.expect_rendered(
+            preview,
+            text=f"{table} → {table} ({write_mode})",
+            within="data-transfer-preview",
+        )
+        if mode == "DropCreateInsert":
+            self.expect_rendered(preview, key=f"data-transfer-ddl-editor-{table}")
+        else:
+            self.assertFalse(visible(preview, key=f"data-transfer-ddl-preview-{table}-truncateTable-0"))
+        self.expect_rendered(objects, key="data-transfer-table-check-1")
+        self.expect_rendered(objects, text="rune_e2e_fixture", within="data-transfer-table-row-0")
+        self.expect_rendered(objects, text=table, within="data-transfer-table-row-1")
+        self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
+
+        result = self.replay(
+            [*actions, tap(20.0, "data-transfer-execute"),
+             tap(22.8, "data-transfer-execute-confirm-proceed")],
+            until=29.0, timeout=90, checkpoints=(21.5,), desktop=desktop,
+            window=window, theme="light", size="1000x720",
+        )
+        confirmation = json.loads((self.root / "tree.0.json").read_bytes())
+        save_stage("confirmation", confirmation)
+        save_stage("result", result)
+        self.expect_rendered(confirmation, key="data-transfer-execute-confirm-dialog")
+        self.expect_rendered(confirmation, key="data-transfer-execute-confirm-cancel")
+        self.expect_rendered(confirmation, key="data-transfer-execute-confirm-proceed")
+        self.expect_rendered(result, key="data-transfer-result")
+        self.expect_rendered(
+            result, key="data-transfer-job-rows", text="Confirmed rows: 2",
+        )
+        self.expect_rendered(result, key="data-transfer-job-verdict-status", text="Completed")
+        self.expect_rendered(
+            result, text="Committed with evidence", within="data-transfer-job-boundaries",
+        )
+        self.assertEqual(rows(source, source_relation, include_marker=False), source_before)
+        if mode == "TruncateInsert":
+            self.assertEqual(rows(target, target_relation, include_marker=True), [
+                "1|source-one|target-default", "2|source-two|target-default",
+            ])
+            self.assertEqual(columns(target, target_relation), ["id", "label", "target_marker"])
+        else:
+            self.assertEqual(rows(target, target_relation, include_marker=False), source_before)
+            self.assertEqual(columns(target, target_relation), ["id", "label"])
+
+    def run_detached_postgresql_cancel_during_write(self, config):
+        """Cancel the live detached Data Transfer from its running state."""
+        source = DisposableSql("postgresql", config)
+        target = DisposableSql("postgresql", config, alternate=True)
+        table = "rune_cancel_" + uuid.uuid4().hex[:12]
+        function = table + "_pause"
+        relation = f"public.{table}"
+        source.query(
+            f"CREATE TABLE {relation} (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL); "
+            f"INSERT INTO {relation} VALUES (1, 2), (2, 4);"
+        )
+        self.addCleanup(source.query, f"DROP TABLE IF EXISTS {relation};")
+        target.query(f"CREATE TABLE {relation} (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL);")
+        self.addCleanup(target.query, f"DROP TABLE IF EXISTS {relation};")
+        target.query(f"""
+            CREATE FUNCTION public.{function}() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.id = 1 THEN
+                    PERFORM pg_sleep(8);
+                END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER {function} BEFORE INSERT ON {relation}
+            FOR EACH ROW EXECUTE FUNCTION public.{function}();
+        """)
+        self.addCleanup(target.query, f"DROP FUNCTION IF EXISTS public.{function}() CASCADE;")
+        self.write_transfer_profiles(
+            source,
+            target,
+            source_options={"schema": "public", "readOnly": True},
+            target_options={"schema": "public"},
+        )
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"zh-CN","themeMode":"light"}}', encoding="utf-8",
+        )
+        desktop = desktop_backdrop(self.root)
+        prefix = [
+            *open_tool_steps(.5, .9, "data-transfer"),
+            tap(1.8, "data-transfer-source-connection-field-trigger"),
+            tap(2.1, "option1"),
+            tap(4.0, "data-transfer-target-connection-field-trigger"),
+            tap(4.3, "option2"),
+            tap(7.0, "data-transfer-next"),
+            tap(10.2, "data-transfer-next"),
+        ]
+        objects = self.replay(
+            prefix,
+            until=11.6,
+            checkpoints=(7.8, 11.6),
+            desktop=desktop,
+            window="data-transfer-singleton",
+            theme="light",
+            size="1000x720",
+        )
+        row_indices = sorted({
+            int(node["key"].rsplit("-", 1)[1])
+            for node in objects["elements"]
+            if node.get("key", "").startswith("data-transfer-table-row-")
+        })
+        table_rows = [
+            index for index in row_indices
+            if visible(objects, text=table, within=f"data-transfer-table-row-{index}")
+        ]
+        fixture_rows = [
+            index for index in row_indices
+            if visible(objects, text="rune_e2e_fixture", within=f"data-transfer-table-row-{index}")
+        ]
+        self.assertEqual(len(table_rows), 1)
+        self.assertEqual(len(fixture_rows), 1)
+        self.assertNotEqual(table_rows[0], fixture_rows[0])
+        table_index = table_rows[0]
+
+        review_actions = [
+            *prefix,
+            tap(12.3, "data-transfer-deselect-all"),
+            tap(13.0, f"data-transfer-table-check-{table_index}"),
+            tap(14.0, "data-transfer-next"),
+            tap(16.2, "data-transfer-next"),
+        ]
+        preview = self.replay(
+            review_actions,
+            until=19.4,
+            checkpoints=(19.4,),
+            desktop=desktop,
+            window="data-transfer-singleton",
+            theme="light",
+            size="1000x720",
+        )
+        self.expect_rendered(
+            preview,
+            text=f"{table} → {table} (insert)",
+            within="data-transfer-preview",
+        )
+        self.assertFalse(visible(preview, text="rune_e2e_fixture", within="data-transfer-preview"))
+
+        actions = [*review_actions, tap(20.0, "data-transfer-execute"), tap(27.0, "data-transfer-cancel")]
+        active_query = (
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname='datazen_e2e_alt' AND wait_event_type='Timeout' "
+            f"AND wait_event='PgSleep' AND query LIKE '%{table}%';"
+        )
+        screenshot = self.artifacts / "postgres-transfer-cancel-native.png" if self.artifacts else None
+        started = monotonic()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            replay = pool.submit(
+                self.replay,
+                actions,
+                until=36.0,
+                timeout=90,
+                desktop=desktop,
+                window="data-transfer-singleton",
+                theme="light",
+                size="1000x720",
+                snap=screenshot,
+                checkpoints=(25.5, 29.0, 35.5),
+            )
+            deadline = started + 26.5
+            trigger_active_at = None
+            while monotonic() < deadline and not replay.done():
+                if source.query(active_query) != "0":
+                    trigger_active_at = monotonic()
+                    break
+                sleep(.1)
+            if replay.done():
+                tree = replay.result()
+            else:
+                self.assertIsNotNone(
+                    trigger_active_at,
+                    "Target trigger never entered its wait state before the scheduled cancel",
+                )
+                self.assertLess(trigger_active_at - started, 26.5)
+                tree = replay.result(timeout=90)
+        running, settling, result = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes())
+            for index in range(3)
+        ]
+        if self.artifacts:
+            for index, name in enumerate(("running", "settling", "result")):
+                (self.artifacts / f"cancel-{name}.tree.json").write_bytes(
+                    (self.root / f"tree.{index}.json").read_bytes(),
+                )
+        self.expect_rendered(running, key="data-transfer-result")
+        self.expect_rendered(running, text="正在执行传输…", within="data-transfer-result")
+        self.expect_rendered(running, key="data-transfer-cancel")
+        self.expect_rendered(settling, key="data-transfer-result")
+        self.expect_rendered(
+            settling, key="data-transfer-job-verdict-status", text="未应用",
+        )
+        self.expect_rendered(
+            settling,
+            key="data-transfer-job-cancel",
+            text="已记录取消请求，但没有已确认的提交边界。",
+        )
+        self.expect_rendered(
+            settling,
+            key="data-transfer-job-boundaries-empty",
+            text="未记录任何写入边界，因此无法报告任何内容已提交。",
+        )
+        self.expect_rendered(
+            settling, key="data-transfer-job-recovery-verdict", text="恢复判定: 未执行",
+        )
+        self.expect_rendered(
+            settling, key="data-transfer-job-recovery-reason", text="noCommittedWrites",
+        )
+        self.expect_rendered(
+            settling, key="data-transfer-job-error-text", text="handlerStageTerminated",
+        )
+        self.expect_rendered(result, key="data-transfer-result")
+        self.expect_rendered(
+            result, key="data-transfer-job-verdict-status", text="未应用",
+        )
+        self.expect_rendered(
+            result,
+            key="data-transfer-job-cancel",
+            text="已记录取消请求，但没有已确认的提交边界。",
+        )
+        self.expect_rendered(
+            result,
+            key="data-transfer-job-boundaries-empty",
+            text="未记录任何写入边界，因此无法报告任何内容已提交。",
+        )
+        self.expect_rendered(
+            result, key="data-transfer-job-recovery-verdict", text="恢复判定: 未执行",
+        )
+        self.expect_rendered(
+            result, key="data-transfer-job-recovery-reason", text="noCommittedWrites",
+        )
+        self.expect_rendered(
+            result, key="data-transfer-job-error-text", text="handlerStageTerminated",
+        )
+        result_rect = next(
+            node["rect"] for node in result["elements"]
+            if node.get("key") == "data-transfer-job-verdict"
+        )
+        self.assertEqual(result_rect, [188.0, 121.0, 624.0, 296.0])
+        self.assertFalse(visible(result, key="data-transfer-cancel"))
+        self.assertEqual(
+            target.query(f"SELECT id || '|' || qty FROM {relation} ORDER BY id;").splitlines(),
+            [],
+        )
+        self.assertEqual(source.query(f"SELECT id || '|' || qty FROM {relation} ORDER BY id;")
+                         .splitlines(), ["1|2", "2|4"])
+        self.assertEqual(target.query(f"SELECT count(*) FROM {relation};"), "0")
+        self.assertEqual(
+            target.query("SELECT marker FROM public.rune_e2e_fixture;"),
+            "datazen-rune-disposable",
+        )
+
+    def sql_transfer_fixture(self, configs, scale, *, engine="InnoDB", navigator=False):
         pg = DisposableSql("postgresql", configs["postgresql"])
         mysql = DisposableSql("mysql", configs["mysql"])
         tag = uuid.uuid4().hex[:10]
@@ -86,7 +443,7 @@ class TcpTransferJourneys:
             INSERT INTO {table} VALUES (8,8,'keep','sentinel');""")
         self.addCleanup(mysql.query, f"DROP TABLE {table};")
 
-        self.write_transfer_profiles(pg, mysql, source_options={"schema": schema})
+        self.write_transfer_profiles(pg, mysql, source_options=None if navigator else {"schema": schema})
 
         pg_rows = f"""
             SELECT id::text || '|' || amount::text || '|' ||
@@ -110,24 +467,47 @@ class TcpTransferJourneys:
             tap(9.0, "native-transfer-map"),
             tap(9.7, "native-transfer-review"),
         ]
+        if navigator:
+            (self.root / "settings.json").write_text(
+                '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            )
+            prefix = [
+                tap(.8, "conn-open-xfer-src"),
+                {"t": 6.2, "type": "secondary-click", "key": f"tree-schema-{pg.database}-{schema}"},
+            ]
+            menu = self.replay(prefix, until=7.5)
+            action = next((node for node in menu["elements"] if node.get("text") == "Data Transfer"
+                           and "navigator-batch-export-menu-menu/" in node["path"]), None)
+            self.assertIsNotNone(action, "The PostgreSQL Schema menu has no Data Transfer entry")
+            key = re.search(r"/(navigator-batch-export-menu-item\d+)/", action["path"]).group(1)
+            opened = [*prefix, tap(8.0, key)]
+            endpoints = self.replay(opened, until=9.5)
+            if visible(endpoints, key="data-transfer-limitations-close"):
+                opened.append(tap(9.55, "data-transfer-limitations-close"))
+            target_step = next(index for index, event in enumerate(steps)
+                               if event.get("key") == "native-transfer-target-profile-xfer-dst")
+            steps = [*opened, *({**event, "t": event["t"] + 8} for event in steps[target_step:])]
         expected = ["1|9007199254740993.010001|<NULL>", "2|9007199254740993.010002|<EMPTY>"]
         self.assertEqual(pg.query(pg_rows).splitlines(), expected)
         return pg, mysql, schema, table, decoy, pg_rows, target_rows, steps, expected
 
-    def run_sql_transfer_exact(self, configs):
-        pg, mysql, schema, table, decoy, source, target, steps, expected = self.sql_transfer_fixture(configs, 6)
-        confirmation = self.replay(steps, until=12.4)
+    def run_sql_transfer_exact(self, configs, *, navigator=False):
+        pg, mysql, schema, table, decoy, source, target, steps, expected = self.sql_transfer_fixture(
+            configs, 6, navigator=navigator,
+        )
+        offset = 8 if navigator else 0
+        confirmation = self.replay(steps, until=12.4 + offset)
         self.expect_rendered(confirmation, key="native-transfer-confirm",
                              text=f"From PostgreSQL fixture / datazen_e2e / {schema} / {table} to MySQL fixture / datazen_e2e / {table}")
         self.expect_rendered(confirmation, key="native-transfer-confirm-pair-1", text="amount → amount")
         self.expect_rendered(confirmation, key="native-transfer-confirm-pair-2", text="note → note")
         self.assertEqual(mysql.query(target), "8|8.000000|keep|sentinel")
 
-        cancelled = self.replay([*steps, tap(12.5, "native-transfer-no")], until=13.8)
+        cancelled = self.replay([*steps, tap(12.5 + offset, "native-transfer-no")], until=13.8 + offset)
         self.assertFalse(visible(cancelled, key="native-transfer-confirm"))
         self.assertEqual(mysql.query(target), "8|8.000000|keep|sentinel")
 
-        result = self.replay([*steps, tap(12.5, "native-transfer-yes")], until=17.0)
+        result = self.replay([*steps, tap(12.5 + offset, "native-transfer-yes")], until=17.0 + offset)
         self.expect_rendered(result, key="native-transfer-success", text="Inserted 2 rows.")
         self.assertEqual(mysql.query(target).splitlines(),
                          [*(f"{row}|from-default" for row in expected), "8|8.000000|keep|sentinel"])
@@ -374,8 +754,23 @@ class TcpTransferJourneys:
 
 
 def with_sql_transfer_journeys(suite, configs):
+    if "postgresql" in configs:
+        suite.test_detached_postgresql_truncate_insert_replaces_target_rows = (
+            lambda self: self.run_detached_postgresql_write_mode(
+                configs["postgresql"], "TruncateInsert", 1,
+            )
+        )
+        suite.test_detached_postgresql_drop_create_insert_replaces_target_structure_and_rows = (
+            lambda self: self.run_detached_postgresql_write_mode(
+                configs["postgresql"], "DropCreateInsert", 2,
+            )
+        )
+        suite.test_detached_postgresql_transfer_cancels_during_target_write = (
+            lambda self: self.run_detached_postgresql_cancel_during_write(configs["postgresql"])
+        )
     if {"mysql", "postgresql"} <= configs.keys():
         suite.test_postgresql_to_mysql_preserves_exact_reviewed_values = lambda self: self.run_sql_transfer_exact(configs)
+        suite.test_postgresql_navigator_transfer_preserves_exact_reviewed_values = lambda self: self.run_sql_transfer_exact(configs, navigator=True)
         suite.test_postgresql_to_mysql_review_refuses_collation_drift = lambda self: self.run_sql_transfer_rejects_stale_collation(configs)
         suite.test_postgresql_to_mysql_review_refuses_narrow_decimal = lambda self: self.run_sql_transfer_rejects_narrow(configs)
         suite.test_postgresql_to_mysql_review_refuses_nontransactional_table = lambda self: self.run_sql_transfer_rejects_nontransactional(configs)

@@ -81,6 +81,8 @@ peek 不消耗计划；claim 原子将 available 转为 executing 并建立活�
 
 持久化边界和 checkpoint 供 UI 在窗口/进程重开后显示，但 Core 不替 Transfer handler 验证目标数据库事实。异步恢复 verifier API 需要调用方提供新授权的只读资源；当前 Transfer 没有自动跨进程续跑能力。必须按代码中已保存的证据核验，不能仅凭“上一批没有 checkpoint”就认定未提交。通用 API 与约束见 [P5 详细设计](../platform/data-migration-jobs.md)。
 
+Native 独立数据传输窗口在提交目标表事务前，将驱动提供的回执追加到待完成的运行记录。追加使用现有历史文件锁，校验运行身份与已写入的回执；保存失败时尝试回滚当前数据事务。PostgreSQL 回执绑定目标数据库和 WAL 时间线，重开窗口后可通过重新验证的只读连接查询服务器事务状态。待完成记录可以显示逐个数据事务的状态，整次运行仍需核对其他写入边界和已提交表，随后才能重新审阅。
+
 ## 6. SQL 文件与取消
 
 `crates/datazen/src/migration/data_transfer/sql_file.rs` 负责 SQL 文件输出；SQL 文件目的地不建立目标数据库写会话，但仍需源读取与渲染能力。INSERT 字面量必须由目标 SQL 驱动声明的 `SqlLiteralDialect` 生成；无方言或值无法安全表示时停止生成，不能回退到默认转义。文件输出失败或取消不能标成完整产物；结果必须表达已输出部分和错误。

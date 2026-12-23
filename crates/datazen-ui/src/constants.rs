@@ -12,7 +12,8 @@ pub const NAVIGATOR_WIDTH_KEY: &str = "navigator-width";
 /// persisted through `Setting::Layout` like every other split.
 pub const QUERY_EDITOR_HEIGHT_KEY: &str = "query-editor-height";
 pub const QUERY_EDITOR_HEIGHT_DEFAULT: u32 = 320;
-pub const QUERY_EDITOR_HEIGHT_MIN: u32 = 120;
+/// Match the React query editor's minimum while leaving room for its results.
+pub const QUERY_EDITOR_HEIGHT_MIN: u32 = 100;
 pub const QUERY_EDITOR_HEIGHT_MAX: u32 = 900;
 pub const QUERY_SIDEBAR_WIDTH_KEY: &str = "query-sidebar-width";
 pub const QUERY_SIDEBAR_WIDTH_DEFAULT: u32 = 240;

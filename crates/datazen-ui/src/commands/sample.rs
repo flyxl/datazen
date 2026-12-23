@@ -40,7 +40,10 @@ pub struct SampleRequest {
 /// `seedSampleDb()` → `seed_sample_db` (no payload; idempotent, the
 /// answer is the db path).
 pub fn seed_sample_db_request() -> SampleRequest {
-    SampleRequest { method: SampleMethod::SeedSampleDb, value: json!({}) }
+    SampleRequest {
+        method: SampleMethod::SeedSampleDb,
+        value: json!({}),
+    }
 }
 
 #[cfg(test)]

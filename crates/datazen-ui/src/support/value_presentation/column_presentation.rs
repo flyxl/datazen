@@ -37,20 +37,20 @@
 use std::collections::BTreeMap;
 
 use crate::support::value_presentation::contracts::{
-    ColumnPresentationOverride, ColumnSource, ConfigValidationResult,
+    ColumnPresentationOverride, ColumnSource, ConfigValidationResult, PreparedPresentation,
     PresentationColumnContext, PresentationEnvironment, PresentationPrepareInput,
-    PresentationResult, PreparedPresentation, SemanticKind, VersionedPresentationConfig,
+    PresentationResult, SemanticKind, VersionedPresentationConfig,
+};
+use crate::support::value_presentation::presentation_plan::{
+    build_column_presentation_plans, build_presentation_column_context, column_override_key,
+    resolve_presentation_semantic_kind, BuildColumnPresentationPlansInput, PresentationPlanColumn,
+    ValuePresentationSnapshot,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
-use crate::support::value_presentation::presentation_plan::{
-    BuildColumnPresentationPlansInput, PresentationPlanColumn, ValuePresentationSnapshot,
-    build_column_presentation_plans, build_presentation_column_context, column_override_key,
-    resolve_presentation_semantic_kind,
+use crate::support::value_presentation::timestamp_config::{
+    validate_timestamp_options, TimestampOptions, TimestampOptionsValidation,
 };
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
-use crate::support::value_presentation::timestamp_config::{
-    TimestampOptions, TimestampOptionsValidation, validate_timestamp_options,
-};
 
 /// Pathed validation problem (same shape as T02's).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,8 +198,8 @@ pub fn validate_column_presentation_override(
 
     // The canonical override stores the validated options in their stored
     // JSON shape (byte-identical to React's canonical object).
-    let canonical_options = serde_json::to_value(options.expect("checked above"))
-        .expect("validated options serialize");
+    let canonical_options =
+        serde_json::to_value(options.expect("checked above")).expect("validated options serialize");
     ColumnPresentationOverrideValidation::Ok(ColumnPresentationOverride::Custom {
         renderer_id: renderer_id.expect("checked above"),
         options: canonical_options,
@@ -239,10 +239,12 @@ pub fn snapshot_without_column_override(
     if !snapshot.overrides.contains_key(&key) {
         return snapshot.clone();
     }
-    let mut overrides: BTreeMap<String, ColumnPresentationOverride> =
-        snapshot.overrides.clone();
+    let mut overrides: BTreeMap<String, ColumnPresentationOverride> = snapshot.overrides.clone();
     overrides.remove(&key);
-    ValuePresentationSnapshot { overrides, ..snapshot.clone() }
+    ValuePresentationSnapshot {
+        overrides,
+        ..snapshot.clone()
+    }
 }
 
 /// The PRD §3.2 anchor samples by semantic kind (only when the caller has
@@ -277,10 +279,22 @@ pub fn format_column_presentation_sample_value(value: &serde_json::Value) -> Str
 /// The panel preview result (the T07 preview shape).
 #[derive(Debug, PartialEq)]
 pub enum ColumnPresentationPreview {
-    Unavailable { sample: serde_json::Value },
-    Invalid { problems: Vec<ColumnPresentationOverrideProblem>, sample: serde_json::Value },
-    Text { text: String, interpretation: Option<String>, sample: serde_json::Value },
-    Unchanged { reason: Option<String>, sample: serde_json::Value },
+    Unavailable {
+        sample: serde_json::Value,
+    },
+    Invalid {
+        problems: Vec<ColumnPresentationOverrideProblem>,
+        sample: serde_json::Value,
+    },
+    Text {
+        text: String,
+        interpretation: Option<String>,
+        sample: serde_json::Value,
+    },
+    Unchanged {
+        reason: Option<String>,
+        sample: serde_json::Value,
+    },
 }
 
 fn map_presentation_result(
@@ -288,9 +302,14 @@ fn map_presentation_result(
     sample: serde_json::Value,
 ) -> ColumnPresentationPreview {
     match result {
-        PresentationResult::Text { text, interpretation } => {
-            ColumnPresentationPreview::Text { text, interpretation, sample }
-        }
+        PresentationResult::Text {
+            text,
+            interpretation,
+        } => ColumnPresentationPreview::Text {
+            text,
+            interpretation,
+            sample,
+        },
         PresentationResult::Unchanged { reason } => {
             ColumnPresentationPreview::Unchanged { reason, sample }
         }
@@ -321,15 +340,14 @@ pub fn compute_column_presentation_preview(
     let sample = input.sample_value.clone();
     match input.candidate {
         ColumnPresentationOverride::Inherit => {
-            let stripped = snapshot_without_column_override(
-                input.snapshot,
-                input.source,
-                input.column.name,
-            );
+            let stripped =
+                snapshot_without_column_override(input.snapshot, input.source, input.column.name);
             let plans = build_column_presentation_plans(
                 &BuildColumnPresentationPlansInput {
                     columns: vec![input.column],
-                    source: input.source.map(|source| source.with_column(input.column.name)),
+                    source: input
+                        .source
+                        .map(|source| source.with_column(input.column.name)),
                     snapshot: &stripped,
                 },
                 input.registry,
@@ -346,7 +364,10 @@ pub fn compute_column_presentation_preview(
             reason: Some("raw-override".to_string()),
             sample,
         },
-        ColumnPresentationOverride::Custom { renderer_id, options } => {
+        ColumnPresentationOverride::Custom {
+            renderer_id,
+            options,
+        } => {
             let Some(contribution) = input.registry.get(renderer_id) else {
                 return ColumnPresentationPreview::Unavailable { sample };
             };
@@ -366,23 +387,23 @@ pub fn compute_column_presentation_preview(
                     };
                 }
             };
-            let column_context: PresentationColumnContext<'_> =
-                build_presentation_column_context(
-                    &input.column,
-                    input.source.map(|source| source.with_column(input.column.name)),
-                );
+            let column_context: PresentationColumnContext<'_> = build_presentation_column_context(
+                &input.column,
+                input
+                    .source
+                    .map(|source| source.with_column(input.column.name)),
+            );
             let versioned = VersionedPresentationConfig {
                 config_version: contribution.config_version(),
                 config,
             };
-            let prepared: Box<dyn PreparedPresentation> = contribution.prepare(
-                &PresentationPrepareInput {
+            let prepared: Box<dyn PreparedPresentation> =
+                contribution.prepare(&PresentationPrepareInput {
                     config: &versioned,
                     column_override: Some(input.candidate),
                     column: column_context,
                     environment: input.environment,
-                },
-            );
+                });
             map_presentation_result(prepared.present(&sample), sample)
         }
     }

@@ -90,7 +90,9 @@ mod tests {
 
     /// `${n}` — an empty terminal tabstop (no `:default`).
     fn ends_with_terminal_tabstop(template: &str) -> bool {
-        let Some(open) = template.rfind("${") else { return false };
+        let Some(open) = template.rfind("${") else {
+            return false;
+        };
         let tail = &template[open..];
         tail.len() > 3
             && tail.starts_with("${")
@@ -103,11 +105,22 @@ mod tests {
         let all = builtin_sql_snippets();
         assert_eq!(all.len(), 7, "the React library has exactly seven entries");
         let prefixes: Vec<&str> = all.iter().map(|s| s.prefix.as_str()).collect();
-        assert_eq!(prefixes, ["sel*", "selc", "ins", "upd", "del", "join", "count"]);
+        assert_eq!(
+            prefixes,
+            ["sel*", "selc", "ins", "upd", "del", "join", "count"]
+        );
         let ids: Vec<&str> = all.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["select-all", "select-columns", "insert", "update", "delete", "join", "count"]
+            [
+                "select-all",
+                "select-columns",
+                "insert",
+                "update",
+                "delete",
+                "join",
+                "count"
+            ]
         );
         // One spot check per template body (the journey suite expands
         // `sel*` and `join`; the others are pinned by prefix+template).
@@ -115,7 +128,10 @@ mod tests {
             all[0].template,
             "SELECT *\nFROM ${1:table_name}\nWHERE ${2:condition};${3}"
         );
-        assert_eq!(all[1].template, "SELECT ${2:columns}\nFROM ${1:table_name};${3}");
+        assert_eq!(
+            all[1].template,
+            "SELECT ${2:columns}\nFROM ${1:table_name};${3}"
+        );
         assert_eq!(
             all[5].template,
             "JOIN ${1:table_name} ON ${1:table_name}.${2:id} = ${3:other_table}.${4:fk_id}${5}"
@@ -143,7 +159,11 @@ mod tests {
         let mut prefixes: Vec<&str> = all.iter().map(|s| s.prefix.as_str()).collect();
         prefixes.sort_unstable();
         prefixes.dedup();
-        assert_eq!(prefixes.len(), all.len(), "two builtins must not claim one prefix");
+        assert_eq!(
+            prefixes.len(),
+            all.len(),
+            "two builtins must not claim one prefix"
+        );
     }
 
     #[test]

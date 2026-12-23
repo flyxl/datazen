@@ -416,6 +416,9 @@ mod tests {
             .map(|definition| definition.id)
             .collect();
         for metadata_id in [
+            "list_databases",
+            "list_tables",
+            "get_table_schema",
             "list_catalog",
             "read_relation_columns",
             "read_relation_schema",

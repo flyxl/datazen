@@ -3,12 +3,20 @@
  * Uses restore_sql_file (decision 3+6 merged IPC) with `overridePath` to drive
  * the same streaming pipeline as the native-dialog entry.
  */
-import { expect, browser } from '@wdio/globals';
+import { $, expect, browser } from '@wdio/globals';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { dbSessionIdOf } from '../lib/sessionId.js';
-import { closeExtraWindows, openSeededPgConnectionWindow, withSafeModeOff } from '../helpers.js';
+import {
+  closeExtraWindows,
+  injectDialogCanceled,
+  injectDialogPath,
+  invokeBackend,
+  openSeededPgConnectionWindow,
+  resetDialogQueue,
+  withSafeModeOff,
+} from '../helpers.js';
 
 async function getConnectionConfigId(): Promise<string | null> {
   const conns = await browser.executeAsync((done: (r: unknown) => void) => {
@@ -43,6 +51,7 @@ describe('Execute SQL File (SF)', () => {
   const STAMP = Date.now().toString(36);
   const T1 = 'e2e_sf_ok_' + STAMP;
   const T2 = 'e2e_sf_err_' + STAMP;
+  const T3 = 'e2e_sf_workspace_' + STAMP;
 
   before(async () => {
     mainWindow = await browser.getWindowHandle();
@@ -72,6 +81,7 @@ describe('Execute SQL File (SF)', () => {
         await withSafeModeOff(async () => {
           await runQuery(dbSessionId, 'DROP TABLE IF EXISTS ' + T1);
           await runQuery(dbSessionId, 'DROP TABLE IF EXISTS ' + T2);
+          await runQuery(dbSessionId, 'DROP TABLE IF EXISTS ' + T3);
         });
         await browser.executeAsync((sid: string, done: (r: unknown) => void) => {
           (window as unknown as { __TAURI_INTERNALS__?: { invoke: Function } }).__TAURI_INTERNALS__
@@ -141,5 +151,131 @@ describe('Execute SQL File (SF)', () => {
     writeFileSync(file, stmts);
     const res = (await withSafeModeOff(() => invokeSqlFile(file))) as { __error?: string };
     expect(res.__error).toBeDefined();
+  });
+  it('opens the real database menu, cancels both prompts, and runs the selected SQL', async () => {
+    const connectionId = await getConnectionConfigId();
+    const saved = await invokeBackend<Array<{ id: string; database?: string }>>('get_connections');
+    const database = saved.find((connection) => connection.id === connectionId)?.database;
+    if (!database || !/^e2e_w\d+_\d+_[a-z0-9]+$/.test(database)) {
+      throw new Error('Workspace SQL file must target the isolated worker database');
+    }
+    const sql = join(dir, T3 + '.sql');
+    const invalid = join(dir, T3 + '-invalid.sql');
+    writeFileSync(sql, `CREATE TABLE public.${T3}(id INT); INSERT INTO public.${T3} VALUES (32);`);
+    writeFileSync(invalid, `INSERT INTO public.${T3}_missing VALUES (33);`);
+    const execute = '[data-testid="sql-file-execute"]';
+    const confirm = '[data-testid="confirm-dialog-ok"]';
+    const status = '[data-testid="sql-file-status"]';
+    const click = async (selector: string) => {
+      await $(selector).waitForDisplayed();
+      await browser.execute(
+        (target) => document.querySelector<HTMLElement>(target)?.click(),
+        selector,
+      );
+    };
+    const statusContains = async (text: string) =>
+      browser.waitUntil(() =>
+        browser.execute(
+          (selector, value) =>
+            document.querySelector(selector)?.textContent?.includes(value) ?? false,
+          status,
+          text,
+        ),
+      );
+    const absent = async () => {
+      const answer = (await runQuery(
+        dbSessionId,
+        `SELECT to_regclass('public.${T3}') IS NULL;`,
+      )) as {
+        data?: { results?: Array<{ rows?: unknown[][] }> };
+      };
+      expect(answer.data?.results?.[0]?.rows?.[0]?.[0]).toBe(true);
+    };
+    await withSafeModeOff(async () => {
+      await resetDialogQueue();
+      try {
+        const row = `[data-testid="schema-tree-node"][data-tree-node="db"][data-db-name="${database}"]`;
+        await $(row).waitForDisplayed();
+        await browser.execute((target) => {
+          const node = document.querySelector(target);
+          const rect = node?.getBoundingClientRect();
+          node?.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              button: 2,
+              clientX: rect?.left,
+              clientY: rect?.top,
+            }),
+          );
+        }, row);
+        await click('[data-testid="web-context-item-execute-sql-file"]');
+        await click(execute);
+        await $(confirm).waitForDisplayed();
+        const orderly = await browser.execute(
+          (runSelector, confirmSelector) => {
+            const run = document.querySelector(runSelector);
+            const ok = document.querySelector(confirmSelector);
+            const dialog = ok?.closest('[role="dialog"]');
+            const cancel = dialog?.querySelector('[data-testid="confirm-dialog-cancel"]');
+            if (!dialog || !cancel || !ok || !run?.closest('[role="dialog"]')) return false;
+            const box = dialog.getBoundingClientRect();
+            const left = cancel.getBoundingClientRect();
+            const right = ok.getBoundingClientRect();
+            return (
+              box.left >= 0 &&
+              box.right <= innerWidth &&
+              box.top >= 0 &&
+              box.bottom <= innerHeight &&
+              Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2 &&
+              left.left < right.left &&
+              Math.abs(left.top - right.top) < 1
+            );
+          },
+          execute,
+          confirm,
+        );
+        expect(orderly).toBe(true);
+        await browser.execute((selector) => {
+          document
+            .querySelector(selector)
+            ?.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+            );
+        }, confirm);
+        await $(execute).waitForEnabled();
+        await absent();
+
+        await injectDialogCanceled();
+        await click(execute);
+        await click(confirm);
+        await $(execute).waitForEnabled();
+        await absent();
+
+        await injectDialogPath(sql);
+        await click(execute);
+        await click(confirm);
+        await statusContains('SQL 文件执行成功');
+        await $(execute).waitForEnabled();
+
+        await injectDialogPath(invalid);
+        await click(execute);
+        await click(confirm);
+        await $(execute).waitForEnabled();
+        const answer = (await runQuery(dbSessionId, `SELECT id FROM public.${T3};`)) as {
+          data?: { results?: Array<{ rows?: unknown[][] }> };
+        };
+        expect(answer.data?.results?.[0]?.rows).toEqual([[32]]);
+      } finally {
+        await resetDialogQueue();
+        await browser.execute(() => {
+          document
+            .querySelector('[role="dialog"]')
+            ?.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+            );
+        });
+      }
+    });
   });
 });

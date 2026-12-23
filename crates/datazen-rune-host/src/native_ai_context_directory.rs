@@ -33,7 +33,7 @@ fn prepare_at_verified_root(root: &File) -> Option<File> {
         && meta.uid() == rustix::process::geteuid().as_raw()
         && meta.mode() & 0o7777 == 0o700
         && meta.dev() == root.metadata().ok()?.dev())
-        .then_some(directory)
+    .then_some(directory)
 }
 
 #[cfg(test)]
@@ -50,7 +50,10 @@ mod tests {
         assert_eq!(opened.mode() & 0o7777, 0o700);
         assert_eq!(std::fs::read_dir(profile.path()).unwrap().count(), 1);
         let reopened = prepare_at_verified_root(&root).unwrap().metadata().unwrap();
-        assert_eq!((opened.dev(), opened.ino()), (reopened.dev(), reopened.ino()));
+        assert_eq!(
+            (opened.dev(), opened.ino()),
+            (reopened.dev(), reopened.ino())
+        );
     }
 
     #[test]
@@ -84,7 +87,11 @@ mod anchor_tests {
     #[test]
     fn refuses_a_replaced_store_without_preparing_context() {
         let scratch = tempfile::tempdir().unwrap();
-        let root = scratch.path().canonicalize().unwrap().join("datazen-native");
+        let root = scratch
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("datazen-native");
         fs::create_dir(&root).unwrap();
         let store = root.join("connections.json");
         let write_store = |p: &std::path::Path| {
@@ -97,7 +104,8 @@ mod anchor_tests {
             override_present: false,
             xdg_data_home: root.parent().map(std::path::Path::as_os_str),
             home: None,
-        }).unwrap();
+        })
+        .unwrap();
         let replacement = root.join("new.json");
         write_store(&replacement);
         fs::rename(&replacement, &store).unwrap();

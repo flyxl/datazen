@@ -105,10 +105,7 @@ pub fn statements_to_preview_text(
 
 /// React `buildClientSqlPreview`: the no-wire fallback — one comment
 /// line per selected, allowed, non-unchanged row of every matched table.
-pub fn build_client_sql_preview(
-    tables: &[DataSyncTableResult],
-    options: &SyncOptions,
-) -> String {
+pub fn build_client_sql_preview(tables: &[DataSyncTableResult], options: &SyncOptions) -> String {
     let mut lines: Vec<String> = Vec::new();
     for table in tables {
         if table.status != crate::views::DataSyncMappingStatus::Matched {

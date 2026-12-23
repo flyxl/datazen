@@ -162,20 +162,14 @@ impl<'a, S: 'static> DataSyncEndpointStep<'a, S> {
 
     /// The binding that writes the profile-name edits into the host's
     /// `TextEdit` (the `TextField::on_edit` accessor).
-    pub fn on_profile_name_edit(
-        mut self,
-        f: impl Fn(&mut S) -> &mut TextEdit + 'static,
-    ) -> Self {
+    pub fn on_profile_name_edit(mut self, f: impl Fn(&mut S) -> &mut TextEdit + 'static) -> Self {
         self.on_profile_name_edit = Some(Rc::new(f));
         self
     }
 
     /// React `onProfileNameChange(name)`: fired per change, with the host
     /// reading the same `TextEdit` the edit just wrote.
-    pub fn on_profile_name_change(
-        mut self,
-        f: impl Fn(&mut S, &mut Tx) + 'static,
-    ) -> Self {
+    pub fn on_profile_name_change(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_profile_name_change = Some(Rc::new(f));
         self
     }
@@ -342,9 +336,8 @@ impl<'a, S: 'static> DataSyncEndpointStep<'a, S> {
     /// host passed no reference (the field renders disabled over it).
     fn name_edit(&self) -> &'a TextEdit {
         static EMPTY: std::sync::OnceLock<TextEdit> = std::sync::OnceLock::new();
-        self.profile_name_edit.unwrap_or_else(|| {
-            EMPTY.get_or_init(|| TextEdit::new(String::new()))
-        })
+        self.profile_name_edit
+            .unwrap_or_else(|| EMPTY.get_or_init(|| TextEdit::new(String::new())))
     }
 
     /// The load label: React's `label.min-w-48 text-xs text-fg-muted` with
@@ -355,7 +348,11 @@ impl<'a, S: 'static> DataSyncEndpointStep<'a, S> {
         let current = self.vm.selected_profile_id.as_str();
         let mut select = Select::new("data-sync-profile-select", &labels)
             .values(&ids)
-            .current(if current.is_empty() { None } else { Some(current) })
+            .current(if current.is_empty() {
+                None
+            } else {
+                Some(current)
+            })
             .placeholder(t("sync.profile.select"))
             .label(t("sync.profile.load"))
             .open(self.select_open);

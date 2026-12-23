@@ -155,6 +155,7 @@ export function WidgetEditorDrawer({
           <label className="block space-y-1">
             <span className="text-xs text-fg-muted">{t('dashboard.widgetTitle')}</span>
             <Input
+              data-testid="widget-editor-title-field"
               value={draft.title}
               onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
               placeholder={t('dashboard.widgetTitlePlaceholder')}
@@ -219,6 +220,7 @@ export function WidgetEditorDrawer({
           <label className="block space-y-1">
             <span className="text-xs text-fg-muted">{t('dashboard.refreshMode')}</span>
             <Select
+              data-testid="widget-editor-refresh-mode"
               value={
                 forceCustomRefresh
                   ? 'custom'
@@ -260,6 +262,7 @@ export function WidgetEditorDrawer({
                 <span className="text-xs text-fg-muted">{t('dashboard.refreshInterval')}</span>
                 <div className="flex items-center gap-2">
                   <Input
+                    data-testid="widget-editor-refresh-interval-value"
                     type="number"
                     min={1}
                     className="w-24"
@@ -277,6 +280,7 @@ export function WidgetEditorDrawer({
                     }}
                   />
                   <Select
+                    data-testid="widget-editor-refresh-interval-unit"
                     className="w-28"
                     value={secToUnitAndValue(draft.refresh.refreshSec ?? MIN_REFRESH_SEC).unit}
                     onChange={(unit) => {
@@ -324,6 +328,7 @@ export function WidgetEditorDrawer({
 
           <label className="flex items-center gap-2 text-xs text-fg">
             <input
+              data-testid="widget-editor-enabled"
               type="checkbox"
               checked={draft.enabled}
               onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))}
@@ -335,6 +340,7 @@ export function WidgetEditorDrawer({
           <label className="block space-y-1">
             <span className="text-xs text-fg-muted">{t('dashboard.defaultView')}</span>
             <Select
+              data-testid="widget-editor-view-mode"
               value={draft.viewMode}
               onChange={(v) =>
                 setDraft((d) => ({ ...d, viewMode: v as DashboardWidget['viewMode'] }))
@@ -351,6 +357,7 @@ export function WidgetEditorDrawer({
               <label className="block space-y-1">
                 <span className="text-xs text-fg-muted">{t('dashboard.chartType')}</span>
                 <Select
+                  data-testid="widget-editor-chart-type"
                   value={draft.chartConfig.chartType}
                   onChange={(v) =>
                     setDraft((d) => ({
@@ -368,6 +375,7 @@ export function WidgetEditorDrawer({
               <label className="block space-y-1">
                 <span className="text-xs text-fg-muted">{t('dashboard.yAxis')}</span>
                 <Input
+                  data-testid="widget-editor-y-axes"
                   value={draft.chartConfig.yAxes.join(', ')}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -390,6 +398,7 @@ export function WidgetEditorDrawer({
           <div className="space-y-3 rounded-md border border-edge p-3">
             <label className="flex items-center gap-2 text-xs text-fg">
               <input
+                data-testid="widget-editor-alert-enabled"
                 type="checkbox"
                 checked={!!draft.alert}
                 onChange={(e) =>
@@ -408,6 +417,7 @@ export function WidgetEditorDrawer({
                 <label className="block space-y-1">
                   <span className="text-xs text-fg-muted">{t('dashboard.alertColumn')}</span>
                   <Input
+                    data-testid="widget-editor-alert-column"
                     value={draft.alert.metric.column}
                     onChange={(e) =>
                       setDraft((d) => ({
@@ -425,6 +435,7 @@ export function WidgetEditorDrawer({
                 <label className="block space-y-1">
                   <span className="text-xs text-fg-muted">{t('dashboard.alertOperator')}</span>
                   <Select
+                    data-testid="widget-editor-alert-operator"
                     value={draft.alert.op}
                     onChange={(v) =>
                       setDraft((d) => ({
@@ -439,6 +450,7 @@ export function WidgetEditorDrawer({
                 <label className="block space-y-1">
                   <span className="text-xs text-fg-muted">{t('dashboard.alertThreshold')}</span>
                   <Input
+                    data-testid="widget-editor-alert-threshold"
                     type="number"
                     value={draft.alert.threshold}
                     onChange={(e) =>

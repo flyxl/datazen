@@ -64,9 +64,7 @@ pub fn unique_column_sets(relation: &EditorRelationMetadata) -> Vec<Vec<String>>
 /// Copy the declared foreign keys into prediction input. Ground truth is never
 /// re-derived, so the fields are carried verbatim.
 #[allow(dead_code)] // T081 forthcoming consumer: the SQL-editor prediction layer (not landed yet).
-pub fn declared_foreign_keys(
-    relation: &EditorRelationMetadata,
-) -> Vec<DeclaredForeignKey> {
+pub fn declared_foreign_keys(relation: &EditorRelationMetadata) -> Vec<DeclaredForeignKey> {
     relation
         .foreign_keys
         .iter()

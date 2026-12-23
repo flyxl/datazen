@@ -95,10 +95,19 @@ pub struct ArtifactRefs {
 #[allow(dead_code)] // local VM; remove with the shared query-result VM.
 #[derive(Clone, Debug, PartialEq)]
 pub enum QueryEvent {
-    ExecutionStarted { execution_id: String },
-    StatementSnapshot { index: u64, result: StatementSnapshot },
-    PublishedArtifacts { artifacts: ArtifactRefs },
-    Done { total_time_ms: i64 },
+    ExecutionStarted {
+        execution_id: String,
+    },
+    StatementSnapshot {
+        index: u64,
+        result: StatementSnapshot,
+    },
+    PublishedArtifacts {
+        artifacts: ArtifactRefs,
+    },
+    Done {
+        total_time_ms: i64,
+    },
 }
 
 /// Work the host performs to drive a query run.
@@ -110,7 +119,9 @@ pub enum QueryEffect {
         target: ExecutionTarget,
         owner: OwnerRef,
     },
-    Execute { call: CommandCall },
+    Execute {
+        call: CommandCall,
+    },
     CreateProjection {
         receipt: ExecutionReceipt,
         handle: Option<SessionHandle>,
@@ -306,10 +317,9 @@ impl QueryRun {
                     self.recover_step()
                 }
             }
-            (
-                QueryPhase::AwaitRefresh,
-                QueryInput::Refreshed { total_time_ms },
-            ) => self.settle(total_time_ms),
+            (QueryPhase::AwaitRefresh, QueryInput::Refreshed { total_time_ms }) => {
+                self.settle(total_time_ms)
+            }
             _ => QueryStep {
                 effects: Vec::new(),
                 events: Vec::new(),
@@ -328,10 +338,7 @@ impl QueryRun {
 
     /// Build `statementSnapshot` events for changed results, in index order.
     fn publish_snapshots(&mut self, writable_binding: &Option<RuntimeResultBinding>) -> QueryStep {
-        let provenance = self
-            .view
-            .as_ref()
-            .and_then(|view| view.provenance.clone());
+        let provenance = self.view.as_ref().and_then(|view| view.provenance.clone());
         let snapshots = statement_snapshots(&self.chunks, provenance.is_some(), writable_binding);
         let mut events = Vec::new();
         for (index, result) in snapshots {
@@ -407,10 +414,7 @@ pub fn query_command_call(request: &QueryRequest) -> CommandCall {
         fields.push(format!("\"params\":{{{}}}", body.join(",")));
     }
     if request.settings.limit_select_results && request.settings.query_result_limit > 0 {
-        fields.push(format!(
-            "\"limit\":{}",
-            request.settings.query_result_limit
-        ));
+        fields.push(format!("\"limit\":{}", request.settings.query_result_limit));
     }
     if let Some(database) = request.database.as_deref().filter(|v| !v.is_empty()) {
         fields.push(format!("\"database\":{}", json_string(database)));
@@ -481,9 +485,7 @@ pub fn statement_snapshots(
             .map(|(_, statement)| statement);
         let Some(statement) = statement else { continue };
         let kind = output.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-        if chunk.source.is_some()
-            && (kind == "statementMetadata" || statement.source.is_none())
-        {
+        if chunk.source.is_some() && (kind == "statementMetadata" || statement.source.is_none()) {
             statement.source = chunk.source.clone();
         }
         if kind == "rows" {

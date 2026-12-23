@@ -85,17 +85,26 @@ impl TableFilterToolbarVm {
 #[allow(dead_code)] // host port; remove when the table-panel host lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableFilterAction {
-    ToggleFilterPanel { open: bool },
-    AddDefaultFilter { column: String },
+    ToggleFilterPanel {
+        open: bool,
+    },
+    AddDefaultFilter {
+        column: String,
+    },
     ClearFilters,
-    ApplyQuickFilter { text: String },
+    ApplyQuickFilter {
+        text: String,
+    },
     /// React's onChange clears the error while the user corrects the text.
     ClearQuickFilterError,
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, TableFilterAction) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: TableFilterAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: TableFilterAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -142,19 +151,34 @@ pub fn build<S: 'static>(
     let toggle = manual_toggle(vm, dark, move |s: &mut S| {
         if let Some(callback) = &toggle_action {
             callback(s, TableFilterAction::ToggleFilterPanel { open });
-            if seed { callback(s, TableFilterAction::AddDefaultFilter { column: column.clone() }); }
+            if seed {
+                callback(
+                    s,
+                    TableFilterAction::AddDefaultFilter {
+                        column: column.clone(),
+                    },
+                );
+            }
         }
     });
     bar = bar.child(toggle);
 
     if vm.has_named_view {
-        bar = bar.child(row().key(NAMED_VIEW_KEY).h(28.0).center_y().child(
-            text(t("filter.filter")).font(k.ty.text_xsmall).color(k.c.text_muted),
-        ));
+        bar = bar.child(
+            row().key(NAMED_VIEW_KEY).h(28.0).center_y().child(
+                text(t("filter.filter"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            ),
+        );
     }
-    bar = bar.child(row().key(NL_INPUT_KEY).h(28.0).center_y().child(
-        icon(&ICON_FILTER, 12.0).color(k.c.text_muted),
-    ));
+    bar = bar.child(
+        row()
+            .key(NL_INPUT_KEY)
+            .h(28.0)
+            .center_y()
+            .child(icon(&ICON_FILTER, 12.0).color(k.c.text_muted)),
+    );
 
     // Quick filter: bound to the host TextEdit; Enter applies, an empty input
     // clears, and typing clears the host-owned error on the next frame.
@@ -179,7 +203,9 @@ pub fn build<S: 'static>(
     let submit_action = if quick_filter.text.trim().is_empty() {
         TableFilterAction::ClearFilters
     } else {
-        TableFilterAction::ApplyQuickFilter { text: quick_filter.text.clone() }
+        TableFilterAction::ApplyQuickFilter {
+            text: quick_filter.text.clone(),
+        }
     };
     let submit_cb = on_action.clone();
     field = field.on_submit(move |s: &mut S, _tx: &mut Tx| {
@@ -200,12 +226,24 @@ pub fn build<S: 'static>(
             && !event.mods.shift;
         if plain_tab && !blur_text.trim().is_empty() {
             if let Some(callback) = &blur_action {
-                callback(s, TableFilterAction::ApplyQuickFilter { text: blur_text.clone() });
+                callback(
+                    s,
+                    TableFilterAction::ApplyQuickFilter {
+                        text: blur_text.clone(),
+                    },
+                );
             }
         }
         false
     });
-    bar = bar.child(row().key("table-filter-quick-wrap").w_full().min_w(0.0).grow(1.0).child(field.build(dark)));
+    bar = bar.child(
+        row()
+            .key("table-filter-quick-wrap")
+            .w_full()
+            .min_w(0.0)
+            .grow(1.0)
+            .child(field.build(dark)),
+    );
 
     if let Some(trailing) = trailing {
         bar = bar.child(row().key(TRAILING_KEY).gap(2.0).center_y().child(trailing));
@@ -220,18 +258,41 @@ pub fn build<S: 'static>(
 
 /// Manual filter entry shared by the table toolbar and the scoped live SQLite surface.
 pub(crate) fn manual_toggle<S: 'static>(
-    vm: &TableFilterToolbarVm, dark: bool, action: impl Fn(&mut S) + Clone + 'static,
+    vm: &TableFilterToolbarVm,
+    dark: bool,
+    action: impl Fn(&mut S) + Clone + 'static,
 ) -> El {
     let k = kit(dark);
-    let toggle = row().key(TOGGLE_KEY).role("button").w(28.0).h(28.0).center().radius(4.0)
-        .expanded(vm.filter_panel_open).focusable(!vm.loading).focus_highlight(k.c.hover)
-        .help(t("filter.filter")).label(t("filter.filter"))
-        .fill(if vm.filter_panel_open { k.c.layer_02 } else { k.c.surface_base })
-        .child(icon(&ICON_FILTER, 14.0)
-            .color(if vm.filter_active() { k.c.text_accent } else { k.c.text_muted }));
-    if vm.loading { return toggle.disabled(true); }
-    crate::ui::dialog::focused_enter(toggle.on_press(action.clone()), TOGGLE_KEY.into(),
-        move |s, _| action(s))
+    let toggle = row()
+        .key(TOGGLE_KEY)
+        .role("button")
+        .w(28.0)
+        .h(28.0)
+        .center()
+        .radius(4.0)
+        .expanded(vm.filter_panel_open)
+        .focusable(!vm.loading)
+        .focus_highlight(k.c.hover)
+        .help(t("filter.filter"))
+        .label(t("filter.filter"))
+        .fill(if vm.filter_panel_open {
+            k.c.layer_02
+        } else {
+            k.c.surface_base
+        })
+        .child(icon(&ICON_FILTER, 14.0).color(if vm.filter_active() {
+            k.c.text_accent
+        } else {
+            k.c.text_muted
+        }));
+    if vm.loading {
+        return toggle.disabled(true);
+    }
+    crate::ui::dialog::focused_enter(
+        toggle.on_press(action.clone()),
+        TOGGLE_KEY.into(),
+        move |s, _| action(s),
+    )
 }
 
 fn error_strip(error: &str, _k: &Kit, dark: bool) -> El {
@@ -244,5 +305,9 @@ fn error_strip(error: &str, _k: &Kit, dark: bool) -> El {
         .px(8.0)
         .py(4.0)
         .fill(k.c.layer_02)
-        .child(text(error.to_owned()).font(k.ty.text_xsmall).color(k.c.text_accent))
+        .child(
+            text(error.to_owned())
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_accent),
+        )
 }

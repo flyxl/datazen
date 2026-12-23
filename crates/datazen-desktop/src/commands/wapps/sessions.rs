@@ -43,6 +43,20 @@ fn instances() -> std::sync::MutexGuard<'static, HashMap<String, Arc<Instance>>>
 fn lost() -> CommandError {
     CommandError::Validation("SessionLost: Wapp instance/session ended or expired".into())
 }
+fn session_approval_message(
+    wapp: &str,
+    connection: &str,
+    database: &str,
+    schema: Option<&str>,
+) -> String {
+    let schema = schema
+        .map(str::trim)
+        .filter(|schema| !schema.is_empty())
+        .unwrap_or("default");
+    format!(
+        "{wapp} requests a dedicated session on {connection} / {database} / schema {schema}. It can run SQL and retain session state until closed or expired. Allow this session?"
+    )
+}
 fn internal(error: impl std::fmt::Display) -> CommandError {
     CommandError::Validation(error.to_string())
 }
@@ -313,7 +327,23 @@ pub(crate) async fn session_action(
                     "TargetRequired: PostgreSQL Wapp sessions require an explicit schema".into(),
                 ));
             }
-            if !super::super::dialog::confirm_message(app, "Allow Wapp database session?", &format!("{} requests a dedicated session on {} / {}. It can run SQL and retain session state until closed or expired. Allow this session?", instance.wapp, connection_id, database)).await? { return Err(CommandError::Validation("Wapp session was not approved".into())); }
+            let approval_message = session_approval_message(
+                &instance.wapp,
+                &connection_id,
+                &database,
+                schema.as_deref(),
+            );
+            if !super::super::dialog::confirm_message(
+                app,
+                "Allow Wapp database session?",
+                &approval_message,
+            )
+            .await?
+            {
+                return Err(CommandError::Validation(
+                    "Wapp session was not approved".into(),
+                ));
+            }
             instance.check()?;
             enabled(state, &instance.wapp)?;
             let mut namespace = NamespaceTarget::database(database);

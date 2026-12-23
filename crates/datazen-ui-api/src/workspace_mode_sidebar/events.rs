@@ -3,11 +3,17 @@ use crate::WorkspaceMode;
 
 pub fn dispatch_nav_action(id: NavButtonId) -> Option<NavAction> {
     match id {
-        NavButtonId::Databases => Some(NavAction::SetWorkspaceMode(super::types::WorkspaceMode::Connections)),
+        NavButtonId::Databases => Some(NavAction::SetWorkspaceMode(
+            super::types::WorkspaceMode::Connections,
+        )),
         NavButtonId::Workflow => Some(NavAction::OpenWorkflow),
         NavButtonId::Dashboard => Some(NavAction::OpenDashboard),
-        NavButtonId::WorkspacePages => Some(NavAction::SetWorkspaceMode(super::types::WorkspaceMode::Workspace)),
-        NavButtonId::Extensions => Some(NavAction::SetWorkspaceMode(super::types::WorkspaceMode::Extension)),
+        NavButtonId::WorkspacePages => Some(NavAction::SetWorkspaceMode(
+            super::types::WorkspaceMode::Workspace,
+        )),
+        NavButtonId::Extensions => Some(NavAction::SetWorkspaceMode(
+            super::types::WorkspaceMode::Extension,
+        )),
         NavButtonId::Settings => Some(NavAction::OpenSettings),
         NavButtonId::SidebarToggle => Some(NavAction::ToggleSidebar),
         NavButtonId::Update => None,

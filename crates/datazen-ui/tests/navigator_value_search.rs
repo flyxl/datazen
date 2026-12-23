@@ -56,6 +56,12 @@ impl DesktopAdapter for SearchAdapter {
             server_status: false,
             process_list: false,
             terminate_process: false,
+            privileges: false,
+            grant_options: Vec::new(),
+            revoke_table_privilege: false,
+            drop_privilege_role: false,
+            document_reads: false,
+            document_writes: false,
         })
     }
 

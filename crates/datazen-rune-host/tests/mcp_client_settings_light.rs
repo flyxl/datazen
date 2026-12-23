@@ -9,8 +9,13 @@ fn runtime(data: &Path, width: f32) -> Runtime<AppState> {
     let repository = FileConnectionRepository::open(&data.join("connections.json")).unwrap();
     let adapter = LiveAdapter::with_data_dir(Arc::new(repository), data);
     let mut rt = Runtime::new(
-        start_shared_app_state(Some(Box::new(adapter))), view, (width, 900.0),
-        Env { system_dark: false, scale: 1.0 },
+        start_shared_app_state(Some(Box::new(adapter))),
+        view,
+        (width, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
     );
     rt.poll = Some(app_poll);
     rt.frame(0.0);
@@ -19,7 +24,9 @@ fn runtime(data: &Path, width: f32) -> Runtime<AppState> {
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.settle_all();
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}: missing live hit"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key}: missing live hit"));
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x, y);
@@ -47,12 +54,19 @@ fn light_settings_projects_names_only_and_drops_stale_content_on_invalid_reload(
         let elements = rt.elements();
         for (key, label) in [("fixture", "Offline fixture"), ("other", "Second fixture")] {
             let key = format!("mcp-client-inventory-row-{key}");
-            let row = elements.iter().find(|node| !node.exiting && node.key.as_deref() == Some(key.as_str())).unwrap();
+            let row = elements
+                .iter()
+                .find(|node| !node.exiting && node.key.as_deref() == Some(key.as_str()))
+                .unwrap();
             assert_eq!(row.text.as_deref(), Some(label));
             assert!(!row.focusable);
         }
-        assert!(elements.iter().any(|node| node.key.as_deref() == Some("mcp-client-readonly-status")));
-        assert!(!elements.iter().filter_map(|node| node.text.as_deref())
+        assert!(elements
+            .iter()
+            .any(|node| node.key.as_deref() == Some("mcp-client-readonly-status")));
+        assert!(!elements
+            .iter()
+            .filter_map(|node| node.text.as_deref())
             .any(|text| text.contains("sentinel") || text.contains("DO-NOT-RUN")));
         assert_eq!(fs::read(&path).unwrap(), FIXTURE);
 
@@ -61,14 +75,24 @@ fn light_settings_projects_names_only_and_drops_stale_content_on_invalid_reload(
         press(&mut rt, "settings-nav-general");
         press(&mut rt, "settings-nav-mcpClient");
         let current = rt.elements();
-        assert!(current.iter().any(|node| !node.exiting && node.key.as_deref() == Some("mcp-client-inventory-unavailable")));
-        assert!(!current.iter().any(|node| !node.exiting && node.text.as_deref() == Some("Offline fixture")));
+        assert!(current
+            .iter()
+            .any(|node| !node.exiting
+                && node.key.as_deref() == Some("mcp-client-inventory-unavailable")));
+        assert!(!current
+            .iter()
+            .any(|node| !node.exiting && node.text.as_deref() == Some("Offline fixture")));
         assert_eq!(fs::read(&path).unwrap(), duplicate);
 
         fs::write(&path, b"{}").unwrap();
         press(&mut rt, "settings-nav-general");
         press(&mut rt, "settings-nav-mcpClient");
-        assert!(rt.elements().iter().any(|node| !node.exiting && node.key.as_deref() == Some("mcp-client-inventory-empty")));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|node| !node.exiting
+                    && node.key.as_deref() == Some("mcp-client-inventory-empty"))
+        );
         assert_eq!(fs::read(&path).unwrap(), b"{}");
     }
 }

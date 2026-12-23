@@ -151,7 +151,10 @@ impl WappIcon {
     pub fn new(wapp_id: Option<&str>, icon: Option<&str>) -> Self {
         Self {
             key: "wapp-icon".to_owned(),
-            target_id: wapp_id.filter(|id| !id.is_empty()).unwrap_or_default().to_owned(),
+            target_id: wapp_id
+                .filter(|id| !id.is_empty())
+                .unwrap_or_default()
+                .to_owned(),
             icon: icon.filter(|icon| !icon.is_empty()).map(str::to_owned),
             size_pt: 16.0,
             broken: false,
@@ -197,7 +200,9 @@ impl WappIcon {
         match self.icon.as_deref() {
             None => WappIconKind::Fallback,
             Some(_) if self.broken => WappIconKind::Fallback,
-            Some(icon) => WappIconKind::Picture { src: build_icon_src(&self.target_id, icon) },
+            Some(icon) => WappIconKind::Picture {
+                src: build_icon_src(&self.target_id, icon),
+            },
         }
     }
 

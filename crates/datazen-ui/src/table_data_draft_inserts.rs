@@ -221,11 +221,7 @@ pub fn with_draft_rows_from_copy(ts: &mut TableState, rows: &[DraftRowCopy]) -> 
 
 /// Copy a draft into a new one (`withDuplicatedDraft`); the copy is appended
 /// at the end of the order. A missing source draft is a no-op (`false`).
-pub fn with_duplicated_draft(
-    ts: &mut TableState,
-    draft_id: &str,
-    new_draft_id: &str,
-) -> bool {
+pub fn with_duplicated_draft(ts: &mut TableState, draft_id: &str, new_draft_id: &str) -> bool {
     let Some(draft) = ts.draft_inserts.get(draft_id) else {
         return false;
     };

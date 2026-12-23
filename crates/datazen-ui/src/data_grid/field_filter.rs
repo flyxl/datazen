@@ -1,14 +1,14 @@
 //! Per-tab, fetch-free Field Filter for the real SQLite Table Data panel.
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::{Align, El, Side, TextEdit, Tx, col, text};
+use rune::{col, text, Align, El, Side, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant};
 
 use crate::{
-    AppState,
     i18n::t,
     ui::kit::kit,
     views::table_column_filter::{self as ui, FilterColumn, TableColumnFilterAction as Action},
+    AppState,
 };
 
 use super::freeze::Owner;
@@ -23,13 +23,20 @@ struct Lease {
 impl Lease {
     fn current(state: &AppState) -> Option<Self> {
         let owner = Owner::active_read_grid(state)?;
-        if state.connect_loading.is_some() || state.table_loading.is_some()
-            || state.commit_loading.is_some() || state.grid.is_editing()
-            || state.active_cell_preview().is_some() || state.grid.cols == 0
+        if state.connect_loading.is_some()
+            || state.table_loading.is_some()
+            || state.commit_loading.is_some()
+            || state.grid.is_editing()
+            || state.active_cell_preview().is_some()
+            || state.grid.cols == 0
         {
             return None;
         }
-        Some(Self { tab: owner.tab, session: owner.session, read: state.read_generation })
+        Some(Self {
+            tab: owner.tab,
+            session: owner.session,
+            read: state.read_generation,
+        })
     }
 }
 
@@ -56,14 +63,18 @@ pub(crate) struct TableFieldFilter {
 impl Default for TableFieldFilter {
     fn default() -> Self {
         Self {
-            tabs: BTreeMap::new(), popup: None, nonce: 0,
+            tabs: BTreeMap::new(),
+            popup: None,
+            nonce: 0,
             search: TextEdit::new(String::new()),
         }
     }
 }
 
 impl TableFieldFilter {
-    pub(super) fn has_popup(&self) -> bool { self.popup.is_some() }
+    pub(super) fn has_popup(&self) -> bool {
+        self.popup.is_some()
+    }
 
     pub(crate) fn dismiss(&mut self) {
         if self.popup.take().is_some() {
@@ -85,10 +96,15 @@ impl TableFieldFilter {
 }
 
 fn choice<'a>(state: &'a AppState, owner: &Owner<'_>) -> Option<&'a Choice> {
-    state.table_field_filter.tabs.get(&owner.tab).filter(|choice| {
-        choice.session == owner.session && choice.connection == owner.connection
-            && choice.table == owner.table
-    })
+    state
+        .table_field_filter
+        .tabs
+        .get(&owner.tab)
+        .filter(|choice| {
+            choice.session == owner.session
+                && choice.connection == owner.connection
+                && choice.table == owner.table
+        })
 }
 
 pub(crate) fn restore_after_read(state: &mut AppState) {
@@ -106,7 +122,9 @@ fn change(state: &mut AppState, lease: Lease, names: Option<Vec<String>>) {
 }
 
 pub(super) fn set_visible_columns(state: &mut AppState, names: Option<Vec<String>>) {
-    let Some(owner) = Owner::active_read_grid(state) else { return; };
+    let Some(owner) = Owner::active_read_grid(state) else {
+        return;
+    };
     let tab = owner.tab;
     if let Some(visible) = names {
         let choice = Choice {
@@ -155,27 +173,37 @@ fn toggle(state: &mut AppState, lease: Lease, tx: &mut Tx) {
         state.table_freeze.dismiss();
         let filter = &mut state.table_field_filter;
         filter.nonce = filter.nonce.wrapping_add(1);
-        filter.popup = Some(Popup { lease, nonce: filter.nonce });
+        filter.popup = Some(Popup {
+            lease,
+            nonce: filter.nonce,
+        });
         tx.instant();
         tx.focus(ui::SEARCH_KEY, tx.by_keys());
     }
 }
 
 fn on_action(state: &mut AppState, nonce: u64, action: Action) {
-    let Some(popup) = current_popup(state).filter(|popup| popup.nonce == nonce) else { return; };
+    let Some(popup) = current_popup(state).filter(|popup| popup.nonce == nonce) else {
+        return;
+    };
     match action {
         Action::ToggleColumn { name, .. } => {
-            let Some(raw) = state.grid.column_index(&name) else { return; };
+            let Some(raw) = state.grid.column_index(&name) else {
+                return;
+            };
             let mut displayed = (0..state.grid.displayed_count())
-                .filter_map(|at| state.grid.displayed_raw(at)).collect::<Vec<_>>();
+                .filter_map(|at| state.grid.displayed_raw(at))
+                .collect::<Vec<_>>();
             if let Some(index) = displayed.iter().position(|&current| current == raw) {
                 displayed.remove(index);
             } else {
                 displayed.push(raw);
             }
             let visible = (displayed.len() != state.grid.cols as usize).then(|| {
-                displayed.into_iter()
-                    .filter_map(|raw| state.grid.column_name(raw).map(str::to_owned)).collect()
+                displayed
+                    .into_iter()
+                    .filter_map(|raw| state.grid.column_name(raw).map(str::to_owned))
+                    .collect()
             });
             change(state, popup.lease, visible);
         }
@@ -191,21 +219,28 @@ fn on_action(state: &mut AppState, nonce: u64, action: Action) {
 
 fn vm(state: &AppState) -> ui::TableColumnFilterVm {
     let grid = &state.grid;
-    let columns = (0..grid.cols).filter_map(|raw| {
-        let name = grid.column_name(raw)?;
-        Some(FilterColumn {
-            name: name.to_owned(),
-            data_type: grid.column_type(raw).unwrap_or_default().to_owned(),
-            is_primary_key: grid.is_primary_key(name),
+    let columns = (0..grid.cols)
+        .filter_map(|raw| {
+            let name = grid.column_name(raw)?;
+            Some(FilterColumn {
+                name: name.to_owned(),
+                data_type: grid.column_type(raw).unwrap_or_default().to_owned(),
+                is_primary_key: grid.is_primary_key(name),
+            })
         })
-    }).collect();
+        .collect();
     let visible_columns = grid.is_projected().then(|| {
-        (0..grid.displayed_count()).filter_map(|at| {
-            grid.displayed_raw(at).and_then(|raw| grid.column_name(raw)).map(str::to_owned)
-        }).collect()
+        (0..grid.displayed_count())
+            .filter_map(|at| {
+                grid.displayed_raw(at)
+                    .and_then(|raw| grid.column_name(raw))
+                    .map(str::to_owned)
+            })
+            .collect()
     });
     ui::TableColumnFilterVm {
-        columns, visible_columns,
+        columns,
+        visible_columns,
         disabled: Lease::current(state).is_none(),
         open: current_popup(state).is_some(),
         search_query: state.table_field_filter.search.clone(),
@@ -228,15 +263,17 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
             Rc::new(move |state, action| on_action(state, nonce, action));
         let edit: ui::SearchEditFn<AppState> =
             Rc::new(|state| &mut state.table_field_filter.search);
-        layer.push(ui::popover(&vm, &Some(callback), Some(edit), dark)
-            .anchored_fit(ui::TOGGLE_KEY, Side::Bottom, Align::End, 4.0)
-            .focus_return(ui::TOGGLE_KEY)
-            .modal_tx(true, move |state: &mut AppState, tx| {
-                if current_popup(state).is_some_and(|popup| popup.nonce == nonce) {
-                    state.table_field_filter.dismiss();
-                    tx.return_focus(ui::TOGGLE_KEY, tx.by_keys());
-                }
-            }));
+        layer.push(
+            ui::popover(&vm, &Some(callback), Some(edit), dark)
+                .anchored_fit(ui::TOGGLE_KEY, Side::Bottom, Align::End, 4.0)
+                .focus_return(ui::TOGGLE_KEY)
+                .modal_tx(true, move |state: &mut AppState, tx| {
+                    if current_popup(state).is_some_and(|popup| popup.nonce == nonce) {
+                        state.table_field_filter.dismiss();
+                        tx.return_focus(ui::TOGGLE_KEY, tx.by_keys());
+                    }
+                }),
+        );
     }
     Some(trigger)
 }
@@ -252,8 +289,18 @@ pub(super) fn empty(state: &AppState, dark: bool) -> El {
     if let Some(lease) = lease {
         reset = reset.on_press(move |state: &mut AppState| change(state, lease, None));
     }
-    col().key("all-columns-hidden-state").w_full().grow(1.0).min_h(0.0)
-        .role("status").center().gap(8.0)
-        .child(text(t("tableData.allColumnsHidden")).font(k.ty.text_small).color(k.c.text_muted))
+    col()
+        .key("all-columns-hidden-state")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .role("status")
+        .center()
+        .gap(8.0)
+        .child(
+            text(t("tableData.allColumnsHidden"))
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
         .child(reset)
 }

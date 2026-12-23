@@ -49,7 +49,9 @@ use datazen_ui_api::{WorkflowDefinition, WorkflowSchedule, WorkflowStep, Workflo
 use rune::TextEdit;
 use serde_json::{Map, Value};
 
-use super::workflow_form::{WorkflowDraft, WorkflowStepDraft, WorkflowStepKind, WorkflowVariableDraft};
+use super::workflow_form::{
+    WorkflowDraft, WorkflowStepDraft, WorkflowStepKind, WorkflowVariableDraft,
+};
 use datazen_ui_api::WorkflowVariable;
 
 // ---- definition → draft -------------------------------------------------------
@@ -220,8 +222,8 @@ pub fn workflow_draft_to_definition(draft: &WorkflowDraft) -> WorkflowDefinition
         .collect();
 
     WorkflowDefinition {
-        id: draft.id_trimmed().to_owned(),        // `draft.id.trim()`
-        name: draft.name_trimmed().to_owned(),    // `draft.name.trim()`
+        id: draft.id_trimmed().to_owned(),     // `draft.id.trim()`
+        name: draft.name_trimmed().to_owned(), // `draft.name.trim()`
         description: draft.description.text.trim().to_owned(),
         connection: draft.connection.clone(),
         database: draft.database.clone(),

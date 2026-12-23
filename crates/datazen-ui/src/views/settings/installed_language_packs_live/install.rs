@@ -32,7 +32,11 @@ impl Slot {
 fn owned(state: &AppState, owner: &Rc<()>) -> bool {
     general_is_active(state)
         && state.desktop.supports_native_language_pack_install()
-        && state.language_pack_preview.install.owner.as_ref()
+        && state
+            .language_pack_preview
+            .install
+            .owner
+            .as_ref()
             .is_some_and(|current| Rc::ptr_eq(current, owner))
 }
 
@@ -41,7 +45,8 @@ pub(super) fn entry(dark: bool) -> El {
     let control = Button::new(t("settings.languagePacks.install.button"))
         .variant(ButtonVariant::Outline)
         .on_press(open)
-        .build(k).key(ENTRY);
+        .build(k)
+        .key(ENTRY);
     focused_enter(control, ENTRY.to_owned(), |state, _| open(state))
 }
 
@@ -50,7 +55,10 @@ fn open(state: &mut AppState) {
     if flow.install.owner.is_some() || flow.removal.pending.is_some() {
         return;
     }
-    flow.install = Slot { owner: Some(Rc::new(())), form: Default::default() };
+    flow.install = Slot {
+        owner: Some(Rc::new(())),
+        form: Default::default(),
+    };
 }
 
 pub(super) fn retire(state: &mut AppState) {
@@ -73,12 +81,20 @@ fn preview(review: NativeLanguagePackInstallReview, package_label: String) -> La
         pick_token: review.token,
         package_label,
         manifest: LanguagePackManifest {
-            code: data.code, label: data.label, version: data.version, author: data.author,
+            code: data.code,
+            label: data.label,
+            version: data.version,
+            author: data.author,
         },
         message_count: u32::try_from(data.messages).unwrap_or(u32::MAX),
-        domains: data.domains.into_iter().map(|(domain, count)| LanguagePackDomainStat {
-            domain, message_count: u32::try_from(count).unwrap_or(u32::MAX),
-        }).collect(),
+        domains: data
+            .domains
+            .into_iter()
+            .map(|(domain, count)| LanguagePackDomainStat {
+                domain,
+                message_count: u32::try_from(count).unwrap_or(u32::MAX),
+            })
+            .collect(),
     }
 }
 
@@ -96,7 +112,8 @@ fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
             t("settings.languagePacks.install.pick").to_owned()
         }),
         ..Default::default()
-    }.filter("ZIP", &["zip"]);
+    }
+    .filter("ZIP", &["zip"]);
     tx.open_file(options, move |state: &mut AppState, answer, tx| {
         if !owned(state, &owner) || !state.language_pack_preview.install.form.inspecting {
             return;
@@ -104,14 +121,22 @@ fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
         let result = match answer {
             Ok(None) => Ok(None),
             Ok(Some(path)) => {
-                let label = path.file_name().map(|name| name.to_string_lossy().into_owned())
+                let label = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                state.desktop.review_native_language_pack_install(&path)
+                state
+                    .desktop
+                    .review_native_language_pack_install(&path)
                     .map(|review| Some(preview(review, label)))
             }
             Err(_) => Err(NativeLanguagePackInstallError::Unreadable),
         };
-        let focus = if matches!(&result, Ok(Some(_))) { BACK } else { PICK };
+        let focus = if matches!(&result, Ok(Some(_))) {
+            BACK
+        } else {
+            PICK
+        };
         let language = state.builtin_language();
         let form = &mut state.language_pack_preview.install.form;
         match result {
@@ -147,17 +172,25 @@ fn confirm(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
     match state.desktop.confirm_native_language_pack_install(token) {
         Ok(_) => {
             state.language_pack_preview.install = Slot::default();
-            state.installed_language_packs = Some(state.desktop.read_native_installed_language_packs());
+            state.installed_language_packs =
+                Some(state.desktop.read_native_installed_language_packs());
             tx.focus(ENTRY, tx.by_keys() || tx.focus_visible());
         }
         Err(error) => {
             let message = match error {
-                NativeLanguagePackInstallError::AlreadyInstalled => "settings.nativeLanguagePackAlreadyInstalled",
+                NativeLanguagePackInstallError::AlreadyInstalled => {
+                    "settings.nativeLanguagePackAlreadyInstalled"
+                }
                 _ => "settings.nativeLanguagePackInstallFailed",
             };
             state.desktop.cancel_native_language_pack_install(token);
-            let error = crate::i18n::with_language(state.builtin_language(), || t(message).to_owned());
-            state.language_pack_preview.install.form.note_install_error(error);
+            let error =
+                crate::i18n::with_language(state.builtin_language(), || t(message).to_owned());
+            state
+                .language_pack_preview
+                .install
+                .form
+                .note_install_error(error);
             tx.focus(PICK, tx.by_keys() || tx.focus_visible());
         }
     }
@@ -167,10 +200,13 @@ pub(super) fn mount(
     state: &AppState,
     dark: bool,
     layer: &mut Vec<El>,
-    #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))] witness: super::super::view_locale::ViewLocale<'_>,
+    #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
+    witness: super::super::view_locale::ViewLocale<'_>,
 ) {
     let slot = &state.language_pack_preview.install;
-    let Some(owner) = slot.owner.as_ref().filter(|owner| owned(state, owner)) else { return };
+    let Some(owner) = slot.owner.as_ref().filter(|owner| owned(state, owner)) else {
+        return;
+    };
     let for_close = owner.clone();
     let for_pick = owner.clone();
     let mut dialog = InstallLanguagePackDialog::new(&slot.form, true)

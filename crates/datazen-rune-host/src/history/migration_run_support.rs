@@ -58,8 +58,17 @@ pub(crate) fn transfer_terminal_record(
     let (status, outcome, rollback, committed, failed, cancelled, error) = match terminal {
         TerminalTransfer::WorkerError { write_started } => {
             if write_started {
-                ("failed", "unknown", error_history_outcome(true), 0, 0, false,
-                    Some("Transfer outcome could not be confirmed. Check the target before trying again."))
+                (
+                    "failed",
+                    "unknown",
+                    error_history_outcome(true),
+                    0,
+                    0,
+                    false,
+                    Some(
+                        "Transfer outcome could not be confirmed. Check the target before trying again.",
+                    ),
+                )
             } else {
                 (
                     "failed",
@@ -81,22 +90,62 @@ pub(crate) fn transfer_terminal_record(
             let rollback = rollback_history_outcome(result);
             match result.tables.as_slice() {
                 [table] => match table.outcome {
-                    Some(Committed) if !result.cancelled && !result.partial =>
-                        ("completed", "success", rollback, 1, 0, false, None),
-                    Some(Committed) =>
-                        (status, "committed", rollback, 1, 0, result.cancelled, None),
-                    Some(RolledBack) =>
-                        (status, "rolled_back", rollback, 0, 1, result.cancelled, None),
-                    Some(NotStarted) =>
-                        (status, "not_started", "notStarted", 0, 1, result.cancelled, None),
-                    Some(PartiallyApplied) =>
-                        (status, "partially_applied", rollback, 0, 1, result.cancelled, None),
-                    Some(Unknown) | None =>
-                        (status, "unknown", "unknown", 0, 0, result.cancelled,
-                            Some("Transfer outcome could not be confirmed. Check the target before trying again.")),
+                    Some(Committed) if !result.cancelled && !result.partial => {
+                        ("completed", "success", rollback, 1, 0, false, None)
+                    }
+                    Some(Committed) => {
+                        (status, "committed", rollback, 1, 0, result.cancelled, None)
+                    }
+                    Some(RolledBack) => (
+                        status,
+                        "rolled_back",
+                        rollback,
+                        0,
+                        1,
+                        result.cancelled,
+                        None,
+                    ),
+                    Some(NotStarted) => (
+                        status,
+                        "not_started",
+                        "notStarted",
+                        0,
+                        1,
+                        result.cancelled,
+                        None,
+                    ),
+                    Some(PartiallyApplied) => (
+                        status,
+                        "partially_applied",
+                        rollback,
+                        0,
+                        1,
+                        result.cancelled,
+                        None,
+                    ),
+                    Some(Unknown) | None => (
+                        status,
+                        "unknown",
+                        "unknown",
+                        0,
+                        0,
+                        result.cancelled,
+                        Some(
+                            "Transfer outcome could not be confirmed. Check the target before trying again.",
+                        ),
+                    ),
                 },
-                _ => (status, "unknown", "unknown", 0, 0, result.cancelled,
-                    Some("Transfer outcome could not be confirmed. Check the target before trying again.")),
+                _ => (
+                    status,
+                    "unknown",
+                    "unknown",
+                    0,
+                    0,
+                    result.cancelled,
+                    Some(
+                        "Transfer outcome could not be confirmed. Check the target before trying again.",
+                    ),
+                ),
             }
         }
     };
@@ -119,6 +168,9 @@ pub(crate) fn transfer_terminal_record(
         cancelled,
         rollback_outcome: rollback.into(),
         error_summary: error.map(str::to_owned),
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     }
 }
 
@@ -177,14 +229,13 @@ pub(crate) fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationH
         return Err(READ_ERROR.to_owned());
     }
 
-    let recovery_revision = if run.operation == MigrationOperation::DataSync.as_str()
-        && run.outcome == "unknown"
-    {
-        let encoded = serde_json::to_vec(&run).map_err(|_| READ_ERROR.to_owned())?;
-        Some(Sha256::digest(encoded).into())
-    } else {
-        None
-    };
+    let recovery_revision =
+        if run.operation == MigrationOperation::DataSync.as_str() && run.outcome == "unknown" {
+            let encoded = serde_json::to_vec(&run).map_err(|_| READ_ERROR.to_owned())?;
+            Some(Sha256::digest(encoded).into())
+        } else {
+            None
+        };
     let error_summary = run.error_summary.filter(|summary| matches!(summary.as_str(),
         "Transfer outcome could not be confirmed. Check the target before trying again."
             | "Transfer stopped before the write began."
@@ -198,6 +249,13 @@ pub(crate) fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationH
     let profile_revision = run
         .profile_revision
         .filter(|revision| profile_id.is_some() && is_history_timestamp(revision));
+    let confirmed_data_rows = if run.operation == MigrationOperation::DataTransfer.as_str()
+        && run.confirmed_data_rows.len() as u64 == run.selected_count
+    {
+        run.confirmed_data_rows
+    } else {
+        Vec::new()
+    };
     Ok(NativeMigrationHistoryRow {
         id: run.id,
         status: run.status,
@@ -212,6 +270,7 @@ pub(crate) fn to_history_row(run: MigrationRunRecord) -> Result<NativeMigrationH
         conflict_count: run.conflict_count,
         rollback_outcome: run.rollback_outcome,
         error_summary,
+        confirmed_data_rows,
         recovery_revision,
     })
 }

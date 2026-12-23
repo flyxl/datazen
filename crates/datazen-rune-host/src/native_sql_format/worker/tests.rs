@@ -41,7 +41,8 @@ fn latest_pending_work_replaces_superseded_work_without_waiting() {
             cancelled.send(cancel.is_cancelled()).unwrap();
         }
         Ok(format!("[{sql}]"))
-    }).unwrap();
+    })
+    .unwrap();
 
     worker.submit(1, "first".into(), options()).unwrap();
     assert_eq!(starts.recv_timeout(WAIT).unwrap(), "first");
@@ -63,25 +64,42 @@ fn latest_pending_work_replaces_superseded_work_without_waiting() {
 #[test]
 fn cancel_and_reuse_of_public_generation_do_not_deliver_old_output() {
     let mut worker = FormatterWorker::launch_with(|sql, _, _| Ok(sql.to_owned())).unwrap();
-    worker.submit(7, "cancelled delivery".into(), options()).unwrap();
+    worker
+        .submit(7, "cancelled delivery".into(), options())
+        .unwrap();
     wait(|| (!worker.mailbox.ready.is_empty()).then_some(()));
     worker.cancel(7);
     assert!(worker.poll().is_none());
 
-    worker.submit(7, "already ready but obsolete".into(), options()).unwrap();
+    worker
+        .submit(7, "already ready but obsolete".into(), options())
+        .unwrap();
     wait(|| (!worker.mailbox.ready.is_empty()).then_some(()));
-    worker.submit(7, "fresh result despite reused generation".into(), options()).unwrap();
+    worker
+        .submit(
+            7,
+            "fresh result despite reused generation".into(),
+            options(),
+        )
+        .unwrap();
     let done = wait(|| worker.poll());
     assert_eq!(done.generation, 7);
-    assert_eq!(done.result.as_deref(), Ok("fresh result despite reused generation"));
+    assert_eq!(
+        done.result.as_deref(),
+        Ok("fresh result despite reused generation")
+    );
     assert!(worker.poll().is_none());
 }
 
 #[test]
 fn budgets_bound_inputs_before_queue_and_outputs_before_delivery() {
-    let mut worker = FormatterWorker::launch_with(|_, _, _| Ok("a".repeat(MAX_OUTPUT + 1))).unwrap();
+    let mut worker =
+        FormatterWorker::launch_with(|_, _, _| Ok("a".repeat(MAX_OUTPUT + 1))).unwrap();
     assert_eq!(worker.submit(1, "".into(), options()), Err(Error::Rejected));
-    assert_eq!(worker.submit(2, "b".repeat(MAX_INPUT + 1), options()), Err(Error::Limit));
+    assert_eq!(
+        worker.submit(2, "b".repeat(MAX_INPUT + 1), options()),
+        Err(Error::Limit)
+    );
     let mut bad = options();
     bad.language = "c".repeat(MAX_OPTION_BYTES + 1);
     assert_eq!(worker.submit(3, "select 1".into(), bad), Err(Error::Limit));
@@ -116,7 +134,8 @@ fn dropping_worker_invalidates_inflight_job_and_does_not_join() {
         let _ = held.recv_timeout(WAIT * 2);
         cancelled.send(cancel.is_cancelled()).unwrap();
         Ok("must not deliver after shutdown".into())
-    }).unwrap();
+    })
+    .unwrap();
     let mailbox = Arc::clone(&worker.mailbox);
 
     worker.submit(9, "in flight".into(), options()).unwrap();

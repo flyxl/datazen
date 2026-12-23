@@ -601,9 +601,12 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .key("onboarding-step-s1-manual-form")
                     .grow(1.0) // flex-1
                     .min_h(0.0) // min-h-0
-                    .px(24.0).pr(33.0) // p-6 plus the desktop scrollbar gutter
+                    .px(24.0)
+                    .pr(33.0) // p-6 plus the desktop scrollbar gutter
                     .py(24.0)
-                    .scroll(ScrollSpec { stick_bottom: false }) // overflow-y-auto
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    }) // overflow-y-auto
                     .child(body),
             )
             .child(footer(k, &step, on_test, on_save, form_width));
@@ -639,7 +642,8 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .radius(k.radius.lg) // rounded-xl
                     .clip_rounded(k.radius.lg) // overflow-hidden
                     .border(1.0, k.c.border_base) // border border-edge
-                    .px(1.0).py(1.0)
+                    .px(1.0)
+                    .py(1.0)
                     .child(sidebar)
                     .child(main),
             )
@@ -652,15 +656,18 @@ impl<S: 'static> ManualConnectionStep<S> {
 /// field is disabled — the honest inert control (the T103 rule).
 fn search_field<S: 'static>(step: &ManualStepVm, edit: Option<&QueryEditFn<S>>, dark: bool) -> El {
     let k = kit(dark);
-    let mut field = TextField::new("onboarding-step-s1-manual-driver-search-input", &step.driver_query)
-        .height(32.0) // h-8
-        .w_full()
-        .pad_x(9.0) // the Input base's px-3
-        .radius(6.75) // rounded-[9px]
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
-        .text_style(TextStyle::new(9.0, 400.0).mono()) // text-xs font-mono
-        .placeholder(t("newConn.searchDrivers"));
+    let mut field = TextField::new(
+        "onboarding-step-s1-manual-driver-search-input",
+        &step.driver_query,
+    )
+    .height(32.0) // h-8
+    .w_full()
+    .pad_x(9.0) // the Input base's px-3
+    .radius(6.75) // rounded-[9px]
+    .fill(k.c.surface_base)
+    .border(1.0, k.c.border_base)
+    .text_style(TextStyle::new(9.0, 400.0).mono()) // text-xs font-mono
+    .placeholder(t("newConn.searchDrivers"));
     match edit {
         Some(edit) => {
             let edit = edit.clone();
@@ -781,7 +788,11 @@ fn footer<S: 'static>(
     }
 
     let compact = form_width.is_some_and(|w| w < 360.0);
-    let padding = if form_width.is_some_and(|w| w < 270.0) { 10.0 } else { 32.0 };
+    let padding = if form_width.is_some_and(|w| w < 270.0) {
+        10.0
+    } else {
+        32.0
+    };
     let test_width = form_width
         .map(|w| (w - 2.0 * padding - 82.0).clamp(96.0, 136.0))
         .unwrap_or(136.0);
@@ -809,7 +820,11 @@ fn footer<S: 'static>(
         // Give the connection status its own line when there is no room
         // beside the controls; neither button may overflow the frame.
         let footer = footer.child(actions.child(rune::el().grow(1.0).min_w(0.0)).child(save));
-        if step.test_result.is_some() { footer.child(result) } else { footer }
+        if step.test_result.is_some() {
+            footer.child(result)
+        } else {
+            footer
+        }
     } else {
         footer.child(actions.child(result.grow(1.0)).child(save))
     }

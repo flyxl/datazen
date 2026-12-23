@@ -74,9 +74,7 @@ pub fn finish_drag(state: &mut AppState, key: &str, commit: Option<u32>) {
 }
 
 /// The committed size for a finished gesture, or `None` when cancelled.
-pub fn drag_commit(
-    cancelled: bool, travel: f32, start: u32, min: u32, max: u32,
-) -> Option<u32> {
+pub fn drag_commit(cancelled: bool, travel: f32, start: u32, min: u32, max: u32) -> Option<u32> {
     if cancelled {
         None
     } else {
@@ -185,10 +183,14 @@ fn splitter_handle_inner(
     // cancel path discards the preview). A reversed handle (right-edge
     // panel) grows when the pointer travels left, so the travel flips.
     let query_sidebar = key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY;
-    let query_owner = query_sidebar.then(|| QuerySidebarDragOwner::capture(state)).flatten();
+    let query_owner = query_sidebar
+        .then(|| QuerySidebarDragOwner::capture(state))
+        .flatten();
     handle = handle.on_drag(move |s: &mut AppState, drag: &mut Drag, _: &mut Tx| {
         if query_sidebar
-            && !query_owner.as_ref().is_some_and(|owner| owner.allows(s, drag.phase))
+            && !query_owner
+                .as_ref()
+                .is_some_and(|owner| owner.allows(s, drag.phase))
         {
             return;
         }
@@ -244,12 +246,12 @@ mod tests {
 
     #[test]
     fn query_dock_switch_disowns_only_its_inflight_splitter_drag() {
+        use super::QuerySidebarDragOwner;
         use crate::constants::QUERY_SIDEBAR_WIDTH_KEY as KEY;
         use crate::query_history_state::QueryLibraryDock::{Favorites, History};
         use crate::types::Section;
         use datazen_ui_api::WorkspaceApi;
         use rune::Phase;
-        use super::QuerySidebarDragOwner;
 
         let mut state = AppState::default();
         state.active = Section::Workspace;
@@ -278,10 +280,19 @@ mod tests {
         state.close_query_library_dock(Favorites);
         let reopened = QuerySidebarDragOwner::capture(&state).unwrap();
         assert!(reopened.allows(&state, Phase::Down));
-        assert!(!reopened.allows(&state, Phase::Up), "same keyed handle, no owned Down");
-        assert_eq!(state.splitter_preview, Some(("navigator-width".into(), 290)));
+        assert!(
+            !reopened.allows(&state, Phase::Up),
+            "same keyed handle, no owned Down"
+        );
+        assert_eq!(
+            state.splitter_preview,
+            Some(("navigator-width".into(), 290))
+        );
         state.splitter_preview = Some((KEY.into(), 275));
-        assert!(!owner.allows(&state, Phase::Up), "old callback cannot consume the new preview");
+        assert!(
+            !owner.allows(&state, Phase::Up),
+            "old callback cannot consume the new preview"
+        );
         assert!(reopened.allows(&state, Phase::Up));
         assert_eq!(state.splitter_preview, Some((KEY.into(), 275)));
         state.close_query_library_dock(History);
@@ -296,7 +307,11 @@ mod tests {
         assert_eq!(size_after_drag(20.6, 280, 200, 500), 301);
         assert_eq!(size_after_drag(-200.0, 280, 200, 500), 200, "clamps to min");
         assert_eq!(size_after_drag(500.0, 280, 200, 500), 500, "clamps to max");
-        assert_eq!(size_after_drag(0.0, 280, 200, 500), 280, "no travel keeps start");
+        assert_eq!(
+            size_after_drag(0.0, 280, 200, 500),
+            280,
+            "no travel keeps start"
+        );
     }
 
     #[test]
@@ -320,7 +335,11 @@ mod tests {
         let mut state = AppState::default();
         state.set_layout_size("navigator-width", 280).unwrap();
         state.splitter_preview = Some(("navigator-width".into(), 340));
-        assert_eq!(splitter_size(&state, "navigator-width", 224), 340, "preview wins while dragging");
+        assert_eq!(
+            splitter_size(&state, "navigator-width", 224),
+            340,
+            "preview wins while dragging"
+        );
 
         // Cancelled gesture: no commit, preview cleared, persisted value stands.
         assert_eq!(drag_commit(true, 60.0, 280, 200, 500), None);

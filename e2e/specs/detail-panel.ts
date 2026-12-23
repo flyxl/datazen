@@ -129,10 +129,25 @@ describe('详情面板 (DP-001~DP-004)', () => {
   it('详情面板中的字段应可编辑 (DP-003)', async () => {
     // The detail panel is the right-hand aside (w-72), not the schema tree.
     const panel = await $('aside.w-72');
-    // Find the "name" field editor (the input whose value equals Alice).
-    // Note: InlineFieldEditor commits onBlur/Enter via a controlled input;
-    // native-setter + synthetic blur never triggers React's commit (it listens
-    // to focusout), so we must type for real and blur (Tab) to persist.
+    // Editable details now start in display mode; open the named field before
+    // looking for its input (the React DetailPanel BUG-005 behavior).
+    const opened = await browser.execute(() => {
+      const label = document.querySelector('aside.w-72 span[title="name"]');
+      const field = label?.closest('.selectable');
+      const display = field?.querySelector<HTMLElement>('[role="button"]');
+      display?.click();
+      return display !== null && display !== undefined;
+    });
+    expect(opened).toBe(true);
+    await browser.waitUntil(
+      async () => {
+        const inputs = await panel.$$('input');
+        for (const input of inputs) if ((await input.getValue()) === 'Alice') return true;
+        return false;
+      },
+      { timeout: 5000, timeoutMsg: 'name detail field did not enter edit mode' },
+    );
+    // InlineFieldEditor commits on Enter via a controlled input.
     const inputs = await panel.$$('input');
     const count = await inputs.length;
     let nameIdx = -1;

@@ -6,9 +6,9 @@ use crate::views::schema_diff::{
     use_schema_diff_unified_objects::{CatalogLoadState, ObjectSide, UseSchemaDiffUnifiedObjects},
 };
 use datazen_ui_api::{
-    AdapterJob,
     native_schema_deploy::{ObjectCatalog, SchemaEndpoint, SchemaEndpoints, SchemaObject},
     native_transfer::TransferCatalog,
+    AdapterJob,
 };
 
 pub(crate) type ObjectSelection = (Vec<SchemaObject>, Vec<SchemaObject>);
@@ -44,7 +44,10 @@ impl SchemaObjectsForm {
         result: Result<(ObjectCatalog, ObjectCatalog), String>,
         selection: ObjectSelection,
     ) -> Result<Self, String> {
-        let mut form = Self { picker: previous.picker.clone(), ..Self::default() };
+        let mut form = Self {
+            picker: previous.picker.clone(),
+            ..Self::default()
+        };
         if let Some(error) = form.install(epoch, Some(endpoints), result?, Some(selection)) {
             return Err(error);
         }
@@ -112,7 +115,9 @@ fn to_vm(object: SchemaObject) -> Option<Identity> {
     })
 }
 
-fn dialog_catalog(catalog: ObjectCatalog) -> (Vec<Identity>, Vec<(SchemaDiffObjectKindVm, String)>) {
+fn dialog_catalog(
+    catalog: ObjectCatalog,
+) -> (Vec<Identity>, Vec<(SchemaDiffObjectKindVm, String)>) {
     (
         catalog.objects.into_iter().filter_map(to_vm).collect(),
         catalog
@@ -128,6 +133,7 @@ fn dialog_catalog(catalog: ObjectCatalog) -> (Vec<Identity>, Vec<(SchemaDiffObje
 impl NativeTransferState {
     pub(crate) fn schema_endpoints(&self) -> Option<SchemaEndpoints> {
         let resolve = |catalog: &TransferCatalog| SchemaEndpoint {
+            explicit_scope: catalog.choice.requested_scope.is_some(),
             connection_id: catalog.choice.connection_id.clone(),
             identity: catalog.identity.clone(),
             sql_scope: catalog.sql_scope.clone(),
@@ -233,6 +239,7 @@ impl AppState {
             .schema_objects
             .picker
             .toggle(side, object);
+        self.native_transfer.schema_error = None;
     }
 
     pub(crate) fn select_schema_objects(&mut self, side: ObjectSide, selected: bool) {
@@ -241,6 +248,7 @@ impl AppState {
             .schema_objects
             .picker
             .select_all(side, selected);
+        self.native_transfer.schema_error = None;
     }
 }
 

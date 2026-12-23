@@ -371,7 +371,8 @@ mod tests {
             "DataZen decryption failed: wrong password or corrupt file (Legacy DataZen super-secret)",
             "Invalid DataZen file: unsupported RNCryptor version super-secret",
         ] {
-            let rendered = translate_connection_share_error(message, &recorder as &dyn Translate, "fallback");
+            let rendered =
+                translate_connection_share_error(message, &recorder as &dyn Translate, "fallback");
             assert!(!rendered.contains("super-secret"));
         }
         for (_, params) in calls.borrow().iter() {

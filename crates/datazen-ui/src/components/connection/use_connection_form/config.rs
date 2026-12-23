@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use super::meta::{self, ConnectionMode, DatabaseFieldType};
 use super::ConnectionFormState;
+use crate::components::connection::connection_advanced_settings::TunnelKind as Kind;
 use crate::components::connection::tunnel_field_contracts::{
     HttpProxyScheme, SshAuthMethod, WsMode,
 };
-use crate::components::connection::connection_advanced_settings::TunnelKind as Kind;
 
 /// React `ConnectionFormSnapshot` — the fields saved when switching driver types.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,7 +94,14 @@ pub fn restore(state: &mut ConnectionFormState, snapshot: &FormSnapshot) {
     state.read_only = target_ro || snapshot.read_only;
     state.options = meta::sanitize_options(&snapshot.options);
     state.show_advanced = snapshot.show_advanced;
-    state.hydrate_tunnel(None, if snapshot.ssh_enabled { Some(Kind::Ssh) } else { None });
+    state.hydrate_tunnel(
+        None,
+        if snapshot.ssh_enabled {
+            Some(Kind::Ssh)
+        } else {
+            None
+        },
+    );
     state.ssh_host = snapshot.ssh_host.clone();
     state.ssh_port = snapshot.ssh_port.clone();
     state.ssh_username = snapshot.ssh_username.clone();
@@ -310,11 +317,7 @@ fn websocket_config(state: &ConnectionFormState) -> Option<WebSocketConfig> {
 
 /// `buildConnectionConfig` with the tunnel rules: a saved reference skips all
 /// inline tunnel configs but keeps the kind hint.
-pub fn build_config(
-    state: &ConnectionFormState,
-    new_id: &str,
-    unnamed_label: &str,
-) -> BuiltConfig {
+pub fn build_config(state: &ConnectionFormState, new_id: &str, unnamed_label: &str) -> BuiltConfig {
     let meta = meta::db_meta(&state.database_type);
     let effective_ssl = if meta.is_some_and(|m| m.default_ssl_mode == "disable")
         && !meta::has_enabled_tls_option(&state.options)
@@ -381,7 +384,11 @@ pub fn build_config(
         tunnel_kind: kind.filter(|v| v != "none"),
         tunnel_id: state.tunnel_id.clone(),
         ssh_tunnel: if saved { None } else { ssh_config(state) },
-        http_proxy_tunnel: if saved { None } else { http_proxy_config(state) },
+        http_proxy_tunnel: if saved {
+            None
+        } else {
+            http_proxy_config(state)
+        },
         websocket_tunnel: if saved { None } else { websocket_config(state) },
         options: state.options.clone(),
     }

@@ -4,20 +4,16 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
 use datazen::ai::{
-    application::{
-        chat_injection::ChatInjection,
-        chat_request::{build_chat_request, ChatRequestInput, ChatScenario},
-        tool_loop::{run_streaming_tool_loop, AiToolContext, AiToolLoopHost, StreamCallback},
-        tools::{agent_db_tool_definitions, ToolLoopLimits},
-    },
-    AiDataEgressLevel, AiModelProfile, AiProviderRegistry, AiSafetyGateConfig,
-    AiToolPermissionPolicy, ChatMessage, MessageRole, ToolCall,
+    application::{chat_injection::ChatInjection, ports::McpToolBroker, tool_loop::StreamCallback},
+    AiDataEgressLevel, AiProviderRegistry, AiToolPermissionPolicy,
 };
 use datazen::connection::application::ConnectionService;
+use datazen::workflow::application::registry::WorkflowRegistry;
 use datazen_ui_api::{
     native_ai_chat::{NativeAiChatRequest, NativeAiChatUpdate, NativeAiRole},
     native_approvals::ApprovalError,
-    NativeQueryDatabase,
+    native_query_diagnosis::{NativeQueryDiagnosisRequest, NativeQueryDiagnosisUpdate},
+    native_sql_generation::{NativeSqlGenerationRequest, NativeSqlGenerationUpdate},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -31,17 +27,36 @@ use crate::{
 #[path = "native_ai_write.rs"]
 mod native_ai_write;
 use native_ai_write::{ReviewHost, Target};
+#[path = "native_ai_chat_support.rs"]
+mod native_ai_chat_support;
+use native_ai_chat_support::bound_tool_limits;
+#[path = "native_ai_chat_tools.rs"]
+mod native_ai_chat_tools;
+use native_ai_chat_tools::AgentTurn;
+#[path = "native_ai_mcp_broker.rs"]
+mod native_ai_mcp_broker;
+#[path = "native_ai_plugin_tools.rs"]
+mod native_ai_plugin_tools;
+#[path = "native_ai_workflow_tools.rs"]
+mod native_ai_workflow_tools;
+use native_ai_mcp_broker::NativeAiMcpBroker;
+#[path = "native_ai_chat_turn.rs"]
+mod native_ai_chat_turn;
+use native_ai_chat_turn::chat;
 
 #[cfg(test)]
 #[path = "native_ai_chat_tests.rs"]
 mod tests;
 
-const MAX_HISTORY_BYTES: usize = 32_000;
 const MAX_RENDERED_BYTES: usize = 128_000;
 
 pub(super) struct NativeAiChat {
     host: Arc<ReviewHost>,
+    approvals: ApprovalBridge,
+    mcp_broker: Arc<dyn McpToolBroker>,
     run: Option<Run>,
+    sql_run: Option<SqlRun>,
+    diagnosis_run: Option<DiagnosisRun>,
 }
 
 struct Run {
@@ -50,17 +65,36 @@ struct Run {
     updates: mpsc::Receiver<NativeAiChatUpdate>,
 }
 
+struct SqlRun {
+    id: String,
+    target: Target,
+    cancel: CancellationToken,
+    updates: mpsc::Receiver<NativeSqlGenerationUpdate>,
+}
+
+struct DiagnosisRun {
+    id: String,
+    target: Target,
+    cancel: CancellationToken,
+    updates: mpsc::Receiver<NativeQueryDiagnosisUpdate>,
+}
+
 impl NativeAiChat {
     pub(super) fn new(
         data_dir: PathBuf,
         model_profiles: NativeAiProfileStore,
         approvals: ApprovalBridge,
+        mcp_clients: Arc<crate::native_mcp_client::NativeMcpClientManager>,
         service: Arc<ConnectionService>,
         session: Arc<Mutex<LiveSession>>,
         runtime: Arc<RuntimeConnectionUseCases>,
         profiles: Arc<HostProfiles>,
         execution_backend: Arc<HostSessionBackend>,
+        workflows: Arc<WorkflowRegistry>,
+        workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     ) -> Result<Self, ApprovalError> {
+        let mcp_broker: Arc<dyn McpToolBroker> =
+            Arc::new(NativeAiMcpBroker::new(data_dir.clone(), mcp_clients));
         let host = Arc::new(ReviewHost::new(
             data_dir,
             model_profiles,
@@ -70,12 +104,21 @@ impl NativeAiChat {
             runtime,
             profiles,
             execution_backend,
+            workflows,
+            workflow_history,
         ));
         let decisions = Arc::downgrade(&host);
         approvals.install_ai_decisions(Arc::new(move |decision| {
             decisions.upgrade().ok_or(ApprovalError)?.submit(decision)
         }))?;
-        Ok(Self { host, run: None })
+        Ok(Self {
+            host,
+            approvals,
+            mcp_broker,
+            run: None,
+            sql_run: None,
+            diagnosis_run: None,
+        })
     }
 
     pub(super) fn begin(&mut self, request: NativeAiChatRequest) -> Option<String> {
@@ -90,6 +133,8 @@ impl NativeAiChat {
         let cancel = CancellationToken::new();
         let turn_cancel = cancel.clone();
         let host = Arc::clone(&self.host);
+        let approvals = self.approvals.clone();
+        let mcp_broker = Arc::clone(&self.mcp_broker);
         let target = self
             .host
             .bind(request.connection_id.as_deref(), request.target.clone());
@@ -107,6 +152,8 @@ impl NativeAiChat {
                             request,
                             target,
                             turn_cancel.clone(),
+                            approvals,
+                            mcp_broker,
                             tx.clone(),
                         ))
                     });
@@ -149,6 +196,196 @@ impl NativeAiChat {
         updates
     }
 
+    pub(super) fn begin_sql_generation(
+        &mut self,
+        request: NativeSqlGenerationRequest,
+    ) -> Option<String> {
+        if self.sql_run.is_some() || request.natural_language.trim().is_empty() {
+            return None;
+        }
+        let target = self.host.bind(
+            Some(&request.target.connection_id),
+            Some(request.target.clone()),
+        )?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let run_id = id.clone();
+        let cancel = CancellationToken::new();
+        let turn_cancel = cancel.clone();
+        let host = Arc::clone(&self.host);
+        let target_for_worker = target.clone();
+        let (tx, updates) = mpsc::sync_channel(64);
+        thread::Builder::new()
+            .name("datazen-native-sql-generation".into())
+            .spawn(move || {
+                let generated_result = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|error| error.to_string())
+                    .and_then(|runtime| {
+                        runtime.block_on(generate_sql(
+                            Arc::clone(&host),
+                            &run_id,
+                            request,
+                            target_for_worker,
+                            turn_cancel.clone(),
+                            tx.clone(),
+                        ))
+                    });
+                if !turn_cancel.is_cancelled() {
+                    let generated_sql = match generated_result {
+                        Ok(sql) => Some(sql),
+                        Err(error) => {
+                            tracing::warn!(
+                                error = %datazen_infra::redaction::redact_secrets_for_log(&error),
+                                "native SQL generation failed"
+                            );
+                            None
+                        }
+                    };
+                    let _ = tx.send(NativeSqlGenerationUpdate::Finished {
+                        id: run_id,
+                        succeeded: generated_sql.is_some(),
+                        generated_sql,
+                    });
+                }
+            })
+            .ok()?;
+        self.sql_run = Some(SqlRun {
+            id: id.clone(),
+            target,
+            cancel,
+            updates,
+        });
+        Some(id)
+    }
+
+    pub(super) fn cancel_sql_generation(&mut self, id: &str) {
+        if self.sql_run.as_ref().is_some_and(|run| run.id == id) {
+            if let Some(run) = self.sql_run.take() {
+                run.cancel.cancel();
+            }
+        }
+    }
+
+    pub(super) fn poll_sql_generation(&mut self) -> Vec<NativeSqlGenerationUpdate> {
+        let Some(run) = self.sql_run.as_ref() else {
+            return Vec::new();
+        };
+        if !self.host.target_is_attached(&run.target) {
+            let id = run.id.clone();
+            if let Some(run) = self.sql_run.take() {
+                run.cancel.cancel();
+            }
+            return vec![NativeSqlGenerationUpdate::Finished {
+                id,
+                succeeded: false,
+                generated_sql: None,
+            }];
+        }
+        let updates: Vec<_> = run.updates.try_iter().take(64).collect();
+        if updates
+            .iter()
+            .any(|update| matches!(update, NativeSqlGenerationUpdate::Finished { .. }))
+        {
+            self.sql_run = None;
+        }
+        updates
+    }
+
+    pub(super) fn begin_query_diagnosis(
+        &mut self,
+        request: NativeQueryDiagnosisRequest,
+    ) -> Option<String> {
+        if self.diagnosis_run.is_some()
+            || request.sql.trim().is_empty()
+            || request.error_message.trim().is_empty()
+        {
+            return None;
+        }
+        let target = self.host.bind(
+            Some(&request.target.connection_id),
+            Some(request.target.clone()),
+        )?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let run_id = id.clone();
+        let cancel = CancellationToken::new();
+        let turn_cancel = cancel.clone();
+        let host = Arc::clone(&self.host);
+        let target_for_worker = target.clone();
+        let (tx, updates) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .name("datazen-native-query-diagnosis".into())
+            .spawn(move || {
+                let result = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|error| error.to_string())
+                    .and_then(|runtime| {
+                        runtime.block_on(diagnose_sql_error(
+                            Arc::clone(&host),
+                            request,
+                            target_for_worker,
+                            turn_cancel.clone(),
+                        ))
+                    })
+                    .map(|result| datazen_ui_api::DiagnosisResult {
+                        explanation: result.explanation,
+                        suggested_sql: result.suggested_sql,
+                        changes: result.changes,
+                    })
+                    .map_err(|error| {
+                        tracing::warn!(
+                            error = %datazen_infra::redaction::redact_secrets_for_log(&error),
+                            "native query diagnosis failed"
+                        );
+                        "The query could not be diagnosed.".to_owned()
+                    });
+                if !turn_cancel.is_cancelled() {
+                    let _ = tx.send(NativeQueryDiagnosisUpdate::Finished { id: run_id, result });
+                }
+            })
+            .ok()?;
+        self.diagnosis_run = Some(DiagnosisRun {
+            id: id.clone(),
+            target,
+            cancel,
+            updates,
+        });
+        Some(id)
+    }
+
+    pub(super) fn cancel_query_diagnosis(&mut self, id: &str) {
+        if self.diagnosis_run.as_ref().is_some_and(|run| run.id == id) {
+            if let Some(run) = self.diagnosis_run.take() {
+                run.cancel.cancel();
+            }
+        }
+    }
+
+    pub(super) fn poll_query_diagnosis(&mut self) -> Vec<NativeQueryDiagnosisUpdate> {
+        let Some(run) = self.diagnosis_run.as_ref() else {
+            return Vec::new();
+        };
+        if !self.host.target_is_attached(&run.target) {
+            let id = run.id.clone();
+            if let Some(run) = self.diagnosis_run.take() {
+                run.cancel.cancel();
+            }
+            return vec![NativeQueryDiagnosisUpdate::Finished {
+                id,
+                result: Err("The database target is no longer active.".into()),
+            }];
+        }
+        let updates: Vec<_> = run.updates.try_iter().take(1).collect();
+        if updates
+            .iter()
+            .any(|update| matches!(update, NativeQueryDiagnosisUpdate::Finished { .. }))
+        {
+            self.diagnosis_run = None;
+        }
+        updates
+    }
+
     pub(super) fn retire_unavailable(&self) {
         self.host.retire_unavailable();
     }
@@ -160,252 +397,298 @@ impl Drop for NativeAiChat {
             run.cancel.cancel();
             self.host.retire_turn(&run.id);
         }
-    }
-}
-
-struct AgentTurn<'a> {
-    host: &'a ReviewHost,
-    id: &'a str,
-    target: Option<Target>,
-    model_id: &'a str,
-    cancel: CancellationToken,
-}
-
-#[async_trait::async_trait]
-impl AiToolLoopHost for AgentTurn<'_> {
-    async fn egress_summary(&self) -> String {
-        "Only the conversation and the selected logical target are sent.".into()
-    }
-
-    async fn execute_db_tool(&self, context: &AiToolContext, call: &ToolCall) -> String {
-        let unavailable = "No write was made. A review requires the active database target.";
-        let Some(target) = self.target.as_ref().filter(|target| {
-            !self.cancel.is_cancelled()
-                && context.allowed_connection_id.as_deref()
-                    == Some(target.database.connection_id.as_str())
-        }) else {
-            return unavailable.into();
-        };
-        if call.name != "propose_write" {
-            return unavailable.into();
+        if let Some(run) = self.sql_run.take() {
+            run.cancel.cancel();
         }
-        let Ok(arguments) = serde_json::from_str::<ProposalArguments>(&call.arguments) else {
-            return unavailable.into();
-        };
-        if !matches_target(&target.database, &arguments) {
-            return unavailable.into();
-        }
-        match self
-            .host
-            .propose(
-                self.id,
-                self.model_id,
-                target,
-                arguments.sql,
-                arguments.previous_sql,
-                &self.cancel,
-            )
-            .await
-        {
-            Ok(()) => "A local review is available. The statement has not executed.".into(),
-            Err(_) => "The write proposal could not be opened. No write was made.".into(),
+        if let Some(run) = self.diagnosis_run.take() {
+            run.cancel.cancel();
         }
     }
-
-    async fn execute_mcp_tool(&self, _: &str, _: &str, _: &str) -> String {
-        "This assistant turn has no external tool permissions.".into()
-    }
-
-    async fn confirm_tool_call(&self, tool: &str, _: &str) -> bool {
-        // This admits only creation of a review. Applying it requires a separate
-        // window-owned approval with the exact SQL and target.
-        tool == "propose_write" && self.target.is_some() && !self.cancel.is_cancelled()
-    }
 }
 
-#[derive(serde::Deserialize)]
-struct ProposalArguments {
-    connection_id: String,
-    database: Option<String>,
-    sql: String,
-    previous_sql: Option<String>,
-}
-
-fn matches_target(target: &NativeQueryDatabase, input: &ProposalArguments) -> bool {
-    input.connection_id == target.connection_id
-        && input
-            .database
-            .as_ref()
-            .is_none_or(|database| database == &target.database)
-}
-
-pub(super) fn permits_review(model: &AiModelProfile) -> bool {
-    matches!(
-        model.safety_gate.db_tool_policy,
-        AiToolPermissionPolicy::RequireConfirm | AiToolPermissionPolicy::Unrestricted
-    )
-}
-
-async fn chat(
-    host: &ReviewHost,
+async fn generate_sql(
+    host: Arc<ReviewHost>,
     id: &str,
-    request: NativeAiChatRequest,
-    target: Option<Target>,
+    request: NativeSqlGenerationRequest,
+    target: Target,
     cancel: CancellationToken,
-    tx: mpsc::SyncSender<NativeAiChatUpdate>,
-) -> bool {
-    let Ok(Some(model)) = host.model_profiles().active_model_profile() else {
-        return false;
+    updates: mpsc::SyncSender<NativeSqlGenerationUpdate>,
+) -> Result<String, String> {
+    use datazen::ai::application::{
+        chat_session::{run_sql_generation_session, ChatSessionEnv, SqlGenerationInput},
+        context::SchemaContextBuilder,
+        schema_pipeline::SchemaContextPipeline,
+    };
+    use datazen::schema::{
+        application::{
+            physical_context::PhysicalSchemaContextAdapter, ports::PhysicalSchemaContextSource,
+        },
+        SchemaCache,
+    };
+
+    let model = host
+        .model_profiles()
+        .active_model_profile()
+        .map_err(|_| "The AI profile is unavailable".to_owned())?
+        .ok_or_else(|| "The AI profile is not configured".to_owned())?;
+    let context_entries = if request.context_files.is_empty() {
+        Vec::new()
+    } else {
+        let settings = crate::settings::FileSettingsRepository::open(
+            &crate::settings::settings_path(host.data_dir()),
+        )
+        .strict_document()
+        .map_err(|_| "The selected context is unavailable".to_owned())?;
+        crate::native_ai_context_files::read_selected(
+            host.data_dir(),
+            &settings,
+            &request.context_files,
+        )?
     };
     let providers = AiProviderRegistry::with_http_client(datazen::ai::http::HttpClient::desktop());
     providers.ensure_registered().await;
-    let Some(provider) = providers.get(&model.provider_type).await else {
-        return false;
-    };
+    let provider = providers
+        .get(&model.provider_type)
+        .await
+        .ok_or_else(|| "The configured AI provider is unavailable".to_owned())?;
     let provider_config = (&model).into();
     let initialized = tokio::select! {
-        () = cancel.cancelled() => return false,
+        () = cancel.cancelled() => return Err("cancelled".to_owned()),
         result = provider.initialize(&provider_config) => result.is_ok(),
     };
     if !initialized {
-        return false;
+        return Err("The configured AI provider could not be initialized".to_owned());
     }
-    let target =
-        target.filter(|_| request.agent && permits_review(&model) && provider.supports_tools());
-    let language = request.language.code();
+
+    let session_id = target.schema_session_id();
+    let schema_source = Arc::new(LivePhysicalSchemaSource {
+        host: Arc::clone(&host),
+        target: target.clone(),
+        session_id: session_id.clone(),
+    });
+    let (driver, _) = schema_source.get_session(&session_id).await?;
+    let logical_source = Arc::new(PhysicalSchemaContextAdapter::new(
+        schema_source,
+        Arc::new(SchemaCache::new()),
+    ));
     let mut gate = model.safety_gate.clone();
     gate.redact_credentials = true;
     gate.data_egress_level = AiDataEgressLevel::Strict;
     gate.mcp_tool_policy = AiToolPermissionPolicy::Disabled;
     bound_tool_limits(&mut gate);
-    let Some(messages) = bounded_history(request.messages, gate.max_context_bytes) else {
-        return false;
+    let language = request.language.code().to_owned();
+    let prompt_resolver = Arc::new(
+        datazen::ai::application::prompt_resolver::PromptResolver::new(host.data_dir(), None),
+    );
+    let env = ChatSessionEnv {
+        provider,
+        model: model.model.clone(),
+        gate,
+        lang: language,
+        connections_context: String::new(),
+        injection: ChatInjection::default(),
+        memory_injection: None,
+        memory_used: Vec::new(),
+        mcp_tools: Vec::new(),
+        skill_tools: Vec::new(),
+        bridge_tools: Vec::new(),
+        context_entries,
+        schema_driver: None,
+        prompt_resolver,
+        schema_pipeline: SchemaContextPipeline::new(Arc::new(SchemaContextBuilder::new(
+            logical_source,
+        ))),
+        cancel_registry: Default::default(),
+        cancel_owner: format!("native-sql-generation:{id}"),
     };
-    let injection = ChatInjection {
-        global_instructions: target
-            .as_ref()
-            .map(|target| {
-                format!(
-                    "The active review target is connection {:?}, database {:?}. \
-                 Use propose_write to prepare review only. Never claim a proposal has executed.",
-                    target.database.connection_id, target.database.database
-                )
-            })
-            .unwrap_or_default(),
-        ..Default::default()
-    };
-    let resolver = datazen::ai::prompt_resolver::PromptResolver::new(host.data_dir(), None);
-    let mut completion = build_chat_request(
-        &resolver,
-        ChatRequestInput {
-            request_id: id,
-            model: &model.model,
-            lang: language,
-            scenario: ChatScenario::Chat,
-            schema: None,
-            connections_context: "",
-            messages,
-            context_block: None,
-            injection,
-            memory: None,
-            safety_gate: &gate,
-            attach_db_tools: false,
-            attach_agent_db_tools: false,
-            attach_agent_query_tools: false,
-            mcp_tools: Vec::new(),
-        },
-    )
-    .await;
-    // Ask, or a provider without tools, sends its messages without an executable
-    // tool surface. The only native Agent tool available here prepares review.
-    completion.tools = target.as_ref().map(|_| {
-        agent_db_tool_definitions(true)
-            .into_iter()
-            .filter(|tool| tool.name == "propose_write")
-            .collect()
-    });
-    completion.cancel_token = Some(cancel.clone());
-    let tool_context = AiToolContext {
-        allowed_connection_id: target
-            .as_ref()
-            .map(|target| target.database.connection_id.clone()),
-        max_sample_rows: 0,
-        cancel_token: Some(cancel.clone()),
-    };
-    let turn = AgentTurn {
-        host,
-        id,
-        target,
-        model_id: &model.id,
-        cancel: cancel.clone(),
-    };
-    let stream_cancel = cancel.clone();
+    let stream = Arc::new(Mutex::new(String::new()));
+    let stream_for_callback = Arc::clone(&stream);
+    let updates_for_callback = updates.clone();
+    let cancel_for_callback = cancel.clone();
     let budget = std::sync::atomic::AtomicUsize::new(MAX_RENDERED_BYTES);
-    let callback: StreamCallback = Arc::new(move |id, chunk| {
-        if stream_cancel.is_cancelled() {
+    let on_chunk: StreamCallback = Arc::new(move |request_id, chunk| {
+        if cancel_for_callback.is_cancelled() {
             return;
         }
-        if let Ok(chunk) = chunk {
-            let length = chunk.content.len();
-            if length > 0
-                && budget
-                    .fetch_update(
+        match chunk {
+            Ok(chunk) if !chunk.content.is_empty() => {
+                let length = chunk.content.len();
+                if budget
+                    .try_update(
                         std::sync::atomic::Ordering::Relaxed,
                         std::sync::atomic::Ordering::Relaxed,
                         |remaining| remaining.checked_sub(length),
                     )
-                    .is_ok()
-            {
-                let _ = tx.send(NativeAiChatUpdate::Text {
-                    id: id.into(),
+                    .is_err()
+                {
+                    return;
+                }
+                if let Ok(mut content) = stream_for_callback.lock() {
+                    content.push_str(&chunk.content);
+                } else {
+                    return;
+                }
+                let _ = updates_for_callback.send(NativeSqlGenerationUpdate::Chunk {
+                    id: request_id.to_owned(),
                     delta: chunk.content,
                 });
             }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(
+                error = %datazen_infra::redaction::redact_secrets_for_log(&error.to_string()),
+                "native SQL generation stream chunk failed"
+            ),
         }
     });
-    tokio::select! {
-        () = cancel.cancelled() => false,
-        result = run_streaming_tool_loop(provider, &turn, &tool_context, callback, id,
-            completion, ToolLoopLimits::from_gate(&gate), "native_ai_chat", &gate) => result.is_ok(),
+    let tool_host = AgentTurn {
+        host: &host,
+        id,
+        target: None,
+        model_id: &model.id,
+        cancel: cancel.clone(),
+        max_result_bytes: MAX_RENDERED_BYTES,
+        mcp_broker: None,
+        approvals: None,
+        skill_catalog: None,
+        plugin_authorizations: std::sync::Mutex::new(std::collections::HashMap::new()),
+        workflow_authorizations: std::sync::Mutex::new(std::collections::HashMap::new()),
+    };
+    let session = SqlGenerationInput {
+        request_id: id.to_owned(),
+        db_session_id: session_id,
+        database: target.database.database.clone(),
+        natural_language: request.natural_language,
+        current_table: request.current_table,
+        recent_queries: request.recent_queries,
+        context_tables: request.context_tables,
+        database_tools_allowed: false,
+        cancel_token: Some(cancel.clone()),
+    };
+    let result = tokio::select! {
+        () = cancel.cancelled() => return Err("cancelled".to_owned()),
+        result = run_sql_generation_session(env, driver, &tool_host, on_chunk, session) => result,
+    };
+    result.map_err(|error| error.to_string())?;
+    let raw = stream
+        .lock()
+        .map_err(|_| "The AI response is unavailable".to_owned())?;
+    let sql = datazen_ui_api::extract_sql_from_response(&raw);
+    if sql.trim().is_empty() {
+        return Err("The AI provider returned no SQL".to_owned());
     }
+    Ok(sql)
 }
 
-fn bound_tool_limits(gate: &mut AiSafetyGateConfig) {
-    let limit = AiSafetyGateConfig::default();
-    gate.max_context_bytes = gate.max_context_bytes.clamp(1, MAX_HISTORY_BYTES);
-    gate.max_tool_rounds = gate.max_tool_rounds.clamp(1, limit.max_tool_rounds);
-    gate.max_tool_tokens = gate.max_tool_tokens.clamp(1, limit.max_tool_tokens);
-    gate.max_tool_duration_secs = gate
-        .max_tool_duration_secs
-        .clamp(1, limit.max_tool_duration_secs);
-    gate.max_tool_result_bytes = gate
-        .max_tool_result_bytes
-        .clamp(1, limit.max_tool_result_bytes);
-    gate.api_retries = gate.api_retries.min(limit.api_retries);
+async fn diagnose_sql_error(
+    host: Arc<ReviewHost>,
+    request: NativeQueryDiagnosisRequest,
+    target: Target,
+    cancel: CancellationToken,
+) -> Result<datazen::ai::domain::types::DiagnosisResult, String> {
+    use datazen::ai::application::context::SchemaContextBuilder;
+    use datazen::schema::{
+        application::{
+            physical_context::PhysicalSchemaContextAdapter, ports::PhysicalSchemaContextSource,
+        },
+        SchemaCache,
+    };
+
+    let model = host
+        .model_profiles()
+        .active_model_profile()
+        .map_err(|_| "The AI profile is unavailable".to_owned())?
+        .ok_or_else(|| "The AI profile is not configured".to_owned())?;
+    let providers = AiProviderRegistry::with_http_client(datazen::ai::http::HttpClient::desktop());
+    providers.ensure_registered().await;
+    let provider = providers
+        .get(&model.provider_type)
+        .await
+        .ok_or_else(|| "The configured AI provider is unavailable".to_owned())?;
+    let provider_config = (&model).into();
+    let initialized = tokio::select! {
+        () = cancel.cancelled() => return Err("cancelled".to_owned()),
+        result = provider.initialize(&provider_config) => result.is_ok(),
+    };
+    if !initialized {
+        return Err("The configured AI provider could not be initialized".to_owned());
+    }
+
+    let session_id = target.schema_session_id();
+    let schema_source = Arc::new(LivePhysicalSchemaSource {
+        host: Arc::clone(&host),
+        target: target.clone(),
+        session_id: session_id.clone(),
+    });
+    let (driver, _) = schema_source.get_session(&session_id).await?;
+    let schema_builder = SchemaContextBuilder::new(Arc::new(PhysicalSchemaContextAdapter::new(
+        schema_source,
+        Arc::new(SchemaCache::new()),
+    )));
+    let schema = tokio::select! {
+        () = cancel.cancelled() => return Err("cancelled".to_owned()),
+        result = schema_builder.build_sql_context(
+            &session_id,
+            &target.database.database,
+            None,
+            &[],
+            datazen::ai::domain::budget::DIAGNOSE,
+        ) => result?,
+    };
+
+    let mut gate = model.safety_gate.clone();
+    gate.redact_credentials = true;
+    gate.data_egress_level = AiDataEgressLevel::Strict;
+    gate.mcp_tool_policy = AiToolPermissionPolicy::Disabled;
+    bound_tool_limits(&mut gate);
+    let safe_schema = datazen::ai::safety::redact_for_gate(&schema.schema_ddl, &gate);
+    let safe_sql = datazen::ai::safety::redact_for_gate(&request.sql, &gate);
+    let safe_error = datazen::ai::safety::redact_for_gate(&request.error_message, &gate);
+    let prompt_resolver =
+        datazen::ai::application::prompt_resolver::PromptResolver::new(host.data_dir(), None);
+    let result = tokio::select! {
+        () = cancel.cancelled() => return Err("cancelled".to_owned()),
+        result = datazen::ai::application::single_turn::diagnose_sql_error(
+            provider.as_ref(),
+            &model.model,
+            &prompt_resolver,
+            driver.as_ref(),
+            request.language.code(),
+            &safe_schema,
+            &safe_sql,
+            &safe_error,
+        ) => result,
+    };
+    result.map_err(|error| error.to_string())
 }
 
-fn bounded_history(
-    messages: Vec<datazen_ui_api::native_ai_chat::NativeAiMessage>,
-    limit: usize,
-) -> Option<Vec<ChatMessage>> {
-    let mut bytes = 0usize;
-    let mut recent = Vec::new();
-    for message in messages.into_iter().rev() {
-        if bytes.saturating_add(message.text.len()) > limit {
-            break;
+struct LivePhysicalSchemaSource {
+    host: Arc<ReviewHost>,
+    target: Target,
+    session_id: String,
+}
+
+#[async_trait::async_trait]
+impl datazen::schema::application::ports::PhysicalSchemaContextSource for LivePhysicalSchemaSource {
+    async fn get_session(
+        &self,
+        session_id: &str,
+    ) -> Result<
+        (
+            Arc<dyn datazen_driver_api::DatabaseDriver>,
+            datazen_driver_api::ConnectionHandle,
+        ),
+        String,
+    > {
+        if session_id != self.session_id {
+            return Err("The database target is no longer active".to_owned());
         }
-        bytes += message.text.len();
-        recent.push(ChatMessage {
-            role: match message.role {
-                NativeAiRole::User => MessageRole::User,
-                NativeAiRole::Assistant => MessageRole::Assistant,
-            },
-            content: message.text,
-            reasoning: None,
-            tool_calls: None,
-            tool_call_id: None,
-        });
+        self.host.physical_schema_session(&self.target)
     }
-    recent.reverse();
-    (!recent.is_empty()).then_some(recent)
+
+    async fn configured_schema(&self, session_id: &str) -> Option<String> {
+        if session_id != self.session_id {
+            return None;
+        }
+        self.host.configured_schema(&self.target).await
+    }
 }

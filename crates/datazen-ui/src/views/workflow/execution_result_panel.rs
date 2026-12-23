@@ -64,7 +64,7 @@
 
 use std::collections::BTreeSet;
 
-use rune::{col, el, icon, row, text, El, ScrollSpec, Transition, TextStyle};
+use rune::{col, el, icon, row, text, El, ScrollSpec, TextStyle, Transition};
 use rune_kit::Kit;
 
 use super::step_result_utils::{
@@ -346,8 +346,7 @@ fn step_row<S: 'static>(
         .focusable(true)
         .expanded(expanded)
         .child(
-            el()
-                .key(ctx.step(index, "-chevron"))
+            el().key(ctx.step(index, "-chevron"))
                 .size(12.0, 12.0)
                 .shrink()
                 .child(icon(glyph, 12.0).key(glyph_key).color(k.c.text_faint)),
@@ -570,46 +569,42 @@ fn view_toggle<S: 'static>(
 ) -> El {
     let k = ctx.k;
     let set_chart = slots.set_chart;
-    let entry = |key: String,
-                 label: &str,
-                 glyph: &'static rune::Icon,
-                 active: bool,
-                 chart: bool|
-     -> El {
-        let ink = if active {
-            k.c.text_accent
-        } else {
-            k.c.text_faint
+    let entry =
+        |key: String, label: &str, glyph: &'static rune::Icon, active: bool, chart: bool| -> El {
+            let ink = if active {
+                k.c.text_accent
+            } else {
+                k.c.text_faint
+            };
+            let mut entry = row()
+                .key(key.clone())
+                .shrink()
+                .px(6.0)
+                .py(2.0)
+                .gap(2.0)
+                .center_y()
+                .radius(k.radius.sm)
+                // The toggle mounts with the expanded body, i.e. after the row
+                // press. Rune's default entrance fade would leave it transparent
+                // (and unpickable) on the next frame's immediate click, unlike
+                // React's already-present button; show it whole at once.
+                .transition(Transition::none())
+                .focusable(true)
+                .child(icon(glyph, 10.0).key(format!("{key}-icon")).color(ink))
+                .child(
+                    text(label.to_owned())
+                        .key(format!("{key}-label"))
+                        .font(ctx.f10)
+                        .color(ink),
+                );
+            if active {
+                entry = entry.fill(k.alpha(k.c.bg_accent, 0.2));
+            } else {
+                entry = entry.hover(k.c.hover);
+            }
+            let step_id = step.step_id.clone();
+            entry.on_press(move |s: &mut S| set_chart(s, step_id.clone(), chart))
         };
-        let mut entry = row()
-            .key(key.clone())
-            .shrink()
-            .px(6.0)
-            .py(2.0)
-            .gap(2.0)
-            .center_y()
-            .radius(k.radius.sm)
-            // The toggle mounts with the expanded body, i.e. after the row
-            // press. Rune's default entrance fade would leave it transparent
-            // (and unpickable) on the next frame's immediate click, unlike
-            // React's already-present button; show it whole at once.
-            .transition(Transition::none())
-            .focusable(true)
-            .child(icon(glyph, 10.0).key(format!("{key}-icon")).color(ink))
-            .child(
-                text(label.to_owned())
-                    .key(format!("{key}-label"))
-                    .font(ctx.f10)
-                    .color(ink),
-            );
-        if active {
-            entry = entry.fill(k.alpha(k.c.bg_accent, 0.2));
-        } else {
-            entry = entry.hover(k.c.hover);
-        }
-        let step_id = step.step_id.clone();
-        entry.on_press(move |s: &mut S| set_chart(s, step_id.clone(), chart))
-    };
     row()
         .key(ctx.step(index, "-view-toggle"))
         .shrink()
@@ -742,7 +737,9 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
         .radius(k.radius.sm)
         .max_h(160.0)
         .transition(Transition::none())
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(head);
 
     let body_rows = preview.rows.len().min(PREVIEW_ROWS);
@@ -767,11 +764,9 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
             // (React's `<td>` text), so the a11y tree reports its text; a bare
             // row wrapper with a key would leave `ElementInfo::text` empty.
             let value = match cell {
-                None => {
-                    text("null".to_owned())
-                        .font(ctx.f11.italic())
-                        .color(k.c.text_faint)
-                }
+                None => text("null".to_owned())
+                    .font(ctx.f11.italic())
+                    .color(k.c.text_faint),
                 Some(value) => text(js_string(value)).font(ctx.f11).color(k.c.text_muted),
             };
             row_el = row_el.child(cell_width(

@@ -28,7 +28,8 @@ pub(crate) fn supports_language(language: NativeSqlFormatLanguage) -> bool {
 }
 
 pub(crate) fn format_native_sql(
-    sql: &str, request: &SqlFormatRequest,
+    sql: &str,
+    request: &SqlFormatRequest,
 ) -> Result<String, NativeSqlFormatError> {
     use NativeSqlFormatError::InvalidOptions;
 
@@ -62,7 +63,8 @@ pub(crate) fn format_native_sql(
             "after" => LogicalOperatorNewline::After,
             _ => return Err(InvalidOptions),
         },
-        lines_between_queries: u8::try_from(request.lines_between_queries).map_err(|_| InvalidOptions)?,
+        lines_between_queries: u8::try_from(request.lines_between_queries)
+            .map_err(|_| InvalidOptions)?,
     };
     datazen_sql_formatter::format(sql, &options)
 }

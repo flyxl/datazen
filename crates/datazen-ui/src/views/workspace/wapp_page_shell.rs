@@ -168,7 +168,9 @@ pub enum EntryPhase {
     #[default]
     Idle,
     Resolving,
-    Ready { src: String },
+    Ready {
+        src: String,
+    },
     Missing,
 }
 
@@ -265,12 +267,7 @@ impl WappPageShellState {
     /// starts at the mount-time `active`, and a cache hit under the tab's
     /// version starts the phase `Ready` (anything else `Idle`) — plus the
     /// load-watchdog effect's mount run (armed for a ready mount).
-    pub fn new(
-        tab: &WorkspaceTabVm,
-        active: bool,
-        cache: &WappEntryCache,
-        tx: &mut Tx,
-    ) -> Self {
+    pub fn new(tab: &WorkspaceTabVm, active: bool, cache: &WappEntryCache, tx: &mut Tx) -> Self {
         let mut state = Self {
             ever_activated: active,
             phase: cache
@@ -418,10 +415,9 @@ impl WappPageShellState {
     /// scheduled so the host's poll can fire it.
     fn resync_watchdog(&mut self, tx: &mut Tx) {
         let now = tx.clock();
-        self.watchdog_until = (matches!(self.phase, EntryPhase::Ready { .. })
-            && !self.failed
-            && !self.loaded)
-            .then(|| now + LOAD_TIMEOUT_S);
+        self.watchdog_until =
+            (matches!(self.phase, EntryPhase::Ready { .. }) && !self.failed && !self.loaded)
+                .then(|| now + LOAD_TIMEOUT_S);
         if self.watchdog_until.is_some() {
             tx.wake_after(Duration::from_secs_f64(LOAD_TIMEOUT_S));
         }
@@ -453,12 +449,12 @@ impl WappPageShellState {
     }
 }
 
-/// The host's page-surface wire: the `El` to mount inside the iframe box for
-/// the resolved entry src — the future sandboxed webview layer — or `None`
-/// when the host has no surface for it (the box renders empty: React's
-/// iframe before its document arrives; `bg-transparent border-0`). Kit
-/// markdown's `images` callback is the pattern.
-pub type WappPageSurface = Rc<dyn Fn(&str) -> Option<El>>;
+/// The host's page-surface wire: the `El` mounted inside this tab's iframe
+/// slot for the resolved entry URL. The tab, activation and reload nonce let
+/// a native host keep independent page documents alive while switching tabs,
+/// and recreate only the requested page on retry. `None` leaves the slot
+/// empty while a host is unavailable.
+pub type WappPageSurface = Rc<dyn Fn(&WorkspaceTabVm, &str, bool, u32) -> Option<El>>;
 
 /// The host's lens from its state `S` to this shell's
 /// [`WappPageShellState`] (the workspace host keeps one per open wapp tab,
@@ -568,13 +564,16 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
         );
 
         header = header.child(
-            Badge::new(format!("{root_key}-version"), format!("v{}", self.tab.version))
-                .tone(BadgeTone::Neutral)
-                // React's `className` overrides: `px-1.5 py-0 text-[10px]
-                // font-normal` over the badge base.
-                .pad(6.0, 0.0)
-                .font(TextStyle::new(10.0, 400.0).tracking(0.25))
-                .build(dark),
+            Badge::new(
+                format!("{root_key}-version"),
+                format!("v{}", self.tab.version),
+            )
+            .tone(BadgeTone::Neutral)
+            // React's `className` overrides: `px-1.5 py-0 text-[10px]
+            // font-normal` over the badge base.
+            .pad(6.0, 0.0)
+            .font(TextStyle::new(10.0, 400.0).tracking(0.25))
+            .build(dark),
         );
 
         if self.state.failed {
@@ -627,7 +626,11 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
             .w_full()
             .h_full()
             .label(self.tab.title.clone());
-        if let Some(surface) = self.surface.as_ref().and_then(|surface| surface(src)) {
+        if let Some(surface) = self
+            .surface
+            .as_ref()
+            .and_then(|surface| surface(self.tab, src, self.active, nonce))
+        {
             iframe = iframe.child(surface);
         }
         iframe
@@ -658,8 +661,7 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
     /// `Lg` tier (the base collapsed React's six tiers to 12/16/20); the
     /// `current` tone inherits the wrapper's `text-fg-muted`, so `Muted`.
     fn loading(&self, dark: bool, root_key: &str) -> El {
-        el()
-            .key(format!("{root_key}-loading"))
+        el().key(format!("{root_key}-loading"))
             .w_full()
             .h_full()
             .center()

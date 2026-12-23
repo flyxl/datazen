@@ -25,9 +25,9 @@
 //!   `TableDataField` payloads — the T390 `SettingsField` shape);
 //!   the store's answer flows back through
 //!   [`TableDataSettingsState::resync`].
-//! - `<ValuePresentationSettingsSection />` (T474, not landed) is
-//!   the delegated `value_presentation_section` slot — the fragment
-//!   tail the host mounts.
+//! - `<ValuePresentationSettingsSection />` (T474) is the delegated
+//!   `value_presentation_section` slot — the fragment tail mounted by
+//!   `native_data_browsing_settings` with the live host persistence port.
 //! - The select-open machine (`one open at a time`) is the state's
 //!   `open_select` (the T390 `SettingsSelect` shape).
 //!
@@ -45,9 +45,6 @@
 //! `tabular-nums` face renders as the plain field face (the digits
 //! are the layout's).
 
-// No production consumer yet (the settings content shell T390
-// mounts it through its `table_data_section` slot); this crate's
-// tests are the callers meanwhile.
 #![allow(dead_code)]
 
 use std::rc::Rc;
@@ -57,7 +54,7 @@ use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::table_data_count_strategy::{
-    DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, DEFAULT_ROW_COUNT_MODE, RowCountMode,
+    RowCountMode, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, DEFAULT_ROW_COUNT_MODE,
 };
 use crate::ui::field::TextField;
 use crate::ui::select::Select;
@@ -147,15 +144,17 @@ impl GridDensity {
 
 /// The row-count modes, in `ROW_COUNT_MODES` order.
 fn row_count_modes() -> [RowCountMode; 4] {
-    [RowCountMode::Auto, RowCountMode::Exact, RowCountMode::Estimated, RowCountMode::None]
+    [
+        RowCountMode::Auto,
+        RowCountMode::Exact,
+        RowCountMode::Estimated,
+        RowCountMode::None,
+    ]
 }
 
 /// `isRowCountMode` (the count-strategy enum's own vocabulary).
 pub fn is_row_count_mode(value: &str) -> bool {
-    matches!(
-        value,
-        "auto" | "exact" | "estimated" | "none"
-    )
+    matches!(value, "auto" | "exact" | "estimated" | "none")
 }
 
 fn row_count_mode_from_str(value: &str) -> Option<RowCountMode> {
@@ -289,6 +288,14 @@ impl TableDataSettingsState {
         self.threshold_edit = TextEdit::new(settings.row_count_estimate_threshold.to_string());
     }
 
+    /// Flow back persisted values while the user is still typing the
+    /// auto-threshold. The field commits valid numeric drafts on change; a
+    /// full resync after each digit would replace `"26"` with the persisted
+    /// `"2"` before the next digit lands.
+    pub fn resync_settings_preserving_threshold_draft(&mut self, settings: &TableDataSettings) {
+        self.settings = settings.clone();
+    }
+
     /// Whether the threshold row renders (the `auto`-only rule: the
     /// other modes do not read it, and a field that does nothing is
     /// worse than no field).
@@ -343,10 +350,7 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
     }
 
     /// The `updateSettings` slot.
-    pub fn on_update_field(
-        mut self,
-        f: impl Fn(&mut S, TableDataField) + 'static,
-    ) -> Self {
+    pub fn on_update_field(mut self, f: impl Fn(&mut S, TableDataField) + 'static) -> Self {
         self.on_update_field = Some(Rc::new(f));
         self
     }
@@ -394,10 +398,7 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
     /// The section (the React fragment of rows).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
-        let mut body = col()
-            .key("table-data-settings-section")
-            .w_full()
-            .gap(20.0);
+        let mut body = col().key("table-data-settings-section").w_full().gap(20.0);
 
         // The row count mode select.
         let entries: Vec<(String, String, String)> = row_count_modes()
@@ -470,7 +471,13 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
         // The default sort select.
         let entries: Vec<(String, String, String)> = DefaultTableSort::ALL
             .iter()
-            .map(|sort| (sort.as_str().to_owned(), t(sort.label_key()).to_owned(), sort.as_str().to_owned()))
+            .map(|sort| {
+                (
+                    sort.as_str().to_owned(),
+                    t(sort.label_key()).to_owned(),
+                    sort.as_str().to_owned(),
+                )
+            })
             .collect();
         let mut select = self.typed_select(
             "settings-default-table-sort",
@@ -537,7 +544,13 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
 
         // The three grid toggles (DB-17's defaults: striped rows, the
         // `#` gutter, visible scrollbars).
-        let toggles: [(&'static str, &'static str, &'static str, bool, fn(bool) -> TableDataField); 3] = [
+        let toggles: [(
+            &'static str,
+            &'static str,
+            &'static str,
+            bool,
+            fn(bool) -> TableDataField,
+        ); 3] = [
             (
                 "settings-grid-alternating-rows",
                 "settings.gridAlternatingRows",
@@ -601,10 +614,23 @@ mod tests {
             assert!(is_row_count_mode(value), "{value} is a row count mode");
         }
         assert!(!is_row_count_mode("yolo"));
-        assert_eq!(DefaultTableSort::from_str("primaryKeyAsc"), Some(DefaultTableSort::PrimaryKeyAsc));
-        assert_eq!(DefaultTableSort::from_str("primaryKeyDesc"), Some(DefaultTableSort::PrimaryKeyDesc));
-        assert_eq!(DefaultTableSort::from_str("none"), Some(DefaultTableSort::None));
-        assert_eq!(DefaultTableSort::from_str("inherit"), None, "the toolbar-only value is not a default");
+        assert_eq!(
+            DefaultTableSort::from_str("primaryKeyAsc"),
+            Some(DefaultTableSort::PrimaryKeyAsc)
+        );
+        assert_eq!(
+            DefaultTableSort::from_str("primaryKeyDesc"),
+            Some(DefaultTableSort::PrimaryKeyDesc)
+        );
+        assert_eq!(
+            DefaultTableSort::from_str("none"),
+            Some(DefaultTableSort::None)
+        );
+        assert_eq!(
+            DefaultTableSort::from_str("inherit"),
+            None,
+            "the toolbar-only value is not a default"
+        );
         assert_eq!(GridDensity::from_str("compact"), Some(GridDensity::Compact));
         assert_eq!(GridDensity::from_str("relaxed"), Some(GridDensity::Relaxed));
         assert_eq!(GridDensity::from_str("cozy"), None);
@@ -656,7 +682,18 @@ mod tests {
             row_count_estimate_threshold: 300_000,
             ..TableDataSettings::default()
         });
-        assert_eq!(state.threshold_edit.text, "300000", "the draft mirrors the store");
+        assert_eq!(
+            state.threshold_edit.text, "300000",
+            "the draft mirrors the store"
+        );
+
+        state.threshold_edit = TextEdit::new("262000".to_owned());
+        state.resync_settings_preserving_threshold_draft(&TableDataSettings {
+            row_count_estimate_threshold: 262_000,
+            ..TableDataSettings::default()
+        });
+        assert_eq!(state.settings.row_count_estimate_threshold, 262_000);
+        assert_eq!(state.threshold_edit.text, "262000");
     }
 
     #[test]

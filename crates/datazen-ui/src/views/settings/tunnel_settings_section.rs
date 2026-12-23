@@ -73,10 +73,10 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::commands::tunnel::{SavedTunnelSummary, TunnelUsage};
 use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
-use crate::views::settings::tunnel_delete_dialog::{TunnelDeleteDialog, TunnelDeleteDialogState};
-use crate::views::settings::tunnel_edit_dialog::{TunnelEditDialog, TunnelEditDialogState};
 use crate::views::settings::settings_ui::section_title;
+use crate::views::settings::tunnel_delete_dialog::{TunnelDeleteDialog, TunnelDeleteDialogState};
 use crate::views::settings::tunnel_draft::copy_tunnel_name;
+use crate::views::settings::tunnel_edit_dialog::{TunnelEditDialog, TunnelEditDialogState};
 
 /// `text-xs` — the loading and usage lines.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
@@ -247,8 +247,7 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
         dark: bool,
         section_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TunnelSettingsSectionState + 'static,
         edit_dialog_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TunnelEditDialogState + 'static,
-        delete_dialog_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TunnelDeleteDialogState
-            + 'static,
+        delete_dialog_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TunnelDeleteDialogState + 'static,
     ) -> Self {
         Self {
             state,
@@ -292,13 +291,14 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
     /// The section.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
-        let mut section = col()
-            .key("settings-tunnels-section")
-            .w_full()
-            .gap(16.0); // space-y-4
+        let mut section = col().key("settings-tunnels-section").w_full().gap(16.0); // space-y-4
 
         // The header: the title + the create button.
-        let mut head = row().key("tunnels-head").w_full().gap(16.0).justify_between();
+        let mut head = row()
+            .key("tunnels-head")
+            .w_full()
+            .gap(16.0)
+            .justify_between();
         head = head.child(section_title(
             k,
             layer,
@@ -398,7 +398,11 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
                     .border(1.0, k.c.border_base)
                     .fill(k.c.surface_weak);
 
-                let mut lead = col().key(format!("tunnel-row-{}-lead", summary.id)).gap(2.0).grow(1.0).min_w(0.0);
+                let mut lead = col()
+                    .key(format!("tunnel-row-{}-lead", summary.id))
+                    .gap(2.0)
+                    .grow(1.0)
+                    .min_w(0.0);
                 lead = lead.child(
                     text(summary.name.clone())
                         .key(format!("tunnel-row-{}-name", summary.id))
@@ -444,8 +448,7 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
                         let edit = edit_dialog_edit(s);
                         edit.open_changed(true, Some(&id));
                     });
-                actions = actions
-                    .child(edit.build(k).key(format!("tunnel-edit-{}", summary.id)));
+                actions = actions.child(edit.build(k).key(format!("tunnel-edit-{}", summary.id)));
 
                 let busy = state.busy_id.as_deref() == Some(summary.id.as_str());
                 let section_edit = Rc::clone(&self.section_edit);
@@ -461,8 +464,7 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
                             on_copy(s, &summary_for_copy);
                         }
                     });
-                actions = actions
-                    .child(copy.build(k).key(format!("tunnel-copy-{}", summary.id)));
+                actions = actions.child(copy.build(k).key(format!("tunnel-copy-{}", summary.id)));
 
                 let section_edit = Rc::clone(&self.section_edit);
                 let summary_for_test = summary.clone();
@@ -473,8 +475,7 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
                         // `setTestTarget(summary)` — T459's slot opens.
                         section_edit(s).test_target = Some(summary_for_test.clone());
                     });
-                actions = actions
-                    .child(test.build(k).key(format!("tunnel-test-{}", summary.id)));
+                actions = actions.child(test.build(k).key(format!("tunnel-test-{}", summary.id)));
 
                 let section_edit = Rc::clone(&self.section_edit);
                 let delete_dialog_edit = Rc::clone(&self.delete_dialog_edit);
@@ -495,8 +496,8 @@ impl<'a, S: 'static> TunnelSettingsSection<'a, S> {
                             });
                         }
                     });
-                actions = actions
-                    .child(delete.build(k).key(format!("tunnel-delete-{}", summary.id)));
+                actions =
+                    actions.child(delete.build(k).key(format!("tunnel-delete-{}", summary.id)));
 
                 row_el = row_el.child(actions);
                 list = list.child(row_el);
@@ -553,7 +554,12 @@ mod tests {
         assert!(state.usage_by_id.is_empty(), "the map clears");
         assert!(!state.usage_pending);
         // A populated list arms the batch with every id.
-        state.note_store(vec![summary("t-1", "A"), summary("t-2", "B")], true, false, None);
+        state.note_store(
+            vec![summary("t-1", "A"), summary("t-2", "B")],
+            true,
+            false,
+            None,
+        );
         assert_eq!(
             state.usage_batch_due(),
             Some(vec!["t-1".to_owned(), "t-2".to_owned()])
@@ -565,7 +571,10 @@ mod tests {
         state.note_usage_batch(batch);
         assert!(!state.usage_pending);
         assert!(state.usage_by_id.contains_key("t-1"));
-        assert!(!state.usage_by_id.contains_key("t-2"), "the failed probe is absent");
+        assert!(
+            !state.usage_by_id.contains_key("t-2"),
+            "the failed probe is absent"
+        );
     }
 
     #[test]
@@ -582,7 +591,9 @@ mod tests {
         assert_eq!(state.usage_text("t-1"), t("settings.tunnels.usageNone"));
         assert_eq!(state.usage_title("t-1"), None);
         // A populated answer formats the count.
-        state.usage_by_id.insert("t-1".into(), usage(&["Alpha", "Beta"]));
+        state
+            .usage_by_id
+            .insert("t-1".into(), usage(&["Alpha", "Beta"]));
         assert_eq!(
             state.usage_text("t-1"),
             t("settings.tunnels.usageCount").replace("{count}", "2")
@@ -598,7 +609,10 @@ mod tests {
         assert!(state.action_error.is_none());
         // A missing entity: the copyFailed error + busy clears.
         state.note_copy_missing();
-        assert_eq!(state.action_error.as_deref(), Some(t("settings.tunnels.copyFailed")));
+        assert_eq!(
+            state.action_error.as_deref(),
+            Some(t("settings.tunnels.copyFailed"))
+        );
         assert_eq!(state.busy_id, None);
         // A failure with a message keeps it; an empty one falls back.
         state.begin_copy("t-1");
@@ -606,7 +620,10 @@ mod tests {
         assert_eq!(state.action_error.as_deref(), Some("ipc exploded"));
         state.begin_copy("t-1");
         state.note_copy_error("");
-        assert_eq!(state.action_error.as_deref(), Some(t("settings.tunnels.copyFailed")));
+        assert_eq!(
+            state.action_error.as_deref(),
+            Some(t("settings.tunnels.copyFailed"))
+        );
         // A success clears busy.
         state.begin_copy("t-1");
         state.note_copy_ok();

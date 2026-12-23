@@ -102,12 +102,18 @@ pub struct LanguagePackMessages {
 
 /// `languagePackCommands.listLanguagePacks()`.
 pub fn list_language_packs_request() -> LanguagePackRequest {
-    LanguagePackRequest { command: "list_language_packs", value: json!({}) }
+    LanguagePackRequest {
+        command: "list_language_packs",
+        value: json!({}),
+    }
 }
 
 /// `languagePackCommands.readLanguagePack(code)`.
 pub fn read_language_pack_request(code: &str) -> LanguagePackRequest {
-    LanguagePackRequest { command: "read_language_pack_messages", value: json!({ "code": code }) }
+    LanguagePackRequest {
+        command: "read_language_pack_messages",
+        value: json!({ "code": code }),
+    }
 }
 
 /// `languagePackCommands.inspectLanguagePackFileWithDialog(overridePath?)`:
@@ -121,7 +127,10 @@ pub fn inspect_language_pack_file_with_dialog_request(
         Some(path) => json!({ "overridePath": path }),
         None => json!({}),
     };
-    LanguagePackRequest { command: "inspect_language_pack_file_with_dialog", value }
+    LanguagePackRequest {
+        command: "inspect_language_pack_file_with_dialog",
+        value,
+    }
 }
 
 /// `languagePackCommands.installLanguagePack(pickToken?, overridePath?)`.
@@ -136,12 +145,18 @@ pub fn install_language_pack_request(
     if let Some(path) = override_path {
         value["overridePath"] = json!(path);
     }
-    LanguagePackRequest { command: "install_language_pack", value }
+    LanguagePackRequest {
+        command: "install_language_pack",
+        value,
+    }
 }
 
 /// `languagePackCommands.removeLanguagePack(code)`.
 pub fn remove_language_pack_request(code: &str) -> LanguagePackRequest {
-    LanguagePackRequest { command: "remove_language_pack", value: json!({ "code": code }) }
+    LanguagePackRequest {
+        command: "remove_language_pack",
+        value: json!({ "code": code }),
+    }
 }
 
 #[cfg(test)]
@@ -151,13 +166,22 @@ mod tests {
     #[test]
     fn every_command_name_is_the_react_literal() {
         assert_eq!(list_language_packs_request().command, "list_language_packs");
-        assert_eq!(read_language_pack_request("zh").command, "read_language_pack_messages");
+        assert_eq!(
+            read_language_pack_request("zh").command,
+            "read_language_pack_messages"
+        );
         assert_eq!(
             inspect_language_pack_file_with_dialog_request(None).command,
             "inspect_language_pack_file_with_dialog"
         );
-        assert_eq!(install_language_pack_request(None, None).command, "install_language_pack");
-        assert_eq!(remove_language_pack_request("zh").command, "remove_language_pack");
+        assert_eq!(
+            install_language_pack_request(None, None).command,
+            "install_language_pack"
+        );
+        assert_eq!(
+            remove_language_pack_request("zh").command,
+            "remove_language_pack"
+        );
     }
 
     #[test]
@@ -165,9 +189,15 @@ mod tests {
         // listLanguagePacks() — no payload.
         assert_eq!(list_language_packs_request().value, json!({}));
         // readLanguagePack(code).
-        assert_eq!(read_language_pack_request("zh-CN").value, json!({ "code": "zh-CN" }));
+        assert_eq!(
+            read_language_pack_request("zh-CN").value,
+            json!({ "code": "zh-CN" })
+        );
         // removeLanguagePack(code).
-        assert_eq!(remove_language_pack_request("zh-CN").value, json!({ "code": "zh-CN" }));
+        assert_eq!(
+            remove_language_pack_request("zh-CN").value,
+            json!({ "code": "zh-CN" })
+        );
         // inspect: no override in production.
         assert_eq!(
             inspect_language_pack_file_with_dialog_request(None).value,
@@ -232,6 +262,9 @@ mod tests {
             "messages": { "common.save": "保存" }
         });
         let parsed: LanguagePackMessages = serde_json::from_value(messages).expect("decodes");
-        assert_eq!(parsed.messages.get("common.save").map(String::as_str), Some("保存"));
+        assert_eq!(
+            parsed.messages.get("common.save").map(String::as_str),
+            Some("保存")
+        );
     }
 }

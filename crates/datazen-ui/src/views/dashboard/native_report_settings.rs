@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, rc::Rc};
 
 use crate::{
     i18n::t,
-    sql_editor::{SyntaxPalette, highlight_with_palette},
+    sql_editor::{highlight_with_palette, SyntaxPalette},
     state_def::AppState,
 };
 use datazen_ui_api::{

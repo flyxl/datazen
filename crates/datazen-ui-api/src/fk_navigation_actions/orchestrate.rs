@@ -1,11 +1,11 @@
-use crate::{
-    FkFilterTarget, FkNavTargetIdentity, ForeignKeyTargetRef, ForeignKeyTargetResolution,
-    NavValue, ResolveForeignKeyTargetsRequest, Value, build_fk_filters, fk_nav_key,
-};
 use crate::fk_navigation_actions::types::{
-    FkActionDeps, FkActionEffects, FkNavOrigin, FkNavState, FkJumpError, FkJumpOutcome,
-    FkOrigin, OpenForeignKeyTargetInput, Panel, PanelKind, PanelState, TableChangeContext,
-    TableIdentity, classify_grid_error, host_error_message,
+    classify_grid_error, host_error_message, FkActionDeps, FkActionEffects, FkJumpError,
+    FkJumpOutcome, FkNavOrigin, FkNavState, FkOrigin, OpenForeignKeyTargetInput, Panel, PanelKind,
+    PanelState, TableChangeContext, TableIdentity,
+};
+use crate::{
+    build_fk_filters, fk_nav_key, FkFilterTarget, FkNavTargetIdentity, ForeignKeyTargetRef,
+    ForeignKeyTargetResolution, NavValue, ResolveForeignKeyTargetsRequest, Value,
 };
 
 fn nav_values(values: &[Value]) -> Vec<NavValue> {
@@ -27,7 +27,11 @@ fn find_reusable_panel(
         }
     }
     for entry in nav.back.iter().rev() {
-        let Some(origin) = panels.panels.iter().find(|panel| panel.id == entry.origin.source_panel_id) else {
+        let Some(origin) = panels
+            .panels
+            .iter()
+            .find(|panel| panel.id == entry.origin.source_panel_id)
+        else {
             continue;
         };
         if origin.id == source_panel_id {
@@ -45,7 +49,9 @@ fn find_reusable_panel(
 
 fn record_source_viewport(input: &OpenForeignKeyTargetInput, effects: &mut FkActionEffects) {
     if let Some(viewport) = input.source_viewport.as_ref() {
-        effects.recorded_viewports.push((input.source_panel_id.clone(), viewport.clone()));
+        effects
+            .recorded_viewports
+            .push((input.source_panel_id.clone(), viewport.clone()));
         effects.timeline.push("viewport".to_owned());
     }
 }
@@ -65,7 +71,10 @@ fn resolve_request(input: &OpenForeignKeyTargetInput) -> ResolveForeignKeyTarget
 }
 
 fn refusal(code: &str, raw: String) -> FkJumpOutcome {
-    FkJumpOutcome::refused(FkJumpError { code: code.to_owned(), raw })
+    FkJumpOutcome::refused(FkJumpError {
+        code: code.to_owned(),
+        raw,
+    })
 }
 
 pub fn open_foreign_key_target(
@@ -86,7 +95,11 @@ pub fn open_foreign_key_target(
             ),
         );
     }
-    if input.values.iter().any(|value| matches!(value, Value::Null)) {
+    if input
+        .values
+        .iter()
+        .any(|value| matches!(value, Value::Null))
+    {
         return refusal(
             "grid.fk.valueNull",
             "grid.fk.valueNull: a member of the foreign key has no value, so the target row cannot be addressed".to_owned(),
@@ -116,13 +129,9 @@ pub fn open_foreign_key_target(
     let nav_key = fk_nav_key(&nav_target, &values);
     let identity = TableIdentity::of_target(target);
 
-    if let Some((panel_id, entry_id)) = find_reusable_panel(
-        &identity,
-        &nav_key,
-        &input.source_panel_id,
-        panels,
-        nav,
-    ) {
+    if let Some((panel_id, entry_id)) =
+        find_reusable_panel(&identity, &nav_key, &input.source_panel_id, panels, nav)
+    {
         nav.rewind_to(&entry_id);
         effects.timeline.push("rewind".to_owned());
         panels.set_active_panel(&panel_id);
@@ -130,7 +139,9 @@ pub fn open_foreign_key_target(
         return FkJumpOutcome::landed(panel_id, true, !resolution.exists);
     }
 
-    let filter_target = FkFilterTarget { columns: target.columns.clone() };
+    let filter_target = FkFilterTarget {
+        columns: target.columns.clone(),
+    };
     let Some(conditions) = build_fk_filters(&filter_target, &values) else {
         return refusal(
             "grid.fk.shapeMismatch",
@@ -142,7 +153,10 @@ pub fn open_foreign_key_target(
         );
     };
 
-    let source_panel = panels.panels.iter().find(|panel| panel.id == input.source_panel_id);
+    let source_panel = panels
+        .panels
+        .iter()
+        .find(|panel| panel.id == input.source_panel_id);
     let panel_id = (deps.next_panel_id)();
     let panel = Panel {
         id: panel_id.clone(),
@@ -175,7 +189,9 @@ pub fn open_foreign_key_target(
         schema: target.schema.clone(),
         table: target.table.clone(),
     };
-    effects.seeded_panels.push((panel_id.clone(), context, conditions));
+    effects
+        .seeded_panels
+        .push((panel_id.clone(), context, conditions));
     effects.timeline.push("seed".to_owned());
 
     let origin = FkNavOrigin {
@@ -301,7 +317,10 @@ mod tests {
             &deps,
         );
         assert!(seen.borrow().is_empty());
-        assert_eq!(outcome.error.map(|error| error.code), Some("grid.fk.shapeMismatch".to_owned()));
+        assert_eq!(
+            outcome.error.map(|error| error.code),
+            Some("grid.fk.shapeMismatch".to_owned())
+        );
 
         let mut current = input();
         current.foreign_key.columns.push("second".to_owned());
@@ -312,7 +331,10 @@ mod tests {
             &mut FkActionEffects::default(),
             &deps,
         );
-        assert!(outcome.error.as_ref().is_some_and(|error| error.raw.contains("2 local column(s) but 1 value(s)")));
+        assert!(outcome
+            .error
+            .as_ref()
+            .is_some_and(|error| error.raw.contains("2 local column(s) but 1 value(s)")));
     }
 
     #[test]
@@ -326,8 +348,14 @@ mod tests {
             &mut FkActionEffects::default(),
             &deps(Ok(resolution(true))),
         );
-        assert_eq!(outcome.error.as_ref().map(|error| error.code.as_str()), Some("grid.fk.valueNull"));
-        assert!(outcome.error.as_ref().is_some_and(|error| error.raw.contains("has no value")));
+        assert_eq!(
+            outcome.error.as_ref().map(|error| error.code.as_str()),
+            Some("grid.fk.valueNull")
+        );
+        assert!(outcome
+            .error
+            .as_ref()
+            .is_some_and(|error| error.raw.contains("has no value")));
     }
 
     #[test]
@@ -339,8 +367,14 @@ mod tests {
             &mut FkActionEffects::default(),
             &deps(Err("  grid.fk.probeFailed: boom  ".to_owned())),
         );
-        assert_eq!(outcome.error.as_ref().map(|error| error.code.as_str()), Some("grid.fk.probeFailed"));
-        assert_eq!(outcome.error.map(|error| error.raw), Some("grid.fk.probeFailed: boom".to_owned()));
+        assert_eq!(
+            outcome.error.as_ref().map(|error| error.code.as_str()),
+            Some("grid.fk.probeFailed")
+        );
+        assert_eq!(
+            outcome.error.map(|error| error.raw),
+            Some("grid.fk.probeFailed: boom".to_owned())
+        );
         assert!(outcome.panel_id.is_none());
     }
 
@@ -353,7 +387,10 @@ mod tests {
             &mut FkActionEffects::default(),
             &deps(Err("plain boom".to_owned())),
         );
-        assert_eq!(outcome.error.as_ref().map(|error| error.code.as_str()), Some("unknown"));
+        assert_eq!(
+            outcome.error.as_ref().map(|error| error.code.as_str()),
+            Some("unknown")
+        );
     }
 
     #[test]
@@ -369,7 +406,10 @@ mod tests {
             &mut effects,
             &deps(Ok(resolution(true))),
         );
-        assert_eq!(outcome, FkJumpOutcome::landed("tbl-2".to_owned(), false, false));
+        assert_eq!(
+            outcome,
+            FkJumpOutcome::landed("tbl-2".to_owned(), false, false)
+        );
         assert_eq!(panels.added.len(), 1);
         assert_eq!(panels.added[0].table_name, "customers");
         assert_eq!(panels.added[0].connection_id, "conn-source");
@@ -422,7 +462,10 @@ mod tests {
             &deps(Ok(resolution(true))),
         );
         assert_eq!(effects.timeline[0], "viewport");
-        assert_eq!(effects.timeline, vec!["viewport", "add_panel", "seed", "push", "update_panel"]);
+        assert_eq!(
+            effects.timeline,
+            vec!["viewport", "add_panel", "seed", "push", "update_panel"]
+        );
         assert_eq!(effects.recorded_viewports[0].0, "p1");
     }
 
@@ -446,7 +489,10 @@ mod tests {
             &mut effects,
             &deps(Ok(resolution(true))),
         );
-        assert_eq!(outcome, FkJumpOutcome::landed("tbl-2".to_owned(), true, false));
+        assert_eq!(
+            outcome,
+            FkJumpOutcome::landed("tbl-2".to_owned(), true, false)
+        );
         assert_eq!(nav.rewinds, vec!["fk-1"]);
         assert_eq!(panels.active_panel_id.as_deref(), Some("tbl-2"));
         assert_eq!(panels.added.len(), 1);
@@ -483,12 +529,14 @@ mod tests {
             ..target()
         };
         let back_deps = FkActionDeps {
-            resolve_target: Box::new(move |_| Ok(ForeignKeyTargetResolution {
-                target: back_target.clone(),
-                exists: true,
-                candidates: Vec::new(),
-                truncated: false,
-            })),
+            resolve_target: Box::new(move |_| {
+                Ok(ForeignKeyTargetResolution {
+                    target: back_target.clone(),
+                    exists: true,
+                    candidates: Vec::new(),
+                    truncated: false,
+                })
+            }),
             next_panel_id: Box::new(|| "tbl-3".to_owned()),
         };
         let outcome = open_foreign_key_target(

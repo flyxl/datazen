@@ -91,12 +91,7 @@ impl DraftRowsVm {
     /// Write one cell. `Some(value)` writes (including `Value::Null`);
     /// `None` removes the column key entirely. React clears `editingDraft`
     /// after every write, successful or not.
-    pub fn set_draft_value(
-        &mut self,
-        draft_id: &str,
-        column: &str,
-        value: Option<Value>,
-    ) -> bool {
+    pub fn set_draft_value(&mut self, draft_id: &str, column: &str, value: Option<Value>) -> bool {
         let Some(draft) = self.rows.iter_mut().find(|draft| draft.id == draft_id) else {
             self.editing_draft = None;
             return false;
@@ -202,7 +197,10 @@ impl DraftRowsVm {
 
     /// React `withDraftRowsFromCopy` (DBR-02): append prefilled drafts in copy
     /// order. `Null` is explicit NULL, an absent key writes nothing.
-    pub fn add_draft_rows_from_copy(&mut self, rows: &[(String, BTreeMap<String, Value>)]) -> Vec<String> {
+    pub fn add_draft_rows_from_copy(
+        &mut self,
+        rows: &[(String, BTreeMap<String, Value>)],
+    ) -> Vec<String> {
         // React `withDraftRowsFromCopy` guards only on rows.length === 0: a
         // read-only panel may still paste prefilled rows as drafts.
         if rows.is_empty() {

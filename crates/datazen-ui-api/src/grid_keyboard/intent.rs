@@ -1,5 +1,5 @@
 use crate::grid_keyboard::types::{
-    GridEdge, GridKeyEventLike, GridKeyboardContext, GridKeyIntent, GridNativeKeyEventLike,
+    GridEdge, GridKeyEventLike, GridKeyIntent, GridKeyboardContext, GridNativeKeyEventLike,
     GridPageDirection,
 };
 
@@ -35,9 +35,7 @@ pub fn read_grid_key_intent(
     if event.key == "escape" {
         return GridKeyIntent::Pass;
     }
-    if is_mod_key(event)
-        && matches!(event.key.as_str(), "c" | "x" | "v" | "z")
-    {
+    if is_mod_key(event) && matches!(event.key.as_str(), "c" | "x" | "v" | "z") {
         return GridKeyIntent::Pass;
     }
     if event.alt_key {
@@ -47,22 +45,50 @@ pub fn read_grid_key_intent(
     let mod_key = is_mod_key(event);
     if mod_key && matches!(event.key.as_str(), "arrowleft" | "arrowright") {
         return GridKeyIntent::MoveEdge {
-            edge: if event.key == "arrowleft" { GridEdge::RowStart } else { GridEdge::RowEnd },
+            edge: if event.key == "arrowleft" {
+                GridEdge::RowStart
+            } else {
+                GridEdge::RowEnd
+            },
         };
     }
     match event.key.as_str() {
-        "arrowup" => GridKeyIntent::Move { delta_row: -1, delta_column: 0 },
-        "arrowdown" => GridKeyIntent::Move { delta_row: 1, delta_column: 0 },
-        "arrowleft" => GridKeyIntent::Move { delta_row: 0, delta_column: -1 },
-        "arrowright" => GridKeyIntent::Move { delta_row: 0, delta_column: 1 },
+        "arrowup" => GridKeyIntent::Move {
+            delta_row: -1,
+            delta_column: 0,
+        },
+        "arrowdown" => GridKeyIntent::Move {
+            delta_row: 1,
+            delta_column: 0,
+        },
+        "arrowleft" => GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: -1,
+        },
+        "arrowright" => GridKeyIntent::Move {
+            delta_row: 0,
+            delta_column: 1,
+        },
         "home" => GridKeyIntent::MoveEdge {
-            edge: if mod_key { GridEdge::GridStart } else { GridEdge::RowStart },
+            edge: if mod_key {
+                GridEdge::GridStart
+            } else {
+                GridEdge::RowStart
+            },
         },
         "end" => GridKeyIntent::MoveEdge {
-            edge: if mod_key { GridEdge::GridEnd } else { GridEdge::RowEnd },
+            edge: if mod_key {
+                GridEdge::GridEnd
+            } else {
+                GridEdge::RowEnd
+            },
         },
-        "pageup" => GridKeyIntent::MovePage { direction: GridPageDirection::Up },
-        "pagedown" => GridKeyIntent::MovePage { direction: GridPageDirection::Down },
+        "pageup" => GridKeyIntent::MovePage {
+            direction: GridPageDirection::Up,
+        },
+        "pagedown" => GridKeyIntent::MovePage {
+            direction: GridPageDirection::Down,
+        },
         "tab" => GridKeyIntent::LeaveGrid,
         "enter" | "f2" => {
             if mod_key {
@@ -139,9 +165,15 @@ mod tests {
     fn an_open_editor_and_escape_pass() {
         let mut ctx = context();
         ctx.editing = true;
-        assert_eq!(read_grid_key_intent(&key("arrowdown"), &ctx), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&key("arrowdown"), &ctx),
+            GridKeyIntent::Pass
+        );
         ctx.editing = false;
-        assert_eq!(read_grid_key_intent(&key("escape"), &ctx), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&key("escape"), &ctx),
+            GridKeyIntent::Pass
+        );
     }
 
     #[test]
@@ -150,7 +182,11 @@ mod tests {
         for name in ["c", "x", "v", "z"] {
             let mut event = key(name);
             event.ctrl_key = true;
-            assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::Pass, "{name}");
+            assert_eq!(
+                read_grid_key_intent(&event, &ctx),
+                GridKeyIntent::Pass,
+                "{name}"
+            );
         }
         let mut event = key("c");
         event.meta_key = true;
@@ -165,20 +201,37 @@ mod tests {
         let ctx = context();
         assert_eq!(
             read_grid_key_intent(&key("arrowleft"), &ctx),
-            GridKeyIntent::Move { delta_row: 0, delta_column: -1 }
+            GridKeyIntent::Move {
+                delta_row: 0,
+                delta_column: -1
+            }
         );
         let mut event = key("arrowleft");
         event.meta_key = true;
-        assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::MoveEdge { edge: GridEdge::RowStart });
+        assert_eq!(
+            read_grid_key_intent(&event, &ctx),
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowStart
+            }
+        );
         event.key = "arrowright".to_owned();
-        assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::MoveEdge { edge: GridEdge::RowEnd });
+        assert_eq!(
+            read_grid_key_intent(&event, &ctx),
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowEnd
+            }
+        );
         assert_eq!(
             read_grid_key_intent(&key("home"), &ctx),
-            GridKeyIntent::MoveEdge { edge: GridEdge::RowStart }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowStart
+            }
         );
         assert_eq!(
             read_grid_key_intent(&key("end"), &ctx),
-            GridKeyIntent::MoveEdge { edge: GridEdge::RowEnd }
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::RowEnd
+            }
         );
     }
 
@@ -187,40 +240,75 @@ mod tests {
         let ctx = context();
         let mut event = key("home");
         event.ctrl_key = true;
-        assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::MoveEdge { edge: GridEdge::GridStart });
+        assert_eq!(
+            read_grid_key_intent(&event, &ctx),
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::GridStart
+            }
+        );
         let mut event = key("end");
         event.ctrl_key = true;
-        assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::MoveEdge { edge: GridEdge::GridEnd });
+        assert_eq!(
+            read_grid_key_intent(&event, &ctx),
+            GridKeyIntent::MoveEdge {
+                edge: GridEdge::GridEnd
+            }
+        );
         assert_eq!(
             read_grid_key_intent(&key("pageup"), &ctx),
-            GridKeyIntent::MovePage { direction: GridPageDirection::Up }
+            GridKeyIntent::MovePage {
+                direction: GridPageDirection::Up
+            }
         );
         assert_eq!(
             read_grid_key_intent(&key("pagedown"), &ctx),
-            GridKeyIntent::MovePage { direction: GridPageDirection::Down }
+            GridKeyIntent::MovePage {
+                direction: GridPageDirection::Down
+            }
         );
-        assert_eq!(read_grid_key_intent(&key("tab"), &ctx), GridKeyIntent::LeaveGrid);
+        assert_eq!(
+            read_grid_key_intent(&key("tab"), &ctx),
+            GridKeyIntent::LeaveGrid
+        );
     }
 
     #[test]
     fn edit_select_all_and_unclaimed_keys() {
         let ctx = context();
-        assert_eq!(read_grid_key_intent(&key("f2"), &ctx), GridKeyIntent::BeginEdit);
-        assert_eq!(read_grid_key_intent(&key("enter"), &ctx), GridKeyIntent::BeginEdit);
+        assert_eq!(
+            read_grid_key_intent(&key("f2"), &ctx),
+            GridKeyIntent::BeginEdit
+        );
+        assert_eq!(
+            read_grid_key_intent(&key("enter"), &ctx),
+            GridKeyIntent::BeginEdit
+        );
         let mut event = key("enter");
         event.meta_key = true;
         assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::Pass);
         let mut event = key("a");
         event.ctrl_key = true;
-        assert_eq!(read_grid_key_intent(&event, &ctx), GridKeyIntent::SelectAllRows);
+        assert_eq!(
+            read_grid_key_intent(&event, &ctx),
+            GridKeyIntent::SelectAllRows
+        );
         assert_eq!(read_grid_key_intent(&key("a"), &ctx), GridKeyIntent::Pass);
         assert_eq!(read_grid_key_intent(&key(" "), &ctx), GridKeyIntent::Pass);
-        assert_eq!(read_grid_key_intent(&key("delete"), &ctx), GridKeyIntent::Pass);
+        assert_eq!(
+            read_grid_key_intent(&key("delete"), &ctx),
+            GridKeyIntent::Pass
+        );
     }
 
     #[test]
     fn none_mode_enter_is_ignored() {
-        let ctx = GridKeyboardContext { mode: GridSelectionMode::None, ..context() };
-        assert_eq!(read_grid_key_intent(&key("enter"), &ctx), GridKeyIntent::Ignored);
+        let ctx = GridKeyboardContext {
+            mode: GridSelectionMode::None,
+            ..context()
+        };
+        assert_eq!(
+            read_grid_key_intent(&key("enter"), &ctx),
+            GridKeyIntent::Ignored
+        );
     }
 }

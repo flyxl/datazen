@@ -164,7 +164,8 @@ async function runSessionBootstrap() {
   }
 
   // Force language to zh-CN so all Chinese selectors work
-  await browser.executeAsync((done: (r: unknown) => void) => {
+  const themeMode = process.env.E2E_THEME_MODE === 'light' ? 'light' : 'dark';
+  await browser.executeAsync((mode: string, done: (r: unknown) => void) => {
     const inv = (window as any).__TAURI_INTERNALS__.invoke.bind(
       (window as any).__TAURI_INTERNALS__,
     );
@@ -176,8 +177,8 @@ async function runSessionBootstrap() {
             language: 'zh-CN',
             theme:
               settings.theme && typeof settings.theme === 'object'
-                ? { ...(settings.theme as object), mode: 'dark' }
-                : { mode: 'dark', packId: null },
+                ? { ...(settings.theme as object), mode }
+                : { mode, packId: null },
             limitSelectResults: true,
             queryResultLimit: 1000,
             editorFontSize: 14,
@@ -197,7 +198,7 @@ async function runSessionBootstrap() {
       )
       .then(() => done(null))
       .catch((e: unknown) => done(String(e)));
-  });
+  }, themeMode);
 
   // Database-fixture-only suites can opt out of global worker DB creation and
   // seeding. This keeps their writes scoped to their own unique-prefix tables.
@@ -322,6 +323,7 @@ export const config: WebdriverIO.Config = {
       './specs/backup-window.ts',
       './specs/schema-diff-window.ts',
       './specs/data-sync-window.ts',
+      './specs/data-sync-prefill.ts',
       './specs/window-operations.ts',
       './specs/unified-tab-bar.ts',
       './specs/wapps.ts',
@@ -331,6 +333,7 @@ export const config: WebdriverIO.Config = {
     db: [
       './specs/connection-window.ts',
       './specs/sql-query.ts',
+      './specs/query-transaction-decisions-light.ts',
       './specs/table-data.ts',
       './specs/table-filter.ts',
       './specs/table-indexes.ts',
@@ -423,6 +426,7 @@ export const config: WebdriverIO.Config = {
       './specs/ai-context.ts',
       './specs/ai-context-tables.ts',
       './specs/ai-code-block.ts',
+      './specs/ai-write-approval.ts',
       './specs/ai-no-key-fallback.ts',
     ],
     // App-data backup + i18n locales (`pnpm e2e:i18n-backup`)
@@ -443,11 +447,13 @@ export const config: WebdriverIO.Config = {
     dashboard: ['./specs/data-dashboard*.ts'],
     // Data Transfer only (`pnpm e2e:data-transfer`)
     'data-transfer': [
+      './specs/data-transfer-layout-parity.ts',
       './specs/data-transfer-window.ts',
       './specs/data-transfer-type-mapping.ts',
       './specs/journeys/data-transfer-type-mapping-journey.ts',
       './specs/data-transfer-diverse-types.ts',
       './specs/data-transfer-mode-paths.ts',
+      './specs/data-transfer-postgres-write-modes.ts',
       './specs/journeys/data-transfer-journey.ts',
       './specs/journeys/data-transfer-pg-mysql-journey.ts',
       './specs/journeys/data-transfer-mysql-pg-journey.ts',
@@ -458,12 +464,15 @@ export const config: WebdriverIO.Config = {
     ],
     // Schema Diff only (`pnpm e2e:schema-diff`)
     'schema-diff': [
+      './specs/schema-diff-layout-parity.ts',
+      './specs/schema-diff-empty-plan.ts',
       './specs/schema-diff-window.ts',
       './specs/schema-diff-dependency-order.ts',
       './specs/schema-diff-unified-planner.ts',
       './specs/schema-diff-diverse-types.ts',
       './specs/schema-diff-cross-dialect.ts',
       './specs/schema-diff-options-matrix.ts',
+      './specs/schema-diff-sqlite-rebuild.ts',
       './specs/journeys/schema-diff-journey.ts',
       './specs/journeys/schema-diff-pg-mysql-journey.ts',
       './specs/journeys/schema-diff-mysql-pg-journey.ts',
@@ -531,6 +540,8 @@ export const config: WebdriverIO.Config = {
     // Data Sync: UI smoke + edge cases + IPC + full journey (`pnpm e2e:data-sync`)
     'data-sync': [
       './specs/data-sync-window.ts',
+      './specs/data-sync-prefill.ts',
+      './specs/data-sync-pg-outcomes.ts',
       './specs/data-sync-edge-cases.ts',
       './specs/journeys/data-sync-journey.ts',
       './specs/data-sync-real.ts',

@@ -123,11 +123,11 @@ const EXPORT_GUTTER: f32 = 4.0; // mt-1
 /// The lucide glyph React's `CHART_TYPES` table pairs with a chart type.
 fn chart_type_icon(chart_type: ChartType) -> &'static rune::Icon {
     match chart_type {
-        ChartType::Bar => &ICON_CHART_COLUMN, // React `BarChart3`
-        ChartType::Line => &ICON_CHART_LINE, // React `LineChart`
-        ChartType::Pie => &ICON_CHART_PIE, // React `PieChart`
+        ChartType::Bar => &ICON_CHART_COLUMN,      // React `BarChart3`
+        ChartType::Line => &ICON_CHART_LINE,       // React `LineChart`
+        ChartType::Pie => &ICON_CHART_PIE,         // React `PieChart`
         ChartType::Scatter => &ICON_CHART_SCATTER, // React `ScatterChart`
-        ChartType::Area => &ICON_TRENDING_UP, // React `TrendingUp`
+        ChartType::Area => &ICON_TRENDING_UP,      // React `TrendingUp`
     }
 }
 
@@ -252,7 +252,10 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         self
     }
 
-    pub fn on_export_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx, ExportFormat) + 'static) -> Self {
+    pub fn on_export_tx(
+        mut self,
+        f: impl Fn(&mut S, &mut rune::Tx, ExportFormat) + 'static,
+    ) -> Self {
         self.on_export = Some(Rc::new(f));
         self
     }
@@ -410,8 +413,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             // The press hands the caller a full replacement config; each press
             // clones it so the closure stays `Fn` (React's `onChange({...})`
             // builds a fresh object every click too).
-            button = button
-                .on_press(move |s: &mut S| on_change(s, new_config.clone()));
+            button = button.on_press(move |s: &mut S| on_change(s, new_config.clone()));
         }
         button
     }
@@ -536,8 +538,7 @@ impl Toggle {
 
 /// React's `mx-1 h-4 w-px bg-edge` span: a 16pt hairline with 4pt margins.
 fn separator(key: &str, color: rune::Color) -> El {
-    el()
-        .key(key)
+    el().key(key)
         .ml(SEP_MX)
         .mr(SEP_MX)
         .h(SEP_H)

@@ -126,6 +126,25 @@ describe('buildServerRows — PRD 卡 1', () => {
 });
 
 describe('buildServerRows — 模式感知行集', () => {
+  it('reads Redis INFO redis_mode and keeps the legacy mode fallback', () => {
+    const actualInfoFields = fields(
+      '# Server\r\nredis_version:8.4.0\r\nredis_mode:standalone\r\n# Replication\r\nrole:master',
+    );
+    const legacyFields = fields('# Replication\r\nmode:cluster');
+    const row = buildServerRows(actualInfoFields).find((candidate) => candidate.id === 'mode');
+    const pill = buildBannerPills(actualInfoFields, buildMemoryModel(actualInfoFields)).find(
+      (candidate) => candidate.id === 'mode',
+    );
+
+    expect(row).toMatchObject({ value: 'redis.overview.mode.standalone', valueIsKey: true });
+    expect(pill?.value).toBe('standalone');
+    expect(
+      buildBannerPills(legacyFields, buildMemoryModel(legacyFields)).find(
+        (candidate) => candidate.id === 'mode',
+      )?.value,
+    ).toBe('cluster');
+  });
+
   it('standalone: 输出 10 行含 blockedClients / totalCommands / expiredKeys', () => {
     const rows = buildServerRows(fields('# Replication\r\nmode:standalone'));
     const ids = rows.map((r) => r.id);

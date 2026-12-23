@@ -90,5 +90,10 @@ const pack = {
   'dashboard.selectWorkflow': '选择工作流',
   'dashboard.expand': '展开',
   'dashboard.collapse': '折叠',
+  'dashboard.moveWidget': '拖动以移动报表',
+  'dashboard.moveUp': '上移报表',
+  'dashboard.moveDown': '下移报表',
+  'dashboard.resizeWidget': '调整报表大小',
+  'dashboard.layoutSaveFailed': '无法保存看板布局。',
 } as const;
 export default pack;

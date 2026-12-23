@@ -21,7 +21,9 @@ impl PathPicker {
     pub fn new(
         pick: impl Fn(Option<&PickPathInput>) -> Result<Option<String>, String> + 'static,
     ) -> Self {
-        Self { pick: Box::new(pick) }
+        Self {
+            pick: Box::new(pick),
+        }
     }
 
     pub fn pick_path(&self, options: Option<&PickPathInput>) -> Result<Option<String>, String> {
@@ -70,7 +72,10 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert_eq!(pick_path(&picker, Some(&options)), Ok(Some("/tmp/picked.txt".to_owned())));
+        assert_eq!(
+            pick_path(&picker, Some(&options)),
+            Ok(Some("/tmp/picked.txt".to_owned()))
+        );
         assert_eq!(seen.borrow().as_ref(), Some(&options));
     }
 
@@ -80,7 +85,10 @@ mod tests {
             None => Ok(Some("/tmp/default".to_owned())),
             Some(_) => Ok(None),
         });
-        assert_eq!(pick_path(&picker, None), Ok(Some("/tmp/default".to_owned())));
+        assert_eq!(
+            pick_path(&picker, None),
+            Ok(Some("/tmp/default".to_owned()))
+        );
     }
 
     #[test]
@@ -88,7 +96,10 @@ mod tests {
         let cancelled = PathPicker::new(|_| Ok(None));
         assert_eq!(pick_path(&cancelled, None), Ok(None));
         let failed = PathPicker::new(|_| Err("dialog plugin unavailable".to_owned()));
-        assert_eq!(pick_path(&failed, None), Err("dialog plugin unavailable".to_owned()));
+        assert_eq!(
+            pick_path(&failed, None),
+            Err("dialog plugin unavailable".to_owned())
+        );
     }
 
     #[test]
@@ -96,7 +107,13 @@ mod tests {
         let picker = web_path_picker();
         assert_eq!(pick_path(&picker, None), Ok(None));
         assert_eq!(
-            pick_path(&picker, Some(&PickPathInput { directory: true, ..Default::default() })),
+            pick_path(
+                &picker,
+                Some(&PickPathInput {
+                    directory: true,
+                    ..Default::default()
+                })
+            ),
             Ok(None)
         );
     }

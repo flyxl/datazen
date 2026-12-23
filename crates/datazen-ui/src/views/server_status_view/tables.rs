@@ -38,7 +38,11 @@ pub fn variables(vm: &ServerStatusVm, dark: bool) -> El {
             .w_full()
             .grow(1.0)
             .center()
-            .child(text(t("serverStatus.emptyVariables")).font(k.ty.text_small).color(k.c.text_muted));
+            .child(
+                text(t("serverStatus.emptyVariables"))
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted),
+            );
     }
     let mut table = col()
         .key("server-status-variables-table")
@@ -46,10 +50,22 @@ pub fn variables(vm: &ServerStatusVm, dark: bool) -> El {
         .min_w(0.0)
         .gap(2.0)
         .child(
-            row().key("server-status-variables-head").w_full().gap(6.0).center_y()
+            row()
+                .key("server-status-variables-head")
+                .w_full()
+                .gap(6.0)
+                .center_y()
                 .child(icon(&ICON_TABLE, 14.0).color(k.c.text_muted))
-                .child(text(t("serverStatus.statusVarsTitle")).font(k.ty.text_small).color(k.c.text_base))
-                .child(text(vm.variables.len().to_string()).font(k.ty.text_xsmall).color(k.c.text_muted)),
+                .child(
+                    text(t("serverStatus.statusVarsTitle"))
+                        .font(k.ty.text_small)
+                        .color(k.c.text_base),
+                )
+                .child(
+                    text(vm.variables.len().to_string())
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                ),
         );
     for variable in &vm.variables {
         table = table.child(
@@ -85,9 +101,17 @@ pub fn details(vm: &ServerStatusVm, dark: bool) -> El {
         .min_w(0.0)
         .gap(2.0)
         .child(
-            row().key("server-status-details-head").w_full().gap(6.0).center_y()
+            row()
+                .key("server-status-details-head")
+                .w_full()
+                .gap(6.0)
+                .center_y()
                 .child(icon(&ICON_TABLE, 14.0).color(k.c.text_muted))
-                .child(text(t("serverStatus.detailTitle")).font(k.ty.text_small).color(k.c.text_base)),
+                .child(
+                    text(t("serverStatus.detailTitle"))
+                        .font(k.ty.text_small)
+                        .color(k.c.text_base),
+                ),
         );
     for (index, (label, value)) in detail_rows(vm).into_iter().enumerate() {
         table = table.child(
@@ -97,7 +121,12 @@ pub fn details(vm: &ServerStatusVm, dark: bool) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(text(label).font(k.ty.text_small).color(k.c.text_muted))
-                .child(text(value).key(format!("server-status-detail-value-{index}")).font(k.ty.mono).color(k.c.text_base)),
+                .child(
+                    text(value)
+                        .key(format!("server-status-detail-value-{index}"))
+                        .font(k.ty.mono)
+                        .color(k.c.text_base),
+                ),
         );
     }
     table

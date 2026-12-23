@@ -91,15 +91,22 @@ pub struct InsertLocationResult {
     pub key: Option<String>,
 }
 
-const UNAVAILABLE: InsertLocationResult =
-    InsertLocationResult { status: InsertStatus::Unavailable, key: None };
-const NOT_APPLICABLE: InsertLocationResult =
-    InsertLocationResult { status: InsertStatus::NotApplicable, key: None };
+const UNAVAILABLE: InsertLocationResult = InsertLocationResult {
+    status: InsertStatus::Unavailable,
+    key: None,
+};
+const NOT_APPLICABLE: InsertLocationResult = InsertLocationResult {
+    status: InsertStatus::NotApplicable,
+    key: None,
+};
 
 /// Identity key of a row, or `None` when the row has no stable identity
 /// (React's `identityKeyOf` — the try/catch is the ported
 /// `row_identity_key`'s `None`).
-fn identity_key_of(row: &HashMap<String, Value>, primary_key_columns: &[ColumnSchema]) -> Option<String> {
+fn identity_key_of(
+    row: &HashMap<String, Value>,
+    primary_key_columns: &[ColumnSchema],
+) -> Option<String> {
     row_identity_key(&build_row_identity(row, primary_key_columns)?)
 }
 
@@ -151,10 +158,7 @@ fn is_comparable_value(value: &Value) -> bool {
 /// one of a uniform kind. `comparable: false` means "the values cannot
 /// be ordered" (a boolean, a compound value, a null, a miss, or a mix
 /// of numbers and strings) — such a column can never locate a row.
-fn comparable_max(
-    rows: &[HashMap<String, Value>],
-    column: &str,
-) -> (Option<ComparableMax>, bool) {
+fn comparable_max(rows: &[HashMap<String, Value>], column: &str) -> (Option<ComparableMax>, bool) {
     if rows.is_empty() {
         return (None, true);
     }
@@ -178,7 +182,10 @@ fn comparable_max(
             Some(current) => compare_values(raw, &current.value) > 0.0,
         };
         if exceeds {
-            max = Some(ComparableMax { row: row.clone(), value: raw.clone() });
+            max = Some(ComparableMax {
+                row: row.clone(),
+                value: raw.clone(),
+            });
         }
     }
     (max, true)
@@ -198,8 +205,10 @@ pub fn locate_inserted_row(
     primary_key_columns: &[ColumnSchema],
     statements: &[CommitStatementResult],
 ) -> InsertLocationResult {
-    let inserts: Vec<&CommitStatementResult> =
-        statements.iter().filter(|s| s.operation == CommitOperation::Insert).collect();
+    let inserts: Vec<&CommitStatementResult> = statements
+        .iter()
+        .filter(|s| s.operation == CommitOperation::Insert)
+        .collect();
     if inserts.is_empty() {
         return NOT_APPLICABLE;
     }
@@ -209,13 +218,17 @@ pub fn locate_inserted_row(
         if statement.row_identity.is_empty() {
             continue;
         }
-        let Some(match_row) =
-            refreshed_rows.iter().find(|row| identity_matches(row, &statement.row_identity))
+        let Some(match_row) = refreshed_rows
+            .iter()
+            .find(|row| identity_matches(row, &statement.row_identity))
         else {
             continue;
         };
         if let Some(key) = identity_key_of(match_row, primary_key_columns) {
-            return InsertLocationResult { status: InsertStatus::Located, key: Some(key) };
+            return InsertLocationResult {
+                status: InsertStatus::Located,
+                key: Some(key),
+            };
         }
     }
 
@@ -252,7 +265,10 @@ pub fn locate_inserted_row(
     }
 
     match identity_key_of(&refreshed_max.row, primary_key_columns) {
-        Some(key) => InsertLocationResult { status: InsertStatus::Located, key: Some(key) },
+        Some(key) => InsertLocationResult {
+            status: InsertStatus::Located,
+            key: Some(key),
+        },
         None => UNAVAILABLE,
     }
 }

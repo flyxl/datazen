@@ -324,20 +324,14 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
 
     /// The host's clipboard write starter for a code segment's copy
     /// button: `(message index, code, request)`.
-    pub fn on_copy_code(
-        mut self,
-        f: impl Fn(&mut S, usize, String, u64) + 'static,
-    ) -> Self {
+    pub fn on_copy_code(mut self, f: impl Fn(&mut S, usize, String, u64) + 'static) -> Self {
         self.on_copy_code = Some(Rc::new(f));
         self
     }
 
     /// A markdown link press in a message's content: `(message index,
     /// url)`.
-    pub fn on_open_link(
-        mut self,
-        f: impl Fn(&mut S, usize, String) + 'static,
-    ) -> Self {
+    pub fn on_open_link(mut self, f: impl Fn(&mut S, usize, String) + 'static) -> Self {
         self.on_open_link = Some(Rc::new(f));
         self
     }
@@ -592,8 +586,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
         let bubble_state = state.streaming_bubble_state();
         // No callbacks are attached to the streaming bubble (React passes
         // none), so the state type needs an explicit annotation.
-        let mut bubble: ChatBubble<'_, S> =
-            ChatBubble::new(&message, bubble_state).streaming(true);
+        let mut bubble: ChatBubble<'_, S> = ChatBubble::new(&message, bubble_state).streaming(true);
         if let Some(dialect) = &self.sql_dialect {
             bubble = bubble.sql_dialect(dialect.clone());
         }

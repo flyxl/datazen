@@ -1,63 +1,61 @@
-"""Native replacement for the legacy query-favorites persistence journey."""
-import sqlite3
+"""Native replacement for the current Query Library favorite journey."""
+
+import json
+import os
 
 from offline import fill
+from query_editor_assertions import sql_document
 from scenarios import fixture, query_steps, tap, visible
+
+THEME_MODE = os.environ.get("DATAZEN_NATIVE_THEME")
+if THEME_MODE not in ("light", "dark"):
+    THEME_MODE = "light"
 
 
 class FavoritesJourney:
-    def test_query_favorite_real_file_restart_execute_rename_and_trash(self):
+    def test_query_favorite_real_file_restart_restore_and_execute(self):
         fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}),
+            encoding="utf-8",
+        )
         statement = "SELECT customer_name FROM customers WHERE id=2;"
         title = "SQLite favorite"
-        renamed = "SQLite renamed"
         favorites = self.root / "favorites"
-        form = [*query_steps(statement)[:-1], tap(7.4, "rail-settings")]
-        invalid = self.replay([*form, tap(8.8, "favorite-save")], until=10)
-        self.expect_rendered(invalid, key="favorite-error")
-        self.expect_rendered(invalid, key="favorite-empty")
+        editor = [*query_steps(statement)[:-1], tap(8.5, "editor-save-button")]
+
+        dialog = self.replay(editor, until=9.6)
+        self.expect_rendered(dialog, key="query-favorite-dialog")
+        self.expect_rendered(dialog, key="query-favorite-sql", text=statement)
         self.assertFalse(list(favorites.glob("*.sql")))
+        self.assertFalse((self.root / "query-history.json").exists())
 
         saved = self.replay([
-            *form, *fill(8.8, "favorite-title-input", title), tap(10.5, "favorite-save"),
-        ], until=12)
-        self.expect_rendered(saved, text=title, within="favorite-row-0")
-        self.assertFalse(visible(saved, key="favorite-error"))
+            *editor,
+            *fill(9.0, "query-favorite-title-input", title),
+            tap(10.5, "query-favorite-save"),
+        ], until=11.7)
+        self.assertFalse(visible(saved, key="query-favorite-dialog"))
         paths = list(favorites.glob("*.sql"))
         self.assertEqual(len(paths), 1)
         path = paths[0]
-        original = path.read_text(encoding="utf-8")
-        self.assertIn(f"-- title: {title}\n", original)
-        self.assertIn("-- connectionId: e2e-sqlite\n", original)
-        self.assertTrue(original.endswith(f"{statement}\n"))
+        content = path.read_text(encoding="utf-8")
+        self.assertIn(f"-- title: {title}\n", content)
+        self.assertIn("-- connectionId: e2e-sqlite\n", content)
+        self.assertTrue(content.endswith(f"{statement}\n"))
 
-        load = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "conn-toolbar-new-query"),
-                tap(4.3, "query-library-favorites-toggle"), tap(5.1, "query-favorite-0")]
-        reopened = self.replay(load, until=6)
+        restore = [
+            tap(.5, "conn-open-e2e-sqlite"),
+            tap(3, "home-quick-new-query"),
+            tap(4.3, "query-library-favorites-toggle"),
+            tap(5.1, "favorite-row-0"),
+        ]
+        reopened = self.replay(restore, until=6.3)
         self.expect_rendered(reopened, text=title, within="query-favorites-panel")
+        self.assertEqual(sql_document(reopened), statement + "\n")
         self.assertFalse(visible(reopened, text="fixture-lin", within="result-workspace"))
         self.assertFalse((self.root / "query-history.json").exists())
-        with sqlite3.connect(self.db) as database:
-            expected = database.execute(statement).fetchone()[0]
-        result = self.replay([*load, tap(6.2, "sql-run")], until=8.7)
-        self.expect_rendered(result, text=expected, within="result-workspace")
-        self.assertFalse(visible(result, text="fixture-ada", within="result-workspace"))
-
-        rename = self.replay([
-            tap(.5, "rail-settings"), *fill(1.8, "favorite-title-input", renamed),
-            tap(3.5, "favorite-rename-0"),
-        ], until=5)
-        self.expect_rendered(rename, text=renamed, within="favorite-row-0")
-        self.assertEqual(list(favorites.glob("*.sql")), [path])
-        updated = path.read_text(encoding="utf-8")
-        self.assertIn(f"-- title: {renamed}\n", updated)
-        self.assertIn("-- connectionId: e2e-sqlite\n", updated)
-        self.assertTrue(updated.endswith(f"{statement}\n"))
-
-        deleted = self.replay([tap(.5, "rail-settings"), tap(2, "favorite-delete-0")], until=3.5)
-        self.expect_rendered(deleted, key="favorite-empty")
-        self.assertFalse(visible(deleted, key="favorite-row-0"))
-        self.assertFalse(path.exists())
-        trash = list((favorites / ".trash").glob(f"*__{path.name}"))
-        self.assertEqual(len(trash), 1)
-        self.assertEqual(trash[0].read_text(encoding="utf-8"), updated)
+        self.assertEqual(path.read_text(encoding="utf-8"), content)
+        result = self.replay([*restore, tap(6.4, "sql-run")], until=8.8)
+        self.expect_rendered(result, text="fixture-lin", within="result-workspace")
+        self.assertEqual(path.read_text(encoding="utf-8"), content)

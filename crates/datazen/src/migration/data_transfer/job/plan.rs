@@ -81,6 +81,11 @@ pub fn validate_frozen_plan(
             body.recovery_policy
         )));
     }
+    if body.job.write_mode.is_destructive() && body.recovery_policy == "resumeAfterVerify" {
+        return Err(JobError::CapabilityUnsupported(
+            "destructive write modes cannot be resumed automatically".into(),
+        ));
+    }
     let needs_structure = matches!(
         body.job.mode,
         TransferMode::Structure | TransferMode::StructureAndData

@@ -126,7 +126,11 @@ pub fn expand_any_column_filter(
         });
     }
 
-    AnyColumnExpansion { conditions, searchable_columns, skipped_columns }
+    AnyColumnExpansion {
+        conditions,
+        searchable_columns,
+        skipped_columns,
+    }
 }
 
 #[cfg(test)]
@@ -201,11 +205,8 @@ mod tests {
 
     #[test]
     fn every_emitted_connector_is_or_never_and_and_first_has_none() {
-        let expanded = expand_any_column_filter(
-            &sample_columns(),
-            "x",
-            &AnyColumnFilterOptions::default(),
-        );
+        let expanded =
+            expand_any_column_filter(&sample_columns(), "x", &AnyColumnFilterOptions::default());
         assert_eq!(expanded.conditions[0].connector, None);
         assert_eq!(expanded.conditions.len(), 3);
         for condition in expanded.conditions.iter().skip(1) {
@@ -289,7 +290,11 @@ mod tests {
         );
         // Date/time/datetime all join when the group is declared.
         let mixed = expand_any_column_filter(
-            &[column("d", "date"), column("t", "time"), column("dt", "datetime")],
+            &[
+                column("d", "date"),
+                column("t", "time"),
+                column("dt", "datetime"),
+            ],
             "x",
             &AnyColumnFilterOptions {
                 groups: vec![ValueSearchTypeGroup::Datetime],
@@ -306,10 +311,7 @@ mod tests {
             &sample_columns(),
             "x",
             &AnyColumnFilterOptions {
-                groups: vec![
-                    ValueSearchTypeGroup::Number,
-                    ValueSearchTypeGroup::Datetime,
-                ],
+                groups: vec![ValueSearchTypeGroup::Number, ValueSearchTypeGroup::Datetime],
                 hints: None,
             },
         );
@@ -317,16 +319,16 @@ mod tests {
             expanded.searchable_columns,
             vec!["full_name", "status", "mystery", "amount", "created"]
         );
-        assert_eq!(expanded.skipped_columns, vec!["active", "payload", "id", "doc"]);
+        assert_eq!(
+            expanded.skipped_columns,
+            vec!["active", "payload", "id", "doc"]
+        );
         // The scope ladder is order-independent for a two-group set.
         let reversed = expand_any_column_filter(
             &sample_columns(),
             "x",
             &AnyColumnFilterOptions {
-                groups: vec![
-                    ValueSearchTypeGroup::Datetime,
-                    ValueSearchTypeGroup::Number,
-                ],
+                groups: vec![ValueSearchTypeGroup::Datetime, ValueSearchTypeGroup::Number],
                 hints: None,
             },
         );
@@ -335,18 +337,22 @@ mod tests {
 
     #[test]
     fn skipped_columns_are_reported_not_silently_cast_into_a_condition() {
-        let columns = [column("name", "text"), column("flag", "bool"), column("blob", "bytea")];
-        let expanded = expand_any_column_filter(
-            &columns,
-            "needle",
-            &AnyColumnFilterOptions::default(),
-        );
+        let columns = [
+            column("name", "text"),
+            column("flag", "bool"),
+            column("blob", "bytea"),
+        ];
+        let expanded =
+            expand_any_column_filter(&columns, "needle", &AnyColumnFilterOptions::default());
         // The soft question is "any searchable column", not a hard filter on
         // the whole row: non-searchable columns stay visible in the report.
         assert_eq!(expanded.skipped_columns, vec!["flag", "blob"]);
         assert_eq!(expanded.conditions.len(), 1);
         assert_eq!(expanded.conditions[0].column, "name");
-        assert_eq!(expanded.conditions[0].value, Some(Value::String("needle".into())));
+        assert_eq!(
+            expanded.conditions[0].value,
+            Some(Value::String("needle".into()))
+        );
     }
 
     #[test]
@@ -396,7 +402,10 @@ mod tests {
             "x",
             &AnyColumnFilterOptions::default(),
         );
-        assert_eq!(expanded.searchable_columns, vec!["weird", "dirty", "aliased"]);
+        assert_eq!(
+            expanded.searchable_columns,
+            vec!["weird", "dirty", "aliased"]
+        );
         assert!(expanded.skipped_columns.is_empty());
     }
 
@@ -427,10 +436,7 @@ mod tests {
             ValueSearchTypeScope::TextDatetime
         );
         assert_eq!(
-            scope_for_groups(&[
-                ValueSearchTypeGroup::Number,
-                ValueSearchTypeGroup::Datetime,
-            ]),
+            scope_for_groups(&[ValueSearchTypeGroup::Number, ValueSearchTypeGroup::Datetime,]),
             ValueSearchTypeScope::TextNumberDatetime
         );
     }

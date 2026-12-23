@@ -476,6 +476,14 @@ pub struct SqlGenerationInput {
     pub current_table: Option<String>,
     pub recent_queries: Vec<String>,
     pub context_tables: Vec<String>,
+    /// Whether this host may expose the shared database metadata tool surface.
+    /// Native Rune currently builds a physical schema snapshot and does not
+    /// grant tools to the model; the Tauri host preserves its existing tool
+    /// behavior.
+    pub database_tools_allowed: bool,
+    /// A host-owned cancellation token for non-IPC callers. When absent, the
+    /// use case registers the request in `cancel_registry` as before.
+    pub cancel_token: Option<tokio_util::sync::CancellationToken>,
 }
 
 /// `ai_generate_sql` 编排本体。
@@ -526,7 +534,7 @@ pub async fn run_sql_generation_session(
         }
     }
 
-    let supports_tools = env.provider.supports_tools();
+    let supports_tools = input.database_tools_allowed && env.provider.supports_tools();
     let seed = env
         .schema_pipeline
         .resolve(
@@ -571,11 +579,16 @@ pub async fn run_sql_generation_session(
     .await;
 
     // Register cancel token so `ai_cancel` IPC can interrupt this stream.
-    let cancel_token = env
-        .cancel_registry
-        .register(&input.request_id, &env.cancel_owner)
-        .await;
-    request.cancel_token = Some(cancel_token);
+    let externally_cancelled = input.cancel_token.is_some();
+    let cancel_token = match input.cancel_token {
+        Some(token) => token,
+        None => {
+            env.cancel_registry
+                .register(&input.request_id, &env.cancel_owner)
+                .await
+        }
+    };
+    request.cancel_token = Some(cancel_token.clone());
     emit_memory_used(&on_chunk, &input.request_id, &env.memory_used);
 
     tracing::debug!(
@@ -606,33 +619,42 @@ pub async fn run_sql_generation_session(
         let (tx, mut rx) = mpsc::channel::<
             Result<crate::ai::domain::types::StreamChunk, crate::ai::domain::types::AiError>,
         >(32);
-        let req_id_clone = input.request_id.clone();
-        let on_chunk_bg = on_chunk.clone();
-
-        tokio::spawn(async move {
-            while let Some(chunk_result) = rx.recv().await {
-                on_chunk_bg(&req_id_clone, chunk_result);
+        let stream_result = {
+            let stream = env.provider.stream_complete(&request, tx);
+            tokio::pin!(stream);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel_token.cancelled() => break Ok(()),
+                    result = &mut stream => break result,
+                    chunk = rx.recv() => {
+                        if let Some(chunk) = chunk {
+                            on_chunk(&input.request_id, chunk);
+                        }
+                    }
+                }
             }
-        });
-
-        env.provider
-            .stream_complete(&request, tx)
-            .await
-            .map_err(|e| {
-                tracing::error!(
-                    cmd = "ai_generate_sql",
-                    error = %datazen_infra::redaction::redact_secrets_for_log(&e.to_string())
-                );
-                AiUseCaseError::Ai(e)
-            })?;
+        };
+        while let Some(chunk) = rx.recv().await {
+            on_chunk(&input.request_id, chunk);
+        }
+        stream_result.map_err(|e| {
+            tracing::error!(
+                cmd = "ai_generate_sql",
+                error = %datazen_infra::redaction::redact_secrets_for_log(&e.to_string())
+            );
+            AiUseCaseError::Ai(e)
+        })?;
 
         Ok(input.request_id.clone())
     };
 
     // Always unregister — normal completion or cancellation.
-    env.cancel_registry
-        .unregister(&input.request_id, &env.cancel_owner)
-        .await;
+    if !externally_cancelled {
+        env.cancel_registry
+            .unregister(&input.request_id, &env.cancel_owner)
+            .await;
+    }
     result
 }
 

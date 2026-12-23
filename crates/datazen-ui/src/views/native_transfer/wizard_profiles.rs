@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use rune::{El, TextStyle, Transition, Tx, col, row, text, tok::Family};
+use rune::{col, row, text, tok::Family, El, TextStyle, Transition, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
@@ -8,10 +8,10 @@ use crate::{
     native_transfer_state::NativeTool,
     state_def::AppState,
     ui::{
-        dialog::{Dialog, focused_enter},
+        dialog::{focused_enter, Dialog},
         field::TextField,
         kit::kit,
-        select::Select,
+        select::{empty_choices, Select},
         theme::colors,
     },
 };
@@ -29,6 +29,8 @@ pub(super) fn view(
     let transfer = &state.native_transfer;
     let form = &transfer.profiles;
     let tool = transfer.tool;
+    let sync = tool == NativeTool::SyncPreview;
+    let button_height = if sync { 28.0 } else { HEIGHT };
     let domain = if tool == NativeTool::Transfer {
         "transfer"
     } else {
@@ -44,7 +46,7 @@ pub(super) fn view(
         && !transfer.busy()
         && !transfer.sql_file.busy();
     let field = TextField::new(format!("{prefix}-profile-name"), &form.name)
-        .height(HEIGHT)
+        .height(if sync { 32.0 } else { HEIGHT })
         .pad_x(10.0)
         .radius(9.0)
         .text_style(TextStyle::new(12.0, 400.0).lh(16.0).family(Family::Mono))
@@ -68,29 +70,54 @@ pub(super) fn view(
         .selected
         .as_ref()
         .and_then(|revision| ids.iter().position(|id| *id == revision.id));
-    let select = Select::new(format!("{prefix}-profile-select"), &names)
-        .values(&ids)
-        .current(selected.map(|index| names[index].as_str()))
-        .label(label("load"))
-        .placeholder(label("select"))
-        .disabled(!ready || names.is_empty())
-        .open(form.picker)
-        .on_toggle(|s: &mut AppState| {
-            s.native_transfer.profiles.picker = !s.native_transfer.profiles.picker
-        })
-        .on_close(|s: &mut AppState| s.native_transfer.profiles.picker = false)
-        .on_choose(move |s: &mut AppState, id, _| {
-            let form = &mut s.native_transfer.profiles;
-            form.selected = form
-                .rows
-                .iter()
-                .find(|row| row.revision.id == id)
-                .map(|row| row.revision.clone());
-            form.picker = false;
-        })
-        .build(k, layer)
-        .h(HEIGHT)
-        .radius(9.0);
+    let select_key = format!("{prefix}-profile-select");
+    let select = if sync && ready && names.is_empty() {
+        let trigger_key = format!("{select_key}-trigger");
+        let trigger = rune_kit::Select::new(&select_key, &names)
+            .appearance(rune_kit::SelectAppearance::Field)
+            .label(label("load"))
+            .placeholder(label("select"))
+            .open(form.picker)
+            .on_toggle(|state: &mut AppState| {
+                state.native_transfer.profiles.picker = !state.native_transfer.profiles.picker;
+            })
+            .trigger(k)
+            .w_full()
+            .h(HEIGHT)
+            .radius(9.0);
+        empty_choices(&select_key, &label("load"), form.picker)
+            .trigger(trigger)
+            .on_close_tx(move |state: &mut AppState, tx| {
+                state.native_transfer.profiles.picker = false;
+                tx.focus(trigger_key.clone(), tx.by_keys());
+            })
+            .build(k, layer)
+            .w_full()
+    } else {
+        Select::new(select_key, &names)
+            .values(&ids)
+            .current(selected.map(|index| names[index].as_str()))
+            .label(label("load"))
+            .placeholder(label("select"))
+            .disabled(!ready || names.is_empty())
+            .open(form.picker)
+            .on_toggle(|s: &mut AppState| {
+                s.native_transfer.profiles.picker = !s.native_transfer.profiles.picker
+            })
+            .on_close(|s: &mut AppState| s.native_transfer.profiles.picker = false)
+            .on_choose(move |s: &mut AppState, id, _| {
+                let form = &mut s.native_transfer.profiles;
+                form.selected = form
+                    .rows
+                    .iter()
+                    .find(|row| row.revision.id == id)
+                    .map(|row| row.revision.clone());
+                form.picker = false;
+            })
+            .build(k, layer)
+            .h(HEIGHT)
+            .radius(9.0)
+    };
     let field_label = |caption| {
         text(caption)
             .font(TextStyle::new(12.0, 400.0).lh(16.0))
@@ -113,15 +140,17 @@ pub(super) fn view(
         format!("{prefix}-profile-save"),
         &label("save"),
         dark,
-        true,
+        ButtonVariant::Neutral,
+        button_height,
         ready.then_some((|s: &mut AppState, _: &mut Tx| s.save_migration_profile()) as Action),
     )
-    .w(88.0);
+    .w(if sync { 86.0 } else { 88.0 });
     let load = profile_button(
         format!("{prefix}-profile-load"),
         &label("load"),
         dark,
-        false,
+        ButtonVariant::Outline,
+        button_height,
         (ready && selected.is_some())
             .then_some((|s: &mut AppState, _: &mut Tx| s.load_migration_profile()) as Action),
     )
@@ -133,12 +162,13 @@ pub(super) fn view(
     } else {
         control_row.child(list).child(save)
     };
-    let delete = (tool == NativeTool::SyncPreview).then(|| {
+    let delete = sync.then(|| {
         profile_button(
             format!("{prefix}-profile-delete"),
             &label("delete"),
             dark,
-            false,
+            ButtonVariant::GhostMuted,
+            button_height,
             (ready && selected.is_some()).then_some(AppState::delete_migration_profile as Action),
         )
         .w(100.0)
@@ -223,22 +253,19 @@ fn profile_button(
     key: String,
     title: &str,
     dark: bool,
-    accent: bool,
+    variant: ButtonVariant,
+    height: f32,
     action: Option<Action>,
 ) -> El {
     let primary;
-    let k = if accent {
+    let k = if variant == ButtonVariant::Neutral {
         primary = super::wizard_chrome::primary_kit(dark);
         &primary
     } else {
         kit(dark)
     };
     let mut button = Button::new(title)
-        .variant(if accent {
-            ButtonVariant::Neutral
-        } else {
-            ButtonVariant::Outline
-        })
+        .variant(variant)
         .control_size(ControlSize::ExtraLarge)
         .disabled(action.is_none());
     if let Some(action) = action {
@@ -247,7 +274,7 @@ fn profile_button(
     let element = button
         .build(k)
         .key(key.clone())
-        .h(HEIGHT)
+        .h(height)
         .px(8.0)
         .radius(9.0);
     if let Some(action) = action {

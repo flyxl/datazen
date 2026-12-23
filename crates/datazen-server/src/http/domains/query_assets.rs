@@ -8,7 +8,7 @@
 //! | `deleteQueryFavorite` | `DELETE /api/v1/query-favorites/{id}` | ✓ | 204 | — |
 //! | `getQueryHistoryPage` | `GET /api/v1/query-history` | — | 200 | 过滤平铺查询参数 → `QueryHistoryPage` |
 //! | `deleteQueryHistory` | `DELETE /api/v1/query-history/{id}` | ✓ | 200 | — → `{ deleted }`（行数让调用方拒绝 no-op，桌面同语义） |
-//! | `clearQueryHistory` | `DELETE /api/v1/query-history` | ✓ | 200 | — → `{ purged }` |
+//! | `clearQueryHistory` | `DELETE /api/v1/query-history` | ✓ | 200 | `{ connectionId?, database? }` → `{ purged }` |
 //! | `purgeHistory` | `POST /api/v1/query-history/purge` | ✓ | 200 | `{ scope, retainDays? }` → `{ purged }` |
 //!
 //! 域裁决（契约 §6.12 全文逐字对照）：
@@ -275,18 +275,33 @@ async fn handler_delete_history_entry(
 }
 
 /// `clearQueryHistory`（DELETE /api/v1/query-history）→ 200 `{ purged }`。
-/// 经 purge 的 query 作用域完成（`HistoryService::clear_query_history`
-/// 同款语义）。
+/// 不带筛选时清当前主体的全部查询历史；connectionId/database 缩小到连接或精确数据库。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClearQueryHistoryBody {
+    #[serde(default)]
+    connection_id: Option<String>,
+    #[serde(default)]
+    database: Option<String>,
+}
+
 async fn handler_clear_history(
     State(state): State<QueryAssetsState>,
     identity: SessionIdentity,
+    Json(body): Json<ClearQueryHistoryBody>,
 ) -> Response {
+    if body.database.is_some() && body.connection_id.is_none() {
+        return invalid_argument("database scope requires connectionId");
+    }
     let store = ServerQueryHistoryStore::for_identity(
         state.store,
         identity.ctx.organization_id.as_str(),
         identity.ctx.principal_id.as_str(),
     );
-    match store.purge(HistoryScope::Query, None).await {
+    match store
+        .clear_scope(body.connection_id.as_deref(), body.database.as_deref())
+        .await
+    {
         Ok(purged) => (StatusCode::OK, Json(json!({ "purged": purged }))).into_response(),
         Err(error) => store_unavailable(error),
     }

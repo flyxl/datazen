@@ -24,6 +24,25 @@ runner. The denominator is LLVM-mapped production lines in
 driver-only gate. Do not average the percentages or claim whole-repository
 coverage.
 
+## Detached windows
+
+Run the offscreen window journeys with the production binary:
+
+```sh
+python3 e2e/rune/run.py target/debug/datazen-native -k test_detached
+```
+
+Rune composites Data Sync, Data Transfer, and Schema Diff offscreen. The
+journeys check the child window key and viewport, focus when reopened, source
+selection retained by the same instance, and a fresh instance after closing.
+Each replay uses a temporary SQLite database and checks that the main window's
+table is still visible after the child reopens. The Backup journey cancels
+the file picker, retries, and independently applies the exported SQLite SQL.
+
+With the disposable PostgreSQL configuration below, add
+`-k test_postgresql_detached_restore` to select the Restore journey. It
+checks cancellation, success, and SQL failure against the fixture database.
+
 ## Opt-in real SQL servers
 
 `--postgres-config FILE` adds PostgreSQL-only journeys and
@@ -185,6 +204,18 @@ python3 e2e/rune/redis_search_all_light.py --binary "$BINARY" --sha256 "$ELF_SHA
 The runner uses the normal headless Native renderer. Provide a working local
 Vulkan configuration if required by your environment. An optional new
 `--artifacts` directory retains mounted trees.
+
+## MongoDB document browsing
+
+This optional journey needs a stock Native binary built with `driver-mongodb`,
+a MongoDB Community server executable, and `pymongo` available to Python. It
+starts a disposable loopback server with its own data directory and stops it
+when the journey ends.
+
+```bash
+cargo build -p datazen-rune-host --bin datazen-native --features driver-mongodb
+python3 e2e/rune/document_browsing.py --binary target/debug/datazen-native --mongod /path/to/mongod
+```
 
 ## Migration inventory
 

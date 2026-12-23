@@ -17,19 +17,18 @@
 
 use std::rc::Rc;
 
-use rune::{col, El, TextEdit};
+use rune::{col, tok::type_, El, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerVariant};
-use crate::ui::dialog::Dialog;
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
 use super::shared::Label;
 
 /// The dialog's observable state.
-#[allow(dead_code)] // VM surface; consumer: the connection form host.
 #[derive(Clone, Debug)]
 pub struct SaveTunnelVm {
     pub open: bool,
@@ -42,7 +41,6 @@ pub struct SaveTunnelVm {
     pub error: String,
 }
 
-#[allow(dead_code)] // initial-state convenience; wired by the host view.
 impl Default for SaveTunnelVm {
     fn default() -> Self {
         Self {
@@ -55,7 +53,6 @@ impl Default for SaveTunnelVm {
     }
 }
 
-#[allow(dead_code)] // open/reset contract; wired by the host view.
 impl SaveTunnelVm {
     /// React's effect: every open starts from an empty name and idle state.
     pub fn open(&mut self) {
@@ -83,7 +80,6 @@ impl SaveTunnelVm {
 
 /// The two user intents. The host performs the save and feeds the answer back
 /// via [`SaveTunnelVm::submitting`] / [`SaveTunnelVm::error`].
-#[allow(dead_code)] // VM surface; consumer: the connection form host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveTunnelAction {
     Close,
@@ -91,13 +87,16 @@ pub enum SaveTunnelAction {
     Submit(String),
 }
 
-type ActionFn<S> = Rc<dyn Fn(&mut S, SaveTunnelAction)>;
+type ActionFn<S> = Rc<dyn Fn(&mut S, SaveTunnelAction, &mut Tx)>;
 
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: SaveTunnelAction) -> impl Fn(&mut S) {
+fn press<S: 'static>(
+    f: &Option<ActionFn<S>>,
+    a: SaveTunnelAction,
+) -> impl Fn(&mut S, &mut Tx) + Clone {
     let f = f.clone();
-    move |s: &mut S| {
+    move |s: &mut S, tx| {
         if let Some(cb) = &f {
-            cb(s, a.clone());
+            cb(s, a.clone(), tx);
         }
     }
 }
@@ -110,25 +109,36 @@ fn footer_button<S: 'static>(
     on_action: &Option<ActionFn<S>>,
     action: SaveTunnelAction,
 ) -> El {
+    let submit = matches!(action, SaveTunnelAction::Submit(_));
+    let mut palette = k.clone();
+    palette.c.bg_icon_button_contrast = k.c.bg_accent;
+    palette.c.submit_highlight = k.c.bg_accent.alpha(0.0);
     let mut button = Button::new(label)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
+        .variant(if submit {
+            ButtonVariant::Submit
+        } else {
+            ButtonVariant::Outline
+        })
+        .control_size(ControlSize::ExtraLarge)
         .disabled(disabled);
     if !disabled {
-        button = button.on_press(press(on_action, action));
+        button = button.on_press_tx(press(on_action, action.clone()));
     }
-    button.build(k).key(key)
+    let button = button.build(&palette).px(18.0).radius(9.0).key(key);
+    if disabled {
+        button
+    } else {
+        focused_enter(button, key.into(), press(on_action, action))
+    }
 }
 
 /// Builder for the ported dialog.
-#[allow(dead_code)] // consumer: the connection form host (not landed).
 pub struct SaveTunnelDialog<'a, S: 'static> {
     vm: &'a SaveTunnelVm,
     on_vm: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut SaveTunnelVm>>,
     on_action: Option<ActionFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: the connection form host (not landed).
 impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
     pub fn new(vm: &'a SaveTunnelVm) -> Self {
         Self {
@@ -146,7 +156,7 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
         self
     }
 
-    pub fn on_action(mut self, f: impl Fn(&mut S, SaveTunnelAction) + 'static) -> Self {
+    pub fn on_action(mut self, f: impl Fn(&mut S, SaveTunnelAction, &mut Tx) + 'static) -> Self {
         self.on_action = Some(Rc::new(f));
         self
     }
@@ -154,20 +164,23 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let vm = self.vm;
         let k = kit(dark);
-        let root = col()
-            .key("save-tunnel-dialog-root")
-            .w_full()
-            .h_full();
+        let root = col().key("save-tunnel-dialog-root").w_full().h_full();
         if !vm.open {
             return root;
         }
 
         let pending = vm.pending();
         let trimmed = vm.trimmed();
+        let colors = crate::ui::theme::colors(dark);
         let mut name = TextField::new("save-tunnel-name", &vm.name)
-            .height(32.0)
-            .pad_x(8.0)
-            .text_style(k.ty.text_xsmall)
+            .height(40.0)
+            .pad_x(12.0)
+            .radius(9.0)
+            .fill(colors.surface_inset)
+            .border(1.0, colors.edge)
+            .text_style(type_::LABEL.mono())
+            .label(t("newConn.tunnelName"))
+            .disabled(pending)
             .placeholder(t("newConn.tunnelNamePlaceholder"));
         if let Some(accessor) = &self.on_vm {
             let accessor = accessor.clone();
@@ -176,6 +189,12 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
             name = name.disabled(true);
         }
 
+        if !pending && !trimmed.is_empty() {
+            name = name.on_submit(press(
+                &self.on_action,
+                SaveTunnelAction::Submit(trimmed.clone()),
+            ));
+        }
         let mut body = col()
             .key("save-tunnel-body")
             .w_full()
@@ -203,6 +222,7 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
             .description(t("newConn.tunnelSaveDesc"))
             .open(true)
             .fit()
+            .footer_height(60.0)
             .child(body)
             .footer(footer_button(
                 &k,
@@ -222,9 +242,9 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
             ));
         if self.on_action.is_some() {
             let close = self.on_action.clone();
-            dialog = dialog.on_close(move |s: &mut S| {
+            dialog = dialog.on_close_tx(move |s: &mut S, tx| {
                 if let Some(cb) = &close {
-                    cb(s, SaveTunnelAction::Close);
+                    cb(s, SaveTunnelAction::Close, tx);
                 }
             });
         }
@@ -232,8 +252,3 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
         root
     }
 }
-
-// Leftover L1 (removal stage): when the connection form host mounts this dialog,
-// bind `on_vm` and translate `SaveTunnelAction::Submit` into the host's
-// `saveAsTunnel` command, feeding `Ok(entity)` → close and `Err` → `error`; drop
-// the per-item allows then. No IPC is performed here.

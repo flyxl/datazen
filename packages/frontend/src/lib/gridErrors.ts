@@ -72,7 +72,8 @@ export type GridErrorCode =
   | 'grid.filter.rawWhereUnbalancedParenthesis'
   | 'grid.filter.rawWhereForbiddenKeyword'
   | 'grid.filter.rawWhereDollarSign'
-  | 'grid.filter.rawWhereUnsupported';
+  | 'grid.filter.rawWhereUnsupported'
+  | 'grid.filter.rawWherePreviewRestricted';
 
 /**
  * Prefix registry. Entries are full message prefixes (`grid.<domain>.<reason>`); the
@@ -81,23 +82,19 @@ export type GridErrorCode =
  * Every entry here MUST be **reachable** by the front end, i.e. some producer must be able
  * to emit it — otherwise the front end branches on a prefix that can never arrive. The
  * producer inventory is this file's sibling test: `gridErrors.registration.test.ts`
- * (`PRODUCER_PENDING` lists the codes whose producer is the browser itself).
+ * (`PRODUCER_PENDING` lists browser-only codes with no Rust producer).
  *
  * "Reachable" is **not** the same as "produced by Rust". Two kinds of codes live here:
  *
  * * **Back-end codes** — raised by a Rust producer and carried in the message prefix
  *   (`grid.commit.*`, `grid.fk.*`, `grid.view.*`, …).
- * * **Front-end codes** — the rejection happens **in the browser** and never reaches the
- *   host at all: `grid.cell.invalidValue` (the typed editor refuses to commit an
- *   unparsable value) is the one today. The back end has no such rejection to raise, so
- *   there is no Rust literal for it — and `gridErrors.registration.test.ts` scans Rust
- *   sources for the codes it knows about. **Such a code must be listed in that test's
- *   `PRODUCER_PENDING`** (the list of codes the back end does not raise) or the guard
- *   fails.
+ * * **Front-end codes** — a rejection may happen **in the browser** and never reach the
+ *   host. Rune can also produce the same shared code in Rust. Only a browser-only code
+ *   with no Rust producer belongs in the test's `PRODUCER_PENDING` list.
  *
- * So `PRODUCER_PENDING` means **"this code is not produced by Rust"**, not "nobody
- * produces it yet". Do not invent a Rust producer for a front-end rejection just to
- * silence the guard — the back end has no such semantics to offer.
+ * So `PRODUCER_PENDING` means **"no Rust source produces this code"**, not "the React
+ * browser does not produce it". Do not invent a backend producer for a browser-only
+ * rejection just to silence the guard.
  *
  * The `grid.selection.*` domain **does not exist, deliberately**. Selection is client-side
  * state and its geometry **clamps** rather than fails: `clampCellCoord` pins a coordinate
@@ -149,6 +146,7 @@ export const GRID_ERROR_CODES: readonly GridErrorCode[] = [
   'grid.filter.rawWhereForbiddenKeyword',
   'grid.filter.rawWhereDollarSign',
   'grid.filter.rawWhereUnsupported',
+  'grid.filter.rawWherePreviewRestricted',
   // DB-03: clipboard. Every one of these is a **front-end** rejection: the paste matrix is
   // parsed and planned in the browser and a refused cell never reaches the host, so there is
   // no Rust producer to wait for (see `PRODUCER_PENDING` in the registration test). They are

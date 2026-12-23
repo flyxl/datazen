@@ -61,14 +61,21 @@ mod tests {
         fs::write(&path, &before).unwrap();
 
         let mut repository = FileConnectionRepository::open(&path).unwrap();
-        repository.load_key = |_, _| panic!("a dialect lookup must not load or create a master key");
+        repository.load_key =
+            |_, _| panic!("a dialect lookup must not load or create a master key");
         let scope = crate::host_connection_scope();
         assert_eq!(
-            repository.saved_driver_kind(&scope, "legacy").unwrap().as_deref(),
+            repository
+                .saved_driver_kind(&scope, "legacy")
+                .unwrap()
+                .as_deref(),
             Some("postgresql")
         );
         assert_eq!(
-            repository.saved_driver_kind(&scope, "sealed").unwrap().as_deref(),
+            repository
+                .saved_driver_kind(&scope, "sealed")
+                .unwrap()
+                .as_deref(),
             Some("sqlite")
         );
         for missing in ["", "absent", "Legacy", "legacy "] {
@@ -78,7 +85,10 @@ mod tests {
         let forbidden = ConnectionScope::new("not-the-desktop-host");
         assert!(repository.saved_driver_kind(&forbidden, "legacy").is_err());
 
-        assert!(fs::read(&path).unwrap() == before, "fixture must be byte-identical");
+        assert!(
+            fs::read(&path).unwrap() == before,
+            "fixture must be byte-identical"
+        );
         assert_eq!(
             fs::read_dir(dir.path()).unwrap().count(),
             1,

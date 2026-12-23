@@ -10,8 +10,9 @@ from pathlib import Path
 import unittest
 
 from offline import fill, key
+from query_editor_assertions import sql_document, sql_textbox_focused
 from scenarios import fixture, query_steps, tap, visible
-from sql_formatter import draft, editor_rows, row_text_nodes, selection
+from sql_formatter import draft, node, selection
 
 
 class RegexJourneys:
@@ -140,11 +141,10 @@ class RegexJourneys:
         after = self.replay([*ready, wheel], until=11.75, size="960x640")
         self.assertEqual(self.marks(after), [(last, "Needle9", ordinary)])
         self.expect_rendered(after, key=last, text="Needle9")
-        self.expect_rendered(after, text="END", within=f"sql-line-{len(gap.splitlines())}")
+        self.expect_rendered(after, key="query-code-editor")
         self.assertFalse(any(n.get("key") == global_only_tail for n in after["elements"]))
         self._expect_focused_find_textbox(after, pattern)
-        self.assertFalse(any((n.get("key") or "").startswith("sql-selected-")
-                             for n in after["elements"]))
+        self.assertEqual(selection(after), [])
 
         queue_next = {**tap(wheel["t"], "sql-find-next"), "hold": 0}
         raced = self.replay([*ready, queue_next, wheel], until=11.75, size="960x640")
@@ -158,51 +158,41 @@ class RegexJourneys:
         sql = "SELECT '猫-A1', 'A1', '猫-B2', '猫-A3';"
         initial, route = self.route(sql, r"(?<=猫-)([AB])(\d)", top=True)
 
-        def expected(text, *matches):
-            return [(f"sql-selected-0-{len(text[:text.index('猫-' + hit) + 2].encode())}", hit)
-                    for hit in matches]
-
-        def selected(tree):
-            return [(n["key"], n["text"]) for _, path in editor_rows(tree)
-                    for n in row_text_nodes(tree, path)
-                    if (n.get("key") or "").startswith("sql-selected-")]
-
         # The document starts before the first hit, so Previous must wrap
         # over unrelated text and land on the final captured match.
         previous = [*route, tap(9.55, "sql-find-prev")]
         wrapped = self.replay(previous, until=10.55)
-        self.assertEqual(selected(wrapped), expected(sql, "A3"))
+        self.assertEqual(selection(wrapped), [(0, "A3")])
         self.assertEqual(draft(wrapped), sql)
 
         all_hits = self.replay([*previous, tap(10.75, "sql-find-select-all-matches")], until=11.75)
-        # The bare second A1 must not match the lookbehind. Positions as
-        # well as text distinguish the three real selections.
-        self.assertEqual(selected(all_hits), expected(sql, "A1", "B2", "A3"))
         self.assertEqual(draft(all_hits), sql)
+        all_replaced = self.replay([*previous, tap(10.75, "sql-find-select-all-matches"),
+                                    {"t": 11.2, "type": "key", "name": "z", "code": "z"}], until=12.1)
+        self.assertEqual(draft(all_replaced), "SELECT '猫-z', 'A1', '猫-z', '猫-z';")
 
         replace = [*route, *fill(9.5, "sql-replace-input", "$2:$1"), tap(10.6, "sql-replace-current")]
         located = self.replay(replace, until=11.55)
-        self.assertEqual(selected(located), expected(sql, "A1"))
+        self.assertEqual(selection(located), [(0, "A1")])
         self.assertEqual(draft(located), sql, "Replace Next from the initial caret may only select")
 
         edit = [*replace, tap(11.75, "sql-replace-current")]
         changed = self.replay(edit, until=12.8)
         replaced = "SELECT '猫-1:A', 'A1', '猫-B2', '猫-A3';"
         self.assertEqual(draft(changed), replaced)
-        self.assertEqual(selected(changed), expected(replaced, "B2"),
+        self.assertEqual(selection(changed), [(0, "B2")],
                          "the following old-document hit must map through the length-changing edit")
 
         undone = self.replay([*edit, tap(13.0, "sql-find-close"), key(13.6, "z", cmd=True)], until=14.5)
         self.assertEqual(draft(undone), sql)
-        self.assertEqual(selected(undone), expected(sql, "A1"))
-        self.untouched(initial, wrapped, all_hits, located, changed, undone)
+        self.assertEqual(selection(undone), [(0, "A1")])
+        self.untouched(initial, wrapped, all_hits, all_replaced, located, changed, undone)
 
     def test_mixed_crlf_original_offsets_replace_and_undo(self):
         sql = "猫\r\nleft\r\nright\n😀 cat!"
         initial, route = self.route(sql, r"(left)\n(right)")
         def row_bytes(tree):
-            return [b"".join(n["text"].encode("utf-8") for n in row_text_nodes(tree, path))
-                    for _, path in editor_rows(tree)]
+            return sql_document(tree).encode("utf-8").split(b"\n")
 
         # Native splits only on LF, so Rune's actual row text still contains
         # the preceding CR. Join exact UTF-8 text, not rendered whitespace or
@@ -298,7 +288,6 @@ class RegexJourneys:
         named = self.replay(unique, until=13.2)
         self.assertEqual(draft(named), sql)
         self.assertEqual(selection(named), [(0, "bb")])
-        self.expect_rendered(named, key="sql-selected-0-1", text="bb")
         self.assertEqual(self.marks(named), [("sql-find-hit-1-3-1", "bb", "#ff6a0054")])
         self.assertFalse(visible(named, key=status))
 
@@ -334,7 +323,7 @@ class RegexJourneys:
         self.assertEqual(draft(committed), "SELECT 'dog';", "this exact press must submit a real edit")
         clicked = self.replay([*pending, {**tap(10.5, "sql-editor-scroll"), "hold": 0}], until=11.7)
         self.assertEqual(draft(clicked), sql)
-        self.assertTrue(next(e for e in clicked["elements"] if e.get("key") == "sql-editor-scroll")["focused"])
+        self.assertTrue(sql_textbox_focused(clicked))
         tabs = [e for e in clicked["elements"] if e.get("role") == "tab"
                 and (e.get("key") or "").startswith("tab-") and not e.get("exiting")]
         self.assertEqual(len(tabs), 1)

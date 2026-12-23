@@ -308,6 +308,41 @@ impl ServerQueryHistoryStore {
         .map_err(|error| backend(error.to_string()))?
     }
 
+    /// Clear the whole identity scope or a narrower connection/database scope.
+    pub async fn clear_scope(
+        &self,
+        connection_id: Option<&str>,
+        database: Option<&str>,
+    ) -> Result<u64, HistoryStoreError> {
+        let store = self.store.clone();
+        let org = self.organization_id.clone();
+        let principal = self.principal_id.clone();
+        let connection_id = connection_id.map(str::to_owned);
+        let database = database.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            let conn = store.lock_for_adapter().map_err(backend)?;
+            let removed = match (connection_id.as_deref(), database.as_deref()) {
+                (None, None) => conn.execute(
+                    "DELETE FROM query_history WHERE organization_id = ?1 AND principal_id = ?2",
+                    params![org, principal],
+                ),
+                (Some(connection), None) => conn.execute(
+                    "DELETE FROM query_history WHERE organization_id = ?1 AND principal_id = ?2 AND connection_id = ?3",
+                    params![org, principal, connection],
+                ),
+                (Some(connection), Some(database)) => conn.execute(
+                    "DELETE FROM query_history WHERE organization_id = ?1 AND principal_id = ?2 AND connection_id = ?3 AND database_name = ?4",
+                    params![org, principal, connection, database],
+                ),
+                (None, Some(_)) => return Err(backend("database scope requires a connection")),
+            }
+            .map_err(backend)?;
+            Ok(removed as u64)
+        })
+        .await
+        .map_err(|error| backend(error.to_string()))?
+    }
+
     /// 按作用域清除（`retain_days` 为 `None` 时全清）；返回移除行数。
     pub async fn purge(
         &self,

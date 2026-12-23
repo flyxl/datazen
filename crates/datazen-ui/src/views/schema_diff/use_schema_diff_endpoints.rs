@@ -43,9 +43,9 @@
 //! machine only records the answers.
 
 use crate::views::schema_diff::schema_diff_endpoint_helpers::{
-    DedicatedSideSession, EndpointIdentity, MigrationWindowPrefill, is_api_error_code,
-    is_same_endpoint_identity, pick_default_schema, pick_prefill_database, pick_prefill_schema,
-    resolve_default_database,
+    is_api_error_code, is_same_endpoint_identity, pick_default_schema, pick_prefill_database,
+    pick_prefill_schema, resolve_default_database, DedicatedSideSession, EndpointIdentity,
+    MigrationWindowPrefill,
 };
 
 /// The side an endpoint is.
@@ -227,7 +227,11 @@ impl UseSchemaDiffEndpoints {
     pub fn on_connection_closed(&mut self, db_session_id: &str) {
         for side in [EndpointSide::Source, EndpointSide::Target] {
             let state = self.side_mut(side);
-            if state.session.as_ref().is_some_and(|s| s.db_session_id == db_session_id) {
+            if state
+                .session
+                .as_ref()
+                .is_some_and(|s| s.db_session_id == db_session_id)
+            {
                 state.session = None;
             }
         }
@@ -255,7 +259,11 @@ impl UseSchemaDiffEndpoints {
             state.session = None;
             return None;
         }
-        Some(DiscoveryToken { side, connection_id: state.id.clone(), epoch: self.epoch })
+        Some(DiscoveryToken {
+            side,
+            connection_id: state.id.clone(),
+            epoch: self.epoch,
+        })
     }
 
     /// A pending discovery error to clear on the next successful
@@ -283,10 +291,7 @@ impl UseSchemaDiffEndpoints {
         match answer {
             Ok(databases) => {
                 *self.discovery_error_slot(token.side) = None;
-                let preferred = self
-                    .side(token.side)
-                    .id
-                    .clone();
+                let preferred = self.side(token.side).id.clone();
                 let preferred = self
                     .connections
                     .iter()
@@ -309,9 +314,11 @@ impl UseSchemaDiffEndpoints {
                 None
             }
             Err(code) => {
-                let code = code.as_deref().filter(|c| is_api_error_code(c)).unwrap_or("unknown");
-                let message =
-                    format!("databaseDiscovery.{}:{code}", side_str(token.side));
+                let code = code
+                    .as_deref()
+                    .filter(|c| is_api_error_code(c))
+                    .unwrap_or("unknown");
+                let message = format!("databaseDiscovery.{}:{code}", side_str(token.side));
                 *self.discovery_error_slot(token.side) = Some(message.clone());
                 let state = self.side_mut(token.side);
                 state.databases.clear();
@@ -376,10 +383,7 @@ impl UseSchemaDiffEndpoints {
     /// `listCatalog` answered: install the schemas (the prefill pick
     /// over the configured-then-default resolution).
     pub fn on_catalog(&mut self, side: EndpointSide, schemas: Vec<String>) {
-        let configured = self
-            .side(side)
-            .id
-            .clone();
+        let configured = self.side(side).id.clone();
         let configured = self
             .connections
             .iter()
@@ -525,16 +529,29 @@ mod tests {
         let token = hook.select_side(EndpointSide::Source, "pg").unwrap();
         // A newer connections generation supersedes the token.
         hook.on_connections(vec![conn("pg", "postgresql", Some("app"))]);
-        assert!(hook.on_databases(&token, Ok(vec!["app".to_owned()])).is_none());
-        assert!(hook.source().databases.is_empty(), "the stale answer published nothing");
+        assert!(hook
+            .on_databases(&token, Ok(vec!["app".to_owned()]))
+            .is_none());
+        assert!(
+            hook.source().databases.is_empty(),
+            "the stale answer published nothing"
+        );
         // A fresh token publishes.
         let token = hook.select_side(EndpointSide::Source, "pg").unwrap();
-        assert!(hook.on_databases(&token, Ok(vec!["app".to_owned()])).is_none());
-        assert_eq!(hook.source().database, "app", "the configured database wins");
+        assert!(hook
+            .on_databases(&token, Ok(vec!["app".to_owned()]))
+            .is_none());
+        assert_eq!(
+            hook.source().database,
+            "app",
+            "the configured database wins"
+        );
         // A side-id change supersedes too.
         let token = hook.select_side(EndpointSide::Source, "pg").unwrap();
         let _ = hook.select_side(EndpointSide::Source, "other");
-        assert!(hook.on_databases(&token, Ok(vec!["x".to_owned()])).is_none());
+        assert!(hook
+            .on_databases(&token, Ok(vec!["x".to_owned()]))
+            .is_none());
     }
 
     #[test]
@@ -552,12 +569,15 @@ mod tests {
         let reported = hook.on_databases(&token, Err(None)).expect("reported");
         assert_eq!(reported, "databaseDiscovery.target:unknown");
         let token = hook.select_side(EndpointSide::Target, "pg").unwrap();
-        let reported =
-            hook.on_databases(&token, Err(Some("NotACode".to_owned()))).expect("reported");
+        let reported = hook
+            .on_databases(&token, Err(Some("NotACode".to_owned())))
+            .expect("reported");
         assert_eq!(reported, "databaseDiscovery.target:unknown");
         // A later success clears the recorded error.
         let token = hook.select_side(EndpointSide::Target, "pg").unwrap();
-        assert!(hook.on_databases(&token, Ok(vec!["app".to_owned()])).is_none());
+        assert!(hook
+            .on_databases(&token, Ok(vec!["app".to_owned()]))
+            .is_none());
         assert_eq!(hook.take_discovery_error(EndpointSide::Target), None);
     }
 
@@ -570,7 +590,11 @@ mod tests {
         hook.on_connections(vec![conn("pg", "postgresql", Some("a"))]);
         let token = hook.select_side(EndpointSide::Source, "pg").unwrap();
         hook.on_databases(&token, Ok(vec!["a".to_owned(), "b".to_owned()]));
-        assert_eq!(hook.source().database, "b", "the prefill wins over the configured");
+        assert_eq!(
+            hook.source().database,
+            "b",
+            "the prefill wins over the configured"
+        );
         // A second discovery run answers with the default resolution
         // (the prefill was consumed).
         let token = hook.select_side(EndpointSide::Source, "pg").unwrap();
@@ -591,13 +615,25 @@ mod tests {
         // database (the React gate).
         hook.select_side(EndpointSide::Source, "pg");
         hook.select_database(EndpointSide::Source, "app");
-        let schemas = vec!["public".to_owned(), "custom".to_owned(), "configured".to_owned()];
+        let schemas = vec![
+            "public".to_owned(),
+            "custom".to_owned(),
+            "configured".to_owned(),
+        ];
         hook.on_catalog(EndpointSide::Source, schemas.clone());
         assert_eq!(hook.source().schema, "custom", "the prefill wins");
         hook.on_catalog(EndpointSide::Source, schemas.clone());
-        assert_eq!(hook.source().schema, "configured", "the configured wins next");
+        assert_eq!(
+            hook.source().schema,
+            "configured",
+            "the configured wins next"
+        );
         hook.on_catalog(EndpointSide::Source, vec!["public".to_owned()]);
-        assert_eq!(hook.source().schema, "public", "then public, then the first");
+        assert_eq!(
+            hook.source().schema,
+            "public",
+            "then public, then the first"
+        );
         hook.on_catalog_error(EndpointSide::Source);
         assert!(hook.source().schemas.is_empty());
         assert!(hook.source().schema.is_empty());
@@ -636,7 +672,10 @@ mod tests {
             database: "app".to_owned(),
             db_session_id: "s".to_owned(),
         });
-        assert!(!hook.session_is_fresh(EndpointSide::Source), "the database differs");
+        assert!(
+            !hook.session_is_fresh(EndpointSide::Source),
+            "the database differs"
+        );
         hook.select_database(EndpointSide::Source, "app");
         assert!(hook.session_is_fresh(EndpointSide::Source));
     }
@@ -666,15 +705,27 @@ mod tests {
     #[test]
     fn the_catalog_gate_needs_the_meta_and_a_fresh_session() {
         let mut hook = hook();
-        hook.on_connections(vec![conn("pg", "postgresql", None), conn("kv", "redis", None)]);
+        hook.on_connections(vec![
+            conn("pg", "postgresql", None),
+            conn("kv", "redis", None),
+        ]);
         hook.select_side(EndpointSide::Source, "pg");
         hook.select_database(EndpointSide::Source, "app");
         let meta = |t: &str| match t {
-            "postgresql" => Some(EndpointDbMeta { supports_tables: true, supports_sql: true }),
-            "redis" => Some(EndpointDbMeta { supports_tables: false, supports_sql: false }),
+            "postgresql" => Some(EndpointDbMeta {
+                supports_tables: true,
+                supports_sql: true,
+            }),
+            "redis" => Some(EndpointDbMeta {
+                supports_tables: false,
+                supports_sql: false,
+            }),
             _ => None,
         };
-        assert!(!hook.catalog_ready(EndpointSide::Source, meta), "no session yet");
+        assert!(
+            !hook.catalog_ready(EndpointSide::Source, meta),
+            "no session yet"
+        );
         hook.source.session = Some(DedicatedSideSession {
             connection_id: "pg".to_owned(),
             database: "app".to_owned(),
@@ -695,7 +746,10 @@ mod tests {
     #[test]
     fn swap_trades_every_field() {
         let mut hook = hook();
-        hook.on_connections(vec![conn("pg", "postgresql", None), conn("my", "mysql", None)]);
+        hook.on_connections(vec![
+            conn("pg", "postgresql", None),
+            conn("my", "mysql", None),
+        ]);
         let token = hook.select_side(EndpointSide::Source, "pg").unwrap();
         hook.on_databases(&token, Ok(vec!["app".to_owned()]));
         let token = hook.select_side(EndpointSide::Target, "my").unwrap();

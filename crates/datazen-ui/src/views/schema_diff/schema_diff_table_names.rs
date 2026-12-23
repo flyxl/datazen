@@ -150,10 +150,7 @@ pub fn filter_tables_for_schema<'a>(
 /// React `qualifySchemaDiffTableName` (`schemaDiffTableNames.ts:18`): the
 /// table identifier passed to Schema Diff IPC — schema-qualified when the
 /// schema is set and is (or there is no) active schema.
-pub fn qualify_schema_diff_table_name(
-    table: &TableInfoVm,
-    active_schema: &str,
-) -> String {
+pub fn qualify_schema_diff_table_name(table: &TableInfoVm, active_schema: &str) -> String {
     if let Some(schema) = trimmed_schema(&table.schema) {
         if active_schema.is_empty() || schema == active_schema {
             return format!("{schema}.{}", table.name);
@@ -230,7 +227,9 @@ pub fn merge_schema_diff_table_picks(
 /// added` / `extraOnTarget ?? removed` prefer the explicit fields over
 /// the legacy aliases. Production consumer: the wizard window's
 /// `tableHasDiff` map (T309, `schema_diff_window::state`).
-pub fn table_diff_has_changes(diff: &crate::components::schema::schema_diff_panel::TableSchemaDiffVm) -> bool {
+pub fn table_diff_has_changes(
+    diff: &crate::components::schema::schema_diff_panel::TableSchemaDiffVm,
+) -> bool {
     if diff.target_only {
         return true;
     }
@@ -239,14 +238,24 @@ pub fn table_diff_has_changes(diff: &crate::components::schema::schema_diff_pane
     !missing.is_empty()
         || !extra.is_empty()
         || !diff.changed.is_empty()
-        || diff.missing_check_constraints.as_ref().map_or(false, |c| !c.is_empty())
-        || diff.extra_check_constraints.as_ref().map_or(false, |c| !c.is_empty())
+        || diff
+            .missing_check_constraints
+            .as_ref()
+            .map_or(false, |c| !c.is_empty())
+        || diff
+            .extra_check_constraints
+            .as_ref()
+            .map_or(false, |c| !c.is_empty())
         || diff.table_options.is_some()
 }
 
 /// React `enabledTableNames`: the enabled picks' bare names.
 pub fn enabled_table_names(picks: &[SchemaDiffTablePickVm]) -> Vec<String> {
-    picks.iter().filter(|row| row.enabled).map(|row| row.name.clone()).collect()
+    picks
+        .iter()
+        .filter(|row| row.enabled)
+        .map(|row| row.name.clone())
+        .collect()
 }
 
 /// React `enabledSourceTableNames`: enabled non-target-only picks, by
@@ -282,7 +291,10 @@ pub mod tests {
     }
 
     fn relation(kind: TableTypeVm, schema: Option<&str>, name: &str) -> TableInfoVm {
-        TableInfoVm { table_type: kind, ..table(schema, name) }
+        TableInfoVm {
+            table_type: kind,
+            ..table(schema, name)
+        }
     }
 
     /// The schema filter keeps only real tables, drops the empty-name
@@ -326,13 +338,19 @@ pub mod tests {
             qualify_schema_diff_table_name(&table(Some("sales"), "deals"), "public"),
             "deals"
         );
-        assert_eq!(qualify_schema_diff_table_name(&table(None, "orders"), "public"), "orders");
+        assert_eq!(
+            qualify_schema_diff_table_name(&table(None, "orders"), "public"),
+            "orders"
+        );
         assert_eq!(
             qualify_schema_diff_table_name(&table(Some("  public  "), "orders"), "public"),
             "public.orders"
         );
         // A whitespace-only schema is falsy after trim: no qualification.
-        assert_eq!(qualify_schema_diff_table_name(&table(Some("   "), "orders"), ""), "orders");
+        assert_eq!(
+            qualify_schema_diff_table_name(&table(Some("   "), "orders"), ""),
+            "orders"
+        );
     }
 
     /// The left/right pairing: both / source-only / target-only origins,
@@ -341,8 +359,14 @@ pub mod tests {
     #[test]
     fn pairing_rules_merge_both_sides() {
         let picks = merge_schema_diff_table_picks(
-            &[table(Some("public"), "orders"), table(Some("public"), "users")],
-            &[table(None, "orders"), table(Some("reports"), "report_lines")],
+            &[
+                table(Some("public"), "orders"),
+                table(Some("public"), "users"),
+            ],
+            &[
+                table(None, "orders"),
+                table(Some("reports"), "report_lines"),
+            ],
             "public",
             "",
         );
@@ -401,8 +425,12 @@ pub mod tests {
 
         // A stable tie: two different relations whose picks share a name
         // keep the source-first insertion order.
-        let picks =
-            merge_schema_diff_table_picks(&[table(Some("s"), "dup")], &[table(None, "s.dup")], "", "");
+        let picks = merge_schema_diff_table_picks(
+            &[table(Some("s"), "dup")],
+            &[table(None, "s.dup")],
+            "",
+            "",
+        );
         assert_eq!(picks[0].origin, TablePickOriginVm::SourceOnly);
         assert_eq!(picks[1].origin, TablePickOriginVm::TargetOnly);
         assert_eq!(picks[0].name, "s.dup");
@@ -435,7 +463,8 @@ pub mod tests {
         missing.added = vec![ColumnDiffVm::new("email", "text", true, false)];
         assert!(table_diff_has_changes(&missing));
         let mut missing_explicit = diff();
-        missing_explicit.missing_on_target = Some(vec![ColumnDiffVm::new("email", "text", true, false)]);
+        missing_explicit.missing_on_target =
+            Some(vec![ColumnDiffVm::new("email", "text", true, false)]);
         assert!(table_diff_has_changes(&missing_explicit));
         // Extra columns through the legacy alias alone.
         let mut extra = diff();
@@ -443,10 +472,12 @@ pub mod tests {
         assert!(table_diff_has_changes(&extra));
         // Changed columns.
         let mut changed = diff();
-        changed.changed = vec![crate::components::schema::schema_diff_panel::ChangedColumnDiffVm {
-            name: "email".to_owned(),
-            ..Default::default()
-        }];
+        changed.changed = vec![
+            crate::components::schema::schema_diff_panel::ChangedColumnDiffVm {
+                name: "email".to_owned(),
+                ..Default::default()
+            },
+        ];
         assert!(table_diff_has_changes(&changed));
         // Check constraints (either side).
         let mut checks = diff();
@@ -457,7 +488,10 @@ pub mod tests {
         assert!(table_diff_has_changes(&checks));
         let mut extra_checks = diff();
         extra_checks.extra_check_constraints = Some(Vec::new());
-        assert!(!table_diff_has_changes(&extra_checks), "empty list is no change");
+        assert!(
+            !table_diff_has_changes(&extra_checks),
+            "empty list is no change"
+        );
         // Table options presence.
         let mut options = diff();
         options.table_options = Some(TableOptionsDiffVm::default());

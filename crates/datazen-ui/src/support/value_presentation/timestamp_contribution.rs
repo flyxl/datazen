@@ -50,23 +50,20 @@ use serde_json::json;
 
 use crate::support::value_presentation::contracts::{
     ColumnPresentationOverride, ConfigValidationProblem, ConfigValidationResult,
-    PresentationEnvironment, PresentationPrepareInput, PresentationResult,
-    PreparedPresentation, SemanticKind, ValuePresentationContribution,
-    VersionedPresentationConfig,
-};
-use crate::support::value_presentation::temporal_math::{
-    InstantParts, TemporalParseError, UnixUnit, WallClockTextParse, WallComponents,
-    WallToInstantError, parse_unix_value, parse_wall_clock_text, parse_zoned_timestamp,
-    wall_clock_to_instant,
-};
-use crate::support::value_presentation::timestamp_config::{
-    FormatSerde, TimestampInterpretation, TimestampOptions, TimestampOptionsValidation,
-    UnixUnitSerde, validate_timestamp_options,
+    PreparedPresentation, PresentationEnvironment, PresentationPrepareInput, PresentationResult,
+    SemanticKind, ValuePresentationContribution, VersionedPresentationConfig,
 };
 use crate::support::value_presentation::temporal_math::TemporalFormatError;
-use crate::support::value_presentation::timestamp_format::{
-    TimeZoneSpec, format_timestamp_output,
+use crate::support::value_presentation::temporal_math::{
+    parse_unix_value, parse_wall_clock_text, parse_zoned_timestamp, wall_clock_to_instant,
+    InstantParts, TemporalParseError, UnixUnit, WallClockTextParse, WallComponents,
+    WallToInstantError,
 };
+use crate::support::value_presentation::timestamp_config::{
+    validate_timestamp_options, FormatSerde, TimestampInterpretation, TimestampOptions,
+    TimestampOptionsValidation, UnixUnitSerde,
+};
+use crate::support::value_presentation::timestamp_format::{format_timestamp_output, TimeZoneSpec};
 
 /// The contribution's unique id (design §2: provider.presenter).
 pub const TIMESTAMP_CONTRIBUTION_ID: &str = "datazen.timestamp";
@@ -120,7 +117,10 @@ fn validate_timestamp_config(input: &serde_json::Value) -> ConfigValidationResul
         TimestampOptionsValidation::Err(problems) => ConfigValidationResult::Err(
             problems
                 .into_iter()
-                .map(|problem| ConfigValidationProblem { path: problem.path, message: problem.message })
+                .map(|problem| ConfigValidationProblem {
+                    path: problem.path,
+                    message: problem.message,
+                })
                 .collect(),
         ),
         TimestampOptionsValidation::Ok(options) => {
@@ -133,7 +133,9 @@ fn validate_timestamp_config(input: &serde_json::Value) -> ConfigValidationResul
 /// pass through untouched.
 fn resolve_local_spec(spec: &TimeZoneSpec, local_time_zone: &str) -> TimeZoneSpec {
     match spec {
-        TimeZoneSpec::Local => TimeZoneSpec::Iana { name: local_time_zone.to_string() },
+        TimeZoneSpec::Local => TimeZoneSpec::Iana {
+            name: local_time_zone.to_string(),
+        },
         other => other.clone(),
     }
 }
@@ -178,10 +180,7 @@ fn wall_parse_to_components(parsed: &WallClockTextParse) -> Option<WallComponent
 /// Wall text → instant in the resolved source zone, passing the underlying
 /// stable reason codes through (parse failure takes the parse code,
 /// conversion failure the conversion code).
-fn wall_text_to_instant(
-    text: &str,
-    source_zone_name: &str,
-) -> Result<InstantParts, String> {
+fn wall_text_to_instant(text: &str, source_zone_name: &str) -> Result<InstantParts, String> {
     let parsed = parse_wall_clock_text(text);
     let wall = match &parsed {
         WallClockTextParse::Err(reason) => return Err(reason.as_kebab().to_string()),
@@ -245,7 +244,10 @@ impl PreparedPresentation for TimestampPrepared {
             return PresentationResult::unchanged("not-applicable");
         }
         if self.semantic_kind == SemanticKind::Number
-            && !matches!(self.options.interpretation, TimestampInterpretation::Unix { .. })
+            && !matches!(
+                self.options.interpretation,
+                TimestampInterpretation::Unix { .. }
+            )
         {
             return PresentationResult::unchanged("not-applicable");
         }
@@ -269,9 +271,12 @@ impl PreparedPresentation for TimestampPrepared {
                     return PresentationResult::unchanged("not-applicable");
                 };
                 match parse_zoned_timestamp(text) {
-                    Ok(instant) => {
-                        format_instant(&instant, &self.options, &self.display_time_zone, &self.locale)
-                    }
+                    Ok(instant) => format_instant(
+                        &instant,
+                        &self.options,
+                        &self.display_time_zone,
+                        &self.locale,
+                    ),
                     Err(reason) => {
                         // Zoned parse failed: with a source zone, retry as
                         // zone-free wall-clock text.
@@ -326,9 +331,12 @@ impl PreparedPresentation for TimestampPrepared {
                     _ => unreachable!("value gates already excluded other kinds"),
                 };
                 match parsed {
-                    Ok(instant) => {
-                        format_instant(&instant, &self.options, &self.display_time_zone, &self.locale)
-                    }
+                    Ok(instant) => format_instant(
+                        &instant,
+                        &self.options,
+                        &self.display_time_zone,
+                        &self.locale,
+                    ),
                     Err(reason) => PresentationResult::unchanged(reason.as_kebab()),
                 }
             }
@@ -347,9 +355,12 @@ impl PreparedPresentation for TimestampPrepared {
                     return PresentationResult::unchanged("invalid-format");
                 };
                 match wall_clock_to_instant(&wall, zone) {
-                    Ok(instant) => {
-                        format_instant(&instant, &self.options, &self.display_time_zone, &self.locale)
-                    }
+                    Ok(instant) => format_instant(
+                        &instant,
+                        &self.options,
+                        &self.display_time_zone,
+                        &self.locale,
+                    ),
                     Err(reason) => PresentationResult::unchanged(reason.as_kebab()),
                 }
             }
@@ -386,7 +397,10 @@ fn resolve_effective_options(
         None => Ok(global),
         Some(ColumnPresentationOverride::Inherit) => Ok(global),
         Some(ColumnPresentationOverride::Raw) => Err("raw-override"),
-        Some(ColumnPresentationOverride::Custom { renderer_id, options }) => {
+        Some(ColumnPresentationOverride::Custom {
+            renderer_id,
+            options,
+        }) => {
             if renderer_id != TIMESTAMP_CONTRIBUTION_ID {
                 return Err("override-target-mismatch");
             }
@@ -422,17 +436,22 @@ impl ValuePresentationContribution for TimestampContribution {
         let options = match resolve_effective_options(input) {
             Ok(options) => options,
             Err(reason) => {
-                return Box::new(FixedUnchanged { reason: reason.to_string() });
+                return Box::new(FixedUnchanged {
+                    reason: reason.to_string(),
+                });
             }
         };
         // local zones resolve from the environment snapshot here, once —
         // present never touches the machine zone.
-        let PresentationEnvironment { locale, local_time_zone } = input.environment;
-        let display_time_zone =
-            resolve_local_spec(&options.display_time_zone, local_time_zone);
-        let source_zone_name = options.source_time_zone.as_ref().map(|source| {
-            spec_to_zone_name(&resolve_local_spec(source, local_time_zone))
-        });
+        let PresentationEnvironment {
+            locale,
+            local_time_zone,
+        } = input.environment;
+        let display_time_zone = resolve_local_spec(&options.display_time_zone, local_time_zone);
+        let source_zone_name = options
+            .source_time_zone
+            .as_ref()
+            .map(|source| spec_to_zone_name(&resolve_local_spec(source, local_time_zone)));
         Box::new(TimestampPrepared {
             options,
             semantic_kind: input.column.semantic_kind,

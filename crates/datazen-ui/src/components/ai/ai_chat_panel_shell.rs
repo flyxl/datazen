@@ -122,10 +122,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
     /// The state accessor every child callback drives, e.g.
     /// `|state| &mut state.panel`. One accessor wires the whole panel;
     /// the host-owned props stay separate pass-through callbacks below.
-    pub fn panel_mut(
-        mut self,
-        f: impl Fn(&mut S) -> &mut AiChatPanelState + 'static,
-    ) -> Self {
+    pub fn panel_mut(mut self, f: impl Fn(&mut S) -> &mut AiChatPanelState + 'static) -> Self {
         self.panel = Some(Rc::new(f));
         self
     }
@@ -192,7 +189,8 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             .min_w(0.0)
             .min_h(0.0);
         root = root.child(self.header(dark, layer));
-        if chat_ready && self.state.header().tab() == AiChatTab::Chat
+        if chat_ready
+            && self.state.header().tab() == AiChatTab::Chat
             && self.state.header().session_history_open()
         {
             // T195's mount point: an empty keyed shell while open,
@@ -207,9 +205,18 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         } else {
             let k = kit(dark);
             root = root.child(
-                col().key("ai-chat-transport-unavailable").w_full().grow(1.0).center().padding(16.0)
-                    .child(text(t("ai.nativeChatUnavailable")).font(k.ty.text_xsmall)
-                        .color(k.c.text_muted).wrap()),
+                col()
+                    .key("ai-chat-transport-unavailable")
+                    .w_full()
+                    .grow(1.0)
+                    .center()
+                    .padding(16.0)
+                    .child(
+                        text(t("ai.nativeChatUnavailable"))
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_muted)
+                            .wrap(),
+                    ),
             );
         }
         root
@@ -280,11 +287,18 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(col().key("ai-workflows-panel").w_full().min_w(0.0).children(content))
+            .child(
+                col()
+                    .key("ai-workflows-panel")
+                    .w_full()
+                    .min_w(0.0)
+                    .children(content),
+            )
     }
 
     fn header(&self, dark: bool, layer: &mut Vec<El>) -> El {
-        let mut header = AiChatHeader::new(self.state.header()).chat_ready(self.state.is_configured());
+        let mut header =
+            AiChatHeader::new(self.state.header()).chat_ready(self.state.is_configured());
         if let Some(access) = &self.panel {
             let tab_access = Rc::clone(access);
             header = header.on_select_tab(move |state: &mut S, tab| {
@@ -486,8 +500,8 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
                             slot.close_dialect();
                         }
                     }),
-                    copy_pressed: Rc::new(move |code_idx: usize, state: &mut S| {
-                        match copy_pressed(state)
+                    copy_pressed: Rc::new(
+                        move |code_idx: usize, state: &mut S| match copy_pressed(state)
                             .list_mut()
                             .bubble_state_mut(index)
                             .code_blocks_mut()
@@ -495,8 +509,8 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
                         {
                             Some(slot) => slot.copy_pressed(),
                             None => 0,
-                        }
-                    }),
+                        },
+                    ),
                 }
             });
         }

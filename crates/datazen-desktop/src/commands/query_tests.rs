@@ -47,14 +47,20 @@ async fn execute_query_success_records_history() {
     let test = TestAppState::with_tables().await;
     let (_, conn_id) = test.save_and_connect("q-cfg").await;
     let app = host_command_app(test);
-    let result = execute_query(app.state(), conn_id, "SELECT 1".into(), None)
-        .await
-        .unwrap();
+    let result = execute_query(
+        app.state(),
+        conn_id,
+        "SELECT 1".into(),
+        Some("analytics".into()),
+    )
+    .await
+    .unwrap();
     assert_eq!(result.results.len(), 1);
 
     let history = history_page(&app, 10).await.entries;
     assert_eq!(history.len(), 1);
     assert!(history[0].success);
+    assert_eq!(history[0].database, "analytics");
 }
 
 #[tokio::test]
@@ -209,7 +215,7 @@ async fn clear_query_history() {
         .await
         .unwrap();
     // 本测试函数与命令同名，函数体内裸名解析到测试自身；全限定路由到命令。
-    crate::commands::query::clear_query_history(app.state())
+    crate::commands::query::clear_query_history(app.state(), None, None)
         .await
         .unwrap();
     assert!(history_page(&app, 10).await.entries.is_empty());

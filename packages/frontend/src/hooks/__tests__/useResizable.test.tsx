@@ -86,3 +86,94 @@ describe('useResizable', () => {
     expect(size()).toBe('280');
   });
 });
+
+const storageKey = 'resize:fixture-navigation';
+
+function Fixture() {
+  const { size, handleRef } = useResizable({
+    direction: 'horizontal',
+    initialSize: 280,
+    minSize: 200,
+    maxSize: 500,
+    storageKey: 'fixture-navigation',
+  });
+  return (
+    <>
+      <output data-testid="panel-size">{size}</output>
+      <div ref={handleRef} role="separator" />
+    </>
+  );
+}
+
+function mount() {
+  const view = render(<Fixture />);
+  const handle = screen.getByRole('separator');
+  const captures = new Set<number>();
+  handle.setPointerCapture = (id) => {
+    captures.add(id);
+  };
+  handle.hasPointerCapture = (id) => captures.has(id);
+  handle.releasePointerCapture = (id) => {
+    captures.delete(id);
+  };
+  const pointer = (type: string, clientX: number, pointerId = 1) => {
+    fireEvent(
+      handle,
+      Object.assign(new Event(type, { bubbles: true }), {
+        button: 0,
+        clientX,
+        pointerId,
+      }),
+    );
+  };
+  return { pointer, captures, unmount: view.unmount };
+}
+
+describe('useResizable cancellation and persistence', () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.removeItem(storageKey);
+    document.body.style.removeProperty('cursor');
+    document.body.style.removeProperty('user-select');
+  });
+
+  it('previews the pointer drag and persists the final width on release', () => {
+    const { pointer, captures } = mount();
+    pointer('pointerdown', 280);
+    pointer('pointermove', 335);
+    expect(screen.getByTestId('panel-size')).toHaveTextContent('335');
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    pointer('pointerup', 335, 2);
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    pointer('pointerup', 335);
+    expect(captures.size).toBe(0);
+    expect(localStorage.getItem(storageKey)).toBe('335');
+  });
+
+  it.each(['pointercancel', 'lostpointercapture'])('rolls back the preview after %s', (event) => {
+    localStorage.setItem(storageKey, '300');
+    const { pointer, captures } = mount();
+    pointer('pointerdown', 300);
+    pointer('pointermove', 360);
+    expect(screen.getByTestId('panel-size')).toHaveTextContent('360');
+    if (event === 'lostpointercapture') captures.clear();
+    pointer(event, 360);
+    expect(screen.getByTestId('panel-size')).toHaveTextContent('300');
+    expect(localStorage.getItem(storageKey)).toBe('300');
+    expect(captures.size).toBe(0);
+  });
+
+  it('releases the pointer and restores body styles when the pane unmounts', () => {
+    document.body.style.cursor = 'default';
+    document.body.style.userSelect = 'text';
+    const { pointer, captures, unmount } = mount();
+    pointer('pointerdown', 280);
+    pointer('pointermove', 360);
+    expect(document.body.style.cursor).toBe('col-resize');
+    unmount();
+    expect(document.body.style.cursor).toBe('default');
+    expect(document.body.style.userSelect).toBe('text');
+    expect(captures.size).toBe(0);
+    expect(localStorage.getItem(storageKey)).toBeNull();
+  });
+});

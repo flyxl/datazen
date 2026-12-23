@@ -66,20 +66,17 @@ use std::rc::Rc;
 use rune::{col, el, row, text, El, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
-use crate::components::connection::batch_export_dialog::{
-    DataExportCapability, DataFormat,
-};
+use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
 use crate::components::data_table::data_export_dialog_options::{
     build_format_options, build_scope_options, disabled_reason_keys, format_option, ExportScope,
 };
 use crate::components::export::export_column_picker::{
-    ExportColumnPicker, ExportColumnPickerColumn, IsSelectedFn, PickerActionFn,
-    ToggleColumnFn,
+    ExportColumnPicker, ExportColumnPickerColumn, IsSelectedFn, PickerActionFn, ToggleColumnFn,
 };
 use crate::components::export::export_success_panel::ExportSuccessPanel;
 use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
-use crate::ui::dialog::{Dialog, focused_enter};
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::kit::kit;
 use crate::ui::select::Select;
 
@@ -121,7 +118,9 @@ impl DataExportColumn {
     }
 
     pub(crate) fn selection_key(&self) -> &str {
-        self.picker_identity.as_ref().map_or(self.name.as_str(), |(key, _)| key.as_str())
+        self.picker_identity
+            .as_ref()
+            .map_or(self.name.as_str(), |(key, _)| key.as_str())
     }
 
     pub fn with_type(mut self, col_type: impl Into<String>) -> Self {
@@ -228,7 +227,11 @@ impl DataExportVm {
         self.cancelling = false;
         self.partial_deleted = false;
         self.scope = self.initial_scope.unwrap_or_default();
-        self.selected_cols = self.columns.iter().map(|c| c.selection_key().to_owned()).collect();
+        self.selected_cols = self
+            .columns
+            .iter()
+            .map(|c| c.selection_key().to_owned())
+            .collect();
         self.format_open = false;
         self.scope_open = false;
     }
@@ -268,11 +271,8 @@ impl DataExportVm {
     /// became streaming, or no key column) falls back to CSV instead of
     /// keeping a disabled selection (DBR-06).
     pub fn settled_format(&self) -> DataFormat {
-        let options = build_format_options(
-            self.settled_scope(),
-            self.is_desktop,
-            self.has_key_column(),
-        );
+        let options =
+            build_format_options(self.settled_scope(), self.is_desktop, self.has_key_column());
         match format_option(&options, self.format) {
             Some(option) if option.disabled => DataFormat::Csv,
             _ => self.format,
@@ -294,9 +294,14 @@ impl DataExportVm {
     }
 
     pub fn selected_column_indices(&self) -> Vec<usize> {
-        self.columns.iter().enumerate()
+        self.columns
+            .iter()
+            .enumerate()
             .filter_map(|(index, column)| {
-                self.selected_cols.iter().any(|key| key == column.selection_key()).then_some(index)
+                self.selected_cols
+                    .iter()
+                    .any(|key| key == column.selection_key())
+                    .then_some(index)
             })
             .collect()
     }
@@ -464,7 +469,10 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         self
     }
 
-    pub fn on_export_tx(mut self, f: impl Fn(&mut S, &mut Tx, DataExportRequest) + 'static) -> Self {
+    pub fn on_export_tx(
+        mut self,
+        f: impl Fn(&mut S, &mut Tx, DataExportRequest) + 'static,
+    ) -> Self {
         self.export = Some(Rc::new(f));
         self
     }
@@ -549,9 +557,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .footer_height(60.0);
         // React shows the description only for a real table.
         if vm.table_name != "data" {
-            dialog = dialog.description(
-                t("export.description").replace("{table}", &vm.table_name),
-            );
+            dialog = dialog.description(t("export.description").replace("{table}", &vm.table_name));
         }
 
         for footer in self.footer(&appearance, settled, exporting) {
@@ -582,8 +588,12 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
         if settled {
             return vec![footer_button(
-                k, format!("{key}-footer-close"), t("common.close"),
-                ButtonVariant::Submit, false, self.close.clone(),
+                k,
+                format!("{key}-footer-close"),
+                t("common.close"),
+                ButtonVariant::Submit,
+                false,
+                self.close.clone(),
             )];
         }
 
@@ -595,18 +605,27 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             } else {
                 t("export.cancelExport")
             };
-            let cancel = self.cancel.clone().map(|cancel| {
-                Rc::new(move |state: &mut S, _: &mut Tx| cancel(state)) as CopyFn<S>
-            });
+            let cancel = self
+                .cancel
+                .clone()
+                .map(|cancel| Rc::new(move |state: &mut S, _: &mut Tx| cancel(state)) as CopyFn<S>);
             buttons.push(footer_button(
-                k, format!("{key}-footer-cancel-export"), label,
-                ButtonVariant::Outline, !exporting || vm.cancelling, cancel,
+                k,
+                format!("{key}-footer-cancel-export"),
+                label,
+                ButtonVariant::Outline,
+                !exporting || vm.cancelling,
+                cancel,
             ));
         }
 
         buttons.push(footer_button(
-            k, format!("{key}-footer-cancel"), t("common.cancel"),
-            ButtonVariant::Outline, exporting, self.close.clone(),
+            k,
+            format!("{key}-footer-cancel"),
+            t("common.cancel"),
+            ButtonVariant::Outline,
+            exporting,
+            self.close.clone(),
         ));
 
         let label = if exporting {
@@ -625,11 +644,16 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 database_type: vm.database_type.clone(),
                 db_session_id: vm.db_session_id.clone(),
             };
-            Rc::new(move |state: &mut S, tx: &mut Tx| export(state, tx, request.clone())) as CopyFn<S>
+            Rc::new(move |state: &mut S, tx: &mut Tx| export(state, tx, request.clone()))
+                as CopyFn<S>
         });
         buttons.push(footer_button(
-            k, format!("{key}-footer-export"), label,
-            ButtonVariant::Submit, vm.export_disabled(), export,
+            k,
+            format!("{key}-footer-export"),
+            label,
+            ButtonVariant::Submit,
+            vm.export_disabled(),
+            export,
         ));
         buttons
     }
@@ -637,14 +661,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
     // ---- body ------------------------------------------------------------------
 
     #[allow(dead_code)] // reachable only through `build`
-    fn body(
-        &self,
-        s: &S,
-        k: &Kit,
-        dark: bool,
-        settled: bool,
-        layer: &mut Vec<El>,
-    ) -> Vec<El> {
+    fn body(&self, s: &S, k: &Kit, dark: bool, settled: bool, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
 
@@ -745,11 +762,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
     fn format_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let key = self.key;
         let vm = self.vm;
-        let options = build_format_options(
-            vm.settled_scope(),
-            vm.is_desktop,
-            vm.has_key_column(),
-        );
+        let options = build_format_options(vm.settled_scope(), vm.is_desktop, vm.has_key_column());
         let labels: Vec<String> = options
             .iter()
             .map(|o| o.format.label().to_owned())
@@ -784,7 +797,11 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .w_full()
             .min_w(0.0)
             .gap(4.0)
-            .child(text(t("export.format")).font(k.ty.text_xsmall).color(k.c.text_muted))
+            .child(
+                text(t("export.format"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            )
             .child(select.build(k, layer));
         // The disabled formats' reasons, each shown once, on screen the
         // whole time the range makes them unavailable (DBR-06).
@@ -847,7 +864,11 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .w_full()
             .min_w(0.0)
             .gap(4.0)
-            .child(text(t("export.range")).font(k.ty.text_xsmall).color(k.c.text_muted))
+            .child(
+                text(t("export.range"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            )
             .child(select.build(k, layer))
     }
 
@@ -882,9 +903,16 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             })
             .collect();
         Some(
-            ExportColumnPicker::new(columns, is_selected, toggle, select_all, clear_all, reset_default)
-                .key(format!("{}-columns", self.key))
-                .build(s, dark),
+            ExportColumnPicker::new(
+                columns,
+                is_selected,
+                toggle,
+                select_all,
+                clear_all,
+                reset_default,
+            )
+            .key(format!("{}-columns", self.key))
+            .build(s, dark),
         )
     }
 
@@ -933,12 +961,16 @@ fn footer_button<S: 'static>(
     disabled: bool,
     action: Option<CopyFn<S>>,
 ) -> El {
-    let button = Button::new(label).variant(variant)
-        .control_size(ControlSize::ExtraLarge).disabled(disabled);
+    let button = Button::new(label)
+        .variant(variant)
+        .control_size(ControlSize::ExtraLarge)
+        .disabled(disabled);
     if let Some(action) = action.filter(|_| !disabled) {
         let press = action.clone();
-        let button = button.on_press_tx(move |state: &mut S, tx| press(state, tx))
-            .build(kit).key(key.clone());
+        let button = button
+            .on_press_tx(move |state: &mut S, tx| press(state, tx))
+            .build(kit)
+            .key(key.clone());
         focused_enter(button, key, move |state, tx| action(state, tx))
     } else {
         button.build(kit).key(key)

@@ -50,11 +50,14 @@
 //! (quota/security) is swallowed, and the trimmed copy is computed on a
 //! clone — the caller's map is never mutated by saving.
 
-use serde::{Deserialize, de::{Deserializer, MapAccess, SeqAccess, Visitor}};
 use serde::ser::{Serialize, SerializeMap, Serializer};
+use serde::{
+    de::{Deserializer, MapAccess, SeqAccess, Visitor},
+    Deserialize,
+};
 use serde_json::Value;
 
-use super::model::{AiChatMessage, truncate_bytes};
+use super::model::{truncate_bytes, AiChatMessage};
 
 /// React `STORAGE_KEY = 'datazen.aiSessions.v1'`.
 pub const STORAGE_KEY: &str = "datazen.aiSessions.v1";
@@ -166,7 +169,9 @@ impl<'de> serde::Deserialize<'de> for StoredSession {
 /// failing the load. React's unchecked cast would carry the entry and
 /// crash at first use; the port keeps the load usable (documented policy,
 /// module docs).
-fn messages_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<AiChatMessage>, D::Error> {
+fn messages_or_default<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<AiChatMessage>, D::Error> {
     let value = Option::<Value>::deserialize(deserializer)?;
     let Some(Value::Array(entries)) = value else {
         return Ok(Vec::new());
@@ -189,7 +194,10 @@ fn number_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f
 /// integral values (within ±2^53) as integers (`1000`, not `1000.0`),
 /// fractional values as floats, and non-finite ones as `null` — exactly
 /// `JSON.stringify({ a: NaN })` → `{"a":null}`.
-fn serialize_last_access<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error> {
+fn serialize_last_access<S: Serializer>(
+    value: &Option<f64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     match value {
         None => serializer.serialize_none(),
         Some(number) => {
@@ -242,7 +250,10 @@ impl SessionMap {
     }
 
     pub fn get(&self, key: &str) -> Option<&StoredSession> {
-        self.entries.iter().find(|(k, _)| k == key).map(|(_, session)| session)
+        self.entries
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, session)| session)
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut StoredSession> {
@@ -270,7 +281,9 @@ impl SessionMap {
 
     /// Insertion-order walk (React `Object.entries`).
     pub fn iter(&self) -> impl Iterator<Item = (&str, &StoredSession)> {
-        self.entries.iter().map(|(key, session)| (key.as_str(), session))
+        self.entries
+            .iter()
+            .map(|(key, session)| (key.as_str(), session))
     }
 
     /// Insertion-order keys (React `Object.keys`).
@@ -296,7 +309,9 @@ impl<'de> serde::Deserialize<'de> for SessionMap {
             type Value = SessionMap;
 
             fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a JSON object of stored sessions (any other JSON value loads empty)")
+                formatter.write_str(
+                    "a JSON object of stored sessions (any other JSON value loads empty)",
+                )
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
@@ -419,11 +434,15 @@ pub(crate) fn prepare_for_storage(sessions: &SessionMap) -> SessionMap {
         order.sort_by(|&a, &b| {
             let left = trimmed[a].1.last_access.unwrap_or(0.0);
             let right = trimmed[b].1.last_access.unwrap_or(0.0);
-            left.partial_cmp(&right).unwrap_or(std::cmp::Ordering::Equal)
+            left.partial_cmp(&right)
+                .unwrap_or(std::cmp::Ordering::Equal)
         });
         let excess = trimmed.len() - MAX_SESSIONS;
-        let evicted: Vec<String> =
-            order.iter().take(excess).map(|&index| trimmed[index].0.clone()).collect();
+        let evicted: Vec<String> = order
+            .iter()
+            .take(excess)
+            .map(|&index| trimmed[index].0.clone())
+            .collect();
         trimmed.retain(|(key, _)| !evicted.contains(key));
     }
 
@@ -493,7 +512,9 @@ mod tests {
             if self.fail_set.get() {
                 return Err("quota exceeded".to_string());
             }
-            self.cells.borrow_mut().insert(key.to_string(), value.to_string());
+            self.cells
+                .borrow_mut()
+                .insert(key.to_string(), value.to_string());
             Ok(())
         }
 
@@ -519,7 +540,10 @@ mod tests {
         // React suite 'round-trips sessions through save/load'.
         let mut storage = MemoryStorage::default();
         let mut sessions = SessionMap::new();
-        sessions.insert("conn-1::db", StoredSession::new(vec![message("hello")], 1000.0));
+        sessions.insert(
+            "conn-1::db",
+            StoredSession::new(vec![message("hello")], 1000.0),
+        );
         save_sessions(&mut storage, &sessions);
 
         let loaded = load_sessions(&mut storage);
@@ -533,15 +557,18 @@ mod tests {
         // the camelCase field names React wrote.
         assert_eq!(
             storage.raw(STORAGE_KEY).as_deref(),
-            Some(r#"{"conn-1::db":{"messages":[{"role":"user","content":"hello"}],"lastAccess":1000}}"#)
+            Some(
+                r#"{"conn-1::db":{"messages":[{"role":"user","content":"hello"}],"lastAccess":1000}}"#
+            )
         );
     }
 
     #[test]
     fn saving_truncates_each_session_to_the_last_fifty_messages() {
         // React suite 'truncates to MAX_MESSAGES_PER_SESSION (50)'.
-        let messages: Vec<AiChatMessage> =
-            (0..60).map(|index| message(&format!("msg-{index}"))).collect();
+        let messages: Vec<AiChatMessage> = (0..60)
+            .map(|index| message(&format!("msg-{index}")))
+            .collect();
         let mut sessions = SessionMap::new();
         sessions.insert("key", StoredSession::new(messages, 1000.0));
         let prepared = prepare_for_storage(&sessions);
@@ -552,7 +579,12 @@ mod tests {
         assert_eq!(stored.messages[49].content, "msg-59");
         // The caller's map is never mutated by saving (React's slice copies).
         assert_eq!(
-            sessions.get("key").cloned().unwrap_or_default().messages.len(),
+            sessions
+                .get("key")
+                .cloned()
+                .unwrap_or_default()
+                .messages
+                .len(),
             60
         );
     }
@@ -616,11 +648,20 @@ mod tests {
     fn a_missing_last_access_counts_as_zero_in_the_lru_order() {
         // React's comparator: `trimmed[a].lastAccess ?? 0`.
         let mut sessions = SessionMap::new();
-        sessions.insert("missing", StoredSession { last_access: None, ..StoredSession::new(vec![], 1.0) });
+        sessions.insert(
+            "missing",
+            StoredSession {
+                last_access: None,
+                ..StoredSession::new(vec![], 1.0)
+            },
+        );
         sessions.insert("older", StoredSession::new(vec![], 0.0));
         let mut rest = SessionMap::new();
         for index in 0..20 {
-            rest.insert(format!("k-{index}"), StoredSession::new(vec![], 100.0 + index as f64));
+            rest.insert(
+                format!("k-{index}"),
+                StoredSession::new(vec![], 100.0 + index as f64),
+            );
         }
         // 2 + 20 = 22 keys: both zero-stamped entries evict (missing first —
         // the None stamp sorts as 0 and ties keep insertion order).
@@ -663,7 +704,10 @@ mod tests {
         // React's catch around the whole load: getItem throwing clears the
         // stored value and starts fresh.
         let mut storage = MemoryStorage::default();
-        storage.cells.borrow_mut().insert(STORAGE_KEY.to_string(), "{\"k\":{}}".to_string());
+        storage
+            .cells
+            .borrow_mut()
+            .insert(STORAGE_KEY.to_string(), "{\"k\":{}}".to_string());
         storage.fail_get.set(true);
         assert!(load_sessions(&mut storage).is_empty());
         // The catch's removeItem best-effort ran.
@@ -674,7 +718,10 @@ mod tests {
     fn invalid_json_clears_the_storage_and_starts_fresh() {
         // React: JSON.parse throws → removeItem → {}.
         let mut storage = MemoryStorage::default();
-        storage.cells.borrow_mut().insert(STORAGE_KEY.to_string(), "not json".to_string());
+        storage
+            .cells
+            .borrow_mut()
+            .insert(STORAGE_KEY.to_string(), "not json".to_string());
         assert!(load_sessions(&mut storage).is_empty());
         assert_eq!(storage.raw(STORAGE_KEY), None);
     }
@@ -686,9 +733,16 @@ mod tests {
         // value stays (no removal on this branch).
         for raw in ["[]", "5", "\"text\"", "null", "true"] {
             let mut storage = MemoryStorage::default();
-            storage.cells.borrow_mut().insert(STORAGE_KEY.to_string(), raw.to_string());
+            storage
+                .cells
+                .borrow_mut()
+                .insert(STORAGE_KEY.to_string(), raw.to_string());
             assert!(load_sessions(&mut storage).is_empty(), "raw = {raw}");
-            assert_eq!(storage.raw(STORAGE_KEY).as_deref(), Some(raw), "raw = {raw}");
+            assert_eq!(
+                storage.raw(STORAGE_KEY).as_deref(),
+                Some(raw),
+                "raw = {raw}"
+            );
         }
     }
 
@@ -696,7 +750,10 @@ mod tests {
     fn an_empty_stored_string_loads_empty_without_removal() {
         // React's falsy `raw` check precedes the parse: '' → {}.
         let mut storage = MemoryStorage::default();
-        storage.cells.borrow_mut().insert(STORAGE_KEY.to_string(), String::new());
+        storage
+            .cells
+            .borrow_mut()
+            .insert(STORAGE_KEY.to_string(), String::new());
         assert!(load_sessions(&mut storage).is_empty());
         assert_eq!(storage.raw(STORAGE_KEY).as_deref(), Some(""));
     }
@@ -708,10 +765,10 @@ mod tests {
         // the whole load through React's clear-and-fresh branch instead of
         // crashing later consumers uncaught.
         let mut storage = MemoryStorage::default();
-        storage.cells.borrow_mut().insert(
-            STORAGE_KEY.to_string(),
-            r#"{"k": {"id": 5}}"#.to_string(),
-        );
+        storage
+            .cells
+            .borrow_mut()
+            .insert(STORAGE_KEY.to_string(), r#"{"k": {"id": 5}}"#.to_string());
         assert!(load_sessions(&mut storage).is_empty());
         assert_eq!(storage.raw(STORAGE_KEY), None);
 
@@ -724,8 +781,16 @@ mod tests {
         );
         let loaded = load_sessions(&mut storage);
         assert!(loaded.contains_key("k"));
-        assert!(loaded.get("k").cloned().unwrap_or_default().messages.is_empty());
-        assert_eq!(storage.raw(STORAGE_KEY).as_deref(), Some(r#"{"k": {"messages": "nope", "lastAccess": 1}}"#));
+        assert!(loaded
+            .get("k")
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
+        assert_eq!(
+            storage.raw(STORAGE_KEY).as_deref(),
+            Some(r#"{"k": {"messages": "nope", "lastAccess": 1}}"#)
+        );
 
         storage.cells.borrow_mut().insert(
             STORAGE_KEY.to_string(),
@@ -734,7 +799,12 @@ mod tests {
         );
         let loaded = load_sessions(&mut storage);
         assert!(loaded.contains_key("k"));
-        assert!(loaded.get("k").cloned().unwrap_or_default().messages.is_empty());
+        assert!(loaded
+            .get("k")
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
     }
 
     #[test]
@@ -753,7 +823,13 @@ mod tests {
         );
         let loaded = load_sessions(&mut storage);
         let empty = loaded.get("empty").cloned().unwrap_or_default();
-        assert_eq!(empty, StoredSession { last_access: None, ..StoredSession::new(vec![], 0.0) });
+        assert_eq!(
+            empty,
+            StoredSession {
+                last_access: None,
+                ..StoredSession::new(vec![], 0.0)
+            }
+        );
         let nulls = loaded.get("nulls").cloned().unwrap_or_default();
         assert_eq!(nulls.id, None);
         assert!(nulls.messages.is_empty());
@@ -774,7 +850,10 @@ mod tests {
         // Replace keeps position.
         map.insert("b", StoredSession::new(vec![], 20.0));
         assert_eq!(map.keys(), vec!["a", "b", "c"]);
-        assert_eq!(map.get("b").map(|session| session.last_access), Some(Some(20.0)));
+        assert_eq!(
+            map.get("b").map(|session| session.last_access),
+            Some(Some(20.0))
+        );
         // Delete keeps the rest in order; appending a new key goes last.
         map.remove("a");
         map.insert("d", StoredSession::new(vec![], 4.0));
@@ -791,7 +870,10 @@ mod tests {
         );
         let loaded = load_sessions(&mut storage);
         assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded.get("a").and_then(|session| session.last_access), Some(2.0));
+        assert_eq!(
+            loaded.get("a").and_then(|session| session.last_access),
+            Some(2.0)
+        );
     }
 
     #[test]
@@ -812,7 +894,10 @@ mod tests {
         mark_local_sessions_migrated(&mut storage, "2026-01-01T00:00:00.000Z");
         assert!(local_sessions_migrated(&mut storage));
         // An empty marker value still counts (React: getItem !== null).
-        storage.cells.borrow_mut().insert(MIGRATION_MARKER_KEY.to_string(), String::new());
+        storage
+            .cells
+            .borrow_mut()
+            .insert(MIGRATION_MARKER_KEY.to_string(), String::new());
         assert!(local_sessions_migrated(&mut storage));
         // A get throw reads as not migrated.
         storage.fail_get.set(true);

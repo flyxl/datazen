@@ -1,16 +1,29 @@
 import { expect, browser, $ } from '@wdio/globals';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { t } from '../i18n.js';
 import {
   captureJourneyStep,
   closeExtraWindows,
   connectSeededPgInWorkspace,
+  injectDialogCanceled,
   injectDialogPath,
+  invokeBackend,
   resetDialogQueue,
   switchToNewWindow,
 } from '../helpers.js';
+
+type BackupSqliteFixture = {
+  exec(sql: string): void;
+  prepare(sql: string): { all(): unknown[] };
+  close(): void;
+};
+const Sqlite = createRequire(import.meta.url)('better-sqlite3') as new (
+  file: string,
+) => BackupSqliteFixture;
 
 /**
  * Backup window UI paths (BKU-001~BKU-006).
@@ -97,47 +110,191 @@ describe('备份窗口 UI (BKU-001~BKU-006)', () => {
     ).toBe(true);
   });
 
-  it('BKU-006: 开始备份应通过注入对话框落盘 (mock 原生另存为)', async () => {
-    const pgDb = process.env.E2E_PG_DB || 'goecoride';
-    await openBackupWindowUi(mainWindow);
-
-    const search = await $(`input[placeholder="${t('backup.searchConnection')}"]`);
-    await search.setValue('PostgreSQL');
-    await browser.pause(500);
-    const connRow = await $('[data-testid="backup-connection-row"]');
-    await connRow.waitForDisplayed({ timeout: 10000 });
-    await connRow.click();
-    await browser.pause(1500);
-
-    await browser.execute((dbName: string) => {
-      const nodes = Array.from(document.querySelectorAll('div'));
-      const dbRow = nodes.find(
-        (el) => el.textContent?.trim() === dbName && el.className.includes('cursor-pointer'),
+  it('BKU-006: 独立备份窗口应验证取消、压缩输出及写入失败', async () => {
+    const connectionId = 'conn_e2e_pg';
+    const profiles =
+      await invokeBackend<Array<{ id: string; database?: string }>>('get_connections');
+    const database = profiles.find(({ id }) => id === connectionId)?.database;
+    if (!database || !/^e2e_w\d+_\d+_[a-z0-9]+$/.test(database)) {
+      throw new Error('Backup must target the isolated worker database');
+    }
+    await invokeBackend('create_sub_window', {
+      options: {
+        label: 'backup-singleton',
+        url: 'window.html?window=backup',
+        title: t('common.backupDatabase'),
+        width: 750,
+        height: 520,
+        center: true,
+      },
+    });
+    const backupWindow = await switchToNewWindow(mainWindow);
+    const click = async (selector: string) => {
+      await $(selector).waitForDisplayed();
+      await browser.execute(
+        (target) => document.querySelector<HTMLElement>(target)?.click(),
+        selector,
       );
-      (dbRow as HTMLElement | undefined)?.click();
-    }, pgDb);
-    await browser.pause(800);
+    };
+    const startSelector = '[data-testid="backup-start-backup"]';
+    const start = $(startSelector);
+    const status = $('[data-testid="backup-status"]');
+    await expect(start).toBeDisabled();
+    await click(`[data-testid="backup-connection-row"][data-connection-id="${connectionId}"]`);
+    await click(`[data-testid="backup-database-row"][data-database="${database}"]`);
+    await start.waitForEnabled();
 
-    await resetDialogQueue();
-    const outPath = path.join(os.tmpdir(), `datazen-backup-${Date.now()}.sql`);
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'datazen-backup-window-'));
+    const outPath = path.join(directory, 'fixture.sql.gz');
+    const blockedPath = path.join(directory, 'blocked.sql.gz');
     try {
+      await browser.switchToWindow(mainWindow);
+      await resetDialogQueue();
+      await injectDialogCanceled();
+      await browser.switchToWindow(backupWindow);
+      await click(startSelector);
+      await start.waitForEnabled();
+      await expect(status).not.toExist();
+      expect(fs.readdirSync(directory)).toEqual([]);
+
+      await click('input[type="checkbox"]');
+      await browser.switchToWindow(mainWindow);
       await injectDialogPath(outPath);
-      const startBtn = await $('[data-testid="backup-start-backup"]');
-      await startBtn.waitForClickable({ timeout: 15000 });
-      await startBtn.click();
-      await browser.waitUntil(() => fs.existsSync(outPath), {
-        timeout: 60000,
-        interval: 1000,
-        timeoutMsg: `backup file not written: ${outPath}`,
-      });
-      expect(fs.statSync(outPath).size).toBeGreaterThan(0);
+      await browser.switchToWindow(backupWindow);
+      await click(startSelector);
+      await expect(status).toHaveText(expect.stringContaining(t('backup.success')));
+      await start.waitForEnabled();
+      const dump = gunzipSync(fs.readFileSync(outPath)).toString();
+      expect(dump).toMatch(/CREATE TABLE(?: IF NOT EXISTS)?\s+(?:"?public"?\.)?"?product"?/i);
       await captureJourneyStep('backup-file-saved', 0, true);
+
+      fs.mkdirSync(blockedPath);
+      await browser.switchToWindow(mainWindow);
+      await injectDialogPath(blockedPath);
+      await browser.switchToWindow(backupWindow);
+      await click(startSelector);
+      await start.waitForEnabled();
+      await expect(status).toBeDisplayed();
+      await expect(status).not.toHaveText(expect.stringContaining(t('backup.success')));
+      expect(fs.readdirSync(blockedPath)).toEqual([]);
+      expect(gunzipSync(fs.readFileSync(outPath)).toString()).toBe(dump);
     } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('SQLite backup from the independent window', () => {
+  it('prefills the database and shows progress before completing a restorable backup', async () => {
+    const mainWindow = await browser.getWindowHandle();
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'datazen-backup-sqlite-'));
+    const sourcePath = path.join(directory, 'source.sqlite');
+    const outputPath = path.join(directory, 'backup.sql');
+    const connectionId = 'backup-e2e-sqlite';
+    const startSelector = '[data-testid="backup-start-backup"]';
+    const status = () =>
+      browser.execute(
+        () => document.querySelector('[data-testid="backup-status"]')?.textContent ?? '',
+      );
+
+    try {
+      const source = new Sqlite(sourcePath);
       try {
-        fs.unlinkSync(outPath);
-      } catch {
-        /* ok */
+        source.exec(`
+          PRAGMA journal_mode=WAL;
+          CREATE TABLE customers (id INTEGER PRIMARY KEY, customer_name TEXT NOT NULL);
+          INSERT INTO customers VALUES (1, 'fixture-ada'), (2, 'fixture-lin');
+          CREATE INDEX customers_name ON customers(customer_name);
+          CREATE VIEW customer_ids AS SELECT id FROM customers;
+        `);
+      } finally {
+        source.close();
       }
+      const sourceBytes = fs.readFileSync(sourcePath);
+      await invokeBackend('save_connection', {
+        config: {
+          id: connectionId,
+          name: 'Backup SQLite E2E',
+          database: sourcePath,
+          databaseType: 'sqlite',
+          host: '',
+          port: 0,
+          username: '',
+          password: '',
+          sslMode: 'disable',
+        },
+      });
+      const params = new URLSearchParams({ window: 'backup', connectionId, database: 'main' });
+      await invokeBackend('create_sub_window', {
+        options: {
+          label: 'backup-singleton',
+          url: `window.html?${params}`,
+          title: t('common.backupDatabase'),
+          width: 750,
+          height: 520,
+          center: true,
+        },
+      });
+      const backupWindow = await switchToNewWindow(mainWindow);
+      await $('[data-testid="backup-database-row"][data-database="main"]').waitForDisplayed();
+      await $(startSelector).waitForEnabled();
+      await browser.switchToWindow(mainWindow);
+      await resetDialogQueue();
+      await injectDialogPath(outputPath);
+      await browser.switchToWindow(backupWindow);
+      expect(fs.existsSync(outputPath)).toBe(false);
+
+      const progressHeight = await browser.executeAsync(
+        (selector: string, done: (height: number) => void) => {
+          const observer = new MutationObserver(() => {
+            const button = document.querySelector<HTMLButtonElement>(selector);
+            const progress = document.querySelector('[data-testid="backup-progress-bar"]');
+            const bounds = progress?.getBoundingClientRect();
+            if (button?.disabled && bounds?.width) {
+              clearTimeout(deadline);
+              observer.disconnect();
+              done(bounds.height);
+            }
+          });
+          const deadline = setTimeout(() => {
+            observer.disconnect();
+            done(0);
+          }, 8000);
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+          document.querySelector<HTMLButtonElement>(selector)?.click();
+        },
+        startSelector,
+      );
+      expect(progressHeight).toBe(6);
+      await browser.waitUntil(async () => (await status()).includes(t('backup.success')));
+      await $(startSelector).waitForEnabled();
+
+      const recovered = new Sqlite(':memory:');
+      try {
+        recovered.exec(fs.readFileSync(outputPath, 'utf8'));
+        expect(
+          recovered.prepare('SELECT id, customer_name FROM customers ORDER BY id').all(),
+        ).toEqual([
+          { id: 1, customer_name: 'fixture-ada' },
+          { id: 2, customer_name: 'fixture-lin' },
+        ]);
+        expect(
+          recovered
+            .prepare(
+              "SELECT name FROM sqlite_schema WHERE name IN ('customers_name', 'customer_ids') ORDER BY name",
+            )
+            .all(),
+        ).toEqual([{ name: 'customer_ids' }, { name: 'customers_name' }]);
+      } finally {
+        recovered.close();
+      }
+      expect(fs.readFileSync(sourcePath).equals(sourceBytes)).toBe(true);
+    } finally {
+      await closeExtraWindows(mainWindow);
+      await browser.switchToWindow(mainWindow);
+      await resetDialogQueue();
+      await invokeBackend('delete_connection', { id: connectionId });
+      fs.rmSync(directory, { recursive: true, force: true });
     }
   });
 });

@@ -14,6 +14,6 @@ pub mod query_panel_session_root;
 pub mod run_editor_explain;
 pub mod run_editor_query;
 pub mod session_prompts;
+pub mod settings_export;
 pub mod table_session;
 pub mod target_command;
-pub mod settings_export;

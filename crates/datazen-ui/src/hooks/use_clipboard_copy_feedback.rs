@@ -85,8 +85,13 @@ impl ClipboardCopyFeedback {
         self.copied = true;
         self.clear_at_ms = Some(now_ms + feedback_ms);
         let write = match rich_html.filter(|html| !html.is_empty()) {
-            Some(html) => ClipboardCopyWrite::Rich { html: html.to_owned(), text: text.to_owned() },
-            None => ClipboardCopyWrite::Plain { text: text.to_owned() },
+            Some(html) => ClipboardCopyWrite::Rich {
+                html: html.to_owned(),
+                text: text.to_owned(),
+            },
+            None => ClipboardCopyWrite::Plain {
+                text: text.to_owned(),
+            },
         };
         Ok((self.request_id, write))
     }
@@ -129,7 +134,12 @@ pub mod tests {
 
         let (id, write) = feedback.copy("SELECT 1", None, 1_000, 1_500).expect("arms");
         assert_eq!(id, 1);
-        assert_eq!(write, ClipboardCopyWrite::Plain { text: "SELECT 1".to_owned() });
+        assert_eq!(
+            write,
+            ClipboardCopyWrite::Plain {
+                text: "SELECT 1".to_owned()
+            }
+        );
         assert!(feedback.copied());
         assert_eq!(feedback.clear_at_ms(), Some(2_500));
 
@@ -180,9 +190,9 @@ pub mod tests {
     #[test]
     fn a_rich_payload_takes_the_two_flavor_write() {
         let mut feedback = ClipboardCopyFeedback::default();
-        let (_, write) =
-            feedback.copy("a\tb", Some("<table><tr><td>a</td></tr></table>"), 0, 1_000)
-                .expect("arms");
+        let (_, write) = feedback
+            .copy("a\tb", Some("<table><tr><td>a</td></tr></table>"), 0, 1_000)
+            .expect("arms");
         assert_eq!(
             write,
             ClipboardCopyWrite::Rich {
@@ -192,7 +202,12 @@ pub mod tests {
         );
         // Empty html falls back to the plain write.
         let (_, plain) = feedback.copy("plain", Some(""), 0, 1_000).expect("arms");
-        assert_eq!(plain, ClipboardCopyWrite::Plain { text: "plain".to_owned() });
+        assert_eq!(
+            plain,
+            ClipboardCopyWrite::Plain {
+                text: "plain".to_owned()
+            }
+        );
     }
 
     #[test]

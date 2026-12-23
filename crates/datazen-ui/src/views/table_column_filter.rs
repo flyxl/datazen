@@ -68,12 +68,17 @@ pub struct TableColumnFilterVm {
 #[allow(dead_code)] // pure helpers; remove when the host wires the filter.
 impl TableColumnFilterVm {
     pub fn all_column_names(&self) -> Vec<String> {
-        self.columns.iter().map(|column| column.name.clone()).collect()
+        self.columns
+            .iter()
+            .map(|column| column.name.clone())
+            .collect()
     }
 
     /// React `activeVisible = visibleColumns ?? allColumnNames`.
     pub fn active_visible(&self) -> Vec<String> {
-        self.visible_columns.clone().unwrap_or_else(|| self.all_column_names())
+        self.visible_columns
+            .clone()
+            .unwrap_or_else(|| self.all_column_names())
     }
 
     /// React `visibleColumns !== null && visibleColumns.length < columns.length`.
@@ -138,7 +143,10 @@ impl TableColumnFilterVm {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableColumnFilterAction {
     ToggleOpen,
-    ToggleColumn { name: String, next: Option<Vec<String>> },
+    ToggleColumn {
+        name: String,
+        next: Option<Vec<String>>,
+    },
     SelectAll,
     ClearAll,
     Reset,
@@ -199,16 +207,19 @@ pub fn build<S: 'static>(
         // React's Escape handler closes the popover and returns focus to the
         // toggle; the popover carries the key handler when focused.
         let escape_callback = on_action.clone();
-        popover = popover.focusable(true).on_key(move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-            if event.key == Key::Escape {
-                if let Some(callback) = &escape_callback {
-                    callback(s, TableColumnFilterAction::Close);
-                }
-                true
-            } else {
-                false
-            }
-        });
+        popover =
+            popover
+                .focusable(true)
+                .on_key(move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
+                    if event.key == Key::Escape {
+                        if let Some(callback) = &escape_callback {
+                            callback(s, TableColumnFilterAction::Close);
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                });
         layer.push(popover);
     }
 }
@@ -316,7 +327,10 @@ pub(crate) fn popover<S: 'static>(
                         )
                         .child(icon(&ICON_REFRESH, 10.0).color(k.c.text_muted))
                     } else {
-                        row().key("table-column-filter-reset-absent").size(0.0, 0.0).a11y_hidden()
+                        row()
+                            .key("table-column-filter-reset-absent")
+                            .size(0.0, 0.0)
+                            .a11y_hidden()
                     }
                 }),
         );
@@ -347,30 +361,43 @@ pub(crate) fn popover<S: 'static>(
                     .key("table-column-filter-search-clear")
                     .role("button")
                     .label(t("common.close"))
-                    .on_press(emit(on_action, TableColumnFilterAction::SetSearch(String::new())))
+                    .on_press(emit(
+                        on_action,
+                        TableColumnFilterAction::SetSearch(String::new()),
+                    ))
             } else {
-                row().key("table-column-filter-search-clear-absent").size(0.0, 0.0).a11y_hidden()
+                row()
+                    .key("table-column-filter-search-clear-absent")
+                    .size(0.0, 0.0)
+                    .a11y_hidden()
             }
         });
 
-    let mut list = col().key("table-column-filter-list").w_full().min_w(0.0).mt(8.0).gap(2.0);
+    let mut list = col()
+        .key("table-column-filter-list")
+        .w_full()
+        .min_w(0.0)
+        .mt(8.0)
+        .gap(2.0);
     let filtered = vm.filtered_columns();
     if filtered.is_empty() {
         list = list.child(
-            row().key("table-column-filter-no-columns").w_full().py(16.0).child(
-                text(t("tableData.noColumnsFound"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            ),
+            row()
+                .key("table-column-filter-no-columns")
+                .w_full()
+                .py(16.0)
+                .child(
+                    text(t("tableData.noColumnsFound"))
+                        .font(k.ty.text_small)
+                        .color(k.c.text_muted),
+                ),
         );
     }
     let active = vm.active_visible();
     for column in filtered {
         let checked = active.iter().any(|name| name == &column.name);
-        let mut check = Checkbox::new(
-            format!("column-filter-checkbox-{}", column.name),
-            checked,
-        ).label(column.name.clone());
+        let mut check = Checkbox::new(format!("column-filter-checkbox-{}", column.name), checked)
+            .label(column.name.clone());
         if let Some(callback) = on_action.clone() {
             let name = column.name.clone();
             let next = vm.toggle_column(&name);
@@ -394,7 +421,11 @@ pub(crate) fn popover<S: 'static>(
                 text(column.name.clone())
                     .key(format!("column-filter-name-{}", column.name))
                     .font(k.ty.text_small)
-                    .color(if checked { k.c.text_base } else { k.c.text_muted })
+                    .color(if checked {
+                        k.c.text_base
+                    } else {
+                        k.c.text_muted
+                    })
                     .grow(1.0)
                     .min_w(0.0)
                     .truncate(),
@@ -414,10 +445,13 @@ pub(crate) fn popover<S: 'static>(
                 .color(k.c.text_muted),
         );
         if on_action.is_some() {
-            item = item.on_press(emit(on_action, TableColumnFilterAction::ToggleColumn {
-                name: column.name.clone(),
-                next: vm.toggle_column(&column.name),
-            }));
+            item = item.on_press(emit(
+                on_action,
+                TableColumnFilterAction::ToggleColumn {
+                    name: column.name.clone(),
+                    next: vm.toggle_column(&column.name),
+                },
+            ));
         }
         list = list.child(item);
     }
@@ -433,7 +467,9 @@ pub(crate) fn popover<S: 'static>(
         .border(1.0, k.c.border_base)
         .child(header)
         .child(search)
-        .child(list.max_h(240.0).scroll(rune::ScrollSpec { stick_bottom: false }))
+        .child(list.max_h(240.0).scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        }))
 }
 
 fn action_button<S: 'static>(

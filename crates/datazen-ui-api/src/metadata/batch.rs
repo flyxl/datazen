@@ -74,7 +74,7 @@
 //! `crate::metadata_cache_key`) already covers that contract, and a test
 //! below pins both paths.
 
-use super::identity::{MetadataIdentityInput, metadata_batch_bucket};
+use super::identity::{metadata_batch_bucket, MetadataIdentityInput};
 
 /// React `BatchFlush = (bucket: string, keys: string[]) => void | Promise<void>`.
 ///
@@ -196,8 +196,11 @@ impl MetadataBatcher {
             // buckets enqueued mid-pass wait for the next flush. The cloned
             // list is that snapshot.
             None => {
-                let buckets: Vec<String> =
-                    self.pending.iter().map(|batch| batch.bucket.clone()).collect();
+                let buckets: Vec<String> = self
+                    .pending
+                    .iter()
+                    .map(|batch| batch.bucket.clone())
+                    .collect();
                 buckets.iter().map(|bucket| self.flush_bucket(bucket)).sum()
             }
         }
@@ -412,7 +415,10 @@ mod tests {
         assert_eq!(batcher.flush_due(140), 1);
         assert_eq!(
             flushes.borrow().as_slice(),
-            &[(metadata_batch_bucket(&a), vec!["k1".to_string(), "k2".to_string()])]
+            &[(
+                metadata_batch_bucket(&a),
+                vec!["k1".to_string(), "k2".to_string()]
+            )]
         );
         assert_eq!(batcher.flush_due(1_000), 0);
         assert_eq!(batcher.size(), 0);
@@ -434,7 +440,10 @@ mod tests {
         assert_eq!(batcher.flush_due(160), 1);
         assert_eq!(
             flushes.borrow().as_slice(),
-            &[(metadata_batch_bucket(&a), vec!["k1".to_string(), "k2".to_string()])]
+            &[(
+                metadata_batch_bucket(&a),
+                vec!["k1".to_string(), "k2".to_string()]
+            )]
         );
     }
 
@@ -508,7 +517,10 @@ mod tests {
         assert_eq!(
             flushes.borrow().as_slice(),
             &[
-                (metadata_batch_bucket(&a), vec!["k1".to_string(), "k1b".to_string()]),
+                (
+                    metadata_batch_bucket(&a),
+                    vec!["k1".to_string(), "k1b".to_string()]
+                ),
                 (metadata_batch_bucket(&b), vec!["k2".to_string()]),
                 (metadata_batch_bucket(&c), vec!["k3".to_string()]),
             ]
@@ -678,7 +690,10 @@ mod tests {
         batcher.flush_now(None);
         assert_eq!(
             flushes.borrow().as_slice(),
-            &[(metadata_batch_bucket(&a), vec!["k2".to_string(), "k1".to_string()])]
+            &[(
+                metadata_batch_bucket(&a),
+                vec!["k2".to_string(), "k1".to_string()]
+            )]
         );
     }
 }

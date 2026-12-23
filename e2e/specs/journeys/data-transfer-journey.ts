@@ -1,5 +1,5 @@
 /**
- * Data Transfer wizard full user journey — direct URL entry (hidden in v0.1.0 UI).
+ * Data Transfer wizard journey in its own Tauri window.
  *
  * Flow: Open → endpoints → setup → objects → mapping → preview/execute → result.
  * Requires PostgreSQL sync DBs (`e2e/setup-sync-dbs.sh`).
@@ -12,9 +12,9 @@ import {
   connectBackend,
   disconnectBackend,
   invokeBackend,
-  openDataTransferWindow,
-  queryScalar,
+  parseQueryRows,
   selectDzOptionInWrap,
+  switchToNewWindow,
   withSafeModeOff,
   type QueryResultPayload,
 } from '../../helpers.js';
@@ -34,17 +34,6 @@ function pgConfig(id: string, name: string, database: string) {
 }
 
 describe('数据传输完整用户旅程 (DT-JOURNEY)', () => {
-  /**
-   * Documented user flow:
-   * 1. Open Data Transfer window via direct URL
-   * 2. Verify wizard step chrome and transfer modes
-   * 3. Validate Next without endpoints → selectBoth error
-   * 4. Select source/target PG sync connections
-   * 5. Advance through endpoints → setup step
-   * 6. Choose data mode and advance to objects (inspect)
-   * 7. Advance through mapping toward preview
-   * 8. Execute transfer and verify target row count
-   */
   let mainWindow: string;
   let setupSrcSession: string | undefined;
   let setupTgtSession: string | undefined;
@@ -90,10 +79,17 @@ describe('数据传输完整用户旅程 (DT-JOURNEY)', () => {
         dbSessionId: setupTgtSession!,
         sql: `CREATE TABLE ${TABLE} (id int PRIMARY KEY, name text NOT NULL, qty int)`,
       });
+      await invokeBackend('execute_query', {
+        dbSessionId: setupTgtSession!,
+        sql: `INSERT INTO ${TABLE} (id, name, qty) VALUES (0, 'keep', 5)`,
+      });
     });
   });
 
   after(async () => {
+    if (!mainWindow) return;
+    await closeExtraWindows(mainWindow);
+    await browser.switchToWindow(mainWindow);
     try {
       const srcSession = setupSrcSession ?? (await connectBackend(SRC_ID));
       const tgtSession = setupTgtSession ?? (await connectBackend(TGT_ID));
@@ -124,8 +120,6 @@ describe('数据传输完整用户旅程 (DT-JOURNEY)', () => {
     } catch {
       /* ok */
     }
-    await closeExtraWindows(mainWindow);
-    await browser.switchToWindow(mainWindow);
   });
 
   async function clickNext(stepLabel: string) {
@@ -136,9 +130,40 @@ describe('数据传输完整用户旅程 (DT-JOURNEY)', () => {
     await captureJourneyStep(stepLabel, 0, true);
   }
 
-  it('Step 1: 选择源/目标连接', async () => {
-    await openDataTransferWindow();
-    await selectDzOptionInWrap('data-transfer-source', SRC_NAME);
+  it('Step 1: 预填源端并手动选择目标连接', async () => {
+    const params = new URLSearchParams({
+      window: 'data-transfer',
+      sourceId: SRC_ID,
+      sourceDatabase: 'datazen_sync_src',
+    });
+    await invokeBackend('create_sub_window', {
+      options: {
+        label: 'data-transfer-singleton',
+        url: `window.html?${params}`,
+        title: t('win.dataTransfer'),
+        width: 1000,
+        height: 720,
+        minWidth: 640,
+        minHeight: 480,
+        center: true,
+      },
+    });
+    const transferWindow = await switchToNewWindow(mainWindow);
+    expect(transferWindow).not.toBe(mainWindow);
+    await $('[data-testid="data-transfer-step-endpoints"]').waitForDisplayed({ timeout: 15000 });
+    const limitations = await $('[data-testid="data-transfer-limitations-close"]');
+    if (await limitations.isDisplayed()) await limitations.click();
+    await browser.waitUntil(
+      async () =>
+        (await $('[data-testid="data-transfer-source"]').getText()).includes(SRC_NAME) &&
+        (await $('[data-testid="data-transfer-source-database"]').getText()).includes(
+          'datazen_sync_src',
+        ),
+      {
+        timeout: 10000,
+        timeoutMsg: 'The transfer window did not restore its source profile and database',
+      },
+    );
     await selectDzOptionInWrap('data-transfer-target', TGT_NAME);
     await browser.pause(1500);
     await expect(await $('[data-testid="data-transfer-source-database"]')).toBeDisplayed();
@@ -180,7 +205,7 @@ describe('数据传输完整用户旅程 (DT-JOURNEY)', () => {
     }
   });
 
-  it('Step 5: 执行传输并验证目标行数', async () => {
+  it('Step 5: 执行传输并核对目标既有行与迁入行', async () => {
     const execute = await $('[data-testid="data-transfer-execute"]');
     await execute.waitForClickable({ timeout: 15000 });
     await execute.click();
@@ -195,9 +220,14 @@ describe('数据传输完整用户旅程 (DT-JOURNEY)', () => {
     try {
       const rows = await invokeBackend<QueryResultPayload>('execute_query', {
         dbSessionId: tgtSession,
-        sql: `SELECT count(*)::int AS c FROM ${TABLE}`,
+        sql: `SELECT json_agg(json_build_array(id, name, qty) ORDER BY id)::text AS rows FROM ${TABLE}`,
       });
-      expect(queryScalar(rows, 'c')).toBe(3);
+      expect(JSON.parse(String(parseQueryRows(rows)[0]?.[0]))).toEqual([
+        [0, 'keep', 5],
+        [1, 'a', 10],
+        [2, 'b', 20],
+        [3, 'c', 30],
+      ]);
       await captureJourneyStep('dt-journey-12-rows-verified', 0, true);
     } finally {
       await disconnectBackend(tgtSession);

@@ -533,6 +533,7 @@ const pack = {
     'Не удалось построить отфильтрованный оператор экспорта; страница или вся таблица остаются доступными.',
   'export.selectColumns': 'Выберите столбцы',
   'export.willExport': 'Экспортирует строки {rows}, столбцы {cols}.',
+  'export.willExportAllRows': 'Экспортирует все строки, столбцы {cols}.',
   'export.formatAs': 'как',
   'export.exporting': 'Экспорт…',
   'export.export': 'Экспорт',

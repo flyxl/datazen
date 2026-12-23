@@ -2,11 +2,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use crate::{
-    CellType, FilterConnector, FilterOperator, TableInfo, TableType,
-    ValueSearchTypeGroup, ValueSearchTypeScope,
-};
 use crate::types::ColumnSchema;
+use crate::{
+    CellType, FilterConnector, FilterOperator, TableInfo, TableType, ValueSearchTypeGroup,
+    ValueSearchTypeScope,
+};
 
 use super::*;
 
@@ -32,7 +32,10 @@ fn table(name: &str, schema: Option<&str>, table_type: TableType) -> TableInfo {
 }
 
 fn target(table: &str, schema: Option<&str>) -> ValueSearchTarget {
-    ValueSearchTarget { table: table.to_owned(), schema: schema.map(str::to_owned) }
+    ValueSearchTarget {
+        table: table.to_owned(),
+        schema: schema.map(str::to_owned),
+    }
 }
 
 fn provider(groups: Vec<ValueSearchTypeGroup>) -> Box<ExtraTypesProvider> {
@@ -62,20 +65,29 @@ fn mode_literals_are_pinned() {
 fn driver_declared_groups_and_scopes() {
     let none = provider(Vec::new());
     assert!(value_search_type_groups_for(None, &*none).is_empty());
-    assert_eq!(type_scopes_for_driver(None, &*none), vec![ValueSearchTypeScope::Text]);
+    assert_eq!(
+        type_scopes_for_driver(None, &*none),
+        vec![ValueSearchTypeScope::Text]
+    );
 
-    let both = provider(vec![ValueSearchTypeGroup::Number, ValueSearchTypeGroup::Datetime]);
-    assert_eq!(type_scopes_for_driver(Some("mysql"), &*both), vec![
-        ValueSearchTypeScope::Text,
-        ValueSearchTypeScope::TextNumber,
-        ValueSearchTypeScope::TextDatetime,
-        ValueSearchTypeScope::TextNumberDatetime,
+    let both = provider(vec![
+        ValueSearchTypeGroup::Number,
+        ValueSearchTypeGroup::Datetime,
     ]);
+    assert_eq!(
+        type_scopes_for_driver(Some("mysql"), &*both),
+        vec![
+            ValueSearchTypeScope::Text,
+            ValueSearchTypeScope::TextNumber,
+            ValueSearchTypeScope::TextDatetime,
+            ValueSearchTypeScope::TextNumberDatetime,
+        ]
+    );
     let number = provider(vec![ValueSearchTypeGroup::Number]);
-    assert_eq!(type_scopes_for_driver(Some("sqlite"), &*number), vec![
-        ValueSearchTypeScope::Text,
-        ValueSearchTypeScope::TextNumber,
-    ]);
+    assert_eq!(
+        type_scopes_for_driver(Some("sqlite"), &*number),
+        vec![ValueSearchTypeScope::Text, ValueSearchTypeScope::TextNumber,]
+    );
 }
 
 #[test]
@@ -107,7 +119,10 @@ fn searchable_columns_follow_the_cell_type_set() {
     let names = searchable_columns(&columns, &base_cell_types());
     assert_eq!(names, vec!["name", "mystery"]);
     let full = cell_types_for(ValueSearchTypeScope::TextNumberDatetime);
-    assert_eq!(searchable_columns(&columns, &full), vec!["name", "amount", "created", "mystery"]);
+    assert_eq!(
+        searchable_columns(&columns, &full),
+        vec!["name", "amount", "created", "mystery"]
+    );
 }
 
 #[test]
@@ -120,10 +135,10 @@ fn target_key_and_targets_are_schema_qualified_and_tables_only() {
         table("v", None, TableType::View),
         table("orders", None, TableType::Table),
     ];
-    assert_eq!(value_search_targets(&tables), vec![
-        target("users", Some("public")),
-        target("orders", None),
-    ]);
+    assert_eq!(
+        value_search_targets(&tables),
+        vec![target("users", Some("public")), target("orders", None),]
+    );
 }
 
 #[test]
@@ -136,17 +151,38 @@ fn rank_tables_uses_hit_count_desc_and_skips_zero() {
         result("e", None, Some(5)),
     ];
     let ranked = rank_tables(&results, 2);
-    assert_eq!(ranked.iter().map(|item| item.table.as_str()).collect::<Vec<_>>(), vec!["b", "e"]);
+    assert_eq!(
+        ranked
+            .iter()
+            .map(|item| item.table.as_str())
+            .collect::<Vec<_>>(),
+        vec!["b", "e"]
+    );
     assert!(rank_tables(&results, 0).is_empty());
 }
 
 #[test]
 fn locate_conditions_mirror_the_scan_question() {
-    assert_eq!(filter_operator_for_mode(ValueSearchMode::Contains), FilterOperator::Contains);
-    assert_eq!(filter_operator_for_mode(ValueSearchMode::NotContains), FilterOperator::NotContains);
-    assert_eq!(filter_operator_for_mode(ValueSearchMode::Prefix), FilterOperator::StartsWith);
-    assert_eq!(filter_operator_for_mode(ValueSearchMode::Suffix), FilterOperator::EndsWith);
-    assert_eq!(filter_operator_for_mode(ValueSearchMode::Exact), FilterOperator::Eq);
+    assert_eq!(
+        filter_operator_for_mode(ValueSearchMode::Contains),
+        FilterOperator::Contains
+    );
+    assert_eq!(
+        filter_operator_for_mode(ValueSearchMode::NotContains),
+        FilterOperator::NotContains
+    );
+    assert_eq!(
+        filter_operator_for_mode(ValueSearchMode::Prefix),
+        FilterOperator::StartsWith
+    );
+    assert_eq!(
+        filter_operator_for_mode(ValueSearchMode::Suffix),
+        FilterOperator::EndsWith
+    );
+    assert_eq!(
+        filter_operator_for_mode(ValueSearchMode::Exact),
+        FilterOperator::Eq
+    );
 
     let intent = ValueSearchLocateIntent {
         table: "users".to_owned(),
@@ -160,11 +196,24 @@ fn locate_conditions_mirror_the_scan_question() {
     assert_eq!(conditions.len(), 2);
     assert_eq!(conditions[0].column, "name");
     assert_eq!(conditions[0].operator, FilterOperator::StartsWith);
-    assert_eq!(conditions[0].value, Some(crate::Value::String("alice".to_owned())));
+    assert_eq!(
+        conditions[0].value,
+        Some(crate::Value::String("alice".to_owned()))
+    );
     assert_eq!(conditions[1].column, "nick");
-    assert_eq!(locate_filter_logic(ValueSearchMode::NotContains), FilterConnector::And);
-    assert_eq!(locate_filter_logic(ValueSearchMode::Contains), FilterConnector::Or);
-    assert!(locate_conditions(&ValueSearchLocateIntent { columns: Vec::new(), ..intent }).is_empty());
+    assert_eq!(
+        locate_filter_logic(ValueSearchMode::NotContains),
+        FilterConnector::And
+    );
+    assert_eq!(
+        locate_filter_logic(ValueSearchMode::Contains),
+        FilterConnector::Or
+    );
+    assert!(locate_conditions(&ValueSearchLocateIntent {
+        columns: Vec::new(),
+        ..intent
+    })
+    .is_empty());
 }
 
 struct DriverFixture {
@@ -207,7 +256,12 @@ fn fixture(targets: Vec<ValueSearchTarget>) -> DriverFixture {
         }),
         clock: Box::new(move || time.get()),
     });
-    DriverFixture { driver, clock, search_calls, fail_table }
+    DriverFixture {
+        driver,
+        clock,
+        search_calls,
+        fail_table,
+    }
 }
 
 #[test]
@@ -215,17 +269,28 @@ fn driver_idle_progress_and_subscribe_notification() {
     let mut fixture = fixture(vec![target("users", Some("public"))]);
     let seen = Rc::new(RefCell::new(Vec::new()));
     let sink = seen.clone();
-    let unsubscribe = fixture.driver.subscribe(Rc::new(RefCell::new(move |progress: &ValueSearchProgress| {
-        sink.borrow_mut().push((progress.status, progress.completed));
-    })));
-    assert_eq!(seen.borrow().len(), 1, "subscribe emits the current state immediately");
+    let unsubscribe = fixture.driver.subscribe(Rc::new(RefCell::new(
+        move |progress: &ValueSearchProgress| {
+            sink.borrow_mut()
+                .push((progress.status, progress.completed));
+        },
+    )));
+    assert_eq!(
+        seen.borrow().len(),
+        1,
+        "subscribe emits the current state immediately"
+    );
     assert_eq!(fixture.driver.total(), 1);
     assert_eq!(fixture.driver.progress().elapsed_ms, None);
     unsubscribe();
     fixture.driver.start();
     assert_eq!(seen.borrow().len(), 1, "unsubscribed listeners are silent");
     fixture.clock.set(10);
-    assert_eq!(fixture.driver.progress().elapsed_ms, Some(10), "a running scan reads the clock");
+    assert_eq!(
+        fixture.driver.progress().elapsed_ms,
+        Some(10),
+        "a running scan reads the clock"
+    );
 }
 
 #[test]
@@ -243,10 +308,22 @@ fn driver_scan_records_per_table_answers_and_finishes() {
     assert_eq!(progress.results[0].schema.as_deref(), Some("public"));
     assert_eq!(progress.results[0].matches, Some(3));
     assert_eq!(progress.results[0].columns, vec!["name"]);
-    assert_eq!(progress.results[1].matches, Some(0), "an empty column set is a zero-match answer");
+    assert_eq!(
+        progress.results[1].matches,
+        Some(0),
+        "an empty column set is a zero-match answer"
+    );
     assert!(progress.results[1].columns.is_empty());
-    assert_eq!(fixture.search_calls.borrow().len(), 1, "the empty table never reaches the search command");
-    assert_eq!(fixture.driver.progress().elapsed_ms, Some(0), "elapsed is fixed at completion");
+    assert_eq!(
+        fixture.search_calls.borrow().len(),
+        1,
+        "the empty table never reaches the search command"
+    );
+    assert_eq!(
+        fixture.driver.progress().elapsed_ms,
+        Some(0),
+        "elapsed is fixed at completion"
+    );
 }
 
 #[test]
@@ -258,8 +335,15 @@ fn a_failed_table_is_recorded_without_failing_the_scan() {
     let progress = fixture.driver.progress();
     assert_eq!(progress.status, ValueSearchStatus::Done);
     assert_eq!(progress.results[0].matches, None);
-    assert_eq!(progress.results[0].reason.as_deref(), Some("table unreadable"));
-    assert_eq!(progress.results[1].matches, Some(3), "the other table still ran");
+    assert_eq!(
+        progress.results[0].reason.as_deref(),
+        Some("table unreadable")
+    );
+    assert_eq!(
+        progress.results[1].matches,
+        Some(3),
+        "the other table still ran"
+    );
 }
 
 #[test]
@@ -270,7 +354,10 @@ fn pause_holds_between_tables_and_start_resumes() {
     assert!(fixture.driver.run_step_for_token(token));
     fixture.driver.pause();
     assert_eq!(fixture.driver.status(), ValueSearchStatus::Paused);
-    assert!(!fixture.driver.run_step_for_token(token), "a paused scan does not advance");
+    assert!(
+        !fixture.driver.run_step_for_token(token),
+        "a paused scan does not advance"
+    );
     fixture.driver.start();
     assert_eq!(fixture.driver.status(), ValueSearchStatus::Running);
     assert_eq!(fixture.driver.token(), token, "resume keeps the token");
@@ -288,7 +375,11 @@ fn cancel_settles_and_stale_tokens_are_rejected() {
     assert!(!fx.driver.run_step_for_token(token));
     assert_eq!(fx.driver.progress().completed, 0);
     fx.driver.cancel();
-    assert_eq!(fx.driver.status(), ValueSearchStatus::Cancelled, "double cancel is inert");
+    assert_eq!(
+        fx.driver.status(),
+        ValueSearchStatus::Cancelled,
+        "double cancel is inert"
+    );
 
     let mut fixture = fixture(vec![target("users", None)]);
     fixture.driver.start();
@@ -308,7 +399,11 @@ fn cancel_from_idle_stays_idle_and_done_ignores_start() {
     fixture.driver.run_to_completion(10);
     assert_eq!(fixture.driver.status(), ValueSearchStatus::Done);
     fixture.driver.start();
-    assert_eq!(fixture.driver.status(), ValueSearchStatus::Done, "start is inert on a done scan");
+    assert_eq!(
+        fixture.driver.status(),
+        ValueSearchStatus::Done,
+        "start is inert on a done scan"
+    );
     assert_eq!(fixture.search_calls.borrow().len(), 1);
 }
 

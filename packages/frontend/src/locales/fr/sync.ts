@@ -43,7 +43,7 @@ const pack = {
   'migration.progress.counts': 'Lus / convertis / tentés / validés / inconnus',
   'migration.cancel.none': 'Aucune annulation n’a été demandée.',
   'migration.cancel.notStarted':
-    'L’annulation a été demandée avant le démarrage de l’exécution ; rien n’a été écrit.',
+    'L’annulation a été enregistrée, mais aucune frontière de validation n’est confirmée.',
   'migration.cancel.requestedInFlight':
     'L’annulation a été demandée pendant l’exécution. Le point d’arrêt n’est pas encore connu — consultez le verdict ci-dessous.',
   'migration.cancel.settledPartially':

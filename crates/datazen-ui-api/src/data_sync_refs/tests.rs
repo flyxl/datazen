@@ -69,6 +69,9 @@ fn crate_root_reexports_the_refs_surface() {
     fn resolves<T: 'static + ?Sized>() {}
     resolves::<crate::DataSyncSharedRefs>();
     resolves::<crate::DataSyncTableMapping>();
-    assert_eq!(crate::create_data_sync_refs().sync_state, crate::DataSyncSyncState::Idle);
+    assert_eq!(
+        crate::create_data_sync_refs().sync_state,
+        crate::DataSyncSyncState::Idle
+    );
     assert_eq!(crate::DATA_SYNC_REFS_GAP.len(), 3);
 }

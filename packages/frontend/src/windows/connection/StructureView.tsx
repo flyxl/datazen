@@ -14,6 +14,8 @@ interface StructureViewProps {
   dbSessionId: string;
   tableName: string;
   database: string;
+  connectionId?: string;
+  relationSchema?: string | null;
   targetColumn?: string;
   onEditStructure?: (tableName: string) => void;
 }
@@ -40,11 +42,15 @@ export function StructureView({
   dbSessionId,
   tableName,
   database,
+  connectionId,
+  relationSchema,
   targetColumn,
   onEditStructure,
 }: StructureViewProps) {
   const { t } = useI18n();
-  const tableSchema = useSchemaStore((s) => s.schemaOfRelation(tableName, dbSessionId));
+  const tableSchema = useSchemaStore((s) =>
+    relationSchema !== undefined ? relationSchema : s.schemaOfRelation(tableName, dbSessionId),
+  );
   const [schema, setSchema] = useState<TableSchema | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +89,7 @@ export function StructureView({
       console.log('[StructureView] loading schema', dbSessionId, tableName, database);
     }
 
-    getCachedTableSchema(dbSessionId, tableName, database, tableSchema)
+    getCachedTableSchema(dbSessionId, tableName, database, tableSchema, connectionId)
       .then((result) => {
         if (!cancelled) {
           setSchema(result);
@@ -107,7 +113,7 @@ export function StructureView({
     return () => {
       cancelled = true;
     };
-  }, [dbSessionId, tableName, database, tableSchema, t]);
+  }, [dbSessionId, tableName, database, tableSchema, connectionId, t]);
 
   if (loading) {
     return (
@@ -132,12 +138,15 @@ export function StructureView({
   const uniqueCols = new Set(
     schema.indexes.filter((idx) => idx.isUnique && !idx.isPrimary).flatMap((idx) => idx.columns),
   );
+  const columnGrid =
+    'grid grid-cols-[minmax(140.95px,calc(38.46154%_-_104.81923px))_minmax(82.48px,calc(19.23077%_-_40.40462px))_94px_minmax(117.56px,calc(30.76923%_-_79.05538px))_116px_minmax(88px,calc(11.53846%_+_14.26923px))]';
+  const columnCell = 'flex min-w-0 items-center px-3';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Table name header */}
-      <div className="flex items-center gap-2 px-4 py-3">
-        <span className="text-base font-semibold text-fg">{schema.tableName}</span>
+      <div data-testid="structure-view-header" className="flex items-center gap-2 px-4 py-2">
+        <span className="text-base font-semibold leading-5 text-fg">{schema.tableName}</span>
         <div className="flex-1" />
         {onEditStructure && (
           <Button
@@ -154,85 +163,116 @@ export function StructureView({
 
       {/* Column table */}
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-[13px]">
-          <thead className="sticky top-0 z-10">
-            <tr className="bg-surface-alt text-left text-xs font-medium text-fg-secondary">
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
+        <div role="table" aria-label={schema.tableName} className="w-full min-w-[600px] text-xs">
+          <div role="rowgroup">
+            <div
+              role="row"
+              className={cn(
+                columnGrid,
+                'sticky top-0 z-10 h-[34px] border-b border-edge bg-surface-alt text-left font-medium text-fg-secondary',
+              )}
+            >
+              <div role="columnheader" className={cn(columnCell, 'truncate font-medium')}>
                 {t('structView.fieldName')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
+              </div>
+              <div role="columnheader" className={cn(columnCell, 'truncate font-medium')}>
                 {t('structView.type')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
+              </div>
+              <div role="columnheader" className={cn(columnCell, 'truncate font-medium')}>
                 {t('structView.nullable')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
+              </div>
+              <div role="columnheader" className={cn(columnCell, 'truncate font-medium')}>
                 {t('structView.defaultValue')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
+              </div>
+              <div role="columnheader" className={cn(columnCell, 'truncate font-medium')}>
                 {t('structView.primaryKey')}
-              </th>
-              <th className="border-b border-edge px-4 py-2.5 font-medium">
+              </div>
+              <div role="columnheader" className={cn(columnCell, 'truncate font-medium')}>
                 {t('structView.comment')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </div>
+            </div>
+          </div>
+          <div role="rowgroup">
             {schema.columns.map((col) => {
               const isPk = pkSet.has(col.name);
               const isUq = uniqueCols.has(col.name);
               const isTarget = highlightedCol === col.name;
               return (
-                <tr
+                <div
+                  role="row"
                   key={col.name}
                   data-struct-col={col.name}
                   className={cn(
-                    'border-b border-edge transition-all duration-500',
+                    columnGrid,
+                    'h-[34px] border-b border-edge transition-all duration-500',
                     isTarget
                       ? 'bg-accent/25 ring-2 ring-accent/70 ring-inset animate-pulse'
                       : 'bg-surface hover:bg-surface-alt/50',
                   )}
                 >
-                  <td className="selectable px-4 py-2.5 font-mono text-fg">{col.name}</td>
-                  <td
+                  <div
+                    role="cell"
+                    title={col.name}
+                    className={cn(columnCell, 'selectable truncate font-mono text-fg')}
+                  >
+                    {col.name}
+                  </div>
+                  <div
+                    role="cell"
+                    title={col.dataType}
                     className={cn(
-                      'copyable px-4 py-2.5 font-mono',
+                      columnCell,
+                      'copyable truncate font-mono',
                       dataTypeTextClass(col.dataType),
                     )}
                   >
                     {col.dataType}
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </div>
+                  <div role="cell" className={columnCell}>
                     {col.nullable ? (
                       <span className="text-green-400">YES</span>
                     ) : (
                       <span className="text-fg-muted">NO</span>
                     )}
-                  </td>
-                  <td className="px-4 py-2.5">
+                  </div>
+                  <div role="cell" className={columnCell}>
                     {col.defaultValue ? (
-                      <span className="copyable font-mono text-green-400">{col.defaultValue}</span>
+                      <span
+                        title={col.defaultValue}
+                        className="copyable min-w-0 truncate text-green-400"
+                      >
+                        {col.defaultValue}
+                      </span>
                     ) : (
                       <span className="text-fg-muted">—</span>
                     )}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex gap-1">
+                  </div>
+                  <div role="cell" className={columnCell}>
+                    <div className="flex flex-wrap gap-1">
                       {isPk && <KeyBadge label="PK" tone="blue" />}
                       {isUq && <KeyBadge label="UQ" tone="amber" />}
                       {col.isAutoIncrement && <KeyBadge label="AI" tone="green" />}
                     </div>
-                  </td>
-                  <td className="copyable px-4 py-2.5 text-fg-muted">{col.comment ?? ''}</td>
-                </tr>
+                  </div>
+                  <div
+                    role="cell"
+                    title={col.comment ?? ''}
+                    className={cn(columnCell, 'copyable truncate text-fg-muted')}
+                  >
+                    {col.comment ?? ''}
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
+          </div>
+        </div>
       </div>
 
       {/* Summary bar */}
-      <div className="flex items-center gap-4 border-t border-edge bg-surface-alt px-4 py-2.5 text-xs text-fg-secondary">
+      <div
+        data-testid="structure-view-summary"
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-edge bg-surface-alt px-4 py-2.5 text-xs text-fg-secondary"
+      >
         <span>{t('structView.fields', { count: schema.columns.length })}</span>
         <span className="text-edge">|</span>
         <span>{t('structView.primaryKeys', { count: schema.primaryKeys.length })}</span>

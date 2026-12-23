@@ -108,8 +108,7 @@ impl WorkspaceModeSidebarVm {
             Some(progress) if progress.phase_downloading => {
                 if progress.total > 0 {
                     // React Math.round((downloaded / total) * 100), then clamp.
-                    let pct = ((progress.downloaded as f64 / progress.total as f64) * 100.0)
-                        .round()
+                    let pct = ((progress.downloaded as f64 / progress.total as f64) * 100.0).round()
                         as i64;
                     let pct = pct.min(100);
                     t("settings.updater.downloading").replace("{pct}", &pct.to_string())
@@ -117,7 +116,9 @@ impl WorkspaceModeSidebarVm {
                     t("settings.updater.downloadingIndeterminate").to_owned()
                 }
             }
-            Some(progress) if progress.phase_installing => t("settings.updater.installing").to_owned(),
+            Some(progress) if progress.phase_installing => {
+                t("settings.updater.installing").to_owned()
+            }
             _ => t("settings.updater.sidebarInstalling").to_owned(),
         }
     }
@@ -141,7 +142,10 @@ impl WorkspaceModeSidebarVm {
 
     /// React `title={error ?? updateLabel}`.
     pub fn update_title(&self) -> String {
-        self.update.error.clone().unwrap_or_else(|| self.update_label())
+        self.update
+            .error
+            .clone()
+            .unwrap_or_else(|| self.update_label())
     }
 }
 
@@ -203,7 +207,11 @@ fn mode_button<S: 'static>(
         })
         .child(
             icon(glyph, 16.0)
-                .color(if active { k.c.text_accent } else { k.c.text_muted })
+                .color(if active {
+                    k.c.text_accent
+                } else {
+                    k.c.text_muted
+                })
                 .a11y_hidden(),
         );
     if expanded {
@@ -211,7 +219,11 @@ fn mode_button<S: 'static>(
             text(label.to_owned())
                 .key(format!("{key}-label"))
                 .font(k.ty.text_small)
-                .color(if active { k.c.text_accent } else { k.c.text_muted })
+                .color(if active {
+                    k.c.text_accent
+                } else {
+                    k.c.text_muted
+                })
                 .truncate(),
         );
     }
@@ -311,7 +323,11 @@ pub fn build<S: 'static>(
             .gap(10.0)
             .center_y()
             .px(if expanded { 12.0 } else { 0.0 })
-            .child(icon(update_glyph, 16.0).color(k.c.text_accent).a11y_hidden());
+            .child(
+                icon(update_glyph, 16.0)
+                    .color(k.c.text_accent)
+                    .a11y_hidden(),
+            );
         if expanded {
             update = update.child(
                 text(label)

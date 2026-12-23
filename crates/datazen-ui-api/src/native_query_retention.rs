@@ -1,6 +1,9 @@
 //! Owner-tagged, fail-closed native Query history retention protocol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Surface { Settings, GlobalHistory }
+pub enum Surface {
+    Settings,
+    GlobalHistory,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owner {
@@ -10,14 +13,19 @@ pub struct Owner {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice { Days(u16), ClearAll }
+pub enum Choice {
+    Days(u16),
+    ClearAll,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Nonce([u8; 16]);
 
 impl Nonce {
     /// Host-created from random bytes. Consumers only echo a received nonce.
-    pub fn from_host_bytes(bytes: [u8; 16]) -> Self { Self(bytes) }
+    pub fn from_host_bytes(bytes: [u8; 16]) -> Self {
+        Self(bytes)
+    }
 }
 
 impl std::fmt::Debug for Nonce {
@@ -35,13 +43,25 @@ pub enum Request {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Reviewed { nonce: Option<Nonce>, cutoff_utc: Option<String>, count: u64 },
-    Committed { count: u64 },
+    Reviewed {
+        nonce: Option<Nonce>,
+        cutoff_utc: Option<String>,
+        count: u64,
+    },
+    Committed {
+        count: u64,
+    },
     Canceled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error { Unsupported, Busy, Stale, Invalid, Unavailable }
+pub enum Error {
+    Unsupported,
+    Busy,
+    Stale,
+    Invalid,
+    Unavailable,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Delivery {

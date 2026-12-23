@@ -7,9 +7,8 @@ use crate::i18n::t;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
 
-use super::{
-    emit, footer_button, QueryTransactionHostPort, QueryTransactionModalAction as Action,
-};
+use super::LiveAction;
+use super::{emit, footer_button, QueryTransactionHostPort, QueryTransactionModalAction as Action};
 
 pub const UNCLOSED_KEY: &str = "query-tx-unclosed-modal";
 pub const BODY_KEY: &str = "query-tx-unclosed-body";
@@ -22,13 +21,15 @@ pub fn build<S: 'static>(
     host: &QueryTransactionHostPort<S>,
     dark: bool,
     layer: &mut Vec<El>,
+    live_action: Option<LiveAction<S>>,
 ) {
     let k = kit(dark);
-    Dialog::new(UNCLOSED_KEY, t("query.txUnclosedTitle"))
+    let dialog = Dialog::new(UNCLOSED_KEY, t("query.txUnclosedTitle"))
         .open(true)
         .fit()
         .description(t("query.txUnclosedBody"))
-        .width(480.0)
+        .width(576.0)
+        .footer_height(62.0)
         .body_max_height(240.0)
         .child(
             text(t("query.inTransaction"))
@@ -44,6 +45,7 @@ pub fn build<S: 'static>(
             host,
             Action::CancelUnclosed,
             k,
+            live_action.clone(),
         ))
         .footer(footer_button(
             CONFIRM_KEY,
@@ -53,7 +55,15 @@ pub fn build<S: 'static>(
             host,
             Action::ConfirmUnclosed,
             k,
-        ))
-        .on_close(emit(host, Action::CancelUnclosed))
-        .build(k, layer);
+            live_action.clone(),
+        ));
+    if let Some(live_action) = live_action {
+        dialog
+            .on_close_tx(move |state: &mut S, tx| live_action(state, Action::CancelUnclosed, tx))
+            .build(k, layer);
+    } else {
+        dialog
+            .on_close(emit(host, Action::CancelUnclosed))
+            .build(k, layer);
+    }
 }

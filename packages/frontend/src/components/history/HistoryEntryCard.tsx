@@ -36,6 +36,8 @@ export function HistoryEntryCard({
 }: Readonly<HistoryEntryCardProps>) {
   const { t } = useI18n();
   const copied = copiedId === entry.id;
+  const errorMessage =
+    entry.errorMessage === 'executionFailed' ? t('common.executionFailed') : entry.errorMessage;
 
   const button = (
     action: HistoryEntryAction,
@@ -137,9 +139,9 @@ export function HistoryEntryCard({
         {entry.sql}
       </pre>
 
-      {entry.errorMessage && (
+      {errorMessage && (
         <CopyableError
-          message={entry.errorMessage}
+          message={errorMessage}
           copyButton
           className="rounded bg-danger/10 px-2 py-1 text-[11px] text-danger"
         />

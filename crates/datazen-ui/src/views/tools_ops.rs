@@ -31,49 +31,113 @@ pub fn value_search_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El 
 
 fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let control = |key: &str| {
-        row().key(key.to_owned()).h(24.0).px(8.0).center_y().radius(6.0).fill(theme.control_off)
+        row()
+            .key(key.to_owned())
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .fill(theme.control_off)
     };
     let field = TextField::new("value-search-input", &state.value_search_value)
-        .height(24.0).width(220.0)
+        .height(24.0)
+        .width(220.0)
         .on_edit(|state: &mut AppState| &mut state.value_search_value);
     let form = row()
         .key("value-search-form")
-        .w_full().min_h(28.0).gap(8.0).center_y()
+        .w_full()
+        .min_h(28.0)
+        .gap(8.0)
+        .center_y()
         .child(field.build(dark))
-        .child(control("value-search-mode")
-            .role("button").label(t("valueSearch.modeLabel"))
-            .child(text(format!("mode: {}", state.value_search_mode())).font(type_::LABEL).color(theme.text))
-            .on_press(AppState::cycle_value_search_mode))
-        .child(control("value-search-start")
-            .role("button").label(t("valueSearch.start"))
-            .child(text(t("valueSearch.start")).font(type_::LABEL).color(theme.text))
-            .on_press(AppState::begin_value_search))
-        .child(control("value-search-cancel")
-            .child(text(t("common.cancel")).font(type_::LABEL).color(theme.text))
-            .on_press(AppState::cancel_value_search));
+        .child(
+            control("value-search-mode")
+                .role("button")
+                .label(t("valueSearch.modeLabel"))
+                .child(
+                    text(format!("mode: {}", state.value_search_mode()))
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                )
+                .on_press(AppState::cycle_value_search_mode),
+        )
+        .child(
+            control("value-search-start")
+                .role("button")
+                .label(t("valueSearch.start"))
+                .child(
+                    text(t("valueSearch.start"))
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                )
+                .on_press(AppState::begin_value_search),
+        )
+        .child(
+            control("value-search-cancel")
+                .child(
+                    text(t("common.cancel"))
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                )
+                .on_press(AppState::cancel_value_search),
+        );
     let mut section = col().w_full().gap(8.0).child(form);
     if state.value_search_loading.is_some() {
-        section = section.child(row().key("value-search-loading").w_full().h(20.0).center_y()
-            .child(text(t("valueSearch.status.running")).font(type_::LABEL).color(theme.text_secondary)));
+        section = section.child(
+            row()
+                .key("value-search-loading")
+                .w_full()
+                .h(20.0)
+                .center_y()
+                .child(
+                    text(t("valueSearch.status.running"))
+                        .font(type_::LABEL)
+                        .color(theme.text_secondary),
+                ),
+        );
     }
     if let Some(error) = &state.value_search_error {
-        section = section.child(control("value-search-error").w_full()
-            .child(text(error.clone()).font(type_::LABEL).color(theme.text_secondary)));
+        section = section.child(
+            control("value-search-error").w_full().child(
+                text(error.clone())
+                    .font(type_::LABEL)
+                    .color(theme.text_secondary),
+            ),
+        );
     }
     if !state.value_search_hits.is_empty() {
         let mut list = col().key("value-search-hits").w_full().gap(4.0);
         for (index, hit) in state.value_search_hits.iter().enumerate() {
-            list = list.child(control(&format!("value-hit-{index}")).w_full()
-                .role("button")
-                .label(format!("{}: {} · {}", t("valueSearch.locate"), hit.table, hit.column))
-                .child(text(format!("{} · {} · {} rows", hit.table, hit.column, hit.matches))
-                    .font(type_::LABEL).color(theme.text))
-                .on_press(move |state: &mut AppState| state.locate_value_search_hit(index)));
+            list = list.child(
+                control(&format!("value-hit-{index}"))
+                    .w_full()
+                    .role("button")
+                    .label(format!(
+                        "{}: {} · {}",
+                        t("valueSearch.locate"),
+                        hit.table,
+                        hit.column
+                    ))
+                    .child(
+                        text(format!(
+                            "{} · {} · {} rows",
+                            hit.table, hit.column, hit.matches
+                        ))
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                    )
+                    .on_press(move |state: &mut AppState| state.locate_value_search_hit(index)),
+            );
         }
         section = section.child(list);
     } else if state.value_search_loading.is_none() && state.value_search_error.is_none() {
-        section = section.child(control("value-search-empty").w_full()
-            .child(text("No hits yet").font(type_::LABEL).color(theme.text_secondary)));
+        section = section.child(
+            control("value-search-empty").w_full().child(
+                text("No hits yet")
+                    .font(type_::LABEL)
+                    .color(theme.text_secondary),
+            ),
+        );
     }
     section
 }

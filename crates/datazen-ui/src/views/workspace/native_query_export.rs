@@ -85,29 +85,36 @@ pub(super) fn status(state: &AppState, theme: tok::Theme) -> Option<El> {
     )
 }
 
-fn result_columns(names: &[String], grid: Option<&crate::data_grid::DataGrid>) -> Vec<DataExportColumn> {
+fn result_columns(
+    names: &[String],
+    grid: Option<&crate::data_grid::DataGrid>,
+) -> Vec<DataExportColumn> {
     let mut counts = std::collections::HashMap::new();
     for name in names {
         *counts.entry(name.as_str()).or_insert(0usize) += 1;
     }
     // Keep existing unique-name control keys, but reserve a namespace for
     // duplicate slots that cannot equal any literal SQL alias on this result.
-    names.iter().enumerate().map(|(index, name)| {
-        let mut column = DataExportColumn::new(name.clone());
-        if counts.get(name.as_str()).copied().unwrap_or(0) > 1 {
-            let mut key = format!("query-slot-{index}");
-            let mut disambiguator = 0usize;
-            while counts.contains_key(key.as_str()) {
-                disambiguator += 1;
-                key = format!("query-slot-{index}-{disambiguator}");
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut column = DataExportColumn::new(name.clone());
+            if counts.get(name.as_str()).copied().unwrap_or(0) > 1 {
+                let mut key = format!("query-slot-{index}");
+                let mut disambiguator = 0usize;
+                while counts.contains_key(key.as_str()) {
+                    disambiguator += 1;
+                    key = format!("query-slot-{index}-{disambiguator}");
+                }
+                column = column.with_picker_identity(key, index + 1);
             }
-            column = column.with_picker_identity(key, index + 1);
-        }
-        if let Some(label) = grid.and_then(|grid| grid.query_column_type(index as u32)) {
-            column = column.with_type(label);
-        }
-        column
-    }).collect()
+            if let Some(label) = grid.and_then(|grid| grid.query_column_type(index as u32)) {
+                column = column.with_type(label);
+            }
+            column
+        })
+        .collect()
 }
 
 fn open_dialog(state: &mut AppState, id: u32) {
@@ -130,13 +137,22 @@ fn open_dialog(state: &mut AppState, id: u32) {
     state.query_export_dialog = Some(id);
 }
 
-pub(crate) fn refocus_failed_export(state: &AppState, delivery: &datazen_ui_api::AdapterDelivery, tx: &mut Tx) {
-    let datazen_ui_api::AdapterDelivery::NativeQueryExportSaved { result_id, result: Err(_) } = delivery else {
+pub(crate) fn refocus_failed_export(
+    state: &AppState,
+    delivery: &datazen_ui_api::AdapterDelivery,
+    tx: &mut Tx,
+) {
+    let datazen_ui_api::AdapterDelivery::NativeQueryExportSaved {
+        result_id,
+        result: Err(_),
+    } = delivery
+    else {
         return;
     };
     if state.query_export_dialog == Some(*result_id)
         && active(state).is_some_and(|tab| {
-            tab.id == *result_id && matches!(tab.export_status, Some(NativeQueryExportStatus::Saving))
+            tab.id == *result_id
+                && matches!(tab.export_status, Some(NativeQueryExportStatus::Saving))
         })
     {
         tx.return_focus("data-export-dialog-footer-export", true);
@@ -243,9 +259,13 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
         return;
     };
     let columns = options.column_indices;
-    if columns.is_empty() || columns != state.query_export_form.selected_column_indices()
+    if columns.is_empty()
+        || columns != state.query_export_form.selected_column_indices()
         || options.columns.len() != columns.len()
-        || !columns.iter().zip(&options.columns).all(|(&index, header)| source.columns.get(index) == Some(header))
+        || !columns
+            .iter()
+            .zip(&options.columns)
+            .all(|(&index, header)| source.columns.get(index) == Some(header))
     {
         return;
     }
@@ -305,12 +325,14 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
                     destination: destination.clone(),
                 }) =>
             {
-                state.query_result_tabs[index].export_status = Some(NativeQueryExportStatus::Saving);
+                state.query_result_tabs[index].export_status =
+                    Some(NativeQueryExportStatus::Saving);
                 return;
             }
             Ok(Some(_)) => "The native result export did not start.",
             Ok(None) => {
-                state.query_result_tabs[index].export_status = Some(NativeQueryExportStatus::Cancelled);
+                state.query_result_tabs[index].export_status =
+                    Some(NativeQueryExportStatus::Cancelled);
                 state.query_export_form.status = DataExportStatus::Form;
                 tx.return_focus("data-export-dialog-footer-export", true);
                 return;
@@ -332,8 +354,7 @@ mod column_tests {
 
     #[test]
     fn duplicate_query_aliases_keep_independent_ordinals_with_literal_key_collisions() {
-        let names = ["repeated", "repeated", "query-slot-0", "query-slot-0-1"]
-            .map(str::to_owned);
+        let names = ["repeated", "repeated", "query-slot-0", "query-slot-0-1"].map(str::to_owned);
         let mut form = DataExportVm {
             columns: result_columns(&names, None),
             ..Default::default()

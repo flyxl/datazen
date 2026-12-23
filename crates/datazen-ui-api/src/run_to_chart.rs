@@ -1,7 +1,10 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{widget_run_to_statement_result, ChartConfig, ChartDataPoint, StatementResult, WidgetRun, WidgetRunStatus};
+use crate::{
+    widget_run_to_statement_result, ChartConfig, ChartDataPoint, StatementResult, WidgetRun,
+    WidgetRunStatus,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartTransformResult {

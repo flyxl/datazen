@@ -158,8 +158,16 @@ pub fn multiple_selections_bindings() -> Vec<KeyBinding> {
         // dead weight.
         ("Mod-d", None, MultiCursorCommand::SelectNextOccurrence),
         ("Mod-D", None, MultiCursorCommand::SelectNextOccurrence),
-        ("Shift-Mod-d", None, MultiCursorCommand::SelectNextOccurrence),
-        ("Shift-Mod-D", None, MultiCursorCommand::SelectNextOccurrence),
+        (
+            "Shift-Mod-d",
+            None,
+            MultiCursorCommand::SelectNextOccurrence,
+        ),
+        (
+            "Shift-Mod-D",
+            None,
+            MultiCursorCommand::SelectNextOccurrence,
+        ),
         // The non-shift add-cursor chord (Option+Cmd+Up/Down on macOS).
         (
             "Alt-Mod-ArrowUp",
@@ -177,7 +185,11 @@ pub fn multiple_selections_bindings() -> Vec<KeyBinding> {
         // select-to-document-start and is left alone — hence the
         // mac-only four-modifier fallbacks in the high tier's wake.
         ("Mod-Shift-ArrowUp", None, MultiCursorCommand::CopyLineUp),
-        ("Mod-Shift-ArrowDown", None, MultiCursorCommand::CopyLineDown),
+        (
+            "Mod-Shift-ArrowDown",
+            None,
+            MultiCursorCommand::CopyLineDown,
+        ),
         (
             "Alt-Shift-Mod-ArrowUp",
             Some("Alt-Shift-Cmd-ArrowUp"),
@@ -194,8 +206,16 @@ pub fn multiple_selections_bindings() -> Vec<KeyBinding> {
         // `@codemirror/commands` binds them to copyLineUp/Down with NO
         // platform variant, so defaultKeymap (registered first) wins
         // on every platform — `Prec.high` lifts ONLY these above it.
-        ("Shift-Alt-ArrowUp", None, MultiCursorCommand::AddCursorAbove),
-        ("Shift-Alt-ArrowDown", None, MultiCursorCommand::AddCursorBelow),
+        (
+            "Shift-Alt-ArrowUp",
+            None,
+            MultiCursorCommand::AddCursorAbove,
+        ),
+        (
+            "Shift-Alt-ArrowDown",
+            None,
+            MultiCursorCommand::AddCursorBelow,
+        ),
         // Escape joins them: the only competitor is defaultKeymap's
         // `simplifySelection` (registered first, default precedence).
         // NO preventDefault — see the module header: declaring it
@@ -291,17 +311,42 @@ mod tests {
         };
         assert_eq!(by_key("Alt-Mod-ArrowUp").mac, Some("Alt-Cmd-ArrowUp"));
         assert_eq!(by_key("Alt-Mod-ArrowDown").mac, Some("Alt-Cmd-ArrowDown"));
-        assert_eq!(by_key("Alt-Shift-Mod-ArrowUp").mac, Some("Alt-Shift-Cmd-ArrowUp"));
-        assert_eq!(by_key("Alt-Shift-Mod-ArrowDown").mac, Some("Alt-Shift-Cmd-ArrowDown"));
+        assert_eq!(
+            by_key("Alt-Shift-Mod-ArrowUp").mac,
+            Some("Alt-Shift-Cmd-ArrowUp")
+        );
+        assert_eq!(
+            by_key("Alt-Shift-Mod-ArrowDown").mac,
+            Some("Alt-Shift-Cmd-ArrowDown")
+        );
         assert_eq!(by_key("Mod-d").mac, None);
-        assert_eq!(by_key("Mod-Shift-ArrowUp").mac, None, "no mac variant: the chord is left to standardKeymap on macOS");
+        assert_eq!(
+            by_key("Mod-Shift-ArrowUp").mac,
+            None,
+            "no mac variant: the chord is left to standardKeymap on macOS"
+        );
 
         // The commands.
-        assert_eq!(by_key("Mod-d").command, MultiCursorCommand::SelectNextOccurrence);
-        assert_eq!(by_key("Alt-Mod-ArrowUp").command, MultiCursorCommand::AddCursorAbove);
-        assert_eq!(by_key("Alt-Mod-ArrowDown").command, MultiCursorCommand::AddCursorBelow);
-        assert_eq!(by_key("Mod-Shift-ArrowUp").command, MultiCursorCommand::CopyLineUp);
-        assert_eq!(by_key("Mod-Shift-ArrowDown").command, MultiCursorCommand::CopyLineDown);
+        assert_eq!(
+            by_key("Mod-d").command,
+            MultiCursorCommand::SelectNextOccurrence
+        );
+        assert_eq!(
+            by_key("Alt-Mod-ArrowUp").command,
+            MultiCursorCommand::AddCursorAbove
+        );
+        assert_eq!(
+            by_key("Alt-Mod-ArrowDown").command,
+            MultiCursorCommand::AddCursorBelow
+        );
+        assert_eq!(
+            by_key("Mod-Shift-ArrowUp").command,
+            MultiCursorCommand::CopyLineUp
+        );
+        assert_eq!(
+            by_key("Mod-Shift-ArrowDown").command,
+            MultiCursorCommand::CopyLineDown
+        );
         assert_eq!(
             by_key("Alt-Shift-Mod-ArrowUp").command,
             MultiCursorCommand::CopyLineUp,

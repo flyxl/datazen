@@ -55,7 +55,7 @@ const NO_SELECTION: Set<number> = new Set();
 
 export interface ContentViewProps {
   selectTableRef?: MutableRefObject<
-    ((table: string, schema: string | null, database: string) => void) | undefined
+    ((table: string, schema: string | null, database: string, kind?: 'view') => void) | undefined
   >;
   nodeContextMenuRef?: MutableRefObject<((payload: NodeContextMenuPayload) => void) | undefined>;
   actionsRef?: MutableRefObject<ConnectionViewActions | undefined>;
@@ -163,6 +163,12 @@ export function ContentView({
     isKvPanel,
     connectionId,
   } = useConnectionWorkspaceMeta(activePanel);
+
+  const canShowConnectedHome =
+    !isKvPanel &&
+    !!sidebarConnCtx &&
+    recentPanels.length > 0 &&
+    (!activePanel || activePanel.connectionId === sidebarConnCtx.connectionId);
 
   const [aiChatOpen, setAiChatOpen] = useState(false);
   // ── S3-B2: AI draft bridge ──────────────────────────────────────────────
@@ -396,15 +402,19 @@ export function ContentView({
       database: string,
       subTab?: 'data' | 'structure' | 'ddl',
       targetColumn?: string,
+      kind?: 'view',
     ) => {
       if (schema) setLastTableSchema(schema);
-      handlers.handleSelectTable(table, schema, database, subTab, targetColumn);
+      handlers.handleSelectTable(table, schema, database, subTab, targetColumn, kind);
     },
     [handlers.handleSelectTable],
   );
 
   useLayoutEffect(() => {
-    if (selectTableRef) selectTableRef.current = handleSelectTableWithSchema;
+    if (selectTableRef) {
+      selectTableRef.current = (table, schema, database, kind) =>
+        handleSelectTableWithSchema(table, schema, database, undefined, undefined, kind);
+    }
     return () => {
       if (selectTableRef) selectTableRef.current = undefined;
     };
@@ -605,8 +615,21 @@ export function ContentView({
   const closeCreateSchema = useCallback(() => setCreateSchemaOpen(false), []);
   const closeCreateUser = useCallback(() => setCreateUserOpen(false), []);
 
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const focusEmptyWorkspace = useCallback(() => {
+    const workspace = workspaceRef.current;
+    const target = workspace?.querySelector<HTMLButtonElement>(
+      '[data-testid="home-quick-new-query"]',
+    );
+    (target ?? workspace)?.focus();
+  }, []);
+
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      ref={workspaceRef}
+      tabIndex={-1}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+    >
       {/*
         The 48px toolbar band is skipped entirely for KV panels.
 
@@ -651,6 +674,8 @@ export function ContentView({
         activePanelId={activePanelId}
         onSelectPanel={setActivePanel}
         onClosePanel={handlers.handleClosePanel}
+        onShowHome={canShowConnectedHome ? () => setActivePanel(null) : undefined}
+        onFocusEmptyWorkspace={focusEmptyWorkspace}
         onContextMenu={handlers.handlePanelTabContextMenu}
       />
 
@@ -690,7 +715,6 @@ export function ContentView({
               activePanel={activePanel}
               focusedPaneId={focusedPaneId}
               currentDatabase={currentDatabase}
-              lastTableSchema={lastTableSchema}
               onSetSubTab={handlers.handleSetSubTab}
               onExitStructureEditing={handlers.handleExitStructureEditing}
               onEditTableStructure={handlers.handleEditTableStructure}

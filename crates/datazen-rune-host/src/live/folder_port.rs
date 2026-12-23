@@ -10,11 +10,16 @@ pub(super) struct FileFolderPort {
 
 impl FileFolderPort {
     pub(super) fn new(repository: Arc<FileConnectionRepository>) -> Self {
-        Self { repository, active: Mutex::new(None) }
+        Self {
+            repository,
+            active: Mutex::new(None),
+        }
     }
 
     fn read(&self) -> Result<FolderSnapshot, NativeFolderError> {
-        self.repository.folder_snapshot(&host_connection_scope()).map_err(|_| NativeFolderError::Unavailable)
+        self.repository
+            .folder_snapshot(&host_connection_scope())
+            .map_err(|_| NativeFolderError::Unavailable)
     }
 
     fn complete(
@@ -22,7 +27,10 @@ impl FileFolderPort {
         token: &str,
         new_name: Option<&str>,
     ) -> Result<NativeFolderOutcome, NativeFolderError> {
-        let mut active = self.active.lock().map_err(|_| NativeFolderError::Unavailable)?;
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| NativeFolderError::Unavailable)?;
         if !active.as_ref().is_some_and(|(id, _, intent)| {
             id == token && matches!(intent, NativeFolderIntent::Delete { .. }) == new_name.is_none()
         }) {
@@ -37,7 +45,9 @@ impl FileFolderPort {
             (NativeFolderIntent::Delete { name }, None) => FolderEdit::Delete { name },
             _ => return Ok(NativeFolderOutcome::Stale),
         };
-        let result = self.repository.edit_folder(&host_connection_scope(), &expected, edit)
+        let result = self
+            .repository
+            .edit_folder(&host_connection_scope(), &expected, edit)
             .map_err(|_| NativeFolderError::Unavailable)?;
         Ok(match result {
             FolderEditOutcome::Applied => NativeFolderOutcome::Applied,
@@ -59,12 +69,16 @@ impl NativeConnectionFolders for FileFolderPort {
         expected: &NativeFolderView,
         edit: &NativeNavigatorEdit,
     ) -> Result<NativeFolderOutcome, NativeFolderError> {
-        self.repository.edit_navigator(&host_connection_scope(), expected, edit)
+        self.repository
+            .edit_navigator(&host_connection_scope(), expected, edit)
             .map_err(|_| NativeFolderError::Unavailable)
     }
 
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
-        let mut active = self.active.lock().map_err(|_| NativeFolderError::Unavailable)?;
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| NativeFolderError::Unavailable)?;
         *active = None;
         let snapshot = self.read()?;
         let view = snapshot.view();
@@ -78,14 +92,19 @@ impl NativeConnectionFolders for FileFolderPort {
             _ => {}
         }
         let token = uuid::Uuid::new_v4().to_string();
-        let draft = NativeFolderDraft { token: token.clone(), view };
+        let draft = NativeFolderDraft {
+            token: token.clone(),
+            view,
+        };
         *active = Some((token, snapshot, intent));
         Ok(draft)
     }
 
     fn cancel(&self, token: &str) {
         if let Ok(mut active) = self.active.lock() {
-            if active.as_ref().is_some_and(|(id, _, _)| id == token) { *active = None; }
+            if active.as_ref().is_some_and(|(id, _, _)| id == token) {
+                *active = None;
+            }
         }
     }
 
@@ -93,7 +112,11 @@ impl NativeConnectionFolders for FileFolderPort {
         self.complete(token, None)
     }
 
-    fn submit(&self, token: &str, new_name: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
+    fn submit(
+        &self,
+        token: &str,
+        new_name: &str,
+    ) -> Result<NativeFolderOutcome, NativeFolderError> {
         self.complete(token, Some(new_name))
     }
 }
@@ -112,19 +135,41 @@ mod tests {
         let old = port.begin(NativeFolderIntent::Create).unwrap();
         let new = port.begin(NativeFolderIntent::Create).unwrap();
         port.cancel(&old.token);
-        assert_eq!(port.submit(&old.token, "owned").unwrap(), NativeFolderOutcome::Stale);
+        assert_eq!(
+            port.submit(&old.token, "owned").unwrap(),
+            NativeFolderOutcome::Stale
+        );
         port.cancel(&new.token);
-        assert_eq!(port.submit(&new.token, "owned").unwrap(), NativeFolderOutcome::Stale);
+        assert_eq!(
+            port.submit(&new.token, "owned").unwrap(),
+            NativeFolderOutcome::Stale
+        );
         assert!(!path.exists());
         let pending = port.begin(NativeFolderIntent::Create).unwrap();
         let other = FileFolderPort::new(repo);
         let concurrent = other.begin(NativeFolderIntent::Create).unwrap();
-        assert_eq!(other.submit(&concurrent.token, "owned").unwrap(), NativeFolderOutcome::Applied);
-        assert_eq!(port.submit(&pending.token, "owned").unwrap(), NativeFolderOutcome::Stale);
+        assert_eq!(
+            other.submit(&concurrent.token, "owned").unwrap(),
+            NativeFolderOutcome::Applied
+        );
+        assert_eq!(
+            port.submit(&pending.token, "owned").unwrap(),
+            NativeFolderOutcome::Stale
+        );
         assert_eq!(port.snapshot().unwrap().names, ["owned"]);
-        let rename = port.begin(NativeFolderIntent::Rename { from: "owned".into() }).unwrap();
-        assert_eq!(port.submit(&rename.token, "next").unwrap(), NativeFolderOutcome::Applied);
-        assert_eq!(port.submit(&rename.token, "next").unwrap(), NativeFolderOutcome::Stale);
+        let rename = port
+            .begin(NativeFolderIntent::Rename {
+                from: "owned".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            port.submit(&rename.token, "next").unwrap(),
+            NativeFolderOutcome::Applied
+        );
+        assert_eq!(
+            port.submit(&rename.token, "next").unwrap(),
+            NativeFolderOutcome::Stale
+        );
         assert_eq!(port.snapshot().unwrap().names, ["next"]);
     }
 }

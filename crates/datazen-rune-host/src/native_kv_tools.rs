@@ -6,7 +6,9 @@ use std::{
 };
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverEvent, DriverEventSink};
-use datazen_ui_api::native_kv::{KvConsoleResult, KvOverview, KvPubSubMessage, KvPubSubSnapshot, KvTool};
+use datazen_ui_api::native_kv::{
+    KvConsoleResult, KvOverview, KvPubSubMessage, KvPubSubSnapshot, KvTool,
+};
 use serde_json::{json, Value};
 
 use super::{call, KvSessionState, LiveSession};
@@ -15,6 +17,8 @@ use super::{call, KvSessionState, LiveSession};
 mod archive;
 #[path = "native_kv_overview.rs"]
 mod overview;
+#[path = "native_kv_overview_big_keys.rs"]
+mod overview_big_keys;
 
 const MAX_EVENTS: usize = 100;
 
@@ -39,7 +43,10 @@ impl Capture {
             .filter(|event| event.connection == connection && event.subscription == subscription)
             .map(|event| event.message.clone())
             .collect();
-        KvPubSubSnapshot { rows, high_water: self.high_water }
+        KvPubSubSnapshot {
+            rows,
+            high_water: self.high_water,
+        }
     }
 }
 
@@ -56,11 +63,20 @@ impl DriverEventSink for Messages {
             p["connectionId"].as_str(),
             p["subscriptionId"].as_str(),
             p["ts"].as_u64(),
-        ) else { return };
+        ) else {
+            return;
+        };
         if let Ok(mut capture) = self.0.try_lock() {
-            let Some(id) = capture.high_water.checked_add(1) else { return };
+            let Some(id) = capture.high_water.checked_add(1) else {
+                return;
+            };
             let limit = |key: &str| {
-                p[key].as_str().unwrap_or("").chars().take(1024).collect::<String>()
+                p[key]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(1024)
+                    .collect::<String>()
             };
             if capture.events.len() == MAX_EVENTS {
                 capture.events.pop_front();
@@ -69,7 +85,12 @@ impl DriverEventSink for Messages {
             capture.events.push_back(Captured {
                 connection: connection.into(),
                 subscription: subscription.into(),
-                message: KvPubSubMessage { id, timestamp_ms, channel: limit("channel"), payload: limit("payload") },
+                message: KvPubSubMessage {
+                    id,
+                    timestamp_ms,
+                    channel: limit("channel"),
+                    payload: limit("payload"),
+                },
             });
         }
     }
@@ -79,12 +100,22 @@ pub(super) fn pubsub_snapshot_groups(
     connection: &str,
     subscriptions: &[String],
 ) -> Result<KvPubSubSnapshot, String> {
-    let capture = messages().0.lock().map_err(|_| "Redis messages are unavailable.")?;
-    let rows = capture.events.iter()
-        .filter(|event| event.connection == connection && subscriptions.contains(&event.subscription))
+    let capture = messages()
+        .0
+        .lock()
+        .map_err(|_| "Redis messages are unavailable.")?;
+    let rows = capture
+        .events
+        .iter()
+        .filter(|event| {
+            event.connection == connection && subscriptions.contains(&event.subscription)
+        })
         .map(|event| event.message.clone())
         .collect();
-    Ok(KvPubSubSnapshot { rows, high_water: capture.high_water })
+    Ok(KvPubSubSnapshot {
+        rows,
+        high_water: capture.high_water,
+    })
 }
 
 fn messages() -> &'static Arc<Messages> {
@@ -170,7 +201,9 @@ fn console_results(data: &Value, expected: usize) -> Result<Vec<KvConsoleResult>
                 for ch in value.chars() {
                     let ch = if ch.is_control() && !matches!(ch, '\n' | '\r' | '\t') {
                         '\u{fffd}'
-                    } else { ch };
+                    } else {
+                        ch
+                    };
                     if text.len() + ch.len_utf8() > CONSOLE_RESULT_BYTES {
                         truncated = true;
                         break;
@@ -191,11 +224,23 @@ pub(super) async fn run_console(
     op: &KvTool,
 ) -> Result<Vec<KvConsoleResult>, String> {
     let (commands, count) = match op {
-        KvTool::Console(text) => (read_console(text)?.to_owned(), 1),
-        KvTool::ConsoleBatch(commands) => (console_batch(commands)?, commands.len()),
+        KvTool::Console(text) => match read_console(text) {
+            Ok(command) => (command.to_owned(), 1),
+            Err(_) => return Ok(vec![KvConsoleResult::Rejected]),
+        },
+        KvTool::ConsoleBatch(commands) => match console_batch(commands) {
+            Ok(batch) => (batch, commands.len()),
+            Err(_) => return Ok(vec![KvConsoleResult::Rejected]),
+        },
         _ => return Err("Invalid Console request.".into()),
     };
-    let data = call(driver, handle, "exec", json!({"dbIndex": db, "commands": commands})).await?;
+    let data = call(
+        driver,
+        handle,
+        "exec",
+        json!({"dbIndex": db, "commands": commands}),
+    )
+    .await?;
     console_results(&data, count)
 }
 
@@ -214,9 +259,12 @@ pub(super) async fn stop_owned(
 }
 
 pub(super) async fn run_overview(
-    driver: &dyn DatabaseDriver, handle: &ConnectionHandle, cluster: bool,
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    db: u32,
+    cluster: bool,
 ) -> Result<KvOverview, String> {
-    overview::overview(driver, handle, cluster).await
+    overview::overview(driver, handle, db, cluster).await
 }
 
 pub(super) async fn run(
@@ -230,9 +278,13 @@ pub(super) async fn run(
 ) -> Result<String, String> {
     let (command, args) = match op {
         KvTool::Console(_) | KvTool::ConsoleBatch(_) => {
-            return Err("Redis Console requires the typed result route.".into())
+            return Err("Redis Console requires the typed result route.".into());
         }
-        KvTool::Overview => return run_overview(driver, handle, cluster).await.map(|report| report.summary),
+        KvTool::Overview => {
+            return run_overview(driver, handle, db, cluster)
+                .await
+                .map(|report| report.summary);
+        }
         KvTool::MemorySample => ("memory_sample", json!({"dbIndex":db,"limit":32})),
         KvTool::Info => ("info", json!({})),
         KvTool::SlowLog => ("slowlog_get", json!({"count": 16})),
@@ -312,8 +364,9 @@ pub(super) async fn run(
                 Err("Redis did not acknowledge a pending entry for that ID.".into())
             };
         }
-        KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop =>
-            return Err("Redis value search needs the owned search route.".into()),
+        KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop => {
+            return Err("Redis value search needs the owned search route.".into());
+        }
 
         KvTool::MonitorStart => {
             if target(live)?.kv_state.monitor.is_some() {
@@ -351,7 +404,7 @@ pub(super) async fn run(
             return Ok("Monitor stopped.".into());
         }
         KvTool::Export { keys, path } => {
-            return archive::export(driver, handle, db, keys, path).await
+            return archive::export(driver, handle, db, keys, path).await;
         }
         KvTool::Import { path } => {
             if !writable {
@@ -428,7 +481,9 @@ pub(super) async fn run(
                     _ => retained += 1,
                 }
             }
-            return Ok(format!("Deleted {removed} of {count} marked keys; {retained} requests did not confirm deletion."));
+            return Ok(format!(
+                "Deleted {removed} of {count} marked keys; {retained} requests did not confirm deletion."
+            ));
         }
         KvTool::DeleteKey { key, confirmation } => {
             require_writable(writable, key)?;
@@ -526,7 +581,10 @@ mod tests {
         let capture = sink.0.lock().unwrap();
         let snapshot = capture.snapshot("a", "first");
         assert_eq!(snapshot.high_water, 4);
-        assert_eq!(snapshot.rows.iter().map(|row| row.id).collect::<Vec<_>>(), vec![1, 4]);
+        assert_eq!(
+            snapshot.rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![1, 4]
+        );
         assert!(snapshot.rows.iter().all(|row| {
             row.channel == "news" && row.payload == "same" && row.timestamp_ms == 1_700_000_000_000
         }));
@@ -562,11 +620,20 @@ mod tests {
             {"ok": true, "command": "PING", "value": "last"}
         ]});
         let results = console_results(&raw, 3).unwrap();
-        assert_eq!(results, vec![
-            KvConsoleResult::Success { text: "first".into(), truncated: false },
-            KvConsoleResult::ReadFailed,
-            KvConsoleResult::Success { text: "last".into(), truncated: false },
-        ]);
+        assert_eq!(
+            results,
+            vec![
+                KvConsoleResult::Success {
+                    text: "first".into(),
+                    truncated: false
+                },
+                KvConsoleResult::ReadFailed,
+                KvConsoleResult::Success {
+                    text: "last".into(),
+                    truncated: false
+                },
+            ]
+        );
         let debug = format!("{results:?}");
         assert!(!debug.contains("first") && !debug.contains("private"));
     }
@@ -575,13 +642,21 @@ mod tests {
     fn console_projection_rejects_shape_and_bounds_utf8_display() {
         let multibyte = format!("{}界", "a".repeat(CONSOLE_RESULT_BYTES - 1));
         let raw = json!({"results": [{"ok": true, "value": multibyte}]});
-        assert_eq!(console_results(&raw, 1).unwrap(), vec![
-            KvConsoleResult::Success { text: "a".repeat(CONSOLE_RESULT_BYTES - 1), truncated: true },
-        ]);
+        assert_eq!(
+            console_results(&raw, 1).unwrap(),
+            vec![KvConsoleResult::Success {
+                text: "a".repeat(CONSOLE_RESULT_BYTES - 1),
+                truncated: true
+            },]
+        );
         let raw = json!({"results": [{"ok": true, "value": "a\u{0}b\nc"}]});
-        assert_eq!(console_results(&raw, 1).unwrap(), vec![
-            KvConsoleResult::Success { text: "a\u{fffd}b\nc".into(), truncated: false },
-        ]);
+        assert_eq!(
+            console_results(&raw, 1).unwrap(),
+            vec![KvConsoleResult::Success {
+                text: "a\u{fffd}b\nc".into(),
+                truncated: false
+            },]
+        );
         assert!(console_results(&raw, 2).is_err());
         assert!(console_results(&json!({"results": [{"ok": true}]}), 1).is_err());
         assert!(console_results(&json!({"results": [{"ok": "true", "value": "x"}]}), 1).is_err());

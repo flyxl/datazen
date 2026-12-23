@@ -15,6 +15,8 @@ TABLE = "tree-table-customers"
 
 
 class NavigatorTableExportJourney:
+    table_export_theme = "light"
+
     def test_navigator_table_export_standard(self):
         self.check_navigator_table_export("960x640")
 
@@ -24,7 +26,7 @@ class NavigatorTableExportJourney:
     def check_navigator_table_export(self, size):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": self.table_export_theme}}), encoding="utf-8",
         )
         with closing(sqlite3.connect(self.db)) as db, db:
             db.executescript("""

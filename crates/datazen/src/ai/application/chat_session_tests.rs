@@ -911,6 +911,8 @@ async fn generate_pins_merge_yaml_then_request_then_current_table_first() {
             current_table: Some("users".into()),
             recent_queries: Vec::new(),
             context_tables: vec!["orders".into()],
+            database_tools_allowed: true,
+            cancel_token: None,
         },
     )
     .await
@@ -978,6 +980,8 @@ async fn generate_without_tool_support_streams_plainly() {
             current_table: None,
             recent_queries: Vec::new(),
             context_tables: Vec::new(),
+            database_tools_allowed: true,
+            cancel_token: None,
         },
     )
     .await
@@ -999,6 +1003,78 @@ async fn generate_without_tool_support_streams_plainly() {
             .any(|c| c.done && c.content == "SELECT * FROM users"),
         "stream chunks forwarded: {chunks:?}"
     );
+}
+
+#[tokio::test]
+async fn generate_can_disable_the_database_tool_surface_for_native_hosts() {
+    let provider = Arc::new(ScriptedProvider::default().with_tools());
+    provider.push_stream(vec![stream_chunk("SELECT * FROM users", true)]);
+    let env = test_env(provider.clone(), recording_source());
+    let host = RecordingLoopHost::default();
+    let (on_chunk, _seen) = sink();
+    let driver = MockDriver::new("postgres", MockDriverOptions::default());
+
+    run_sql_generation_session(
+        env,
+        driver,
+        &host,
+        on_chunk,
+        SqlGenerationInput {
+            request_id: "req-native-nl2sql".into(),
+            db_session_id: "sess-1".into(),
+            database: "app".into(),
+            natural_language: "show users".into(),
+            current_table: None,
+            recent_queries: Vec::new(),
+            context_tables: Vec::new(),
+            database_tools_allowed: false,
+            cancel_token: None,
+        },
+    )
+    .await
+    .expect("plain stream completes");
+
+    let request = provider.last_request().expect("request");
+    assert!(
+        request.tools.is_none(),
+        "native NL2SQL does not expose tools"
+    );
+    assert_eq!(host.db_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(provider.stream_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn generate_honors_an_external_cancel_token_before_streaming() {
+    let provider = Arc::new(ScriptedProvider::default().with_tools());
+    let env = test_env(provider.clone(), recording_source());
+    let host = RecordingLoopHost::default();
+    let (on_chunk, _seen) = sink();
+    let driver = MockDriver::new("postgres", MockDriverOptions::default());
+    let cancel = tokio_util::sync::CancellationToken::new();
+    cancel.cancel();
+
+    run_sql_generation_session(
+        env,
+        driver,
+        &host,
+        on_chunk,
+        SqlGenerationInput {
+            request_id: "req-native-nl2sql-cancel".into(),
+            db_session_id: "sess-1".into(),
+            database: "app".into(),
+            natural_language: "show users".into(),
+            current_table: None,
+            recent_queries: Vec::new(),
+            context_tables: Vec::new(),
+            database_tools_allowed: false,
+            cancel_token: Some(cancel),
+        },
+    )
+    .await
+    .expect("cancellation converges without a provider request");
+
+    assert_eq!(provider.stream_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(host.db_calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -1024,6 +1100,8 @@ async fn generate_pipeline_failure_surfaces_the_source_error() {
             current_table: None,
             recent_queries: Vec::new(),
             context_tables: Vec::new(),
+            database_tools_allowed: true,
+            cancel_token: None,
         },
     )
     .await
@@ -1063,6 +1141,8 @@ async fn generate_unregisters_cancel_entry_after_tool_loop() {
             current_table: None,
             recent_queries: Vec::new(),
             context_tables: Vec::new(),
+            database_tools_allowed: true,
+            cancel_token: None,
         },
     )
     .await

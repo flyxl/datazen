@@ -12,6 +12,7 @@ import {
   closeExtraWindows,
   disconnectBackend,
   openQueryTab,
+  switchToNewWindow,
   executeSQL,
   waitForSchemaTreeLoaded,
   setSafeMode,
@@ -410,6 +411,54 @@ describe('导航树上下文菜单 (Navigator Context Menu)', () => {
       });
       expect(afterCount).toBe(beforeCount);
     });
+  });
+
+  it('迁移工具子窗保留导航树数据库和 Schema 的源范围', async () => {
+    const profiles =
+      await invokeBackend<Array<{ id: string; database?: string }>>('get_connections');
+    const database = profiles.find(({ id }) => id === SEEDED_CONN_ID)?.database;
+    if (!database) throw new Error('The isolated PostgreSQL profile must name a database');
+
+    const dbRow = `[data-tree-node="db"][data-db-name="${database}"]`;
+    await $(dbRow).waitForExist({ timeout: 10000 });
+    const schemaRow = '[data-tree-node="schema"][data-schema-name="public"]';
+    if (!(await $(schemaRow).isExisting())) await expandDb(database);
+    await $(schemaRow).waitForExist({ timeout: 10000 });
+
+    for (const [menuId, windowKind] of [
+      ['data-transfer', 'data-transfer'],
+      ['compare-schema', 'schema-diff'],
+      ['compare-data', 'data-sync'],
+    ] as const) {
+      for (const [row, schema] of [
+        [dbRow, null],
+        [schemaRow, 'public'],
+      ] as const) {
+        try {
+          await rightClick(row);
+          await $(`[data-testid="web-context-item-${menuId}"]`).click();
+          await switchToNewWindow(mainWindow);
+          await browser.waitUntil(
+            () => browser.execute(() => new URLSearchParams(location.search).has('window')),
+            { timeout: 10000, timeoutMsg: `The ${windowKind} child did not finish navigation` },
+          );
+          const prefill = await browser.execute(() => {
+            const params = new URLSearchParams(window.location.search);
+            return ['window', 'sourceId', 'sourceDatabase', 'sourceSchema', 'targetId'].map((key) =>
+              params.get(key),
+            );
+          });
+          expect(prefill).toEqual([windowKind, SEEDED_CONN_ID, database, schema, null]);
+        } finally {
+          await closeExtraWindows(mainWindow);
+          await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
+            timeout: 5000,
+            timeoutMsg: `The ${windowKind} child did not close`,
+          });
+          await browser.switchToWindow(mainWindow);
+        }
+      }
+    }
   });
 
   // ── Database Context Menu ────────────────────────────────────────

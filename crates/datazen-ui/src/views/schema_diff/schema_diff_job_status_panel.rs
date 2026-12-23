@@ -55,7 +55,9 @@ type CancelFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 type VerifyFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 
 /// React `STATE_KEYS` + the unknown fallback.
-fn state_key(state: &crate::views::data_transfer::data_transfer_attached_jobs::JobState) -> &'static str {
+fn state_key(
+    state: &crate::views::data_transfer::data_transfer_attached_jobs::JobState,
+) -> &'static str {
     use crate::views::data_transfer::data_transfer_attached_jobs::JobState;
     match state {
         JobState::Queued => "schemaDiff.jobQueued",
@@ -87,8 +89,9 @@ fn recovery_details<'a>(
     let latest_pending = latest_apply_job
         .map(|job| job.pending_verification_reason.is_some())
         .unwrap_or(false);
-    let latest_not_executed =
-        latest_apply_recovery.map(|r| r.verdict == JobRecoveryVerdictVm::NotExecuted).unwrap_or(false);
+    let latest_not_executed = latest_apply_recovery
+        .map(|r| r.verdict == JobRecoveryVerdictVm::NotExecuted)
+        .unwrap_or(false);
     let latest_manual = latest_apply_recovery
         .map(|r| r.verdict == JobRecoveryVerdictVm::RequireManualReview)
         .unwrap_or(false);
@@ -192,7 +195,9 @@ impl<'a, S: 'static> SchemaDiffJobStatusPanel<'a, S> {
                 .font(type_xs_medium())
                 .color(k.c.text_base),
             );
-            if let Some(stage) = view.and_then(|view| view.stage.as_deref()).filter(|s| !s.is_empty())
+            if let Some(stage) = view
+                .and_then(|view| view.stage.as_deref())
+                .filter(|s| !s.is_empty())
             {
                 line = line.child(
                     text(stage.to_owned())
@@ -223,7 +228,7 @@ impl<'a, S: 'static> SchemaDiffJobStatusPanel<'a, S> {
                     );
                 }
                 let mut cancel = Button::new(t("schemaDiff.requestCancel").to_owned())
-                    .variant(ButtonVariant::Neutral) // React variant="secondary"
+                    .variant(ButtonVariant::Outline) // React variant="secondary"
                     .control_size(ControlSize::Small);
                 if let Some(on_cancel) = &self.on_cancel {
                     let on_cancel = Rc::clone(on_cancel);
@@ -289,8 +294,9 @@ impl<'a, S: 'static> SchemaDiffJobStatusPanel<'a, S> {
             .map(|view| view.pending_verification_reason.is_some())
             .unwrap_or(false);
         if !not_executed && pending_verification {
-            let has_recovery_targets =
-                recovery_details.map(|details| !details.recovery_targets.is_empty()).unwrap_or(false);
+            let has_recovery_targets = recovery_details
+                .map(|details| !details.recovery_targets.is_empty())
+                .unwrap_or(false);
             let mut pending = row()
                 .key("schema-diff-job-status-recovery-pending")
                 .w_full()
@@ -303,16 +309,16 @@ impl<'a, S: 'static> SchemaDiffJobStatusPanel<'a, S> {
                         .color(k.c.warning.fg),
                 );
             if has_recovery_targets && recovery_view.is_some() {
-                let job_id = recovery_view.map(|view| view.job_id.clone()).unwrap_or_default();
+                let job_id = recovery_view
+                    .map(|view| view.job_id.clone())
+                    .unwrap_or_default();
                 let disabled = !self.target_ready || self.verifying;
-                let mut verify = Button::new(
-                    if self.verifying {
-                        t("schemaDiff.verifyingRecovery").to_owned()
-                    } else {
-                        t("schemaDiff.verifyRecovery").to_owned()
-                    },
-                )
-                .variant(ButtonVariant::Neutral)
+                let mut verify = Button::new(if self.verifying {
+                    t("schemaDiff.verifyingRecovery").to_owned()
+                } else {
+                    t("schemaDiff.verifyRecovery").to_owned()
+                })
+                .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
                 .disabled(disabled);
                 if !disabled {
@@ -342,7 +348,11 @@ impl<'a, S: 'static> SchemaDiffJobStatusPanel<'a, S> {
                 "targetStateChangedManualReview" => "schemaDiff.recoveryChanged",
                 _ => "schemaDiff.recoveryManualReview",
             };
-            section = section.child(amber_note("schema-diff-job-status-manual-review", key, dark));
+            section = section.child(amber_note(
+                "schema-diff-job-status-manual-review",
+                key,
+                dark,
+            ));
         }
 
         // --- The last apply's report. ---
@@ -377,16 +387,15 @@ impl<'a, S: 'static> SchemaDiffJobStatusPanel<'a, S> {
                         .key("schema-diff-job-status-last-counts")
                         .color(k.c.text_muted),
                     );
-                if let Some(reason_code) =
-                    latest.recovery.as_ref().and_then(|r| r.reason_code.as_deref())
+                if let Some(reason_code) = latest
+                    .recovery
+                    .as_ref()
+                    .and_then(|r| r.reason_code.as_deref())
                 {
                     report = report.child(
-                        text(
-                            t("schemaDiff.recoveryCode")
-                                .replace("{code}", reason_code),
-                        )
-                        .key("schema-diff-job-status-recovery-code")
-                        .color(k.c.warning.fg),
+                        text(t("schemaDiff.recoveryCode").replace("{code}", reason_code))
+                            .key("schema-diff-job-status-recovery-code")
+                            .color(k.c.warning.fg),
                     );
                 }
                 section = section.child(report);

@@ -31,16 +31,31 @@ fn row_click_routes_inside_cell_to_detail_only() {
     );
     assert_eq!(
         row_click_action(3, false, modifiers),
-        RowClickAction::SelectRow { index: 3, modifiers }
+        RowClickAction::SelectRow {
+            index: 3,
+            modifiers
+        }
     );
     assert!(modifiers.multi && modifiers.range);
-    assert_eq!(modifiers_from_flags(false, true), RowModifiers { multi: false, range: true });
+    assert_eq!(
+        modifiers_from_flags(false, true),
+        RowModifiers {
+            multi: false,
+            range: true
+        }
+    );
 }
 
 #[test]
 fn row_keyboard_activation_is_disabled_by_cell_selection() {
-    assert_eq!(row_key_down_action(false, "Enter", 2), RowKeyAction::SelectRow { index: 2 });
-    assert_eq!(row_key_down_action(false, " ", 2), RowKeyAction::SelectRow { index: 2 });
+    assert_eq!(
+        row_key_down_action(false, "Enter", 2),
+        RowKeyAction::SelectRow { index: 2 }
+    );
+    assert_eq!(
+        row_key_down_action(false, " ", 2),
+        RowKeyAction::SelectRow { index: 2 }
+    );
     assert_eq!(row_key_down_action(false, "a", 2), RowKeyAction::None);
     assert_eq!(row_key_down_action(true, "Enter", 2), RowKeyAction::None);
 }
@@ -51,20 +66,32 @@ fn row_double_click_targets_the_first_column_and_gutter_prefers_its_handler() {
     assert_eq!(row_double_click_action(&names), Some("id"));
     assert_eq!(row_double_click_action(&[]), None);
 
-    let modifiers = RowModifiers { multi: true, range: false };
+    let modifiers = RowModifiers {
+        multi: true,
+        range: false,
+    };
     assert_eq!(
         gutter_click_action(4, modifiers, true),
-        GutterClickAction::Gutter { index: 4, modifiers }
+        GutterClickAction::Gutter {
+            index: 4,
+            modifiers
+        }
     );
     assert_eq!(
         gutter_click_action(4, modifiers, false),
-        GutterClickAction::Row { index: 4, modifiers }
+        GutterClickAction::Row {
+            index: 4,
+            modifiers
+        }
     );
 }
 
 #[test]
 fn display_rows_include_one_placeholder_per_draft() {
-    assert_eq!(display_rows(2, 0), vec![DisplayRow::Real(0), DisplayRow::Real(1)]);
+    assert_eq!(
+        display_rows(2, 0),
+        vec![DisplayRow::Real(0), DisplayRow::Real(1)]
+    );
     assert_eq!(
         display_rows(2, 2),
         vec![
@@ -82,11 +109,22 @@ fn display_rows_include_one_placeholder_per_draft() {
 fn virtual_table_windows_with_overscan_and_reports_total_height() {
     let result = virtual_table(100, 20, 200, 60);
     assert_eq!(result.total_height, 2000);
-    assert_eq!(result.virtual_rows.first().map(|row| row.index), Some(0), "10 - 12 clamps to 0");
-    assert_eq!(result.virtual_rows.last().map(|row| row.index), Some(24), "13 + 12 = 25 (exclusive)");
+    assert_eq!(
+        result.virtual_rows.first().map(|row| row.index),
+        Some(0),
+        "10 - 12 clamps to 0"
+    );
+    assert_eq!(
+        result.virtual_rows.last().map(|row| row.index),
+        Some(24),
+        "13 + 12 = 25 (exclusive)"
+    );
     assert_eq!(result.virtual_rows.first().map(|row| row.start), Some(0));
     assert!(result.virtual_rows.iter().any(|row| row.index == 10));
-    assert_eq!(result.virtual_rows.first().map(|row| row.key.as_str()), Some("virtual-row-0"));
+    assert_eq!(
+        result.virtual_rows.first().map(|row| row.key.as_str()),
+        Some("virtual-row-0")
+    );
 }
 
 #[test]
@@ -109,7 +147,10 @@ fn editor_info_prefers_a_nonempty_provided_map() {
     let fallback = build_column_editor_info_from_defs(&columns, None);
     assert_eq!(fallback["id"].cell_type, "number");
     assert!(fallback["id"].integer_only);
-    assert!(fallback["name"].nullable, "a missing nullable defaults to true");
+    assert!(
+        fallback["name"].nullable,
+        "a missing nullable defaults to true"
+    );
 
     let provided = BTreeMap::from([(
         "id".to_owned(),
@@ -123,7 +164,11 @@ fn editor_info_prefers_a_nonempty_provided_map() {
     let chosen = editor_info(Some(&provided), &columns, None);
     assert_eq!(chosen, provided);
     let empty = BTreeMap::new();
-    assert_eq!(editor_info(Some(&empty), &columns, None), fallback, "an empty map falls back");
+    assert_eq!(
+        editor_info(Some(&empty), &columns, None),
+        fallback,
+        "an empty map falls back"
+    );
     assert_eq!(editor_info(None, &columns, None), fallback);
 }
 
@@ -135,7 +180,10 @@ fn cell_type_resolution_honors_hints_and_integer_detection() {
     assert_eq!(resolve_cell_type(Some("jsonb"), None), "json");
     assert_eq!(resolve_cell_type(Some("timestamp"), None), "datetime");
     assert!(is_integer_cell_type(Some("bigint"), None));
-    assert!(!is_integer_cell_type(Some("numeric"), None), "numeric is not an integer type");
+    assert!(
+        !is_integer_cell_type(Some("numeric"), None),
+        "numeric is not an integer type"
+    );
     assert!(!is_integer_cell_type(Some("text"), None));
 
     let hints = CellTypeHintsData {
@@ -144,7 +192,10 @@ fn cell_type_resolution_honors_hints_and_integer_detection() {
     };
     assert_eq!(resolve_cell_type(Some("MyType"), Some(&hints)), "number");
     assert_eq!(resolve_cell_type(Some("status"), Some(&hints)), "enum");
-    assert!(!is_integer_cell_type(Some("mytype"), Some(&hints)), "override is number, not integer");
+    assert!(
+        !is_integer_cell_type(Some("mytype"), Some(&hints)),
+        "override is number, not integer"
+    );
 }
 
 fn group(local: &[&str]) -> FkGroupAffordanceData {
@@ -163,18 +214,44 @@ fn foreign_key_navigation_requires_every_member_and_the_first_visible_column() {
     let visible = vec!["name".to_owned(), "customer_id".to_owned()];
     let mut row = BTreeMap::new();
     row.insert("customer_id".to_owned(), Some(json!(5)));
-    assert!(is_fk_cell_navigable("customer_id", &row, &index, &visible, false));
-    assert!(!is_fk_cell_navigable("customer_id", &row, &index, &visible, true), "editing disables the arrow");
-    assert!(!is_fk_cell_navigable("missing", &row, &index, &visible, false));
+    assert!(is_fk_cell_navigable(
+        "customer_id",
+        &row,
+        &index,
+        &visible,
+        false
+    ));
+    assert!(
+        !is_fk_cell_navigable("customer_id", &row, &index, &visible, true),
+        "editing disables the arrow"
+    );
+    assert!(!is_fk_cell_navigable(
+        "missing", &row, &index, &visible, false
+    ));
 
     row.insert("customer_id".to_owned(), Some(Value::Null));
-    assert!(!is_fk_cell_navigable("customer_id", &row, &index, &visible, false));
+    assert!(!is_fk_cell_navigable(
+        "customer_id",
+        &row,
+        &index,
+        &visible,
+        false
+    ));
     row.insert("customer_id".to_owned(), None);
-    assert!(!is_fk_cell_navigable("customer_id", &row, &index, &visible, false));
+    assert!(!is_fk_cell_navigable(
+        "customer_id",
+        &row,
+        &index,
+        &visible,
+        false
+    ));
 
     row.insert("customer_id".to_owned(), Some(json!(5)));
     let hidden_member = vec!["name".to_owned()];
-    assert!(!is_fk_cell_navigable("customer_id", &row, &index, &hidden_member, false), "no visible member means no arrow");
+    assert!(
+        !is_fk_cell_navigable("customer_id", &row, &index, &hidden_member, false),
+        "no visible member means no arrow"
+    );
 }
 
 #[test]
@@ -200,14 +277,20 @@ fn foreign_key_navigable_by_row_uses_full_records_and_hides_missing_members() {
     let navigable = fk_navigable_by_row(&config);
     let row0 = navigable.get(&0).expect("one row");
     assert!(row0.contains("a"));
-    assert!(!row0.contains("b"), "the arrow lands on the first visible member");
+    assert!(
+        !row0.contains("b"),
+        "the arrow lands on the first visible member"
+    );
 
     let mut without_full = config.clone();
     if let Some(fk) = without_full.foreign_keys.as_mut() {
         fk.rows.clear();
     }
     let navigable = fk_navigable_by_row(&without_full);
-    assert!(navigable.get(&0).is_some_and(|set| set.contains("a")), "positional rows are a fallback");
+    assert!(
+        navigable.get(&0).is_some_and(|set| set.contains("a")),
+        "positional rows are a fallback"
+    );
 }
 
 #[test]
@@ -223,25 +306,41 @@ fn error_columns_group_by_row_and_skip_malformed_keys() {
     ]);
     let grouped = error_columns_by_row(&errors);
     assert_eq!(grouped.len(), 2);
-    assert_eq!(grouped[&0], BTreeSet::from(["id".to_owned(), "name".to_owned()]));
+    assert_eq!(
+        grouped[&0],
+        BTreeSet::from(["id".to_owned(), "name".to_owned()])
+    );
     assert_eq!(grouped[&2], BTreeSet::from(["email".to_owned()]));
 }
 
 #[test]
 fn dirty_text_helpers_cover_null_empty_json_and_expressions() {
     assert_eq!(format_dirty_value(None), "t:tableData.dirtyValueNull");
-    assert_eq!(format_dirty_value(Some(&Value::Null)), "t:tableData.dirtyValueNull");
-    assert_eq!(format_dirty_value(Some(&json!(""))), "t:tableData.dirtyValueEmpty");
+    assert_eq!(
+        format_dirty_value(Some(&Value::Null)),
+        "t:tableData.dirtyValueNull"
+    );
+    assert_eq!(
+        format_dirty_value(Some(&json!(""))),
+        "t:tableData.dirtyValueEmpty"
+    );
     assert_eq!(format_dirty_value(Some(&json!({"a": 1}))), "{\"a\":1}");
     assert_eq!(format_dirty_value(Some(&json!(7))), "7");
-    assert_eq!(format_dirty_expression(), "t:tableData.dirtyValueExpression");
+    assert_eq!(
+        format_dirty_expression(),
+        "t:tableData.dirtyValueExpression"
+    );
 
     assert_eq!(
         dirty_cell_tooltip(Some(&json!("a")), Some(&json!("b")), None),
         "a \u{2192} b"
     );
     assert_eq!(
-        dirty_cell_tooltip(Some(&json!("a")), Some(&json!("placeholder")), Some("currentTimestamp")),
+        dirty_cell_tooltip(
+            Some(&json!("a")),
+            Some(&json!("placeholder")),
+            Some("currentTimestamp")
+        ),
         format!("a \u{2192} {}", format_dirty_expression())
     );
     let label = dirty_cell_aria_label(Some(&json!("a")), Some(&json!("b")), None);

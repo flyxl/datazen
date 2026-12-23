@@ -317,10 +317,7 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
         self
     }
 
-    pub fn on_toggle_open(
-        mut self,
-        f: impl Fn(&mut S, HistoryFilterOpen) + 'static,
-    ) -> Self {
+    pub fn on_toggle_open(mut self, f: impl Fn(&mut S, HistoryFilterOpen) + 'static) -> Self {
         self.on_toggle_open = Some(Box::new(f));
         self
     }
@@ -637,11 +634,7 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
             if let Some(on_reset) = self.on_reset {
                 reset = reset.on_press(move |s: &mut S| on_reset(s));
             }
-            bar = bar.child(
-                reset
-                    .build(&k)
-                    .key("history-filter-bar-reset-filters"),
-            );
+            bar = bar.child(reset.build(&k).key("history-filter-bar-reset-filters"));
         }
 
         // outer container with bottom border like React (border-b border-edge pb-3)

@@ -44,7 +44,7 @@ pub const SCHEMA_DIFF_LIMITATION_KEYS: [&str; 6] = [
     "schemaDiff.limitations.noMcpDeploy",
 ];
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
     use super::*;
 
@@ -73,9 +73,15 @@ pub mod tests {
     fn every_key_is_a_unique_limitations_key() {
         assert_eq!(SCHEMA_DIFF_LIMITATION_KEYS.len(), 6);
         for key in SCHEMA_DIFF_LIMITATION_KEYS {
-            assert!(key.starts_with("schemaDiff.limitations."), "{key} is not a limitations key");
+            assert!(
+                key.starts_with("schemaDiff.limitations."),
+                "{key} is not a limitations key"
+            );
             assert_eq!(
-                SCHEMA_DIFF_LIMITATION_KEYS.iter().filter(|k| **k == key).count(),
+                SCHEMA_DIFF_LIMITATION_KEYS
+                    .iter()
+                    .filter(|k| **k == key)
+                    .count(),
                 1,
                 "duplicate key {key}"
             );

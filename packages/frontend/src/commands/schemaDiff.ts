@@ -55,6 +55,10 @@ export interface SchemaDiffConfigJson {
   version: 2;
   sourceConnectionId: string;
   targetConnectionId: string;
+  sourceDatabase?: string;
+  sourceSchema?: string;
+  targetDatabase?: string;
+  targetSchema?: string;
   tables: string[];
   targetOnlyTables?: string[];
   /** Optional to keep v2 configs exported before unified object selection compatible. */

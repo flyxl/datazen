@@ -42,7 +42,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
+use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -97,8 +97,10 @@ pub struct DataSyncResultStep<S: 'static> {
     stats: CompareSummaryStats,
     explain_loading: bool,
     on_copy_report: Option<Rc<dyn Fn(&mut S)>>,
+    on_copy_report_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_explain_diff: Option<Rc<dyn Fn(&mut S)>>,
     on_re_compare: Option<Rc<dyn Fn(&mut S)>>,
+    on_re_compare_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
 }
 
 impl<S: 'static> DataSyncResultStep<S> {
@@ -111,14 +113,23 @@ impl<S: 'static> DataSyncResultStep<S> {
             stats,
             explain_loading: false,
             on_copy_report: None,
+            on_copy_report_tx: None,
             on_explain_diff: None,
             on_re_compare: None,
+            on_re_compare_tx: None,
         }
     }
 
     /// `onCopyReport` — passed to the compare summary.
     pub fn on_copy_report(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_copy_report = Some(Rc::new(f));
+        self
+    }
+
+    /// `onCopyReport` for native hosts that need the event transaction to
+    /// write the clipboard.
+    pub fn on_copy_report_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.on_copy_report_tx = Some(Rc::new(f));
         self
     }
 
@@ -140,6 +151,13 @@ impl<S: 'static> DataSyncResultStep<S> {
         self
     }
 
+    /// `onReCompare` for native hosts that need to restore focus after the
+    /// wizard step changes.
+    pub fn on_re_compare_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.on_re_compare_tx = Some(Rc::new(f));
+        self
+    }
+
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let outcome = self
@@ -150,11 +168,11 @@ impl<S: 'static> DataSyncResultStep<S> {
         let is_unknown = outcome == DataSyncExecutionOutcome::Unknown;
         let is_partial = outcome == DataSyncExecutionOutcome::PartiallyApplied;
         let was_rolled_back = outcome == DataSyncExecutionOutcome::RolledBack;
-        // The amber verdict for the non-clean outcomes, green otherwise.
+        // The amber verdict for non-clean outcomes, success color otherwise.
         let verdict_color = if is_unknown || was_rolled_back || is_partial {
             k.c.warning.fg
         } else {
-            k.c.text_accent
+            k.c.success.fg
         };
 
         let mut verdict = row()
@@ -198,19 +216,46 @@ impl<S: 'static> DataSyncResultStep<S> {
                     .color(k.c.warning.fg),
             );
         }
-        if let Some(callback) = self.on_re_compare.clone() {
+        if let Some(callback) = self.on_re_compare_tx.clone() {
+            let label = t("sync.reCompare");
             verdict = verdict.child(
-                Button::new(t("sync.reCompare"))
+                Button::new(label.clone())
+                    .label_with(move |_, ink| {
+                        text(label)
+                            .font(TextStyle::new(12.0, 600.0).lh(16.0))
+                            .color(ink)
+                    })
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx))
+                    .build(&k)
+                    .key("data-sync-re-compare")
+                    .h(28.0)
+                    .radius(9.0),
+            );
+        } else if let Some(callback) = self.on_re_compare.clone() {
+            let label = t("sync.reCompare");
+            verdict = verdict.child(
+                Button::new(label.clone())
+                    .label_with(move |_, ink| {
+                        text(label)
+                            .font(TextStyle::new(12.0, 600.0).lh(16.0))
+                            .color(ink)
+                    })
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
                     .on_press(move |s: &mut S| callback(s))
                     .build(&k)
-                    .key("data-sync-re-compare"),
+                    .key("data-sync-re-compare")
+                    .h(28.0)
+                    .radius(9.0),
             );
         }
 
         let mut summary = CompareSummary::<S>::new(self.stats);
-        if let Some(callback) = self.on_copy_report.clone() {
+        if let Some(callback) = self.on_copy_report_tx.clone() {
+            summary = summary.on_copy_report_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx));
+        } else if let Some(callback) = self.on_copy_report.clone() {
             summary = summary.on_copy_report(move |s| callback(s));
         }
         if let Some(callback) = self.on_explain_diff.clone() {
@@ -222,11 +267,11 @@ impl<S: 'static> DataSyncResultStep<S> {
             .key("data-sync-result")
             .w_full()
             .gap(16.0)
-            .radius(4.0)
+            .radius(8.0)
             .border(1.0, k.c.border_base)
             .fill(k.c.surface_weak)
-            .px(24.0)
-            .py(24.0)
+            .px(25.0)
+            .py(25.0)
             .child(verdict)
             .child(summary.build(dark))
     }

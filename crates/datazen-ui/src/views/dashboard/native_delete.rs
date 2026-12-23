@@ -2,7 +2,7 @@
 
 use datazen_ui_api::native_dashboard_delete::{Error, Review, Target, Widget};
 use datazen_ui_api::{NativeDashboardBoard, NativeDashboardWidgetIdentity};
-use rune::{El, TextStyle, Tx, icon, row, text};
+use rune::{icon, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     state_def::AppState,
     types::Section,
     ui::{
-        dialog::{Dialog, focused_enter},
+        dialog::{focused_enter, Dialog},
         kit::{kit, solid_danger},
     },
 };
@@ -49,7 +49,10 @@ impl AppState {
         if self.active != Section::Dashboards
             || self.native_dashboard_selection.widget_edit.is_open()
             || self.native_dashboard_selection.deletion.prompt.is_some()
-            || self.native_dashboard_selection.rename.owns(&target.board.id)
+            || self
+                .native_dashboard_selection
+                .rename
+                .owns(&target.board.id)
         {
             return;
         }

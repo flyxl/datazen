@@ -138,13 +138,13 @@ use super::super::chart_canvas::{
 use super::super::log_scale_tooltip::{
     chart_payload, format_entry, LogScaleTooltip, LogScaleTooltipEntry,
 };
+/// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
+/// re-exported so the bar engine's callers wire it through this module.
+pub use super::area_chart_renderer::FormatSeams;
 use super::area_chart_renderer::{
     compute_log_scale_hint, js_string, lean_y_domain, map_to_log_scale, series_palette, to_number,
     LogScaleHint, XTick, YTick,
 };
-/// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
-/// re-exported so the bar engine's callers wire it through this module.
-pub use super::area_chart_renderer::FormatSeams;
 use crate::ui::kit::kit;
 use rune_kit::Kit;
 
@@ -309,7 +309,11 @@ pub fn bar_chart_plan(
     let k = kit(dark);
     let palette = series_palette(k);
     let series_count = y_axes.len();
-    let band = if row_count > 0 { 1.0 / row_count as f32 } else { 0.0 };
+    let band = if row_count > 0 {
+        1.0 / row_count as f32
+    } else {
+        0.0
+    };
     // recharts' barCategoryGap '10%': the category's content is the centred
     // 90% of its band; the series split it into equal slots.
     let content = band * (1.0 - BAR_CATEGORY_GAP);
@@ -448,8 +452,20 @@ fn grid_shape(plan: &BarChartPlan, k: &Kit, show_grid: bool) -> Shape {
 fn axes_shape(k: &Kit) -> Shape {
     Shape::new()
         .view_box(1.0, 1.0)
-        .line([0.0, 0.0], [0.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
-        .line([0.0, 1.0], [1.0, 1.0], AXIS_LINE_W, LineCap::Butt, k.c.border_base)
+        .line(
+            [0.0, 0.0],
+            [0.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
+        .line(
+            [0.0, 1.0],
+            [1.0, 1.0],
+            AXIS_LINE_W,
+            LineCap::Butt,
+            k.c.border_base,
+        )
 }
 
 /// One series' bars: a rectangle fill per drawable row, in the series colour
@@ -537,13 +553,7 @@ fn plain_tooltip_box(entries: &[LogScaleTooltipEntry], k: &Kit) -> El {
 }
 
 /// The tooltip element, anchored at the hovered band's top-left.
-fn tooltip_el(
-    plan: &BarChartPlan,
-    index: usize,
-    seams: &FormatSeams,
-    dark: bool,
-    k: &Kit,
-) -> El {
+fn tooltip_el(plan: &BarChartPlan, index: usize, seams: &FormatSeams, dark: bool, k: &Kit) -> El {
     let entries = tooltip_entries(plan, index, seams);
     let body = if plan.log_hint.use_log {
         LogScaleTooltip::new(&entries).build(dark)
@@ -695,11 +705,7 @@ fn hit_cell<S: 'static>(
 /// stay aligned with their bars (the slots are fractions of the parent, but
 /// the group is what centres).
 fn values_overlay(plan: &BarChartPlan, k: &Kit) -> El {
-    let mut overlay = row()
-        .key(VALUES_KEY)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full();
+    let mut overlay = row().key(VALUES_KEY).absolute(0.0, 0.0).w_full().h_full();
     if plan.row_count == 0 || plan.series.is_empty() {
         return overlay;
     }
@@ -806,7 +812,7 @@ fn build_el<S: 'static>(
         .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 clear_state.borrow_mut().hovered = None; // the pointer left the chart
-                // recharts' tooltip has no exit animation: it unmounts at once.
+                                                         // recharts' tooltip has no exit animation: it unmounts at once.
                 tx.instant();
             }
         });
@@ -869,11 +875,7 @@ fn build_el<S: 'static>(
 /// The legend row: one pressable entry per series (recharts' default entry —
 /// a colour swatch and the series name; the name dims to 0.35 when hidden,
 /// React's formatter span).
-fn legend_row<S: 'static>(
-    plan: &BarChartPlan,
-    k: &Kit,
-    state: &Rc<RefCell<EngineState>>,
-) -> El {
+fn legend_row<S: 'static>(plan: &BarChartPlan, k: &Kit, state: &Rc<RefCell<EngineState>>) -> El {
     let mut bar = row()
         .key(LEGEND_KEY)
         .h(LEGEND_H)

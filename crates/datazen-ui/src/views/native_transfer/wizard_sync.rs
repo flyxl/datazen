@@ -7,7 +7,7 @@ pub(super) use dialogs::mount_dialogs;
 
 use datazen_ui_api::native_data_sync::Operation;
 use datazen_ui_api::native_migration_profiles::{SyncConflictPolicy, SyncOptions};
-use rune::{El, TextStyle, Tx, col, row, text, tok::Family};
+use rune::{col, row, text, tok::Family, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
@@ -134,9 +134,14 @@ fn execute(state: &mut AppState, _: &mut Tx) {
 pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
     let native = &state.native_transfer;
     let form = &native.formal_sync;
-    let read_only = native.target.catalog.as_ref().is_some_and(|target| target.read_only);
+    let read_only = native
+        .target
+        .catalog
+        .as_ref()
+        .is_some_and(|target| target.read_only);
     let c = colors(dark);
-    let apply = !read_only && !form.busy()
+    let apply = !read_only
+        && !form.busy()
         && form
             .preview
             .as_ref()
@@ -152,7 +157,11 @@ pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
         .child(label(count("sync.selectedRows", form.selected.len()), dark))
         .children(if read_only {
             Some(label(t("sync.targetReadOnly"), dark).color(c.warning))
-        } else if form.preview.as_ref().is_some_and(|review| review.deletes > 0) {
+        } else if form
+            .preview
+            .as_ref()
+            .is_some_and(|review| review.deletes > 0)
+        {
             Some(label(t("sync.deleteWillApply"), dark).color(c.danger))
         } else {
             None
@@ -190,6 +199,8 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
             label(
                 t(if form.cancel_requested {
                     "sync.cancellingExecution"
+                } else if form.recomparing() {
+                    "sync.recomparing"
                 } else if form.applying() {
                     "sync.executing"
                 } else {
@@ -262,7 +273,7 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
         let scroll = col()
             .key("data-sync-sql-preview-scroll")
             .w_full()
-            .h((height - 342.0).max(104.0))
+            .h((height - 376.0).max(104.0))
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             })
@@ -314,76 +325,139 @@ fn copy_preview_sql(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-pub(super) fn result(state: &AppState, dark: bool) -> El {
-    let c = colors(dark);
-    let mut panel = col()
-        .gap(12.0)
-        .w_full()
-        .key("data-sync-execution-result");
-    if let Some(result) = &state.native_transfer.formal_sync.result {
-        let key = result_label(result.outcome);
-        let ink = match result.outcome {
-            DataSyncExecutionOutcome::Committed => c.success,
-            DataSyncExecutionOutcome::PartiallyApplied | DataSyncExecutionOutcome::RolledBack => {
-                c.warning
-            }
-            DataSyncExecutionOutcome::Unknown | DataSyncExecutionOutcome::NotStarted => c.danger,
-        };
-        let verdict = row()
-            .center_y()
-            .justify_between()
-            .flex_wrap()
-            .gap(8.0)
-            .child(label(t(key), dark).color(ink).role("status"))
-            .child(nav_button(
-                "data-sync-recompare",
-                t("sync.reCompare"),
-                None,
-                false,
-                dark,
-                Some(|s, tx| {
-                    s.native_transfer.step = crate::native_transfer_state::MigrationStep::Objects;
-                    s.reset_formal_sync();
-                    tx.focus("native-sync-compare", true);
-                }),
-            ));
-        panel = panel
-            .child(verdict)
-            .children(result.message.as_deref().map(|detail| label(detail, dark)))
-            .child(
-                card(dark).child(
-                    row()
-                        .gap(12.0)
-                        .center_y()
-                        .flex_wrap()
-                        .child(
-                            label(t("sync.compareSummaryTitle").to_uppercase(), dark).color(c.fg),
-                        )
-                        .child(
-                            label(count("sync.summaryInserts", result.inserted), dark)
-                                .color(c.success),
-                        )
-                        .child(
-                            label(count("sync.summaryUpdates", result.updated), dark)
-                                .color(c.accent),
-                        )
-                        .child(
-                            label(count("sync.summaryDeletes", result.deleted), dark)
-                                .color(c.danger),
-                        )
-                        .child(nav_button(
-                            "data-sync-copy-result",
-                            t("sync.copyReport"),
-                            None,
-                            false,
-                            dark,
-                            Some(copy_result),
-                        ))
-                        .child(explanation::button(state, dark)),
-                ),
-            );
+pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
+    use crate::views::{
+        data_sync::{
+            DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DurableJobView,
+        },
+        JobCounter, JobProgress, JobState,
+    };
+    let native = &state.native_transfer;
+    if native.tool != super::NativeTool::SyncPreview {
+        return None;
     }
-    panel
+    let form = &native.formal_sync;
+    if native.sync_jobs.is_empty() && native.sync_jobs_error.is_none() && form.active_job.is_none()
+    {
+        return None;
+    }
+    let durable_jobs = form
+        .active_job
+        .iter()
+        .filter(|job| job.state.is_active())
+        .chain(&native.sync_jobs)
+        .filter_map(|receipt| {
+            Some(DataSyncJobDetailsVm {
+                job: DurableJobView {
+                    job_id: receipt.id.clone(),
+                    kind: receipt.kind.clone(),
+                    state: JobState::from_str(receipt.state.as_str())?,
+                    cancel_requested: receipt.cancel_requested,
+                    progress: JobProgress {
+                        committed: Some(JobCounter::Text(receipt.committed.to_string())),
+                        ..Default::default()
+                    },
+                },
+                recovery_verdict: None,
+                domain_counters: Vec::new(),
+            })
+        })
+        .collect();
+    Some(
+        DataSyncJobStatusPanel::<AppState>::new(DataSyncJobStatusPanelVm {
+            durable_jobs,
+            hydration_error: native.sync_jobs_error.clone(),
+            cancelling_durable_job: form
+                .active_job
+                .as_ref()
+                .filter(|_| form.cancel_requested)
+                .map(|job| job.id.clone()),
+            ..Default::default()
+        })
+        .on_cancel_job_tx(|state, id, tx| {
+            if state
+                .native_transfer
+                .formal_sync
+                .active_job
+                .as_ref()
+                .is_some_and(|job| job.id == id)
+            {
+                if state.native_transfer.formal_sync.comparing() {
+                    state.cancel_formal_sync_comparison(tx);
+                } else {
+                    state.cancel_formal_sync_execution();
+                }
+            }
+        })
+        .build(dark),
+    )
+}
+
+pub(super) fn result(state: &AppState, dark: bool) -> El {
+    use crate::views::data_sync::{
+        data_sync_result_step::{
+            DataSyncExecutionOutcome as ResultOutcome, DataSyncExecutionResult, DataSyncResultStep,
+        },
+        mapping_view::CompareSummaryStats,
+    };
+    let result = state.native_transfer.formal_sync.result.as_ref();
+    let initially_incompatible = state
+        .native_transfer
+        .formal_sync
+        .comparison
+        .as_ref()
+        .map_or(&[][..], |comparison| comparison.incompatible.as_slice());
+    let stats = result.map_or_else(
+        || CompareSummaryStats {
+            incompatible: initially_incompatible.len(),
+            ..Default::default()
+        },
+        |result| result_summary_stats(result, initially_incompatible),
+    );
+    let execution = result.map(|result| {
+        let outcome = match result.outcome {
+            DataSyncExecutionOutcome::NotStarted => ResultOutcome::NotStarted,
+            DataSyncExecutionOutcome::Committed => ResultOutcome::Committed,
+            DataSyncExecutionOutcome::PartiallyApplied => ResultOutcome::PartiallyApplied,
+            DataSyncExecutionOutcome::RolledBack => ResultOutcome::RolledBack,
+            DataSyncExecutionOutcome::Unknown => ResultOutcome::Unknown,
+        };
+        let applied = usize::try_from(
+            result
+                .inserted
+                .saturating_add(result.updated)
+                .saturating_add(result.deleted),
+        )
+        .unwrap_or(usize::MAX);
+        let rollback_reason = (result.outcome == DataSyncExecutionOutcome::RolledBack
+            && result
+                .job
+                .as_ref()
+                .is_some_and(|job| job.state.as_str() == "cancelled"))
+        .then(|| "Data Sync apply job was cancelled.".to_owned());
+        DataSyncExecutionResult {
+            applied,
+            rolled_back: result.outcome == DataSyncExecutionOutcome::RolledBack,
+            rollback_reason,
+            affected_rows: Some(applied),
+            skipped: None,
+            outcome: Some(outcome),
+        }
+    });
+
+    row().w_full().justify_center().child(
+        DataSyncResultStep::<AppState>::new(execution, stats)
+            .explain_loading(state.native_transfer.sync_explanation.pending())
+            .on_copy_report_tx(copy_result)
+            .on_explain_diff(explanation::open)
+            .on_re_compare_tx(|state, tx| {
+                state.native_transfer.step = crate::native_transfer_state::MigrationStep::Objects;
+                state.reset_formal_sync();
+                tx.focus("native-sync-compare", true);
+            })
+            .build(dark)
+            .max_w(624.0),
+    )
 }
 
 fn result_label(outcome: DataSyncExecutionOutcome) -> &'static str {
@@ -399,16 +473,77 @@ fn result_label(outcome: DataSyncExecutionOutcome) -> &'static str {
 fn copy_result(state: &mut AppState, tx: &mut Tx) {
     if let Some(result) = &state.native_transfer.formal_sync.result {
         let key = result_label(result.outcome);
-        tx.copy(
-            [
-                t(key).to_owned(),
-                count("sync.summaryInserts", result.inserted),
-                count("sync.summaryUpdates", result.updated),
-                count("sync.summaryDeletes", result.deleted),
-            ]
-            .join("\n"),
-        );
+        let mut lines = vec![t(key).to_owned()];
+        let initially_incompatible = state
+            .native_transfer
+            .formal_sync
+            .comparison
+            .as_ref()
+            .map_or(&[][..], |comparison| comparison.incompatible.as_slice());
+        lines.extend(result_counts(result, initially_incompatible));
+        tx.copy(lines.join("\n"));
     }
+}
+
+fn result_counts(
+    result: &datazen_ui_api::native_data_sync::ApplyResult,
+    initially_incompatible: &[datazen_ui_api::native_data_sync::TablePair],
+) -> Vec<String> {
+    if result.remaining.is_none() {
+        let committed = result
+            .job
+            .as_ref()
+            .map_or(result.inserted + result.updated + result.deleted, |job| {
+                job.committed
+            });
+        return vec![format!(
+            "{}: {committed}",
+            t("migration.verdict.committedRows")
+        )];
+    }
+    let stats = result_summary_stats(result, initially_incompatible);
+    let mut counts = vec![
+        t("sync.compareSummaryTitle").to_uppercase(),
+        count("sync.summaryInserts", stats.inserts),
+        count("sync.summaryUpdates", stats.updates),
+        count("sync.summaryDeletes", stats.deletes),
+        count("sync.summaryUnchanged", stats.unchanged_tables),
+    ];
+    if stats.incompatible > 0 {
+        counts.push(count("sync.summaryIncompatible", stats.incompatible));
+    }
+    counts
+}
+
+fn result_summary_stats(
+    result: &datazen_ui_api::native_data_sync::ApplyResult,
+    initially_incompatible: &[datazen_ui_api::native_data_sync::TablePair],
+) -> crate::views::data_sync::mapping_view::CompareSummaryStats {
+    use crate::views::data_sync::mapping_view::CompareSummaryStats;
+
+    let mut incompatible = initially_incompatible.to_vec();
+    let Some(remaining) = &result.remaining else {
+        return CompareSummaryStats {
+            incompatible: incompatible.len(),
+            ..Default::default()
+        };
+    };
+    let mut stats = CompareSummaryStats::default();
+    for pair in &remaining.incompatible {
+        if !incompatible.contains(pair) {
+            incompatible.push(pair.clone());
+        }
+    }
+    stats.incompatible = incompatible.len();
+    for table in &remaining.tables {
+        stats.inserts += table.inserts;
+        stats.updates += table.updates;
+        stats.deletes += table.deletes;
+        if table.inserts == 0 && table.updates == 0 && table.deletes == 0 {
+            stats.unchanged_tables += 1;
+        }
+    }
+    stats
 }
 
 fn count(key: &str, value: impl ToString) -> String {

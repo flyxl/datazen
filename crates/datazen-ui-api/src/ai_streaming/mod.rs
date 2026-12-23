@@ -77,6 +77,8 @@
 //!   (test-only).
 
 mod adapter;
+#[cfg(test)]
+mod audit_tests;
 mod seams;
 #[cfg(test)]
 mod test_support;
@@ -84,12 +86,10 @@ mod test_support;
 mod tests;
 #[cfg(test)]
 mod wiring_tests;
-#[cfg(test)]
-mod audit_tests;
 
 pub use adapter::AiStreaming;
 pub use seams::{
-    AiCancelCommand, AiStoreView, AiTargetClaim, ApplyChunkGate, ApplyGateResult, CancelReceipt,
-    ChatSessionPersister, ExtractionSeams, ExtractQuestionsOutcome, Nl2sqlStreamingSlice,
-    SessionCancellerOps, StreamRegistryOps, StreamingClock, find_mcp_tool_name,
+    find_mcp_tool_name, AiCancelCommand, AiStoreView, AiTargetClaim, ApplyChunkGate,
+    ApplyGateResult, CancelReceipt, ChatSessionPersister, ExtractQuestionsOutcome, ExtractionSeams,
+    Nl2sqlStreamingSlice, SessionCancellerOps, StreamRegistryOps, StreamingClock,
 };

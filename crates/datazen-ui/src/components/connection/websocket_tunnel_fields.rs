@@ -24,7 +24,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit};
+use rune::{col, row, text, El, TextEdit};
 
 use crate::i18n::t;
 use crate::ui::field::TextField;
@@ -72,10 +72,7 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
         }
     }
 
-    pub fn mode_open(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut bool + 'static,
-    ) -> Self {
+    pub fn mode_open(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut bool + 'static) -> Self {
         self.mode_open = Some(Rc::new(f));
         self
     }
@@ -90,7 +87,7 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
         let value = self.value;
         let mut root = col().key(ROOT).w_full().gap(12.0);
 
-        root = root.child(field_block(
+        let url = field_block(
             "url",
             "newConn.wsUrl",
             "wss://relay.example.com/v1/tunnel",
@@ -99,7 +96,8 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
             false,
             true,
             dark,
-        ));
+        );
+        root = root.child(url);
 
         let labels = [t(WsMode::DatazenV1.label()), t(WsMode::RawBinary.label())];
         let values = [WsMode::DatazenV1.value(), WsMode::RawBinary.value()];
@@ -125,19 +123,14 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
             // Without a host accessor the select simply never opens, never panics.
             mode = mode.on_toggle(|_s: &mut S| {});
         }
-        root = root.child(
-            col()
-                .key("new-conn-ws-mode-block")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    Label::new("new-conn-ws-mode-label", t("newConn.wsMode"))
-                        .build(dark),
-                )
-                .child(mode.build(&k, layer)),
-        );
+        let mode = col()
+            .key("new-conn-ws-mode-block")
+            .w_full()
+            .gap(4.0)
+            .child(Label::new("new-conn-ws-mode-label", t("newConn.wsMode")).build(dark))
+            .child(mode.build(&k, layer).h(36.0));
 
-        root = root.child(field_block(
+        let timeout = field_block(
             "timeout",
             "newConn.wsTimeout",
             "30",
@@ -146,8 +139,16 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
             false,
             false,
             dark,
-        ));
-        root = root.child(field_block(
+        );
+        root = root.child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .child(col().grow(1.0).min_w(0.0).child(mode))
+                .child(col().grow(1.0).min_w(0.0).child(timeout)),
+        );
+
+        let token = field_block(
             "token",
             "newConn.wsAuthToken",
             "",
@@ -156,7 +157,8 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
             true,
             false,
             dark,
-        ));
+        );
+        root = root.child(token);
         root.child(
             text(t("newConn.wsHint"))
                 .key("new-conn-ws-hint")
@@ -180,7 +182,7 @@ fn field_block<S: 'static>(
     let k = kit(dark);
     let key = format!("new-conn-ws-{suffix}");
     let mut field = TextField::new(key.clone(), value)
-        .height(32.0)
+        .height(40.0)
         .pad_x(10.0)
         .radius(k.radius.sm)
         .fill(k.c.surface_base)
@@ -195,7 +197,11 @@ fn field_block<S: 'static>(
         .key(format!("{key}-block"))
         .w_full()
         .gap(4.0)
-        .child(Label::new(format!("{key}-label"), t(label_key)).required(required).build(dark))
+        .child(
+            Label::new(format!("{key}-label"), t(label_key))
+                .required(required)
+                .build(dark),
+        )
         .child(field.build(dark))
 }
 

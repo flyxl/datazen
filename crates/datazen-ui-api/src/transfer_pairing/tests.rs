@@ -29,7 +29,11 @@ fn the_same_sql_family_takes_the_direct_path() {
     assert!(result.supported);
     assert_eq!(result.family.as_deref(), Some("postgresql"));
     assert_eq!(result.reason, None);
-    assert!(is_transfer_target_supported("postgresql", "postgres", &no_meta));
+    assert!(is_transfer_target_supported(
+        "postgresql",
+        "postgres",
+        &no_meta
+    ));
 }
 
 #[test]
@@ -50,7 +54,11 @@ fn cross_category_pairs_are_refused_with_both_categories_in_the_reason() {
         result.reason.as_deref(),
         Some("Transfer between postgresql (sql) and redis (kv) is not supported")
     );
-    assert!(!is_transfer_target_supported("postgresql", "redis", &no_meta));
+    assert!(!is_transfer_target_supported(
+        "postgresql",
+        "redis",
+        &no_meta
+    ));
 }
 
 #[test]
@@ -131,5 +139,9 @@ fn crate_root_reexports_the_transfer_pairing_surface() {
     resolves::<crate::TransferPairingResult>();
     resolves::<crate::TransferRegistry<'static>>();
     assert_eq!(crate::TransferPath::Ir.as_str(), "ir");
-    assert!(crate::is_transfer_target_supported("postgresql", "mysql", &no_meta));
+    assert!(crate::is_transfer_target_supported(
+        "postgresql",
+        "mysql",
+        &no_meta
+    ));
 }

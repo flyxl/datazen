@@ -131,11 +131,10 @@ function expandMember(member: string): string[] {
 const CODE_PATTERN = /"grid\.[a-z]+\.[a-zA-Z]+/g;
 
 /**
- * Codes that are registered although nothing raises them yet.
+ * Codes raised by the React browser but not by any Rust producer.
  *
- * Each entry is a decision, not a leftover: the front end branches on the
- * code, the back end does not raise it. When the producer lands, the entry
- * has to leave this list — the test below fails until it does.
+ * Each entry is a decision, not a leftover: React branches on the code, while
+ * Rust does not emit it. Remove an entry when a Rust producer lands.
  *
  * A code that will **never** have a producer does not belong here either:
  * "this database cannot estimate row counts" is a fact the front end knows
@@ -143,34 +142,7 @@ const CODE_PATTERN = /"grid\.[a-z]+\.[a-zA-Z]+/g;
  * grid renders it directly instead of waiting for a message that would never
  * arrive. It is an i18n key, not an error code.
  */
-const PRODUCER_PENDING: readonly string[] = [
-  // DB-05: the typed editor refuses a value it cannot parse (05 §8.2 row 2).
-  // The refusal happens in the **front end** — the invalid value never
-  // reaches the back end, so there is no Rust producer to wait for. The code
-  // is nevertheless the contract's: the grid classifies the refusal with it,
-  // and the reason it carries is the one the editor refused for.
-  'grid.cell.invalidValue',
-  // DB-03: the clipboard is a **front-end** concern. Every one of these codes is
-  // produced by `gridClipboard.ts` / `useGridClipboard.ts` while deciding whether a
-  // paste may be planned at all — the clipboard text never reaches Rust, so no
-  // producer will ever appear for them (03 §3.3).
-  'grid.paste.empty',
-  'grid.paste.tooLarge',
-  'grid.paste.raggedRow',
-  'grid.paste.unclosedQuote',
-  'grid.paste.outOfBounds',
-  'grid.paste.noWritableCell',
-  'grid.paste.notNullEmpty',
-  'grid.paste.identityChanged',
-  'grid.paste.crossTable',
-  'grid.paste.columnMismatch',
-  'grid.clipboard.writeFailed',
-  'grid.clipboard.readFailed',
-  // DB-20: "no table references this row" is the **front end's** answer to
-  // the reverse catalog — an empty catalog is a successful scan, not a Rust
-  // rejection, so no producer on the host will ever raise it.
-  'grid.fk.noReferences',
-];
+const PRODUCER_PENDING: readonly string[] = [];
 
 function rustFiles(root: string): string[] {
   if (!existsSync(root)) return [];

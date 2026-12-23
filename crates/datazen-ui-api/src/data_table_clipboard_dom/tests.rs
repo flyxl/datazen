@@ -182,7 +182,9 @@ fn copy_sets_text_and_reports_success() {
         calls.borrow_mut().push(format!("copied:{ok}:{target:?}"));
     };
     let pasted = |text: &str, anchor: &PasteAnchor| {
-        calls.borrow_mut().push(format!("pasted:{text}:{}", anchor.row_index));
+        calls
+            .borrow_mut()
+            .push(format!("pasted:{text}:{}", anchor.row_index));
     };
     let bridge = ClipboardBridge {
         build_copy_text: &build,

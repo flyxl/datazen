@@ -4,7 +4,6 @@
 //! [`super::model_profile_form`] for the file-size rule. The module doc,
 //! slot table and key/delta tables live there.
 
-
 // The form core (`model_profile_form.rs`) owns the wiring story; until the
 // dialog/section consumers land, this crate's tests are the only callers.
 #![allow(dead_code)]
@@ -18,14 +17,12 @@ use crate::components::ai::AiSafetyPreset;
 use crate::i18n::t;
 use crate::icons::{ICON_LAYERS, ICON_SHIELD};
 use crate::ui::field::TextField;
-use crate::ui::toggle::Checkbox;
 use crate::ui::palette::{
     ai_preset_amber_border, ai_preset_blue_border, ai_preset_emerald_border,
     ai_shield_cloud_strict, ai_shield_enterprise_balanced, ai_shield_local_trust,
 };
-use crate::views::settings::ai::model_profile_form::{
-    ModelFormSelect, ModelProfileForm,
-};
+use crate::ui::toggle::Checkbox;
+use crate::views::settings::ai::model_profile_form::{ModelFormSelect, ModelProfileForm};
 use crate::views::settings::ai::model_profile_form_controls::LocalCliField;
 use crate::views::settings::ai::use_model_profile_draft::{
     normalize_ai_providers, provider_type_from_str, SafetyPresetKey,
@@ -178,7 +175,9 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 .fill(k.c.bg_base)
                 .secure()
                 .placeholder(t("settings.ai.apiKeyPlaceholder"));
-            let api_key = self.bind_edit(api_key, self.slots.api_key_edit).build(k.dark);
+            let api_key = self
+                .bind_edit(api_key, self.slots.api_key_edit)
+                .build(k.dark);
             tab = tab.child(self.setting_row(t("settings.ai.apiKey"), api_key, k));
 
             let endpoint = self.text_field(

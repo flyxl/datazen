@@ -104,7 +104,8 @@ fn callbacks_route_relation_draft_and_optional_sql_editor() {
         ));
     };
     let open_draft = |request: &AiChatDraftRequest| {
-        seen.borrow_mut().push(format!("draft:{}", request.request_id));
+        seen.borrow_mut()
+            .push(format!("draft:{}", request.request_id));
     };
     let open_sql = |input: &TableContextInput, spec: &TableSqlActionSpec| {
         seen.borrow_mut().push(format!(

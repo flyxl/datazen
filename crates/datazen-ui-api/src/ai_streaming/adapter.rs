@@ -13,14 +13,14 @@ use std::collections::HashMap;
 
 use crate::ai_sessions::NewId;
 use crate::ai_types::{
-    AiChatAttribution, AiChatMessage, AiChatSession, AiMessageRole, AiMessageStatus,
-    AiQuestion, StreamChunkPayload, StreamErrorPayload,
+    AiChatAttribution, AiChatMessage, AiChatSession, AiMessageRole, AiMessageStatus, AiQuestion,
+    StreamChunkPayload, StreamErrorPayload,
 };
 
 use super::seams::{
-    AiStoreView, AiTargetClaim, ApplyChunkGate, CancelReceipt, ChatSessionPersister,
-    ExtractionSeams, Nl2sqlStreamingSlice, SessionCancellerOps, StreamRegistryOps, StreamingClock,
-    find_mcp_tool_name,
+    find_mcp_tool_name, AiStoreView, AiTargetClaim, ApplyChunkGate, CancelReceipt,
+    ChatSessionPersister, ExtractionSeams, Nl2sqlStreamingSlice, SessionCancellerOps,
+    StreamRegistryOps, StreamingClock,
 };
 
 /// React's fallback literal in `persistStreamSession`'s error report
@@ -44,9 +44,15 @@ fn route_target(
     workflow: &Option<AiChatSession>,
     request_id: &str,
 ) -> Option<Target> {
-    if chat.as_ref().and_then(|session| session.request_id.as_deref()) == Some(request_id) {
+    if chat
+        .as_ref()
+        .and_then(|session| session.request_id.as_deref())
+        == Some(request_id)
+    {
         Some(Target::Chat)
-    } else if workflow.as_ref().and_then(|session| session.request_id.as_deref())
+    } else if workflow
+        .as_ref()
+        .and_then(|session| session.request_id.as_deref())
         == Some(request_id)
     {
         Some(Target::Workflow)
@@ -158,7 +164,9 @@ impl AiStreaming {
         // not fold an empty string, but the `!rid` check below does.
         let rid: Option<String> = match request_id {
             Some(explicit) => Some(explicit.to_owned()),
-            None => store.chat_session().and_then(|session| session.request_id.clone()),
+            None => store
+                .chat_session()
+                .and_then(|session| session.request_id.clone()),
         };
         // `if (!rid) return null`.
         let rid = rid.filter(|rid| !rid.is_empty())?;
@@ -224,7 +232,11 @@ impl AiStreaming {
             } else {
                 nl2sql.generated_sql.clone()
             };
-            let is_generating = if payload.done { false } else { nl2sql.is_generating };
+            let is_generating = if payload.done {
+                false
+            } else {
+                nl2sql.is_generating
+            };
             store.set_nl2sql(Nl2sqlStreamingSlice {
                 request_id: nl2sql.request_id.clone(),
                 streaming_sql: accumulated,
@@ -250,7 +262,10 @@ impl AiStreaming {
         if self.registry.has(&payload.request_id) {
             let applied = self.registry.apply_chunk(
                 &payload.request_id,
-                &ApplyChunkGate { done: payload.done, cancelled: payload.cancelled },
+                &ApplyChunkGate {
+                    done: payload.done,
+                    cancelled: payload.cancelled,
+                },
             );
             if !applied.accepted {
                 return;
@@ -500,7 +515,9 @@ impl AiStreaming {
         if !result.ok {
             // `result.error ?? 'AI session backend write failed'`.
             store.set_session_migration_error(
-                result.error.unwrap_or_else(|| PERSIST_ERROR_FALLBACK.to_owned()),
+                result
+                    .error
+                    .unwrap_or_else(|| PERSIST_ERROR_FALLBACK.to_owned()),
             );
         }
     }

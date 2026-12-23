@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver, DriverError};
 use datazen_ui_api::native_kv::{
-    KvChange, KvCollectionEdit, KvCreateKeyOutcome, KvDetail, KvPage, KvRead, KvReadKind, KvReply, KvStringHex, KvTool, KV_EDIT_MAX_BYTES,
-    KvZipPatternPage, KV_TTL_MAX_SECONDS,
+    KvChange, KvCollectionEdit, KvCreateKeyOutcome, KvDetail, KvPage, KvRead, KvReadKind, KvReply,
+    KvStringHex, KvTool, KvZipPatternPage, KV_EDIT_MAX_BYTES, KV_TTL_MAX_SECONDS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -20,14 +20,12 @@ mod collections;
 mod hash;
 #[path = "native_kv_members.rs"]
 mod members;
-#[path = "native_kv_overview_big_keys.rs"]
-mod overview_big_keys;
+#[path = "native_kv_pubsub_groups.rs"]
+mod pubsub_groups;
 #[path = "native_kv_slowlog.rs"]
 mod slowlog;
 #[path = "native_kv_stream_groups.rs"]
 mod stream_groups;
-#[path = "native_kv_pubsub_groups.rs"]
-mod pubsub_groups;
 #[path = "native_kv_tools.rs"]
 mod tools;
 
@@ -45,7 +43,9 @@ pub(super) struct KvSessionState {
 }
 
 impl KvSessionState {
-    pub(super) fn legacy_search_active(&self) -> bool { self.search.is_some() }
+    pub(super) fn legacy_search_active(&self) -> bool {
+        self.search.is_some()
+    }
 
     pub fn new(db: u32, databases: Vec<u32>, cluster: bool) -> Self {
         Self {
@@ -179,30 +179,58 @@ fn redis_form_nodes(input: &str) -> Result<Vec<String>, String> {
 /// Retire foreground capabilities before parking the actual socket. If any
 /// remote cleanup is unconfirmed, the caller must disconnect, never reuse it.
 pub(super) async fn pause_for_retention(live: &mut LiveSession) -> bool {
-    let (Some(driver), Some(handle)) = (&live.driver, &live.handle) else { return false; };
+    let (Some(driver), Some(handle)) = (&live.driver, &live.handle) else {
+        return false;
+    };
     let state = &mut live.kv_state;
-    let mut ok = super::native_kv_string_search::pause_slot(driver.as_ref(), handle, &mut state.string_search).await;
+    let mut ok = super::native_kv_string_search::pause_slot(
+        driver.as_ref(),
+        handle,
+        &mut state.string_search,
+    )
+    .await;
     if let Some(search) = state.search.take() {
-        ok &= call(driver.as_ref(), handle, "scan_abort", json!({"taskId":search.into_task()})).await.is_ok();
+        ok &= call(
+            driver.as_ref(),
+            handle,
+            "scan_abort",
+            json!({"taskId":search.into_task()}),
+        )
+        .await
+        .is_ok();
     }
     ok &= state.pubsub_groups.stop_all(driver.as_ref(), handle).await;
     if let Some(id) = state.monitor.take() {
-        ok &= call(driver.as_ref(), handle, "monitor_stop", json!({"monitorId":id})).await.is_ok();
+        ok &= call(
+            driver.as_ref(),
+            handle,
+            "monitor_stop",
+            json!({"monitorId":id}),
+        )
+        .await
+        .is_ok();
     }
     ok
 }
 
 pub(super) async fn release(previous: LiveSession) {
-    if previous.kv.is_some() {
-        if let (Some(driver), Some(handle)) = (previous.driver, previous.handle) {
-            let mut state = previous.kv_state;
-            super::native_kv_string_search::close_slot(
-                driver.as_ref(), &handle, std::mem::take(&mut state.string_search),
-            ).await;
-            tools::stop_owned(driver.as_ref(), &handle, state).await;
-            let _ = driver.disconnect(handle).await;
-        }
-    }
+    let _ = release_confirmed(previous).await;
+}
+
+pub(super) async fn release_confirmed(previous: LiveSession) -> bool {
+    let (Some(_), Some(driver), Some(handle)) = (previous.kv, previous.driver, previous.handle)
+    else {
+        return false;
+    };
+    let mut state = previous.kv_state;
+    super::native_kv_string_search::close_slot(
+        driver.as_ref(),
+        &handle,
+        std::mem::take(&mut state.string_search),
+    )
+    .await;
+    tools::stop_owned(driver.as_ref(), &handle, state).await;
+    driver.disconnect(handle).await.is_ok()
 }
 
 pub(super) async fn close(live: &Arc<Mutex<LiveSession>>, id: &str, generation: u32) {
@@ -292,7 +320,9 @@ pub(super) async fn read(
             page.db_index = db;
             page.databases = databases;
             page.cluster = cluster;
-            page.create_typed_keys = typed_create_standalone && writable && request.db_index == Some(db)
+            page.create_typed_keys = typed_create_standalone
+                && writable
+                && request.db_index == Some(db)
                 && typed_create_capability(driver.as_ref(), &handle, db).await
                 && typed_create_owner(live, request, &handle, db);
             Ok(KvReply::Page(page))
@@ -305,11 +335,16 @@ pub(super) async fn read(
                 return Err("Enter a Redis ZIP pattern of 1 to 512 bytes.".into());
             }
             let require_owner = || {
-                let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+                let session = live
+                    .lock()
+                    .map_err(|_| "The live session is unavailable.")?;
                 if session.connection.as_deref() != Some(request.connection_id.as_str())
-                    || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
+                    || session.kv.map(|(_, generation)| generation)
+                        != Some(request.session_generation)
                     || !session.kv_state.databases.contains(&db)
-                    || !session.handle.as_ref().is_some_and(|active| active.id == handle.id && active.pool_id == handle.pool_id)
+                    || !session.handle.as_ref().is_some_and(|active| {
+                        active.id == handle.id && active.pool_id == handle.pool_id
+                    })
                 {
                     return Err("This Redis database is no longer active.");
                 }
@@ -320,20 +355,29 @@ pub(super) async fn read(
             };
             require_owner()?;
             let result = call(
-                driver.as_ref(), &handle, "native_zip_pattern_page",
+                driver.as_ref(),
+                &handle,
+                "native_zip_pattern_page",
                 json!({"dbIndex": db, "pattern": pattern, "cursor": cursor}),
-            ).await;
+            )
+            .await;
             require_owner()?;
             let page: KvZipPatternPage = serde_json::from_value(result?)
                 .map_err(|_| "Redis returned an invalid ZIP pattern page.")?;
             Ok(KvReply::ZipPatternPage(page))
         }
-        KvReadKind::HashScan { key, cursor, pattern } => {
+        KvReadKind::HashScan {
+            key,
+            cursor,
+            pattern,
+        } => {
             if request.db_index != Some(db) {
                 return Err("Open a Redis database before browsing Hash fields.".into());
             }
             let result = hash::scan(driver.as_ref(), &handle, db, key, *cursor, pattern).await;
-            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            let session = live
+                .lock()
+                .map_err(|_| "The live session is unavailable.")?;
             if session.connection.as_deref() != Some(request.connection_id.as_str())
                 || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
                 || !session.kv_state.databases.contains(&db)
@@ -342,12 +386,20 @@ pub(super) async fn read(
             }
             result.map(KvReply::HashScan)
         }
-        KvReadKind::MemberScan { key, kind, cursor, pattern } => {
+        KvReadKind::MemberScan {
+            key,
+            kind,
+            cursor,
+            pattern,
+        } => {
             if request.db_index != Some(db) {
                 return Err("Open a Redis database before browsing members.".into());
             }
-            let result = members::scan(driver.as_ref(), &handle, db, key, *kind, *cursor, pattern).await;
-            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            let result =
+                members::scan(driver.as_ref(), &handle, db, key, *kind, *cursor, pattern).await;
+            let session = live
+                .lock()
+                .map_err(|_| "The live session is unavailable.")?;
             if session.connection.as_deref() != Some(request.connection_id.as_str())
                 || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
                 || !session.kv_state.databases.contains(&db)
@@ -380,17 +432,25 @@ pub(super) async fn read(
             if request.db_index != Some(db) || key.len() > 4096 {
                 return Err("This Redis Overview key or database is unavailable.".into());
             }
-            tokio::time::timeout(std::time::Duration::from_secs(6), detail(driver.as_ref(), &handle, db, key))
-                .await.map_err(|_| "Redis Overview detail timed out.")?
-                .map(KvReply::Detail)
+            tokio::time::timeout(
+                std::time::Duration::from_secs(6),
+                detail(driver.as_ref(), &handle, db, key),
+            )
+            .await
+            .map_err(|_| "Redis Overview detail timed out.")?
+            .map(KvReply::Detail)
         }
-        KvReadKind::OverviewRecent(_) => Err("Use the foreground Redis Overview request path.".into()),
+        KvReadKind::OverviewRecent(_) => {
+            Err("Use the foreground Redis Overview request path.".into())
+        }
         KvReadKind::ListPage { key, offset } => {
             if request.db_index != Some(db) {
                 return Err("Open a Redis database before browsing a List.".into());
             }
             let page = collections::list_page(driver.as_ref(), &handle, db, key, *offset).await;
-            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            let session = live
+                .lock()
+                .map_err(|_| "The live session is unavailable.")?;
             if session.connection.as_deref() != Some(request.connection_id.as_str())
                 || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
                 || !session.kv_state.databases.contains(&db)
@@ -408,7 +468,9 @@ pub(super) async fn read(
             let result = driver
                 .execute_command(&handle, "slowlog_get", json!({"count": slowlog::LIMIT}))
                 .await;
-            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            let session = live
+                .lock()
+                .map_err(|_| "The live session is unavailable.")?;
             if session.connection.as_deref() != Some(request.connection_id.as_str())
                 || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
                 || !session.kv_state.databases.contains(&db)
@@ -423,8 +485,12 @@ pub(super) async fn read(
             if request.db_index != Some(db) {
                 return Err("Open a Redis database before reading stream groups.".into());
             }
-            let result = driver.execute_command(&handle, "xinfo_groups", json!({"dbIndex":db,"key":key})).await;
-            let session = live.lock().map_err(|_| "The live session is unavailable.")?;
+            let result = driver
+                .execute_command(&handle, "xinfo_groups", json!({"dbIndex":db,"key":key}))
+                .await;
+            let session = live
+                .lock()
+                .map_err(|_| "The live session is unavailable.")?;
             if session.connection.as_deref() != Some(request.connection_id.as_str())
                 || session.kv.map(|(_, generation)| generation) != Some(request.session_generation)
                 || !session.kv_state.databases.contains(&db)
@@ -432,18 +498,13 @@ pub(super) async fn read(
                 return Err("This Redis session is no longer active.".into());
             }
             drop(session);
-            stream_groups::decode(result.map_err(stream_groups::read_error)?.data).map(KvReply::StreamGroups)
+            stream_groups::decode(result.map_err(stream_groups::read_error)?.data)
+                .map(KvReply::StreamGroups)
         }
         KvReadKind::PubSubGroups { pane, action } => {
             pubsub_groups::run(live, request, &handle, driver.as_ref(), db, *pane, action)
                 .await
                 .map(KvReply::PubSubGroups)
-        }
-        KvReadKind::OverviewBigKeys(seed) => {
-            if cluster || request.db_index.is_none() {
-                return Err("Big Keys sampling requires a known standalone Redis database.".into());
-            }
-            overview_big_keys::read(driver.as_ref(), &handle, db, seed).await.map(KvReply::OverviewBigKeys)
         }
         KvReadKind::Tool(KvTool::CreateTypedKey { key, initial }) => {
             if !writable {
@@ -455,7 +516,9 @@ pub(super) async fn read(
             if !initial.is_valid_for(key) {
                 return Err("Enter a valid key and initial value.".into());
             }
-            if !typed_create_standalone || !typed_create_capability(driver.as_ref(), &handle, db).await {
+            if !typed_create_standalone
+                || !typed_create_capability(driver.as_ref(), &handle, db).await
+            {
                 return Ok(KvReply::CreatedTypedKey(KvCreateKeyOutcome::Unsupported));
             }
             if !typed_create_owner(live, request, &handle, db) {
@@ -479,56 +542,78 @@ pub(super) async fn read(
             Ok(KvReply::CreatedTypedKey(outcome))
         }
         KvReadKind::Tool(KvTool::Overview) => {
-            tools::run_overview(driver.as_ref(), &handle, cluster).await.map(KvReply::Overview)
+            tools::run_overview(driver.as_ref(), &handle, db, cluster)
+                .await
+                .map(KvReply::Overview)
         }
         KvReadKind::Tool(op @ (KvTool::Console(_) | KvTool::ConsoleBatch(_))) => {
-            tools::run_console(driver.as_ref(), &handle, db, op).await.map(KvReply::Console)
+            tools::run_console(driver.as_ref(), &handle, db, op)
+                .await
+                .map(KvReply::Console)
         }
-        KvReadKind::Tool(op @ (KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop)) => {
-            let output = super::native_kv_string_search::run_legacy(
-                live, request, db, op, driver, handle,
-            ).await?;
+        KvReadKind::Tool(
+            op @ (KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop),
+        ) => {
+            let output =
+                super::native_kv_string_search::run_legacy(live, request, db, op, driver, handle)
+                    .await?;
             let output = match output {
                 Some((more, data)) => {
-                    let prefix = if more { "More batches are available." } else { "Value search finished." };
+                    let prefix = if more {
+                        "More batches are available."
+                    } else {
+                        "Value search finished."
+                    };
                     format!("{prefix}\n{}", tools::json_output(&data))
                 }
                 None => "Value search stopped.".into(),
             };
             Ok(KvReply::Tool(output))
         }
-        KvReadKind::Tool(op) => tools::run(
-            live,
-            driver.as_ref(),
-            &handle,
-            db,
-            writable,
-            cluster,
-            op,
-        )
-        .await
-        .map(KvReply::Tool),
+        KvReadKind::Tool(op) => {
+            tools::run(live, driver.as_ref(), &handle, db, writable, cluster, op)
+                .await
+                .map(KvReply::Tool)
+        }
     }
 }
 
 // This is an in-process driver capability check; it never submits a Redis
 // command. The same live driver check also protects the submission route.
-async fn typed_create_capability(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, db: u32) -> bool {
-    driver.execute_command(handle, "create_key_typed_capability", json!({"dbIndex": db})).await
-        .ok().and_then(|result| result.data.get("supported").and_then(Value::as_bool)) == Some(true)
+async fn typed_create_capability(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    db: u32,
+) -> bool {
+    driver
+        .execute_command(
+            handle,
+            "create_key_typed_capability",
+            json!({"dbIndex": db}),
+        )
+        .await
+        .ok()
+        .and_then(|result| result.data.get("supported").and_then(Value::as_bool))
+        == Some(true)
 }
 
 fn typed_create_owner(
-    live: &Arc<Mutex<LiveSession>>, request: &KvRead, handle: &ConnectionHandle, db: u32,
+    live: &Arc<Mutex<LiveSession>>,
+    request: &KvRead,
+    handle: &ConnectionHandle,
+    db: u32,
 ) -> bool {
-    request.db_index == Some(db) && live.lock().is_ok_and(|session| {
-        session.connection.as_deref() == Some(request.connection_id.as_str())
-            && session.kv.map(|(_, generation)| generation) == Some(request.session_generation)
-            && !session.read_only
-            && session.kv_state.typed_create_standalone
-            && session.kv_state.databases.contains(&db)
-            && session.handle.as_ref().is_some_and(|active| active.id == handle.id && active.pool_id == handle.pool_id)
-    })
+    request.db_index == Some(db)
+        && live.lock().is_ok_and(|session| {
+            session.connection.as_deref() == Some(request.connection_id.as_str())
+                && session.kv.map(|(_, generation)| generation) == Some(request.session_generation)
+                && !session.read_only
+                && session.kv_state.typed_create_standalone
+                && session.kv_state.databases.contains(&db)
+                && session.handle.as_ref().is_some_and(|active| {
+                    active.id == handle.id && active.pool_id == handle.pool_id
+                })
+        })
 }
 
 // The static read allowlist is the access policy for this slice. Driver errors
@@ -622,7 +707,10 @@ async fn detail(
             ));
             let page = hash::scan(driver, handle, db, key, 0, "").await?;
             collection_preview = Some(hash::preview(&page));
-            hash_fields = page.rows.iter().take(16)
+            hash_fields = page
+                .rows
+                .iter()
+                .take(16)
                 .filter(|(field, value)| editable(field) && editable(value))
                 .cloned()
                 .collect();

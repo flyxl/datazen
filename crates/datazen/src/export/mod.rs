@@ -244,6 +244,7 @@ pub mod error;
 pub mod fetcher;
 pub mod file_job;
 pub mod format;
+mod path_validation;
 // Parquet-only: absent from export-only / export-xlsx builds by design (T1
 // feature split); the off-feature error arm lives in `binary_formatter`.
 #[cfg(feature = "export-parquet")]
@@ -257,6 +258,7 @@ pub use error::ExportError;
 pub use fetcher::stream_sql_source;
 pub use file_job::{FileArtifactJob, FileJobOperation, FileJobOutput};
 pub use format::*;
+pub use path_validation::validate_export_format_extension;
 
 // ---------------------------------------------------------------------------
 // File output plumbing
@@ -387,7 +389,10 @@ pub fn build_file_plans(request: &ExportTablesRequest) -> Result<Vec<FilePlan<'_
             }
             ExportMode::DataOnly => {
                 plans.push(FilePlan::Data {
-                    filename: unique_filename(&mut seen, format!("{base}.{}", request.data_format.extension())),
+                    filename: unique_filename(
+                        &mut seen,
+                        format!("{base}.{}", request.data_format.extension()),
+                    ),
                     table,
                     format: request.data_format,
                     ddl_prefix: None,
@@ -414,7 +419,10 @@ pub fn build_file_plans(request: &ExportTablesRequest) -> Result<Vec<FilePlan<'_
                         text: ddl_for_structure(table)?,
                     });
                     plans.push(FilePlan::Data {
-                        filename: unique_filename(&mut seen, format!("{base}.{}", request.data_format.extension())),
+                        filename: unique_filename(
+                            &mut seen,
+                            format!("{base}.{}", request.data_format.extension()),
+                        ),
                         table,
                         format: request.data_format,
                         ddl_prefix: None,
@@ -452,7 +460,11 @@ pub fn unique_filename(seen: &mut HashSet<String>, name: String) -> String {
     let (stem, suffix) = name.rsplit_once('.').unwrap_or((&name, ""));
     let mut n = 1;
     loop {
-        let candidate = if suffix.is_empty() { format!("{stem}.{n}") } else { format!("{stem}.{n}.{suffix}") };
+        let candidate = if suffix.is_empty() {
+            format!("{stem}.{n}")
+        } else {
+            format!("{stem}.{n}.{suffix}")
+        };
         if seen.insert(candidate.clone()) {
             return candidate;
         }

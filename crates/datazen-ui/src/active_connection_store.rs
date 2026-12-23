@@ -87,8 +87,8 @@
 //!   in-flight claim set is untouched, so a connect already in flight keeps
 //!   its claim across a reset.
 
-use std::collections::{HashMap, HashSet};
 use rune::time::{SystemTime, UNIX_EPOCH};
+use std::collections::{HashMap, HashSet};
 
 /// Milliseconds a `markConnecting` entry may stay `connecting` before the
 /// store fails it with `Connection timeout` (React `setTimeout(…, 30_000)`).
@@ -380,11 +380,7 @@ impl ActiveConnectionStore {
     /// are already empty by then) — with an empty session, `error` status
     /// and the message. Releases the in-flight claim and returns the
     /// `connection-failed` broadcast.
-    pub fn fail_connect(
-        &mut self,
-        connection_id: &str,
-        error: String,
-    ) -> Vec<ConnectionEffect> {
+    pub fn fail_connect(&mut self, connection_id: &str, error: String) -> Vec<ConnectionEffect> {
         self.in_flight.remove(connection_id);
         let previous = self.connections.get(connection_id);
         let mut entry = match previous {
@@ -408,12 +404,7 @@ impl ActiveConnectionStore {
     /// with `Connection timeout` by [`ActiveConnectionStore::tick`] if it is
     /// still `connecting` then. (Only this path arms a timeout; `connect`
     /// does not.) A fresh entry replaces whatever was tracked before.
-    pub fn mark_connecting(
-        &mut self,
-        connection_id: &str,
-        database: Option<String>,
-        now_ms: u64,
-    ) {
+    pub fn mark_connecting(&mut self, connection_id: &str, database: Option<String>, now_ms: u64) {
         let mut entry = ConnectionEntry::connecting(connection_id, database);
         entry.connecting_since_ms = Some(now_ms);
         self.connections.insert(connection_id.to_owned(), entry);
@@ -541,9 +532,7 @@ impl ActiveConnectionStore {
         }
         DisconnectPlan::DisconnectSession {
             db_session_id: db_session_id.clone(),
-            on_success: ConnectionEffect::BroadcastDisconnectRequested {
-                db_session_id,
-            },
+            on_success: ConnectionEffect::BroadcastDisconnectRequested { db_session_id },
         }
     }
 

@@ -11,8 +11,8 @@ use crate::store::saved_delete::SavedDeleteTicket;
 use crate::FileConnectionRepository;
 use datazen::connection::domain::NamespaceTarget;
 use datazen::table_browsing::api::{
-    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page, RetainedSqliteMainPage,
-    RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
+    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page,
+    RetainedSqliteMainPage, RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
 };
 use datazen_driver_api::{
     sqlite_retained_main::SqliteRetainedMainPlan, CountStrategy, QueryResult, TableSchema,
@@ -117,10 +117,17 @@ fn source(
         return Err(Refusal::Stale);
     }
     let table = &prior.schema.table_name;
-    let target = live.table_targets.resolve(table).map_err(|_| Refusal::Stale)?;
+    let target = live
+        .table_targets
+        .resolve(table)
+        .map_err(|_| Refusal::Stale)?;
     if target.database != "main"
         || target.schema.is_some()
-        || live.table_targets.ordinary_structure_schema(table, &target).as_deref() != Some("main")
+        || live
+            .table_targets
+            .ordinary_structure_schema(table, &target)
+            .as_deref()
+            != Some("main")
     {
         return Err(Refusal::Unsupported);
     }
@@ -144,8 +151,13 @@ impl ReadScope {
         let [primary_key] = prior.schema.primary_keys.as_slice() else {
             return Err(Refusal::Unsupported);
         };
-        if !prior.schema.columns.iter().filter(|col| col.is_primary_key)
-            .map(|col| col.name.as_str()).eq([primary_key.as_str()])
+        if !prior
+            .schema
+            .columns
+            .iter()
+            .filter(|col| col.is_primary_key)
+            .map(|col| col.name.as_str())
+            .eq([primary_key.as_str()])
         {
             return Err(Refusal::Unsupported);
         }
@@ -176,7 +188,10 @@ impl ReadScope {
 }
 
 fn api_refused() -> ApiError {
-    ApiError::new(ApiErrorCode::ServiceUnavailable, "The retained table read was refused.".to_owned())
+    ApiError::new(
+        ApiErrorCode::ServiceUnavailable,
+        "The retained table read was refused.".to_owned(),
+    )
 }
 
 struct Runner {
@@ -193,13 +208,19 @@ struct RunnerState {
 
 impl Runner {
     fn owns(&self, binding: &TargetBinding) -> bool {
-        self.binding == binding.target && self.revision == binding.revision && binding.manual_handle.is_none()
+        self.binding == binding.target
+            && self.revision == binding.revision
+            && binding.manual_handle.is_none()
     }
 }
 
 #[async_trait::async_trait]
 impl RetainedSqliteMainRunner for Runner {
-    async fn schema(&self, _: &RequestContext, binding: &TargetBinding) -> Result<TableSchema, ApiError> {
+    async fn schema(
+        &self,
+        _: &RequestContext,
+        binding: &TargetBinding,
+    ) -> Result<TableSchema, ApiError> {
         if !self.owns(binding) {
             return Err(api_refused());
         }
@@ -221,10 +242,20 @@ impl RetainedSqliteMainRunner for Runner {
         if state.evidence.is_some() {
             return Err(api_refused());
         }
-        let DriverPage { page, exact_total, verified_sql_nulls, temporal } =
-            state.lease.read_first_page(&plan).await.map_err(|_| api_refused())?;
-        state.evidence = Some(check_evidence(&self.schema, &page, &verified_sql_nulls, &temporal)
-            .map_err(|_| api_refused())?);
+        let DriverPage {
+            page,
+            exact_total,
+            verified_sql_nulls,
+            temporal,
+        } = state
+            .lease
+            .read_first_page(&plan)
+            .await
+            .map_err(|_| api_refused())?;
+        state.evidence = Some(
+            check_evidence(&self.schema, &page, &verified_sql_nulls, &temporal)
+                .map_err(|_| api_refused())?,
+        );
         Ok(RetainedSqliteMainQueryResult { page, exact_total })
     }
 }
@@ -247,10 +278,14 @@ pub(super) async fn run(
 
     let table = &scope.prior.schema.table_name;
     let lease = SqliteRetainedMainRead::begin(&initial.driver, &initial.handle, table)
-        .await.map_err(|_| Refusal::ReadFailed)?;
+        .await
+        .map_err(|_| Refusal::ReadFailed)?;
     if lease.schema() != &scope.prior.schema {
         // Same-name schema changes are not authorization to switch shape.
-        lease.rollback().await.map_err(|_| Refusal::RollbackUnconfirmed)?;
+        lease
+            .rollback()
+            .await
+            .map_err(|_| Refusal::RollbackUnconfirmed)?;
         return Err(Refusal::Stale);
     }
     let schema = lease.schema().clone();
@@ -259,19 +294,32 @@ pub(super) async fn run(
         ConnectionId::new(scope.prior.attachment.connection_id.as_str()),
         NamespaceTarget::database("main"),
     )
-    .with_object(datazen::execution::domain::ObjectTarget::new("table", table));
+    .with_object(datazen::execution::domain::ObjectTarget::new(
+        "table", table,
+    ));
     let runner = Runner {
         binding,
         revision,
         schema,
-        state: tokio::sync::Mutex::new(RunnerState { lease, evidence: None }),
+        state: tokio::sync::Mutex::new(RunnerState {
+            lease,
+            evidence: None,
+        }),
     };
     let result = read_native_sqlite_retained_main_page(
-        initial.driver.as_ref(), request, revision, crate::host_request_context().clone(),
-        &runner, default_order,
-    ).await;
+        initial.driver.as_ref(),
+        request,
+        revision,
+        crate::host_request_context().clone(),
+        &runner,
+        default_order,
+    )
+    .await;
     let RunnerState { lease, evidence } = runner.state.into_inner();
-    lease.rollback().await.map_err(|_| Refusal::RollbackUnconfirmed)?;
+    lease
+        .rollback()
+        .await
+        .map_err(|_| Refusal::RollbackUnconfirmed)?;
     let result = result.map_err(|_| Refusal::ReadFailed)?;
     let evidence = evidence.ok_or(Refusal::InvalidResult)?;
 
@@ -284,7 +332,11 @@ pub(super) async fn run(
     {
         return Err(Refusal::Stale);
     }
-    Ok(StagedRead { scope, result, evidence })
+    Ok(StagedRead {
+        scope,
+        result,
+        evidence,
+    })
 }
 
 /// Bound duplicated proof data; dropping excess evidence never touches any
@@ -300,14 +352,21 @@ fn check_evidence(
     temporal: &[SqliteRetainedTemporalCell],
 ) -> Result<Vec<CellEvidence>, Refusal> {
     let width = schema.columns.len();
-    if width == 0 || page.columns.len() != width
-        || !page.columns.iter().zip(&schema.columns).all(|(a, b)| a.name == b.name)
+    if width == 0
+        || page.columns.len() != width
+        || !page
+            .columns
+            .iter()
+            .zip(&schema.columns)
+            .all(|(a, b)| a.name == b.name)
         || nulls.len() != page.rows.len()
         || !page.rows.iter().zip(nulls).all(|(row, bits)| {
-            row.len() == width && bits.len() == width
-                && row.iter().zip(bits).all(|(cell, bit)| {
-                    matches!(cell, Some(Cell::Null)) == *bit
-                })
+            row.len() == width
+                && bits.len() == width
+                && row
+                    .iter()
+                    .zip(bits)
+                    .all(|(cell, bit)| matches!(cell, Some(Cell::Null)) == *bit)
         })
     {
         return Err(Refusal::InvalidResult);
@@ -315,8 +374,14 @@ fn check_evidence(
     let mut seen = HashSet::new();
     let mut evidence = Vec::new();
     for marker in temporal {
-        let column = schema.columns.get(marker.column).ok_or(Refusal::InvalidResult)?;
-        let cell = page.rows.get(marker.row).and_then(|row| row.get(marker.column))
+        let column = schema
+            .columns
+            .get(marker.column)
+            .ok_or(Refusal::InvalidResult)?;
+        let cell = page
+            .rows
+            .get(marker.row)
+            .and_then(|row| row.get(marker.column))
             .ok_or(Refusal::InvalidResult)?;
         let declared = match marker.declaration {
             Declaration::DateTime => "DATETIME",

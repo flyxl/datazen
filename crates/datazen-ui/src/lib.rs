@@ -41,8 +41,8 @@
 //! privacy surface: the deep-import ban is the module system itself.
 
 pub mod active_connection_store;
-pub mod graph_canvas;
 pub mod ai_store;
+pub mod graph_canvas;
 // T125: the persisted-connections store (connectionStore.ts).
 pub mod connection_store;
 // T184: the dashboards store (dashboardStore.ts).
@@ -85,6 +85,14 @@ pub mod data_grid;
 pub mod hooks; // the hooks/ ports (T038: useConfirmDialog is its first)
 pub mod i18n;
 pub mod icons;
+mod native_admin_create;
+mod native_close_database;
+mod native_create_table;
+mod native_create_user;
+mod native_drop_database;
+mod native_drop_relation;
+mod native_drop_schema;
+mod native_truncate_table;
 pub mod platform;
 pub mod relation_metadata;
 pub mod session;
@@ -107,36 +115,41 @@ mod native_ai_chat;
 mod native_query_format;
 mod query_database_switch;
 mod query_editor_tabs;
-mod query_history_state;
 mod query_history_clear_state;
+mod query_history_state;
+mod query_nl2sql;
 
 /// Whether the native keyboard consumer can parse this CodeMirror chord.
 pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
     native_query_format::parse_format_chord(chord).is_some()
 }
-pub mod query_tool;
+mod native_app_archive;
 mod native_edit_preview;
 mod native_query_close;
-mod native_app_archive;
-mod shell_feedback;
+mod native_query_transactions;
+mod native_result_message;
+mod native_row_deletion;
+mod native_table_transactions;
 #[cfg(target_os = "macos")]
 mod native_window_close;
-mod native_result_message;
 pub mod query_run_request_store;
+pub mod query_tool;
+mod shell_feedback;
 // T421: the schema request tracker (schemaRequestTracker.ts).
 mod native_csv_state;
-mod native_transfer_mapping;
+mod native_data_sync_explanation;
+mod native_data_sync_state;
+mod native_database_transfer_ddl;
+mod native_database_transfer_state;
 mod native_migration_profiles;
 mod native_schema_config;
 mod native_schema_deploy_state;
 mod native_schema_objects_state;
 mod native_schema_tables;
-mod native_data_sync_state;
-mod native_data_sync_explanation;
-mod native_transfer_sql_file;
-mod native_database_transfer_ddl;
-mod native_database_transfer_state;
+mod native_theme_pack;
+mod native_transfer_mapping;
 mod native_transfer_source;
+mod native_transfer_sql_file;
 mod native_transfer_state;
 pub mod schema_metadata_keys;
 pub mod schema_request_tracker;
@@ -174,7 +187,9 @@ pub use types::{Section, TableView, Tool};
 // kept apart from the light port/contract surface like the React barrel.
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::run_with_adapter;
-pub use app::{app_with_adapter, app_with_adapter_and_query_tool, run};
+pub use app::{
+    app_with_adapter, app_with_adapter_and_query_tool, app_with_adapter_and_wapp_page_host, run,
+};
 pub use bootstrap::start_shared_app_state;
 pub mod bootstrap;
 pub mod commands;
@@ -197,6 +212,12 @@ pub mod test_support {
     pub use crate::{query_selected, type_, AppState, Section, StructureState, TableView};
     pub use ::datazen_ui_api::*;
     pub use rune::{Env, Runtime};
+    pub fn install_wapp_page_surface_host(
+        state: &mut AppState,
+        host: std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>,
+    ) {
+        state.wapp_page_surface_host = Some(host);
+    }
     pub fn runtime() -> Runtime<AppState> {
         let env = Env {
             system_dark: true,

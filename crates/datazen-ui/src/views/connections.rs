@@ -13,6 +13,8 @@ use crate::ui::palette;
 
 #[path = "redis_connection_form.rs"]
 mod redis_form;
+#[path = "saved_connection_advanced.rs"]
+mod saved_advanced;
 
 /// The connections page: the home body. The connection form and the import
 /// dialog float over it from the root modal layer (`views/modals.rs`).
@@ -78,7 +80,11 @@ fn section_toggle(key: &str, title: &str, subtitle: Option<&str>, theme: tok::Th
             .color(theme.text_secondary),
     );
     if let Some(sub) = subtitle {
-        left = left.child(text(sub.to_owned()).font(type_::LABEL).color(theme.text_secondary));
+        left = left.child(
+            text(sub.to_owned())
+                .font(type_::LABEL)
+                .color(theme.text_secondary),
+        );
     }
     row()
         .key(key.to_owned())
@@ -94,9 +100,33 @@ fn section_toggle(key: &str, title: &str, subtitle: Option<&str>, theme: tok::Th
         .child(left)
 }
 
+fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
+    let edit = state.connection_edit.as_ref()?;
+    Some(
+        crate::ui::toggle::Checkbox::new(
+            "connection-clear-stored-credentials",
+            edit.options.clear_saved_password,
+        )
+        .label(t("newConn.nativeClearSavedPassword"))
+        .description(t("newConn.nativeClearSavedPasswordHint"))
+        .on_toggle(|state: &mut AppState| {
+            if let Some(edit) = state.connection_edit.as_mut() {
+                edit.options.clear_saved_password = !edit.options.clear_saved_password;
+            }
+        })
+        .build(crate::ui::kit::kit(dark)),
+    )
+}
+
 /// Connection form body (React-aligned grid/sections) with preserved keys for
 /// tests and flows.
-pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub fn connection_form_fields(
+    state: &AppState,
+    theme: tok::Theme,
+    dark: bool,
+    overlays: &mut Vec<El>,
+) -> El {
+    let saved_advanced = saved_advanced::view(state, dark, overlays);
     // In the original SQLite form, the sidebar is the engine picker and the
     // name and local path each occupy a full row. Do not offer an unrelated
     // editable engine input in this file form; other engines are unchanged.
@@ -161,54 +191,65 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                 )
                 .key("connection-section-file"),
             );
-        return connection_form_body(state, theme, [caption, fields]);
+        return connection_form_body(
+            state,
+            theme,
+            [caption, fields]
+                .into_iter()
+                .chain(clear_saved_password_checkbox(state, dark))
+                .chain(saved_advanced),
+        );
     }
 
-    // Basic: name + engine (engine also selectable from sidebar).
-    let basic = col()
-        .key("connection-section-basic")
+    let name = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .child(field_label(&format!("{} *", t("newConn.connName")), theme))
+        .child(form_input(
+            "connection-name-input",
+            &state.connection_name,
+            theme,
+            dark,
+            |state: &mut AppState| &mut state.connection_name,
+        ));
+    let mut basic_fields = row()
+        .key("connection-basic-fields")
         .w_full()
-        .gap(12.0)
-        .child(
-            row()
-                .key("connection-basic-fields")
-                .w_full()
-                .gap(16.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(6.0)
-                        .child(field_label(&format!("{} *", t("newConn.connName")), theme))
-                        .child(form_input(
-                            "connection-name-input",
-                            &state.connection_name,
-                            theme,
-                            dark,
-                            |state: &mut AppState| &mut state.connection_name,
-                        )),
-                )
-                .child(
-                    col()
-                        .w(220.0)
-                        .gap(6.0)
-                        .child(field_label(t("newConn.dbType"), theme))
-                        .child(form_input(
-                            "connection-engine-input",
-                            &state.connection_engine,
-                            theme,
-                            dark,
-                            |state: &mut AppState| &mut state.connection_engine,
-                        )),
-                ),
+        .gap(16.0)
+        .child(name);
+    let mut basic = col().key("connection-section-basic").w_full().gap(12.0);
+    if state.connection_edit.is_some() {
+        basic = basic.child(field_label(t("newConn.connectionConfig"), theme));
+    } else {
+        basic_fields = basic_fields.child(
+            col()
+                .w(220.0)
+                .gap(6.0)
+                .child(field_label(t("newConn.dbType"), theme))
+                .child(form_input(
+                    "connection-engine-input",
+                    &state.connection_engine,
+                    theme,
+                    dark,
+                    |state: &mut AppState| &mut state.connection_engine,
+                )),
         );
+    }
+    let basic = basic.child(basic_fields);
 
-    if state.desktop.connection_uses_file_path(state.connection_engine.text.trim()) {
+    if state
+        .desktop
+        .connection_uses_file_path(state.connection_engine.text.trim())
+    {
         let path = col()
             .key("connection-section-file")
             .w_full()
             .gap(6.0)
-            .child(field_label(&format!("{} *", t("newConn.dbFilePath")), theme))
+            .child(field_label(
+                &format!("{} *", t("newConn.dbFilePath")),
+                theme,
+            ))
             .child(form_input(
                 "connection-database-input",
                 &state.connection_database,
@@ -216,42 +257,66 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                 dark,
                 |state: &mut AppState| &mut state.connection_database,
             ));
-        return connection_form_body(state, theme, [basic, path]);
+        return connection_form_body(
+            state,
+            theme,
+            [basic, path]
+                .into_iter()
+                .chain(clear_saved_password_checkbox(state, dark))
+                .chain(saved_advanced),
+        );
     }
 
-    // Connection fields in 2-column grid (React StandardConnectionFields order/layout).
-    let row_host_port = row()
+    let host = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .child(field_label(&format!("{} *", t("newConn.host")), theme))
+        .child(form_input(
+            "connection-address-input",
+            &state.connection_address,
+            theme,
+            dark,
+            |state: &mut AppState| &mut state.connection_address,
+        ));
+    let database = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .child(field_label(t("newConn.database"), theme))
+        .child(form_input(
+            "connection-database-input",
+            &state.connection_database,
+            theme,
+            dark,
+            |state: &mut AppState| &mut state.connection_database,
+        ));
+    let mut connection = col()
+        .key("connection-section-connection")
+        .w_full()
+        .gap(12.0);
+    let endpoint = row()
         .key("connection-connection-fields")
         .w_full()
         .gap(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(6.0)
-                .child(field_label(&format!("{} *", t("newConn.host")), theme))
-                .child(form_input(
-                    "connection-address-input",
-                    &state.connection_address,
-                    theme,
-                    dark,
-                    |state: &mut AppState| &mut state.connection_address,
-                )),
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(6.0)
-                .child(field_label(t("newConn.database"), theme))
-                .child(form_input(
-                    "connection-database-input",
-                    &state.connection_database,
-                    theme,
-                    dark,
-                    |state: &mut AppState| &mut state.connection_database,
-                )),
-        );
+        .child(host);
+    if state.connection_edit.is_some() {
+        let port = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(6.0)
+            .child(field_label(t("newConn.port"), theme))
+            .child(form_input(
+                "connection-port-input",
+                &state.connection_port,
+                theme,
+                dark,
+                |state: &mut AppState| &mut state.connection_port,
+            ));
+        connection = connection.child(endpoint.child(port)).child(database);
+    } else {
+        connection = connection.child(endpoint.child(database));
+    }
 
     let row_user_pass = row()
         .w_full()
@@ -285,23 +350,20 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                 )),
         );
 
-    let connection = col()
-        .key("connection-section-connection")
-        .w_full()
-        .gap(12.0)
-        .child(row_host_port)
-        .child(row_user_pass);
+    let mut connection = connection.child(row_user_pass);
+    if let Some(clear) = clear_saved_password_checkbox(state, dark) {
+        connection = connection.child(clear);
+    }
 
     // Advanced (React-like toggle header; content minimal as state supports).
-    let advanced = col()
-        .w_full()
-        .gap(10.0)
-        .child(section_toggle(
+    let advanced = saved_advanced.unwrap_or_else(|| {
+        col().w_full().gap(10.0).child(section_toggle(
             "connection-advanced-toggle",
             t("newConn.advanced"),
             None,
             theme,
-        ));
+        ))
+    });
 
     // Tunnel/SSH section (React tunnel toggle + panel style), preserving SSH keys.
     let ssh_label = if state.connection_ssh_enabled {
@@ -323,7 +385,9 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                 .radius(8.0)
                 .border(1.0, theme.card_border)
                 .fill(theme.card)
-                .child(rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0).color(theme.text_secondary))
+                .child(
+                    rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0).color(theme.text_secondary),
+                )
                 .child(
                     text(ssh_label)
                         .key("connection-section-ssh-title")
@@ -413,8 +477,19 @@ pub fn connection_form_fields(state: &AppState, theme: tok::Theme, dark: bool) -
                 ),
         );
 
+    let ssh = if state.desktop.supports_native_saved_ssh() {
+        super::connection_ssh_preset::view(state, dark, overlays)
+    } else {
+        Some(ssh)
+    };
     let redis_options = redis_form::view(state, theme, dark);
-    connection_form_body(state, theme, [basic, connection, redis_options, advanced, ssh])
+    connection_form_body(
+        state,
+        theme,
+        [basic, connection, redis_options, advanced]
+            .into_iter()
+            .chain(ssh),
+    )
 }
 
 fn connection_form_body(
@@ -426,7 +501,11 @@ fn connection_form_body(
     let error_row = row()
         .key("connection-form-error")
         .w_full()
-        .min_h(if state.connection_error.is_some() { 20.0 } else { 0.0 })
+        .min_h(if state.connection_error.is_some() {
+            20.0
+        } else {
+            0.0
+        })
         .child(
             text(error_text)
                 .font(type_::LABEL)
@@ -438,15 +517,41 @@ fn connection_form_body(
         col().key("connection-form-fields").w_full().gap(16.0),
         |body, field| body.child(field),
     );
-    let form = col()
+    let mut form = col()
         .key("connection-form")
         .w_full()
         .gap(16.0)
         .child(fields)
         .child(error_row);
+    if state.connection_edit.is_some() {
+        form = form.on_drawn_layout_tx(|state: &mut AppState, _, tx| {
+            let Some(edit) = state.connection_edit.as_mut() else {
+                return;
+            };
+            if edit.revealed_error != state.connection_error {
+                edit.revealed_error.clone_from(&state.connection_error);
+                if edit.revealed_error.is_some() {
+                    tx.scroll_into_view_in("connection-dialog-body", "connection-form-error");
+                    return;
+                }
+            }
+            if state.connection_probe_result.is_some()
+                && edit.revealed_probe != Some(state.connection_probe_id)
+            {
+                edit.revealed_probe = Some(state.connection_probe_id);
+                tx.scroll_into_view_in("connection-dialog-body", "connection-probe-status");
+                return;
+            }
+            tx.live_only();
+        });
+    }
     if let Some(status) = connection_probe_status(state) {
         form.child(
-            row().key("connection-probe-status").role("status").w_full().child(text(status).wrap())
+            row()
+                .key("connection-probe-status")
+                .role("status")
+                .w_full()
+                .child(text(status).wrap()),
         )
     } else {
         form
@@ -465,6 +570,7 @@ fn connection_probe_status(state: &AppState) -> Option<&'static str> {
         Err(Error::InvalidAddress) => "newConn.nativeProbeInvalidAddress",
         Err(Error::Unavailable) => "newConn.nativeProbeUnavailable",
         Err(Error::TunnelUnavailable) => "newConn.nativeProbeTunnelUnavailable",
+        Err(Error::CredentialsMustBeReentered) => "newConn.nativeProbeCredentialsChanged",
         Err(Error::AuthenticationFailed) => "newConn.nativeProbeAuthenticationFailed",
         Err(Error::CannotConnect) => "newConn.nativeProbeCannotConnect",
         Err(Error::TimedOut) => "newConn.nativeProbeTimedOut",

@@ -207,13 +207,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     #[test]
@@ -364,7 +362,10 @@ mod tests {
         }
         // Empty, whitespace, other punctuation and non-ASCII all fail.
         for invalid in ["", " ", "a b", "a/b", "a.b", "中文", "a!"] {
-            assert!(!is_valid_mcp_server_id(invalid), "{invalid:?} must be invalid");
+            assert!(
+                !is_valid_mcp_server_id(invalid),
+                "{invalid:?} must be invalid"
+            );
         }
     }
 }

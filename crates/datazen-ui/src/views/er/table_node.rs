@@ -30,8 +30,8 @@ pub const ROOT_KEY: &str = "er-table-node";
 /// `nodeMetrics.ts` constants, owned by the T568 port (`node_metrics.rs`);
 /// re-exported here so the T361 audits keep their import paths.
 pub use super::node_metrics::{
-    ER_AUTO_COLLAPSE_COLUMNS, ER_COLLAPSED_FOOTER_HEIGHT, ER_COLUMN_ROW_HEIGHT,
-    ER_HEADER_HEIGHT, ER_NODE_BORDER, ER_NODE_WIDTH,
+    ER_AUTO_COLLAPSE_COLUMNS, ER_COLLAPSED_FOOTER_HEIGHT, ER_COLUMN_ROW_HEIGHT, ER_HEADER_HEIGHT,
+    ER_NODE_BORDER, ER_NODE_WIDTH,
 };
 
 pub fn er_node_body_height(column_count: usize) -> f32 {
@@ -123,12 +123,7 @@ fn handle_ids(name: &str) -> [String; 4] {
     ]
 }
 
-fn column_row(
-    column: &TableColumnVm,
-    index: usize,
-    touched: bool,
-    dark: bool,
-) -> El {
+fn column_row(column: &TableColumnVm, index: usize, touched: bool, dark: bool) -> El {
     let k = kit(dark);
     let mut content = row()
         .key(format!("er-table-node-column-{index}-content"))
@@ -195,11 +190,7 @@ fn column_row(
 /// Build the node. Callbacks are injected by the host; no IPC, thread or drag
 /// simulation happens here.
 #[allow(dead_code)] // view entry point; consumer: the ER canvas host (not wired).
-pub fn table_node<S: 'static>(
-    vm: &TableNodeVm,
-    dark: bool,
-    host: TableNodeHostPort<S>,
-) -> El {
+pub fn table_node<S: 'static>(vm: &TableNodeVm, dark: bool, host: TableNodeHostPort<S>) -> El {
     let k = kit(dark);
     let table_name = vm.table_name.clone();
 
@@ -228,11 +219,21 @@ pub fn table_node<S: 'static>(
         .center()
         .focusable(true)
         .opacity(0.6)
-        .child(icon(
-            if vm.collapsed { &ICON_CHEVRON_RIGHT } else { &ICON_CHEVRON_DOWN },
-            12.0,
-        )
-        .color(if vm.highlighted { k.c.text_accent } else { k.c.text_muted }));
+        .child(
+            icon(
+                if vm.collapsed {
+                    &ICON_CHEVRON_RIGHT
+                } else {
+                    &ICON_CHEVRON_DOWN
+                },
+                12.0,
+            )
+            .color(if vm.highlighted {
+                k.c.text_accent
+            } else {
+                k.c.text_muted
+            }),
+        );
     if let Some(on_toggle_collapse) = host.on_toggle_collapse.clone() {
         let name = table_name.clone();
         toggle = toggle.on_press(move |s: &mut S| on_toggle_collapse(s, &name));
@@ -283,7 +284,14 @@ pub fn table_node<S: 'static>(
         // height to it instead of letting handle decorations grow the node.
         .h(er_node_height(vm.columns.len(), vm.collapsed))
         .radius(8.0)
-        .border(ER_NODE_BORDER, if vm.highlighted { k.c.text_accent } else { k.c.border_base })
+        .border(
+            ER_NODE_BORDER,
+            if vm.highlighted {
+                k.c.text_accent
+            } else {
+                k.c.border_base
+            },
+        )
         .fill(if vm.highlighted {
             k.alpha(k.c.text_accent, 0.05)
         } else {

@@ -3,42 +3,22 @@ import { render, cleanup, waitFor, fireEvent, screen } from '@testing-library/re
 import { setBackendClient } from '@datazen/backend-client';
 import { BackupWindow } from '../BackupWindow';
 import { PRESET_GROUPS } from '../../../lib/connectionGroups';
-import type { TableInfo, ConnectionConfig } from '../../../types';
+import type { ConnectionConfig } from '../../../types';
 
-function catalogResult(tables: TableInfo[]) {
-  return {
-    data: {
-      database: 'app',
-      schemas: [],
-      relations: tables.map((table) => ({
-        ref: { database: 'app', schema: table.schema ?? null, name: table.name },
-        kind: table.tableType,
-        rowCount: table.rowCount ?? null,
-      })),
-    },
-  };
-}
-
-const {
-  invokeMock,
-  loadSettingsMock,
-  urlParamMock,
-  confirmDialogFn,
-  listenMock,
-  backupOptionsRef,
-} = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  loadSettingsMock: vi.fn().mockResolvedValue(undefined),
-  // Explicit signatures: each test re-implements these with its own arity/return,
-  // and the production call sites are `listen(name, handler)` / `getUrlParam(name)`.
-  urlParamMock: vi.fn<(name: string) => string | null>(() => null),
-  confirmDialogFn: vi.fn().mockResolvedValue(true),
-  listenMock: vi.fn<(name: string, handler: (payload: unknown) => void) => Promise<() => void>>(
-    async () => () => {},
-  ),
-  // Mutable per-test dialect backup options; defaults to the previous empty list.
-  backupOptionsRef: { current: [] as Array<{ id: string; label: string }> },
-}));
+const { invokeMock, loadSettingsMock, urlParamMock, listenMock, backupOptionsRef } = vi.hoisted(
+  () => ({
+    invokeMock: vi.fn(),
+    loadSettingsMock: vi.fn().mockResolvedValue(undefined),
+    // Explicit signatures: each test re-implements these with its own arity/return,
+    // and the production call sites are `listen(name, handler)` / `getUrlParam(name)`.
+    urlParamMock: vi.fn<(name: string) => string | null>(() => null),
+    listenMock: vi.fn<(name: string, handler: (payload: unknown) => void) => Promise<() => void>>(
+      async () => () => {},
+    ),
+    // Mutable per-test dialect backup options; defaults to the previous empty list.
+    backupOptionsRef: { current: [] as Array<{ id: string; label: string }> },
+  }),
+);
 
 vi.mock('../../../hooks/useI18n', () => ({
   useI18n: () => ({
@@ -90,10 +70,6 @@ vi.mock('../../../platform/contracts', () => ({
   getPlatformOrNull: () => null,
 }));
 
-vi.mock('../../../hooks/useConfirmDialog', () => ({
-  useConfirmDialog: () => [confirmDialogFn, null],
-}));
-
 vi.mock('../../../lib/windowKind', () => ({
   getUrlParam: (name: string) => urlParamMock(name),
 }));
@@ -135,7 +111,9 @@ function conn(
 /** §7.2/§7.3：schemaClient/IPC 再导出只走已绑定的 BackendClient（生产由宿主启动时绑定）。 */
 beforeAll(() => {
   setBackendClient('test', {
-    transport: { call: (c: string, p?: unknown) => (p === undefined ? invokeMock(c) : invokeMock(c, p)) },
+    transport: {
+      call: (c: string, p?: unknown) => (p === undefined ? invokeMock(c) : invokeMock(c, p)),
+    },
   } as never);
 });
 
@@ -209,7 +187,7 @@ describe('BackupWindow connection list', () => {
     expect(invokeMock).not.toHaveBeenCalledWith('connect', expect.anything());
   });
 
-  function mockRestoreCommands(tables: TableInfo[] = []) {
+  function mockRestoreCommands() {
     urlParamMock.mockImplementation((name: string) => (name === 'mode' ? 'restore' : null));
     invokeMock.mockImplementation(
       async (cmd: string, args?: { request?: { command?: string } }) => {
@@ -230,7 +208,8 @@ describe('BackupWindow connection list', () => {
         if (cmd === 'get_connection_info') return { serverVersion: '16' };
         if (args?.request?.command === 'list_databases')
           return { data: { databases: ['app', 'postgres'] } };
-        if (args?.request?.command === 'list_catalog') return catalogResult(tables);
+        if (cmd === 'pick_restore_sql_file')
+          return { pickToken: 'test-pick', fileName: 'restore.sql' };
         if (cmd === 'restore_sql_file') return true;
         return null;
       },
@@ -250,16 +229,19 @@ describe('BackupWindow connection list', () => {
   }
 
   it('restore mode shows restore action and waits for connection + database', async () => {
-    mockRestoreCommands([]);
+    mockRestoreCommands();
     await selectRestoreTarget();
     expect(screen.queryByText('backup.startBackup')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('backup-start-restore'));
-    expect(confirmDialogFn).not.toHaveBeenCalled();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('restore.sql → Local PG / app');
+    expect(screen.getByTestId('backup-restore-overwrite')).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('confirm-dialog-ok'));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('restore_sql_file', {
         dbSessionId: 'live-1',
         database: 'app',
         options: [],
+        pickToken: 'test-pick',
       }),
     );
     await waitFor(() =>
@@ -270,8 +252,39 @@ describe('BackupWindow connection list', () => {
     expect(screen.getByTestId('backup-progress-log')).toHaveTextContent('backup.restoreSuccess');
   });
 
+  it('keeps the reviewed target selected while confirmation is pending', async () => {
+    mockRestoreCommands();
+    await selectRestoreTarget();
+
+    fireEvent.click(screen.getByTestId('backup-start-restore'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('restore.sql → Local PG / app');
+    const alternate = screen.getByText('postgres').closest('[data-testid="backup-database-row"]')!;
+    expect(alternate).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(alternate);
+    fireEvent.click(screen.getByTestId('backup-restore-overwrite'));
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
+
+    await waitFor(() => expect(alternate).not.toHaveAttribute('aria-disabled'));
+    const start = screen.getByTestId('backup-start-restore');
+    expect(start).toHaveFocus();
+    expect(start).toHaveClass('ring-2', 'ring-offset-2');
+    fireEvent.blur(start);
+    expect(start).not.toHaveClass('ring-offset-2');
+    fireEvent.click(start);
+    expect(await screen.findByTestId('backup-restore-overwrite')).not.toBeChecked();
+    fireEvent.click(screen.getByTestId('confirm-dialog-ok'));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('restore_sql_file', {
+        dbSessionId: 'live-1',
+        database: 'app',
+        options: [],
+        pickToken: 'test-pick',
+      }),
+    );
+  });
+
   it('restore progress log appends each statement', async () => {
-    mockRestoreCommands([]);
+    mockRestoreCommands();
     // The EventChannel rail delivers the RAW payload (no Tauri envelope).
     let onProgress: ((payload: unknown) => void) | undefined;
     listenMock.mockImplementation(async (_name: string, cb: (payload: unknown) => void) => {
@@ -297,7 +310,8 @@ describe('BackupWindow connection list', () => {
         if (cmd === 'get_connection_info') return { serverVersion: '16' };
         if (args?.request?.command === 'list_databases')
           return { data: { databases: ['app', 'postgres'] } };
-        if (args?.request?.command === 'list_catalog') return catalogResult([]);
+        if (cmd === 'pick_restore_sql_file')
+          return { pickToken: 'test-pick', fileName: 'restore.sql' };
         if (cmd === 'restore_sql_file') {
           onProgress?.({ current: 1, total: 2, objectName: 'CREATE TABLE users', phase: 'object' });
           onProgress?.({ current: 2, total: 2, objectName: 'INSERT INTO users', phase: 'object' });
@@ -309,6 +323,7 @@ describe('BackupWindow connection list', () => {
 
     await selectRestoreTarget();
     fireEvent.click(screen.getByTestId('backup-start-restore'));
+    fireEvent.click(await screen.findByTestId('confirm-dialog-ok'));
     await waitFor(() =>
       expect(screen.getByTestId('backup-progress-log')).toHaveTextContent('CREATE TABLE users'),
     );
@@ -317,11 +332,12 @@ describe('BackupWindow connection list', () => {
   });
 
   it('copy log writes all lines to the clipboard', async () => {
-    mockRestoreCommands([]);
+    mockRestoreCommands();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     await selectRestoreTarget();
     fireEvent.click(screen.getByTestId('backup-start-restore'));
+    fireEvent.click(await screen.findByTestId('confirm-dialog-ok'));
     await waitFor(() =>
       expect(screen.getByTestId('backup-progress-log')).toHaveTextContent('backup.restoreSuccess'),
     );
@@ -332,38 +348,43 @@ describe('BackupWindow connection list', () => {
     expect(copied).toContain('backup.restoreSuccess');
   });
 
-  it('restore asks to overwrite when target already has objects', async () => {
-    mockRestoreCommands([{ name: 'users', tableType: 'table' }]);
-    confirmDialogFn.mockResolvedValue(true);
+  it('restore only sends overwrite when the replacement checkbox is selected', async () => {
+    mockRestoreCommands();
     await selectRestoreTarget();
     fireEvent.click(screen.getByTestId('backup-start-restore'));
-    await waitFor(() => expect(confirmDialogFn).toHaveBeenCalled());
+    const overwrite = await screen.findByTestId('backup-restore-overwrite');
+    expect(overwrite).not.toBeChecked();
+    fireEvent.click(overwrite);
+    fireEvent.click(screen.getByTestId('confirm-dialog-ok'));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('restore_sql_file', {
         dbSessionId: 'live-1',
         database: 'app',
         options: ['overwrite'],
+        pickToken: 'test-pick',
       }),
     );
   });
 
-  it('restore does not start when overwrite is declined', async () => {
-    mockRestoreCommands([{ name: 'users', tableType: 'table' }]);
-    confirmDialogFn.mockResolvedValue(false);
+  it('restore does not start when confirmation is cancelled', async () => {
+    mockRestoreCommands();
     await selectRestoreTarget();
     fireEvent.click(screen.getByTestId('backup-start-restore'));
-    await waitFor(() => expect(confirmDialogFn).toHaveBeenCalled());
+    fireEvent.click(await screen.findByTestId('confirm-dialog-cancel'));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('discard_restore_sql_file_pick', {
+        pickToken: 'test-pick',
+      }),
+    );
     expect(invokeMock).not.toHaveBeenCalledWith('restore_sql_file', expect.anything());
+    await waitFor(() => {
+      expect(screen.getByTestId('backup-start-restore')).toBeEnabled();
+      expect(screen.queryByTestId('backup-status')).not.toBeInTheDocument();
+    });
   });
 });
 
 describe('BackupWindow backup flow', () => {
-  // An earlier suite case leaves `mockResolvedValue(false)` behind; restore the
-  // default accept so the overwrite confirmation behaves per-test.
-  beforeEach(() => {
-    confirmDialogFn.mockResolvedValue(true);
-  });
-
   function pgOnlyConnections() {
     return [
       conn({
@@ -483,7 +504,7 @@ describe('BackupWindow backup flow', () => {
     fireEvent.click(checkboxes[0]); // format-custom
     fireEvent.click(checkboxes[checkboxes.length - 1]); // compress gzip
 
-    fireEvent.change(screen.getByDisplayValue('untitled'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'backup.fileName:' }), {
       target: { value: 'nightly' },
     });
 
@@ -539,9 +560,15 @@ describe('BackupWindow backup flow', () => {
         if (cmd === 'get_connection_info') return { serverVersion: '16' };
         if (args?.request?.command === 'list_databases')
           return { data: { databases: ['app', 'postgres'] } };
-        if (args?.request?.command === 'list_catalog')
-          return catalogResult([{ name: 'users', tableType: 'table' }]);
-        if (cmd === 'restore_sql_file') throw new Error('restore boom');
+        if (cmd === 'pick_restore_sql_file')
+          return { pickToken: 'test-pick', fileName: 'restore.sql' };
+        if (cmd === 'restore_sql_file') {
+          throw {
+            code: 'restoreOutcome',
+            summary: 'Verify the restore target',
+            message: 'restore boom',
+          };
+        }
         return null;
       },
     );
@@ -553,9 +580,9 @@ describe('BackupWindow backup flow', () => {
 
     fireEvent.click(screen.getByTestId('backup-start-restore'));
 
-    await waitFor(() => expect(confirmDialogFn).toHaveBeenCalled());
+    fireEvent.click(await screen.findByTestId('confirm-dialog-ok'));
     await waitFor(() =>
-      expect(screen.getByTestId('backup-status')).toHaveTextContent('restore boom'),
+      expect(screen.getByTestId('backup-status')).toHaveTextContent('Verify the restore target'),
     );
     expect(screen.getByTestId('backup-progress-log')).toHaveTextContent('restore boom');
   });

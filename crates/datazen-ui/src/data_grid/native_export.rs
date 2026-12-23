@@ -46,7 +46,7 @@ struct Review {
     tab: u32,
     opener: &'static str,
     keyboard: bool,
-    selected: Option<u32>,
+    selected: Vec<u32>,
     detail: Option<u32>,
 }
 
@@ -144,8 +144,11 @@ pub(super) fn open(
         return;
     };
     let selected = row
-        .or_else(|| state.grid.selected_row())
-        .filter(|&row| row < state.grid.rows);
+        .filter(|&row| row < state.grid.rows)
+        .map(|row| vec![row])
+        .or_else(|| state.grid.selected_row_indices())
+        .or_else(|| state.grid.selected_row().map(|row| vec![row]))
+        .unwrap_or_default();
     let columns = (0..state.grid.displayed_count())
         .filter_map(|position| {
             let raw = state.grid.displayed_raw(position)?;
@@ -186,7 +189,7 @@ pub(super) fn open(
     } else {
         state.grid.rows as usize
     };
-    form.selected_rows_len = usize::from(detail.is_none() && selected.is_some());
+    form.selected_rows_len = if detail.is_none() { selected.len() } else { 0 };
     form.initial_scope = Some(scope);
     form.has_filtered_builder = detail.is_none();
     form.capability = if detail.is_some() {
@@ -307,10 +310,10 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, options: DataExportRequest) {
         }
         ExportScope::CurrentPage => Scope::Loaded((0..slot.form.rows_len).collect()),
         ExportScope::Selected => {
-            let Some(row) = review.selected else {
+            if review.selected.is_empty() {
                 return;
-            };
-            Scope::Loaded(vec![row as usize])
+            }
+            Scope::Loaded(review.selected.iter().map(|&row| row as usize).collect())
         }
         ExportScope::EntireTable => Scope::Entire,
         ExportScope::FilteredTable => Scope::Filtered,

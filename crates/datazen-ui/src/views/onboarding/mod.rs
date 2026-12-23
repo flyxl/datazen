@@ -32,26 +32,29 @@ pub mod use_detected_import_source;
 // types and summary cores absorb here.
 pub mod wizard_state;
 
-#[allow(unused_imports)] // the wizard host wiring (the step/footer tasks) is the production consumer
-pub use brand_sidebar::{BrandSidebar, version_label};
-#[allow(unused_imports)] // the onboarding window host (the gate + exit-persistence seams) is the production consumer
+#[allow(unused_imports)]
+// the wizard host wiring (the step/footer tasks) is the production consumer
+pub use brand_sidebar::{version_label, BrandSidebar};
+#[allow(unused_imports)]
+// the onboarding window host (the gate + exit-persistence seams) is the production consumer
 pub use onboarding_gate::{
-    OnboardingState, ONBOARDING_VERSION, completed_onboarding_state, should_show_onboarding,
+    completed_onboarding_state, should_show_onboarding, OnboardingState, ONBOARDING_VERSION,
 };
-#[allow(unused_imports)] // the wizard host wiring (the step/footer tasks) is the production consumer
-pub use onboarding_layout::{
-    WIZARD_ASIDE_PX, WIZARD_FOOTER_HEIGHT, WIZARD_FOOTER_PX, chrome_text,
-};
-#[allow(unused_imports)] // the wizard host wiring (the step/footer tasks) is the production consumer
+#[allow(unused_imports)]
+// the wizard host wiring (the step/footer tasks) is the production consumer
+pub use onboarding_layout::{chrome_text, WIZARD_ASIDE_PX, WIZARD_FOOTER_HEIGHT, WIZARD_FOOTER_PX};
+#[allow(unused_imports)]
+// the wizard host wiring (the step/footer tasks) is the production consumer
 pub use onboarding_window::OnboardingWindow;
-#[allow(unused_imports)] // the onboarding step/footer/state-machine tasks (T148–T323) are the consumers
+#[allow(unused_imports)]
+// the onboarding step/footer/state-machine tasks (T148–T323) are the consumers
 pub use onboarding_wizard::{
-    Entry, FinishPath, ImportApp, ImportSource, OnboardingWizard, PostOnboardingSampleVm,
-    SAMPLE_PRESET_SQL, Step, visible_step_number,
+    visible_step_number, Entry, FinishPath, ImportApp, ImportSource, OnboardingWizard,
+    PostOnboardingSampleVm, Step, SAMPLE_PRESET_SQL,
 };
-#[allow(unused_imports)] // the onboarding wizard host (T114's footer seat) is the production consumer
+#[allow(unused_imports)]
+// the onboarding window host (the wizard's detection wiring) is the production consumer
+pub use use_detected_import_source::{DetectedImportSource, ImportProbe, IMPORT_APP_ORDER};
+#[allow(unused_imports)]
+// the onboarding wizard host (T114's footer seat) is the production consumer
 pub use wizard_footer::WizardFooter;
-#[allow(unused_imports)] // the onboarding window host (the wizard's detection wiring) is the production consumer
-pub use use_detected_import_source::{
-    DetectedImportSource, IMPORT_APP_ORDER, ImportProbe,
-};

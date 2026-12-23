@@ -18,6 +18,8 @@ const { listeners, applyMock, denyMock } = vi.hoisted(() => ({
   denyMock: vi.fn(async () => true),
 }));
 
+let focusOpener: HTMLButtonElement | null = null;
+
 vi.mock('../../hooks/useI18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
@@ -91,6 +93,8 @@ describe('AiWriteProposalHost', () => {
   });
   afterEach(() => {
     cleanup();
+    focusOpener?.remove();
+    focusOpener = null;
     vi.useRealTimers();
   });
 
@@ -146,6 +150,43 @@ describe('AiWriteProposalHost', () => {
     await waitFor(() => expect(denyMock).toHaveBeenCalledWith('proposal-1'));
     expect(applyMock).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByTestId('ai-write-proposal-dialog')).toBeNull());
+  });
+
+  it('keeps the proposal open and reports a deny transport error', async () => {
+    denyMock.mockRejectedValueOnce(new Error('isolated deny transport failure'));
+    render(<AiWriteProposalHost />);
+    await emit(proposal());
+
+    fireEvent.click(await screen.findByTestId('ai-write-proposal-deny'));
+
+    expect(await screen.findByTestId('ai-write-proposal-error')).toBeTruthy();
+    expect(screen.getByTestId('ai-write-proposal-dialog')).toBeTruthy();
+    expect(applyMock).not.toHaveBeenCalled();
+  });
+
+  it('traps Tab, denies on Escape without applying, and restores focus to the opener', async () => {
+    focusOpener = document.createElement('button');
+    focusOpener.textContent = 'Open proposal';
+    document.body.append(focusOpener);
+    focusOpener.focus();
+
+    render(<AiWriteProposalHost />);
+    await emit(proposal());
+
+    const deny = await screen.findByTestId('ai-write-proposal-deny');
+    const allow = screen.getByTestId('ai-write-proposal-allow');
+    expect(document.activeElement).toBe(deny);
+
+    fireEvent.keyDown(allow, { key: 'Tab' });
+    expect(document.activeElement).toBe(deny);
+    fireEvent.keyDown(deny, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(allow);
+
+    fireEvent.keyDown(allow, { key: 'Escape' });
+    await waitFor(() => expect(denyMock).toHaveBeenCalledWith('proposal-1'));
+    await waitFor(() => expect(screen.queryByTestId('ai-write-proposal-dialog')).toBeNull());
+    expect(applyMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(focusOpener));
   });
 
   it('production proposals show the warning and cannot be allowed', async () => {

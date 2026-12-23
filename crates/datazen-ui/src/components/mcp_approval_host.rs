@@ -52,8 +52,8 @@
 use std::rc::Rc;
 
 use chrono::DateTime;
-use rune::{col, row, text, El, ScrollSpec, TextStyle};
 pub use datazen_ui_api::McpApprovalDecision;
+use rune::{col, row, text, El, ScrollSpec, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -154,7 +154,11 @@ impl McpApprovalHostState {
         if request.request_id.is_empty() || request.tool.is_empty() {
             return;
         }
-        if self.queue.iter().any(|item| item.request_id == request.request_id) {
+        if self
+            .queue
+            .iter()
+            .any(|item| item.request_id == request.request_id)
+        {
             return;
         }
         self.queue.push(request);
@@ -163,7 +167,8 @@ impl McpApprovalHostState {
     /// The `mcp:audit-error` listener's setter: the raw string, or the
     /// generic `mcp.approval.auditFailed` when the payload is not one.
     pub fn set_audit_error(&mut self, message: Option<String>) {
-        self.audit_error = Some(message.unwrap_or_else(|| t("mcp.approval.auditFailed").to_owned()));
+        self.audit_error =
+            Some(message.unwrap_or_else(|| t("mcp.approval.auditFailed").to_owned()));
     }
 
     /// The toast's `×`: the audit error clears.
@@ -199,7 +204,9 @@ impl McpApprovalHostState {
 
     /// A host retirement of the current request also clears its pending UI operation.
     pub(crate) fn retire_request(&mut self, request_id: &str) -> bool {
-        let current = self.current().is_some_and(|item| item.request_id == request_id);
+        let current = self
+            .current()
+            .is_some_and(|item| item.request_id == request_id);
         self.queue.retain(|item| item.request_id != request_id);
         if current {
             self.responding = false;
@@ -296,10 +303,7 @@ impl<S: 'static> McpApprovalHost<S> {
     }
 
     /// React `publishDecision(current.requestId, 'allow_once')`.
-    pub fn on_allow_once(
-        mut self,
-        f: impl Fn(&mut S, &str) + 'static,
-    ) -> Self {
+    pub fn on_allow_once(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.on_allow_once = Some(Rc::new(f));
         self
     }
@@ -382,8 +386,19 @@ impl<S: 'static> McpApprovalHost<S> {
         panel_kit.c.bg_base = k.c.surface_base;
         let cancel = self.on_stop.clone().filter(|_| !state.responding());
         let id = current.request_id.clone();
-        Dialog::new(format!("{}-approval", self.key), t("mcp.approval.title"))
-            .description(t("mcp.approval.description"))
+        let is_workflow = current.tool.starts_with("workflow_");
+        let title = if is_workflow {
+            t("mcp.workflowApproval.title")
+        } else {
+            t("mcp.approval.title")
+        };
+        let description = if is_workflow {
+            t("mcp.workflowApproval.description")
+        } else {
+            t("mcp.approval.description")
+        };
+        Dialog::new(format!("{}-approval", self.key), title)
+            .description(description)
             .width(672.0)
             .open(true)
             .fit()
@@ -391,7 +406,7 @@ impl<S: 'static> McpApprovalHost<S> {
             .header_pad((20.0, 20.0))
             .body_pad((20.0, 0.0))
             .body_max_height(380.0)
-            .body_keyboard_scroll::<S>(t("mcp.approval.title"))
+            .body_keyboard_scroll::<S>(title)
             .footer_height(72.0)
             .child(body)
             .footer(self.footer(k, state, current, seconds))
@@ -415,7 +430,10 @@ impl<S: 'static> McpApprovalHost<S> {
             (t("mcp.approval.tool"), current.tool.clone()),
             (
                 t("mcp.approval.connection"),
-                current.connection_id.clone().unwrap_or_else(|| "—".to_owned()),
+                current
+                    .connection_id
+                    .clone()
+                    .unwrap_or_else(|| "—".to_owned()),
             ),
             (
                 t("mcp.approval.database"),
@@ -461,8 +479,8 @@ impl<S: 'static> McpApprovalHost<S> {
     /// The arguments block: `JSON.stringify(arguments, null, 2)` in a
     /// `max-h-56` mono pre (React renders it even when null: "null").
     fn arguments_block(&self, k: &rune_kit::Kit, current: &McpApprovalRequest) -> El {
-        let rendered = serde_json::to_string_pretty(&current.arguments)
-            .unwrap_or_else(|_| "null".to_owned());
+        let rendered =
+            serde_json::to_string_pretty(&current.arguments).unwrap_or_else(|_| "null".to_owned());
         self.preview_block(k, "arguments", t("mcp.approval.arguments"), rendered, 224.0)
     }
 
@@ -485,12 +503,18 @@ impl<S: 'static> McpApprovalHost<S> {
             .radius(8.0)
             .fill(k.c.surface_raised)
             .border(1.0, k.c.border_base)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(
                 text(content)
                     .key(format!("{key}-text"))
                     .font(k.ty.mono.lh(16.0))
-                    .color(if field == "sql" { k.c.text_base } else { k.c.text_muted })
+                    .color(if field == "sql" {
+                        k.c.text_base
+                    } else {
+                        k.c.text_muted
+                    })
                     .w_full()
                     .min_w(0.0)
                     .wrap(),
@@ -542,8 +566,22 @@ impl<S: 'static> McpApprovalHost<S> {
         let mut primary_kit = k.clone();
         primary_kit.c.bg_icon_button_contrast = k.c.bg_accent;
         for (action, label, nested_key, variant, button_kit, disabled) in [
-            (&self.on_stop, "mcp.approval.stop", "stop", ButtonVariant::Outline, k, state.responding()),
-            (&self.on_deny, "mcp.approval.deny", "deny", ButtonVariant::Outline, k, state.responding()),
+            (
+                &self.on_stop,
+                "mcp.approval.stop",
+                "stop",
+                ButtonVariant::Outline,
+                k,
+                state.responding(),
+            ),
+            (
+                &self.on_deny,
+                "mcp.approval.deny",
+                "deny",
+                ButtonVariant::Outline,
+                k,
+                state.responding(),
+            ),
             (
                 &self.on_allow_once,
                 "mcp.approval.allowOnce",
@@ -559,7 +597,9 @@ impl<S: 'static> McpApprovalHost<S> {
                 let label = t(label);
                 let button = Button::new(label)
                     .variant(variant)
-                    .label_with(move |_, ink| text(label).font(TextStyle::new(13.0, 600.0)).color(ink))
+                    .label_with(move |_, ink| {
+                        text(label).font(TextStyle::new(13.0, 600.0)).color(ink)
+                    })
                     .disabled(disabled)
                     .build(button_kit)
                     .h(36.0)
@@ -578,7 +618,11 @@ impl<S: 'static> McpApprovalHost<S> {
                         move |state: &mut S, _| action(state, &id),
                     )
                 };
-                buttons = buttons.child(if nested_key == "deny" && !disabled { button.autofocus() } else { button });
+                buttons = buttons.child(if nested_key == "deny" && !disabled {
+                    button.autofocus()
+                } else {
+                    button
+                });
             }
         }
 
@@ -598,7 +642,11 @@ impl<S: 'static> McpApprovalHost<S> {
     /// placement is the window layer's mount, see the module docs).
     fn audit_toast(&self, k: &rune_kit::Kit, audit_error: &str) -> El {
         let title = t("mcp.approval.auditFailed");
-        let message = if title == audit_error { title.to_owned() } else { format!("{title}: {audit_error}") };
+        let message = if title == audit_error {
+            title.to_owned()
+        } else {
+            format!("{title}: {audit_error}")
+        };
         let mut toast = row()
             .key(format!("{}-audit-toast", self.key))
             .min_w(0.0)
@@ -627,7 +675,9 @@ impl<S: 'static> McpApprovalHost<S> {
                 .build(k)
                 .key(key.clone())
                 .on_press(move |state: &mut S| on_press(state));
-            toast = toast.child(focused_enter(dismiss, key, move |state: &mut S, _| on_dismiss(state)));
+            toast = toast.child(focused_enter(dismiss, key, move |state: &mut S, _| {
+                on_dismiss(state)
+            }));
         }
         toast
     }

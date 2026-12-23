@@ -17,6 +17,8 @@ import { useCallback, useState, type MouseEvent as ReactMouseEvent } from 'react
 export const DEFAULT_TREE_WIDTH = 360;
 export const MIN_TREE_WIDTH = 220;
 export const MAX_TREE_WIDTH = 900;
+export const MIN_RIGHT_PANEL_WIDTH = 420;
+export const SPLIT_HANDLE_WIDTH = 4;
 const STORAGE_KEY = 'redis-workbench-split-width';
 
 export function clampTreeWidth(next: number): number {

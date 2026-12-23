@@ -107,7 +107,12 @@ export function SkillsSection({ config }: { config: AiSettingsConfig }) {
             className="flex-1"
             inputTestId="ai-skills-dir"
           />
-          <Button variant="secondary" className="h-9 shrink-0" onClick={() => void saveDirectory()}>
+          <Button
+            variant="secondary"
+            className="h-9 shrink-0"
+            onClick={() => void saveDirectory()}
+            data-testid="ai-skills-dir-save"
+          >
             {t('settings.ai.skills.saveDir')}
           </Button>
           <Button

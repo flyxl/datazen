@@ -321,6 +321,141 @@ describe('SQL Editor 安全模式与高危确认 (SE-SAFETY)', () => {
     expect(await tableLive('_e2e_safety_confirm_ok')).toBe(false);
   });
 
+  it('SE-SAFETY-042: Escape 关闭危险 SQL 审核并恢复 Run 焦点', async () => {
+    await setSafeModeAndConfirm(false, true);
+    await executeSQL(
+      'CREATE TABLE IF NOT EXISTS _e2e_safety_escape_cancel (id SERIAL PRIMARY KEY)',
+    );
+    await dismissAnyOpenDialog();
+
+    const statement = 'DROP TABLE _e2e_safety_escape_cancel;';
+    await focusQueryTab();
+    await setEditorContent(statement);
+    await browser.pause(300);
+    const focusBeforeReview = await browser.execute(() =>
+      document.activeElement instanceof HTMLElement
+        ? (document.activeElement.dataset.testid ?? null)
+        : null,
+    );
+    await clickExec();
+    expect(await confirmDialogSeen(4000)).toBe(true);
+
+    const layout = await browser.execute(() => {
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      const cancel = dialog?.querySelector<HTMLElement>('[data-testid="confirm-dialog-cancel"]');
+      const confirm = dialog?.querySelector<HTMLElement>('[data-testid="confirm-dialog-ok"]');
+      if (!dialog || !cancel || !confirm) return null;
+      const rect = (element: HTMLElement) => {
+        const bounds = element.getBoundingClientRect();
+        return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+      };
+      return {
+        dialog: rect(dialog),
+        cancel: rect(cancel),
+        confirm: rect(confirm),
+        cancelLabel: cancel.textContent?.trim() ?? '',
+        confirmLabel: confirm.textContent?.trim() ?? '',
+        reviewedSql: dialog.querySelector('pre')?.textContent ?? null,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+      };
+    });
+    expect(layout).not.toBeNull();
+    if (!layout) throw new Error('Dangerous SQL confirmation dialog did not render');
+    expect(layout.reviewedSql).toBe(statement);
+    expect(layout.dialog.x).toBeGreaterThanOrEqual(0);
+    expect(layout.dialog.y).toBeGreaterThanOrEqual(0);
+    expect(layout.dialog.x + layout.dialog.width).toBeLessThanOrEqual(layout.viewport.width);
+    expect(layout.dialog.y + layout.dialog.height).toBeLessThanOrEqual(layout.viewport.height);
+    expect(
+      Math.abs(layout.dialog.x + layout.dialog.width / 2 - layout.viewport.width / 2),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(layout.dialog.y + layout.dialog.height / 2 - layout.viewport.height / 2),
+    ).toBeLessThanOrEqual(1);
+    expect(layout.cancel.x).toBeLessThan(layout.confirm.x);
+    expect(Math.abs(layout.cancel.y - layout.confirm.y)).toBeLessThanOrEqual(1);
+    console.info(
+      `[SE-SAFETY-042 dialog geometry] ${JSON.stringify({ ...layout, focusBeforeReview })}`,
+    );
+
+    await browser.keys('Escape');
+    await browser.waitUntil(
+      async () =>
+        !(await $('[data-testid="confirm-dialog-ok"]')
+          .isDisplayed()
+          .catch(() => false)),
+      { timeout: 3000, timeoutMsg: 'Escape did not close the dangerous SQL confirmation' },
+    );
+    const focusedTestId = await browser.execute(() =>
+      document.activeElement instanceof HTMLElement
+        ? (document.activeElement.dataset.testid ?? null)
+        : null,
+    );
+    expect(focusedTestId).toBe(focusBeforeReview);
+    expect(await tableLive('_e2e_safety_escape_cancel')).toBe(true);
+
+    await dropTable('_e2e_safety_escape_cancel');
+  });
+
+  it('SE-SAFETY-043: 640×480 窄窗中的审核对话框和操作按钮保持可见', async () => {
+    const originalSize = await browser.getWindowSize();
+    await setSafeModeAndConfirm(false, true);
+    await executeSQL('CREATE TABLE IF NOT EXISTS _e2e_safety_narrow (id SERIAL PRIMARY KEY)');
+    await dismissAnyOpenDialog();
+
+    try {
+      await browser.setWindowSize(640, 480);
+      await browser.pause(250);
+      await focusQueryTab();
+      await setEditorContent('DROP TABLE _e2e_safety_narrow');
+      await browser.pause(200);
+      await clickExec();
+      expect(await confirmDialogSeen(4000)).toBe(true);
+
+      const layout = await browser.execute(() => {
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+        const cancel = dialog?.querySelector<HTMLElement>('[data-testid="confirm-dialog-cancel"]');
+        const confirm = dialog?.querySelector<HTMLElement>('[data-testid="confirm-dialog-ok"]');
+        if (!dialog || !cancel || !confirm) return null;
+        const rect = (element: HTMLElement) => {
+          const bounds = element.getBoundingClientRect();
+          return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+        };
+        return {
+          dialog: rect(dialog),
+          cancel: rect(cancel),
+          confirm: rect(confirm),
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+        };
+      });
+      expect(layout).not.toBeNull();
+      if (!layout) throw new Error('Narrow dangerous SQL confirmation did not render');
+      expect(layout.viewport).toEqual({ width: 640, height: 480 });
+      for (const element of [layout.dialog, layout.cancel, layout.confirm]) {
+        expect(element.x).toBeGreaterThanOrEqual(0);
+        expect(element.y).toBeGreaterThanOrEqual(0);
+        expect(element.x + element.width).toBeLessThanOrEqual(layout.viewport.width);
+        expect(element.y + element.height).toBeLessThanOrEqual(layout.viewport.height);
+      }
+      expect(layout.cancel.x).toBeLessThan(layout.confirm.x);
+      console.info(`[SE-SAFETY-043 narrow dialog geometry] ${JSON.stringify(layout)}`);
+
+      await browser.keys('Escape');
+      await browser.waitUntil(
+        async () =>
+          !(await $('[data-testid="confirm-dialog-ok"]')
+            .isDisplayed()
+            .catch(() => false)),
+        { timeout: 3000, timeoutMsg: 'Escape did not close the narrow confirmation dialog' },
+      );
+      expect(await tableLive('_e2e_safety_narrow')).toBe(true);
+      await dropTable('_e2e_safety_narrow');
+    } finally {
+      await dismissAnyOpenDialog();
+      await browser.setWindowSize(originalSize.width, originalSize.height);
+    }
+  });
+
   it('SE-SAFETY-050: Safe Mode 关闭 + 确认关闭 → 不弹框、直接放行执行', async () => {
     await setSafeModeAndConfirm(false, false);
     await executeSQL('CREATE TABLE IF NOT EXISTS _e2e_safety_direct (id SERIAL PRIMARY KEY)');

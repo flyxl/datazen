@@ -1,8 +1,8 @@
 use std::{
     collections::{BTreeMap, HashSet},
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
+        Arc,
     },
 };
 
@@ -11,29 +11,38 @@ use datazen::{
     execution::runtime::driver_registry::DriverRegistry,
     migration::{
         data_sync::{
-            ChangeOperation, DataSyncError, Row, RowChange, RowChangeSink, RowPageSource, SyncOptions, SyncSourceFilter,
-            check_table_gate, compare::diff_changed_columns, compare_table_pages_to_sink,
-            filter_validation::{resolve_key_contracts, validate_filter_endpoints, validate_filter_schemas},
+            check_table_gate,
+            compare::diff_changed_columns,
+            compare_table_pages_to_sink,
+            filter_validation::{
+                resolve_key_contracts, validate_filter_endpoints, validate_filter_schemas,
+            },
             keyset_source::DriverKeysetSource,
-            require_data_sync_family,
+            require_data_sync_family, ChangeOperation, DataSyncError, Row, RowChange,
+            RowChangeSink, RowPageSource, SyncOptions, SyncSourceFilter,
         },
         data_transfer::transfer::adapter_registry::SyncAdapterRegistry,
     },
     schema::application::scope::metadata_schema,
 };
 use datazen_driver_api::{
-    ConnectionConfig, ConnectionHandle, DatabaseDriver, SyncKeyValue, SyncSourceAdapter,
-    TableSchema, TableType, Value,
+    ConnectionConfig, DatabaseDriver, SyncKeyValue, SyncSourceAdapter, TableSchema, Value,
 };
 use datazen_ui_api::{
-    native_data_sync::{TableEditorMetadata, TablePair},
+    native_data_sync::{MappingInspection, TableEditorMetadata, TablePair},
     native_transfer::{
-        NATIVE_SYNC_ROW_LIMIT, NativeSqlScope, TransferCatalog, TransferChoice, TransferEndpoint,
+        NativeSqlScope, TransferCatalog, TransferChoice, TransferEndpoint, NATIVE_SYNC_ROW_LIMIT,
     },
     native_transfer_scope::SourceSelection,
 };
 
-use super::{ComparedTable, Plan, scope};
+use super::{
+    read_side::{
+        comparison_family, distinct_endpoints, require_table_pair, table_keys, table_schemas,
+        ReadSide,
+    },
+    scope, ComparedTable, Plan,
+};
 
 const MAX_TABLES: usize = 128;
 const MAX_REVIEW_ROWS: usize = 10_000;
@@ -57,8 +66,13 @@ pub(in super::super) async fn catalog(
         .await
         .ok_or("The Data Sync driver is unavailable.")?;
     crate::live_tunnels::require_direct_native_connection(&config)?;
-    let scope = server_scope(driver.as_ref(), &config)?;
-    super::super::live_sql_transfer::catalog_in_scope(registry, config, choice, scope).await
+    let scope = match &choice.requested_scope {
+        Some(requested) => {
+            super::super::live_sql_transfer::scope_for_selection(&config, requested)?
+        }
+        None => server_scope(driver.as_ref(), &config)?,
+    };
+    super::super::live_sql_transfer::catalog_in_scope(registry, config, choice, scope, true).await
 }
 
 pub(super) fn server_scope(
@@ -82,119 +96,24 @@ pub(super) fn server_scope(
     })
 }
 
-struct ReadSide {
-    driver: Arc<dyn DatabaseDriver>,
-    handle: ConnectionHandle,
-    engine: String,
-    database: String,
-    schema: Option<String>,
-    read_only: bool,
-}
-
-impl ReadSide {
-    async fn open(
-        service: &ConnectionService,
-        registry: &DriverRegistry,
-        endpoint: &TransferEndpoint,
-    ) -> Result<Self, String> {
-        let mut config = match &endpoint.sql_scope {
-            None => super::super::live_transfer::profile(service, &endpoint.connection_id).await?,
-            Some(_) => {
-                super::super::live_transfer::read_profile(service, &endpoint.connection_id).await?
-            }
-        };
-        crate::live_tunnels::require_direct_native_connection(&config)?;
-        let engine = config.database_type.clone();
-        if !supported_engine(&engine) {
-            return Err("The selected driver does not support Data Sync.".into());
-        }
-        let driver = registry
-            .get(&engine)
-            .await
-            .ok_or("The Data Sync driver is unavailable.")?;
-        let (database, schema) = match &endpoint.sql_scope {
-            Some(scope) if engine != "sqlite" => {
-                let current = server_scope(driver.as_ref(), &config)?;
-                if *scope != current {
-                    return Err("The selected connection scope changed. Select it again.".into());
-                }
-                (current.database, current.schema)
-            }
-            None if engine == "sqlite" => ("main".into(), None),
-            _ => return Err("Select a database and schema for Data Sync.".into()),
-        };
-        let read_only = config.read_only;
-        config.read_only = true;
-        let handle = driver
-            .connect(&config)
-            .await
-            .map_err(|_| "Could not open the selected database read-only.")?;
-        let verified = driver
-            .physical_database_identity(&handle, &database)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|actual| actual == endpoint.identity);
-        if !verified {
-            let _ = driver.disconnect(handle).await;
-            return Err("The selected database identity changed. Select it again.".into());
-        }
-        Ok(Self {
-            driver,
-            handle,
-            engine,
-            database,
-            schema,
-            read_only,
-        })
+pub(super) fn reviewed_server_scope(
+    driver: &dyn DatabaseDriver,
+    config: &ConnectionConfig,
+    endpoint: &TransferEndpoint,
+) -> Result<NativeSqlScope, String> {
+    let reviewed = endpoint
+        .sql_scope
+        .as_ref()
+        .ok_or("Select a database and schema for Data Sync.")?;
+    let current = if endpoint.explicit_scope {
+        super::super::live_sql_transfer::scope_for_selection(config, reviewed)?
+    } else {
+        server_scope(driver, config)?
+    };
+    if current != *reviewed {
+        return Err("The selected connection scope changed. Select it again.".into());
     }
-
-    async fn close(self) {
-        let _ = self.driver.disconnect(self.handle).await;
-    }
-
-    async fn table_names(&self) -> Result<HashSet<String>, String> {
-        self.driver
-            .get_tables(&self.handle, &self.database, self.schema.as_deref())
-            .await
-            .map(|tables| {
-                tables
-                    .into_iter()
-                    .filter(|table| {
-                        matches!(table.table_type, TableType::Table)
-                            && self
-                                .schema
-                                .as_ref()
-                                .is_none_or(|schema| table.schema.as_ref() == Some(schema))
-                    })
-                    .map(|table| table.name)
-                    .collect()
-            })
-            .map_err(|_| "Could not verify the selected Data Sync table catalog.".into())
-    }
-
-    async fn table_schema(&self, table: &str) -> Result<TableSchema, String> {
-        self.driver
-            .get_table_schema(&self.handle, table, &self.database, self.schema.as_deref())
-            .await
-            .map_err(|_| "Could not verify the selected Data Sync table structure.".into())
-    }
-}
-
-fn distinct_endpoints(source_endpoint: &TransferEndpoint, target_endpoint: &TransferEndpoint) -> Result<(), String> {
-    if source_endpoint.identity == target_endpoint.identity
-        && source_endpoint
-            .sql_scope
-            .as_ref()
-            .and_then(|scope| scope.schema.as_ref())
-            == target_endpoint
-                .sql_scope
-                .as_ref()
-                .and_then(|scope| scope.schema.as_ref())
-    {
-        return Err("Select different source and target database or schema scopes.".into());
-    }
-    Ok(())
+    Ok(current)
 }
 
 pub(super) async fn inspect_table(
@@ -210,11 +129,21 @@ pub(super) async fn inspect_table(
         Ok(target) => {
             let result = async {
                 let family = comparison_family(&source, &target)?;
-                let (source_schema, target_schema) = table_schemas(&source, &target, &table).await?;
+                let (source_schema, target_schema) =
+                    table_schemas(&source, &target, &table).await?;
                 let primary_keys = table_keys(&family, &source_schema, &target_schema)?;
-                let columns = source_schema.columns.into_iter().map(|column| column.name).collect();
-                Ok(TableEditorMetadata { table, columns, primary_keys })
-            }.await;
+                let columns = source_schema
+                    .columns
+                    .into_iter()
+                    .map(|column| column.name)
+                    .collect();
+                Ok(TableEditorMetadata {
+                    table,
+                    columns,
+                    primary_keys,
+                })
+            }
+            .await;
             target.close().await;
             result
         }
@@ -224,25 +153,80 @@ pub(super) async fn inspect_table(
     result
 }
 
-async fn table_schemas(source: &ReadSide, target: &ReadSide, table: &TablePair) -> Result<(TableSchema, TableSchema), String> {
-    let source_names = source.table_names().await?;
-    let target_names = target.table_names().await?;
-    require_table_pair(&source_names, &target_names, table)?;
-    Ok((source.table_schema(&table.source_table).await?, target.table_schema(&table.target_table).await?))
-}
-
-fn require_table_pair(source_names: &HashSet<String>, target_names: &HashSet<String>, table: &TablePair) -> Result<(), String> {
-    if source_names.contains(&table.source_table) && target_names.contains(&table.target_table) {
-        Ok(())
-    } else {
-        Err("A selected Data Sync base table no longer exists in its scope.".into())
+pub(super) async fn inspect_mappings(
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    source_endpoint: &TransferEndpoint,
+    target_endpoint: &TransferEndpoint,
+    tables: Vec<TablePair>,
+) -> Result<Vec<MappingInspection>, String> {
+    let mut sources = HashSet::new();
+    let mut targets = HashSet::new();
+    if tables.is_empty()
+        || tables.len() > MAX_TABLES
+        || tables.iter().any(|table| {
+            table.source_table.is_empty()
+                || table.target_table.is_empty()
+                || !sources.insert(&table.source_table)
+                || !targets.insert(&table.target_table)
+        })
+    {
+        return Err(format!(
+            "Select between 1 and {MAX_TABLES} distinct table pairs."
+        ));
     }
-}
-
-fn table_keys(family: &str, source_schema: &TableSchema, target_schema: &TableSchema) -> Result<Vec<String>, String> {
-    check_table_gate(family, source_schema, target_schema)
-        .into_result()
-        .map_err(|_| "A selected pair has incompatible columns or primary keys.".into())
+    distinct_endpoints(source_endpoint, target_endpoint)?;
+    let source = ReadSide::open(service, registry, source_endpoint).await?;
+    let result = match ReadSide::open(service, registry, target_endpoint).await {
+        Ok(target) => {
+            let result = async {
+                let family = comparison_family(&source, &target)?;
+                let source_names = source.table_names().await?;
+                let target_names = target.table_names().await?;
+                let mut inspections = Vec::with_capacity(tables.len());
+                for table in tables {
+                    require_table_pair(&source_names, &target_names, &table)?;
+                    let source_schema = source.table_schema(&table.source_table).await?;
+                    let target_schema = target.table_schema(&table.target_table).await?;
+                    match check_table_gate(&family, &source_schema, &target_schema) {
+                        datazen::migration::data_sync::GateVerdict::Compatible {
+                            primary_key,
+                        } => inspections.push(MappingInspection {
+                            table,
+                            incompatible_reason: None,
+                            columns: source_schema
+                                .columns
+                                .iter()
+                                .map(|column| column.name.clone())
+                                .collect(),
+                            column_types: source_schema
+                                .columns
+                                .iter()
+                                .map(|column| column.data_type.clone())
+                                .collect(),
+                            primary_keys: primary_key,
+                        }),
+                        incompatible @ datazen::migration::data_sync::GateVerdict::Incompatible {
+                            ..
+                        } => inspections.push(MappingInspection {
+                            table,
+                            incompatible_reason: Some(incompatible.reason_text()),
+                            columns: Vec::new(),
+                            column_types: Vec::new(),
+                            primary_keys: Vec::new(),
+                        }),
+                    }
+                }
+                Ok(inspections)
+            }
+            .await;
+            target.close().await;
+            result
+        }
+        Err(error) => Err(error),
+    };
+    source.close().await;
+    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -299,15 +283,6 @@ pub(super) async fn run(
     comparison
 }
 
-fn comparison_family(source: &ReadSide, target: &ReadSide) -> Result<String, String> {
-    if source.engine == "sqlite" && target.engine == "sqlite" {
-        Ok("sqlite".into())
-    } else {
-        require_data_sync_family(&source.engine, &target.engine)
-            .map_err(|_| "Choose two databases from the same supported Data Sync family.".into())
-    }
-}
-
 async fn compare_pair(
     source: &ReadSide,
     target: &ReadSide,
@@ -357,6 +332,7 @@ async fn compare_pair(
         let mut offset = 0;
         let mut bytes = 0;
         let mut compared = Vec::with_capacity(tables.len());
+        let mut incompatible = Vec::new();
         for table in tables {
             if cancel.load(Ordering::Acquire) {
                 return Err("Data Sync comparison cancelled.".into());
@@ -372,6 +348,10 @@ async fn compare_pair(
                 .flatten();
             let source_schema = source.table_schema(&table.source_table).await?;
             let target_schema = target.table_schema(&table.target_table).await?;
+            if table_keys(&family, &source_schema, &target_schema).is_err() {
+                incompatible.push((table, scope));
+                continue;
+            }
             if !sqlite
                 && [
                     source_schema.table_options.supports_consistent_snapshot,
@@ -414,6 +394,7 @@ async fn compare_pair(
             let next = offset + result.rows.len();
             compared.push(ComparedTable {
                 scope: filter,
+                selection: scope,
                 result,
                 source_schema,
                 target_schema,
@@ -422,13 +403,13 @@ async fn compare_pair(
             offset = next;
             bytes = sink.bytes;
         }
-        Ok::<_, String>(compared)
+        Ok::<_, String>((compared, incompatible))
     }
     .await;
     for (side, snapshot) in snapshots {
         let _ = side.driver.rollback(snapshot).await;
     }
-    let tables = compare?;
+    let (tables, incompatible) = compare?;
     let reason = if sqlite {
         Some("SQLite Data Sync is read-only.")
     } else if target.read_only {
@@ -447,12 +428,16 @@ async fn compare_pair(
         target_writer,
         options,
         tables,
+        incompatible,
         reason,
     ))
 }
 
 fn has_predicate(selection: &SourceSelection) -> bool {
-    selection.predicate.as_ref().is_some_and(|predicate| !predicate.filters.is_empty())
+    selection
+        .predicate
+        .as_ref()
+        .is_some_and(|predicate| !predicate.filters.is_empty())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -494,19 +479,42 @@ async fn compare_table(
     .map_err(|_| "A selected primary key is not supported for Data Sync.")?;
     let limit = if let Some(filter) = filter {
         validate_filter_schemas(
-            filter, source_schema, target_schema, &table.source_table, &table.target_table,
-        ).map_err(|_| FILTER_INVALID)?;
-        validate_filter_endpoints(
-            filter, &keys, source.driver.as_ref(), target.driver.as_ref(), source_adapter.as_ref(),
-            target_adapter.as_ref(), source_schema, target_schema, &source_keys, &target_keys,
+            filter,
+            source_schema,
+            target_schema,
             &table.source_table,
-        ).map_err(|_| FILTER_INVALID)?;
-        filter.recordset_limit(source_schema).map_err(|_| FILTER_INVALID)?
+            &table.target_table,
+        )
+        .map_err(|_| FILTER_INVALID)?;
+        validate_filter_endpoints(
+            filter,
+            &keys,
+            source.driver.as_ref(),
+            target.driver.as_ref(),
+            source_adapter.as_ref(),
+            target_adapter.as_ref(),
+            source_schema,
+            target_schema,
+            &source_keys,
+            &target_keys,
+            &table.source_table,
+        )
+        .map_err(|_| FILTER_INVALID)?;
+        filter
+            .recordset_limit(source_schema)
+            .map_err(|_| FILTER_INVALID)?
     } else {
         None
     };
-    let open = |side: &ReadSide, name: &str, adapter, key_contracts, schema: &TableSchema, filter: Option<&SyncSourceFilter>| {
-        let types = schema.columns.iter()
+    let open = |side: &ReadSide,
+                name: &str,
+                adapter,
+                key_contracts,
+                schema: &TableSchema,
+                filter: Option<&SyncSourceFilter>| {
+        let types = schema
+            .columns
+            .iter()
             .map(|column| (column.name.clone(), column.data_type.clone()))
             .collect();
         DriverKeysetSource::new(
@@ -528,8 +536,22 @@ async fn compare_table(
         .map_err(|_| "Could not construct the Data Sync keyset reader.")
     };
     let (source_lookup, target_lookup) = if needs_lookup {
-        let source_lookup = open(source, &table.source_table, Arc::clone(&source_adapter), source_keys.clone(), source_schema, None)?;
-        let target_lookup = open(target, &table.target_table, Arc::clone(&target_adapter), target_keys.clone(), target_schema, None)?;
+        let source_lookup = open(
+            source,
+            &table.source_table,
+            Arc::clone(&source_adapter),
+            source_keys.clone(),
+            source_schema,
+            None,
+        )?;
+        let target_lookup = open(
+            target,
+            &table.target_table,
+            Arc::clone(&target_adapter),
+            target_keys.clone(),
+            target_schema,
+            None,
+        )?;
         (Some(source_lookup), Some(target_lookup))
     } else {
         (None, None)
@@ -539,10 +561,29 @@ async fn compare_table(
         single_read: family == "sqlite",
         key_limit: limit,
     };
-    let mut source = reader(open(source, &table.source_table, source_adapter, source_keys, source_schema, filter)?);
-    let mut target = reader(open(target, &table.target_table, target_adapter, target_keys, target_schema, filter)?);
+    let mut source = reader(open(
+        source,
+        &table.source_table,
+        source_adapter,
+        source_keys,
+        source_schema,
+        filter,
+    )?);
+    let mut target = reader(open(
+        target,
+        &table.target_table,
+        target_adapter,
+        target_keys,
+        target_schema,
+        filter,
+    )?);
     let mut scoped_sink = ScopedReviewSink {
-        sink, source_lookup, target_lookup, options, indexes: &indexes, columns: &columns,
+        sink,
+        source_lookup,
+        target_lookup,
+        options,
+        indexes: &indexes,
+        columns: &columns,
         unchanged: 0,
     };
     let mut result = compare_table_pages_to_sink(
@@ -564,7 +605,8 @@ async fn compare_table(
     Ok(result)
 }
 
-const FILTER_INVALID: &str = "A Data Sync filter or row range is invalid for the selected source and target.";
+const FILTER_INVALID: &str =
+    "A Data Sync filter or row range is invalid for the selected source and target.";
 const REVIEW_BOUND: &str =
     "Data Sync comparison exceeds its review limit. Select fewer tables or rows.";
 const SQLITE_BOUND: &str = "SQLite Data Sync input exceeds its read-only row limit.";
@@ -606,7 +648,9 @@ impl RowPageSource for ComparisonReader {
             return Ok(Vec::new());
         }
         let max = NATIVE_SYNC_ROW_LIMIT + 1;
-        let read_limit = self.key_limit.map_or(max, |limit| limit.min(u64::from(max)) as u32);
+        let read_limit = self
+            .key_limit
+            .map_or(max, |limit| limit.min(u64::from(max)) as u32);
         let rows = self.reader.next_page(None, read_limit).await?;
         if rows.len() > NATIVE_SYNC_ROW_LIMIT as usize {
             return Err(DataSyncError::validation(SQLITE_BOUND));
@@ -645,12 +689,19 @@ impl RowChangeSink for ScopedReviewSink<'_> {
                     let source_row = change.source_row.take().ok_or_else(|| {
                         DataSyncError::validation("Data Sync source row is missing")
                     })?;
-                    let columns = diff_changed_columns(&source_row, &target_row, self.columns, self.indexes);
+                    let columns =
+                        diff_changed_columns(&source_row, &target_row, self.columns, self.indexes);
                     if columns.is_empty() {
                         self.unchanged += 1;
                         return Ok(());
                     }
-                    change = RowChange::update(change.key, source_row, target_row, columns, self.options);
+                    change = RowChange::update(
+                        change.key,
+                        source_row,
+                        target_row,
+                        columns,
+                        self.options,
+                    );
                 }
             }
             _ => {}

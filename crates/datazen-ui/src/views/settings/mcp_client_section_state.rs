@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use datazen_ui_api::{WebMcpConnectedServer, WebMcpToolInfo};
 use rune::TextEdit;
 
-use crate::commands::ai::AiRequest;
 use crate::commands::ai::mcp::{mcp_client_list_request, mcp_client_tools_request};
+use crate::commands::ai::AiRequest;
 
 /// React `McpClientStatus` (types/index.ts) — one connected server.
 /// The api crate's [`WebMcpConnectedServer`] is the identical wire
@@ -83,7 +83,10 @@ impl Default for McpServerConfigVm {
 /// `isValidMcpServerId`: `^[a-zA-Z0-9_-]+$` (non-empty) — the same
 /// rule the desktop `validate_mcp_server_id` mirrors.
 pub fn is_valid_mcp_server_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +145,11 @@ pub struct McpServerFormDraft {
 impl McpServerFormDraft {
     /// `EMPTY_DRAFT` (both toggles on).
     pub fn empty() -> Self {
-        McpServerFormDraft { enabled: true, enabled_for_ai: true, ..Default::default() }
+        McpServerFormDraft {
+            enabled: true,
+            enabled_for_ai: true,
+            ..Default::default()
+        }
     }
 
     /// `startEdit`'s seed: the config's values (args joined with
@@ -183,7 +190,10 @@ pub enum SavePlan {
     /// entry, append a new one). `saving` is armed; the host persists
     /// through `saveMcpClientServers` and answers `note_save_ok` /
     /// `note_save_failed`.
-    Save { config: McpServerConfigVm, next: Vec<McpServerConfigVm> },
+    Save {
+        config: McpServerConfigVm,
+        next: Vec<McpServerConfigVm>,
+    },
 }
 
 impl SavePlan {
@@ -211,6 +221,13 @@ pub struct DeletePlan {
 /// React's `useState` fields.
 #[derive(Clone, Default, PartialEq)]
 pub struct McpClientSectionState {
+    /// The full component is available from the native adapter.
+    pub available: bool,
+    /// The most recently submitted runtime action; stale replies are ignored.
+    pub pending_epoch: Option<u64>,
+    pub next_epoch: u64,
+    /// Actions queued behind the currently running connection operation.
+    pub queued_actions: Vec<datazen_ui_api::NativeMcpClientAction>,
     // ---- useSettingsStore / useAiStore projections ----
     /// `savedConfigs` (`settings.mcpClientServers ?? []`).
     pub saved_configs: Vec<McpServerConfigVm>,
@@ -282,7 +299,10 @@ impl McpClientSectionState {
     pub fn id_duplicate(&self) -> bool {
         self.editing_id.is_none()
             && !self.trimmed_draft_id().is_empty()
-            && self.saved_configs.iter().any(|c| c.id == self.trimmed_draft_id())
+            && self
+                .saved_configs
+                .iter()
+                .any(|c| c.id == self.trimmed_draft_id())
     }
 
     /// The save button's disabled rule, verbatim.
@@ -362,9 +382,7 @@ impl McpClientSectionState {
             self.save_error = Some("mcpClient.invalidId");
             return SavePlan::InvalidId;
         }
-        if self.editing_id.is_none()
-            && self.saved_configs.iter().any(|c| c.id == trimmed_id)
-        {
+        if self.editing_id.is_none() && self.saved_configs.iter().any(|c| c.id == trimmed_id) {
             self.save_error = Some("mcpClient.duplicateId");
             return SavePlan::DuplicateId;
         }
@@ -374,7 +392,11 @@ impl McpClientSectionState {
             // back to the SAME trimmed id.
             name: {
                 let name = self.draft.name.text.trim().to_owned();
-                if name.is_empty() { trimmed_id.clone() } else { name }
+                if name.is_empty() {
+                    trimmed_id.clone()
+                } else {
+                    name
+                }
             },
             transport: McpTransport::Stdio,
             command: self.draft.command.text.clone(),
@@ -394,7 +416,13 @@ impl McpClientSectionState {
             Some(editing) => self
                 .saved_configs
                 .iter()
-                .map(|c| if c.id == *editing { config.clone() } else { c.clone() })
+                .map(|c| {
+                    if c.id == *editing {
+                        config.clone()
+                    } else {
+                        c.clone()
+                    }
+                })
                 .collect::<Vec<_>>(),
             None => {
                 let mut next = self.saved_configs.clone();
@@ -447,7 +475,10 @@ impl McpClientSectionState {
             .iter()
             .map(|c| {
                 if c.id == id {
-                    McpServerConfigVm { enabled, ..c.clone() }
+                    McpServerConfigVm {
+                        enabled,
+                        ..c.clone()
+                    }
                 } else {
                     c.clone()
                 }
@@ -481,7 +512,9 @@ impl McpClientSectionState {
 
     /// One runtime server's tools, in list order.
     pub fn tools_for(&self, server_id: &str) -> Vec<&McpToolInfo> {
-        self.mcp_tools.iter().filter(|tool| tool.server_id == server_id).collect()
+        self.mcp_tools
+            .iter()
+            .filter(|tool| tool.server_id == server_id)
+            .collect()
     }
 }
-

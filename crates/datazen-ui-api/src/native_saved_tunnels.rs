@@ -1,6 +1,6 @@
 //! Native Settings' supported saved-tunnel slice. No connection/probe capability
 //! is implied by a persisted definition.
-use crate::HttpProxyTunnelConfig;
+use crate::{HttpProxyTunnelConfig, SshAuthMethod};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeTunnelStoreError {
@@ -43,6 +43,34 @@ pub enum NativeTunnelReferenceStatus {
     Unverified,
 }
 
+/// The selected definition and exact profile references reviewed by the user.
+#[derive(Clone)]
+pub struct NativeTunnelDeleteReview {
+    pub tunnel: crate::types::SavedTunnelSummary,
+    pub connection_names: Vec<String>,
+    pub tunnel_revision: [u8; 32],
+    pub references_revision: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeTunnelDeleteError {
+    Unavailable,
+    Changed,
+    UnbindFailed,
+    DeleteFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeTunnelProbeError {
+    Unavailable,
+    Changed,
+    InvalidTarget,
+    Credential,
+    TrustStore,
+    Timeout,
+    Connection,
+}
+
 /// Editable fields for single-hop SSH agent authentication. No key or credential
 /// crosses the settings boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,4 +86,59 @@ pub struct NativeSshAgentDefinition {
     pub id: String,
     pub revision: [u8; 32],
     pub fields: NativeSshAgentFields,
+}
+
+/// The saved SSH editor sees connection metadata and credential presence only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeSshLeg {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth: SshAuthMethod,
+    pub key_path: Option<String>,
+    pub password_configured: bool,
+    pub passphrase_configured: bool,
+}
+
+#[derive(Clone)]
+pub struct NativeSshDefinition {
+    pub id: String,
+    pub revision: [u8; 32],
+    pub name: String,
+    pub target: NativeSshLeg,
+    pub jump: Option<NativeSshLeg>,
+}
+
+pub struct NativeSshLegEdit {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth: SshAuthMethod,
+    pub key_path: Option<String>,
+    pub password: NativeTunnelPassword,
+    pub passphrase: NativeTunnelPassword,
+}
+
+pub struct NativeSshEdit {
+    pub name: String,
+    pub target: NativeSshLegEdit,
+    pub jump: Option<NativeSshLegEdit>,
+}
+
+/// Public edit snapshot of a saved WebSocket relay. The token stays in the host.
+#[derive(Clone, Debug)]
+pub struct NativeWebSocketDefinition {
+    pub id: String,
+    pub name: String,
+    pub relay: crate::WebSocketTunnelConfig,
+    pub token_configured: bool,
+    pub revision: [u8; 32],
+}
+
+/// Unsaved inline tunnel fields, passed only to the host for testing or saving.
+pub enum NativeInlineTunnel {
+    Ssh(NativeSshEdit),
+    HttpProxy(crate::HttpProxyTunnelConfig),
+    WebSocket(crate::WebSocketTunnelConfig),
 }

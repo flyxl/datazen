@@ -132,5 +132,8 @@ const pack = {
   'mcp.approval.expired': '已过期 — 调用不会执行',
   'mcp.approval.respondFailed': '发送审批决定失败',
   'mcp.approval.auditFailed': 'MCP 审计写入失败',
+  'mcp.workflowApproval.title': '审批工作流运行',
+  'mcp.workflowApproval.description':
+    '该工作流可能修改数据。请检查工作流内容、目标和参数，再决定是否允许本次运行。',
 } as const;
 export default pack;

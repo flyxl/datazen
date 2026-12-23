@@ -34,9 +34,7 @@ use deps::schema_tree_menu::{
 };
 
 use crate::views::navigator::build_flat_rows::deps::groups::format_group_label;
-use crate::views::navigator::utils::{
-    quote_relation_name, should_use_multi_database_tree,
-};
+use crate::views::navigator::utils::{quote_relation_name, should_use_multi_database_tree};
 
 /// React `SERVER_STATUS_SNAPSHOT_COMMAND` / `LIST_PROCESSES_COMMAND`
 /// (`lib/driverCommandIds.ts`).
@@ -101,7 +99,6 @@ impl MenuDriverMeta {
             default_port: self.default_port,
         }
     }
-
 }
 
 /// Which `viewActions` the host wired: a menu item exists only when its
@@ -151,7 +148,10 @@ impl NavigatorMenuInputs<'_> {
     }
 
     fn meta(&self, database_type: &str) -> MenuDriverMeta {
-        self.registry.get(database_type).cloned().unwrap_or_default()
+        self.registry
+            .get(database_type)
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn entry(&self, id: &str) -> MenuActiveEntry {
@@ -191,19 +191,30 @@ pub enum NavigatorMenuAction {
     /// `onNewConnection(group || undefined)`.
     NewConnectionInGroup(Option<String>),
     /// Enter rename mode with the group's display label as the seed.
-    StartRenameGroup { group: String, initial_value: String },
+    StartRenameGroup {
+        group: String,
+        initial_value: String,
+    },
     /// Confirm (`kind: warning`, message `main.confirmDeleteGroup` with the
     /// display label), then `deleteGroup(group)` when accepted.
-    ConfirmDeleteGroup { group: String, label: String },
+    ConfirmDeleteGroup {
+        group: String,
+        label: String,
+    },
 
     // ── Connection menu ─────────────────────────────────────────
     /// Connected → `onDisconnect(id)`; else select, toggle, `connect(conn)`.
-    OpenOrDisconnect { connection_id: String, section_group: String },
+    OpenOrDisconnect {
+        connection_id: String,
+        section_group: String,
+    },
     CopyText(String),
     /// `buildConnectionUrl(conn)` then copy; the URL is resolved at menu
     /// build time from the same snapshot, so `None` means "no URL" and the
     /// host copies nothing (React's `if (url)`).
-    CopyConnectionUrl { url: Option<String> },
+    CopyConnectionUrl {
+        url: Option<String>,
+    },
     NewQuery {
         connection_id: String,
         sql: Option<String>,
@@ -215,46 +226,82 @@ pub enum NavigatorMenuAction {
     /// (`setPendingQueryHistory`), toggle and connect — the query panel
     /// consumes it once the connection context mounts. `None` opens
     /// history directly.
-    QueryHistory { connection_id: String, pending_connect: Option<String> },
-    OpenCreateDatabase { connection_id: String },
+    QueryHistory {
+        connection_id: String,
+        pending_connect: Option<String>,
+    },
+    OpenCreateDatabase {
+        connection_id: String,
+    },
     OpenCreateSchema {
         connection_id: String,
         db_name: String,
         db_session_id: String,
     },
-    OpenCreateUser { connection_id: String },
+    OpenCreateUser {
+        connection_id: String,
+    },
     /// Open server status, resolving the connection's open target.
-    OpenServerStatus { connection_id: String },
-    OpenProcessList { connection_id: String },
+    OpenServerStatus {
+        connection_id: String,
+    },
+    OpenProcessList {
+        connection_id: String,
+    },
     TogglePinned(String),
     OpenObjectFilter(String),
     /// Open the backup window in backup or restore mode.
-    OpenBackupWindow { restore: bool, connection_id: String, database: Option<String> },
+    OpenBackupWindow {
+        restore: bool,
+        connection_id: String,
+        database: Option<String>,
+    },
     /// `refreshConnection(id)` — the item shows unconditionally; the host
     /// no-ops when the entry has no session (React checks at select time).
     RefreshConnection(String),
     EditConnection(String),
     DuplicateConnection(String),
-    MoveConnectionToGroup { connection_id: String, group: Option<String> },
+    MoveConnectionToGroup {
+        connection_id: String,
+        group: Option<String>,
+    },
     DeleteConnection(String),
 
     // ── Database menu ───────────────────────────────────────────
     /// `closeDatabase(session, db)` → close the database's panels →
     /// `clearDbLocalCache`; a failure shows the extracted error
     /// (`schemaTree.closeDatabaseConnectionFailed`).
-    CloseDatabase { connection_id: String, db_session_id: String, db_name: String },
+    CloseDatabase {
+        connection_id: String,
+        db_session_id: String,
+        db_name: String,
+    },
     /// Multi-db → `reloadDbTables`; single-db → `loadForConnection` with
     /// `activate: false` (must not steal the active session) + refresh open
     /// databases. Then reload the database's expanded object categories.
-    RefreshDatabase { connection_id: String, db_name: String },
+    RefreshDatabase {
+        connection_id: String,
+        db_name: String,
+    },
     /// Pin the clicked database (`setCurrentDatabase`) — a contextmenu fires
     /// without a preceding click, so the pin is part of the action.
-    SetCurrentDatabase { db_name: String, db_session_id: String },
+    SetCurrentDatabase {
+        db_name: String,
+        db_session_id: String,
+    },
     CopyDatabaseName(String),
     /// Pin the database, then open/focus the ER diagram on it.
-    ViewErDiagram { connection_id: String, db_name: String, focus_table: Option<String> },
-    ExecuteSqlFile { connection_id: String },
-    NewTable { connection_id: String },
+    ViewErDiagram {
+        connection_id: String,
+        db_name: String,
+        focus_table: Option<String>,
+    },
+    ExecuteSqlFile {
+        connection_id: String,
+    },
+    NewTable {
+        connection_id: String,
+    },
     /// Confirm → `drop_database` command (the atomic step; only its failure
     /// is a "drop failed") → close the database's panels → repoint the
     /// session to the fallback (`resolveDropDatabaseFallback` on the live
@@ -276,7 +323,11 @@ pub enum NavigatorMenuAction {
     // ── Schema menu ─────────────────────────────────────────────
     /// `refreshSchema` (tables for the database, then the schema's expanded
     /// object categories).
-    RefreshSchema { connection_id: String, db_name: String, schema_name: String },
+    RefreshSchema {
+        connection_id: String,
+        db_name: String,
+        schema_name: String,
+    },
     /// Confirm → `drop_schema` cascade → `refreshDatabase`. Emitted only
     /// for non-system schemas (`pg_*`, `information_schema`).
     DropSchema {
@@ -323,9 +374,15 @@ pub enum NavigatorMenuAction {
         database_type: String,
         is_view: bool,
     },
-    FocusEr { connection_id: String, name: String, db_name: String },
+    FocusEr {
+        connection_id: String,
+        name: String,
+        db_name: String,
+    },
     /// `viewActions.openTableStructure(name)` — the structure editor.
-    OpenTableStructure { name: String },
+    OpenTableStructure {
+        name: String,
+    },
     /// Tables: open a new query seeded with the table's select template
     /// (`buildQueryOpenContext`, shard 2's T631). Views: a plain new query
     /// for the database.
@@ -373,7 +430,9 @@ pub enum NavigatorMenuAction {
         via_tables: bool,
         multi_db: bool,
     },
-    NewTableForCategory { connection_id: String },
+    NewTableForCategory {
+        connection_id: String,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -416,7 +475,11 @@ pub fn group_context_menu(
 ) -> Vec<MenuNode<NavigatorMenuAction>> {
     let is_ungrouped = group_name.is_empty();
     let mut items = vec![
-        MenuNode::item("new-group", &labels.new_group, NavigatorMenuAction::NewGroupDialog),
+        MenuNode::item(
+            "new-group",
+            &labels.new_group,
+            NavigatorMenuAction::NewGroupDialog,
+        ),
         MenuNode::item(
             "new-connection",
             &labels.new_connection,
@@ -457,12 +520,11 @@ pub fn connection_context_menu(
 ) -> Vec<MenuNode<NavigatorMenuAction>> {
     let is_connected = inputs.is_connected(&conn.id);
     let db_meta = inputs.meta(&conn.database_type);
-    let is_multi_db =
-        should_use_multi_database_tree(
-            db_meta.has_multi_database,
-            &db_meta.database_field_type,
-            conn.database.as_deref(),
-        );
+    let is_multi_db = should_use_multi_database_tree(
+        db_meta.has_multi_database,
+        &db_meta.database_field_type,
+        conn.database.as_deref(),
+    );
     let move_targets: Vec<MoveTarget<NavigatorMenuAction>> = inputs
         .groups
         .iter()
@@ -522,32 +584,42 @@ pub fn connection_context_menu(
                 },
             }),
             on_create_database: (db_meta.supports_create_database && is_multi_db).then(|| {
-                NavigatorMenuAction::OpenCreateDatabase { connection_id: conn.id.clone() }
+                NavigatorMenuAction::OpenCreateDatabase {
+                    connection_id: conn.id.clone(),
+                }
             }),
             // The navigator never wires create-schema on the connection
             // menu (React: no `onCreateSchema` passed).
             on_create_schema: None,
             on_create_user: db_meta.supports_create_user.then(|| {
-                NavigatorMenuAction::OpenCreateUser { connection_id: conn.id.clone() }
+                NavigatorMenuAction::OpenCreateUser {
+                    connection_id: conn.id.clone(),
+                }
             }),
             on_pin: Some(NavigatorMenuAction::TogglePinned(conn.id.clone())),
             on_object_filter: Some(NavigatorMenuAction::OpenObjectFilter(conn.id.clone())),
-            on_process_list: supports_process_list.then(|| {
-                NavigatorMenuAction::OpenProcessList { connection_id: conn.id.clone() }
+            on_process_list: supports_process_list.then(|| NavigatorMenuAction::OpenProcessList {
+                connection_id: conn.id.clone(),
             }),
             on_server_status: supports_server_status.then(|| {
-                NavigatorMenuAction::OpenServerStatus { connection_id: conn.id.clone() }
+                NavigatorMenuAction::OpenServerStatus {
+                    connection_id: conn.id.clone(),
+                }
             }),
-            on_backup: db_meta.supports_backup.then(|| NavigatorMenuAction::OpenBackupWindow {
-                restore: false,
-                connection_id: conn.id.clone(),
-                database: conn.database.clone(),
-            }),
-            on_restore: db_meta.supports_backup.then(|| NavigatorMenuAction::OpenBackupWindow {
-                restore: true,
-                connection_id: conn.id.clone(),
-                database: conn.database.clone(),
-            }),
+            on_backup: db_meta
+                .supports_backup
+                .then(|| NavigatorMenuAction::OpenBackupWindow {
+                    restore: false,
+                    connection_id: conn.id.clone(),
+                    database: conn.database.clone(),
+                }),
+            on_restore: db_meta
+                .supports_backup
+                .then(|| NavigatorMenuAction::OpenBackupWindow {
+                    restore: true,
+                    connection_id: conn.id.clone(),
+                    database: conn.database.clone(),
+                }),
             on_refresh: NavigatorMenuAction::RefreshConnection(conn.id.clone()),
             on_edit: NavigatorMenuAction::EditConnection(conn.id.clone()),
             on_duplicate: NavigatorMenuAction::DuplicateConnection(conn.id.clone()),
@@ -570,7 +642,9 @@ pub fn database_context_menu(
     let entry = inputs.entry(connection_id);
     let db_session_id = entry.db_session_id.clone();
     let conn = inputs.conn(connection_id);
-    let db_meta = conn.map(|c| inputs.meta(&c.database_type)).unwrap_or_default();
+    let db_meta = conn
+        .map(|c| inputs.meta(&c.database_type))
+        .unwrap_or_default();
     let read_only = inputs.read_only(conn, &db_meta);
 
     let slots = SchemaTreeMenuSlots {
@@ -584,10 +658,12 @@ pub fn database_context_menu(
                 db_name: db_name.to_owned(),
             }
         }),
-        on_refresh: db_session_id.as_ref().map(|_| NavigatorMenuAction::RefreshDatabase {
-            connection_id: connection_id.to_owned(),
-            db_name: db_name.to_owned(),
-        }),
+        on_refresh: db_session_id
+            .as_ref()
+            .map(|_| NavigatorMenuAction::RefreshDatabase {
+                connection_id: connection_id.to_owned(),
+                db_name: db_name.to_owned(),
+            }),
         on_new_query: Some(NavigatorMenuAction::NewQuery {
             connection_id: connection_id.to_owned(),
             sql: None,
@@ -606,20 +682,24 @@ pub fn database_context_menu(
             db_name: db_name.to_owned(),
             focus_table: None,
         }),
-        on_execute_sql_file: (inputs.view.open_sql_file && !read_only && !inputs.safe_mode)
-            .then(|| NavigatorMenuAction::ExecuteSqlFile {
+        on_execute_sql_file: (inputs.view.open_sql_file && !read_only && !inputs.safe_mode).then(
+            || NavigatorMenuAction::ExecuteSqlFile {
+                connection_id: connection_id.to_owned(),
+            },
+        ),
+        on_new_table: inputs
+            .view
+            .create_table
+            .then(|| NavigatorMenuAction::NewTable {
                 connection_id: connection_id.to_owned(),
             }),
-        on_new_table: inputs.view.create_table.then(|| NavigatorMenuAction::NewTable {
-            connection_id: connection_id.to_owned(),
-        }),
-        on_create_schema: (db_meta.supports_create_schema
-            && db_session_id.is_some())
-            .then(|| NavigatorMenuAction::OpenCreateSchema {
+        on_create_schema: (db_meta.supports_create_schema && db_session_id.is_some()).then(|| {
+            NavigatorMenuAction::OpenCreateSchema {
                 connection_id: connection_id.to_owned(),
                 db_name: db_name.to_owned(),
                 db_session_id: db_session_id.clone().unwrap_or_default(),
-            }),
+            }
+        }),
         on_drop_database: db_session_id.clone().map(|db_session_id| {
             NavigatorMenuAction::DropDatabase {
                 connection_id: connection_id.to_owned(),
@@ -640,16 +720,20 @@ pub fn database_context_menu(
             .features
             .data_sync
             .then_some(NavigatorMenuAction::OpenDataSyncWindow),
-        on_backup: db_meta.supports_backup.then(|| NavigatorMenuAction::OpenBackupWindow {
-            restore: false,
-            connection_id: connection_id.to_owned(),
-            database: Some(db_name.to_owned()),
-        }),
-        on_restore: db_meta.supports_backup.then(|| NavigatorMenuAction::OpenBackupWindow {
-            restore: true,
-            connection_id: connection_id.to_owned(),
-            database: Some(db_name.to_owned()),
-        }),
+        on_backup: db_meta
+            .supports_backup
+            .then(|| NavigatorMenuAction::OpenBackupWindow {
+                restore: false,
+                connection_id: connection_id.to_owned(),
+                database: Some(db_name.to_owned()),
+            }),
+        on_restore: db_meta
+            .supports_backup
+            .then(|| NavigatorMenuAction::OpenBackupWindow {
+                restore: true,
+                connection_id: connection_id.to_owned(),
+                database: Some(db_name.to_owned()),
+            }),
         ..SchemaTreeMenuSlots::empty()
     };
 
@@ -679,11 +763,14 @@ pub fn schema_context_menu(
     let entry = inputs.entry(connection_id);
     let db_session_id = entry.db_session_id.clone();
     let conn = inputs.conn(connection_id);
-    let db_meta = conn.map(|c| inputs.meta(&c.database_type)).unwrap_or_default();
+    let db_meta = conn
+        .map(|c| inputs.meta(&c.database_type))
+        .unwrap_or_default();
     let read_only = inputs.read_only(conn, &db_meta);
     // React gates drop-schema on the non-system prefixes.
-    let droppable =
-        db_session_id.is_some() && !schema_name.starts_with("pg_") && schema_name != "information_schema";
+    let droppable = db_session_id.is_some()
+        && !schema_name.starts_with("pg_")
+        && schema_name != "information_schema";
 
     let slots = SchemaTreeMenuSlots {
         on_refresh: Some(NavigatorMenuAction::RefreshSchema {
@@ -701,13 +788,17 @@ pub fn schema_context_menu(
             connection_id: connection_id.to_owned(),
             pending_connect: None,
         }),
-        on_execute_sql_file: (inputs.view.open_sql_file && !read_only && !inputs.safe_mode)
-            .then(|| NavigatorMenuAction::ExecuteSqlFile {
+        on_execute_sql_file: (inputs.view.open_sql_file && !read_only && !inputs.safe_mode).then(
+            || NavigatorMenuAction::ExecuteSqlFile {
+                connection_id: connection_id.to_owned(),
+            },
+        ),
+        on_new_table: inputs
+            .view
+            .create_table
+            .then(|| NavigatorMenuAction::NewTable {
                 connection_id: connection_id.to_owned(),
             }),
-        on_new_table: inputs.view.create_table.then(|| NavigatorMenuAction::NewTable {
-            connection_id: connection_id.to_owned(),
-        }),
         on_copy_name: Some(NavigatorMenuAction::CopyText(schema_name.to_owned())),
         // Same contract as the database menu: pin + explicit target.
         on_view_er_diagram: Some(NavigatorMenuAction::ViewErDiagram {
@@ -767,7 +858,14 @@ pub fn table_context_menu(
     inputs: &NavigatorMenuInputs<'_>,
     args: TableMenuArgs<'_>,
 ) -> Vec<MenuNode<NavigatorMenuAction>> {
-    let TableMenuArgs { is_table, name, schema, db_name, connection_id, db_session_id } = args;
+    let TableMenuArgs {
+        is_table,
+        name,
+        schema,
+        db_name,
+        connection_id,
+        db_session_id,
+    } = args;
     let conn = inputs.conn(connection_id);
     let database_type = conn
         .map(|c| c.database_type.clone())
@@ -799,7 +897,9 @@ pub fn table_context_menu(
         }),
         on_generate_select: is_table.then(|| gen("select")),
         on_open_structure: (is_table && inputs.view.open_table_structure).then(|| {
-            NavigatorMenuAction::OpenTableStructure { name: name.to_owned() }
+            NavigatorMenuAction::OpenTableStructure {
+                name: name.to_owned(),
+            }
         }),
         on_generate_insert: is_table.then(|| gen("insert")),
         on_generate_update: is_table.then(|| gen("update")),
@@ -857,7 +957,11 @@ pub fn table_context_menu(
     };
 
     build_schema_tree_context_menu_items(BuildSchemaTreeMenuArgs {
-        kind: if is_table { SchemaTreeNodeKind::Table } else { SchemaTreeNodeKind::View },
+        kind: if is_table {
+            SchemaTreeNodeKind::Table
+        } else {
+            SchemaTreeNodeKind::View
+        },
         labels: &inputs.labels.schema,
         handlers: slots,
         read_only,
@@ -881,7 +985,9 @@ pub fn category_context_menu(
     connection_id: &str,
 ) -> Vec<MenuNode<NavigatorMenuAction>> {
     let conn = inputs.conn(connection_id);
-    let db_meta = conn.map(|c| inputs.meta(&c.database_type)).unwrap_or_default();
+    let db_meta = conn
+        .map(|c| inputs.meta(&c.database_type))
+        .unwrap_or_default();
     let read_only = inputs.read_only(conn, &db_meta);
     let entry = inputs.entry(connection_id);
     let db_session_id = entry.db_session_id.clone();
@@ -912,7 +1018,9 @@ pub fn category_context_menu(
             }
         }),
         on_new_table: (cat_id == "tables" && !read_only && inputs.view.create_table).then(|| {
-            NavigatorMenuAction::NewTableForCategory { connection_id: connection_id.to_owned() }
+            NavigatorMenuAction::NewTableForCategory {
+                connection_id: connection_id.to_owned(),
+            }
         }),
         ..SchemaTreeMenuSlots::empty()
     };

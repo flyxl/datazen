@@ -336,14 +336,16 @@ impl DesktopSessionBackend {
                 let mut output = serde_json::json!({"kind":"statementMetadata","statementIndex":index,"columns":statement.columns,"rowsAffected":statement.rows_affected,"truncated":statement.truncated});
                 // Attach the writable source only when the probe answers. A
                 // `None` here is not an error: the grid just stays read-only.
-                if let Some(source) = datazen::execution::application::result_mapping::verified_source(
-                    &request.execution_id,
-                    index as u32,
-                    &statement.columns,
-                    completion,
-                    mapping_probe.as_ref(),
-                    &resource.connection_id,
-                ) {
+                if let Some(source) =
+                    datazen::execution::application::result_mapping::verified_source(
+                        &request.execution_id,
+                        index as u32,
+                        &statement.columns,
+                        completion,
+                        mapping_probe.as_ref(),
+                        &resource.connection_id,
+                    )
+                {
                     match serde_json::to_value(source) {
                         Ok(source) => output["source"] = source,
                         // Unencodable provenance is *no* provenance; it still
@@ -435,6 +437,27 @@ impl DesktopSessionBackend {
         drop(revision);
         if record_history {
             if let Some(sql) = history_sql {
+                // Query editor targets are per request; the retained session's
+                // observed context deliberately stays unchanged for those runs.
+                let requested_database = call
+                    .input
+                    .get("database")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|database| !database.is_empty());
+                let requested_schema = call
+                    .input
+                    .get("schema")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|schema| !schema.is_empty());
+                let database = requested_database
+                    .unwrap_or(&observed_context.namespace.database)
+                    .to_owned();
+                let schema = requested_schema.map(str::to_owned).or_else(|| {
+                    (!observed_context.namespace.schema.is_empty())
+                        .then(|| observed_context.namespace.schema.clone())
+                });
                 let rows_affected = completion
                     .as_ref()
                     .map(|completion| {
@@ -448,9 +471,8 @@ impl DesktopSessionBackend {
                 let entry = crate::store::QueryHistoryEntry {
                     id: uuid::Uuid::new_v4().to_string(),
                     connection_id: resource.connection_id.clone(),
-                    database: observed_context.namespace.database.clone(),
-                    schema: (!observed_context.namespace.schema.is_empty())
-                        .then(|| observed_context.namespace.schema.clone()),
+                    database,
+                    schema,
                     sql,
                     executed_at: chrono::Utc::now(),
                     execution_time_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,

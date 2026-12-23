@@ -133,6 +133,18 @@ pub async fn test_saved_tunnel(
     target_port: u16,
 ) -> Result<Duration, DriverError> {
     let saved = fetch_saved(tunnels, scope, tunnel_id).await?;
+    test_tunnel_definition(saved, known_hosts, target_host, target_port).await
+}
+
+/// Probe an already resolved tunnel definition with the same transport and
+/// cleanup semantics as the saved-tunnel use case.
+pub async fn test_tunnel_definition(
+    saved: SavedTunnel,
+    known_hosts: &Arc<dyn KnownHostsRepository>,
+    target_host: &str,
+    target_port: u16,
+) -> Result<Duration, DriverError> {
+    let tunnel_id = &saved.id;
     let started = Instant::now();
     let tunnel = start_saved(&saved, known_hosts, target_host, target_port).await?;
     let Some(tunnel) = tunnel else {

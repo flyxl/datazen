@@ -17,9 +17,7 @@
 
 mod menu;
 
-pub use menu::{
-    build_menu, entry_ids, FeatureFlags, MenuArgs, MenuEntry, MenuKind,
-};
+pub use menu::{build_menu, entry_ids, FeatureFlags, MenuArgs, MenuEntry, MenuKind};
 
 /// The hook's capability inputs (driver meta + saved connection + safe mode).
 #[allow(dead_code)] // VM mirror; supplied by the host.

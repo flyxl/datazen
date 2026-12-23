@@ -28,16 +28,46 @@ fn selector_constants_keep_their_lists() {
 
 #[test]
 fn select_all_requires_a_modifier_and_the_a_key() {
-    assert!(!should_prevent_select_all(false, false, "a", SelectAllTarget::NotElement));
-    assert!(!should_prevent_select_all(false, false, "b", SelectAllTarget::NotElement));
-    assert!(!should_prevent_select_all(true, false, "b", SelectAllTarget::Element(el(vec![("tag", "div")]))));
+    assert!(!should_prevent_select_all(
+        false,
+        false,
+        "a",
+        SelectAllTarget::NotElement
+    ));
+    assert!(!should_prevent_select_all(
+        false,
+        false,
+        "b",
+        SelectAllTarget::NotElement
+    ));
+    assert!(!should_prevent_select_all(
+        true,
+        false,
+        "b",
+        SelectAllTarget::Element(el(vec![("tag", "div")]))
+    ));
 }
 
 #[test]
 fn select_all_is_blocked_outside_native_controls() {
-    assert!(should_prevent_select_all(true, false, "A", SelectAllTarget::NotElement));
-    assert!(should_prevent_select_all(false, true, "a", SelectAllTarget::NotElement));
-    assert!(should_prevent_select_all(true, false, "a", SelectAllTarget::Element(el(vec![("tag", "div")]))));
+    assert!(should_prevent_select_all(
+        true,
+        false,
+        "A",
+        SelectAllTarget::NotElement
+    ));
+    assert!(should_prevent_select_all(
+        false,
+        true,
+        "a",
+        SelectAllTarget::NotElement
+    ));
+    assert!(should_prevent_select_all(
+        true,
+        false,
+        "a",
+        SelectAllTarget::Element(el(vec![("tag", "div")]))
+    ));
     assert!(should_prevent_select_all(
         true,
         false,
@@ -56,11 +86,21 @@ fn select_all_is_allowed_inside_native_controls() {
         vec![("contenteditable", "true")],
         vec![("contenteditable", "plaintext-only")],
     ] {
-        assert!(!should_prevent_select_all(true, false, "a", SelectAllTarget::Element(el(attrs))));
+        assert!(!should_prevent_select_all(
+            true,
+            false,
+            "a",
+            SelectAllTarget::Element(el(attrs))
+        ));
     }
     let editor = el(vec![("tag", "div"), ("class", "cm-editor")]);
     let inner = child(vec![("tag", "span")], editor);
-    assert!(!should_prevent_select_all(true, false, "a", SelectAllTarget::Element(inner)));
+    assert!(!should_prevent_select_all(
+        true,
+        false,
+        "a",
+        SelectAllTarget::Element(inner)
+    ));
 }
 
 #[test]
@@ -92,8 +132,14 @@ fn selectable_walk_honors_computed_style_and_body_boundary() {
     let ancestor = el(vec![("tag", "div"), ("userSelect", "text")]);
     let leaf = child(vec![("tag", "span")], ancestor);
     assert!(is_selectable(Some(&leaf)));
-    assert!(!is_selectable(Some(&el(vec![("tag", "div"), ("userSelect", "none")]))));
-    assert!(!is_selectable(Some(&el(vec![("tag", "button"), ("userSelect", "text")]))));
+    assert!(!is_selectable(Some(&el(vec![
+        ("tag", "div"),
+        ("userSelect", "none")
+    ]))));
+    assert!(!is_selectable(Some(&el(vec![
+        ("tag", "button"),
+        ("userSelect", "text")
+    ]))));
 
     let body = el(vec![("tag", "body"), ("userSelect", "none")]);
     let outside = child(vec![("tag", "div")], body);

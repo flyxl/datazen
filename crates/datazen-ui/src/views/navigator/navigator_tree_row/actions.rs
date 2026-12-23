@@ -9,13 +9,29 @@ pub enum RowAction {
     ToggleGroup(String),
     SelectConnection(String),
     OpenConnection(String),
-    ToggleConnection { connection_id: String, section_group: String },
-    ToggleDatabase { connection_id: String, db_name: String },
+    ToggleConnection {
+        connection_id: String,
+        section_group: String,
+    },
+    ToggleDatabase {
+        connection_id: String,
+        db_name: String,
+    },
     ToggleSchema(String),
-    ToggleCategory { key: String, cat_id: String },
+    ToggleCategory {
+        key: String,
+        cat_id: String,
+    },
     ToggleNamespace(String),
-    SelectTable { name: String, schema: Option<String>, database: String },
-    SelectKvDb { connection_id: String, db_name: String },
+    SelectTable {
+        name: String,
+        schema: Option<String>,
+        database: String,
+    },
+    SelectKvDb {
+        connection_id: String,
+        db_name: String,
+    },
     NewConnection,
     SelectObject,
 }

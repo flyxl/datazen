@@ -28,7 +28,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::commands::ai::workflow::{AiSubmissionTokenVm, with_submission_token};
+use crate::commands::ai::workflow::{with_submission_token, AiSubmissionTokenVm};
 
 /// `HistoryPurgeScope`: which history a purge touches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,30 +176,39 @@ pub mod tests {
 
     #[test]
     fn purge_merges_the_token_and_drops_a_null_retain_days() {
-        let (method, request) =
-            purge_history_request(HistoryPurgeScope::Query, None, &token());
+        let (method, request) = purge_history_request(HistoryPurgeScope::Query, None, &token());
         assert_eq!(method, HistoryMethod::PurgeHistory);
         assert_eq!(method.wire_name(), "purgeHistory");
         assert_eq!(request["scope"], json!("query"));
         assert_eq!(request["submissionToken"]["idempotencyKey"], json!("key-1"));
         // A null retainDays is an absent key, not a null value.
-        assert!(request.as_object().is_some_and(|map| !map.contains_key("retainDays")));
+        assert!(request
+            .as_object()
+            .is_some_and(|map| !map.contains_key("retainDays")));
 
-        let (_, request) =
-            purge_history_request(HistoryPurgeScope::All, Some(30), &token());
+        let (_, request) = purge_history_request(HistoryPurgeScope::All, Some(30), &token());
         assert_eq!(request["scope"], json!("all"));
         assert_eq!(request["retainDays"], json!(30));
-        assert_eq!(request["submissionToken"]["expiresAt"], json!("2026-01-01T00:00:00Z"));
+        assert_eq!(
+            request["submissionToken"]["expiresAt"],
+            json!("2026-01-01T00:00:00Z")
+        );
     }
 
     #[test]
     fn the_purge_scope_vocabulary_is_the_lowercase_wire() {
-        assert_eq!(serde_json::to_value(HistoryPurgeScope::Query).unwrap_or_default(), json!("query"));
+        assert_eq!(
+            serde_json::to_value(HistoryPurgeScope::Query).unwrap_or_default(),
+            json!("query")
+        );
         assert_eq!(
             serde_json::to_value(HistoryPurgeScope::Workflow).unwrap_or_default(),
             json!("workflow")
         );
-        assert_eq!(serde_json::to_value(HistoryPurgeScope::All).unwrap_or_default(), json!("all"));
+        assert_eq!(
+            serde_json::to_value(HistoryPurgeScope::All).unwrap_or_default(),
+            json!("all")
+        );
     }
 
     #[test]
@@ -218,9 +227,9 @@ pub mod tests {
         assert_eq!(request["filter"]["status"], json!("failed"));
         assert_eq!(request["filter"]["connectionId"], json!("conn-9"));
         // Absent filter halves are absent keys.
-        assert!(
-            request["filter"].as_object().is_some_and(|map| !map.contains_key("profileId"))
-        );
+        assert!(request["filter"]
+            .as_object()
+            .is_some_and(|map| !map.contains_key("profileId")));
         // An explicit page rides along verbatim.
         let (_, request) = list_migration_runs_request(&MigrationRunFilter::default(), 50, 10);
         assert_eq!(request["offset"], json!(50));

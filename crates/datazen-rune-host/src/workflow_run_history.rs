@@ -54,10 +54,15 @@ impl FileWorkflowRunHistory {
 
     #[cfg(not(target_os = "linux"))]
     fn persist(&self, bytes: &[u8]) -> Result<(), String> {
-        let parent = self.path.parent().ok_or("Workflow history has no parent directory.")?;
+        let parent = self
+            .path
+            .parent()
+            .ok_or("Workflow history has no parent directory.")?;
         let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
         tmp.write_all(bytes).map_err(|error| error.to_string())?;
-        tmp.as_file().sync_all().map_err(|error| error.to_string())?;
+        tmp.as_file()
+            .sync_all()
+            .map_err(|error| error.to_string())?;
         tmp.persist(&self.path).map_err(|error| error.to_string())?;
         Ok(())
     }
@@ -81,7 +86,10 @@ impl FileWorkflowRunHistory {
         };
         #[cfg(target_os = "linux")]
         {
-            let mut guard = self.rows.lock().map_err(|_| "Workflow history is unavailable.")?;
+            let mut guard = self
+                .rows
+                .lock()
+                .map_err(|_| "Workflow history is unavailable.")?;
             let current = guard.as_mut().map_err(|error| error.clone())?;
             let (id, latest) = disk::record(&self.path, new)?;
             *current = latest;
@@ -130,14 +138,18 @@ impl FileWorkflowRunHistory {
     pub(crate) fn list(&self) -> Result<Vec<WorkflowRunListItem>, String> {
         let guard = self.rows.lock().map_err(|error| error.to_string())?;
         let rows = guard.as_ref().map_err(Clone::clone)?;
-        Ok(rows.iter().rev().map(|row| WorkflowRunListItem {
-            id: row.id.clone(),
-            workflow_id: row.workflow_id.clone(),
-            workflow_name: row.workflow_name.clone(),
-            success: row.result.success,
-            total_time_ms: row.result.total_time_ms,
-            created_at: row.created_at.clone(),
-        }).collect())
+        Ok(rows
+            .iter()
+            .rev()
+            .map(|row| WorkflowRunListItem {
+                id: row.id.clone(),
+                workflow_id: row.workflow_id.clone(),
+                workflow_name: row.workflow_name.clone(),
+                success: row.result.success,
+                total_time_ms: row.result.total_time_ms,
+                created_at: row.created_at.clone(),
+            })
+            .collect())
     }
 
     pub(crate) fn get(&self, id: &str) -> Result<Option<WorkflowRunRecord>, String> {
@@ -224,23 +236,40 @@ impl FileWorkflowRunHistory {
         }
         // Open-time Unavailable remains explicit; do not promote a recovered
         // external file into this instance. Do not hold the cache lock for I/O.
-        self.rows.lock().map_err(|_| "Workflow history is unavailable.")?
-            .as_ref().map_err(Clone::clone)?;
+        self.rows
+            .lock()
+            .map_err(|_| "Workflow history is unavailable.")?
+            .as_ref()
+            .map_err(Clone::clone)?;
         disk::preview(&self.path, cutoff)
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn commit_retention(&self, review: WorkflowRetentionReview) -> Result<usize, String> {
-        let mut guard = self.rows.lock().map_err(|_| "Workflow history is unavailable.")?;
+    pub(crate) fn commit_retention(
+        &self,
+        review: WorkflowRetentionReview,
+    ) -> Result<usize, String> {
+        let mut guard = self
+            .rows
+            .lock()
+            .map_err(|_| "Workflow history is unavailable.")?;
         let current = guard.as_mut().map_err(|error| error.clone())?;
         let (removed, latest) = disk::commit(&self.path, review)?;
-        if let Some(latest) = latest { *current = latest; }
+        if let Some(latest) = latest {
+            *current = latest;
+        }
         Ok(removed)
     }
 
     #[cfg(target_os = "linux")]
-    fn retain_latest(&self, cutoff: Option<chrono::DateTime<chrono::Utc>>) -> Result<usize, String> {
-        let mut guard = self.rows.lock().map_err(|_| "Workflow history is unavailable.")?;
+    fn retain_latest(
+        &self,
+        cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<usize, String> {
+        let mut guard = self
+            .rows
+            .lock()
+            .map_err(|_| "Workflow history is unavailable.")?;
         let current = guard.as_mut().map_err(|error| error.clone())?;
         let (removed, latest) = disk::retain(&self.path, cutoff)?;
         *current = latest;
@@ -253,21 +282,31 @@ mod retention_tests {
     use super::*;
 
     fn seed(path: &Path, times: &[&str]) -> Vec<u8> {
-        let rows: Vec<_> = times.iter().enumerate().map(|(i, time)| serde_json::json!({
-            "id": format!("fixture-{i}"),
-            "workflowId": "retention-fixture",
-            "workflowName": "Disposable retention fixture",
-            "variables": {},
-            "result": { "success": true, "finalOutput": "", "steps": [], "totalTimeMs": 1 },
-            "createdAt": time,
-        })).collect();
+        let rows: Vec<_> = times
+            .iter()
+            .enumerate()
+            .map(|(i, time)| {
+                serde_json::json!({
+                    "id": format!("fixture-{i}"),
+                    "workflowId": "retention-fixture",
+                    "workflowName": "Disposable retention fixture",
+                    "variables": {},
+                    "result": { "success": true, "finalOutput": "", "steps": [], "totalTimeMs": 1 },
+                    "createdAt": time,
+                })
+            })
+            .collect();
         let bytes = serde_json::to_vec_pretty(&rows).unwrap();
         std::fs::write(path, &bytes).unwrap();
         bytes
     }
 
     const CUTOFF: &str = "2020-04-01T00:00:00Z";
-    const TIMES: &[&str] = &["2020-04-01T07:59:59+08:00", "2020-04-01T08:00:00+08:00", "2020-04-01T08:00:01+08:00"];
+    const TIMES: &[&str] = &[
+        "2020-04-01T07:59:59+08:00",
+        "2020-04-01T08:00:00+08:00",
+        "2020-04-01T08:00:01+08:00",
+    ];
 
     #[test]
     fn one_day_finite_retention_is_allowed_but_less_than_one_day_is_not() {
@@ -280,7 +319,10 @@ mod retention_tests {
         let too_recent = now - chrono::Duration::hours(23);
         assert!(store.retain_before(&too_recent.to_rfc3339()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), original);
-        assert_eq!(store.retain_before(&one_day.to_rfc3339()).unwrap(), TIMES.len());
+        assert_eq!(
+            store.retain_before(&one_day.to_rfc3339()).unwrap(),
+            TIMES.len()
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -291,8 +333,12 @@ mod retention_tests {
         let original = seed(&path, TIMES);
         let store = FileWorkflowRunHistory::open(&path);
         let now = chrono::Utc::now();
-        assert!(store.preview_retention(Some(now - chrono::Duration::hours(23))).is_err());
-        let reviewed = store.preview_retention(Some(now - chrono::Duration::days(1))).unwrap();
+        assert!(store
+            .preview_retention(Some(now - chrono::Duration::hours(23)))
+            .is_err());
+        let reviewed = store
+            .preview_retention(Some(now - chrono::Duration::days(1)))
+            .unwrap();
         assert_eq!(reviewed.count(), TIMES.len());
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }

@@ -12,6 +12,15 @@
 use crate::commands::connection::connection_command_test_host::host_command_app;
 use crate::commands::driver_command::{execute_driver_command_impl, ExecuteDriverCommandRequest};
 use crate::testing::app_state_test_support::{rich_mock_options, TestAppState};
+use datazen::application::sessions::ConnectionUseCases;
+use datazen::execution::application::idempotency::IdempotentOperation;
+use datazen::execution::application::requests::{
+    CommandCall, ExecuteInSessionRequest, OpenSessionRequest,
+};
+use datazen::execution::target::{ExecutionTarget, NamespaceTarget};
+use datazen::execution::{ExecutionState, SessionHandle};
+use datazen::shared::context::OwnerRef;
+use datazen::shared::id::ConnectionId;
 
 fn query(session: &str) -> ExecuteDriverCommandRequest {
     ExecuteDriverCommandRequest {
@@ -154,4 +163,105 @@ async fn saving_a_profile_retires_its_sessions_and_reconnect_succeeds() {
     execute_driver_command_impl(&app.state(), query(&reconnected))
         .await
         .expect("reconnected session executes");
+}
+
+/// Query editor execution may target a namespace without changing the
+/// retained session context. History must be attributed to that request's
+/// target so database-scoped cleanup preserves entries from peer databases.
+#[tokio::test]
+async fn runtime_query_history_uses_per_request_database_target() {
+    let test = TestAppState::with_resource_provider(rich_mock_options()).await;
+    let connection_id = "history-target";
+    let config = test.save_connection(connection_id).await;
+    let original_database = config.database.as_deref().unwrap_or("app");
+    let adapter = test
+        .state
+        .platform_require()
+        .expect("platform is ready")
+        .clone();
+    let context = adapter.begin_call().context().clone();
+    let runtime = adapter.runtime().expect("runtime is ready");
+    let open_token = runtime
+        .issue_submission_token(&context, IdempotentOperation::OpenSession, None)
+        .await
+        .expect("session token issues");
+    let opened = runtime
+        .open_session(
+            &context,
+            OpenSessionRequest::new(
+                ExecutionTarget::new(
+                    ConnectionId::new(connection_id),
+                    NamespaceTarget::database(original_database),
+                ),
+                OwnerRef::ClientSession {
+                    client_instance_id: context.client_instance_id.clone(),
+                    purpose: "queryHistoryTargetTest".into(),
+                },
+                open_token.idempotency_key,
+            ),
+        )
+        .await
+        .expect("runtime session opens");
+    let handle: SessionHandle = opened.session.handle;
+    let execution_token = runtime
+        .issue_submission_token(
+            &context,
+            IdempotentOperation::ExecuteInSession,
+            Some(&handle),
+        )
+        .await
+        .expect("execution token issues");
+    let receipt = runtime
+        .execute_in_session(
+            &context,
+            ExecuteInSessionRequest::new(
+                handle.clone(),
+                CommandCall::new(
+                    "query",
+                    serde_json::json!({
+                        "sql": "SELECT 1 AS request_database_target",
+                        "recordHistory": true,
+                        "database": "analytics",
+                    }),
+                ),
+                execution_token.idempotency_key,
+            ),
+        )
+        .await
+        .expect("targeted query is admitted");
+    let view = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let view = runtime
+                .get_execution(&context, receipt.execution_id.clone())
+                .await
+                .expect("execution remains readable");
+            if view.state.is_terminal() {
+                break view;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("query execution reaches a terminal state");
+    assert_eq!(view.state, ExecutionState::Succeeded);
+    let session_after = runtime
+        .get_session(&context, handle)
+        .await
+        .expect("session remains available");
+    assert_eq!(
+        session_after.observed_context.namespace.database.as_deref(),
+        Some(original_database),
+        "per-request database target must not silently change session context"
+    );
+
+    let history = adapter
+        .require_history_service()
+        .expect("history service is ready")
+        .recent_query_history(10, Some(connection_id), None, None)
+        .await;
+    let entry = history
+        .iter()
+        .find(|entry| entry.sql == "SELECT 1 AS request_database_target")
+        .expect("targeted query was recorded");
+    assert_eq!(entry.database, "analytics");
 }

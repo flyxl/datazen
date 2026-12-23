@@ -70,12 +70,7 @@ impl<S: 'static> QueryRunRequestStore<S> {
     /// `requestQueryRun`: ask the panel to run `sql` — `true` when a
     /// mounted panel accepted it immediately, `false` when it was
     /// queued for the panel that is about to mount.
-    pub fn request_query_run(
-        &mut self,
-        state: &mut S,
-        panel_id: &str,
-        sql: &str,
-    ) -> bool {
+    pub fn request_query_run(&mut self, state: &mut S, panel_id: &str, sql: &str) -> bool {
         if let Some(runner) = self.runners.get(panel_id).cloned() {
             runner(state, sql);
             return true;

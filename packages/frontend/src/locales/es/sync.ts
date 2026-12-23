@@ -43,7 +43,7 @@ const pack = {
   'migration.progress.counts': 'Leídos / convertidos / intentados / confirmados / desconocidos',
   'migration.cancel.none': 'No se solicitó ninguna cancelación.',
   'migration.cancel.notStarted':
-    'Se solicitó la cancelación antes de que empezara la ejecución; no se escribió nada.',
+    'Se registró la cancelación, pero no hay ningún límite de confirmación verificado.',
   'migration.cancel.requestedInFlight':
     'Se solicitó la cancelación mientras la ejecución estaba en curso. Todavía no se conoce el punto de parada: consulte el resultado que aparece abajo.',
   'migration.cancel.settledPartially':

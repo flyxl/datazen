@@ -307,10 +307,7 @@ pub fn has_table_selection(
 }
 
 /// React `pageIndex[tablePageKey(selectedTable)] ?? 0`.
-pub fn page_index_for(
-    page_index: &HashMap<String, usize>,
-    table: &DataSyncTableResult,
-) -> usize {
+pub fn page_index_for(page_index: &HashMap<String, usize>, table: &DataSyncTableResult) -> usize {
     page_index
         .get(&table_page_key(&table.source_table, &table.target_table))
         .copied()

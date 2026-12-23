@@ -235,7 +235,8 @@ impl AiStore {
         error: Option<&str>,
         replacement: Option<ChatSession>,
     ) {
-        self.chat_sessions.retain(|session| session.id != deleted_id);
+        self.chat_sessions
+            .retain(|session| session.id != deleted_id);
         let replacing = self
             .chat_session
             .as_ref()
@@ -283,7 +284,9 @@ impl AiStore {
             .map(|session| skill_ids(&session.loaded_skills))
             .unwrap_or_default();
         let message = outgoing_message(
-            self.chat_session.as_ref().and_then(|session| session.messages.last()),
+            self.chat_session
+                .as_ref()
+                .and_then(|session| session.messages.last()),
             content,
             &message_id,
             &created_at,

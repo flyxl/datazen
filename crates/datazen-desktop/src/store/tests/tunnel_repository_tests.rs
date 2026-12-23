@@ -115,10 +115,20 @@ async fn the_on_disk_file_stays_encrypted_and_keeps_its_shape() {
     let store = init_store_for_test(dir.path()).await;
     store.save_tunnel(proxy_tunnel("t1")).await.unwrap();
 
-    let raw = std::fs::read_to_string(dir.path().join("tunnels.json")).unwrap();
+    let path = dir.path().join("tunnels.json");
+    let raw = std::fs::read_to_string(&path).unwrap();
     assert!(raw.contains("\"id\""), "落盘形状不变: {raw}");
     assert!(raw.contains("\"httpProxy\""), "落盘形状不变: {raw}");
     assert!(!raw.contains("secret-pw"), "代理口令必须加密落盘: {raw}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
 
     // 重开一次：读回来的是**明文**（解密发生在内存里），与端口化之前一致。
     let reopened = init_store_for_test(dir.path()).await;
@@ -127,6 +137,23 @@ async fn the_on_disk_file_stays_encrypted_and_keeps_its_shape() {
         one.http_proxy.as_ref().unwrap().password.as_deref(),
         Some("secret-pw")
     );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    reopened.delete_tunnel("t1").await.unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 }
 
 #[tokio::test]

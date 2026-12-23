@@ -3,32 +3,49 @@ use std::collections::BTreeMap;
 pub const COLOR_PALETTES: [(&str, &[&str]); 8] = [
     (
         "default",
-        &["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6"],
+        &[
+            "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6",
+        ],
     ),
     (
         "workspace",
-        &["#2563eb", "#60a5fa", "#93c5fd", "#34d399", "#5eead4", "#fbbf24", "#f87171", "#a78bfa"],
+        &[
+            "#2563eb", "#60a5fa", "#93c5fd", "#34d399", "#5eead4", "#fbbf24", "#f87171", "#a78bfa",
+        ],
     ),
     (
         "navy",
-        &["#0b1220", "#111827", "#182231", "#202b3a", "#374151", "#6b7280", "#9ca3af", "#d1d5db"],
+        &[
+            "#0b1220", "#111827", "#182231", "#202b3a", "#374151", "#6b7280", "#9ca3af", "#d1d5db",
+        ],
     ),
-    ("status", &["#34d399", "#fbbf24", "#f87171", "#60a5fa", "#9ca3af"]),
+    (
+        "status",
+        &["#34d399", "#fbbf24", "#f87171", "#60a5fa", "#9ca3af"],
+    ),
     (
         "ocean",
-        &["#0ea5e9", "#0284c7", "#0369a1", "#075985", "#0c4a6e", "#164e63", "#155e75", "#0e7490"],
+        &[
+            "#0ea5e9", "#0284c7", "#0369a1", "#075985", "#0c4a6e", "#164e63", "#155e75", "#0e7490",
+        ],
     ),
     (
         "forest",
-        &["#22c55e", "#16a34a", "#15803d", "#166534", "#14532d", "#365314", "#3f6212", "#4d7c0f"],
+        &[
+            "#22c55e", "#16a34a", "#15803d", "#166534", "#14532d", "#365314", "#3f6212", "#4d7c0f",
+        ],
     ),
     (
         "warm",
-        &["#f97316", "#ef4444", "#f59e0b", "#ec4899", "#e11d48", "#be123c", "#9f1239", "#881337"],
+        &[
+            "#f97316", "#ef4444", "#f59e0b", "#ec4899", "#e11d48", "#be123c", "#9f1239", "#881337",
+        ],
     ),
     (
         "mono",
-        &["#6b7280", "#4b5563", "#374151", "#1f2937", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6"],
+        &[
+            "#6b7280", "#4b5563", "#374151", "#1f2937", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6",
+        ],
     ),
 ];
 
@@ -78,7 +95,10 @@ mod tests {
     use super::*;
 
     fn override_map(entries: &[(&str, Vec<String>)]) -> BTreeMap<String, Vec<String>> {
-        entries.iter().map(|(name, colors)| ((*name).to_owned(), colors.clone())).collect()
+        entries
+            .iter()
+            .map(|(name, colors)| ((*name).to_owned(), colors.clone()))
+            .collect()
     }
 
     fn strings(values: &[&str]) -> Vec<String> {
@@ -90,9 +110,21 @@ mod tests {
         let names: Vec<&str> = COLOR_PALETTES.iter().map(|(name, _)| *name).collect();
         assert_eq!(
             names,
-            vec!["default", "workspace", "navy", "status", "ocean", "forest", "warm", "mono"]
+            vec![
+                "default",
+                "workspace",
+                "navy",
+                "status",
+                "ocean",
+                "forest",
+                "warm",
+                "mono"
+            ]
         );
-        let lengths: Vec<usize> = COLOR_PALETTES.iter().map(|(_, colors)| colors.len()).collect();
+        let lengths: Vec<usize> = COLOR_PALETTES
+            .iter()
+            .map(|(_, colors)| colors.len())
+            .collect();
         assert_eq!(lengths, vec![8, 8, 8, 5, 8, 8, 8, 8]);
         for (_, colors) in COLOR_PALETTES {
             assert!(colors.iter().all(|color| color.starts_with('#')));
@@ -103,15 +135,30 @@ mod tests {
     fn every_palette_pins_its_exact_hex_literals() {
         assert_eq!(
             built_in_palette("default"),
-            Some(&["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6"][..])
+            Some(
+                &[
+                    "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c",
+                    "#f472b6"
+                ][..]
+            )
         );
         assert_eq!(
             built_in_palette("workspace"),
-            Some(&["#2563eb", "#60a5fa", "#93c5fd", "#34d399", "#5eead4", "#fbbf24", "#f87171", "#a78bfa"][..])
+            Some(
+                &[
+                    "#2563eb", "#60a5fa", "#93c5fd", "#34d399", "#5eead4", "#fbbf24", "#f87171",
+                    "#a78bfa"
+                ][..]
+            )
         );
         assert_eq!(
             built_in_palette("navy"),
-            Some(&["#0b1220", "#111827", "#182231", "#202b3a", "#374151", "#6b7280", "#9ca3af", "#d1d5db"][..])
+            Some(
+                &[
+                    "#0b1220", "#111827", "#182231", "#202b3a", "#374151", "#6b7280", "#9ca3af",
+                    "#d1d5db"
+                ][..]
+            )
         );
         assert_eq!(
             built_in_palette("status"),
@@ -119,19 +166,39 @@ mod tests {
         );
         assert_eq!(
             built_in_palette("ocean"),
-            Some(&["#0ea5e9", "#0284c7", "#0369a1", "#075985", "#0c4a6e", "#164e63", "#155e75", "#0e7490"][..])
+            Some(
+                &[
+                    "#0ea5e9", "#0284c7", "#0369a1", "#075985", "#0c4a6e", "#164e63", "#155e75",
+                    "#0e7490"
+                ][..]
+            )
         );
         assert_eq!(
             built_in_palette("forest"),
-            Some(&["#22c55e", "#16a34a", "#15803d", "#166534", "#14532d", "#365314", "#3f6212", "#4d7c0f"][..])
+            Some(
+                &[
+                    "#22c55e", "#16a34a", "#15803d", "#166534", "#14532d", "#365314", "#3f6212",
+                    "#4d7c0f"
+                ][..]
+            )
         );
         assert_eq!(
             built_in_palette("warm"),
-            Some(&["#f97316", "#ef4444", "#f59e0b", "#ec4899", "#e11d48", "#be123c", "#9f1239", "#881337"][..])
+            Some(
+                &[
+                    "#f97316", "#ef4444", "#f59e0b", "#ec4899", "#e11d48", "#be123c", "#9f1239",
+                    "#881337"
+                ][..]
+            )
         );
         assert_eq!(
             built_in_palette("mono"),
-            Some(&["#6b7280", "#4b5563", "#374151", "#1f2937", "#9ca3af", "#d1d5db", "#e5e7eb", "#f3f4f6"][..])
+            Some(
+                &[
+                    "#6b7280", "#4b5563", "#374151", "#1f2937", "#9ca3af", "#d1d5db", "#e5e7eb",
+                    "#f3f4f6"
+                ][..]
+            )
         );
     }
 
@@ -140,7 +207,10 @@ mod tests {
         for name in ["", "missing", "DEFAULT", "status "] {
             assert_eq!(
                 get_color_palette(name, None),
-                strings(&["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6"]),
+                strings(&[
+                    "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c",
+                    "#f472b6"
+                ]),
                 "{name}"
             );
         }
@@ -157,7 +227,10 @@ mod tests {
     #[test]
     fn a_non_empty_override_wins_for_its_name_only() {
         let overrides = override_map(&[("status", strings(&["#111111", "#222222"]))]);
-        assert_eq!(get_color_palette("status", Some(&overrides)), strings(&["#111111", "#222222"]));
+        assert_eq!(
+            get_color_palette("status", Some(&overrides)),
+            strings(&["#111111", "#222222"])
+        );
         assert_eq!(get_color_palette("ocean", Some(&overrides)).len(), 8);
         assert_eq!(get_color_palette("status", None).len(), 5);
     }
@@ -171,15 +244,24 @@ mod tests {
         );
         assert_eq!(
             get_color_palette("missing", Some(&overrides)),
-            strings(&["#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c", "#f472b6"])
+            strings(&[
+                "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#22d3ee", "#fb923c",
+                "#f472b6"
+            ])
         );
     }
 
     #[test]
     fn an_override_never_changes_the_built_in_table() {
         let overrides = override_map(&[("default", strings(&["#000000"]))]);
-        assert_eq!(get_color_palette("default", Some(&overrides)), strings(&["#000000"]));
-        assert_eq!(built_in_palette("default").map(|colors| colors.len()), Some(8));
+        assert_eq!(
+            get_color_palette("default", Some(&overrides)),
+            strings(&["#000000"])
+        );
+        assert_eq!(
+            built_in_palette("default").map(|colors| colors.len()),
+            Some(8)
+        );
         assert_eq!(get_color_palette("default", None).len(), 8);
     }
 
@@ -187,7 +269,14 @@ mod tests {
     fn the_dash_ladder_starts_with_solid_and_keeps_five_patterns() {
         assert_eq!(
             STROKE_DASH_PATTERNS,
-            [None, Some("8 4"), Some("2 4"), Some("8 4 2 4"), Some("12 4"), Some("4 4")]
+            [
+                None,
+                Some("8 4"),
+                Some("2 4"),
+                Some("8 4 2 4"),
+                Some("12 4"),
+                Some("4 4")
+            ]
         );
     }
 

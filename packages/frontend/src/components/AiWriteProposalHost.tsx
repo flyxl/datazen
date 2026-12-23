@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Button } from './ui/Button';
 import { aiCommands } from '../commands/ai';
@@ -25,6 +32,9 @@ export function AiWriteProposalHost() {
   const [receipt, setReceipt] = useState<AiWriteApplyReceipt | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const timedOutRef = useRef<Set<string>>(new Set());
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const lastProposalRef = useRef<string | null>(null);
   const current = queue[0];
 
   useEffect(() => {
@@ -36,6 +46,9 @@ export function AiWriteProposalHost() {
       const unProposal = await events.listenCrossWindow('ai:write-proposal-requested', (raw) => {
         const proposal = raw as AiWriteProposal;
         if (!proposal || !proposal.proposalId || !proposal.sql) return;
+        if (returnFocusRef.current === null && document.activeElement instanceof HTMLElement) {
+          returnFocusRef.current = document.activeElement;
+        }
         setQueue((previous) =>
           previous.some((item) => item.proposalId === proposal.proposalId)
             ? previous
@@ -100,6 +113,47 @@ export function AiWriteProposalHost() {
     }
   }, [current, dropCurrent, t]);
 
+  const handleDialogKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!responding) void deny();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const buttons = Array.from(
+        dialogRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [],
+      );
+      if (buttons.length === 0) return;
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    },
+    [deny, responding],
+  );
+
+  useEffect(() => {
+    if (current) {
+      lastProposalRef.current = current.proposalId;
+      dialogRef.current
+        ?.querySelector<HTMLButtonElement>('[data-testid="ai-write-proposal-deny"]')
+        ?.focus();
+      return;
+    }
+    if (lastProposalRef.current === null) return;
+    lastProposalRef.current = null;
+    const focusTarget = returnFocusRef.current;
+    returnFocusRef.current = null;
+    if (focusTarget?.isConnected) focusTarget.focus();
+  }, [current?.proposalId]);
+
   useEffect(() => {
     if (!current) {
       setRemainingMs(0);
@@ -136,6 +190,8 @@ export function AiWriteProposalHost() {
             aria-labelledby="ai-write-proposal-title"
             className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-lg border border-edge bg-surface shadow-xl"
             data-testid="ai-write-proposal-dialog"
+            onKeyDown={handleDialogKeyDown}
+            ref={dialogRef}
           >
             <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
               {current.productionProtected ? (

@@ -123,7 +123,10 @@ pub fn pane_key(panel_id: &str, pane: Option<&str>) -> String {
 /// React `resolveFocusedPaneId`: the focused pane or the bare panel id.
 #[allow(dead_code)] // pure helper; remove when the panel store port lands.
 pub fn resolve_focused_pane_id(focused: Option<&str>) -> String {
-    focused.filter(|pane| !pane.is_empty()).unwrap_or("").to_owned()
+    focused
+        .filter(|pane| !pane.is_empty())
+        .unwrap_or("")
+        .to_owned()
 }
 
 #[allow(dead_code)] // pure helpers; remove when the panel host lands.
@@ -142,7 +145,9 @@ impl QueryPanelVm {
                 .clone()
                 .or_else(|| bound.map(str::to_owned))
         } else {
-            bound.map(str::to_owned).or_else(|| self.current_database.clone())
+            bound
+                .map(str::to_owned)
+                .or_else(|| self.current_database.clone())
         }
     }
 
@@ -151,9 +156,7 @@ impl QueryPanelVm {
         if self.namespace_confirmed {
             self.observed_schema.clone()
         } else {
-            self.schema
-                .clone()
-                .or_else(|| self.current_schema.clone())
+            self.schema.clone().or_else(|| self.current_schema.clone())
         }
     }
 
@@ -212,11 +215,23 @@ impl QueryPanelVm {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QueryPanelAction {
     /// Route an "execute all" to the focused pane.
-    Execute { pane: Option<String> },
-    ExecuteSelection { sql: String, pane: Option<String> },
-    Cancel { pane: Option<String> },
-    Format { pane: Option<String> },
-    UpdateSql { sql: String, pane: Option<String> },
+    Execute {
+        pane: Option<String>,
+    },
+    ExecuteSelection {
+        sql: String,
+        pane: Option<String>,
+    },
+    Cancel {
+        pane: Option<String>,
+    },
+    Format {
+        pane: Option<String>,
+    },
+    UpdateSql {
+        sql: String,
+        pane: Option<String>,
+    },
     ToggleHistory,
     ToggleFavorites,
     OpenNewSession,
@@ -227,9 +242,13 @@ pub enum QueryPanelAction {
     CloseMessage,
     /// Copy the result-message text; the host owns the clipboard write and the
     /// 1500ms feedback deadline.
-    CopyMessage { text: String },
+    CopyMessage {
+        text: String,
+    },
     /// Confirm the strategy ask with a chosen execution mode.
-    ChooseStrategy { entire_script: bool },
+    ChooseStrategy {
+        entire_script: bool,
+    },
 }
 
 #[allow(dead_code)] // host port; remove when the workspace wires the panel host.

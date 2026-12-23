@@ -1,14 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../../hooks/useI18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string) => {
+      const labels: Record<string, string> = {
+        'settings.updater.restartPrompt': 'Restart now to apply {version}?',
+        'settings.updater.restartNow': 'Restart now',
+        'settings.updater.restartLater': 'Later',
+        'settings.updater.restartLaterHint': 'Installed {version} — restart later.',
+      };
+      return labels[key] ?? key;
+    },
+  }),
 }));
 
 const mockGetUpdateChannel = vi.fn();
 const mockCurrentVariant = vi.fn();
 const mockCheckForUpdates = vi.fn();
 const mockDownloadAndInstallUpdate = vi.fn();
+const mockRelaunchToApplyUpdate = vi.fn();
 const mockIsUpdaterSupported = vi.fn();
 const mockOpenPath = vi.fn();
 
@@ -17,7 +28,7 @@ vi.mock('../../../lib/updater', () => ({
   currentVariant: () => mockCurrentVariant(),
   checkForUpdates: (...args: unknown[]) => mockCheckForUpdates(...args),
   downloadAndInstallUpdate: (...args: unknown[]) => mockDownloadAndInstallUpdate(...args),
-  relaunchToApplyUpdate: vi.fn(),
+  relaunchToApplyUpdate: (...args: unknown[]) => mockRelaunchToApplyUpdate(...args),
   isUpdaterSupported: () => mockIsUpdaterSupported(),
 }));
 
@@ -69,6 +80,42 @@ describe('UpdateSection by update channel', () => {
     renderSection('manual');
     screen.getByText('settings.updater.openReleases').click();
     expect(mockOpenPath).toHaveBeenCalledWith('https://github.com/flyxl/datazen/releases');
+  });
+
+  it('treats Escape as defer, restores the download button focus, and only restarts on explicit action', async () => {
+    mockDownloadAndInstallUpdate.mockResolvedValue({ status: 'installed', version: '0.3.1' });
+    mockRelaunchToApplyUpdate.mockResolvedValue(undefined);
+    renderSection('auto');
+
+    const download = screen.getByText('settings.updater.downloadInstall');
+    download.focus();
+    fireEvent.click(download);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Restart now to apply 0.3.1?');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const restartAction = screen.getByTestId('settings-update-restart-now');
+    await waitFor(() => expect(restartAction).toHaveFocus());
+    expect(screen.getByText('Installed 0.3.1 — restart later.')).toBeTruthy();
+    expect(mockRelaunchToApplyUpdate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Restart now'));
+    await waitFor(() => expect(mockRelaunchToApplyUpdate).toHaveBeenCalledOnce());
+  });
+
+  it('keeps the installed version and surfaces updater errors without requesting a restart', async () => {
+    mockDownloadAndInstallUpdate.mockResolvedValue({
+      status: 'error',
+      message: 'isolated resolver failed',
+    });
+    renderSection('auto');
+
+    fireEvent.click(screen.getByText('settings.updater.downloadInstall'));
+
+    expect(await screen.findByText('isolated resolver failed')).toBeTruthy();
+    expect(mockRelaunchToApplyUpdate).not.toHaveBeenCalled();
   });
 
   it('renders nothing outside a desktop build', () => {

@@ -34,6 +34,16 @@ pub enum ThemePackApplyResult {
     Err(String),
 }
 
+/// A validated, enabled Wapp theme contribution read by a native host.
+/// `tokens_css` remains data: the Rune adapter only parses supported semantic
+/// colour tokens and never evaluates CSS.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeThemePack {
+    pub pack_id: String,
+    pub modes: Vec<String>,
+    pub tokens_css: String,
+}
+
 pub fn unknown_theme_pack_error(pack_id: &str) -> String {
     format!("unknown theme pack: {pack_id}")
 }
@@ -129,6 +139,28 @@ mod tests {
     fn error_literals_are_pinned() {
         assert_eq!(unknown_theme_pack_error("x"), "unknown theme pack: x");
         assert_eq!(invalid_wapp_theme_id_error("x"), "invalid wapp theme id: x");
+    }
+
+    #[test]
+    fn native_theme_pack_setting_accepts_only_bounded_wapp_ids() {
+        assert!(crate::Setting::ThemePack {
+            pack_id: Some("wapp:acme.theme:night".to_owned()),
+        }
+        .validate()
+        .is_ok());
+        assert!(crate::Setting::ThemePack { pack_id: None }
+            .validate()
+            .is_ok());
+        assert!(crate::Setting::ThemePack {
+            pack_id: Some("builtin-night".to_owned()),
+        }
+        .validate()
+        .is_err());
+        assert!(crate::Setting::ThemePack {
+            pack_id: Some(format!("wapp:acme.theme:{}", "x".repeat(250))),
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]

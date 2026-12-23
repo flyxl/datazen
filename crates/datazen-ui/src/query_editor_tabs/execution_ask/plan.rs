@@ -2,7 +2,11 @@
 use std::{ops::Range, rc::Rc};
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Entry { Current, Ask, Refuse }
+pub(super) enum Entry {
+    Current,
+    Ask,
+    Refuse,
+}
 
 pub(super) fn entry(ask_enabled: bool, ready: bool) -> Entry {
     match (ask_enabled, ready) {
@@ -13,7 +17,8 @@ pub(super) fn entry(ask_enabled: bool, ready: bool) -> Entry {
 }
 
 pub(crate) fn canonical_ranges(
-    doc: &str, result: Option<Result<Vec<Range<usize>>, String>>,
+    doc: &str,
+    result: Option<Result<Vec<Range<usize>>, String>>,
 ) -> Result<Vec<Range<usize>>, String> {
     match result {
         Some(Ok(ranges)) if valid_ranges(doc, &ranges) => Ok(ranges),
@@ -36,7 +41,8 @@ pub(super) fn display_lines(doc: &str, range: Range<usize>) -> Option<(u32, u32)
     }
     let line = |offset| {
         u32::try_from(doc[..offset].bytes().filter(|&b| b == b'\n').count())
-            .ok()?.checked_add(1)
+            .ok()?
+            .checked_add(1)
     };
     Some((line(range.start + left)?, line(range.start + right)?))
 }
@@ -44,39 +50,64 @@ pub(super) fn display_lines(doc: &str, range: Range<usize>) -> Option<(u32, u32)
 fn valid_ranges(doc: &str, ranges: &[Range<usize>]) -> bool {
     let mut end = 0;
     for r in ranges {
-        if r.start < end || r.start >= r.end || doc.get(r.clone()).is_none() { return false; }
+        if r.start < end || r.start >= r.end || doc.get(r.clone()).is_none() {
+            return false;
+        }
         end = r.end;
     }
     true
 }
 
 /// The same caret policy as ordinary Native Run, using canonical anchors.
-pub(super) fn plan(doc: &str, ranges: &[Range<usize>], caret: usize)
-    -> Result<Option<Option<Range<usize>>>, ()>
-{
-    if !doc.is_char_boundary(caret) || !valid_ranges(doc, ranges) { return Err(()); }
-    if ranges.len() <= 1 { return Ok(None); }
-    Ok(Some(ranges.iter().find(|r| caret <= r.end).or_else(|| {
-        ranges.last().filter(|r| {
-            doc[r.end..].strip_prefix(';').is_some_and(|rest| rest.trim().is_empty())
-        })
-    }).cloned()))
+pub(super) fn plan(
+    doc: &str,
+    ranges: &[Range<usize>],
+    caret: usize,
+) -> Result<Option<Option<Range<usize>>>, ()> {
+    if !doc.is_char_boundary(caret) || !valid_ranges(doc, ranges) {
+        return Err(());
+    }
+    if ranges.len() <= 1 {
+        return Ok(None);
+    }
+    Ok(Some(
+        ranges
+            .iter()
+            .find(|r| caret <= r.end)
+            .or_else(|| {
+                ranges.last().filter(|r| {
+                    doc[r.end..]
+                        .strip_prefix(';')
+                        .is_some_and(|rest| rest.trim().is_empty())
+                })
+            })
+            .cloned(),
+    ))
 }
 
 pub(super) struct OneShot<T>(Option<(Rc<()>, T)>);
 
 impl<T> Default for OneShot<T> {
-    fn default() -> Self { Self(None) }
+    fn default() -> Self {
+        Self(None)
+    }
 }
 
 impl<T> OneShot<T> {
-    pub(super) fn clear(&mut self) { self.0 = None; }
+    pub(super) fn clear(&mut self) {
+        self.0 = None;
+    }
     pub(super) fn current(&self) -> Option<(&Rc<()>, &T)> {
         self.0.as_ref().map(|(token, p)| (token, p))
     }
-    pub(super) fn arm(&mut self, value: T) { self.0 = Some((Rc::new(()), value)); }
+    pub(super) fn arm(&mut self, value: T) {
+        self.0 = Some((Rc::new(()), value));
+    }
     pub(super) fn take(&mut self, want: &Rc<()>) -> Option<T> {
-        if !self.current().is_some_and(|(token, _)| Rc::ptr_eq(token, want)) {
+        if !self
+            .current()
+            .is_some_and(|(token, _)| Rc::ptr_eq(token, want))
+        {
             return None;
         }
         self.0.take().map(|(_, value)| value)
@@ -94,7 +125,10 @@ mod tests {
         assert_eq!(entry(true, false), Entry::Refuse);
         assert_eq!(entry(true, true), Entry::Ask);
         assert!(canonical_ranges("SELECT 1;", None).is_err());
-        assert_eq!(canonical_ranges("SELECT 1;", Some(Err("denied".into()))), Err("denied".into()));
+        assert_eq!(
+            canonical_ranges("SELECT 1;", Some(Err("denied".into()))),
+            Err("denied".into())
+        );
         assert!(canonical_ranges("SELECT 1;", Some(Ok(vec![0..100]))).is_err());
     }
 
@@ -129,7 +163,7 @@ mod tests {
     #[test]
     fn display_lines_ignore_trimmed_lf_and_crlf_without_moving_utf8_anchors() {
         let d = "SELECT 17;\r\n  SELECT '窗'; \r\n\r\n SELECT '多\n行'  \r\n";
-        let mut spans = d.match_indices(';').map(|(i,_)| i);
+        let mut spans = d.match_indices(';').map(|(i, _)| i);
         let p = spans.next().unwrap();
         let q = spans.next().unwrap();
         assert_eq!(display_lines(d, 0..p), Some((1, 1)));

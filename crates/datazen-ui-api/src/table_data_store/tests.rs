@@ -22,7 +22,10 @@ fn column(name: &str, primary_key: bool) -> ColumnSchema {
 }
 
 fn sort(column_name: &str, descending: bool) -> SortCondition {
-    SortCondition { column: column_name.to_owned(), descending }
+    SortCondition {
+        column: column_name.to_owned(),
+        descending,
+    }
 }
 
 fn snapshot(panel: &str) -> TableDataStoreSnapshot {
@@ -71,7 +74,10 @@ fn order_request_handles_none_explicit_sorts_and_single_key_desc() {
         &sorts,
         DefaultTableSort::PrimaryKeyAsc,
     );
-    assert_eq!(explicit_wins.sorts, sorts, "an explicit sort beats the descending override");
+    assert_eq!(
+        explicit_wins.sorts, sorts,
+        "an explicit sort beats the descending override"
+    );
 
     let key_desc = order_request(
         DefaultOrderOverride::PrimaryKeyDesc,
@@ -89,13 +95,19 @@ fn order_request_handles_none_explicit_sorts_and_single_key_desc() {
         &[],
         DefaultTableSort::PrimaryKeyAsc,
     );
-    assert!(composite_desc.sorts.is_empty(), "a composite key cannot use the one-column channel");
+    assert!(
+        composite_desc.sorts.is_empty(),
+        "a composite key cannot use the one-column channel"
+    );
 }
 
 #[test]
 fn upsert_sort_keeps_position_and_appends_new_columns() {
     let sorts = vec![sort("a", false), sort("b", false)];
-    assert_eq!(upsert_sort(&sorts, sort("a", true)), vec![sort("a", true), sort("b", false)]);
+    assert_eq!(
+        upsert_sort(&sorts, sort("a", true)),
+        vec![sort("a", true), sort("b", false)]
+    );
     assert_eq!(
         upsert_sort(&sorts, sort("c", true)),
         vec![sort("a", false), sort("b", false), sort("c", true)]
@@ -124,7 +136,10 @@ fn target_of_copies_every_context_dimension() {
 #[test]
 fn panel_patches_are_noops_for_unknown_panels_and_bump_revision_on_reload() {
     let store = snapshot("p1");
-    assert_eq!(patch_panel(&store, "missing", |state| state.page = 5), store);
+    assert_eq!(
+        patch_panel(&store, "missing", |state| state.page = 5),
+        store
+    );
     assert_eq!(patch_panel_for_reload(&store, "missing", |_| {}), store);
 
     let mut state = TableState::empty();
@@ -139,7 +154,10 @@ fn panel_patches_are_noops_for_unknown_panels_and_bump_revision_on_reload() {
     assert_eq!(entry.request_revision, 4);
     assert_eq!(entry.highlighted_new_row_key, None);
     assert!(entry.selected_rows.is_empty());
-    assert_eq!(one.by_panel["p1"].request_revision, 3, "the original is untouched");
+    assert_eq!(
+        one.by_panel["p1"].request_revision, 3,
+        "the original is untouched"
+    );
 }
 
 #[test]
@@ -151,7 +169,10 @@ fn rows_records_duplicate_detection_and_pending_overlay() {
     let pk = ["id".to_owned()];
     assert!(duplicate_identity_keys(&records, &pk).is_empty());
     let duplicates = duplicate_identity_keys(
-        &rows_to_records(&columns, &[vec![json!(3), json!("x")], vec![json!(3), json!("y")]]),
+        &rows_to_records(
+            &columns,
+            &[vec![json!(3), json!("x")], vec![json!(3), json!("y")]],
+        ),
         &pk,
     );
     assert_eq!(duplicates.len(), 1);
@@ -173,23 +194,39 @@ fn rows_records_duplicate_detection_and_pending_overlay() {
     anchors.insert(0_u64, "[\"id\":1]".to_owned());
     let overlaid = overlay_pending_rows(&records, &anchors, &pending, &pk);
     assert_eq!(overlaid[0]["name"], json!("new"));
-    assert_eq!(overlaid[1]["name"], json!("b"), "the other row is untouched");
+    assert_eq!(
+        overlaid[1]["name"],
+        json!("b"),
+        "the other row is untouched"
+    );
 
     let ambiguous = vec![vec![json!(4), json!("m")], vec![json!(4), json!("n")]];
     let ambiguous_records = rows_to_records(&columns, &ambiguous);
     let mut ambiguous_pending = BTreeMap::new();
-    ambiguous_pending.insert("[\"id\":4]".to_owned(), crate::PendingRowChange {
-        row_index: Some(0),
-        row_identity: BTreeMap::from([("id".to_owned(), json!(4))]),
-        original_values: BTreeMap::new(),
-        current_values: BTreeMap::from([("name".to_owned(), json!("new"))]),
-        changed_columns: vec!["name".to_owned()],
-        delete_marked: false,
-        insert_marked: None,
-        expression_values: None,
-    });
-    let unchanged = overlay_pending_rows(&ambiguous_records, &BTreeMap::new(), &ambiguous_pending, &pk);
-    assert_eq!(unchanged[0]["name"], json!("m"), "an ambiguous identity is not overlaid");
+    ambiguous_pending.insert(
+        "[\"id\":4]".to_owned(),
+        crate::PendingRowChange {
+            row_index: Some(0),
+            row_identity: BTreeMap::from([("id".to_owned(), json!(4))]),
+            original_values: BTreeMap::new(),
+            current_values: BTreeMap::from([("name".to_owned(), json!("new"))]),
+            changed_columns: vec!["name".to_owned()],
+            delete_marked: false,
+            insert_marked: None,
+            expression_values: None,
+        },
+    );
+    let unchanged = overlay_pending_rows(
+        &ambiguous_records,
+        &BTreeMap::new(),
+        &ambiguous_pending,
+        &pk,
+    );
+    assert_eq!(
+        unchanged[0]["name"],
+        json!("m"),
+        "an ambiguous identity is not overlaid"
+    );
     assert_eq!(unchanged[1]["name"], json!("n"));
 }
 
@@ -202,21 +239,27 @@ fn visibility_sanitization_keeps_surviving_names_and_drops_empty_orders() {
         &valid,
         2,
     );
-    assert_eq!(visible, Some(vec!["a".to_owned()]), "a partial visible list stays partial");
-    assert_eq!(order, Some(vec!["b".to_owned()]));
-    let (full, _) = sanitize_visibility(
-        Some(&vec!["a".to_owned(), "b".to_owned()]),
-        None,
-        &valid,
-        2,
+    assert_eq!(
+        visible,
+        Some(vec!["a".to_owned()]),
+        "a partial visible list stays partial"
     );
+    assert_eq!(order, Some(vec!["b".to_owned()]));
+    let (full, _) =
+        sanitize_visibility(Some(&vec!["a".to_owned(), "b".to_owned()]), None, &valid, 2);
     assert_eq!(full, None, "a full visible list collapses back to null");
     let (_, empty_order) = sanitize_visibility(None, Some(&vec!["ghost".to_owned()]), &valid, 2);
     assert_eq!(empty_order, None);
 }
 
 fn fetched(columns: Vec<ColumnSchema>, rows: Vec<Vec<Value>>) -> FetchedPage {
-    FetchedPage { columns, rows, page: 1, page_size: 50, ..Default::default() }
+    FetchedPage {
+        columns,
+        rows,
+        page: 1,
+        page_size: 50,
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -225,7 +268,10 @@ fn a_fetched_page_is_discarded_when_superseded() {
     state.request_revision = 4;
     let context = json!({"dbSessionId":"s1"});
     assert!(commit_fetched_page(&state, 3, context.clone(), &fetched(vec![], vec![])).is_none());
-    assert!(commit_fetched_page(&state, 4, context, &fetched(vec![], vec![])).is_none(), "no in-flight revision");
+    assert!(
+        commit_fetched_page(&state, 4, context, &fetched(vec![], vec![])).is_none(),
+        "no in-flight revision"
+    );
 }
 
 #[test]
@@ -239,7 +285,8 @@ fn a_committed_page_updates_rows_count_anchors_and_selection() {
     state.column_order = Some(vec!["ghost".to_owned()]);
     let columns = vec![column("id", true), column("name", false)];
     let page = fetched(columns.clone(), vec![vec![json!(7), json!("n")]]);
-    let commit = commit_fetched_page(&state, 2, json!({"dbSessionId":"s1"}), &page).expect("a current page");
+    let commit =
+        commit_fetched_page(&state, 2, json!({"dbSessionId":"s1"}), &page).expect("a current page");
     assert_eq!(commit.state.rows.len(), 1);
     assert_eq!(commit.state.page, 1);
     assert_eq!(commit.state.page_size, 50);
@@ -294,7 +341,10 @@ fn incomplete_filters_are_refused_and_equals_applied_short_circuits() {
         value: None,
         connector: None,
     };
-    assert!(is_complete_filter(&null_filter), "literal-less operators need no value");
+    assert!(
+        is_complete_filter(&null_filter),
+        "literal-less operators need no value"
+    );
 }
 
 #[test]
@@ -307,9 +357,17 @@ fn crate_root_surface_is_reexported() {
     let _ = crate::is_complete_filter;
     let _ = crate::apply_filters_decision;
     let _ = crate::patch_panel
-        as fn(&crate::TableDataStoreSnapshot, &str, fn(&mut crate::TableState)) -> crate::TableDataStoreSnapshot;
+        as fn(
+            &crate::TableDataStoreSnapshot,
+            &str,
+            fn(&mut crate::TableState),
+        ) -> crate::TableDataStoreSnapshot;
     let _ = crate::patch_panel_for_reload
-        as fn(&crate::TableDataStoreSnapshot, &str, fn(&mut crate::TableState)) -> crate::TableDataStoreSnapshot;
+        as fn(
+            &crate::TableDataStoreSnapshot,
+            &str,
+            fn(&mut crate::TableState),
+        ) -> crate::TableDataStoreSnapshot;
     let _ = crate::TABLE_DATA_STORE_SURFACE;
     let _: Option<crate::TableDataStoreSnapshot> = None;
     let _: Option<crate::FetchedPage> = None;

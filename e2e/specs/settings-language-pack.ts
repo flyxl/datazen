@@ -19,7 +19,10 @@ import {
   backFromSettingsInMainWindow,
   captureJourneyStep,
   closeExtraWindows,
+  injectDialogCanceled,
+  injectDialogPath,
   openSettingsInMainWindow,
+  resetDialogQueue,
 } from '../helpers.js';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -95,6 +98,7 @@ describe('Settings language packs (LP-001~LP-003)', () => {
     const mainWindow = await browser.getWindowHandle();
     await closeExtraWindows(mainWindow);
     await browser.switchToWindow(mainWindow);
+    await resetDialogQueue();
     await removePackIfInstalled();
     // Start from a deterministic builtin language.
     const settings = await invokeBackend<Record<string, unknown>>('get_host_settings');
@@ -102,10 +106,21 @@ describe('Settings language packs (LP-001~LP-003)', () => {
       settings: { ...settings, language: 'zh-CN' },
     });
     await openSettingsInMainWindow('general');
+    const expectedDark = process.env.E2E_THEME_MODE !== 'light';
+    await browser.waitUntil(
+      async () =>
+        (await browser.execute(() => document.documentElement.classList.contains('dark'))) ===
+        expectedDark,
+      {
+        timeout: 5000,
+        timeoutMsg: `Settings did not apply the requested ${expectedDark ? 'Dark' : 'Light'} theme`,
+      },
+    );
   });
 
   after(async () => {
     try {
+      await resetDialogQueue();
       await removePackIfInstalled();
       const settings = await invokeBackend<Record<string, unknown>>('get_host_settings');
       await invokeBackend('save_host_settings', { settings: { ...settings, language: 'zh-CN' } });
@@ -115,13 +130,218 @@ describe('Settings language packs (LP-001~LP-003)', () => {
     }
   });
 
-  it('LP-001: installs the fixture pack and the language selector offers it', async () => {
-    const summary = await invokeBackend<{ code: string; label: string; messageCount: number }>(
-      'install_language_pack',
-      { pickToken: null, overridePath: FIXTURE_ZIP },
+  it('LP-000: shows the matching manual updater before the release version', async () => {
+    const layout = await browser.execute(() => {
+      const section = document.querySelector('[data-testid="settings-section-general"]');
+      const rect = (element: Element | null) => {
+        if (!element) return null;
+        const bounds = element.getBoundingClientRect();
+        return [bounds.x, bounds.y, bounds.width, bounds.height].map(
+          (value) => Math.round(value * 10) / 10,
+        );
+      };
+      const variant = Array.from(section?.querySelectorAll('p') ?? []).find((element) =>
+        element.textContent?.trim().startsWith('当前构建：'),
+      );
+      const releases = Array.from(section?.querySelectorAll('button') ?? []).find(
+        (element) => element.textContent?.trim() === '打开 Releases 页面',
+      );
+      const version = Array.from(section?.querySelectorAll('p') ?? []).find((element) =>
+        element.textContent?.trim().startsWith('DataZen v'),
+      );
+      const updateTitle = Array.from(section?.querySelectorAll('h2') ?? []).find((element) =>
+        element.textContent?.trim().startsWith('更新'),
+      );
+      return {
+        variantText: variant?.textContent?.trim() ?? null,
+        releasesText: releases?.textContent?.trim() ?? null,
+        versionText: version?.textContent?.trim() ?? null,
+        languagePacks: rect(
+          section?.querySelector('[data-testid="settings-language-packs-card"]') ?? null,
+        ),
+        updateTitle: rect(updateTitle ?? null),
+        variant: rect(variant ?? null),
+        releases: rect(releases ?? null),
+        versionBlock: rect(version?.parentElement ?? null),
+      };
+    });
+
+    expect(layout.variantText).toBe('当前构建：custom');
+    expect(layout.releasesText).toBe('打开 Releases 页面');
+    expect(layout.versionText).toMatch(/^DataZen v/);
+    const themeLabel = process.env.E2E_THEME_MODE === 'light' ? 'Light' : 'Dark';
+    console.log(`[SET.general] React ${themeLabel} geometry`, JSON.stringify(layout));
+    expect(layout.languagePacks).not.toBeNull();
+    expect(Math.abs((layout.languagePacks as number[])[3] - 71.5)).toBeLessThanOrEqual(0.5);
+    expect(layout.updateTitle).not.toBeNull();
+    expect(layout.variant).not.toBeNull();
+    expect(layout.releases).not.toBeNull();
+    expect(layout.versionBlock).not.toBeNull();
+
+    const title = layout.updateTitle as number[];
+    const variant = layout.variant as number[];
+    const releases = layout.releases as number[];
+    const version = layout.versionBlock as number[];
+    expect(variant[1] - (title[1] + title[3])).toBe(20);
+    expect(releases[1] - (variant[1] + variant[3])).toBe(20);
+    expect(version[1] - (releases[1] + releases[3])).toBe(20);
+  });
+
+  it('LP-001: reviews and explicitly installs a picked pack from Settings', async () => {
+    const settingsBefore = await invokeBackend<{ language?: string }>('get_host_settings');
+    expect(settingsBefore.language).toBe('zh-CN');
+    expect(
+      (await invokeBackend<{ code: string }[]>('list_language_packs')).some((p) => p.code === 'ja'),
+    ).toBe(false);
+
+    const open = await $('[data-testid="language-pack-install-open"]');
+    await open.click();
+    const dialog = await $('[role="dialog"]');
+    await dialog.waitForDisplayed({ timeout: 5000 });
+
+    // A failed inspect stays in the select step and does not mutate settings or packs.
+    await injectDialogPath(
+      path.join(THIS_DIR, '..', 'fixtures', 'language-packs', 'missing-r64.zip'),
     );
-    expect(summary.code).toBe('ja');
-    expect(summary.messageCount).toBe(5);
+    await $('[data-testid="language-pack-install-pick"]').click();
+    const error = await $('[data-testid="language-pack-install-error"]');
+    await error.waitForDisplayed({ timeout: 8000 });
+    expect(await $('[data-testid="language-pack-review"]').isExisting()).toBe(false);
+    expect(
+      (await invokeBackend<{ code: string }[]>('list_language_packs')).some((p) => p.code === 'ja'),
+    ).toBe(false);
+    expect((await invokeBackend<{ language?: string }>('get_host_settings')).language).toBe(
+      'zh-CN',
+    );
+
+    // Canceling the native picker leaves the dialog ready to retry.
+    await injectDialogCanceled();
+    await $('[data-testid="language-pack-install-pick"]').click();
+    await browser.waitUntil(
+      async () => !(await $('[data-testid="language-pack-install-error"]').isExisting()),
+      {
+        timeout: 5000,
+        timeoutMsg: 'canceled picker did not clear the prior inspect error',
+      },
+    );
+    await browser.waitUntil(
+      async () => $('[data-testid="language-pack-install-pick"]').isEnabled(),
+      {
+        timeout: 5000,
+        timeoutMsg: 'canceled language pack picker did not return to the select step',
+      },
+    );
+    expect(await $('[data-testid="language-pack-review"]').isExisting()).toBe(false);
+    expect(await dialog.isDisplayed()).toBe(true);
+
+    // Escape closes the app dialog, performs no write, and restores focus to its Settings opener.
+    await browser.execute(() => {
+      (
+        document.querySelector('[data-testid="language-pack-install-pick"]') as HTMLElement | null
+      )?.focus();
+    });
+    expect(
+      await browser.execute(
+        () => (document.activeElement as HTMLElement | null)?.dataset.testid ?? null,
+      ),
+    ).toBe('language-pack-install-pick');
+    await browser.keys('Escape');
+    await browser.waitUntil(
+      async () => browser.execute(() => !document.querySelector('[role="dialog"]')),
+      {
+        timeout: 5000,
+        timeoutMsg: 'Escape did not close the language pack dialog',
+      },
+    );
+    expect(
+      await browser.execute(
+        () => (document.activeElement as HTMLElement | null)?.dataset.testid ?? null,
+      ),
+    ).toBe('language-pack-install-open');
+    expect(
+      (await invokeBackend<{ code: string }[]>('list_language_packs')).some((p) => p.code === 'ja'),
+    ).toBe(false);
+
+    // Review is validate-only: the package is visible, but no file or setting is written.
+    await open.click();
+    await injectDialogPath(FIXTURE_ZIP);
+    await $('[data-testid="language-pack-install-pick"]').click();
+    const review = await $('[data-testid="language-pack-review"]');
+    await review.waitForDisplayed({ timeout: 8000 });
+    expect(await review.getText()).toContain('日本語');
+    expect(await $('[data-testid="language-pack-review-file"]').getText()).toBe('ja.zip');
+    expect(
+      (await invokeBackend<{ code: string }[]>('list_language_packs')).some((p) => p.code === 'ja'),
+    ).toBe(false);
+    expect((await invokeBackend<{ language?: string }>('get_host_settings')).language).toBe(
+      'zh-CN',
+    );
+
+    const reviewGeometry = await browser.execute(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      if (!dialog) return null;
+      const rect = (node: Element | null) => {
+        if (!node) return null;
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return [x, y, width, height].map((value) => Math.round(value * 10) / 10);
+      };
+      return {
+        viewport: [window.innerWidth, window.innerHeight],
+        dialog: rect(dialog),
+        header: rect(dialog.children.item(0)),
+        body: rect(dialog.children.item(1)),
+        footer: rect(dialog.children.item(2)),
+      };
+    });
+    expect(reviewGeometry).not.toBeNull();
+    const themeLabel = process.env.E2E_THEME_MODE === 'light' ? 'Light' : 'Dark';
+    console.log(
+      `[R64] React ${themeLabel} language pack review geometry`,
+      JSON.stringify(reviewGeometry),
+    );
+    if (process.env.DATAZEN_E2E_R64_SCREENSHOT) {
+      await browser.saveScreenshot(process.env.DATAZEN_E2E_R64_SCREENSHOT);
+    }
+    const geometry = reviewGeometry as {
+      viewport: number[];
+      dialog: number[];
+      header: number[];
+      body: number[];
+      footer: number[];
+    };
+    expect(geometry.dialog[0]).toBeGreaterThanOrEqual(0);
+    expect(geometry.dialog[1]).toBeGreaterThanOrEqual(0);
+    expect(geometry.dialog[0] + geometry.dialog[2]).toBeLessThanOrEqual(geometry.viewport[0]);
+    expect(geometry.dialog[1] + geometry.dialog[3]).toBeLessThanOrEqual(geometry.viewport[1]);
+    expect(geometry.header[1] + geometry.header[3]).toBeLessThanOrEqual(geometry.body[1]);
+    expect(geometry.body[1] + geometry.body[3]).toBeLessThanOrEqual(geometry.footer[1]);
+
+    // Back and reopen prove that review alone is not an install confirmation.
+    await $('[data-testid="language-pack-install-back"]').click();
+    expect(await $('[data-testid="language-pack-review"]').isExisting()).toBe(false);
+    expect(
+      (await invokeBackend<{ code: string }[]>('list_language_packs')).some((p) => p.code === 'ja'),
+    ).toBe(false);
+    await injectDialogPath(FIXTURE_ZIP);
+    await $('[data-testid="language-pack-install-pick"]').click();
+    await (await $('[data-testid="language-pack-review"]')).waitForDisplayed({ timeout: 8000 });
+    await $('[data-testid="language-pack-install-confirm"]').click();
+    await browser.waitUntil(
+      async () => browser.execute(() => !document.querySelector('[role="dialog"]')),
+      {
+        timeout: 10000,
+        timeoutMsg: 'explicit language pack install did not close the dialog',
+      },
+    );
+    const installed =
+      await invokeBackend<{ code: string; label: string; messageCount: number }[]>(
+        'list_language_packs',
+      );
+    const summary = installed.find((pack) => pack.code === 'ja');
+    expect(summary).toMatchObject({ code: 'ja', label: '日本語', messageCount: 5 });
+    expect((await invokeBackend<{ language?: string }>('get_host_settings')).language).toBe(
+      'zh-CN',
+    );
 
     await captureJourneyStep('lp-001-installed');
 

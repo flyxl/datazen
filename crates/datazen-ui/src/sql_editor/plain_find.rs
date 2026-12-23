@@ -47,21 +47,29 @@ pub(super) fn decode_replacement(input: &str) -> Cow<'_, str> {
 }
 
 fn selection_for(found: Range<usize>) -> Selection {
-    Selection { ranges: vec![Sel { anchor: found.start, head: found.end }], main: 0 }
+    Selection {
+        ranges: vec![Sel {
+            anchor: found.start,
+            head: found.end,
+        }],
+        main: 0,
+    }
 }
 
 /// Map a result chosen in the *old* document through this replacement.
 /// Match edges that touch the replaced range follow the inserted text; an
 /// edge strictly inside it follows its association, not a newly found match.
 fn map_selection(sel: Sel, replaced: &Range<usize>, inserted: usize) -> Sel {
-    let map = |pos: usize, after: bool| if pos <= replaced.start {
-        pos
-    } else if pos >= replaced.end {
-        pos - (replaced.end - replaced.start) + inserted
-    } else if after {
-        replaced.start + inserted
-    } else {
-        replaced.start
+    let map = |pos: usize, after: bool| {
+        if pos <= replaced.start {
+            pos
+        } else if pos >= replaced.end {
+            pos - (replaced.end - replaced.start) + inserted
+        } else if after {
+            replaced.start + inserted
+        } else {
+            replaced.start
+        }
     };
     if sel.anchor == sel.head {
         return Sel::caret(map(sel.head, false));
@@ -74,15 +82,24 @@ fn map_selection(sel: Sel, replaced: &Range<usize>, inserted: usize) -> Sel {
         // mapped head rather than selecting text neither endpoint requested.
         Sel::caret(if sel.anchor < sel.head { high } else { low })
     } else if sel.anchor < sel.head {
-        Sel { anchor: low, head: high }
+        Sel {
+            anchor: low,
+            head: high,
+        }
     } else {
-        Sel { anchor: high, head: low }
+        Sel {
+            anchor: high,
+            head: low,
+        }
     }
 }
 
 enum ReplacePlan {
     Seek(Range<usize>),
-    Edit { found: Range<usize>, next: Option<Range<usize>> },
+    Edit {
+        found: Range<usize>,
+        next: Option<Range<usize>>,
+    },
 }
 
 impl SqlEditor {
@@ -95,13 +112,15 @@ impl SqlEditor {
         const LIMIT: usize = 1_000;
         self.find_unsafe_range = false;
         let raw = decode_input(&self.find_input.text);
-        let Some(query) = LiteralQuery::new(&raw, self.find_match_case, self.find_whole_word) else {
+        let Some(query) = LiteralQuery::new(&raw, self.find_match_case, self.find_whole_word)
+        else {
             return false;
         };
         // CodeMirror Text always normalizes document line boundaries. Reuse
         // the existing LF projection while keeping each original UTF-8
         // span, including any CRLF, unchanged in the Native buffer.
-        let ranges = match query.all_up_to(&LiteralDocument::new(&self.document.text, true), LIMIT) {
+        let ranges = match query.all_up_to(&LiteralDocument::new(&self.document.text, true), LIMIT)
+        {
             Ok(Some(ranges)) if !ranges.is_empty() => ranges,
             Ok(_) => return false,
             Err(_) => {
@@ -121,21 +140,37 @@ impl SqlEditor {
         self.completion_close();
         self.selection = Selection {
             main: 0,
-            ranges: ranges.into_iter().map(|range| Sel { anchor: range.start, head: range.end }).collect(),
+            ranges: ranges
+                .into_iter()
+                .map(|range| Sel {
+                    anchor: range.start,
+                    head: range.end,
+                })
+                .collect(),
         };
         self.keep_bracket_closers_on_main_line();
         true
     }
 
-    fn search_plan(&self, raw: &str, forward: bool) -> Result<Option<Range<usize>>, UnrepresentableRange> {
-        let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else { return Ok(None) };
+    fn search_plan(
+        &self,
+        raw: &str,
+        forward: bool,
+    ) -> Result<Option<Range<usize>>, UnrepresentableRange> {
+        let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else {
+            return Ok(None);
+        };
         let doc = LiteralDocument::new(&self.document.text, self.find_whole_word);
         let main = self.selection.main();
         let from = doc.offset(main.from())?;
         let to = doc.offset(main.to())?;
         // CodeMirror's Find commands start at a collapsed directional edge.
         // Keep the ranged cursor used by Replace Next separate.
-        let matched = if forward { query.next(&doc, to..to) } else { query.previous(&doc, from..from) };
+        let matched = if forward {
+            query.next(&doc, to..to)
+        } else {
+            query.previous(&doc, from..from)
+        };
         matched.map(|range| doc.bytes(range)).transpose()
     }
 
@@ -155,18 +190,25 @@ impl SqlEditor {
     }
 
     fn replace_plan(&self, raw: &str) -> Result<Option<ReplacePlan>, UnrepresentableRange> {
-        let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else { return Ok(None) };
+        let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else {
+            return Ok(None);
+        };
         let doc = LiteralDocument::new(&self.document.text, self.find_whole_word);
         let main = self.selection.main();
         let first = doc.offset(main.from())?;
-        let Some(found) = query.next(&doc, first..first) else { return Ok(None) };
+        let Some(found) = query.next(&doc, first..first) else {
+            return Ok(None);
+        };
         let bytes = doc.bytes(found.clone())?;
         if (bytes.start, bytes.end) != (main.from(), main.to()) {
             return Ok(Some(ReplacePlan::Seek(bytes)));
         }
         // Validate the next selection BEFORE changing anything, even when
         // the currently selected match itself is representable.
-        let next = query.next(&doc, found).map(|range| doc.bytes(range)).transpose()?;
+        let next = query
+            .next(&doc, found)
+            .map(|range| doc.bytes(range))
+            .transpose()?;
         Ok(Some(ReplacePlan::Edit { found: bytes, next }))
     }
 
@@ -198,8 +240,13 @@ impl SqlEditor {
 
     pub(super) fn replace_all_dock_literal(&mut self, raw: &str, replacement: &str) -> usize {
         self.find_unsafe_range = false;
-        let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else { return 0 };
-        let ranges = match query.all(&LiteralDocument::new(&self.document.text, self.find_whole_word)) {
+        let Some(query) = LiteralQuery::new(raw, self.find_match_case, self.find_whole_word) else {
+            return 0;
+        };
+        let ranges = match query.all(&LiteralDocument::new(
+            &self.document.text,
+            self.find_whole_word,
+        )) {
             Ok(ranges) if ranges.is_empty() => return 0,
             Ok(ranges) => ranges,
             Err(_) => {

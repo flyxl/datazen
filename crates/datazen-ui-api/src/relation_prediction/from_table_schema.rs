@@ -155,7 +155,7 @@ pub fn to_prediction_tables_from_schemas(schemas: &[TableSchema]) -> Vec<Predict
 mod tests {
     use super::*;
     use crate::relation_prediction::predict_relations::{
-        PredictionOptions, PredictionTier, predict_relations,
+        predict_relations, PredictionOptions, PredictionTier,
     };
 
     // The React suite (`relationPrediction/__tests__/fromTableSchema.test.ts`)
@@ -252,7 +252,10 @@ mod tests {
     #[test]
     fn marks_only_indexed_columns_as_indexed() {
         let mut source = schema("orders");
-        source.columns = vec![column("id", "integer", false), column("user_id", "integer", false)];
+        source.columns = vec![
+            column("id", "integer", false),
+            column("user_id", "integer", false),
+        ];
         source.indexes = vec![index(&["user_id"], false)];
         let table = to_prediction_table_from_schema("orders", &source);
         assert_eq!(
@@ -302,9 +305,14 @@ mod tests {
         source.columns.push(column("extra", "text", true));
         source.primary_keys.push("extra".to_string());
         source.indexes.push(index(&["extra"], true));
-        source.foreign_keys.push(foreign_key(&["extra"], "users", &["id"]));
+        source
+            .foreign_keys
+            .push(foreign_key(&["extra"], "users", &["id"]));
         source.table_name = "renamed".to_string();
-        assert_eq!(table.columns, vec![pred_column("id", "integer", false, false)]);
+        assert_eq!(
+            table.columns,
+            vec![pred_column("id", "integer", false, false)]
+        );
         assert_eq!(table.primary_key, vec!["id"]);
         assert_eq!(table.unique_column_sets, vec![vec!["id"]]);
         assert!(table.declared_foreign_keys.is_empty());
@@ -408,7 +416,11 @@ mod tests {
         assert_eq!(table.primary_key, vec!["order_id", "line_no"]);
         assert_eq!(
             table.declared_foreign_keys,
-            vec![declared_fk(&["order_id", "line_no"], "orders", &["id", "line"])]
+            vec![declared_fk(
+                &["order_id", "line_no"],
+                "orders",
+                &["id", "line"]
+            )]
         );
     }
 
@@ -418,8 +430,10 @@ mod tests {
         // self-reference filter of its own — the engine decides what a
         // self-reference means, and ground truth rides along untouched.
         let mut source = schema("employees");
-        source.columns =
-            vec![column("id", "integer", false), column("manager_id", "integer", true)];
+        source.columns = vec![
+            column("id", "integer", false),
+            column("manager_id", "integer", true),
+        ];
         source.foreign_keys = vec![foreign_key(&["manager_id"], "employees", &["id"])];
         let table = to_prediction_table_from_schema("employees", &source);
         assert_eq!(

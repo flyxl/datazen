@@ -106,12 +106,18 @@ export function QueryBuilderHostAdapter({
       try {
         const relation = catalog.tables.find((item) => item.name === name);
         if (!relation) return null;
-        return await getCachedTableSchema(dbSessionId, relation.name, database, relation.schema);
+        return await getCachedTableSchema(
+          dbSessionId,
+          relation.name,
+          database,
+          relation.schema,
+          connectionId,
+        );
       } catch {
         return null;
       }
     },
-    [dbSessionId, database, catalog.tables],
+    [dbSessionId, connectionId, database, catalog.tables],
   );
 
   const predict = useCallback(

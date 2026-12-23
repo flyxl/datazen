@@ -173,7 +173,10 @@ mod tests {
             field("amount", InferredFieldType::Numeric, 25),
             field("kind", InferredFieldType::Categorical, 3),
         ];
-        assert_eq!(recommend_chart(&mixed, 30).unwrap().chart_type, ChartType::Line);
+        assert_eq!(
+            recommend_chart(&mixed, 30).unwrap().chart_type,
+            ChartType::Line
+        );
     }
 
     #[test]

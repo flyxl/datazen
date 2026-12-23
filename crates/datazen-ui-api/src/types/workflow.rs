@@ -435,13 +435,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     #[test]
@@ -566,7 +564,10 @@ mod tests {
 
     #[test]
     fn the_schedule_reads_both_wire_spellings_and_reemits_the_snake_key() {
-        let schedule = WorkflowSchedule { enabled: true, interval_secs: Some(3600) };
+        let schedule = WorkflowSchedule {
+            enabled: true,
+            interval_secs: Some(3600),
+        };
         let wire = encode(&schedule);
         assert_eq!(wire["interval_secs"], 3600);
         assert!(wire.get("intervalSecs").is_none());
@@ -637,7 +638,10 @@ mod tests {
             }),
             timeout_secs: Some(300),
             error_handling: None,
-            schedule: Some(WorkflowSchedule { enabled: false, interval_secs: None }),
+            schedule: Some(WorkflowSchedule {
+                enabled: false,
+                interval_secs: None,
+            }),
             visibility: Some(WorkflowVisibility::DashboardHidden),
         };
         let wire = encode(&definition);
@@ -673,15 +677,20 @@ mod tests {
         assert_eq!(encode(&save)["workflow"]["name"], "Empty");
 
         // `WorkflowRunGetRequest` keeps the desktop bag's `historyId`.
-        let get = WorkflowRunGetRequest { history_id: "h-1".into() };
+        let get = WorkflowRunGetRequest {
+            history_id: "h-1".into(),
+        };
         assert_eq!(encode(&get)["historyId"], "h-1");
 
         // `WorkflowRunsListRequest`'s null/omission equivalence.
-        let null_filter: WorkflowRunsListRequest = decode(serde_json::json!({ "workflowId": null }));
+        let null_filter: WorkflowRunsListRequest =
+            decode(serde_json::json!({ "workflowId": null }));
         assert_eq!(null_filter.workflow_id, None);
         let absent: WorkflowRunsListRequest = decode(serde_json::json!({}));
         assert_eq!(absent.workflow_id, None);
-        let present = WorkflowRunsListRequest { workflow_id: Some("wf-1".into()) };
+        let present = WorkflowRunsListRequest {
+            workflow_id: Some("wf-1".into()),
+        };
         assert_eq!(encode(&present)["workflowId"], "wf-1");
     }
 

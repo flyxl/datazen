@@ -85,10 +85,15 @@ pub fn plan_import_mapping(input: &PlanImportMappingInput<'_>) -> ImportMappingP
 
     let mut target_by_lower: BTreeMap<String, String> = BTreeMap::new();
     for target in input.target_columns {
-        target_by_lower.entry(target.to_lowercase()).or_insert_with(|| target.clone());
+        target_by_lower
+            .entry(target.to_lowercase())
+            .or_insert_with(|| target.clone());
     }
 
-    if matches!(input.mode, ImportMappingMode::Auto | ImportMappingMode::Name) {
+    if matches!(
+        input.mode,
+        ImportMappingMode::Auto | ImportMappingMode::Name
+    ) {
         for source in input.source_columns {
             if entries.iter().any(|entry| entry.source == *source) {
                 continue;
@@ -105,7 +110,10 @@ pub fn plan_import_mapping(input: &PlanImportMappingInput<'_>) -> ImportMappingP
         }
     }
 
-    if matches!(input.mode, ImportMappingMode::Auto | ImportMappingMode::Position) {
+    if matches!(
+        input.mode,
+        ImportMappingMode::Auto | ImportMappingMode::Position
+    ) {
         let free_targets: Vec<String> = input
             .target_columns
             .iter()
@@ -124,7 +132,11 @@ pub fn plan_import_mapping(input: &PlanImportMappingInput<'_>) -> ImportMappingP
             }
             entries.push(ImportMappingEntry {
                 source: source.clone(),
-                matched_by: if target.is_some() { ImportMatchKind::Position } else { ImportMatchKind::None },
+                matched_by: if target.is_some() {
+                    ImportMatchKind::Position
+                } else {
+                    ImportMatchKind::None
+                },
                 target,
             });
         }
@@ -178,7 +190,12 @@ pub fn plan_import_mapping(input: &PlanImportMappingInput<'_>) -> ImportMappingP
             .unwrap_or(usize::MAX)
     });
 
-    ImportMappingPlan { entries, conflicts, unmapped, untargeted }
+    ImportMappingPlan {
+        entries,
+        conflicts,
+        unmapped,
+        untargeted,
+    }
 }
 
 pub fn mapping_is_executable(plan: &ImportMappingPlan) -> bool {
@@ -287,8 +304,16 @@ mod tests {
 
     #[test]
     fn executable_requires_at_least_one_target_and_no_conflicts() {
-        assert!(!mapping_is_executable(&plan(&[], &["x"], ImportMappingMode::Auto)));
-        assert!(mapping_is_executable(&plan(&["a"], &["x"], ImportMappingMode::Position)));
+        assert!(!mapping_is_executable(&plan(
+            &[],
+            &["x"],
+            ImportMappingMode::Auto
+        )));
+        assert!(mapping_is_executable(&plan(
+            &["a"],
+            &["x"],
+            ImportMappingMode::Position
+        )));
     }
 
     #[test]

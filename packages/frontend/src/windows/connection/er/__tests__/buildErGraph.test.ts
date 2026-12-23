@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildErGraph, defaultCollapsedTables } from '../buildErGraph';
+import { buildErGraph, defaultCollapsedTables, limitErPredictions } from '../buildErGraph';
 import type { ErPredictedRelation } from '../buildErGraph';
 import { ER_AUTO_COLLAPSE_COLUMNS, ER_NODE_WIDTH, erNodeHeight } from '../nodeMetrics';
 import { ER_LAYOUT_MARGIN } from '../layoutErGraph';
@@ -993,5 +993,37 @@ describe('buildErGraph wide tables', () => {
   it('leaves an ordinary schema untouched', () => {
     const { nodes } = buildErGraph(allSchemas, undefined, [], defaultCollapsedTables(allSchemas));
     for (const node of nodes) expect(node.data.collapsed).toBe(false);
+  });
+});
+
+describe('limitErPredictions', () => {
+  const hint: ErPredictedRelation = {
+    id: 'hint',
+    fromTable: 'orders',
+    toTable: 'customers',
+    columnPairs: [{ left: 'customer_id', right: 'id' }],
+    score: 0.8,
+    ambiguous: true,
+  };
+
+  it('keeps ambiguous lines in small graphs and deduplicates reverse hints', () => {
+    const reverse = { ...hint, id: 'reverse', fromTable: hint.toTable, toTable: hint.fromTable };
+    expect(limitErPredictions([hint, reverse], 40)).toEqual({
+      shown: [hint],
+      hiddenAmbiguous: 0,
+    });
+  });
+
+  it('keeps confident predictions and counts omitted hints when the budget is exceeded', () => {
+    const confident = { ...hint, id: 'confident', fromTable: 'invoice', ambiguous: false };
+    const hints = Array.from({ length: 4095 }, (_, i) => ({
+      ...hint,
+      id: String(i),
+      fromTable: `table_${i}`,
+    }));
+    expect(limitErPredictions([confident, ...hints], 1)).toEqual({
+      shown: [confident],
+      hiddenAmbiguous: 4095,
+    });
   });
 });

@@ -130,9 +130,18 @@ pub struct HintSize {
 pub fn place_hint(trigger: HintRect, tooltip: HintSize, viewport: HintSize) -> (f32, f32) {
     let m = SETTING_HINT_MARGIN;
     let above_top = trigger.top - tooltip.height - m;
-    let left = trigger.left.max(m).min((viewport.width - tooltip.width - m).max(m));
-    let top_candidate = if above_top >= m { above_top } else { trigger.bottom + m };
-    let top = top_candidate.max(m).min((viewport.height - tooltip.height - m).max(m));
+    let left = trigger
+        .left
+        .max(m)
+        .min((viewport.width - tooltip.width - m).max(m));
+    let top_candidate = if above_top >= m {
+        above_top
+    } else {
+        trigger.bottom + m
+    };
+    let top = top_candidate
+        .max(m)
+        .min((viewport.height - tooltip.height - m).max(m));
     (left, top)
 }
 
@@ -147,7 +156,12 @@ pub struct SettingHint {
 impl SettingHint {
     /// `SettingHint({ label, text })` with the element key.
     pub fn new(key: impl Into<String>, label: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { key: key.into(), label: label.into(), text: text.into(), open: false }
+        Self {
+            key: key.into(),
+            label: label.into(),
+            text: text.into(),
+            open: false,
+        }
     }
 
     /// The open flag from [`SettingHintState`].
@@ -163,7 +177,10 @@ impl SettingHint {
     }
 
     pub(super) fn build_with_trigger(
-        self, k: &Kit, layer: &mut Vec<El>, configure: impl FnOnce(El) -> El,
+        self,
+        k: &Kit,
+        layer: &mut Vec<El>,
+        configure: impl FnOnce(El) -> El,
     ) -> El {
         let mark = row()
             .key(format!("{}-mark", self.key))
@@ -262,46 +279,96 @@ mod tests {
 
     #[test]
     fn place_prefers_above_and_flips_below_only_when_above_would_clip() {
-        let trigger = HintRect { left: 100.0, top: 60.0, bottom: 76.0 };
-        let tooltip = HintSize { width: 320.0, height: 40.0 };
-        let viewport = HintSize { width: 1440.0, height: 816.0 };
+        let trigger = HintRect {
+            left: 100.0,
+            top: 60.0,
+            bottom: 76.0,
+        };
+        let tooltip = HintSize {
+            width: 320.0,
+            height: 40.0,
+        };
+        let viewport = HintSize {
+            width: 1440.0,
+            height: 816.0,
+        };
         // Above fits: top = 60 - 40 - 8 = 12.
         assert_eq!(place_hint(trigger, tooltip, viewport), (100.0, 12.0));
 
         // Above would clip (top < 8): below = bottom + 8.
-        let trigger = HintRect { left: 100.0, top: 40.0, bottom: 56.0 };
+        let trigger = HintRect {
+            left: 100.0,
+            top: 40.0,
+            bottom: 56.0,
+        };
         assert_eq!(place_hint(trigger, tooltip, viewport), (100.0, 64.0));
     }
 
     #[test]
     fn place_clamps_to_the_eight_point_margins() {
-        let tooltip = HintSize { width: 320.0, height: 40.0 };
+        let tooltip = HintSize {
+            width: 320.0,
+            height: 40.0,
+        };
         // A trigger at the left edge clamps left to 8.
-        let trigger = HintRect { left: 0.0, top: 100.0, bottom: 116.0 };
-        let viewport = HintSize { width: 1440.0, height: 816.0 };
+        let trigger = HintRect {
+            left: 0.0,
+            top: 100.0,
+            bottom: 116.0,
+        };
+        let viewport = HintSize {
+            width: 1440.0,
+            height: 816.0,
+        };
         let (left, _) = place_hint(trigger, tooltip, viewport);
         assert_eq!(left, 8.0);
         // A wide tooltip in a narrow window still keeps the margin.
-        let viewport = HintSize { width: 200.0, height: 816.0 };
+        let viewport = HintSize {
+            width: 200.0,
+            height: 816.0,
+        };
         let (left, _) = place_hint(trigger, tooltip, viewport);
         assert_eq!(left, 8.0);
         // A tooltip taller than the viewport clamps top to 8.
-        let tooltip = HintSize { width: 320.0, height: 900.0 };
-        let viewport = HintSize { width: 1440.0, height: 816.0 };
+        let tooltip = HintSize {
+            width: 320.0,
+            height: 900.0,
+        };
+        let viewport = HintSize {
+            width: 1440.0,
+            height: 816.0,
+        };
         let (_, top) = place_hint(trigger, tooltip, viewport);
         assert_eq!(top, 8.0);
         // The bottom clamp bites when the flip-below candidate
         // exceeds the viewport: a tall tooltip near the bottom flips
         // below (64) but clamps to height - tooltip - 8 (28).
-        let trigger = HintRect { left: 100.0, top: 40.0, bottom: 56.0 };
-        let tooltip = HintSize { width: 320.0, height: 780.0 };
-        let viewport = HintSize { width: 1440.0, height: 816.0 };
+        let trigger = HintRect {
+            left: 100.0,
+            top: 40.0,
+            bottom: 56.0,
+        };
+        let tooltip = HintSize {
+            width: 320.0,
+            height: 780.0,
+        };
+        let viewport = HintSize {
+            width: 1440.0,
+            height: 816.0,
+        };
         let (_, top) = place_hint(trigger, tooltip, viewport);
         assert_eq!(top, 816.0 - 780.0 - 8.0);
         // And when above simply fits, it stays (the 752 case: the
         // min keeps the smaller, in-viewport candidate).
-        let trigger = HintRect { left: 100.0, top: 800.0, bottom: 816.0 };
-        let tooltip = HintSize { width: 320.0, height: 40.0 };
+        let trigger = HintRect {
+            left: 100.0,
+            top: 800.0,
+            bottom: 816.0,
+        };
+        let tooltip = HintSize {
+            width: 320.0,
+            height: 40.0,
+        };
         let (_, top) = place_hint(trigger, tooltip, viewport);
         assert_eq!(top, 800.0 - 40.0 - 8.0);
     }

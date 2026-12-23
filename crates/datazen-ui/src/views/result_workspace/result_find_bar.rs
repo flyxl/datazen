@@ -30,6 +30,7 @@ use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
 const BAR_KEY: &str = "result-find-bar";
+pub(crate) const RESULT_FIND_BAR_HEIGHT: f32 = 57.0;
 pub const NEEDLE_KEY: &str = "result-find-needle";
 pub const COLUMN_KEY: &str = "result-find-column";
 pub const OPERATOR_KEY: &str = "result-find-operator";
@@ -57,7 +58,12 @@ pub enum FindOperator {
 impl FindOperator {
     /// React `ORDER = Object.keys(operatorLabel)` (insertion order).
     #[allow(dead_code)] // pure projection; consumed by the menu and tests.
-    pub const ALL: [Self; 4] = [Self::Contains, Self::NotContains, Self::Prefix, Self::Suffix];
+    pub const ALL: [Self; 4] = [
+        Self::Contains,
+        Self::NotContains,
+        Self::Prefix,
+        Self::Suffix,
+    ];
 
     #[allow(dead_code)] // pure mapping; consumed by the menu and tests.
     pub fn as_str(self) -> &'static str {
@@ -186,7 +192,7 @@ pub enum FindAction {
 /// Injected host port: actions plus the two text accessors the fields edit.
 #[allow(dead_code)] // host port; remove when the result host wires the bar.
 pub struct FindHostPort<S> {
-    pub on_action: Option<Rc<dyn Fn(&mut S, FindAction) + 'static>>,
+    pub on_action: Option<Rc<dyn Fn(&mut S, FindAction, &mut Tx) + 'static>>,
     pub needle_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     pub replacement_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
 }
@@ -201,11 +207,14 @@ impl<S> Default for FindHostPort<S> {
     }
 }
 
-fn emit<S: 'static>(host: &FindHostPort<S>, action: FindAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    host: &FindHostPort<S>,
+    action: FindAction,
+) -> impl Fn(&mut S, &mut Tx) + Clone {
     let callback = host.on_action.clone();
-    move |s: &mut S| {
+    move |s: &mut S, tx: &mut Tx| {
         if let Some(callback) = &callback {
-            callback(s, action.clone());
+            callback(s, action.clone(), tx);
         }
     }
 }
@@ -231,10 +240,11 @@ fn option_row<S: 'static>(
         FindAction::SetColumn(_) => COLUMN_KEY,
         FindAction::SetOperator(_) => OPERATOR_KEY,
         _ => key,
-    }.to_owned();
+    }
+    .to_owned();
     let choose = emit(host, action);
     el = el.on_press_tx(move |state: &mut S, tx| {
-        choose(state);
+        choose(state, tx);
         tx.return_focus(trigger.clone(), tx.by_keys() || tx.focus_visible());
     });
     el
@@ -243,13 +253,9 @@ fn option_row<S: 'static>(
 /// Build the find bar. All inputs are bound through `host` accessors; every
 /// change and replacement is a [`FindAction`], never a direct host call.
 #[allow(dead_code)] // view entry; remove when the result host wires the bar.
-pub fn build<S: 'static>(
-    vm: &ResultFindBarVm,
-    dark: bool,
-    host: &FindHostPort<S>,
-) -> El {
+pub fn build<S: 'static>(vm: &ResultFindBarVm, dark: bool, host: &FindHostPort<S>) -> El {
     let needle = TextEdit::new(vm.query.needle.clone());
-    build_with_input(vm, dark, host, &needle, None, |_, _| {})
+    build_with_input(vm, dark, host, &needle, None, |_, _| {}, None)
 }
 
 pub(crate) fn build_with_input<S: 'static>(
@@ -259,6 +265,7 @@ pub(crate) fn build_with_input<S: 'static>(
     needle: &TextEdit,
     replacement_input: Option<&TextEdit>,
     on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+    overlay: Option<&mut Vec<El>>,
 ) -> El {
     let k = kit(dark);
     let mut root = col()
@@ -271,7 +278,12 @@ pub(crate) fn build_with_input<S: 'static>(
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
 
     // ── Find row ────────────────────────────────────────────────────────────
-    let mut find_row = row().key("result-find-find-row").w_full().min_w(0.0).gap(6.0).center_y();
+    let mut find_row = row()
+        .key("result-find-find-row")
+        .w_full()
+        .min_w(0.0)
+        .gap(6.0)
+        .center_y();
     find_row = find_row.child(icon(&ICON_SEARCH, 14.0).color(k.c.text_muted));
 
     // Needle field: edits the bound TextEdit; Escape closes, Enter walks to the
@@ -287,29 +299,33 @@ pub(crate) fn build_with_input<S: 'static>(
         let close = on_close.clone();
         needle_field = needle_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
         let emit_close = emit(host, FindAction::Close);
-        let emit_replace = emit(host, vm.plan.first().map(|item| FindAction::ReplaceNext {
-            item: item.clone(),
-        }).unwrap_or(FindAction::Close));
+        let emit_replace = emit(
+            host,
+            vm.plan
+                .first()
+                .map(|item| FindAction::ReplaceNext { item: item.clone() })
+                .unwrap_or(FindAction::Close),
+        );
         let can_replace = vm.can_replace && !vm.plan.is_empty();
         let needle_after = needle.text.clone();
         let emit_search = emit(host, FindAction::SetNeedle(needle_after.clone()));
         needle_field = needle_field
-            .on_change(move |s: &mut S, _| {
+            .on_change(move |s: &mut S, tx: &mut Tx| {
                 let needle = current_needle(s).text.clone();
                 if let Some(action) = &on_input {
-                    action(s, FindAction::SetNeedle(needle));
+                    action(s, FindAction::SetNeedle(needle), tx);
                 }
             })
             .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
                 if event.key == Key::Escape {
                     close(s, tx);
-                    emit_close(s);
+                    emit_close(s, tx);
                     true
                 } else if event.key == Key::Enter {
                     if can_replace {
-                        emit_replace(s);
+                        emit_replace(s, tx);
                     } else {
-                        emit_search(s);
+                        emit_search(s, tx);
                     }
                     true
                 } else {
@@ -320,7 +336,11 @@ pub(crate) fn build_with_input<S: 'static>(
     find_row = find_row.child(needle_field.build(dark));
 
     // Column select trigger + optional dropdown.
-    let column_label = vm.query.column.clone().unwrap_or_else(|| t("resultFind.anyColumn").to_owned());
+    let column_label = vm
+        .query
+        .column
+        .clone()
+        .unwrap_or_else(|| t("resultFind.anyColumn").to_owned());
     let mut column_trigger = row()
         .key(COLUMN_KEY)
         .h(24.0)
@@ -330,8 +350,12 @@ pub(crate) fn build_with_input<S: 'static>(
         .border(1.0, k.c.border_base)
         .focusable(true)
         .help(t("resultFind.columnLabel"))
-        .child(text(column_label).font(k.ty.text_xsmall).color(k.c.text_base));
-    column_trigger = column_trigger.on_press(emit(host, FindAction::ToggleColumnOptions));
+        .child(
+            text(column_label)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_base),
+        );
+    column_trigger = column_trigger.on_press_tx(emit(host, FindAction::ToggleColumnOptions));
     find_row = find_row.child(column_trigger);
 
     // Operator select trigger + optional dropdown.
@@ -346,7 +370,7 @@ pub(crate) fn build_with_input<S: 'static>(
         .focusable(true)
         .help(t("resultFind.operatorLabel"))
         .child(text(op_label).font(k.ty.text_xsmall).color(k.c.text_base));
-    operator_trigger = operator_trigger.on_press(emit(host, FindAction::ToggleOperatorOptions));
+    operator_trigger = operator_trigger.on_press_tx(emit(host, FindAction::ToggleOperatorOptions));
     find_row = find_row.child(operator_trigger);
 
     // Match case toggle: aria-pressed in React, shown by accent fill here.
@@ -355,12 +379,20 @@ pub(crate) fn build_with_input<S: 'static>(
         .w(24.0)
         .h(24.0)
         .center()
-        .fill(if vm.query.match_case { k.c.text_accent } else { k.c.surface_base })
+        .fill(if vm.query.match_case {
+            k.c.text_accent
+        } else {
+            k.c.surface_base
+        })
         .border(1.0, k.c.border_base)
         .focusable(true)
         .help(t("resultFind.matchCase"))
-        .child(icon(&ICON_FILTER, 14.0).color(if vm.query.match_case { k.c.text_inverse } else { k.c.text_muted }));
-    match_case = match_case.on_press(emit(host, FindAction::ToggleMatchCase));
+        .child(icon(&ICON_FILTER, 14.0).color(if vm.query.match_case {
+            k.c.text_inverse
+        } else {
+            k.c.text_muted
+        }));
+    match_case = match_case.on_press_tx(emit(host, FindAction::ToggleMatchCase));
     find_row = find_row.child(match_case);
 
     find_row = find_row.child(
@@ -380,14 +412,17 @@ pub(crate) fn build_with_input<S: 'static>(
     let emit_close = emit(host, FindAction::Close);
     close = close.on_press_tx(move |s: &mut S, tx| {
         on_close(s, tx);
-        emit_close(s);
+        emit_close(s, tx);
     });
     find_row = find_row.child(close);
     root = root.child(find_row);
 
-    // Dropdowns, kept outside the row so they never stretch it.
-    if vm.column_open {
-        let mut menu = col().key("result-find-column-menu").role("menu").gap(2.0).min_w(120.0);
+    let dropdown = if vm.column_open {
+        let mut menu = col()
+            .key("result-find-column-menu")
+            .role("menu")
+            .gap(2.0)
+            .min_w(120.0);
         menu = menu.child(option_row(
             "result-find-column-option-any",
             t("resultFind.anyColumn").to_owned(),
@@ -405,10 +440,13 @@ pub(crate) fn build_with_input<S: 'static>(
                 dark,
             ));
         }
-        root = root.child(menu);
-    }
-    if vm.operator_open {
-        let mut menu = col().key("result-find-operator-menu").role("menu").gap(2.0).min_w(140.0);
+        Some((COLUMN_KEY, menu))
+    } else if vm.operator_open {
+        let mut menu = col()
+            .key("result-find-operator-menu")
+            .role("menu")
+            .gap(2.0)
+            .min_w(140.0);
         for operator in FindOperator::ALL {
             menu = menu.child(option_row(
                 &format!("result-find-operator-option-{}", operator.as_str()),
@@ -418,7 +456,31 @@ pub(crate) fn build_with_input<S: 'static>(
                 dark,
             ));
         }
-        root = root.child(menu);
+        Some((OPERATOR_KEY, menu))
+    } else {
+        None
+    };
+    if let Some((trigger, menu)) = dropdown {
+        if let Some(overlay) = overlay {
+            use rune_kit::{popover, Placement};
+            let surface = popover::raised(
+                k,
+                col()
+                    .min_h(0.0)
+                    .padding(4.0)
+                    .child(popover::fit_scroll(menu)),
+                k.radius.md,
+            );
+            overlay.push(popover::anchored(
+                k,
+                surface,
+                trigger,
+                Placement::BottomStart,
+                4.0,
+            ));
+        } else {
+            root = root.child(menu);
+        }
     }
 
     // ── Replace row (only when writable) ───────────────────────────────────
@@ -442,10 +504,10 @@ pub(crate) fn build_with_input<S: 'static>(
             let action = host.on_action.clone();
             replacement_field = replacement_field
                 .on_edit(rune::edit_access(move |s: &mut S| accessor(s)))
-                .on_change(move |s: &mut S, _| {
+                .on_change(move |s: &mut S, tx: &mut Tx| {
                     let input = current(s).text.clone();
                     if let Some(action) = &action {
-                        action(s, FindAction::SetReplacement(input));
+                        action(s, FindAction::SetReplacement(input), tx);
                     }
                 });
         }
@@ -466,10 +528,14 @@ pub(crate) fn build_with_input<S: 'static>(
             .fill(k.c.surface_base)
             .border(1.0, k.c.border_base)
             .focusable(!next_disabled)
-            .child(text(t("resultFind.replaceNext")).font(k.ty.text_xsmall).color(k.c.text_base));
+            .child(
+                text(t("resultFind.replaceNext"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_base),
+            );
         if !next_disabled {
             if let Some(item) = vm.plan.first() {
-                next = next.on_press(emit(host, FindAction::ReplaceNext { item: item.clone() }));
+                next = next.on_press_tx(emit(host, FindAction::ReplaceNext { item: item.clone() }));
             }
         }
         replace_row = replace_row.child(next);
@@ -481,9 +547,13 @@ pub(crate) fn build_with_input<S: 'static>(
             .fill(k.c.surface_base)
             .border(1.0, k.c.border_base)
             .focusable(!next_disabled)
-            .child(text(t("resultFind.replaceAll")).font(k.ty.text_xsmall).color(k.c.text_base));
+            .child(
+                text(t("resultFind.replaceAll"))
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_base),
+            );
         if !next_disabled {
-            all = all.on_press(emit(host, FindAction::ReplaceAll));
+            all = all.on_press_tx(emit(host, FindAction::ReplaceAll));
         }
         replace_row = replace_row.child(all);
         root = root.child(replace_row);

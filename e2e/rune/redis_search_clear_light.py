@@ -75,7 +75,7 @@ class ClearJourney(support.SearchAllLight):
             stop()
             self.assertEqual(proc.returncode, 0)
         self.addCleanup(verify)
-        return [tap(.55, "conn-open-search-all"), tap(2.7, "native-kv-overview-db-0"),
+        return [tap(.55, "conn-open-search-all"), tap(2.7, "native-kv-overview-browse"),
                 tap(4.25, "native-kv-search-mode-all"), tap(5, Q), type_text(5.26, OLD),
                 mark(5.95, "before-start"), key(6.15, "Enter"), mark(7.85, "after-start")]
 

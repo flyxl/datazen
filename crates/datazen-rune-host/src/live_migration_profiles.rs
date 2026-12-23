@@ -54,7 +54,11 @@ pub(super) async fn run(
                 return Err(Error::Invalid);
             }
             let target_engine = check_connections(connections, allowed, kind, &draft).await?;
-            if draft.tables.iter().any(|table| table.ddl_override.is_some()) {
+            if draft
+                .tables
+                .iter()
+                .any(|table| table.ddl_override.is_some())
+            {
                 model::validate_ddl_edits(
                     target_engine.as_ref().ok_or(Error::UnsupportedScope)?,
                     &mut draft,
@@ -74,7 +78,10 @@ async fn check_connections(
 ) -> Result<Option<String>, Error> {
     let scope = crate::host_connection_scope();
     let mut target_engine = None;
-    for (index, endpoint) in std::iter::once(&draft.source).chain(draft.target.as_ref()).enumerate() {
+    for (index, endpoint) in std::iter::once(&draft.source)
+        .chain(draft.target.as_ref())
+        .enumerate()
+    {
         let id = &endpoint.connection_id;
         if id.trim().is_empty() {
             return Err(Error::Invalid);
@@ -352,10 +359,13 @@ pub(super) fn collect_connection_impact(
             }
         }
     }
-    impact.coverage.insert(ReferenceKind::MigrationPreset, if complete {
-        ReferenceCoverage::Inspected
-    } else {
-        ReferenceCoverage::Unavailable
-    });
+    impact.coverage.insert(
+        ReferenceKind::MigrationPreset,
+        if complete {
+            ReferenceCoverage::Inspected
+        } else {
+            ReferenceCoverage::Unavailable
+        },
+    );
     impact.sort_and_dedup();
 }

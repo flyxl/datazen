@@ -18,14 +18,14 @@ use std::rc::Rc;
 
 use crate::ai_sessions::{NewId, SessionPersistResult};
 use crate::ai_types::{
-    AiChatAttribution, AiChatSession, AiMemoryReference, AiQuestion, AiQuestionOption,
-    AiToolCall, StreamChunkPayload, StreamErrorPayload,
+    AiChatAttribution, AiChatSession, AiMemoryReference, AiQuestion, AiQuestionOption, AiToolCall,
+    StreamChunkPayload, StreamErrorPayload,
 };
 
 use super::adapter::AiStreaming;
 use super::seams::{
     AiCancelCommand, AiStoreView, AiTargetClaim, ApplyChunkGate, ApplyGateResult, CancelReceipt,
-    ChatSessionPersister, ExtractionSeams, ExtractQuestionsOutcome, Nl2sqlStreamingSlice,
+    ChatSessionPersister, ExtractQuestionsOutcome, ExtractionSeams, Nl2sqlStreamingSlice,
     SessionCancellerOps, StreamRegistryOps, StreamingClock,
 };
 
@@ -366,7 +366,11 @@ impl Default for ScriptedPersister {
     fn default() -> Self {
         Self {
             calls: RefCell::default(),
-            result: RefCell::new(SessionPersistResult { ok: true, error: None, detail: None }),
+            result: RefCell::new(SessionPersistResult {
+                ok: true,
+                error: None,
+                detail: None,
+            }),
         }
     }
 }
@@ -401,7 +405,10 @@ fn xml_question() -> AiQuestion {
     AiQuestion {
         id: "q-xml".to_owned(),
         prompt: "Which database?".to_owned(),
-        options: vec![AiQuestionOption { id: "o1".to_owned(), label: "shop".to_owned() }],
+        options: vec![AiQuestionOption {
+            id: "o1".to_owned(),
+            label: "shop".to_owned(),
+        }],
         allow_multiple: None,
     }
 }
@@ -455,12 +462,14 @@ fn stub_extract_sql_streaming(raw: &str) -> String {
 /// so the forwarding tests can pin both arms.
 fn stub_attribution_of(claim: Option<&AiTargetClaim>) -> AiChatAttribution {
     match claim {
-        Some(AiTargetClaim::EditorGrant { grant_id, editor_session_id, .. }) => {
-            AiChatAttribution::EditorGrant {
-                grant_id: grant_id.clone(),
-                editor_session_id: editor_session_id.clone(),
-            }
-        }
+        Some(AiTargetClaim::EditorGrant {
+            grant_id,
+            editor_session_id,
+            ..
+        }) => AiChatAttribution::EditorGrant {
+            grant_id: grant_id.clone(),
+            editor_session_id: editor_session_id.clone(),
+        },
         _ => AiChatAttribution::Independent,
     }
 }

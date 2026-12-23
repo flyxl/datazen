@@ -22,8 +22,8 @@
 //!   `ArrowLeftRight` exists, so swap composes the opposing `ICON_ARROW_DOWN` +
 //!   `ICON_ARROW_UP`; `RefreshCcw` is represented by `ICON_REFRESH` (`refresh-cw`).
 //!   Neither is a visual 1:1.
-//! - **Disabled options**: kit `Select` has no per-option disabled state, so a
-//!   React `disabled: true` option is left out rather than offered and ignored.
+//! - **Disabled options** use the kit menu for the popup so unavailable choices
+//!   stay visible and are skipped during keyboard navigation.
 //! - **Open state** lives in [`EndpointsBarVm::open`] (one slot), routed to `S`
 //!   through `on_toggle` / `on_close`; React's `Select` owns it internally.
 //! - **`actionNote` / `footerNote`** are React nodes; here plain wrapped strings.
@@ -36,7 +36,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_REFRESH};
-use crate::ui::select::Select;
+use crate::ui::select::{empty_choices, Select};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// React `MigrationI18nPrefix` ('sync' | 'schemaDiff' | 'transfer').
@@ -464,26 +464,32 @@ impl<S: 'static> MigrationEndpointsBar<S> {
             &self.cb,
             &mut layer,
         );
-        let target = (!self.source_only).then(|| build_endpoint(
-            k,
-            &self.vm,
-            &keys,
-            &self.vm.target,
-            &format!("{prefix}-target"),
-            &keys.target_label,
-            &keys.target_placeholder,
-            (
-                SelectSlot::TargetConnection,
-                SelectSlot::TargetDatabase,
-                SelectSlot::TargetSchema,
-            ),
-            &self.cb,
-            &mut layer,
-        ));
+        let target = (!self.source_only).then(|| {
+            build_endpoint(
+                k,
+                &self.vm,
+                &keys,
+                &self.vm.target,
+                &format!("{prefix}-target"),
+                &keys.target_label,
+                &keys.target_placeholder,
+                (
+                    SelectSlot::TargetConnection,
+                    SelectSlot::TargetDatabase,
+                    SelectSlot::TargetSchema,
+                ),
+                &self.cb,
+                &mut layer,
+            )
+        });
 
         let root = if is_grid {
             let (grid, source, target) = if self.stack_grid {
-                (col(), source.w_full().grow(0.0), target.map(|target| target.w_full().grow(0.0)))
+                (
+                    col(),
+                    source.w_full().grow(0.0),
+                    target.map(|target| target.w_full().grow(0.0)),
+                )
             } else {
                 (row(), source.w(0.0), target.map(|target| target.w(0.0)))
             };
@@ -572,7 +578,7 @@ fn effective_options(
     if vm.include_empty_connection_option {
         out.push(EndpointOption::new(String::new(), empty_label.to_owned()));
     }
-    out.extend(options.iter().filter(|o| !o.disabled).cloned());
+    out.extend_from_slice(options);
     out
 }
 
@@ -599,6 +605,66 @@ fn build_select<S: 'static>(
         .iter()
         .find(|o| o.value == current)
         .map(|o| o.label.as_str());
+    if (options.is_empty() && cb.change_for(slot).is_some() && cb.toggle.is_some())
+        || options.iter().any(|option| option.disabled)
+    {
+        let menu_key = format!("{key}-choices");
+        let focus_key = format!("{key}-trigger");
+        let width = rune::memo::layout_with(&focus_key, |rect| rect[2]).unwrap_or(200.0);
+        let toggle = cb.toggle.clone();
+        let trigger = rune_kit::Select::new(&key, &labels)
+            .appearance(rune_kit::SelectAppearance::Field)
+            .current(current_label)
+            .placeholder(t(placeholder))
+            .label(t(label))
+            .open(open)
+            .disabled(cb.change_for(slot).is_none())
+            .on_toggle(move |s: &mut S| {
+                if let Some(toggle) = &toggle {
+                    toggle(s, slot);
+                }
+            })
+            .trigger(k)
+            .w_full()
+            .h(36.0)
+            .radius(9.0);
+        let close = cb.close.clone();
+        let return_focus = focus_key.clone();
+        let menu = if options.is_empty() {
+            empty_choices(&key, t(label), open)
+        } else {
+            rune_kit::Menu::new(menu_key)
+                .label(t(label))
+                .open(open)
+                .placement(rune_kit::Placement::BottomStart)
+                .min_width(width)
+                .gutter(2.0)
+        };
+        let mut menu = menu.trigger(trigger).on_close_tx(move |state: &mut S, tx| {
+            if let Some(close) = &close {
+                close(state);
+            }
+            tx.focus(return_focus.clone(), tx.by_keys());
+        });
+        for (index, option) in options.iter().enumerate() {
+            let mut item = rune_kit::MenuItem::new(&option.label)
+                .key(format!("{key}-option-{index}"))
+                .checked(option.value == current)
+                .disabled(option.disabled);
+            if option.disabled {
+                item = item.description(t("common.unsupportedPair"));
+            } else if let Some(change) = cb.change_for(slot).cloned() {
+                let value = option.value.clone();
+                let return_focus = focus_key.clone();
+                item = item.on_select_tx(move |state: &mut S, tx| {
+                    change(state, value.clone());
+                    tx.focus(return_focus.clone(), tx.by_keys());
+                });
+            }
+            menu = menu.item(item);
+        }
+        return menu.build(k, layer).w_full();
+    }
     let mut select = Select::new(key, &labels)
         .values(&values)
         .current(current_label)
@@ -716,9 +782,9 @@ fn build_endpoint<S: 'static>(
     if show_schema {
         let mut schema = col().key(format!("{test_id}-schema")).mt(8.0).min_w(0.0);
         schema = schema.child(
-            text(t(&keys.schema_label))
+            text(t(&keys.schema_label).to_uppercase())
                 .key(format!("{test_id}-schema-label"))
-                .font(k.ty.text_xsmall)
+                .font(rune::TextStyle::new(10.0, 500.0).lh(15.0).tracking(0.5))
                 .color(k.c.text_muted)
                 .mb(4.0),
         );

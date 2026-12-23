@@ -29,7 +29,10 @@ fn matched(source: &str, operations: Vec<DataSyncOperation>) -> CompareReportRow
 
 #[test]
 fn summary_counts_only_matched_and_incompatible_rows() {
-    let mut with_changes = matched("a", vec![DataSyncOperation::Insert, DataSyncOperation::Update]);
+    let mut with_changes = matched(
+        "a",
+        vec![DataSyncOperation::Insert, DataSyncOperation::Update],
+    );
     with_changes.table.insert_count = Some(5);
     with_changes.table.unchanged_count = Some(2);
     let clean = matched("b", vec![DataSyncOperation::Unchanged]);
@@ -38,13 +41,7 @@ fn summary_counts_only_matched_and_incompatible_rows() {
     let unmapped = row("e", "", TableSyncStatus::UnmappedSource, Vec::new());
     let disabled = row("f", "", TableSyncStatus::Disabled, Vec::new());
 
-    let stats = summarize_compare(&[
-        with_changes,
-        clean,
-        incompatible,
-        unmapped,
-        disabled,
-    ]);
+    let stats = summarize_compare(&[with_changes, clean, incompatible, unmapped, disabled]);
     assert_eq!(stats.inserts, 5);
     assert_eq!(stats.updates, 1);
     assert_eq!(stats.deletes, 0);
@@ -55,7 +52,10 @@ fn summary_counts_only_matched_and_incompatible_rows() {
 #[test]
 fn text_report_pins_the_header_and_every_row_shape() {
     let rows = vec![
-        matched("a", vec![DataSyncOperation::Insert, DataSyncOperation::Delete]),
+        matched(
+            "a",
+            vec![DataSyncOperation::Insert, DataSyncOperation::Delete],
+        ),
         {
             let mut item = row("old", "new", TableSyncStatus::Incompatible, Vec::new());
             item.incompatible_reason = Some("type mismatch".to_owned());
@@ -127,7 +127,10 @@ fn json_report_pins_summary_and_each_table_shape() {
     let mut incompatible = row("old", "new", TableSyncStatus::Incompatible, Vec::new());
     incompatible.incompatible_reason = Some("type mismatch".to_owned());
     let rows = vec![
-        matched("a", vec![DataSyncOperation::Update, DataSyncOperation::Unchanged]),
+        matched(
+            "a",
+            vec![DataSyncOperation::Update, DataSyncOperation::Unchanged],
+        ),
         incompatible,
         row("e", "", TableSyncStatus::Disabled, Vec::new()),
     ];
@@ -149,15 +152,18 @@ fn json_report_pins_summary_and_each_table_shape() {
         parsed["tables"][1],
         json!({"name": "old → new", "status": "INCOMPATIBLE", "incompatibleReason": "type mismatch"})
     );
-    assert_eq!(parsed["tables"][2], json!({"name": "e", "status": "DISABLED"}));
+    assert_eq!(
+        parsed["tables"][2],
+        json!({"name": "e", "status": "DISABLED"})
+    );
     assert_eq!(parsed["tables"][2].as_object().map(|o| o.len()), Some(2));
 }
 
 #[test]
 fn json_report_uses_incompatible_null_and_explicit_stats() {
     let rows = vec![row("x", "y", TableSyncStatus::Incompatible, Vec::new())];
-    let parsed: serde_json::Value = serde_json::from_str(&build_compare_report_json(&rows, None))
-        .unwrap_or(json!(null));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&build_compare_report_json(&rows, None)).unwrap_or(json!(null));
     assert!(parsed["tables"][0]["incompatibleReason"].is_null());
 
     let stats = CompareSummaryStats {

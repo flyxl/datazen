@@ -29,13 +29,13 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, text_input,
+    col, el, icon, text_input, Cursor, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
-use crate::ui::dialog::{Dialog, focused_enter};
+use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 

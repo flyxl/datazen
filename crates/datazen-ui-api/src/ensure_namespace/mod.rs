@@ -1,17 +1,20 @@
 mod plans;
 mod types;
 
-use crate::sql_path_prefix::{ResolveEnsureOptions, resolve_ensure_segments};
+use crate::sql_path_prefix::{resolve_ensure_segments, ResolveEnsureOptions};
 pub use plans::{plan_default_sql, plan_path_hierarchy, plan_postgresql};
 pub use types::{
-    CatalogResult, EnsureDeps, EnsurePlan, EnsureStrategy, MergeCall, MergeKind,
     build_slash_fetch_path, inflight_key, is_path_nav, is_schema_grouping_schema,
     namespace_has_child, path_key, path_nav_segment, resolve_ensure_strategy, resolve_path_root,
-    table_names, uses_current_database_root,
+    table_names, uses_current_database_root, CatalogResult, EnsureDeps, EnsurePlan, EnsureStrategy,
+    MergeCall, MergeKind,
 };
 
 pub fn resolve_for_ensure(segments: &[&str], deps: &EnsureDeps) -> Vec<String> {
-    let current = deps.current_database.as_deref().filter(|value| !value.trim().is_empty());
+    let current = deps
+        .current_database
+        .as_deref()
+        .filter(|value| !value.trim().is_empty());
     let mut roots: Vec<&str> = deps.databases.iter().map(String::as_str).collect();
     roots.extend(deps.path_aliases.keys().map(String::as_str));
     let options = ResolveEnsureOptions {
@@ -32,18 +35,21 @@ pub fn namespace_ensure_pending(segments: &[&str], deps: &EnsureDeps) -> bool {
 }
 
 pub fn namespace_path_loaded(deps: &EnsureDeps, segments: &[&str]) -> bool {
-    deps.loaded_paths.contains(&path_key(segments)) || namespace_has_child(&deps.namespace_paths, segments)
+    deps.loaded_paths.contains(&path_key(segments))
+        || namespace_has_child(&deps.namespace_paths, segments)
 }
 
 pub fn run_ensure_plan(segments: &[&str], deps: &EnsureDeps) -> Option<EnsurePlan> {
     if deps.loaded_paths.contains(&path_key(segments)) {
         return None;
     }
-    Some(match resolve_ensure_strategy(deps.database_type.as_deref(), deps.declared_strategy) {
-        EnsureStrategy::PathHierarchy => plan_path_hierarchy(segments, deps),
-        EnsureStrategy::Postgresql => plan_postgresql(segments, deps),
-        EnsureStrategy::DefaultSql => plan_default_sql(segments, deps),
-    })
+    Some(
+        match resolve_ensure_strategy(deps.database_type.as_deref(), deps.declared_strategy) {
+            EnsureStrategy::PathHierarchy => plan_path_hierarchy(segments, deps),
+            EnsureStrategy::Postgresql => plan_postgresql(segments, deps),
+            EnsureStrategy::DefaultSql => plan_default_sql(segments, deps),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -56,16 +62,23 @@ mod tests {
         deps.current_database = Some("app".to_owned());
         deps.databases = vec!["app".to_owned()];
         assert_eq!(resolve_for_ensure(&[], &deps), vec!["app"]);
-        assert_eq!(resolve_for_ensure(&["app", "users"], &deps), vec!["app", "users"]);
+        assert_eq!(
+            resolve_for_ensure(&["app", "users"], &deps),
+            vec!["app", "users"]
+        );
         assert_eq!(resolve_for_ensure(&["other"], &deps), vec!["app", "other"]);
     }
 
     #[test]
     fn path_aliases_join_the_known_root_set() {
         let mut deps = EnsureDeps::default();
-        deps.path_aliases.insert("display".to_owned(), "42".to_owned());
+        deps.path_aliases
+            .insert("display".to_owned(), "42".to_owned());
         deps.declared_strategy = Some(EnsureStrategy::PathHierarchy);
-        assert_eq!(resolve_for_ensure(&["display", "a"], &deps), vec!["display", "a"]);
+        assert_eq!(
+            resolve_for_ensure(&["display", "a"], &deps),
+            vec!["display", "a"]
+        );
     }
 
     #[test]

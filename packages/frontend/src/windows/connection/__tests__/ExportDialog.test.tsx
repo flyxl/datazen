@@ -117,6 +117,87 @@ function scopeSelect(): HTMLSelectElement {
   return combos[combos.length - 1] as HTMLSelectElement;
 }
 
+describe('Navigator entire-table export', () => {
+  const target = {
+    entireTableOnly: true,
+    connectionId: 'saved-connection',
+    dbSessionId: 'target-session',
+    database: 'target-database',
+    schema: 'target-schema',
+    columns: [],
+    rows: [],
+  };
+
+  it('loads and exports only the qualified Navigator target', async () => {
+    envState.desktop = true;
+    vi.mocked(getCachedTableSchema).mockResolvedValueOnce({
+      tableName: 'users',
+      columns: COLS,
+      primaryKeys: ['id'],
+      indexes: [],
+      foreignKeys: [],
+    });
+    renderDialog(target);
+
+    expect(screen.getByRole('button', { name: 'export.export' })).toBeDisabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'export.export' })).toBeEnabled(),
+    );
+    expect(getCachedTableSchema).toHaveBeenCalledWith(
+      'target-session',
+      'users',
+      'target-database',
+      'target-schema',
+      'saved-connection',
+    );
+    expect(Array.from(scopeSelect().options, (option) => option.value)).toEqual(['entire_table']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'export.export' }));
+    await waitFor(() =>
+      expect(exportTablesStream).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dbSessionId: 'target-session',
+          database: 'target-database',
+          schema: 'target-schema',
+          tables: [
+            expect.objectContaining({
+              tableName: 'users',
+              schema: 'target-schema',
+              columns: ['id'],
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('describes all rows instead of showing a zero count when Navigator has no exact total', async () => {
+    vi.mocked(getCachedTableSchema).mockResolvedValueOnce({
+      tableName: 'users',
+      columns: COLS,
+      primaryKeys: ['id'],
+      indexes: [],
+      foreignKeys: [],
+    });
+    renderDialog(target);
+
+    await screen.findByTestId('export-column-id');
+    expect(screen.getByText(/export\.willExportAllRows/)).toBeInTheDocument();
+    expect(screen.queryByText(/export\.willExport.*0/)).not.toBeInTheDocument();
+  });
+
+  it('blocks export when it cannot verify target columns', async () => {
+    vi.mocked(getCachedTableSchema).mockRejectedValueOnce(new Error('Fixture metadata failure'));
+    renderDialog(target);
+
+    expect(await screen.findByText('common.loadTableStructureFailed')).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'export.export' });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(exportTablesStream).not.toHaveBeenCalled();
+  });
+});
+
 describe('ExportDialog export capability', () => {
   it('offers entire_table scope by default (full_table)', () => {
     renderDialog();

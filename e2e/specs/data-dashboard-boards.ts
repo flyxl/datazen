@@ -3,6 +3,7 @@ import { closeExtraWindows } from '../helpers.js';
 import { t } from '../i18n.js';
 import {
   E2E_DASHBOARD_PREFIX,
+  assertDashboardDarkTheme,
   cleanupDashboard,
   createEmptyDashboard,
   getSeededConnectionId,
@@ -21,6 +22,7 @@ describe('数据看板面板 (UJ-02, UJ-08)', () => {
   before(async () => {
     mainWindow = await browser.getWindowHandle();
     await browser.pause(1000);
+    await assertDashboardDarkTheme();
     await cleanupDashboard(BOARD_A);
     await cleanupDashboard(BOARD_B);
     await createEmptyDashboard(BOARD_A, 'E2E Board A');
@@ -115,8 +117,12 @@ describe('数据看板面板 (UJ-02, UJ-08)', () => {
     await browser.waitUntil(
       async () => {
         const tile = await $('[data-testid="dashboard-tile"]');
-        const chart = await tile.$('[data-testid="dashboard-tile-chart"]').catch(() => null);
-        return Boolean(await chart?.isDisplayed().catch(() => false));
+        try {
+          const chart = await tile.$('[data-testid="dashboard-tile-chart"]');
+          return await chart.isDisplayed();
+        } catch {
+          return false;
+        }
       },
       {
         timeout: 30000,

@@ -95,3 +95,108 @@ async fn verified_tls_authentication_and_connection_failures_are_real_postgres_o
         7
     );
 }
+
+#[tokio::test]
+async fn database_catalog_only_lists_databases_the_current_role_can_open() {
+    let mut fixture = Fixture::open().await;
+    let role = format!("dz_catalog_{}", uuid::Uuid::new_v4().simple());
+    let denied_database = format!("dz_fixture_denied_{}", uuid::Uuid::new_v4().simple());
+    let disabled_database = format!("dz_fixture_disabled_{}", uuid::Uuid::new_v4().simple());
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let current_database = fixture.config.database.clone().expect("fixture database");
+
+    let result: Result<(), String> = async {
+        sqlx::query(&format!("CREATE ROLE {role} LOGIN PASSWORD '{password}'"))
+            .execute(&mut fixture.oracle)
+            .await
+            .map_err(|_| "could not create the temporary catalog role")?;
+        sqlx::query(&format!("CREATE DATABASE {denied_database}"))
+            .execute(&mut fixture.oracle)
+            .await
+            .map_err(|_| "could not create the temporary restricted database")?;
+        sqlx::query(&format!(
+            "CREATE DATABASE {disabled_database} WITH ALLOW_CONNECTIONS = false"
+        ))
+        .execute(&mut fixture.oracle)
+        .await
+        .map_err(|_| "could not create the temporary disabled database")?;
+        sqlx::query(&format!(
+            "REVOKE CONNECT ON DATABASE {denied_database} FROM PUBLIC"
+        ))
+        .execute(&mut fixture.oracle)
+        .await
+        .map_err(|_| "could not restrict the temporary database")?;
+        sqlx::query(&format!(
+            "GRANT CONNECT ON DATABASE {current_database} TO {role}"
+        ))
+        .execute(&mut fixture.oracle)
+        .await
+        .map_err(|_| "could not grant access to the fixture database")?;
+
+        let driver = PostgresDriver::new();
+        let owner = driver
+            .connect(&fixture.config)
+            .await
+            .map_err(|_| "could not open the fixture administrator session")?;
+        let owner_databases = driver.get_databases(&owner).await;
+        let owner_closed = driver.disconnect(owner).await;
+        let owner_databases =
+            owner_databases.map_err(|_| "administrator database catalog query failed")?;
+        owner_closed.map_err(|_| "could not close the administrator session")?;
+        if !owner_databases.contains(&denied_database)
+            || owner_databases.contains(&disabled_database)
+        {
+            return Err("administrator database catalog did not reflect fixture targets".into());
+        }
+
+        let mut account = fixture.config.clone();
+        account.id = uuid::Uuid::new_v4().to_string();
+        account.username = Some(role.clone());
+        account.password = Some(password);
+        let limited = driver
+            .connect(&account)
+            .await
+            .map_err(|_| "could not open the temporary limited role session")?;
+        let visible_databases = driver.get_databases(&limited).await;
+        let limited_closed = driver.disconnect(limited).await;
+        let visible_databases =
+            visible_databases.map_err(|_| "limited role database catalog query failed")?;
+        limited_closed.map_err(|_| "could not close the limited role session")?;
+        if !visible_databases.contains(&current_database) {
+            return Err("limited role catalog omitted its connected database".into());
+        }
+        if visible_databases.contains(&denied_database)
+            || visible_databases.contains(&disabled_database)
+        {
+            return Err("limited role catalog included an unopenable database".into());
+        }
+        Ok(())
+    }
+    .await;
+
+    let cleanup: Result<(), String> = async {
+        sqlx::query(&format!("DROP DATABASE IF EXISTS {disabled_database}"))
+            .execute(&mut fixture.oracle)
+            .await
+            .map_err(|_| "could not drop the temporary disabled database")?;
+        sqlx::query(&format!("DROP DATABASE IF EXISTS {denied_database}"))
+            .execute(&mut fixture.oracle)
+            .await
+            .map_err(|_| "could not drop the temporary restricted database")?;
+        sqlx::query(&format!(
+            "REVOKE CONNECT ON DATABASE {current_database} FROM {role}"
+        ))
+        .execute(&mut fixture.oracle)
+        .await
+        .map_err(|_| "could not revoke temporary database access")?;
+        sqlx::query(&format!("DROP ROLE IF EXISTS {role}"))
+            .execute(&mut fixture.oracle)
+            .await
+            .map_err(|_| "could not drop the temporary catalog role")?;
+        Ok(())
+    }
+    .await;
+
+    cleanup.unwrap_or_else(|error| panic!("catalog fixture cleanup failed: {error}"));
+    result.unwrap_or_else(|error| panic!("database catalog permission check failed: {error}"));
+}

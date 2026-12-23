@@ -65,7 +65,9 @@ pub(crate) fn build_pg_options(
     // More than one rustls backend can be enabled by other workspace drivers.
     // Keep the application's provider if it already chose one; otherwise the
     // PG driver must not let SQLx panic on its first actual TLS handshake.
-    if !matches!(pg_ssl, PgSslMode::Disable) && rustls::crypto::CryptoProvider::get_default().is_none() {
+    if !matches!(pg_ssl, PgSslMode::Disable)
+        && rustls::crypto::CryptoProvider::get_default().is_none()
+    {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     opts = opts.ssl_mode(pg_ssl);
@@ -459,7 +461,13 @@ impl PostgresDriver {
             .acquire_timeout(timeout)
             .connect_with(opts)
             .await
-            .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
+            .map_err(|error| match &error {
+                sqlx::Error::Database(database) if database.code().as_deref() == Some("28P01") => {
+                    DriverError::AuthenticationFailed("PostgreSQL rejected the credentials.".into())
+                }
+                sqlx::Error::PoolTimedOut => DriverError::ConnectionTimeout,
+                _ => DriverError::ConnectionFailed(error.to_string()),
+            })?;
 
         let result = sqlx::query(Self::version_query(Some(&config.database_type)))
             .fetch_one(&pool)
@@ -609,7 +617,10 @@ impl PostgresDriver {
         let mut connection = crate::session_connection::for_session(self, handle, "").await?;
 
         let rows = sqlx::query(
-            "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname",
+            "SELECT datname FROM pg_database \
+             WHERE NOT datistemplate AND datallowconn \
+               AND has_database_privilege(current_user, datname, 'CONNECT') \
+             ORDER BY datname",
         )
         .fetch_all(&mut *connection)
         .await
@@ -638,7 +649,10 @@ impl PostgresDriver {
     ) -> Result<ServerInfo, DriverError> {
         let mut connection = crate::session_connection::for_session(self, handle, "").await?;
         let sql = Self::version_query(
-            self.connect_configs.read().await.get(&handle.pool_id)
+            self.connect_configs
+                .read()
+                .await
+                .get(&handle.pool_id)
                 .map(|config| config.database_type.as_str()),
         );
         let row = sqlx::query(sql)

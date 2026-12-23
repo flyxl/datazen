@@ -5,8 +5,7 @@ use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const RECOVERY: &str =
-    "restore the original encryption key or re-enter the affected passwords with --replace-saved-passwords";
+const RECOVERY: &str = "restore the original encryption key or re-enter the affected passwords with --replace-saved-passwords";
 
 impl StoredConnection {
     fn may_be_encrypted(&self) -> bool {
@@ -51,16 +50,28 @@ impl FileConnectionRepository {
     /// Before sealing with an existing key, authenticate it against at least
     /// one surviving ciphertext. An explicit replacement can recover the last
     /// unreadable password without a key for the discarded value.
-    fn sealing_key(&self, state: &StoreFile, replacing: Option<&str>) -> Result<[u8; 32], String> {
+    pub(super) fn sealing_key(
+        &self,
+        state: &StoreFile,
+        replacing: Option<&str>,
+    ) -> Result<[u8; 32], String> {
         let mut protected = state
             .connections
             .iter()
             .filter(|row| replacing != Some(row.config().id.as_str()) && row.may_be_encrypted())
             .peekable();
-        let fresh = protected.peek().is_none();
-        let key = self.master_key(fresh)?;
-        if !fresh && !protected.any(|row| row.decrypt(&key).is_ok()) {
+        let inline = state
+            .connections
+            .iter()
+            .filter(|row| row.inline_tunnel_format().is_some());
+        let has_db_password = protected.peek().is_some();
+        let key = self.master_key(!has_db_password && inline.clone().next().is_none())?;
+        if has_db_password && !protected.any(|row| row.decrypt(&key).is_ok()) {
             return Err(RECOVERY.into());
+        }
+        for row in inline {
+            super::inline_tunnel_credentials::reveal(row, &mut row.config().clone(), &key)
+                .map_err(|_| RECOVERY.to_owned())?;
         }
         Ok(key)
     }
@@ -92,7 +103,12 @@ impl FileConnectionRepository {
             let mut retained = state.connections.iter().filter(|row| {
                 !replacements.contains_key(&row.config().id) && row.may_be_encrypted()
             }).peekable();
-            let key = self.master_key(retained.peek().is_none()).map_err(ConnectionRepositoryError::BackendUnavailable)?;
+            let tunnels = state.connections.iter().filter(|row| row.inline_tunnel_format().is_some());
+            let key = self.master_key(retained.peek().is_none() && tunnels.clone().next().is_none())
+                .map_err(ConnectionRepositoryError::BackendUnavailable)?;
+            for row in tunnels {
+                super::inline_tunnel_credentials::reveal(row, &mut row.config().clone(), &key)?;
+            }
             if retained.any(|row| row.decrypt(&key).is_err()) {
                 return Err(ConnectionRepositoryError::BackendUnavailable(
                     "restore the original key or include every unreadable password in the replacement".into()
@@ -127,14 +143,21 @@ impl FileConnectionRepository {
             let key = self
                 .sealing_key(state, Some(&config.id))
                 .map_err(ConnectionRepositoryError::BackendUnavailable)?;
-            config.password = Some(
-                seal(password, &key).map_err(ConnectionRepositoryError::BackendUnavailable)?,
-            );
+            config.password =
+                Some(seal(password, &key).map_err(ConnectionRepositoryError::BackendUnavailable)?);
         }
-        if let Some(existing) = state.connections.iter_mut().find(|row| row.config().id == config.id) {
+        let tunnel_sealed = self.seal_inline_tunnel(state, &mut config, true)?;
+        if let Some(existing) = state
+            .connections
+            .iter_mut()
+            .find(|row| row.config().id == config.id)
+        {
             existing.replace_config(config)?;
+            existing.set_inline_tunnel_format(tunnel_sealed);
         } else {
-            state.connections.push(StoredConnection::from_config(config)?);
+            let mut record = StoredConnection::from_config(config)?;
+            record.set_inline_tunnel_format(tunnel_sealed);
+            state.connections.push(record);
         }
         Ok(())
     }
@@ -146,7 +169,9 @@ impl FileConnectionRepository {
     ) -> Result<datazen_ui_api::ConnectionImportResult, ConnectionRepositoryError> {
         super::check_scope(scope)?;
         self.transaction(|state| {
-            let existing: std::collections::HashSet<_> = state.connections.iter()
+            let existing: std::collections::HashSet<_> = state
+                .connections
+                .iter()
                 .map(|row| row.config().id.clone())
                 .collect();
             let mut result = datazen_ui_api::ConnectionImportResult {
@@ -202,20 +227,41 @@ impl FileConnectionRepository {
         Ok((stored.clone(), upgrade))
     }
 
+    fn reveal_inline_tunnel(
+        &self,
+        row: &StoredConnection,
+        config: &mut ConnectionConfig,
+    ) -> Result<(), ConnectionRepositoryError> {
+        if row.inline_tunnel_format().is_some() {
+            let key = self.master_key(false).map_err(|_| {
+                ConnectionRepositoryError::BackendUnavailable(
+                    "the inline tunnel credentials are unavailable".into(),
+                )
+            })?;
+            super::inline_tunnel_credentials::reveal(row, config, &key)?;
+        }
+        Ok(())
+    }
+
     /// Reveal from an already verified snapshot without sealing, tagging,
     /// creating a master key, or migrating the saved row.
-    #[cfg(unix)]
-    pub(super) fn reveal_recent_snapshot(
-        &self, row: &StoredConnection,
+    pub(super) fn reveal_snapshot(
+        &self,
+        row: &StoredConnection,
     ) -> Result<ConnectionConfig, ConnectionRepositoryError> {
         let mut config = row.config().clone();
         if row.may_be_encrypted() {
-            let password = self.master_key(false).and_then(|key| row.decrypt(&key))
-                .map_err(|_| ConnectionRepositoryError::BackendUnavailable(
-                    "the saved connection password is unavailable".into()
-                ))?;
+            let password = self
+                .master_key(false)
+                .and_then(|key| row.decrypt(&key))
+                .map_err(|_| {
+                    ConnectionRepositoryError::BackendUnavailable(
+                        "the saved connection password is unavailable".into(),
+                    )
+                })?;
             config.password = Some(password);
         }
+        self.reveal_inline_tunnel(row, &mut config)?;
         Ok(config)
     }
 
@@ -262,7 +308,7 @@ impl FileConnectionRepository {
                 Err(error) if id.is_some() => {
                     return Err(ConnectionRepositoryError::BackendUnavailable(format!(
                         "the saved connection password is unavailable ({error})"
-                    )))
+                    )));
                 }
                 Err(_) => (None, None),
             };
@@ -271,6 +317,12 @@ impl FileConnectionRepository {
             }
             let mut config = row.config().clone();
             config.password = password;
+            if let Err(error) = self.reveal_inline_tunnel(row, &mut config) {
+                if id.is_some() {
+                    return Err(error);
+                }
+                datazen::connection::redact_secrets(&mut config);
+            }
             result.push(config);
         }
         let changed = !upgrades.is_empty();
@@ -282,6 +334,6 @@ impl FileConnectionRepository {
     }
 }
 
-fn seal(password: &str, key: &[u8; 32]) -> Result<String, String> {
+pub(super) fn seal(password: &str, key: &[u8; 32]) -> Result<String, String> {
     encrypt_field(password, key).map_err(|_| "could not encrypt the connection password".into())
 }

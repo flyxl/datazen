@@ -112,7 +112,13 @@ pub enum TableActionKind {
 }
 
 impl TableActionKind {
-    pub const ALL: [Self; 5] = [Self::OpenData, Self::Select, Self::Insert, Self::Update, Self::Ddl];
+    pub const ALL: [Self; 5] = [
+        Self::OpenData,
+        Self::Select,
+        Self::Insert,
+        Self::Update,
+        Self::Ddl,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -139,7 +145,9 @@ impl TableActionKind {
         match self {
             Self::OpenData => "Open the existing Table Panel data view.",
             Self::Select => "Open a read-only SELECT draft for the table.",
-            Self::Insert => "Open an INSERT draft with driver-specific columns and values to be supplied.",
+            Self::Insert => {
+                "Open an INSERT draft with driver-specific columns and values to be supplied."
+            }
             Self::Update => "Open an UPDATE draft with a driver-specific assignment and predicate.",
             Self::Ddl => "Open the driver-generated DDL entry point for the table.",
         }
@@ -201,7 +209,11 @@ pub struct ObjectSearchResult {
 fn normalized(value: Option<&str>) -> Option<String> {
     value.and_then(|text| {
         let trimmed = text.trim();
-        if trimmed.is_empty() { None } else { Some(trimmed.to_owned()) }
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        }
     })
 }
 
@@ -234,9 +246,23 @@ fn matching_fields(result: &ObjectSearchResult, query: &str) -> Vec<String> {
         ("database", result.database.as_deref()),
         ("type", Some(result.database_type.as_str())),
         ("schema", result.schema.as_deref()),
-        ("object", if result.object_type == ObjectType::Column { None } else { Some(result.name.as_str()) }),
+        (
+            "object",
+            if result.object_type == ObjectType::Column {
+                None
+            } else {
+                Some(result.name.as_str())
+            },
+        ),
         ("table", result.table_name.as_deref()),
-        ("column", if result.object_type == ObjectType::Column { Some(result.name.as_str()) } else { None }),
+        (
+            "column",
+            if result.object_type == ObjectType::Column {
+                Some(result.name.as_str())
+            } else {
+                None
+            },
+        ),
     ];
     fields
         .into_iter()
@@ -247,7 +273,10 @@ fn matching_fields(result: &ObjectSearchResult, query: &str) -> Vec<String> {
 
 fn compare_results(a: &ObjectSearchResult, b: &ObjectSearchResult) -> std::cmp::Ordering {
     for (left, right) in [
-        (lower(a.connection_name.as_deref()), lower(b.connection_name.as_deref())),
+        (
+            lower(a.connection_name.as_deref()),
+            lower(b.connection_name.as_deref()),
+        ),
         (lower(Some(&a.connection_id)), lower(Some(&b.connection_id))),
         (lower(a.database.as_deref()), lower(b.database.as_deref())),
         (lower(a.schema.as_deref()), lower(b.schema.as_deref())),
@@ -270,10 +299,7 @@ fn compare_results(a: &ObjectSearchResult, b: &ObjectSearchResult) -> std::cmp::
 /// React `searchSchemaObjects`: relations, their columns and standalone
 /// objects from loaded slices only. No command, credential or SQL execution.
 #[allow(dead_code)] // pure helper; consumed by the view and the tests.
-pub fn search_schema_objects(
-    index: &[SchemaIndexEntry],
-    query: &str,
-) -> Vec<ObjectSearchResult> {
+pub fn search_schema_objects(index: &[SchemaIndexEntry], query: &str) -> Vec<ObjectSearchResult> {
     let query = query.trim();
     let mut results = Vec::new();
     for entry in index {
@@ -282,7 +308,9 @@ pub fn search_schema_objects(
         let mut relation_keys: Vec<String> = Vec::new();
         for relation in &entry.relations {
             let table_name = normalized(Some(&relation.name));
-            let Some(table_name) = table_name else { continue };
+            let Some(table_name) = table_name else {
+                continue;
+            };
             let schema = normalized(Some(relation.schema.as_deref().unwrap_or("")))
                 .or_else(|| entry_schema.clone());
             let object_type = ObjectType::from_kind(&relation.table_type);
@@ -313,7 +341,8 @@ pub fn search_schema_objects(
                 match_reason: None,
                 actions: TableActionKind::ALL.to_vec(),
             };
-            relation_result.match_reason = matching_fields(&relation_result, query).into_iter().next();
+            relation_result.match_reason =
+                matching_fields(&relation_result, query).into_iter().next();
             if query.is_empty() || relation_result.match_reason.is_some() {
                 relation_result.id = result_id(&relation_result);
                 results.push(relation_result);
@@ -321,7 +350,10 @@ pub fn search_schema_objects(
 
             // React `columnNamesFor`: try db.schema.table, schema.table, table.
             let keys = [
-                database.as_deref().zip(schema.as_deref()).map(|(db, sch)| format!("{db}.{sch}.{table_name}")),
+                database
+                    .as_deref()
+                    .zip(schema.as_deref())
+                    .map(|(db, sch)| format!("{db}.{sch}.{table_name}")),
                 schema.as_deref().map(|sch| format!("{sch}.{table_name}")),
                 Some(table_name.clone()),
             ];
@@ -355,7 +387,8 @@ pub fn search_schema_objects(
                     match_reason: None,
                     actions: TableActionKind::ALL.to_vec(),
                 };
-                column_result.match_reason = matching_fields(&column_result, query).into_iter().next();
+                column_result.match_reason =
+                    matching_fields(&column_result, query).into_iter().next();
                 if query.is_empty() || column_result.match_reason.is_some() {
                     column_result.id = result_id(&column_result);
                     results.push(column_result);
@@ -364,7 +397,9 @@ pub fn search_schema_objects(
         }
 
         for object in &entry.objects {
-            let Some(object_name) = normalized(Some(&object.name)) else { continue };
+            let Some(object_name) = normalized(Some(&object.name)) else {
+                continue;
+            };
             let schema = normalized(Some(object.schema.as_deref().unwrap_or("")))
                 .or_else(|| entry_schema.clone());
             let mut object_result = ObjectSearchResult {
@@ -423,7 +458,10 @@ pub enum ObjectSearchAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectSearchAction) + 'static>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ObjectSearchAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: ObjectSearchAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -453,7 +491,14 @@ pub(crate) fn build_native<S: 'static>(
     layer: &mut Vec<El>,
     epoch: u64,
 ) {
-    build_dialog(vm, Some(query_edit), Some(on_action), dark, layer, Some(epoch));
+    build_dialog(
+        vm,
+        Some(query_edit),
+        Some(on_action),
+        dark,
+        layer,
+        Some(epoch),
+    );
 }
 
 fn build_dialog<S: 'static>(
@@ -475,7 +520,11 @@ fn build_dialog<S: 'static>(
         .grow()
         .pad_x(8.0)
         .text_style(TextStyle::new(14.0, 400.0))
-        .placeholder(t(if native { "objectSearch.native.placeholder" } else { "objectSearch.placeholder" }));
+        .placeholder(t(if native {
+            "objectSearch.native.placeholder"
+        } else {
+            "objectSearch.placeholder"
+        }));
     if native {
         field = field.label(t("objectSearch.native.placeholder"));
     }
@@ -500,7 +549,11 @@ fn build_dialog<S: 'static>(
                 .color(k.c.text_muted)
                 .role("button")
                 .focusable(true)
-                .label(t(if native { "filter.clear" } else { "common.close" }))
+                .label(t(if native {
+                    "filter.clear"
+                } else {
+                    "common.close"
+                }))
                 .on_press(emit(&on_action, ObjectSearchAction::ClearQuery)),
         );
     }
@@ -512,10 +565,16 @@ fn build_dialog<S: 'static>(
         .max_h(320.0)
         .border(1.0, k.c.border_muted)
         .radius(6.0)
-        .scroll(rune::ScrollSpec { stick_bottom: false });
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        });
     if results.is_empty() {
         let empty = if vm.index.is_empty() {
-            t(if native { "objectSearch.native.empty" } else { "objectSearch.noLoadedSchema" })
+            t(if native {
+                "objectSearch.native.empty"
+            } else {
+                "objectSearch.noLoadedSchema"
+            })
         } else {
             t("objectSearch.noResults")
         };
@@ -539,16 +598,27 @@ fn build_dialog<S: 'static>(
         .gap(12.0)
         .child(input_row)
         .child(list);
-    Dialog::new(ROOT, t(if native { "objectSearch.native.title" } else { "objectSearch.title" }))
-        .open(true)
-        .open_epoch(native_epoch.unwrap_or_default())
-        .description(t(if native { "objectSearch.native.description" } else { "objectSearch.description" }))
-        .fit()
-        .width(720.0)
-        .body_max_height(420.0)
-        .child(body)
-        .on_close::<S>(emit(&on_action, ObjectSearchAction::Close))
-        .build(k, layer);
+    Dialog::new(
+        ROOT,
+        t(if native {
+            "objectSearch.native.title"
+        } else {
+            "objectSearch.title"
+        }),
+    )
+    .open(true)
+    .open_epoch(native_epoch.unwrap_or_default())
+    .description(t(if native {
+        "objectSearch.native.description"
+    } else {
+        "objectSearch.description"
+    }))
+    .fit()
+    .width(720.0)
+    .body_max_height(420.0)
+    .child(body)
+    .on_close::<S>(emit(&on_action, ObjectSearchAction::Close))
+    .build(k, layer);
 }
 
 fn result_row<S: 'static>(
@@ -560,8 +630,15 @@ fn result_row<S: 'static>(
     let k = kit(dark);
     // Native only supplies unique names; encode the raw bytes in a key-safe
     // identity so quoted, non-ASCII and slash identifiers cannot collide.
-    let identity = native.then(|| result.name.as_bytes().iter()
-        .map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(""));
+    let identity = native.then(|| {
+        result
+            .name
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<Vec<_>>()
+            .join("")
+    });
     let context = [
         result.connection_name.as_deref(),
         result.database.as_deref(),
@@ -586,17 +663,15 @@ fn result_row<S: 'static>(
         .grow(1.0)
         .role("button")
         .focusable(true)
-        .on_press(emit(on_action, ObjectSearchAction::OpenResult(result.clone())));
-    let name_row = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(open)
-        .child(
-            text(t(result.object_type.key()))
-                .key(format!("{ROOT}-result-type"))
-                .color(k.c.text_weak),
-        );
+        .on_press(emit(
+            on_action,
+            ObjectSearchAction::OpenResult(result.clone()),
+        ));
+    let name_row = row().w_full().gap(8.0).center_y().child(open).child(
+        text(t(result.object_type.key()))
+            .key(format!("{ROOT}-result-type"))
+            .color(k.c.text_weak),
+    );
     let mut item = col()
         .key(identity.as_ref().map_or_else(
             || "global-object-search-result".to_owned(),

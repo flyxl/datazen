@@ -259,19 +259,13 @@ impl<S: 'static> TableHeader<S> {
     }
 
     /// The resize grip's press, with the column index and the pointer's window x.
-    pub fn on_resize_start(
-        mut self,
-        f: impl Fn(&mut S, usize, f32) + 'static,
-    ) -> TableHeader<S> {
+    pub fn on_resize_start(mut self, f: impl Fn(&mut S, usize, f32) + 'static) -> TableHeader<S> {
         self.on_resize_start = Some(Rc::new(f));
         self
     }
 
     /// Pointer travel while the grip is held, in window points.
-    pub fn on_resize_move(
-        mut self,
-        f: impl Fn(&mut S, usize, f32) + 'static,
-    ) -> TableHeader<S> {
+    pub fn on_resize_move(mut self, f: impl Fn(&mut S, usize, f32) + 'static) -> TableHeader<S> {
         self.on_resize_move = Some(Rc::new(f));
         self
     }
@@ -283,10 +277,7 @@ impl<S: 'static> TableHeader<S> {
     }
 
     /// A drag left the pressed cell (React `onDragStart`).
-    pub fn on_reorder_start(
-        mut self,
-        f: impl Fn(&mut S, usize) + 'static,
-    ) -> TableHeader<S> {
+    pub fn on_reorder_start(mut self, f: impl Fn(&mut S, usize) + 'static) -> TableHeader<S> {
         self.on_reorder_start = Some(Rc::new(f));
         self
     }
@@ -306,10 +297,7 @@ impl<S: 'static> TableHeader<S> {
     }
 
     /// The chevron under a column; the app opens that column's menu.
-    pub fn on_sort_menu_toggle(
-        mut self,
-        f: impl Fn(&mut S, usize) + 'static,
-    ) -> TableHeader<S> {
+    pub fn on_sort_menu_toggle(mut self, f: impl Fn(&mut S, usize) + 'static) -> TableHeader<S> {
         self.on_sort_menu_toggle = Some(Rc::new(f));
         self
     }

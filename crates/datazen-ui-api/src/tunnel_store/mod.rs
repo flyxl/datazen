@@ -9,7 +9,7 @@ pub use flow::{
 };
 
 use crate::types::SavedTunnelSummary;
-use crate::{SavedTunnelKind, SshTunnelConfig, HttpProxyTunnelConfig, WebSocketTunnelConfig};
+use crate::{HttpProxyTunnelConfig, SavedTunnelKind, SshTunnelConfig, WebSocketTunnelConfig};
 
 pub const TUNNEL_STORE_SURFACE: [&str; 8] = [
     "load",

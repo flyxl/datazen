@@ -66,9 +66,8 @@ impl TimeDisplayAuthority {
         }
         let launch = owner.try_clone_current()?;
         let path = crate::settings::settings_path(data_dir);
-        let profile = Arc::new(
-            Profile::from_pinned_root(data_dir, launch.try_clone_current_root()?).ok()?,
-        );
+        let profile =
+            Arc::new(Profile::from_pinned_root(data_dir, launch.try_clone_current_root()?).ok()?);
         if !launch.is_current() {
             return None;
         }
@@ -83,7 +82,11 @@ impl TimeDisplayAuthority {
 
     pub(crate) fn cached_settings(&self) -> Result<bool, AuthorityFailure> {
         let state = self.try_state()?;
-        state.committed.as_ref().map(TimeDisplayPreference::enabled).ok_or(AuthorityFailure::Refused)
+        state
+            .committed
+            .as_ref()
+            .map(TimeDisplayPreference::enabled)
+            .ok_or(AuthorityFailure::Refused)
     }
 
     pub(crate) fn try_current(&self) -> Option<TimeDisplayLease> {
@@ -98,7 +101,11 @@ impl TimeDisplayAuthority {
     /// publication. The callback must not perform I/O, await, or re-enter
     /// preference authority. Receipt and consumer-specific checks remain
     /// the caller's responsibility.
-    pub(crate) fn with_owned<T>(&self, lease: &TimeDisplayLease, f: impl FnOnce() -> T) -> Option<T> {
+    pub(crate) fn with_owned<T>(
+        &self,
+        lease: &TimeDisplayLease,
+        f: impl FnOnce() -> T,
+    ) -> Option<T> {
         let state = self.try_state().ok()?;
         state.epoch.owns(lease).then(f)
     }
@@ -123,13 +130,21 @@ impl TimeDisplayAuthority {
         let observed = observed.map_err(read_failure)?;
         let revision = next_revision().ok_or(AuthorityFailure::Refused)?;
         let enabled = observed.enabled();
-        state.review = Some(Review { revision, issued: Instant::now(), observed });
+        state.review = Some(Review {
+            revision,
+            issued: Instant::now(),
+            observed,
+        });
         Ok(ReviewedSettings { revision, enabled })
     }
 
     pub(crate) fn retire_review(&self, expected: NonZeroU64) {
         if let Ok(mut state) = self.state_lock() {
-            if state.review.as_ref().is_some_and(|review| review.revision == expected) {
+            if state
+                .review
+                .as_ref()
+                .is_some_and(|review| review.revision == expected)
+            {
                 state.review = None;
             }
         }
@@ -161,7 +176,10 @@ impl TimeDisplayAuthority {
         // neither this authority nor its repository adopts a replacement root.
         let saved = self.approved_action(|checked| {
             self.repository.save_pinned_time_display(
-                &self.profile, &review.observed, enabled, || require_current(checked),
+                &self.profile,
+                &review.observed,
+                enabled,
+                || require_current(checked),
             )
         });
         match saved {
@@ -191,7 +209,10 @@ impl TimeDisplayAuthority {
         &self,
         f: impl FnOnce(&ProfileAnchor) -> Result<T, TimeDisplayRefusal>,
     ) -> Result<T, TimeDisplayRefusal> {
-        let checked = self.launch.renew_existing().ok_or(TimeDisplayRefusal::Stale)?;
+        let checked = self
+            .launch
+            .renew_existing()
+            .ok_or(TimeDisplayRefusal::Stale)?;
         require_current(&checked)?;
         f(&checked)
     }
@@ -219,7 +240,11 @@ impl TimeDisplayAuthority {
     fn begin(&self) -> Result<Operation<'_>, AuthorityFailure> {
         let exclusive = self.operations.try_lock().map_err(lock_failure)?;
         self.state_lock()?.checking = true;
-        Ok(Operation { owner: self, _exclusive: exclusive, finished: false })
+        Ok(Operation {
+            owner: self,
+            _exclusive: exclusive,
+            finished: false,
+        })
     }
 }
 
@@ -240,7 +265,9 @@ impl Operation<'_> {
                 state.review = None;
             }
         }
-        state.epoch.observe(observed.as_ref().map_err(|error| *error));
+        state
+            .epoch
+            .observe(observed.as_ref().map_err(|error| *error));
         state.committed = observed.as_ref().ok().cloned();
         if state.committed.is_none() {
             state.review = None;
@@ -262,7 +289,10 @@ impl Drop for Operation<'_> {
 }
 
 fn require_current(checked: &ProfileAnchor) -> Result<(), TimeDisplayRefusal> {
-    checked.is_current().then_some(()).ok_or(TimeDisplayRefusal::Stale)
+    checked
+        .is_current()
+        .then_some(())
+        .ok_or(TimeDisplayRefusal::Stale)
 }
 
 fn lock_failure<T>(error: TryLockError<T>) -> AuthorityFailure {

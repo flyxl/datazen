@@ -2,13 +2,18 @@
 
 use crate::structure;
 
-#[path = "parameter_limit.rs"]
-mod parameter_limit;
 mod backup_ddl;
+mod backup_stream;
 mod csv_import;
 mod er_catalog;
+#[path = "parameter_limit.rs"]
+mod parameter_limit;
 mod read_executor;
-#[cfg(any(feature = "retained-main-projection", feature = "test-retained-read", feature = "test-retained-main-plan"))]
+#[cfg(any(
+    feature = "retained-main-projection",
+    feature = "test-retained-read",
+    feature = "test-retained-main-plan"
+))]
 mod retained_main_connection;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 mod retained_projection;
@@ -17,12 +22,14 @@ mod retained_projection_identity;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 mod retained_report;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
-pub use retained_report::{open_retained_report, SqliteRetainedReport};
-#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
-pub use retained_projection::{preflight_retained_main_integer_column, read_retained_main_integer_column,
-    preflight_retained_main_integer_projection, read_retained_main_integer_projection, RetainedIntegerRow};
+pub use retained_projection::{
+    preflight_retained_main_integer_column, preflight_retained_main_integer_projection,
+    read_retained_main_integer_column, read_retained_main_integer_projection, RetainedIntegerRow,
+};
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 pub use retained_projection_identity::ProjectionMainProof;
+#[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
+pub use retained_report::{open_retained_report, SqliteRetainedReport};
 #[cfg(feature = "test-retained-main-plan")]
 mod retained_main_plan;
 #[cfg(feature = "test-retained-main-plan")]
@@ -40,12 +47,12 @@ pub use retained_read_fixture::RetainedReadFixture;
 mod read_executor_tests;
 mod schema;
 mod statement_ranges;
-pub use csv_import::{CsvImportTarget, ImportExecution, ImportFailure, ImportOutcome};
-pub use statement_ranges::sqlite_statement_ranges;
 use async_trait::async_trait;
+pub use csv_import::{CsvImportTarget, ImportExecution, ImportFailure, ImportOutcome};
 use datazen_driver_api::*;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Column, Row, Sqlite, SqlitePool, Statement, TypeInfo, ValueRef};
+pub use statement_ranges::sqlite_statement_ranges;
 use std::collections::HashMap;
 use std::path::Path;
 use std::str::FromStr;
@@ -75,6 +82,34 @@ impl SqliteDriver {
             .ok_or_else(|| DriverError::ConnectionFailed("Connection pool not found".into()))
     }
 
+    /// Read the actual transaction state on the connection acquired from the owned pool.
+    pub(crate) async fn observe_transaction_state(
+        &self,
+        handle: &ConnectionHandle,
+    ) -> Option<(session::TransactionState, bool)> {
+        let pool = {
+            let pools = self.pools.read().await;
+            Self::get_pool(&pools, handle).ok()?.clone()
+        };
+        let mut connection = pool.acquire().await.ok()?;
+        let mut locked = connection.lock_handle().await.ok()?;
+        let raw = locked.as_raw_handle().as_ptr();
+        // The SQLx handle lock keeps the connection live and its worker idle
+        // while SQLite's inspection functions read the connection state.
+        let (autocommit, transaction) = unsafe {
+            (
+                libsqlite3_sys::sqlite3_get_autocommit(raw) != 0,
+                libsqlite3_sys::sqlite3_txn_state(raw, std::ptr::null()),
+            )
+        };
+        let state = if autocommit && transaction == libsqlite3_sys::SQLITE_TXN_NONE {
+            session::TransactionState::Idle
+        } else {
+            session::TransactionState::Active
+        };
+        Some((state, autocommit))
+    }
+
     /// Execute the existing qualified statement verbatim. Fetch rows
     /// incrementally and retain only the publication budget, while still
     /// observing terminal driver errors. This is not a server work limit.
@@ -102,7 +137,9 @@ impl SqliteDriver {
         let mut columns = Vec::new();
         let mut rows = Vec::new();
         let mut truncated = false;
-        while let Some(row) = query.try_next().await
+        while let Some(row) = query
+            .try_next()
+            .await
             .map_err(|error| DriverError::QueryFailed(error.to_string()))?
         {
             if rows.len() >= max_rows {
@@ -153,7 +190,8 @@ impl SqliteDriver {
     }
 
     fn column_info(columns: &[sqlx::sqlite::SqliteColumn]) -> Vec<ColumnInfo> {
-        columns.iter()
+        columns
+            .iter()
             .map(|c| ColumnInfo {
                 name: c.name().to_string(),
                 data_type: c.type_info().to_string(),
@@ -166,9 +204,10 @@ impl SqliteDriver {
         Self::decode_rows_with_null_provenance(rows, false)
     }
 
-    fn decode_rows_with_null_provenance(rows: &[sqlx::sqlite::SqliteRow], track: bool)
-        -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>)
-    {
+    fn decode_rows_with_null_provenance(
+        rows: &[sqlx::sqlite::SqliteRow],
+        track: bool,
+    ) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
         let columns: Vec<ColumnInfo> = rows.first().map(Self::columns_of_row).unwrap_or_default();
 
         let result_rows: Vec<Vec<Option<Value>>> =
@@ -229,7 +268,13 @@ impl SqliteDriver {
         let pools = self.pools.read().await;
         let pool = Self::get_pool(&pools, handle)?;
 
-        Self::query_multi_on(&mut read_executor::ReadExecutor::Pool(pool), sql, limit, track).await
+        Self::query_multi_on(
+            &mut read_executor::ReadExecutor::Pool(pool),
+            sql,
+            limit,
+            track,
+        )
+        .await
     }
 
     async fn query_multi_on(
@@ -377,29 +422,44 @@ impl std::hash::Hasher for FileIdentityHasher {
 #[async_trait]
 impl DatabaseDriver for SqliteDriver {
     fn supports_retained_report(&self) -> bool {
-        cfg!(all(target_os = "linux", feature = "retained-main-projection"))
+        cfg!(all(
+            target_os = "linux",
+            feature = "retained-main-projection"
+        ))
     }
 
     #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
     async fn retain_report_source(
-        &self, handle: &ConnectionHandle, namespace: &str,
-    ) -> Result<Box<dyn datazen_driver_api::retained_report::RetainedReportSource>, DriverError> {
+        &self,
+        handle: &ConnectionHandle,
+        namespace: &str,
+    ) -> Result<Box<dyn datazen_driver_api::retained_report::RetainedReportSource>, DriverError>
+    {
         let sqlite = crate::SqliteFactory.driver();
         if namespace != "main" || !std::ptr::eq(self, sqlite.as_ref()) {
-            return Err(DriverError::NotSupported("The retained report source is unavailable.".into()));
+            return Err(DriverError::NotSupported(
+                "The retained report source is unavailable.".into(),
+            ));
         }
-        Ok(Box::new(retained_report::retain_source(sqlite, handle).await?))
+        Ok(Box::new(
+            retained_report::retain_source(sqlite, handle).await?,
+        ))
     }
 
     #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
     async fn open_retained_report(
-        &self, handle: &ConnectionHandle, observed_namespace: &str,
+        &self,
+        handle: &ConnectionHandle,
+        observed_namespace: &str,
     ) -> Result<Box<dyn datazen_driver_api::retained_report::RetainedReportRead>, DriverError> {
         let sqlite = crate::SqliteFactory.driver();
         if !std::ptr::eq(self, sqlite.as_ref()) {
-            return Err(DriverError::NotSupported("The retained report source is unavailable.".into()));
+            return Err(DriverError::NotSupported(
+                "The retained report source is unavailable.".into(),
+            ));
         }
-        let result = retained_report::open_retained_report(sqlite, handle, observed_namespace).await?;
+        let result =
+            retained_report::open_retained_report(sqlite, handle, observed_namespace).await?;
         Ok(Box::new(result))
     }
 
@@ -418,6 +478,10 @@ impl DatabaseDriver for SqliteDriver {
     }
 
     fn supports_bound_writes(&self) -> bool {
+        true
+    }
+
+    fn supports_binary_resource_writes(&self) -> bool {
         true
     }
 
@@ -490,7 +554,9 @@ impl DatabaseDriver for SqliteDriver {
                 .then(|| row.try_get::<String, _>("file").ok())
                 .flatten()
         });
-        Ok(main_file.as_deref().and_then(|path| sqlite_existing_file_identity(Path::new(path)).ok()))
+        Ok(main_file
+            .as_deref()
+            .and_then(|path| sqlite_existing_file_identity(Path::new(path)).ok()))
     }
 
     fn ddl_atomicity(&self) -> DdlAtomicity {
@@ -598,7 +664,10 @@ impl DatabaseDriver for SqliteDriver {
         // Changing the journal mode is itself a write. Catalog previews and
         // read-only profiles must not change the file merely by opening it.
         if !config.read_only {
-            sqlx::query("PRAGMA journal_mode=WAL").execute(&pool).await.ok();
+            sqlx::query("PRAGMA journal_mode=WAL")
+                .execute(&pool)
+                .await
+                .ok();
         }
 
         let mut pools = self.pools.write().await;
@@ -640,7 +709,12 @@ impl DatabaseDriver for SqliteDriver {
             Some(self.read_backup_secondary_ddl(handle, database).await?)
         };
         datazen_driver_api::sql_dump::dump_sql_database_with_verified_secondary_ddl(
-            self, handle, database, opts, on_progress, secondary,
+            self,
+            handle,
+            database,
+            opts,
+            on_progress,
+            secondary,
         )
         .await
     }
@@ -763,7 +837,8 @@ impl DatabaseDriver for SqliteDriver {
         sql: &str,
         limit: Option<u32>,
     ) -> Result<MultiQueryResult, DriverError> {
-        self.query_multi_with_null_provenance(handle, sql, limit, false).await
+        self.query_multi_with_null_provenance(handle, sql, limit, false)
+            .await
     }
 
     async fn query_stream(
@@ -1051,6 +1126,7 @@ impl DatabaseDriver for SqliteDriver {
             query_command_definition(),
             execute_command_definition(),
             query_stream_command_definition(),
+            datazen_driver_api::sql_dump::stream::command_definition(),
         ];
         cmds.extend(schema_catalog_command_definitions());
         cmds.extend(schema_object_command_definitions());
@@ -1064,18 +1140,34 @@ impl DatabaseDriver for SqliteDriver {
         command: &str,
         input: serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
-        if command == "query" && input.get(VERIFIED_SQL_NULLS).and_then(|v| v.as_bool()) == Some(true) {
+        if command == "query"
+            && input.get(VERIFIED_SQL_NULLS).and_then(|v| v.as_bool()) == Some(true)
+        {
             let (sql, target) = sql_input_with_target(&input, command)?;
-            let limit = input.get("limit").and_then(|v| v.as_u64())
+            let limit = input
+                .get("limit")
+                .and_then(|v| v.as_u64())
                 .map(|v| v.min(u32::MAX as u64) as u32);
             let sql = self.qualified_sql(&sql, target);
-            let result = self.query_multi_with_null_provenance(handle, &sql, limit, true).await?;
+            let result = self
+                .query_multi_with_null_provenance(handle, &sql, limit, true)
+                .await?;
             let mut data = serde_json::to_value(&result)
                 .map_err(|_| DriverError::QueryFailed("failed to serialize query result".into()))?;
-            if let Some(items) = data.get_mut("results").and_then(serde_json::Value::as_array_mut) {
+            if let Some(items) = data
+                .get_mut("results")
+                .and_then(serde_json::Value::as_array_mut)
+            {
                 for (item, statement) in items.iter_mut().zip(&result.results) {
-                    let mask: Vec<Vec<bool>> = statement.rows.iter().map(|row| row.iter()
-                        .map(|cell| matches!(cell, Some(Value::Null))).collect()).collect();
+                    let mask: Vec<Vec<bool>> = statement
+                        .rows
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|cell| matches!(cell, Some(Value::Null)))
+                                .collect()
+                        })
+                        .collect();
                     if mask.iter().flatten().any(|confirmed| *confirmed) {
                         item[VERIFIED_SQL_NULLS] = serde_json::json!(mask);
                     }
@@ -1173,7 +1265,11 @@ mod tests {
         let driver = SqliteDriver::new();
         let handle = driver.connect(&test_config(":memory:")).await.unwrap();
         let result = driver
-            .query_multi(&handle, "SELECT 'sample' AS projected WHERE 1 = 0", Some(1000))
+            .query_multi(
+                &handle,
+                "SELECT 'sample' AS projected WHERE 1 = 0",
+                Some(1000),
+            )
             .await
             .unwrap();
         let statement = &result.results[0];
@@ -1189,19 +1285,36 @@ mod tests {
         let input = serde_json::json!({
             "sql": "SELECT 2 AS count; SELECT CAST(NULL AS TEXT), '', CAST(X'FF' AS TEXT), X'FF'"
         });
-        let legacy = driver.execute_command(&handle, "query", input.clone()).await.unwrap().data;
+        let legacy = driver
+            .execute_command(&handle, "query", input.clone())
+            .await
+            .unwrap()
+            .data;
         let mut opted_in = input;
         opted_in[VERIFIED_SQL_NULLS] = serde_json::Value::Bool(true);
-        let mut explicit = driver.execute_command(&handle, "query", opted_in).await.unwrap().data;
+        let mut explicit = driver
+            .execute_command(&handle, "query", opted_in)
+            .await
+            .unwrap()
+            .data;
         assert!(legacy["results"][1].get(VERIFIED_SQL_NULLS).is_none());
         assert!(explicit["results"][0].get(VERIFIED_SQL_NULLS).is_none());
         let statement = explicit["results"][1].as_object_mut().unwrap();
         let mask = statement.remove(VERIFIED_SQL_NULLS).unwrap();
         assert_eq!(mask, serde_json::json!([[true, false, false, false]]));
-        assert_eq!(explicit["results"][1]["rows"], serde_json::json!([[null, "", null, [255]]]));
+        assert_eq!(
+            explicit["results"][1]["rows"],
+            serde_json::json!([[null, "", null, [255]]])
+        );
         for index in 0..2 {
-            assert_eq!(explicit["results"][index]["rows"], legacy["results"][index]["rows"]);
-            assert_eq!(explicit["results"][index]["columns"], legacy["results"][index]["columns"]);
+            assert_eq!(
+                explicit["results"][index]["rows"],
+                legacy["results"][index]["rows"]
+            );
+            assert_eq!(
+                explicit["results"][index]["columns"],
+                legacy["results"][index]["columns"]
+            );
         }
         driver.disconnect(handle).await.unwrap();
     }
@@ -1413,6 +1526,29 @@ mod tests {
             read_only: false,
             pinned: false,
         }
+    }
+
+    #[tokio::test]
+    async fn observes_untracked_transactions_before_allowing_close() {
+        use datazen_driver_api::session::TransactionState;
+
+        let driver = SqliteDriver::new();
+        let handle = driver.connect(&test_config(":memory:")).await.unwrap();
+        assert_eq!(
+            driver.observe_transaction_state(&handle).await,
+            Some((TransactionState::Idle, true))
+        );
+        driver.execute(&handle, "BEGIN").await.unwrap();
+        assert_eq!(
+            driver.observe_transaction_state(&handle).await,
+            Some((TransactionState::Active, false))
+        );
+        driver.execute(&handle, "ROLLBACK").await.unwrap();
+        assert_eq!(
+            driver.observe_transaction_state(&handle).await,
+            Some((TransactionState::Idle, true))
+        );
+        driver.disconnect(handle).await.unwrap();
     }
 
     #[tokio::test]

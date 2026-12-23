@@ -82,6 +82,7 @@ export function SchemaDiffDeployPanel({
           checked={transactionRequired || (useTransaction && txSupported)}
           disabled={!txSupported || transactionRequired}
           onChange={(e) => onUseTransactionChange(e.target.checked)}
+          data-testid="schema-diff-use-transaction"
         />
         {t('schemaDiff.useTransaction')}
         {transactionRequired && (
@@ -96,6 +97,7 @@ export function SchemaDiffDeployPanel({
         <Checkbox
           checked={requireRollback}
           onChange={(e) => onRequireRollbackChange(e.target.checked)}
+          data-testid="schema-diff-require-rollback"
         />
         {t('schemaDiff.requireRollback')}
       </label>

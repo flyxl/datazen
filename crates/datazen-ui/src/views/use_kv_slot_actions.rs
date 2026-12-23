@@ -150,7 +150,11 @@ pub enum KvSlotDecision {
 /// read live at request time. The dangerous branch always returns the gate
 /// first, so an unwired executor can never skip it.
 #[allow(dead_code)] // pure dispatcher; remove with the host wiring.
-pub fn dispatch(action: &KvSlotAction, has_select_database: bool, safe_mode: bool) -> KvSlotDecision {
+pub fn dispatch(
+    action: &KvSlotAction,
+    has_select_database: bool,
+    safe_mode: bool,
+) -> KvSlotDecision {
     match action {
         KvSlotAction::Refresh => KvSlotDecision::Refresh,
         KvSlotAction::OpenSettings => KvSlotDecision::OpenSettings {

@@ -72,7 +72,9 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     ),
             );
         }
-        if self.state.index_error.is_some() { return column; }
+        if self.state.index_error.is_some() {
+            return column;
+        }
         if self.state.index.is_empty() {
             // React's `flex flex-1 items-center justify-center px-3
             // text-center text-xs text-fg-muted`.
@@ -96,7 +98,9 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .key(format!("{ROOT_KEY}-list-scroll"))
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .py(LIST_PY);
         for entry in &self.state.index {
             list = list.child(self.entry_button(k, dark, entry));
@@ -178,13 +182,17 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .min_w(0.0)
             .min_h(0.0);
         if let Some(render) = self.typed_table {
-            if self.typed_view_toggle { column = column.child(self.view_toggle_row(k)); }
+            if self.typed_view_toggle {
+                column = column.child(self.view_toggle_row(k));
+            }
             return column.child(render(k));
         }
         // React's gate is `loadedRun?.status === 'ok'` alone — the switch
         // stays mounted while the next run loads.
-        if matches!(self.state.loaded_run.as_ref().map(|run| run.status), Some(WidgetRunStatus::Ok))
-        {
+        if matches!(
+            self.state.loaded_run.as_ref().map(|run| run.status),
+            Some(WidgetRunStatus::Ok)
+        ) {
             column = column.child(self.view_toggle_row(k));
         }
         column.child(self.content_body(k, dark))
@@ -334,9 +342,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     // React's `hasChart && chartData && chartConfig`:
                     // the config, the seam data and the predicate together.
                     let chart = match (self.widget.chart_config.as_ref(), self.chart_data) {
-                        (Some(config), Some(data))
-                            if has_renderable_chart(Some(data), config) =>
-                        {
+                        (Some(config), Some(data)) if has_renderable_chart(Some(data), config) => {
                             Some((config, data))
                         }
                         _ => None,
@@ -348,9 +354,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                                 .w_full()
                                 .grow(1.0)
                                 .min_h(0.0)
-                                .child(
-                                    ChartCanvas::<S>::new(config, data).dark(dark).build(),
-                                ),
+                                .child(ChartCanvas::<S>::new(config, data).dark(dark).build()),
                         ),
                         None => body.child(centered_note(
                             k,

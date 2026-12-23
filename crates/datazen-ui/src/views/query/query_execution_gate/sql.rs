@@ -95,7 +95,10 @@ pub fn transaction_analysis(sql: &str) -> (bool, usize, usize, i32) {
     let (mut begin, mut end, mut depth) = (0usize, 0usize, 0i32);
     for head in statements {
         let normalized = head.split_whitespace().collect::<Vec<_>>().join(" ");
-        if normalized == "BEGIN" || normalized.starts_with("BEGIN ") || normalized.starts_with("START TRANSACTION") {
+        if normalized == "BEGIN"
+            || normalized.starts_with("BEGIN ")
+            || normalized.starts_with("START TRANSACTION")
+        {
             begin += 1;
             depth += 1;
         } else if normalized == "COMMIT"
@@ -128,8 +131,10 @@ pub fn suspicious_pg_double_quote(sql: &str) -> bool {
                 tail.match_indices(op).find_map(|(offset, _)| {
                     let start = search + offset;
                     let end = start + op.len();
-                    let word_before = start.checked_sub(1)
-                        .and_then(|previous| bytes.get(previous)).is_some_and(is_word);
+                    let word_before = start
+                        .checked_sub(1)
+                        .and_then(|previous| bytes.get(previous))
+                        .is_some_and(is_word);
                     let word_after = bytes.get(end).is_some_and(is_word);
                     (!keyword || (!word_before && !word_after)).then_some((start, end))
                 })
@@ -161,7 +166,11 @@ pub fn suspicious_pg_double_quote(sql: &str) -> bool {
             continue;
         }
         let before = if open > 0 { bytes[open - 1] } else { b' ' };
-        let after = if close + 1 < bytes.len() { bytes[close + 1] } else { b' ' };
+        let after = if close + 1 < bytes.len() {
+            bytes[close + 1]
+        } else {
+            b' '
+        };
         if before != b'.' && after != b'.' {
             return true;
         }
@@ -200,7 +209,11 @@ pub fn parse_params(sql: &str) -> Vec<SqlParam> {
             while j < bytes.len() && is_ident(bytes[j]) {
                 j += 1;
             }
-            if j > from { Some(j) } else { None }
+            if j > from {
+                Some(j)
+            } else {
+                None
+            }
         };
         match bytes[i] {
             b':' if i + 1 < bytes.len() && bytes[i + 1] != b':' => {
@@ -287,7 +300,10 @@ pub fn parse_params(sql: &str) -> Vec<SqlParam> {
 
 /// React `findMissingParams`: a value is missing when absent, null or blank.
 #[allow(dead_code)] // pure helper; consumed by the reducer and tests.
-pub fn missing_params(sql: &str, values: &std::collections::BTreeMap<String, String>) -> Vec<SqlParam> {
+pub fn missing_params(
+    sql: &str,
+    values: &std::collections::BTreeMap<String, String>,
+) -> Vec<SqlParam> {
     parse_params(sql)
         .into_iter()
         .filter(|param| {

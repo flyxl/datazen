@@ -90,8 +90,7 @@ use std::rc::Rc;
 use rune::{col, el, row, Cursor, El};
 
 use crate::constants::{
-    WORKSPACE_SIDEBAR_WIDTH_DEFAULT, WORKSPACE_SIDEBAR_WIDTH_MAX,
-    WORKSPACE_SIDEBAR_WIDTH_MIN,
+    WORKSPACE_SIDEBAR_WIDTH_DEFAULT, WORKSPACE_SIDEBAR_WIDTH_MAX, WORKSPACE_SIDEBAR_WIDTH_MIN,
 };
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -180,8 +179,10 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// hook's initializer clamps a persisted value into `[minSize,
     /// maxSize]`, so the view clamps whatever arrives.
     pub fn sidebar_width(mut self, width: f32) -> Self {
-        self.sidebar_width =
-            width.clamp(WORKSPACE_SIDEBAR_WIDTH_MIN as f32, WORKSPACE_SIDEBAR_WIDTH_MAX as f32);
+        self.sidebar_width = width.clamp(
+            WORKSPACE_SIDEBAR_WIDTH_MIN as f32,
+            WORKSPACE_SIDEBAR_WIDTH_MAX as f32,
+        );
         self
     }
 
@@ -262,8 +263,8 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// onOpenExtensions={onOpenExtensions} />` — the item presses route
     /// through the same `openWappPage` seam the cards use.
     fn navigator(&self, dark: bool) -> El {
-        let mut navigator = WorkspaceNavigator::new(self.pages, self.active_key)
-            .width(self.sidebar_width);
+        let mut navigator =
+            WorkspaceNavigator::new(self.pages, self.active_key).width(self.sidebar_width);
         if let Some(slot) = &self.on_open_extensions {
             navigator = navigator.on_open_extensions(Rc::clone(slot));
         }
@@ -340,11 +341,9 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
         let mut cards = WorkspaceDefaultCards::new(self.pages);
         if let Some(slot) = &self.on_open_page {
             let slot = Rc::clone(slot);
-            cards = cards.on_open(Rc::new(
-                move |state: &mut S, page: &WorkspacePageEntry| {
-                    slot(state, &page.wapp_id, &page.page_id);
-                },
-            ));
+            cards = cards.on_open(Rc::new(move |state: &mut S, page: &WorkspacePageEntry| {
+                slot(state, &page.wapp_id, &page.page_id);
+            }));
         }
         if let Some(slot) = &self.on_open_extensions {
             cards = cards.on_open_extensions(Rc::clone(slot));
@@ -390,8 +389,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
         if let Some(surface) = &self.surface {
             shell = shell.surface(Rc::clone(surface));
         }
-        el()
-            .key(format!("workspace-shell-slot-{}", tab.key))
+        el().key(format!("workspace-shell-slot-{}", tab.key))
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -404,11 +402,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// `if (!loaded) void fetch()`. The host runs this once per mount
     /// (React's `[]` deps are its calling discipline); the refreshed loads
     /// afterwards ride the store's own `wapps:changed` seam.
-    pub fn initial_wapp_load(
-        wapps_loaded: bool,
-        fetch: &FetchWappsSlot<S>,
-        host: &mut S,
-    ) {
+    pub fn initial_wapp_load(wapps_loaded: bool, fetch: &FetchWappsSlot<S>, host: &mut S) {
         if wapps_loaded {
             return;
         }
@@ -463,10 +457,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     ) -> bool {
         // React: `const targetId = payload?.wappId; if (!targetId ||
         // !payload?.pageId) return;` — truthiness: empty strings fail too.
-        let (target_id, page_id) = match (
-            payload.wapp_id.as_deref(),
-            payload.page_id.as_deref(),
-        ) {
+        let (target_id, page_id) = match (payload.wapp_id.as_deref(), payload.page_id.as_deref()) {
             (Some(target_id), Some(page_id)) => (target_id, page_id),
             _ => return false,
         };

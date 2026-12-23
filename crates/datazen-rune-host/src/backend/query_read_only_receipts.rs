@@ -20,7 +20,9 @@ impl Receipts {
         if id.as_str().is_empty() || id.as_str().len() > MAX_ID_BYTES {
             return;
         }
-        let Ok(mut entries) = self.0.lock() else { return };
+        let Ok(mut entries) = self.0.lock() else {
+            return;
+        };
         entries.retain(|(_, seen)| now.saturating_duration_since(*seen) < TTL);
         if entries.len() < CAP && !entries.iter().any(|(seen, _)| seen == id) {
             entries.push((id.clone(), now));
@@ -32,7 +34,9 @@ impl Receipts {
     }
 
     fn take_at(&self, id: &ExecutionId, now: Instant) -> bool {
-        let Ok(mut entries) = self.0.lock() else { return false };
+        let Ok(mut entries) = self.0.lock() else {
+            return false;
+        };
         entries.retain(|(_, seen)| now.saturating_duration_since(*seen) < TTL);
         let Some(index) = entries.iter().position(|(seen, _)| seen == id) else {
             return false;

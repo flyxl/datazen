@@ -109,11 +109,23 @@ mod tests {
             }),
         };
         let mut runtime = LanguagePackRuntime::default();
-        assert_eq!(ensure_language_pack_messages("", &mut runtime, &deps), EnsureOutcome::Empty);
-        assert_eq!(ensure_language_pack_messages("en", &mut runtime, &deps), EnsureOutcome::Builtin);
-        assert_eq!(ensure_language_pack_messages("zh-CN", &mut runtime, &deps), EnsureOutcome::Builtin);
+        assert_eq!(
+            ensure_language_pack_messages("", &mut runtime, &deps),
+            EnsureOutcome::Empty
+        );
+        assert_eq!(
+            ensure_language_pack_messages("en", &mut runtime, &deps),
+            EnsureOutcome::Builtin
+        );
+        assert_eq!(
+            ensure_language_pack_messages("zh-CN", &mut runtime, &deps),
+            EnsureOutcome::Builtin
+        );
         runtime.registered.insert("ja".to_owned());
-        assert_eq!(ensure_language_pack_messages("ja", &mut runtime, &deps), EnsureOutcome::AlreadyRegistered);
+        assert_eq!(
+            ensure_language_pack_messages("ja", &mut runtime, &deps),
+            EnsureOutcome::AlreadyRegistered
+        );
         assert!(reads.borrow().is_empty());
     }
 
@@ -133,17 +145,27 @@ mod tests {
         assert_eq!(outcome, EnsureOutcome::Registered);
         assert!(runtime.registered.contains("ja"));
         assert!(!runtime.registered.contains("jp"));
-        assert_eq!(ensure_language_pack_messages("jp", &mut runtime, &deps(Ok(pack("ja")))), EnsureOutcome::Registered);
+        assert_eq!(
+            ensure_language_pack_messages("jp", &mut runtime, &deps(Ok(pack("ja")))),
+            EnsureOutcome::Registered
+        );
     }
 
     #[test]
     fn a_failed_read_is_swallowed_and_registers_nothing() {
         let mut runtime = LanguagePackRuntime::default();
-        let outcome = ensure_language_pack_messages("de", &mut runtime, &deps(Err("not installed".to_owned())));
+        let outcome = ensure_language_pack_messages(
+            "de",
+            &mut runtime,
+            &deps(Err("not installed".to_owned())),
+        );
         assert_eq!(outcome, EnsureOutcome::ReadFailed);
         assert!(runtime.registered.is_empty());
         assert!(runtime.registered_calls.is_empty());
-        assert_eq!(ensure_language_pack_messages("de", &mut runtime, &deps(Ok(pack("de")))), EnsureOutcome::Registered);
+        assert_eq!(
+            ensure_language_pack_messages("de", &mut runtime, &deps(Ok(pack("de")))),
+            EnsureOutcome::Registered
+        );
     }
 
     #[test]
@@ -165,7 +187,10 @@ mod tests {
         reset_language_pack_runtime_for_tests(&mut runtime);
         assert!(runtime.registered.is_empty());
         assert_eq!(runtime.registered_calls.len(), 1);
-        assert_eq!(ensure_language_pack_messages("ja", &mut runtime, &deps(Ok(pack("ja")))), EnsureOutcome::Registered);
+        assert_eq!(
+            ensure_language_pack_messages("ja", &mut runtime, &deps(Ok(pack("ja")))),
+            EnsureOutcome::Registered
+        );
     }
 
     #[test]

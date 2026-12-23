@@ -84,7 +84,9 @@ use crate::components::filter::{
     FilterConnectorToggle, FilterValue,
 };
 use crate::i18n::t;
-use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_DOWNLOAD, ICON_PLUS, ICON_TERMINAL};
+use crate::icons::{
+    ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_DOWNLOAD, ICON_PLUS, ICON_TERMINAL,
+};
 use crate::support::cell_types::{resolve_cell_type, CellType, CellTypeHints};
 use crate::table_data_filter_utils::{filter_draft_equals_applied, is_complete_filter};
 use crate::ui::banner::{Banner, BannerVariant};
@@ -151,12 +153,37 @@ pub const SHARED_FILTER_OPERATORS: &[&str] = &[
 fn operators_by_cell_type(cell_type: CellType) -> &'static [&'static str] {
     match cell_type {
         CellType::Text | CellType::Unknown => &[
-            "eq", "ne", "gt", "lt", "gte", "lte", "like", "contains", "notContains", "startsWith",
-            "endsWith", "in", "notIn", "isNull", "isNotNull", "isEmpty", "isNotEmpty",
+            "eq",
+            "ne",
+            "gt",
+            "lt",
+            "gte",
+            "lte",
+            "like",
+            "contains",
+            "notContains",
+            "startsWith",
+            "endsWith",
+            "in",
+            "notIn",
+            "isNull",
+            "isNotNull",
+            "isEmpty",
+            "isNotEmpty",
         ],
         CellType::Enum => &["eq", "ne", "in", "notIn", "isNull", "isNotNull"],
         CellType::Number | CellType::Date | CellType::Time | CellType::DateTime => &[
-            "eq", "ne", "gt", "lt", "gte", "lte", "between", "notIn", "in", "isNull", "isNotNull",
+            "eq",
+            "ne",
+            "gt",
+            "lt",
+            "gte",
+            "lte",
+            "between",
+            "notIn",
+            "in",
+            "isNull",
+            "isNotNull",
         ],
         CellType::Bool | CellType::Json | CellType::Bytes => &["eq", "ne", "isNull", "isNotNull"],
         CellType::Uuid => &["eq", "ne", "in", "notIn", "isNull", "isNotNull"],
@@ -315,10 +342,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
     }
 
     /// The state accessor, so the chip's edit action records the row.
-    pub fn host_mut(
-        mut self,
-        f: impl Fn(&mut S) -> &mut FilterEditorState + 'static,
-    ) -> Self {
+    pub fn host_mut(mut self, f: impl Fn(&mut S) -> &mut FilterEditorState + 'static) -> Self {
         self.host = Some(Rc::new(f));
         self
     }
@@ -382,27 +406,18 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         self
     }
 
-    pub fn on_open_change(
-        mut self,
-        f: impl Fn(&mut S, bool) + 'static,
-    ) -> Self {
+    pub fn on_open_change(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_logic_change(
-        mut self,
-        f: impl Fn(&mut S, FilterConnector) + 'static,
-    ) -> Self {
+    pub fn on_logic_change(mut self, f: impl Fn(&mut S, FilterConnector) + 'static) -> Self {
         self.on_logic_change = Some(Rc::new(f));
         self
     }
 
     /// React's `onChange(index, next)`.
-    pub fn on_change(
-        mut self,
-        f: impl Fn(&mut S, usize, FilterCondition) + 'static,
-    ) -> Self {
+    pub fn on_change(mut self, f: impl Fn(&mut S, usize, FilterCondition) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
         self
     }
@@ -427,42 +442,27 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         self
     }
 
-    pub fn on_mode_change(
-        mut self,
-        f: impl Fn(&mut S, FilterPanelMode) + 'static,
-    ) -> Self {
+    pub fn on_mode_change(mut self, f: impl Fn(&mut S, FilterPanelMode) + 'static) -> Self {
         self.on_mode_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_any_column_value_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_any_column_value_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_any_column_value_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_apply_any_column(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_apply_any_column(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_apply_any_column = Some(Rc::new(f));
         self
     }
 
-    pub fn on_raw_where_value_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_raw_where_value_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_raw_where_value_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_apply_raw_where(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_apply_raw_where(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_apply_raw_where = Some(Rc::new(f));
         self
     }
@@ -526,8 +526,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
     pub fn summary_text(&self) -> String {
         let applied_count = self.applied_filters.len();
         if self.raw_applied() && applied_count == 0 {
-            return t("filter.rawAppliedSummary")
-                .replacen("{predicate}", self.applied_raw_where.unwrap_or(""), 1);
+            return t("filter.rawAppliedSummary").replacen(
+                "{predicate}",
+                self.applied_raw_where.unwrap_or(""),
+                1,
+            );
         }
         if applied_count == 0 {
             return t("filter.noActive").to_string();
@@ -602,7 +605,9 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         root = root.child(self.header_row(dark));
         if self.open {
             root = root.child(match body {
-                Some(body) if self.mode_row_visible() => col().w_full().child(self.mode_row(dark)).child(body),
+                Some(body) if self.mode_row_visible() => {
+                    col().w_full().child(self.mode_row(dark)).child(body)
+                }
                 Some(body) => body,
                 None => self.open_body(dark),
             });
@@ -641,7 +646,12 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .px(4.0)
             .py(2.0)
             .radius(k.radius.sm)
-            .child(icon(chevron, 14.0).key("chevron").color(k.c.text_muted).a11y_hidden())
+            .child(
+                icon(chevron, 14.0)
+                    .key("chevron")
+                    .color(k.c.text_muted)
+                    .a11y_hidden(),
+            )
             .child(
                 text(t("filter.filter"))
                     .key("label")
@@ -653,8 +663,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             let badge_text = if self.raw_applied() {
                 t("filter.rawBadge").to_string()
             } else {
-                t("filter.activeCount")
-                    .replacen("{count}", &self.applied_filters.len().to_string(), 1)
+                t("filter.activeCount").replacen(
+                    "{count}",
+                    &self.applied_filters.len().to_string(),
+                    1,
+                )
             };
             toggle = toggle.child(
                 text(badge_text)
@@ -790,7 +803,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                     text(self.mode_label(mode))
                         .key("label")
                         .font(k.ty.small)
-                        .color(if selected { k.c.text_accent } else { k.c.text_faint }),
+                        .color(if selected {
+                            k.c.text_accent
+                        } else {
+                            k.c.text_faint
+                        }),
                 );
             if selected {
                 tab = tab.fill(k.alpha(k.c.bg_accent, 0.15));
@@ -828,15 +845,22 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         if let Some(banner) = error_banner("filter-error", self.apply_error, &k) {
             pane = pane.child(banner);
         }
-        let mut field = row().key("any-column-field").w_full().items_center().gap(6.0);
+        let mut field = row()
+            .key("any-column-field")
+            .w_full()
+            .items_center()
+            .gap(6.0);
         // The search field: React's `h-7 min-w-0 flex-1 rounded border
         // border-edge bg-surface px-2 text-xs`. The draft lives in the
         // host state's `any_column_edit` (a controlled input), so the
         // binding and the value read go through the state accessor.
-        let mut input = crate::ui::field::TextField::new("any-column-input", &self.state_or_default().any_column_edit)
-            .height(28.0)
-            .placeholder(t("filter.anyColumnPlaceholder"))
-            .grow();
+        let mut input = crate::ui::field::TextField::new(
+            "any-column-input",
+            &self.state_or_default().any_column_edit,
+        )
+        .height(28.0)
+        .placeholder(t("filter.anyColumnPlaceholder"))
+        .grow();
         if self.loading {
             input = input.disabled(true);
         }
@@ -848,12 +872,20 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 let loading = self.loading;
                 input = input.on_submit(move |s: &mut S, _| {
                     let value = submitting(s).any_column_edit.text.clone();
-                    if !loading && !value.trim().is_empty() { apply(s, value); }
+                    if !loading && !value.trim().is_empty() {
+                        apply(s, value);
+                    }
                 });
             }
         }
         field = field.child(input.build(dark));
-        let can_apply = !self.state_or_default().any_column_edit.text.trim().is_empty() && !self.loading;
+        let can_apply = !self
+            .state_or_default()
+            .any_column_edit
+            .text
+            .trim()
+            .is_empty()
+            && !self.loading;
         let on_apply_any_column = self.on_apply_any_column.clone();
         let apply_host = self.host.clone();
         let any_apply = on_apply_any_column.map(|on_apply| {
@@ -874,7 +906,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         ));
         pane = pane.child(field);
         let scope = t("filter.anyColumnScope")
-            .replacen("{searchable}", &self.any_column_searchable_count.to_string(), 1)
+            .replacen(
+                "{searchable}",
+                &self.any_column_searchable_count.to_string(),
+                1,
+            )
             .replacen("{skipped}", &self.any_column_skipped_count.to_string(), 1);
         pane = pane.child(
             text(scope)
@@ -897,11 +933,18 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         if let Some(banner) = error_banner("filter-error", self.apply_error, &k) {
             pane = pane.child(banner);
         }
-        let mut field = row().key("raw-where-field").w_full().items_center().gap(6.0);
-        let mut input = crate::ui::field::TextField::new("raw-where-input", &self.state_or_default().raw_where_edit)
-            .height(28.0)
-            .placeholder(t("filter.rawPlaceholder"))
-            .grow();
+        let mut field = row()
+            .key("raw-where-field")
+            .w_full()
+            .items_center()
+            .gap(6.0);
+        let mut input = crate::ui::field::TextField::new(
+            "raw-where-input",
+            &self.state_or_default().raw_where_edit,
+        )
+        .height(28.0)
+        .placeholder(t("filter.rawPlaceholder"))
+        .grow();
         if self.loading {
             input = input.disabled(true);
         }
@@ -914,13 +957,21 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                     let loading = self.loading;
                     input = input.on_submit(move |s: &mut S, _| {
                         let value = submitting(s).raw_where_edit.text.clone();
-                        if !loading && !value.trim().is_empty() { preview(s, value); }
+                        if !loading && !value.trim().is_empty() {
+                            preview(s, value);
+                        }
                     });
                 }
             }
         }
         field = field.child(input.build(dark));
-        let can_apply = !self.state_or_default().raw_where_edit.text.trim().is_empty() && !self.loading;
+        let can_apply = !self
+            .state_or_default()
+            .raw_where_edit
+            .text
+            .trim()
+            .is_empty()
+            && !self.loading;
         let on_apply_raw_where = self.on_apply_raw_where.clone();
         let apply_host = self.host.clone();
         let raw_apply = on_apply_raw_where.map(|on_apply| {
@@ -933,25 +984,41 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             }) as Rc<dyn Fn(&mut S)>
         });
         let apply = if self.raw_preview_only {
-            let button = small_ghost_button::<S>("raw-where-preview", None,
-                t("filter.previewSqlTitle"), !can_apply, raw_apply.clone())
-                .focusable(can_apply).focus_highlight(k.c.hover);
+            let button = small_ghost_button::<S>(
+                "raw-where-preview",
+                None,
+                t("filter.previewSqlTitle"),
+                !can_apply,
+                raw_apply.clone(),
+            )
+            .focusable(can_apply)
+            .focus_highlight(k.c.hover);
             if let Some(press) = raw_apply.filter(|_| can_apply) {
-                crate::ui::dialog::focused_enter(button, "raw-where-preview".into(), move |s, _| press(s))
+                crate::ui::dialog::focused_enter(button, "raw-where-preview".into(), move |s, _| {
+                    press(s)
+                })
             } else {
                 button
             }
         } else {
-            small_ghost_button("raw-where-apply", None, t("filter.apply"), !can_apply, raw_apply)
+            small_ghost_button(
+                "raw-where-apply",
+                None,
+                t("filter.apply"),
+                !can_apply,
+                raw_apply,
+            )
         };
         field = field.child(apply);
         pane = pane.child(field);
         let hint = if self.raw_preview_only {
             t("filter.rawPreviewOnly").to_string()
-        } else { match self.raw_where_context {
-            Some(context) => t("filter.rawQueryContext").replacen("{context}", context, 1),
-            None => t("filter.rawHint").to_string(),
-        }};
+        } else {
+            match self.raw_where_context {
+                Some(context) => t("filter.rawQueryContext").replacen("{context}", context, 1),
+                None => t("filter.rawHint").to_string(),
+            }
+        };
         pane = pane.child(
             text(hint)
                 .key("raw-where-hint")
@@ -1001,18 +1068,20 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             (FilterConnector::Or, "filter-logic-or"),
         ] {
             let selected = self.draft_logic == connector;
-            let mut toggle = row()
-                .key(key)
-                .role("button")
-                .label(connector.label())
-                .px(6.0)
-                .py(2.0)
-                .child(
-                    text(connector.label())
-                        .key("label")
-                        .font(k.ty.small)
-                        .color(if selected { k.c.text_accent } else { k.c.text_faint }),
-                );
+            let mut toggle =
+                row()
+                    .key(key)
+                    .role("button")
+                    .label(connector.label())
+                    .px(6.0)
+                    .py(2.0)
+                    .child(text(connector.label()).key("label").font(k.ty.small).color(
+                        if selected {
+                            k.c.text_accent
+                        } else {
+                            k.c.text_faint
+                        },
+                    ));
             if selected {
                 toggle = toggle.fill(k.alpha(k.c.bg_accent, 0.15));
             }
@@ -1033,8 +1102,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
         // The connector reset, only while some condition carries its own.
         if per_condition_logic {
-            let label = t("filter.connectorReset")
-                .replacen("{logic}", &self.draft_logic.label().to_uppercase(), 1);
+            let label = t("filter.connectorReset").replacen(
+                "{logic}",
+                &self.draft_logic.label().to_uppercase(),
+                1,
+            );
             row_el = row_el.child(small_text_button(
                 "filter-connector-reset",
                 &label,
@@ -1070,7 +1142,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             ));
         }
         if let Some(on_preview) = &self.on_preview_sql {
-            right = right.child(preview_sql_button(dark, self.loading, Rc::clone(on_preview)));
+            right = right.child(preview_sql_button(
+                dark,
+                self.loading,
+                Rc::clone(on_preview),
+            ));
         }
         right = right.child(small_ghost_button(
             "filter-collapse",
@@ -1096,18 +1172,18 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 on_apply(s);
             }) as Rc<dyn Fn(&mut S)>
         });
-        right = right.child(small_ghost_button(
-            "filter-apply",
-            None,
-            t("filter.apply"),
-            apply_disabled,
-            apply,
-        ))
-        .help(match incomplete {
-            Some(filter) => t("filter.errorIncomplete")
-                .replacen("{column}", &filter.column, 1),
-            None => String::new(),
-        });
+        right = right
+            .child(small_ghost_button(
+                "filter-apply",
+                None,
+                t("filter.apply"),
+                apply_disabled,
+                apply,
+            ))
+            .help(match incomplete {
+                Some(filter) => t("filter.errorIncomplete").replacen("{column}", &filter.column, 1),
+                None => String::new(),
+            });
         let _ = &self.state;
         row_el = row_el.child(right);
         row_el
@@ -1156,8 +1232,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             list = list.child(banner);
         }
         if let Some(incomplete) = self.incomplete() {
-            let message =
-                t("filter.errorIncomplete").replacen("{column}", &incomplete.column, 1);
+            let message = t("filter.errorIncomplete").replacen("{column}", &incomplete.column, 1);
             if let Some(banner) = error_banner("filter-incomplete-error", Some(&message), &k) {
                 list = list.child(banner);
             }
@@ -1191,7 +1266,9 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                         connector,
                     )
                     .explicit(filter.connector.is_some())
-                    .differs_from_global(filter.connector.is_some() && connector != self.draft_logic)
+                    .differs_from_global(
+                        filter.connector.is_some() && connector != self.draft_logic,
+                    )
                     .disabled(self.loading);
                     if let Some(on_connector) =
                         set_connector_callback(self.on_change.clone(), index, filter)
@@ -1204,11 +1281,9 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                     }
                     condition_row = condition_row.child(toggle.build(dark));
                 }
-                let mut chip = FilterConditionChip::new(
-                    format!("filter-chip-{index}"),
-                    filter.clone(),
-                )
-                .disabled(self.loading);
+                let mut chip =
+                    FilterConditionChip::new(format!("filter-chip-{index}"), filter.clone())
+                        .disabled(self.loading);
                 if let Some(on_edit) = chip_edit_callback(self.host.clone(), index) {
                     chip = chip.on_edit(move |s: &mut S| on_edit(s));
                 }
@@ -1276,15 +1351,32 @@ fn remove_callback<S: 'static>(
 
 /// Shared action for both the structured editor and the live SQLite contains editor.
 pub(crate) fn preview_sql_button<S: 'static>(
-    dark: bool, disabled: bool, on_press: Rc<dyn Fn(&mut S)>,
+    dark: bool,
+    disabled: bool,
+    on_press: Rc<dyn Fn(&mut S)>,
 ) -> El {
     let k = kit(dark);
-    let button = row().key("filter-preview-sql").role("button").label("SQL")
-        .help(t("filter.previewSqlHint")).h(24.0).px(8.0).gap(4.0).items_center()
-        .radius(k.radius.sm).focusable(!disabled).focus_highlight(k.c.hover)
-        .child(icon(&ICON_TERMINAL, 12.0).color(k.c.text_muted).a11y_hidden())
+    let button = row()
+        .key("filter-preview-sql")
+        .role("button")
+        .label("SQL")
+        .help(t("filter.previewSqlHint"))
+        .h(24.0)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .radius(k.radius.sm)
+        .focusable(!disabled)
+        .focus_highlight(k.c.hover)
+        .child(
+            icon(&ICON_TERMINAL, 12.0)
+                .color(k.c.text_muted)
+                .a11y_hidden(),
+        )
         .child(text("SQL").font(k.ty.text_xsmall).color(k.c.text_base));
-    if disabled { return button.disabled(true).layer_opacity(0.5); }
+    if disabled {
+        return button.disabled(true).layer_opacity(0.5);
+    }
     let pointer = on_press.clone();
     let button = button.on_press_tx(move |s: &mut S, tx| {
         tx.focus("filter-preview-sql", tx.by_keys() || tx.focus_visible());

@@ -54,11 +54,14 @@ fn sqlite_filters_and_range_are_bound_to_read_only_review() {
             let scope = catalog(
                 &service,
                 &registry,
-                TransferChoice { connection_id: config.id.clone(), table: Some("fixture".into()) },
+                TransferChoice { requested_scope: None, connection_id: config.id.clone(), table: Some("fixture".into()) },
                 false,
+                TransferSide::Source,
+                crate::live::live_sql_transfer::TargetScope::Fixed,
             ).await.unwrap();
             assert_eq!(scope.primary_keys, ["id"]);
             endpoints.push(TransferEndpoint {
+                explicit_scope: false,
                 connection_id: scope.choice.connection_id,
                 table: scope.choice.table.unwrap(),
                 identity: scope.identity,

@@ -76,6 +76,7 @@ export const LAYERS = Object.freeze([
   { id: 'server', path: 'crates/datazen-server', kind: 'rust' },
   // Shared Rune presentation layer; it must remain independent of hosts and core.
   { id: 'ui', path: 'crates/datazen-ui', kind: 'rust' },
+  { id: 'ui', path: 'crates/datazen-er-layout', kind: 'rust' },
   { id: 'ui-api', path: 'crates/datazen-ui-api', kind: 'rust' },
   { id: 'ui-runtime', path: 'vendor/rune/crates/*', kind: 'rust' },
   { id: 'ui-runtime', path: 'vendor/rune/themes/*', kind: 'rust' },

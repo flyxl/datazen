@@ -188,6 +188,10 @@ describe('Workflow Tab System (WORKFLOW-WINDOW)', () => {
   before(async () => {
     mainWindow = await browser.getWindowHandle();
     await browser.pause(2000);
+    const darkRendered = await browser.execute(() =>
+      document.documentElement.classList.contains('dark'),
+    );
+    expect(darkRendered).toBe(true);
     await seedTestWorkflow();
     await browser.pause(500);
   });
@@ -607,5 +611,98 @@ describe('Workflow Tab System (WORKFLOW-WINDOW)', () => {
     const visualTab = await $('[data-testid="workflow-mode-visual"]');
     await visualTab.click();
     await browser.pause(400);
+  });
+
+  it('WF-EDITOR-001: visual editor adds and removes a draft step without changing saved steps', async function () {
+    this.timeout(30000);
+    await openWorkflowEditor();
+
+    const getStepIds = () =>
+      browser.execute(() =>
+        Array.from(document.querySelectorAll<HTMLInputElement>('input[placeholder="step_id"]')).map(
+          (input) => input.value,
+        ),
+      );
+    expect(await getStepIds()).toEqual(['step_a', 'step_b']);
+
+    const added = await browser.execute(() => {
+      const button = Array.from(document.querySelectorAll('button')).find((candidate) =>
+        candidate.textContent?.includes('添加步骤'),
+      );
+      if (!button) return false;
+      button.click();
+      return true;
+    });
+    expect(added).toBe(true);
+    await browser.waitUntil(async () => (await getStepIds()).length === 3, {
+      timeout: 5000,
+      timeoutMsg: 'The visual editor did not add a workflow step',
+    });
+
+    const removed = await browser.execute(() => {
+      const inputs = Array.from(
+        document.querySelectorAll<HTMLInputElement>('input[placeholder="step_id"]'),
+      );
+      const card = inputs.at(-1)?.closest('div.rounded-lg.border');
+      const button = card?.querySelector('button:has(svg.lucide-trash-2)');
+      if (!(button instanceof HTMLButtonElement)) return false;
+      button.click();
+      return true;
+    });
+    expect(removed).toBe(true);
+    await browser.waitUntil(async () => (await getStepIds()).length === 2, {
+      timeout: 5000,
+      timeoutMsg: 'The visual editor did not remove the draft step',
+    });
+    expect(await getStepIds()).toEqual(['step_a', 'step_b']);
+
+    const canceled = await browser.execute(() => {
+      const button = Array.from(document.querySelectorAll('button')).find(
+        (candidate) => candidate.textContent?.trim() === '取消',
+      );
+      if (!button) return false;
+      button.click();
+      return true;
+    });
+    expect(canceled).toBe(true);
+    const saved = await invokeBackend<{
+      steps: { id: string }[];
+    }>('workflow_get', { workflowId: TEST_WORKFLOW_ID });
+    expect(saved.steps.map((step) => step.id)).toEqual(['step_a', 'step_b']);
+  });
+
+  it('WF-EDITOR-002: result order toggle reverses the workflow step tabs', async function () {
+    this.timeout(45000);
+    await openWorkflowWorkspace(mainWindow);
+    await selectWorkflow();
+    await executeAndWait();
+
+    const getResultSteps = () =>
+      browser.execute(() =>
+        Array.from(document.querySelectorAll('button'))
+          .map((button) => button.textContent?.trim() ?? '')
+          .map((label) =>
+            label.includes('step_a') ? 'step_a' : label.includes('step_b') ? 'step_b' : null,
+          )
+          .filter((label): label is 'step_a' | 'step_b' => label !== null),
+      );
+    const before = await getResultSteps();
+    expect([...before].sort()).toEqual(['step_a', 'step_b']);
+
+    await $('[data-testid="workflow-step-order-toggle"]').click();
+    await browser.waitUntil(
+      async () => {
+        const after = await getResultSteps();
+        return (
+          after.length === before.length &&
+          after.every((step, index) => step === before[before.length - index - 1])
+        );
+      },
+      {
+        timeout: 5000,
+        timeoutMsg: 'The result step order did not reverse after toggling',
+      },
+    );
+    expect(await getResultSteps()).toEqual([...before].reverse());
   });
 });

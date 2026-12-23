@@ -87,11 +87,7 @@ impl Toolbar {
     }
 }
 
-pub(super) fn controls(
-    state: &AppState,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> (Vec<El>, Option<El>) {
+pub(super) fn controls(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (Vec<El>, Option<El>) {
     let Some(owner) =
         Owner::current(state).filter(|_| state.desktop.supports_native_table_toolbar())
     else {
@@ -99,13 +95,19 @@ pub(super) fn controls(
     };
     let saved = saved::mount(state, &owner, dark, layer);
     let smart = smart::mount(state, &owner, dark);
-    let narrow = rune::memo::layout_size("grid-filter")
-        .is_some_and(|[width, _]| width < 490.0);
-    if narrow && state.grid.toolbar.owner.as_ref() == Some(&owner)
-        && state.grid.toolbar.smart.expanded() {
+    let narrow = rune::memo::layout_size("grid-filter").is_some_and(|[width, _]| width < 490.0);
+    if narrow
+        && state.grid.toolbar.owner.as_ref() == Some(&owner)
+        && state.grid.toolbar.smart.expanded()
+    {
         let k = crate::ui::kit::kit(dark);
-        let composer = rune::row().w_full().min_w(0.0).px(8.0).py(2.0)
-            .fill(k.c.surface_base).child(smart);
+        let composer = rune::row()
+            .w_full()
+            .min_w(0.0)
+            .px(8.0)
+            .py(2.0)
+            .fill(k.c.surface_base)
+            .child(smart);
         (vec![saved], Some(composer))
     } else {
         (vec![saved, smart], None)
@@ -122,6 +124,8 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let Some(owner) = next else { return false; };
+    let Some(owner) = next else {
+        return false;
+    };
     saved::poll(state, &owner, tx) | smart::poll(state, &owner, tx)
 }

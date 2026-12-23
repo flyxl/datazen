@@ -161,13 +161,11 @@ use rune::{col, icon, row, text, Color, El, ScrollSpec, TextEdit, TextStyle, Tx}
 use rune_kit::{popover, scrim, Button, ButtonVariant, ControlSize, Kit, Placement};
 
 use crate::i18n::t;
-use crate::icons::{
-    ICON_ALERT_TRIANGLE, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS,
-    ICON_HARD_DRIVE,
-};
-use crate::ui::dialog::Dialog;
+use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_HARD_DRIVE};
+use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, primary_kit};
+use crate::ui::theme::colors;
 use crate::ui::toggle::Checkbox;
 
 use super::backup_db_meta::db_supports_backup;
@@ -234,7 +232,7 @@ impl BackupWindowEdits {
 
 /// The restore confirm dialog's content, as `useConfirmDialog`
 /// hands it to `ConfirmDialog` (`kind: 'warning'`, default labels).
-/// `epoch` is the [`Dialog::open_epoch`] generation: the host bumps
+/// `epoch` is the [`ConfirmDialog::open_epoch`] generation: the host bumps
 /// it every time the dialog opens, so a reopened dialog starts at
 /// the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,6 +240,7 @@ pub struct RestoreConfirm {
     pub title: String,
     pub message: String,
     pub epoch: u64,
+    pub overwrite: bool,
 }
 
 // T063 moved the driver-meta table and the tone-fill projection to
@@ -285,15 +284,16 @@ pub struct BackupWindow<'a, S: 'static> {
     on_close_dropdown: Option<Rc<dyn Fn(&mut S)>>,
     on_toggle_compress: Option<Rc<dyn Fn(&mut S)>>,
     on_start_backup: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_start_restore: Option<Rc<dyn Fn(&mut S)>>,
+    on_start_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_copy_log: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     /// React `copied` on the log's copy button. Default `false`.
     log_copied: bool,
     /// React `shouldAutoScroll`, rendered as the log's `stick_bottom`.
     /// Default `true`.
     log_auto_scroll: bool,
-    on_confirm_restore: Option<Rc<dyn Fn(&mut S)>>,
-    on_cancel_restore: Option<Rc<dyn Fn(&mut S)>>,
+    on_confirm_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+    on_cancel_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+    on_toggle_restore_overwrite: Option<Rc<dyn Fn(&mut S, u64)>>,
     on_file_name_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
     on_search_conn_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
     on_search_db_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
@@ -336,6 +336,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             log_auto_scroll: true,
             on_confirm_restore: None,
             on_cancel_restore: None,
+            on_toggle_restore_overwrite: None,
             on_file_name_edit: None,
             on_search_conn_edit: None,
             on_search_db_edit: None,
@@ -352,10 +353,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// React `handleSelectConnection`: the host runs
     /// `begin_select_connection`, connects, and feeds the session
     /// back (see the module docs for the `default_database` rule).
-    pub fn on_select_connection(
-        mut self,
-        f: impl Fn(&mut S, BackupConnection) + 'static,
-    ) -> Self {
+    pub fn on_select_connection(mut self, f: impl Fn(&mut S, BackupConnection) + 'static) -> Self {
         self.on_select_connection = Some(Rc::new(f));
         self
     }
@@ -408,6 +406,11 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// React `handleRestore`: the start button's press in restore
     /// mode (see [`super::backup_run`]).
     pub fn on_start_restore(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_start_restore = Some(Rc::new(move |state, _| f(state)));
+        self
+    }
+
+    pub fn on_start_restore_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_start_restore = Some(Rc::new(f));
         self
     }
@@ -436,14 +439,28 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// The restore confirm dialog's confirm button: the host
     /// resumes the restore with the `overwrite` option.
     pub fn on_confirm_restore(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_confirm_restore = Some(Rc::new(move |state, _| f(state)));
+        self
+    }
+
+    pub fn on_confirm_restore_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_confirm_restore = Some(Rc::new(f));
         self
     }
 
     /// The restore confirm dialog's cancel / close / Escape: the
     /// host aborts the restore before executing.
-    pub fn on_cancel_restore(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_cancel_restore(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_cancel_restore_tx(move |state, _| f(state))
+    }
+
+    pub fn on_cancel_restore_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_cancel_restore = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_toggle_restore_overwrite(mut self, f: impl Fn(&mut S, u64) + 'static) -> Self {
+        self.on_toggle_restore_overwrite = Some(Rc::new(f));
         self
     }
 
@@ -496,8 +513,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let k = kit(dark);
         let vm = self.view_vm();
         let mut layer: Vec<El> = Vec::new();
-        let mut root = col().key("backup-window").w_full().h_full().min_h(0.0);
-        root = root.child(self.chrome(&vm, k));
+        let mut root = col()
+            .key("backup-window")
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .fill(k.c.page);
+        root = root.child(self.chrome(&vm));
         if !vm.is_restore {
             root = root.child(self.file_name_row(k));
         }
@@ -527,7 +549,8 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
 
     /// React `<WindowChromeSlot title={…} />`: the 40pt title band
     /// (the main app's L3 titlebar shape), with the slot's title.
-    fn chrome(&self, vm: &BackupWindowVm, k: &Kit) -> El {
+    fn chrome(&self, vm: &BackupWindowVm) -> El {
+        let c = colors(self.dark);
         let title = if vm.is_restore {
             t("common.restoreDatabase")
         } else {
@@ -538,15 +561,16 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .window_drag()
             .w_full()
             .h(40.0)
-            .center_y()
-            .px(12.0)
+            .center()
+            .px(80.0)
+            .fill(c.titlebar)
             .child(
                 text(title.to_owned())
                     .key("backup-window-title")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base)
-                    .grow(1.0)
+                    .font(TextStyle::new(12.0, 500.0).lh(18.0))
+                    .color(c.titlebar_fg)
                     .min_w(0.0)
+                    .shrink()
                     .truncate(),
             )
     }
@@ -556,7 +580,10 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     fn file_name_row(&self, k: &Kit) -> El {
         let mut field = TextField::new("backup-file-name", &self.edits.file_name)
             .height(28.0)
-            .width(192.0);
+            .width(192.0)
+            .label(t("backup.fileName"))
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_base);
         if let Some(edit) = &self.on_file_name_edit {
             let edit = edit.clone();
             field = field.on_edit(move |s: &mut S| edit(s));
@@ -588,6 +615,8 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     fn connections_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut search = TextField::new("backup-search-connection", &self.edits.search_conn)
             .height(28.0)
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_base)
             .placeholder(t("backup.searchConnection").to_owned());
         if let Some(edit) = &self.on_search_conn_edit {
             let edit = edit.clone();
@@ -741,6 +770,8 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     fn databases_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut search = TextField::new("backup-search-database", &self.edits.search_db)
             .height(28.0)
+            .fill(k.c.bg_base)
+            .border(1.0, k.c.border_base)
             .placeholder(t("backup.searchDatabase").to_owned());
         if let Some(edit) = &self.on_search_db_edit {
             let edit = edit.clone();
@@ -878,7 +909,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             column = column.child(self.status_block(vm, k));
         }
         column = column.child(self.progress_log_area(vm, k));
-        column = column.child(self.start_button(vm, k));
+        column = column.child(self.start_button(vm));
         column
     }
 
@@ -1015,10 +1046,17 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .mb(16.0)
     }
 
-    /// The status block: the status line (fixed 20pt, truncated)
-    /// and, while a run is backing or a progress payload is set,
-    /// the progress bar under it.
+    /// Keep the running indicator compact and show the full restore result.
     fn status_block(&self, vm: &BackupWindowVm, k: &Kit) -> El {
+        let message = text(vm.status_message.clone())
+            .key("backup-status-text")
+            .font(k.ty.text_xsmall.lh(20.0))
+            .color(k.c.text_muted);
+        let message = if vm.is_restore && !vm.backing {
+            message.w_full().min_w(0.0).wrap_anywhere()
+        } else {
+            message.truncate()
+        };
         let mut block = col()
             .key("backup-status")
             .w_full()
@@ -1028,13 +1066,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .radius(6.0)
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_base)
-            .child(
-                text(vm.status_message.clone())
-                    .key("backup-status-text")
-                    .font(k.ty.text_xsmall.lh(20.0))
-                    .color(k.c.text_muted)
-                    .truncate(),
-            );
+            .child(message);
         if vm.backing || vm.progress.is_some() {
             block = block.child(self.progress_bar(vm, k));
         }
@@ -1085,7 +1117,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// The start button: disabled exactly when `!can_start()`, and
     /// labelled for the run state (in-progress / start, backup /
     /// restore).
-    fn start_button(&self, vm: &BackupWindowVm, k: &Kit) -> El {
+    fn start_button(&self, vm: &BackupWindowVm) -> El {
         let label = if vm.backing {
             if vm.is_restore {
                 t("backup.restoring")
@@ -1097,33 +1129,26 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         } else {
             t("backup.startBackup")
         };
-        let key = if vm.is_restore {
-            "backup-start-restore"
+        let (key, start) = if vm.is_restore {
+            ("backup-start-restore", &self.on_start_restore)
         } else {
-            "backup-start-backup"
+            ("backup-start-backup", &self.on_start_backup)
         };
-        let button = if vm.is_restore {
-            let start = self
-                .on_start_restore
-                .clone()
-                .unwrap_or_else(no_op_unit::<S>);
-            Button::new(label)
-                .variant(ButtonVariant::Submit)
-                .disabled(!vm.can_start())
-                .on_press(move |s: &mut S| start(s))
-                .build(k)
-        } else {
-            let start = self
-                .on_start_backup
-                .clone()
-                .unwrap_or_else(no_op_unit_tx::<S>);
-            Button::new(label)
-                .variant(ButtonVariant::Submit)
-                .disabled(!vm.can_start())
-                .on_press_tx(move |s: &mut S, tx: &mut Tx| start(s, tx))
-                .build(k)
+        let start = start.clone().unwrap_or_else(no_op_unit_tx::<S>);
+        let start_for_pointer = start.clone();
+        let enabled = vm.can_start();
+        let mut button = Button::new(label)
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::ExtraLarge)
+            .disabled(!enabled)
+            .on_press_tx(move |s: &mut S, tx| start_for_pointer(s, tx))
+            .build(&primary_kit(self.dark))
+            .key(key)
+            .min_w(120.0);
+        if enabled {
+            button =
+                crate::ui::dialog::focused_enter(button, key.into(), move |s, tx| start(s, tx));
         }
-        .key(key);
         row()
             .key("backup-start-row")
             .w_full()
@@ -1131,10 +1156,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .child(button)
     }
 
-    /// The restore confirm dialog (`useConfirmDialog`'s element, in
-    /// the layer): the warning title + message, a ghost cancel and a
-    /// danger confirm (`kind: 'warning'`), Escape / close / scrim
-    /// cancelling. Mounts nothing when no confirm is pending.
     fn restore_confirm_dialog(&self, k: &Kit, layer: &mut Vec<El>) {
         let Some(confirm) = &self.restore_confirm else {
             return;
@@ -1142,46 +1163,30 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let cancel = self
             .on_cancel_restore
             .clone()
-            .unwrap_or_else(no_op_unit::<S>);
+            .unwrap_or_else(no_op_unit_tx::<S>);
         let ok = self
             .on_confirm_restore
             .clone()
-            .unwrap_or_else(no_op_unit::<S>);
-        let cancel_for_button = cancel.clone();
-        let cancel_button = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .on_press(move |s: &mut S| cancel_for_button(s))
-            .build(k)
-            .key("confirm-dialog-cancel");
-        let ok_button = Button::new(t("common.confirm"))
-            .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Small)
-            .on_press(move |s: &mut S| ok(s))
-            .build(k)
-            .key("confirm-dialog-ok");
-        Dialog::new("backup-restore-confirm", confirm.title.clone())
-            .open(true)
+            .unwrap_or_else(no_op_unit_tx::<S>);
+        let overwrite = self.on_toggle_restore_overwrite.as_ref().map(|toggle| {
+            let toggle = toggle.clone();
+            let epoch = confirm.epoch;
+            Checkbox::new("backup-restore-overwrite", confirm.overwrite)
+                .label(t("backup.restoreOverwriteOption"))
+                .on_toggle(move |state: &mut S| toggle(state, epoch))
+                .build(k)
+        });
+        ConfirmDialog::new("backup-restore-confirm", &confirm.title, &confirm.message)
+            .desktop_layout()
             .open_epoch(confirm.epoch)
-            .fit()
-            .width(512.0)
-            .child(
-                row()
-                    .key("backup-restore-confirm-body")
-                    .w_full()
-                    .gap(12.0)
-                    .child(icon(&ICON_ALERT_TRIANGLE, 20.0).color(k.c.warning.fg))
-                    .child(
-                        text(confirm.message.clone())
-                            .font(k.ty.body)
-                            .color(k.c.text_muted)
-                            .grow(1.0)
-                            .min_w(0.0),
-                    ),
-            )
-            .footer(cancel_button)
-            .footer(ok_button)
-            .on_close(move |s: &mut S| cancel(s))
-            .build(k, layer);
+            .kind(if confirm.overwrite {
+                ConfirmKind::Warning
+            } else {
+                ConfirmKind::Info
+            })
+            .extra_content(overwrite)
+            .on_confirm_tx(move |s: &mut S, tx| ok(s, tx))
+            .on_cancel_tx(move |s: &mut S, tx| cancel(s, tx))
+            .build(self.dark, layer);
     }
 }

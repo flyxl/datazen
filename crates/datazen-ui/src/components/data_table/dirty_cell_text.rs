@@ -53,11 +53,7 @@ pub const CURRENT_TIMESTAMP_EXPRESSION: &str = "currentTimestamp";
 
 /// `dirtyCellTooltip`: the tooltip of a dirty cell — the original value and
 /// the value it becomes. `expression` rewrites the "to" side only.
-pub fn dirty_cell_tooltip(
-    original: &Value,
-    next: &Value,
-    expression: Option<&str>,
-) -> String {
+pub fn dirty_cell_tooltip(original: &Value, next: &Value, expression: Option<&str>) -> String {
     let to = match expression {
         Some(CURRENT_TIMESTAMP_EXPRESSION) => format_dirty_expression(),
         _ => format_dirty_value(next),
@@ -69,11 +65,7 @@ pub fn dirty_cell_tooltip(
 /// tooltip in words. The `{original}`/`{next}` placeholders the zh-CN pack
 /// carries are formatted here, the caller-facing convention `i18n.rs`
 /// documents.
-pub fn dirty_cell_aria_label(
-    original: &Value,
-    next: &Value,
-    expression: Option<&str>,
-) -> String {
+pub fn dirty_cell_aria_label(original: &Value, next: &Value, expression: Option<&str>) -> String {
     let to = match expression {
         Some(CURRENT_TIMESTAMP_EXPRESSION) => format_dirty_expression(),
         _ => format_dirty_value(next),

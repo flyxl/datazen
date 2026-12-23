@@ -48,8 +48,8 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, tok, El, TextStyle};
 use rune::tok::Family;
+use rune::{col, row, text, tok, El, TextStyle};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -203,7 +203,10 @@ pub struct ThemePreference {
 impl Default for ThemePreference {
     /// `DEFAULT_THEME_PREFERENCE`: dark, builtin.
     fn default() -> Self {
-        Self { mode: ThemeMode::Dark, pack_id: None }
+        Self {
+            mode: ThemeMode::Dark,
+            pack_id: None,
+        }
     }
 }
 
@@ -213,6 +216,7 @@ impl Default for ThemePreference {
 pub struct AppearanceWappTheme {
     pub id: String,
     pub name: String,
+    pub modes: Vec<String>,
 }
 
 /// One wapp row (the fields the theme options read).
@@ -259,7 +263,11 @@ pub enum PackChoice {
 /// `None` when the pick equals the active pack (the sentinel while
 /// builtin included) — nothing to apply.
 pub fn resolve_pack_choice(value: &str, active: &ThemePreference) -> Option<PackChoice> {
-    let pack_id: Option<&str> = if value == BUILTIN_PACK_VALUE { None } else { Some(value) };
+    let pack_id: Option<&str> = if value == BUILTIN_PACK_VALUE {
+        None
+    } else {
+        Some(value)
+    };
     if pack_id == active.pack_id.as_deref() {
         return None;
     }
@@ -353,7 +361,9 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         let theme_options = collect_theme_options(self.wapps);
         let active_pack_id = self.theme.pack_id.as_deref();
         let active_plugin_theme_missing = parse_wapp_theme_pack_id(active_pack_id).is_some()
-            && !theme_options.iter().any(|option| Some(option.pack_id.as_str()) == active_pack_id);
+            && !theme_options
+                .iter()
+                .any(|option| Some(option.pack_id.as_str()) == active_pack_id);
 
         let heading_label = t("settings.appearance");
         let heading_help = if self.show_theme_packs {
@@ -364,27 +374,36 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         // This heading previously displayed the shared hint's glyph with its
         // open flag permanently false. Use real native help here, retaining
         // the mark and layout, and describe what this host actually offers.
-        let heading = section_title(k, layer, format!("{key}-title"), heading_label, None)
-            .child(row().key(format!("{key}-title-hint-tooltip-trigger")).child(
-                row()
-                    .key(format!("{key}-title-hint-mark"))
-                    .size(16.0, 16.0)
-                    .center()
-                    .radius(8.0)
-                    .border(1.0, k.c.border_base)
-                    .label(heading_label)
-                    .description(heading_help)
-                    .help(heading_help)
-                    .help_above()
-                    .child(text("?").font(tok::type_::LABEL).color(k.c.text_faint)),
-            ));
+        let heading = section_title(k, layer, format!("{key}-title"), heading_label, None).child(
+            row()
+                .key(format!("{key}-title-hint-tooltip-trigger"))
+                .child(
+                    row()
+                        .key(format!("{key}-title-hint-mark"))
+                        .size(16.0, 16.0)
+                        .center()
+                        .radius(8.0)
+                        .border(1.0, k.c.border_base)
+                        .label(heading_label)
+                        .description(heading_help)
+                        .help(heading_help)
+                        .help_above()
+                        .child(text("?").font(tok::type_::LABEL).color(k.c.text_faint)),
+                ),
+        );
         let mut section = col().key(key.to_owned()).w_full().gap(16.0).child(heading);
 
         // -- The color scheme row --
-        let scheme_labels: Vec<String> =
-            self.modes.iter().map(|mode| t(mode.label_key()).to_owned()).collect();
-        let scheme_values: Vec<String> =
-            self.modes.iter().map(|mode| mode.as_str().to_owned()).collect();
+        let scheme_labels: Vec<String> = self
+            .modes
+            .iter()
+            .map(|mode| t(mode.label_key()).to_owned())
+            .collect();
+        let scheme_values: Vec<String> = self
+            .modes
+            .iter()
+            .map(|mode| mode.as_str().to_owned())
+            .collect();
         let mode_label = t(self.theme.mode.label_key()).to_owned();
         let mut scheme_select = Select::new(SCHEME_SELECT, &scheme_labels)
             .values(&scheme_values)
@@ -396,7 +415,11 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             let close_open = Rc::clone(set_open);
             scheme_select = scheme_select
                 .on_toggle(move |state: &mut S| {
-                    let next = if open_flag(&open_slot, state) == Some(0) { None } else { Some(0) };
+                    let next = if open_flag(&open_slot, state) == Some(0) {
+                        None
+                    } else {
+                        Some(0)
+                    };
                     toggle_open(state, next);
                 })
                 .on_close(move |state: &mut S| close_open(state, None));
@@ -406,8 +429,7 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             let modes = self.modes.to_vec();
             scheme_select =
                 scheme_select.on_choose(move |state: &mut S, value: &str, _tx: &mut rune::Tx| {
-                    if let Some(mode) = modes.iter().find(|mode| mode.as_str() == value)
-                    {
+                    if let Some(mode) = modes.iter().find(|mode| mode.as_str() == value) {
                         on_mode(state, *mode);
                     }
                     // The React Select closes its listbox on a choose.
@@ -429,7 +451,8 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 // The React button opens on Return. Rune handles Space and
                 // arrows through the kit; leave the opened listbox in charge.
                 scheme_control = scheme_control.on_key(move |state: &mut S, event, tx| {
-                    if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
+                    if event.key != rune::Key::Enter
+                        || event.mods != rune::Mods::default()
                         || tx.focused() != Some(SCHEME_TRIGGER)
                     {
                         return false;
@@ -460,10 +483,15 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             // label, or the active option's label.
             let current_pack_label = active_pack_id
                 .and_then(|id| {
-                    theme_options.iter().find(|option| option.pack_id == id).map(|option| option.label.clone())
+                    theme_options
+                        .iter()
+                        .find(|option| option.pack_id == id)
+                        .map(|option| option.label.clone())
                 })
                 .unwrap_or_else(|| t("settings.theme.packDefault").to_owned());
-            let pack_hint = theme_options.is_empty().then(|| t("settings.appearance.emptyHint"));
+            let pack_hint = theme_options
+                .is_empty()
+                .then(|| t("settings.appearance.emptyHint"));
             let mut pack_select = Select::new("appearance-theme-select", &pack_labels)
                 .values(&pack_values)
                 .current(Some(&current_pack_label))
@@ -474,7 +502,11 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 let close_open = Rc::clone(set_open);
                 pack_select = pack_select
                     .on_toggle(move |state: &mut S| {
-                        let next = if open_flag(&open_slot, state) == Some(1) { None } else { Some(1) };
+                        let next = if open_flag(&open_slot, state) == Some(1) {
+                            None
+                        } else {
+                            Some(1)
+                        };
                         toggle_open(state, next);
                     })
                     .on_close(move |state: &mut S| close_open(state, None));
@@ -526,7 +558,11 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 .radius(FIELD_RADIUS)
                 .fill(k.c.bg_base)
                 .border(1.0, k.c.border_base)
-                .child(text(t("settings.theme.packDefault")).font(FIELD_TEXT).color(k.c.text_base));
+                .child(
+                    text(t("settings.theme.packDefault"))
+                        .font(FIELD_TEXT)
+                        .color(k.c.text_base),
+                );
             section = section.child(setting_row(
                 &k,
                 layer,
@@ -541,14 +577,22 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         if let Some(error) = self.error {
             // The section uses gap-4 for its fields, but React's error is mt-3.
             // Let filesystem diagnostics wrap instead of clipping a fixed row.
-            section = section.child(col().key("settings-error").role("alert").w_full().mt(-4.0)
-                .child(text(t("settings.appearance.applyError").replace("{error}", error))
-                    .key("appearance-error")
+            section = section.child(
+                col()
+                    .key("settings-error")
+                    .role("alert")
                     .w_full()
-                    .wrap()
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.danger.fg)
-                    .selectable(true)));
+                    .mt(-4.0)
+                    .child(
+                        text(t("settings.appearance.applyError").replace("{error}", error))
+                            .key("appearance-error")
+                            .w_full()
+                            .wrap()
+                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                            .color(k.c.danger.fg)
+                            .selectable(true),
+                    ),
+            );
         }
 
         // The section's 16pt gap plus this 16pt wrapper implements mt-8.
@@ -584,25 +628,23 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                     .child(text("?").font(MORE_HELP_TEXT).color(k.c.text_faint))
                     .a11y_hidden(),
             );
-        section.child(col().pt(16.0).child(
-            col()
-                .key(format!("{key}-more"))
-                .w_full()
-                .pt(17.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
-                .child(more),
-        ))
+        section.child(
+            col().pt(16.0).child(
+                col()
+                    .key(format!("{key}-more"))
+                    .w_full()
+                    .pt(17.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+                    .child(more),
+            ),
+        )
     }
 }
 
 /// Read the open flag through the optional slot (closed without one).
-fn open_flag<S: 'static>(
-    slot: &Option<Rc<dyn Fn(&S) -> Option<usize>>>,
-    s: &S,
-) -> Option<usize> {
+fn open_flag<S: 'static>(slot: &Option<Rc<dyn Fn(&S) -> Option<usize>>>, s: &S) -> Option<usize> {
     slot.as_ref().and_then(|open| open(s))
 }
-
 
 #[cfg(test)]
 mod appearance_field_tests {
@@ -617,7 +659,10 @@ mod appearance_field_tests {
             assert!(field.elevation.input().is_empty());
             assert!(!shared.elevation.input().is_empty());
             assert!(!shared.elevation.button_neutral.is_empty());
-            assert_eq!(field.elevation.floating.len(), shared.elevation.floating.len());
+            assert_eq!(
+                field.elevation.floating.len(),
+                shared.elevation.floating.len()
+            );
             assert_eq!(field.c.border_focus, shared.c.border_focus);
             assert_eq!(field.c.border_base, shared.c.border_base);
         }

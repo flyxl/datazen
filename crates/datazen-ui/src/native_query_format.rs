@@ -10,7 +10,10 @@ use rune::{Chord, KeyEvent, Tx};
 
 use crate::{
     query_editor_tabs::QueryEditorViewport,
-    sql_editor::{QUERY_EDITOR, format_draft::{FormatDraftSnapshot, FormatSourceError}, reveal_query_byte},
+    sql_editor::{
+        format_draft::{FormatDraftSnapshot, FormatSourceError},
+        reveal_query_byte, QUERY_EDITOR,
+    },
     state_def::AppState,
 };
 
@@ -35,13 +38,17 @@ struct Pending {
 }
 
 impl AppState {
-    fn native_format_target(&self, context: &NativeSqlFormatContext) -> Option<NativeQueryDatabase> {
+    fn native_format_target(
+        &self,
+        context: &NativeSqlFormatContext,
+    ) -> Option<NativeQueryDatabase> {
         let id = self.snippet_edit_owner()?;
         if self.connect_loading.is_some()
             || self.sql.goto_lease.is_some()
             || self.query_snippet_menu_owner().is_some()
             || !self.query_editor_matches_connection()
-            || self.desktop_connection.as_deref() != Some(context.default_target.connection_id.as_str())
+            || self.desktop_connection.as_deref()
+                != Some(context.default_target.connection_id.as_str())
             || self.navigator_value_search_session_generation != Some(context.session_generation)
         {
             return None;
@@ -79,23 +86,37 @@ impl AppState {
     }
 
     pub(crate) fn format_query_shortcut(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(context) = self.matching_format_shortcut(ev, tx) else { return false };
+        let Some(context) = self.matching_format_shortcut(ev, tx) else {
+            return false;
+        };
         tx.key_repeat() || self.begin_query_format(context, tx, false)
     }
 
     /// An explicit Format binding owns the chord in this editor even if
     /// the current draft needs no formatting. Never close it as a fallback.
     pub(crate) fn format_before_tab_close(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(context) = self.matching_format_shortcut(ev, tx) else { return false };
+        let Some(context) = self.matching_format_shortcut(ev, tx) else {
+            return false;
+        };
         if !tx.key_repeat() {
             self.begin_query_format(context, tx, false);
         }
         true
     }
 
-    fn begin_query_format(&mut self, context: NativeSqlFormatContext, tx: &mut Tx, toolbar: bool) -> bool {
-        let Some(target) = self.native_format_target(&context) else { return false };
-        let Some(owner) = self.query_editor_viewport().filter(|o| o.owns_current_query(self)) else {
+    fn begin_query_format(
+        &mut self,
+        context: NativeSqlFormatContext,
+        tx: &mut Tx,
+        toolbar: bool,
+    ) -> bool {
+        let Some(target) = self.native_format_target(&context) else {
+            return false;
+        };
+        let Some(owner) = self
+            .query_editor_viewport()
+            .filter(|o| o.owns_current_query(self))
+        else {
             return false;
         };
         if toolbar {
@@ -165,7 +186,10 @@ impl AppState {
 
     fn format_is_current(&self, pending: &Pending, tx: &Tx) -> bool {
         self.owns_query_document_shortcut(tx)
-            && self.tabs.selected().is_some_and(|tab| tab.kind == TabKind::Query)
+            && self
+                .tabs
+                .selected()
+                .is_some_and(|tab| tab.kind == TabKind::Query)
             && pending.owner.owns_current_query(self)
             && self.query_generation == pending.query_generation
             && self.sql.owns_native_format(&pending.draft)
@@ -177,7 +201,9 @@ impl AppState {
         if let Some(pending) = self.native_query_format.pending.as_mut() {
             // Poll may run on the toolbar press before Rune commits the requested
             // field focus. Leave the reply queued until the next ownership check.
-            if std::mem::take(&mut pending.awaiting_toolbar_focus) && tx.focused() == Some("sql-format") {
+            if std::mem::take(&mut pending.awaiting_toolbar_focus)
+                && tx.focused() == Some("sql-format")
+            {
                 tx.wake_after(POLL_EVERY);
                 return false;
             }
@@ -194,13 +220,20 @@ impl AppState {
         // by cancellation, without blocking the frame or consuming another
         // feature's deliveries.
         for _ in 0..8 {
-            let Some(delivery) = self.desktop.poll_native_sql_format() else { break };
-            if !self.native_query_format.pending.as_ref()
+            let Some(delivery) = self.desktop.poll_native_sql_format() else {
+                break;
+            };
+            if !self
+                .native_query_format
+                .pending
+                .as_ref()
                 .is_some_and(|pending| pending.generation == delivery.generation)
             {
                 continue;
             }
-            let Some(pending) = self.native_query_format.pending.take() else { continue };
+            let Some(pending) = self.native_query_format.pending.take() else {
+                continue;
+            };
             if !self.format_is_current(&pending, tx) {
                 return false;
             }
@@ -228,7 +261,8 @@ pub(crate) fn parse_format_chord(input: &str) -> Option<Chord> {
     let mut rest = input.trim();
     let mut parts = Vec::new();
     while let Some((modifier, tail)) = rest.split_once('-') {
-        if !["mod", "ctrl", "alt", "shift", "meta", "cmd"].iter()
+        if !["mod", "ctrl", "alt", "shift", "meta", "cmd"]
+            .iter()
             .any(|known| modifier.eq_ignore_ascii_case(known))
         {
             break;
@@ -241,7 +275,9 @@ pub(crate) fn parse_format_chord(input: &str) -> Option<Chord> {
     }
     if rest == "+" {
         // Rune parses a trailing literal plus as two separators.
-        if parts.is_empty() { return Chord::parse("+").ok(); }
+        if parts.is_empty() {
+            return Chord::parse("+").ok();
+        }
         return Chord::parse(&format!("{}++", parts.join("+"))).ok();
     }
     parts.push(rest);

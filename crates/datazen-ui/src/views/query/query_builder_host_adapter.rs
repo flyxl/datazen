@@ -70,7 +70,11 @@ fn service_button<S: 'static, F: Fn(&mut S) -> Option<QueryBuilderAction> + 'sta
         .gap(4.0)
         .center_y()
         .fill(k.c.surface_weak)
-        .child(text(label.to_owned()).font(k.ty.text_xsmall).color(k.c.text_muted));
+        .child(
+            text(label.to_owned())
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     if let Some(on_action) = host.on_action.clone() {
         el = el.on_press(move |s: &mut S| {
             if let Some(requested) = action(s) {
@@ -112,7 +116,11 @@ pub fn query_builder_host_adapter<S: 'static>(
         .px(8.0)
         .center_y()
         .gap(4.0)
-        .fill(if open { k.c.surface_base } else { k.c.surface_weak })
+        .fill(if open {
+            k.c.surface_base
+        } else {
+            k.c.surface_weak
+        })
         .child(icon(&ICON_SPARKLES, 14.0).color(k.c.text_muted))
         .child(
             text(t("query.visualBuilder.title"))
@@ -123,44 +131,56 @@ pub fn query_builder_host_adapter<S: 'static>(
         let panel_id = vm.panel_id.clone();
         let key = context_key.clone();
         toggle = toggle.on_press(move |s: &mut S| {
-            on_action(s, QueryBuilderAction::Toggle {
-                panel_id: panel_id.clone(),
-                context_key: key.clone(),
-                open,
-            })
+            on_action(
+                s,
+                QueryBuilderAction::Toggle {
+                    panel_id: panel_id.clone(),
+                    context_key: key.clone(),
+                    open,
+                },
+            )
         });
     }
-    root = root.child(row().key("qb-toolbar").w_full().h(32.0).gap(6.0).center_y().child(toggle));
+    root = root.child(
+        row()
+            .key("qb-toolbar")
+            .w_full()
+            .h(32.0)
+            .gap(6.0)
+            .center_y()
+            .child(toggle),
+    );
 
     if !open {
         // The editor is the active slot. React keeps it mounted but CSS-hidden
         // while the builder is open; Rune models whichever slot is active.
-        return Some(root.child(
-            col()
-                .key("qb-editor-slot")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(4.0)
-                .child(
-                    text(vm.current_sql.clone())
-                        .key("qb-editor-sql")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
-        ));
+        return Some(
+            root.child(
+                col()
+                    .key("qb-editor-slot")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .gap(4.0)
+                    .child(
+                        text(vm.current_sql.clone())
+                            .key("qb-editor-sql")
+                            .font(k.ty.text_small)
+                            .color(k.c.text_muted),
+                    ),
+            ),
+        );
     }
 
-    let catalog = build_catalog(vm.session_schema.as_ref(), &vm.database, vm.schema.as_deref());
+    let catalog = build_catalog(
+        vm.session_schema.as_ref(),
+        &vm.database,
+        vm.schema.as_deref(),
+    );
     let dialect = resolve_dialect(&vm.database_type, vm.dialect_override.as_deref());
     let stale = vm.needs_rebind();
 
-    let mut panel = col()
-        .key("qb-panel")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(4.0);
+    let mut panel = col().key("qb-panel").w_full().grow(1.0).min_h(0.0).gap(4.0);
 
     // Panel header with a close (×) that maps to `closeFor('cancel')`.
     let mut close = icon(&ICON_X, 14.0)
@@ -251,10 +271,13 @@ pub fn query_builder_host_adapter<S: 'static>(
                     .focusable(true)
                     .child(icon(&ICON_SPARKLES, 10.0).color(k.c.text_muted))
                     .on_press(move |s: &mut S| {
-                        on_action(s, QueryBuilderAction::LoadTableSchema {
-                            name: name.clone(),
-                            schema: schema.clone(),
-                        })
+                        on_action(
+                            s,
+                            QueryBuilderAction::LoadTableSchema {
+                                name: name.clone(),
+                                schema: schema.clone(),
+                            },
+                        )
                     }),
             );
         }
@@ -311,33 +334,52 @@ pub fn query_builder_host_adapter<S: 'static>(
             .key("qb-service-actions")
             .w_full()
             .gap(6.0)
-            .child(service_button("qb-ensure-columns", "ensureColumns", dark, host, move |_| {
-                // React's ensureColumns returns early without a session/db or
-                // when no column names were requested — emit nothing.
-                if db_session_id.is_empty() || database.trim().is_empty() || all_columns.is_empty() {
-                    return None;
-                }
-                Some(QueryBuilderAction::EnsureColumns {
-                    db_session_id: db_session_id.clone(),
-                    database: database.clone(),
-                    schema: schema.clone(),
-                    names: all_columns.clone(),
-                })
-            }))
+            .child(service_button(
+                "qb-ensure-columns",
+                "ensureColumns",
+                dark,
+                host,
+                move |_| {
+                    // React's ensureColumns returns early without a session/db or
+                    // when no column names were requested — emit nothing.
+                    if db_session_id.is_empty()
+                        || database.trim().is_empty()
+                        || all_columns.is_empty()
+                    {
+                        return None;
+                    }
+                    Some(QueryBuilderAction::EnsureColumns {
+                        db_session_id: db_session_id.clone(),
+                        database: database.clone(),
+                        schema: schema.clone(),
+                        names: all_columns.clone(),
+                    })
+                },
+            ))
             .child(service_button(
                 "qb-predict",
                 "predictRelations",
                 dark,
                 host,
-                move |_| Some(QueryBuilderAction::PredictRelations { schemas: predict_schemas.clone() }),
+                move |_| {
+                    Some(QueryBuilderAction::PredictRelations {
+                        schemas: predict_schemas.clone(),
+                    })
+                },
             ))
-            .child(service_button("qb-format", "formatSql", dark, host, move |_| {
-                Some(QueryBuilderAction::FormatSql {
-                    sql: sql.clone(),
-                    database_type: database_type.clone(),
-                    options: options.clone(),
-                })
-            })),
+            .child(service_button(
+                "qb-format",
+                "formatSql",
+                dark,
+                host,
+                move |_| {
+                    Some(QueryBuilderAction::FormatSql {
+                        sql: sql.clone(),
+                        database_type: database_type.clone(),
+                        options: options.clone(),
+                    })
+                },
+            )),
     );
 
     // OK / Cancel map to the adapter's `onCommit` / `onCancel` props.
@@ -350,14 +392,21 @@ pub fn query_builder_host_adapter<S: 'static>(
         .px(12.0)
         .center_y()
         .fill(k.c.text_accent)
-        .child(text(t("common.ok")).font(k.ty.text_xsmall).color(k.c.text_inverse));
+        .child(
+            text(t("common.ok"))
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_inverse),
+        );
     if let Some(on_action) = host.on_action.clone() {
         let sql = vm.current_sql.clone();
         ok = ok.on_press(move |s: &mut S| {
-            on_action(s, QueryBuilderAction::Commit {
-                sql: sql.clone(),
-                mode: CommitMode::Replace,
-            })
+            on_action(
+                s,
+                QueryBuilderAction::Commit {
+                    sql: sql.clone(),
+                    mode: CommitMode::Replace,
+                },
+            )
         });
     }
     let mut cancel = row()
@@ -378,7 +427,12 @@ pub fn query_builder_host_adapter<S: 'static>(
         cancel = cancel.on_press(move |s: &mut S| on_action(s, QueryBuilderAction::Cancel));
     }
     panel = panel.child(
-        row().key("qb-panel-actions").w_full().gap(8.0).child(ok).child(cancel),
+        row()
+            .key("qb-panel-actions")
+            .w_full()
+            .gap(8.0)
+            .child(ok)
+            .child(cancel),
     );
 
     if let Some(message) = &vm.toast {

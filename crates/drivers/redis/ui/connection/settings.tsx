@@ -57,6 +57,7 @@ export function RedisSettingsSection({
             })
           }
           className="h-8 w-full text-xs"
+          triggerDataAttrs={{ 'data-testid': 'redis-cluster-routing' }}
           options={[
             { value: 'auto', label: t('redis.settings.clusterRoutingAuto') },
             { value: 'pinnedNode', label: t('redis.settings.clusterRoutingPinned') },

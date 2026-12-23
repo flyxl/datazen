@@ -74,6 +74,9 @@ settings = ["dep:async-trait", "dep:serde_json"]
 # ExportError（文件产物族共用）；flate2 承载 .sql.gz；SQL 只读校验沿用
 # execution::domain::sql_guard。
 backup = [
+    "dep:sha2",
+    "dep:tempfile",
+    "dep:uuid",
     "dep:async-trait",
     "dep:flate2",
     "dep:tokio",

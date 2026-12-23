@@ -86,6 +86,12 @@ pub async fn start_mcp_transport<R, W>(
             server.release_sessions().await;
             tracing::info!("[mcp] MCP Server shut down: {reason:?}");
         }
+        // Stopping the embedded UI server before an MCP client has sent its
+        // initialize request closes the keepalive pipe. rmcp reports that EOF
+        // as an initialize error, but it is the expected cancellation path.
+        Err(_) if cancel.is_cancelled() => {
+            tracing::debug!("[mcp] MCP Server cancelled before initialization");
+        }
         Err(e) => {
             tracing::error!("[mcp] failed to start MCP Server: {e}");
         }

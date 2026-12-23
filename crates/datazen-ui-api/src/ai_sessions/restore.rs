@@ -9,15 +9,15 @@
 //! `Result` propagation: React's try/catch ladder is reproduced branch for
 //! branch (see [`restore_chat_session`](Self::restore_chat_session)'s docs).
 
-use super::local::{StoredSession, load_sessions, local_sessions_migrated};
+use super::local::{load_sessions, local_sessions_migrated, StoredSession};
 use super::mapping::{
     chat_session_from_detail, chat_session_from_stored, message_metadata, message_status,
     new_chat_session as new_session,
 };
 use super::model::{
-    AiSessionDetail, AiSessionSummary, AiSessionUpsertInput, MigrationOutcome,
-    SessionRestoreResult, SessionScope, SessionKey, compute_session_key, iso_from_epoch_ms,
-    split_legacy_key, AiSessionMessageInput,
+    compute_session_key, iso_from_epoch_ms, split_legacy_key, AiSessionDetail,
+    AiSessionMessageInput, AiSessionSummary, AiSessionUpsertInput, MigrationOutcome, SessionKey,
+    SessionRestoreResult, SessionScope,
 };
 use super::store::{ActiveConnections, AiSessionStore, SessionListParams};
 
@@ -80,11 +80,17 @@ impl AiSessionStore {
         active: &ActiveConnections,
     ) -> MigrationOutcome {
         if local_sessions_migrated(&*self.storage) {
-            return MigrationOutcome { migrated: 0, error: None };
+            return MigrationOutcome {
+                migrated: 0,
+                error: None,
+            };
         }
         let sessions = load_sessions(&*self.storage);
         if sessions.is_empty() {
-            return MigrationOutcome { migrated: 0, error: None };
+            return MigrationOutcome {
+                migrated: 0,
+                error: None,
+            };
         }
         let mut migrated: usize = 0;
         for (key, stored) in sessions.iter() {
@@ -137,7 +143,10 @@ impl AiSessionStore {
                         content: message.content.clone(),
                         status: Some(message_status(message)),
                         created_at: Some(
-                            message.created_at.clone().unwrap_or_else(|| last_access_iso.clone()),
+                            message
+                                .created_at
+                                .clone()
+                                .unwrap_or_else(|| last_access_iso.clone()),
                         ),
                         metadata: message_metadata(message),
                     })
@@ -146,13 +155,18 @@ impl AiSessionStore {
             if let Err(message) = self.backend.sessions_upsert(&input) {
                 return MigrationOutcome {
                     migrated,
-                    error: Some(format!("AI session migration failed; using local history: {message}")),
+                    error: Some(format!(
+                        "AI session migration failed; using local history: {message}"
+                    )),
                 };
             }
             migrated += 1;
         }
         self.mark_local_sessions_migrated();
-        MigrationOutcome { migrated, error: None }
+        MigrationOutcome {
+            migrated,
+            error: None,
+        }
     }
 
     /// React `restoreChatSession(key, scope, active)` — never fails; every
@@ -232,8 +246,7 @@ impl AiSessionStore {
                 // React: `migrationError ??= 'AI legacy session lookup
                 // failed: …'` — only fills when unset.
                 if migration_error.is_none() {
-                    migration_error =
-                        Some(format!("AI legacy session lookup failed: {message}"));
+                    migration_error = Some(format!("AI legacy session lookup failed: {message}"));
                 }
                 None
             }
@@ -407,8 +420,11 @@ impl AiSessionStore {
         migration_success: usize,
         message: String,
     ) -> SessionRestoreResult {
-        let migration_error = migration_error
-            .or_else(|| Some(format!("AI session backend unavailable; using local history: {message}")));
+        let migration_error = migration_error.or_else(|| {
+            Some(format!(
+                "AI session backend unavailable; using local history: {message}"
+            ))
+        });
         let local = load_sessions(&*self.storage).get(key).cloned();
         let session = self.session_from_local_or_fresh(key, scope, local.as_ref());
         SessionRestoreResult {
@@ -448,7 +464,11 @@ impl AiSessionStore {
 /// databaseName)`); without a live mapping the row stays under the legacy
 /// key with its first segment as the connection id, so restore can bind it
 /// later once the session id is known.
-fn legacy_target_key(key: &str, database: Option<&str>, active: &ActiveConnections) -> LegacyTarget {
+fn legacy_target_key(
+    key: &str,
+    database: Option<&str>,
+    active: &ActiveConnections,
+) -> LegacyTarget {
     // JS `key.split('::')` + two-element destructure: only the first two
     // segments are read.
     let mut segments = key.split("::");
@@ -486,7 +506,7 @@ mod tests {
     use super::super::local::SessionMap;
     use super::super::model::{AiMessageRole, AiMessageStatus, ExportFormat, SessionScope};
     use super::super::store::{AiSessionBackend, SessionClock, SessionListParams};
-    use super::super::test_support::{NOW_ISO, env, fixture_summary, legacy_local_json};
+    use super::super::test_support::{env, fixture_summary, legacy_local_json, NOW_ISO};
     use super::*;
     use crate::ai_types::AiMemoryReference;
     use std::cell::{Cell, RefCell};
@@ -497,7 +517,11 @@ mod tests {
         ActiveConnections::from_pairs(vec![("conn-1".to_string(), "db-sess".to_string())])
     }
 
-    fn scope(connection: Option<&str>, db_session: Option<&str>, database: Option<&str>) -> SessionScope {
+    fn scope(
+        connection: Option<&str>,
+        db_session: Option<&str>,
+        database: Option<&str>,
+    ) -> SessionScope {
         SessionScope::new(
             connection.map(str::to_string),
             db_session.map(str::to_string),
@@ -511,10 +535,14 @@ mod tests {
         // metadata from AppDb'.
         let mut test = env();
         test.backend.program_list_summaries(vec![fixture_summary()]);
-        test.backend.program_get_detail(super::super::test_support::fixture_detail());
+        test.backend
+            .program_get_detail(super::super::test_support::fixture_detail());
         let store = &mut test.store;
-        let restored =
-            store.restore_chat_session("conn-1::db", &scope(Some("conn-1"), None, Some("db")), &ActiveConnections::default());
+        let restored = store.restore_chat_session(
+            "conn-1::db",
+            &scope(Some("conn-1"), None, Some("db")),
+            &ActiveConnections::default(),
+        );
         assert!(restored.backend_available);
         let session = restored.session.as_ref();
         assert_eq!(session.map(|session| session.id.as_str()), Some("s1"));
@@ -556,8 +584,11 @@ mod tests {
         })).unwrap_or_default());
         test.backend.program_upsert_error("write failed");
         let store = &mut test.store;
-        let restored =
-            store.restore_chat_session("conn-1::db", &scope(Some("conn-1"), None, Some("db")), &ActiveConnections::default());
+        let restored = store.restore_chat_session(
+            "conn-1::db",
+            &scope(Some("conn-1"), None, Some("db")),
+            &ActiveConnections::default(),
+        );
         assert!(restored.backend_available);
         assert!(restored.summaries.is_empty());
         let session = restored.session.as_ref().cloned().unwrap_or_default();
@@ -586,12 +617,19 @@ mod tests {
         })).unwrap_or_default());
         test.backend.program_list_error("offline");
         let store = &mut test.store;
-        let restored =
-            store.restore_chat_session("conn-1::db", &scope(Some("conn-1"), None, Some("db")), &ActiveConnections::default());
+        let restored = store.restore_chat_session(
+            "conn-1::db",
+            &scope(Some("conn-1"), None, Some("db")),
+            &ActiveConnections::default(),
+        );
         assert!(!restored.backend_available);
         assert!(restored.summaries.is_empty());
         let session = restored.session.as_ref().cloned().unwrap_or_default();
-        let contents: Vec<&str> = session.messages.iter().map(|m| m.content.as_str()).collect();
+        let contents: Vec<&str> = session
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect();
         assert_eq!(contents, vec!["one", "stopped"]);
         assert_eq!(session.messages[1].status, Some(AiMessageStatus::Cancelled));
         // The migration ran (default upsert) but its error is null, so the
@@ -600,7 +638,11 @@ mod tests {
             restored.migration_error.as_deref(),
             Some("AI session backend unavailable; using local history: offline")
         );
-        assert!(restored.migration_error.as_deref().unwrap_or_default().contains("offline"));
+        assert!(restored
+            .migration_error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("offline"));
         // migrationSuccess survives the backend failure with the count.
         assert_eq!(restored.migration_success, 2);
     }
@@ -662,9 +704,14 @@ mod tests {
         assert_eq!(upserts[0].connection_id.as_deref(), Some("db-sess"));
 
         let restore_scope = scope(Some("conn-1"), Some("db-sess"), Some("db"));
-        let first = store.restore_chat_session("conn-1::db", &restore_scope, &ActiveConnections::default());
+        let first =
+            store.restore_chat_session("conn-1::db", &restore_scope, &ActiveConnections::default());
         let session = first.session.as_ref().cloned().unwrap_or_default();
-        let contents: Vec<&str> = session.messages.iter().map(|m| m.content.as_str()).collect();
+        let contents: Vec<&str> = session
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect();
         assert_eq!(contents, vec!["old question", "old answer"]);
         assert_eq!(session.messages[1].status, Some(AiMessageStatus::Cancelled));
         assert_eq!(session.session_key, "conn-1::db");
@@ -676,9 +723,14 @@ mod tests {
         assert_eq!(rows[0].session_key, "conn-1::db");
         assert_eq!(rows[0].connection_id.as_deref(), Some("conn-1"));
 
-        let reopened = store.restore_chat_session("conn-1::db", &restore_scope, &ActiveConnections::default());
+        let reopened =
+            store.restore_chat_session("conn-1::db", &restore_scope, &ActiveConnections::default());
         let session = reopened.session.as_ref().cloned().unwrap_or_default();
-        let contents: Vec<&str> = session.messages.iter().map(|m| m.content.as_str()).collect();
+        let contents: Vec<&str> = session
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect();
         assert_eq!(contents, vec!["old question", "old answer"]);
         assert_eq!(session.messages[1].status, Some(AiMessageStatus::Cancelled));
         assert_eq!(test.backend.row_count(), 1);
@@ -719,14 +771,26 @@ mod tests {
             &scope(Some("conn-2"), Some("other-db"), Some("db")),
             &ActiveConnections::default(),
         );
-        assert!(other_connection.session.as_ref().cloned().unwrap_or_default().messages.is_empty());
+        assert!(other_connection
+            .session
+            .as_ref()
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
 
         let other_database = store.restore_chat_session(
             "conn-1::other",
             &scope(Some("conn-1"), Some("db-sess"), Some("other")),
             &ActiveConnections::default(),
         );
-        assert!(other_database.session.as_ref().cloned().unwrap_or_default().messages.is_empty());
+        assert!(other_database
+            .session
+            .as_ref()
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
     }
 
     #[test]
@@ -734,16 +798,19 @@ mod tests {
         // React suite 'upserts deterministic ids, preserves status, then
         // marks the old key'.
         let mut test = env();
-        test.seed_storage(&serde_json::to_string(&serde_json::json!({
-            "conn-1::db": {
-                "messages": [
-                    { "role": "user", "content": "hello" },
-                    { "role": "assistant", "content": "done", "cancelled": true },
-                    { "role": "assistant", "content": "Error: x", "status": "failed" }
-                ],
-                "lastAccess": 1000
-            }
-        })).unwrap_or_default());
+        test.seed_storage(
+            &serde_json::to_string(&serde_json::json!({
+                "conn-1::db": {
+                    "messages": [
+                        { "role": "user", "content": "hello" },
+                        { "role": "assistant", "content": "done", "cancelled": true },
+                        { "role": "assistant", "content": "Error: x", "status": "failed" }
+                    ],
+                    "lastAccess": 1000
+                }
+            }))
+            .unwrap_or_default(),
+        );
         let store = &mut test.store;
         let first = store.migrate_local_sessions_to_backend(&ActiveConnections::default());
         assert_eq!(first.error, None);
@@ -754,8 +821,11 @@ mod tests {
         assert_eq!(upserts[0].session_key, "conn-1::db");
         assert_eq!(upserts[0].connection_id.as_deref(), Some("conn-1"));
         assert_eq!(upserts[0].database.as_deref(), Some("db"));
-        let statuses: Vec<Option<AiMessageStatus>> =
-            upserts[0].messages.iter().map(|message| message.status).collect();
+        let statuses: Vec<Option<AiMessageStatus>> = upserts[0]
+            .messages
+            .iter()
+            .map(|message| message.status)
+            .collect();
         assert_eq!(
             statuses,
             vec![
@@ -765,7 +835,9 @@ mod tests {
             ]
         );
         // The legacy data survives in localStorage (only the marker moves).
-        assert!(test.storage.raw(super::super::local::STORAGE_KEY)
+        assert!(test
+            .storage
+            .raw(super::super::local::STORAGE_KEY)
             .as_deref()
             .unwrap_or_default()
             .contains("hello"));
@@ -790,8 +862,11 @@ mod tests {
         test.backend.program_upsert_error("write failed");
         test.backend.program_list_error("offline");
         let store = &mut test.store;
-        let restored =
-            store.restore_chat_session("conn-1::db", &scope(Some("conn-1"), None, Some("db")), &ActiveConnections::default());
+        let restored = store.restore_chat_session(
+            "conn-1::db",
+            &scope(Some("conn-1"), None, Some("db")),
+            &ActiveConnections::default(),
+        );
         assert!(restored
             .migration_error
             .as_deref()
@@ -801,7 +876,10 @@ mod tests {
         assert_eq!(session.messages[0].content, "hello");
         assert!(!restored.backend_available);
         // The marker stays unset and the legacy data stays readable.
-        assert!(test.storage.raw(super::super::local::MIGRATION_MARKER_KEY).is_none());
+        assert!(test
+            .storage
+            .raw(super::super::local::MIGRATION_MARKER_KEY)
+            .is_none());
         assert!(test
             .storage
             .raw(super::super::local::STORAGE_KEY)
@@ -819,7 +897,10 @@ mod tests {
         let migrated = store.migrate_local_sessions_to_backend(&ActiveConnections::default());
         assert_eq!(migrated.migrated, 0);
         assert_eq!(migrated.error, None);
-        assert!(test.storage.raw(super::super::local::MIGRATION_MARKER_KEY).is_none());
+        assert!(test
+            .storage
+            .raw(super::super::local::MIGRATION_MARKER_KEY)
+            .is_none());
         assert!(test.backend.upsert_inputs().is_empty());
         // A marked store skips everything, even with data present.
         test.storage.cells.borrow_mut().insert(
@@ -855,7 +936,10 @@ mod tests {
             .iter()
             .filter_map(|input| input.id.clone())
             .collect();
-        assert_eq!(ids, vec!["legacy:b::db".to_string(), "legacy:a::db".to_string()]);
+        assert_eq!(
+            ids,
+            vec!["legacy:b::db".to_string(), "legacy:a::db".to_string()]
+        );
     }
 
     #[test]
@@ -866,19 +950,30 @@ mod tests {
         })).unwrap_or_default());
         let store = &mut test.store;
         store.migrate_local_sessions_to_backend(&ActiveConnections::default());
-        let upsert = test.backend.upsert_inputs().first().cloned().unwrap_or_default();
+        let upsert = test
+            .backend
+            .upsert_inputs()
+            .first()
+            .cloned()
+            .unwrap_or_default();
         // new Date(1000).toISOString().
         assert_eq!(
             upsert.last_access_at.as_deref(),
             Some("1970-01-01T00:00:01.000Z")
         );
         // The message's missing createdAt falls back to the same stamp.
-        assert_eq!(upsert.messages[0].created_at.as_deref(), Some("1970-01-01T00:00:01.000Z"));
+        assert_eq!(
+            upsert.messages[0].created_at.as_deref(),
+            Some("1970-01-01T00:00:01.000Z")
+        );
 
         test.seed_storage(&serde_json::to_string(&serde_json::json!({
             "conn-2::db": { "messages": [{ "role": "user", "content": "hi" }], "lastAccess": null }
         })).unwrap_or_default());
-        test.storage.cells.borrow_mut().remove(super::super::local::MIGRATION_MARKER_KEY);
+        test.storage
+            .cells
+            .borrow_mut()
+            .remove(super::super::local::MIGRATION_MARKER_KEY);
         let store = &mut test.store;
         store.migrate_local_sessions_to_backend(&ActiveConnections::default());
         let upserts = test.backend.upsert_inputs();
@@ -928,7 +1023,13 @@ mod tests {
             restored.migration_error.as_deref(),
             Some("AI legacy session lookup failed: legacy list broke")
         );
-        assert!(restored.session.as_ref().cloned().unwrap_or_default().messages.is_empty());
+        assert!(restored
+            .session
+            .as_ref()
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
     }
 
     #[test]
@@ -952,7 +1053,9 @@ mod tests {
         assert!(restored.backend_available);
         assert_eq!(
             restored.migration_error.as_deref(),
-            Some("AI legacy session was found but could not be bound: AI session was saved locally only: db locked")
+            Some(
+                "AI legacy session was found but could not be bound: AI session was saved locally only: db locked"
+            )
         );
         // The rebound session is still the restored one (visible
         // conversation preserved).
@@ -983,10 +1086,10 @@ mod tests {
             created_at: "2026-01-01T00:00:00Z".to_string(),
         }];
         test.backend.seed_row(detail);
-        test.storage
-            .cells
-            .borrow_mut()
-            .insert(super::super::local::MIGRATION_MARKER_KEY.to_string(), "marked".to_string());
+        test.storage.cells.borrow_mut().insert(
+            super::super::local::MIGRATION_MARKER_KEY.to_string(),
+            "marked".to_string(),
+        );
         let store = &mut test.store;
         let restored = store.restore_chat_session(
             "conn-1::db",
@@ -994,7 +1097,13 @@ mod tests {
             &ActiveConnections::default(),
         );
         assert!(restored.backend_available);
-        assert!(restored.session.as_ref().cloned().unwrap_or_default().messages.is_empty());
+        assert!(restored
+            .session
+            .as_ref()
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
         assert_eq!(restored.migration_error, None);
     }
 
@@ -1016,17 +1125,23 @@ mod tests {
         detail.session_key = "db-sess::db".to_string();
         detail.database = Some("other".to_string());
         test.backend.program_get_detail(detail);
-        test.storage
-            .cells
-            .borrow_mut()
-            .insert(super::super::local::MIGRATION_MARKER_KEY.to_string(), "marked".to_string());
+        test.storage.cells.borrow_mut().insert(
+            super::super::local::MIGRATION_MARKER_KEY.to_string(),
+            "marked".to_string(),
+        );
         let store = &mut test.store;
         let restored = store.restore_chat_session(
             "conn-1::db",
             &scope(Some("conn-1"), Some("db-sess"), Some("db")),
             &ActiveConnections::default(),
         );
-        assert!(restored.session.as_ref().cloned().unwrap_or_default().messages.is_empty());
+        assert!(restored
+            .session
+            .as_ref()
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
         assert!(restored.backend_available);
         assert_eq!(restored.migration_error, None);
     }
@@ -1039,14 +1154,23 @@ mod tests {
         test.backend.program_list_summaries(vec![fixture_summary()]);
         test.backend.program_get_error("row missing");
         let store = &mut test.store;
-        let restored =
-            store.restore_chat_session("conn-1::db", &scope(Some("conn-1"), None, Some("db")), &ActiveConnections::default());
+        let restored = store.restore_chat_session(
+            "conn-1::db",
+            &scope(Some("conn-1"), None, Some("db")),
+            &ActiveConnections::default(),
+        );
         assert!(!restored.backend_available);
         assert_eq!(
             restored.migration_error.as_deref(),
             Some("AI session backend unavailable; using local history: row missing")
         );
-        assert!(restored.session.as_ref().cloned().unwrap_or_default().messages.is_empty());
+        assert!(restored
+            .session
+            .as_ref()
+            .cloned()
+            .unwrap_or_default()
+            .messages
+            .is_empty());
         assert!(restored.summaries.is_empty());
     }
 
@@ -1079,7 +1203,10 @@ mod tests {
                 session_key: Some("conn-1::db".to_string()),
             }
         );
-        assert_eq!(test.backend.list_params()[1].connection_id, Some(String::new()));
+        assert_eq!(
+            test.backend.list_params()[1].connection_id,
+            Some(String::new())
+        );
         assert_eq!(
             test.backend.list_params()[1].session_key,
             Some("default::db".to_string())
@@ -1091,7 +1218,11 @@ mod tests {
         let mut test = env();
         test.backend.program_list_error("offline");
         let store = &mut test.store;
-        let listed = store.list_chat_sessions(&scope(Some("conn-1"), None, Some("db")), None, &ActiveConnections::default());
+        let listed = store.list_chat_sessions(
+            &scope(Some("conn-1"), None, Some("db")),
+            None,
+            &ActiveConnections::default(),
+        );
         assert_eq!(listed.err().as_deref(), Some("offline"));
     }
 
@@ -1214,7 +1345,9 @@ mod tests {
                     1 => Ok(Vec::new()),
                     2 => Ok(legacy_row
                         .iter()
-                        .filter(|row| row.session_key == params.session_key.clone().unwrap_or_default())
+                        .filter(|row| {
+                            row.session_key == params.session_key.clone().unwrap_or_default()
+                        })
                         .map(AiSessionDetail::to_summary)
                         .collect()),
                     _ => Err("relist failed".to_string()),
@@ -1240,11 +1373,7 @@ mod tests {
             fn sessions_delete(&self, _id: &str) -> Result<bool, String> {
                 Ok(true)
             }
-            fn sessions_export(
-                &self,
-                _id: &str,
-                _format: ExportFormat,
-            ) -> Result<String, String> {
+            fn sessions_export(&self, _id: &str, _format: ExportFormat) -> Result<String, String> {
                 Err("unused".to_string())
             }
         }
@@ -1253,7 +1382,10 @@ mod tests {
         legacy.session_key = "db-sess::db".to_string();
         legacy.connection_id = Some("db-sess".to_string());
         legacy.database = Some("db".to_string());
-        let backend = RelistFails { list_calls: Cell::new(0), detail: RefCell::new(Some(legacy)) };
+        let backend = RelistFails {
+            list_calls: Cell::new(0),
+            detail: RefCell::new(Some(legacy)),
+        };
         let clock = SessionClock {
             now_ms: Box::new(|| 0.0),
             now_iso: Box::new(|| NOW_ISO.to_string()),

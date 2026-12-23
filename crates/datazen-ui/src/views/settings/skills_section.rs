@@ -70,7 +70,11 @@ use crate::ui::toggle::Checkbox;
 /// `text-xs` — the hint, error, loading, empty and listing lines.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
 /// `text-[11px]` — the cli hint, the selection hint, the chip, the footer.
-const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0);
+const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0)
+    .family(rune::tok::Family::Named(
+        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
+    ))
+    .lh(16.0);
 /// `text-xs font-medium` — the custom-dir label.
 const TEXT_XS_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0);
 /// `text-sm font-medium` — a skill's name.
@@ -212,16 +216,18 @@ impl SkillsSectionState {
     pub fn directory_settings(&self) -> AiSkillsSettings {
         let mut next = self.skills.clone();
         let trimmed = self.custom_dir.text.trim().to_owned();
-        next.custom_dir = if trimmed.is_empty() { None } else { Some(trimmed) };
+        next.custom_dir = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        };
         next
     }
 }
 
 /// `normalizeAiSkillsSettings` (`lib/aiSkills.ts`, the T17 backfill):
 /// the defaults under the config's fields, with the strict coercions.
-pub fn normalize_ai_skills_settings(
-    skills: Option<&AiSkillsSettings>,
-) -> AiSkillsSettings {
+pub fn normalize_ai_skills_settings(skills: Option<&AiSkillsSettings>) -> AiSkillsSettings {
     match skills {
         Some(skills) => AiSkillsSettings {
             // `skills?.enabled === true` — anything else is false.
@@ -256,7 +262,7 @@ pub struct SkillsSection<'a, S: 'static> {
     on_toggle_skill: Option<Rc<dyn Fn(&mut S, String)>>,
     on_save_directory: Option<Rc<dyn Fn(&mut S)>>,
     on_refresh: Option<Rc<dyn Fn(&mut S)>>,
-    on_browse: Option<Rc<dyn Fn(&mut S)>>,
+    on_browse: Option<Rc<dyn Fn(&mut S, &mut rune::Tx)>>,
 }
 
 impl<'a, S: 'static> SkillsSection<'a, S> {
@@ -311,7 +317,12 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
     }
 
     /// `pickPath` — the custom-dir input's browse.
-    pub fn on_browse(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+    pub fn on_browse(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_browse_tx(move |s, _tx| f(s))
+    }
+
+    /// `pickPath` with the folder chooser transaction.
+    pub fn on_browse_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
         self.on_browse = Some(Rc::new(f));
         self
     }
@@ -388,19 +399,20 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
         let browse = self.on_browse.clone();
         let mut path = match browse {
             Some(on_browse) => PathInput::new("ai-skills-dir", &state.custom_dir)
+                .height(40.0)
                 .placeholder("~/.agents/skills")
-                .on_browse(move |s: &mut S| on_browse(s)),
+                .on_browse_tx(move |s: &mut S, tx| on_browse(s, tx)),
             None => PathInput::new("ai-skills-dir", &state.custom_dir)
+                .height(40.0)
                 .placeholder("~/.agents/skills")
-                .on_browse(|_s: &mut S| {}),
+                .on_browse_tx(|_s: &mut S, _tx| {}),
         };
         path = path.on_edit(move |s: &mut S| lens(s));
         dir_row = dir_row.child(path.build(self.dark).grow(1.0).min_w(0.0));
 
         // The save button (`variant="secondary"` → Outline):
         // persist the trimmed directory then refresh.
-        let mut save = Button::new(t("settings.ai.skills.saveDir"))
-            .variant(ButtonVariant::Outline);
+        let mut save = Button::new(t("settings.ai.skills.saveDir")).variant(ButtonVariant::Outline);
         if let Some(on_save_directory) = &self.on_save_directory {
             let on_save_directory = Rc::clone(on_save_directory);
             save = save.on_press(move |s: &mut S| on_save_directory(s));
@@ -416,8 +428,13 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
             let on_refresh = Rc::clone(on_refresh);
             refresh = refresh.on_press(move |s: &mut S| on_refresh(s));
         }
-        dir_row = dir_row
-            .child(refresh.build(k).key("ai-skills-refresh").size(36.0, 36.0).shrink());
+        dir_row = dir_row.child(
+            refresh
+                .build(k)
+                .key("ai-skills-refresh")
+                .size(36.0, 36.0)
+                .shrink(),
+        );
         dir_block = dir_block.child(dir_row);
         dir_block = dir_block.child(
             text(t("settings.ai.skills.customDirHint").to_owned())
@@ -501,12 +518,7 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
 
     /// One skill row: the checkbox + name, the source chip, the
     /// optional description.
-    fn skill_row(
-        &self,
-        k: &Kit,
-        _layer: &mut Vec<El>,
-        skill: &AiSkillSummary,
-    ) -> El {
+    fn skill_row(&self, k: &Kit, _layer: &mut Vec<El>, skill: &AiSkillSummary) -> El {
         let checked = self.state.skill_checked(&skill.id);
         let mut body = col()
             .key(format!("ai-skills-row-{}", skill.id))
@@ -528,7 +540,11 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
             .center_y()
             .min_w(0.0);
         let mut checkbox = Checkbox::new(format!("ai-skills-select-{}", skill.id), checked)
-            .label(format!("{} {}", t("settings.ai.skills.selectSkill"), skill.name))
+            .label(format!(
+                "{} {}",
+                t("settings.ai.skills.selectSkill"),
+                skill.name
+            ))
             .disabled(self.state.skills.auto_use);
         if !self.state.skills.auto_use {
             if let Some(on_toggle_skill) = &self.on_toggle_skill {
@@ -585,7 +601,10 @@ mod tests {
 
     #[test]
     fn normalize_backfills_and_dedups() {
-        assert_eq!(normalize_ai_skills_settings(None), DEFAULT_AI_SKILLS_SETTINGS);
+        assert_eq!(
+            normalize_ai_skills_settings(None),
+            DEFAULT_AI_SKILLS_SETTINGS
+        );
         let raw = AiSkillsSettings {
             enabled: true,
             custom_dir: Some("/skills".to_owned()),
@@ -686,7 +705,10 @@ mod tests {
     fn the_directory_trims_to_null() {
         let mut state = SkillsSectionState::new(None);
         state.custom_dir = TextEdit::new("  /my/skills  ".to_owned());
-        assert_eq!(state.directory_settings().custom_dir.as_deref(), Some("/my/skills"));
+        assert_eq!(
+            state.directory_settings().custom_dir.as_deref(),
+            Some("/my/skills")
+        );
         state.custom_dir = TextEdit::new("   ".to_owned());
         assert_eq!(state.directory_settings().custom_dir, None);
     }

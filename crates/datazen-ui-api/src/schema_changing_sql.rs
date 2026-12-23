@@ -17,7 +17,11 @@ pub fn mask_semicolons_in_literals(sql: &str) -> String {
     while index < chars.len() {
         let current = chars[index];
         let next = chars.get(index + 1).copied();
-        let masked = if current == ';' && state != ScanState::Normal { ' ' } else { current };
+        let masked = if current == ';' && state != ScanState::Normal {
+            ' '
+        } else {
+            current
+        };
         match state {
             ScanState::Normal => {
                 if current == '\'' {
@@ -102,7 +106,11 @@ pub fn split_sql_statements(sql: &str) -> Vec<String> {
 }
 
 fn normalized_head(statement: &str) -> String {
-    statement.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase()
+    statement
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_uppercase()
 }
 
 fn head_words(head: &str) -> Vec<&str> {
@@ -126,11 +134,16 @@ pub fn is_schema_changing_statement(statement: &str) -> bool {
     if words.get(position) == Some(&"TEMPORARY") {
         position += 1;
     }
-    matches!(words.get(position), Some(&"DATABASE") | Some(&"SCHEMA") | Some(&"TABLE"))
+    matches!(
+        words.get(position),
+        Some(&"DATABASE") | Some(&"SCHEMA") | Some(&"TABLE")
+    )
 }
 
 pub fn sql_contains_schema_changing_ddl(sql: &str) -> bool {
-    split_sql_statements(sql).iter().any(|statement| is_schema_changing_statement(statement))
+    split_sql_statements(sql)
+        .iter()
+        .any(|statement| is_schema_changing_statement(statement))
 }
 
 pub fn is_schema_mutating_statement(statement: &str) -> bool {
@@ -144,7 +157,9 @@ pub fn is_schema_mutating_statement(statement: &str) -> bool {
 }
 
 pub fn sql_may_mutate_schema(sql: &str) -> bool {
-    split_sql_statements(sql).iter().any(|statement| is_schema_mutating_statement(statement))
+    split_sql_statements(sql)
+        .iter()
+        .any(|statement| is_schema_mutating_statement(statement))
 }
 
 pub fn is_data_modifying_statement(statement: &str) -> bool {
@@ -152,12 +167,20 @@ pub fn is_data_modifying_statement(statement: &str) -> bool {
     let words = head_words(&head);
     matches!(
         words.first().copied(),
-        Some("INSERT") | Some("UPDATE") | Some("DELETE") | Some("REPLACE") | Some("MERGE") | Some("CALL") | Some("TRUNCATE")
+        Some("INSERT")
+            | Some("UPDATE")
+            | Some("DELETE")
+            | Some("REPLACE")
+            | Some("MERGE")
+            | Some("CALL")
+            | Some("TRUNCATE")
     )
 }
 
 pub fn sql_contains_data_modifying(sql: &str) -> bool {
-    split_sql_statements(sql).iter().any(|statement| is_data_modifying_statement(statement))
+    split_sql_statements(sql)
+        .iter()
+        .any(|statement| is_data_modifying_statement(statement))
 }
 
 #[cfg(test)]
@@ -166,21 +189,48 @@ mod tests {
 
     #[test]
     fn semicolons_in_literals_and_comments_are_masked() {
-        assert_eq!(split_sql_statements("SELECT 1; SELECT 2"), vec!["SELECT 1", "SELECT 2"]);
-        assert_eq!(split_sql_statements("SELECT ';'; SELECT 2;"), vec!["SELECT ' '", "SELECT 2"]);
-        assert_eq!(split_sql_statements("SELECT \"a;b\"; SELECT 2"), vec!["SELECT \"a b\"", "SELECT 2"]);
-        assert_eq!(split_sql_statements("SELECT `a;b`; SELECT 2"), vec!["SELECT `a b`", "SELECT 2"]);
-        assert_eq!(split_sql_statements("SELECT [a;b]; SELECT 2"), vec!["SELECT [a b]", "SELECT 2"]);
-        assert_eq!(split_sql_statements("-- a;b\nSELECT 1;"), vec!["-- a b\nSELECT 1"]);
-        assert_eq!(split_sql_statements("/* a;b */ SELECT 1;"), vec!["/* a b */ SELECT 1"]);
+        assert_eq!(
+            split_sql_statements("SELECT 1; SELECT 2"),
+            vec!["SELECT 1", "SELECT 2"]
+        );
+        assert_eq!(
+            split_sql_statements("SELECT ';'; SELECT 2;"),
+            vec!["SELECT ' '", "SELECT 2"]
+        );
+        assert_eq!(
+            split_sql_statements("SELECT \"a;b\"; SELECT 2"),
+            vec!["SELECT \"a b\"", "SELECT 2"]
+        );
+        assert_eq!(
+            split_sql_statements("SELECT `a;b`; SELECT 2"),
+            vec!["SELECT `a b`", "SELECT 2"]
+        );
+        assert_eq!(
+            split_sql_statements("SELECT [a;b]; SELECT 2"),
+            vec!["SELECT [a b]", "SELECT 2"]
+        );
+        assert_eq!(
+            split_sql_statements("-- a;b\nSELECT 1;"),
+            vec!["-- a b\nSELECT 1"]
+        );
+        assert_eq!(
+            split_sql_statements("/* a;b */ SELECT 1;"),
+            vec!["/* a b */ SELECT 1"]
+        );
         assert!(split_sql_statements("  ;  ").is_empty());
     }
 
     #[test]
     fn escaped_and_doubled_quotes_keep_their_semicolons_masked() {
         let masked = mask_semicolons_in_literals("SELECT 'it''s;ok', 'a\\';b'");
-        assert!(!masked.contains("';"), "semicolons inside strings are masked");
-        assert_eq!(split_sql_statements("SELECT 'it''s;ok'; SELECT 2"), vec!["SELECT 'it''s ok'", "SELECT 2"]);
+        assert!(
+            !masked.contains("';"),
+            "semicolons inside strings are masked"
+        );
+        assert_eq!(
+            split_sql_statements("SELECT 'it''s;ok'; SELECT 2"),
+            vec!["SELECT 'it''s ok'", "SELECT 2"]
+        );
     }
 
     #[test]
@@ -243,8 +293,12 @@ mod tests {
         assert!(sql_contains_schema_changing_ddl(script));
         assert!(sql_may_mutate_schema(script));
         assert!(sql_contains_data_modifying(script));
-        assert!(!sql_contains_schema_changing_ddl("SELECT 'CREATE TABLE x'; SELECT 2"));
-        assert!(!sql_contains_data_modifying("SELECT 'INSERT INTO x'; SELECT 2"));
+        assert!(!sql_contains_schema_changing_ddl(
+            "SELECT 'CREATE TABLE x'; SELECT 2"
+        ));
+        assert!(!sql_contains_data_modifying(
+            "SELECT 'INSERT INTO x'; SELECT 2"
+        ));
     }
 
     #[test]

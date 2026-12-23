@@ -128,8 +128,8 @@ impl<S: 'static> BooleanCellEditor<S> {
     /// items-center justify-center`.
     fn checkbox(&self, k: &Kit) -> El {
         let checked = self.draft == "true";
-        let mut checkbox = Checkbox::new("cell-editor-boolean", checked)
-            .label(self.aria_label.clone());
+        let mut checkbox =
+            Checkbox::new("cell-editor-boolean", checked).label(self.aria_label.clone());
         if let Some(on_pick) = &self.on_pick {
             let on_pick = Rc::clone(on_pick);
             // React reads event.target.checked; the press toggles, so

@@ -1,5 +1,5 @@
-import { useRef, type KeyboardEvent, type MouseEvent } from 'react';
-import { X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { House, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import type { Panel } from '../../stores/panelStore';
 import { getPanelIcon, getPanelTabLabel } from './contentViewHelpers';
@@ -10,7 +10,9 @@ export interface PanelTabBarProps {
   panels: Panel[];
   activePanelId: string | null;
   onSelectPanel: (panelId: string) => void;
-  onClosePanel: (panelId: string) => void;
+  onClosePanel: (panelId: string) => void | Promise<void>;
+  onShowHome?: () => void;
+  onFocusEmptyWorkspace?: () => void;
   onContextMenu: (panelId: string, e: MouseEvent) => void;
 }
 
@@ -19,12 +21,40 @@ export function PanelTabBar({
   activePanelId,
   onSelectPanel,
   onClosePanel,
+  onShowHome,
+  onFocusEmptyWorkspace,
   onContextMenu,
 }: PanelTabBarProps) {
   const { t } = useI18n();
   const schemas = useSchemaStore((s) => s.schemas);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  if (panels.length === 0) return null;
+  const [closeFocus, setCloseFocus] = useState<{
+    panelId: string;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!closeFocus) return;
+    setCloseFocus(null);
+    const { panelId, trigger } = closeFocus;
+    if (document.activeElement !== document.body && document.activeElement !== trigger) return;
+    if (panels.some((panel) => panel.id === panelId)) {
+      trigger.focus();
+      return;
+    }
+    const next = activePanelId ?? panels[0]?.id;
+    if (next) tabRefs.current[next]?.focus();
+    else onFocusEmptyWorkspace?.();
+  }, [activePanelId, closeFocus, onFocusEmptyWorkspace, panels]);
+
+  const closePanel = async (event: MouseEvent<HTMLButtonElement>, panelId: string) => {
+    const trigger = event.currentTarget;
+    const restoreFocus = document.activeElement === trigger;
+    await onClosePanel(panelId);
+    if (restoreFocus) setCloseFocus({ panelId, trigger });
+  };
+
+  if (panels.length === 0 && !onShowHome) return null;
 
   const focusPanel = (index: number) => {
     const panel = panels[index];
@@ -34,6 +64,8 @@ export function PanelTabBar({
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
     let nextIndex: number | undefined;
     if (event.key === 'ArrowRight') nextIndex = (index + 1) % panels.length;
     if (event.key === 'ArrowLeft') nextIndex = (index - 1 + panels.length) % panels.length;
@@ -60,6 +92,25 @@ export function PanelTabBar({
       className="flex h-12 min-h-[48px] shrink-0 items-stretch border-b border-edge bg-surface-alt"
       data-testid="panel-tab-bar"
     >
+      {onShowHome && (
+        <button
+          type="button"
+          data-testid="panel-home"
+          aria-label={t('connWin.home.backToHome')}
+          aria-pressed={activePanelId === null}
+          title={t('connWin.home.backToHome')}
+          className={cn(
+            'm-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+            activePanelId === null
+              ? 'bg-surface text-fg'
+              : 'text-fg-muted hover:bg-surface-raised hover:text-fg',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+          )}
+          onClick={onShowHome}
+        >
+          <House className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
       <div
         role="tablist"
         aria-label={t('panel.tabListLabel')}
@@ -81,7 +132,7 @@ export function PanelTabBar({
                 // `h-full` rather than `py-2`: the bar owns the height, and the
                 // active-tab underline resolves against this box, so the tab has
                 // to reach the bar's bottom edge to sit on the border.
-                'group relative flex h-full items-center gap-1.5 border-r border-edge px-3 text-xs transition-colors',
+                'group relative flex h-full shrink-0 items-center gap-1.5 border-r border-edge px-3 text-xs transition-colors',
                 isActive
                   ? 'bg-surface text-fg'
                   : 'text-fg-secondary hover:bg-surface-raised hover:text-fg',
@@ -110,8 +161,8 @@ export function PanelTabBar({
                 type="button"
                 data-testid="panel-tab-close"
                 aria-label={t('panel.closeTab', { title: tabLabel })}
-                className="rounded p-0.5 text-fg-muted opacity-0 hover:bg-surface-raised hover:text-fg group-hover:opacity-100"
-                onClick={() => onClosePanel(panel.id)}
+                className="rounded p-0.5 text-fg-muted opacity-0 hover:bg-surface-raised hover:text-fg group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={(event) => void closePanel(event, panel.id)}
               >
                 <X className="h-3 w-3" />
               </button>

@@ -143,7 +143,9 @@ pub const SQL_RESERVED_IDENTIFIER_KEYWORDS: &[&str] = &[
 
 /// Membership in the reserved-keyword table (`Set.has`).
 pub fn is_reserved_keyword(word: &str) -> bool {
-    SQL_RESERVED_IDENTIFIER_KEYWORDS.binary_search(&word).is_ok()
+    SQL_RESERVED_IDENTIFIER_KEYWORDS
+        .binary_search(&word)
+        .is_ok()
 }
 
 /// React `foldIdentifier`: fold an unquoted identifier the way the
@@ -239,7 +241,9 @@ pub mod tests {
     fn keyword_table_is_sorted_and_complete() {
         // binary_search only answers membership on a sorted slice; pin it
         // so a future keyword insertion cannot silently break lookups.
-        let sorted = SQL_RESERVED_IDENTIFIER_KEYWORDS.windows(2).all(|w| w[0] < w[1]);
+        let sorted = SQL_RESERVED_IDENTIFIER_KEYWORDS
+            .windows(2)
+            .all(|w| w[0] < w[1]);
         assert!(sorted, "the reserved-keyword table must stay sorted");
         assert_eq!(SQL_RESERVED_IDENTIFIER_KEYWORDS.len(), 108);
         // Spot rows from both halves plus a near-miss.
@@ -261,27 +265,102 @@ pub mod tests {
     fn needs_quoting_covers_every_rule() {
         // Empty always quotes; 'none' style never quotes.
         assert!(needs_quoting("", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(!needs_quoting("order", QuoteStyle::None, FoldCase::Lower, None));
+        assert!(!needs_quoting(
+            "order",
+            QuoteStyle::None,
+            FoldCase::Lower,
+            None
+        ));
         // Non-plain spellings quote.
-        assert!(needs_quoting("user table", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(needs_quoting("1users", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(needs_quoting("user-id", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(!needs_quoting("user_1", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(!needs_quoting("a$b", QuoteStyle::Double, FoldCase::Lower, None));
+        assert!(needs_quoting(
+            "user table",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
+        assert!(needs_quoting(
+            "1users",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
+        assert!(needs_quoting(
+            "user-id",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
+        assert!(!needs_quoting(
+            "user_1",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
+        assert!(!needs_quoting(
+            "a$b",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
         // Reserved words quote, whatever their casing (checked lowercased).
-        assert!(needs_quoting("SELECT", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(needs_quoting("select", QuoteStyle::Backtick, FoldCase::Lower, None));
+        assert!(needs_quoting(
+            "SELECT",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
+        assert!(needs_quoting(
+            "select",
+            QuoteStyle::Backtick,
+            FoldCase::Lower,
+            None
+        ));
         // Extra reserved words quote only when provided.
-        assert!(!needs_quoting("snapshot", QuoteStyle::Double, FoldCase::Lower, None));
+        assert!(!needs_quoting(
+            "snapshot",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
         let extras = vec!["snapshot".to_string()];
-        assert!(needs_quoting("snapshot", QuoteStyle::Double, FoldCase::Lower, Some(&extras)));
-        assert!(needs_quoting("SNAPSHOT", QuoteStyle::Double, FoldCase::Lower, Some(&extras)));
+        assert!(needs_quoting(
+            "snapshot",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            Some(&extras)
+        ));
+        assert!(needs_quoting(
+            "SNAPSHOT",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            Some(&extras)
+        ));
         // Case that folding would change quotes.
-        assert!(needs_quoting("Users", QuoteStyle::Double, FoldCase::Lower, None));
-        assert!(!needs_quoting("USERS", QuoteStyle::Double, FoldCase::Upper, None));
-        assert!(needs_quoting("users", QuoteStyle::Double, FoldCase::Upper, None));
+        assert!(needs_quoting(
+            "Users",
+            QuoteStyle::Double,
+            FoldCase::Lower,
+            None
+        ));
+        assert!(!needs_quoting(
+            "USERS",
+            QuoteStyle::Double,
+            FoldCase::Upper,
+            None
+        ));
+        assert!(needs_quoting(
+            "users",
+            QuoteStyle::Double,
+            FoldCase::Upper,
+            None
+        ));
         // Preserve folds nothing, so plain names never quote.
-        assert!(!needs_quoting("Users", QuoteStyle::Bracket, FoldCase::Preserve, None));
+        assert!(!needs_quoting(
+            "Users",
+            QuoteStyle::Bracket,
+            FoldCase::Preserve,
+            None
+        ));
     }
 
     #[test]

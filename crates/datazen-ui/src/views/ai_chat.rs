@@ -53,12 +53,7 @@ use rune::{col, row, El};
 
 /// The AI aside: resize handle + fixed-width body holding the S6
 /// panel shell. Rendered by `workspace_body` when `ai_chat_open`.
-pub fn ai_chat_aside(
-    state: &AppState,
-    theme: tok::Theme,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
+pub fn ai_chat_aside(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let width =
         splitter::splitter_size(state, AI_SIDEBAR_WIDTH_KEY, AI_SIDEBAR_WIDTH_DEFAULT) as f32;
     let handle = splitter::splitter_handle_reversed(

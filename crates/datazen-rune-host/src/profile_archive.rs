@@ -7,13 +7,18 @@ mod restore;
 use datazen_ui_api::native_app_archive::{Failure, Outcome, Request};
 use std::{
     fs::{self, File, OpenOptions},
-    io,
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::{mpsc, Arc, OnceLock},
     time::{Duration, Instant},
 };
 
 const PENDING: &str = ".rune-app-restore";
+static PROCESS_LOCK: OnceLock<(File, String)> = OnceLock::new();
+
+pub(crate) fn process_writer_epoch() -> Option<&'static str> {
+    PROCESS_LOCK.get().map(|(_, epoch)| epoch.as_str())
+}
 
 pub struct ProfileArchive {
     root: PathBuf,
@@ -22,7 +27,6 @@ pub struct ProfileArchive {
 
 impl ProfileArchive {
     pub fn enter(connection_path: &Path) -> io::Result<Option<Self>> {
-        static PROCESS_LOCK: OnceLock<File> = OnceLock::new();
         let root = profile_root(connection_path)?;
         let lock = acquire_lock(&root)?;
         let enabled =
@@ -35,7 +39,7 @@ impl ProfileArchive {
         // Rune may drop the adapter before an asynchronous writer and the old
         // process have exited. Retain the lock for the process lifetime.
         PROCESS_LOCK
-            .set(lock)
+            .set((lock, uuid::Uuid::new_v4().to_string()))
             .map_err(|_| io::Error::other("profile already open"))?;
         Ok(enabled.then_some(Self { root, restored }))
     }
@@ -81,7 +85,8 @@ fn acquire_lock(root: &Path) -> io::Result<File> {
 pub(crate) struct Port {
     archive: Option<Arc<ProfileArchive>>,
     startup: Option<Result<(), Failure>>,
-    response: Option<mpsc::Receiver<Result<Outcome, Failure>>>,
+    response: Option<mpsc::Receiver<Result<(Outcome, Option<[u8; 32]>), Failure>>>,
+    key_backup: Option<[u8; 32]>,
 }
 
 impl Port {
@@ -100,6 +105,10 @@ impl Port {
         self.startup.take()
     }
 
+    pub(crate) fn discard_key_backup(&mut self) {
+        self.key_backup = None;
+    }
+
     pub(crate) fn begin(&mut self, request: Request) -> Result<(), Failure> {
         let archive = self
             .archive
@@ -107,17 +116,32 @@ impl Port {
             .filter(|_| self.response.is_none())
             .ok_or(Failure::Unavailable)?
             .clone();
+        let key_backup = self.key_backup.take();
         let (tx, rx) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("datazen-profile-archive".into())
             .spawn(move || {
                 let result = match request {
-                    Request::Export { destination } => {
-                        format::export(&archive.root, &destination).map(|_| Outcome::Exported)
-                    }
-                    Request::RestoreOnRestart { source } => {
-                        restore::queue(&archive.root, &source).map(|_| Outcome::RestoreQueued)
-                    }
+                    Request::Export { destination } => format::export(&archive.root, &destination)
+                        .map(|()| {
+                            let key = checked_metadata(&archive.root, Path::new(".key"))
+                                .ok()
+                                .and_then(|_| {
+                                    crate::secrets::read_archive_key(&archive.root, false).ok()
+                                });
+                            (
+                                Outcome::Exported {
+                                    key_available: key.is_some(),
+                                },
+                                key,
+                            )
+                        }),
+                    Request::BackupKey { destination } => key_backup
+                        .ok_or(Failure::KeyUnavailable)
+                        .and_then(|key| backup_key(&archive.root, &destination, &key))
+                        .map(|()| (Outcome::KeySaved, None)),
+                    Request::RestoreOnRestart { source } => restore::queue(&archive.root, &source)
+                        .map(|_| (Outcome::RestoreQueued, None)),
                 };
                 let _ = tx.send(result);
             })
@@ -133,8 +157,30 @@ impl Port {
             Err(mpsc::TryRecvError::Disconnected) => Err(Failure::Unavailable),
         };
         self.response = None;
-        Some(outcome)
+        Some(outcome.map(|(outcome, key)| {
+            self.key_backup = key;
+            outcome
+        }))
     }
+}
+
+fn backup_key(root: &Path, selected: &Path, key: &[u8; 32]) -> Result<(), Failure> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let parent = selected.parent().ok_or(Failure::Unavailable)?;
+    let parent = fs::canonicalize(parent).map_err(io_failure)?;
+    if !selected.is_absolute() || parent.starts_with(root) {
+        return Err(Failure::PathInsideProfile);
+    }
+    let filename = selected.file_name().ok_or(Failure::Unavailable)?;
+    let mut staging = tempfile::NamedTempFile::new_in(&parent).map_err(io_failure)?;
+    staging
+        .write_all(STANDARD.encode(key).as_bytes())
+        .map_err(io_failure)?;
+    staging.as_file().sync_all().map_err(io_failure)?;
+    staging
+        .persist_noclobber(parent.join(filename))
+        .map_err(|_| Failure::Unavailable)?;
+    Ok(())
 }
 
 fn io_failure(_: io::Error) -> Failure {

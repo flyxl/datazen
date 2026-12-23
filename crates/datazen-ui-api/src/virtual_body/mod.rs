@@ -24,11 +24,11 @@ pub use rows::{
     CellRowContext,
 };
 pub use types::{
-    CellEditingData, CellTypeHintsData, ColumnDefData, ColumnEditorInfoData, DraftRowViewModel,
-    DirtyCellData, DirtyRowEntryData, DirtyRowState, FkGroupAffordanceData, FkNavigationData,
+    CellEditingData, CellTypeHintsData, ColumnDefData, ColumnEditorInfoData, DirtyCellData,
+    DirtyRowEntryData, DirtyRowState, DraftRowViewModel, FkGroupAffordanceData, FkNavigationData,
     GutterClickAction, PresentationPlan, RowClickAction, RowKeyAction, RowModifiers,
-    VirtualBodyConfig, VirtualRowData, VIRTUAL_BODY_GAP, DEFAULT_COLUMN_WIDTH, GUTTER_WIDTH,
-    OVERSCAN,
+    VirtualBodyConfig, VirtualRowData, DEFAULT_COLUMN_WIDTH, GUTTER_WIDTH, OVERSCAN,
+    VIRTUAL_BODY_GAP,
 };
 pub use virtualization::{
     container_height, display_rows, row_kind, virtual_table, DisplayRow, VirtualTableResult,

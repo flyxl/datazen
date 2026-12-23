@@ -252,9 +252,7 @@ fn pick_severity(
 /// React `deriveMigrationJobVerdict` (`lib/migrationJobVerdict.ts:241-278`),
 /// line for line: folds the raw Job verdict into the state a user is shown.
 #[allow(dead_code)] // T561 replaces this placeholder; wired by this slice's tests meanwhile
-pub fn derive_migration_job_verdict(
-    input: &MigrationJobVerdictInput<'_>,
-) -> MigrationJobVerdict {
+pub fn derive_migration_job_verdict(input: &MigrationJobVerdictInput<'_>) -> MigrationJobVerdict {
     let boundaries = input.commit_boundaries.unwrap_or(&[]);
     let verified_boundaries = boundaries
         .iter()
@@ -366,7 +364,13 @@ pub struct TerminalJobDetails {
 pub fn latest_apply_job(jobs: &[TerminalJobView]) -> Option<&TerminalJobView> {
     jobs.iter()
         .filter(|job| job.kind == "dataTransferApply")
-        .reduce(|latest, job| if job.created_at > latest.created_at { job } else { latest })
+        .reduce(|latest, job| {
+            if job.created_at > latest.created_at {
+                job
+            } else {
+                latest
+            }
+        })
 }
 
 /// React's `terminalJob` derivation (`DataTransferTerminalResults.tsx:28-31`):
@@ -480,11 +484,7 @@ pub struct DataTransferTerminalResults<S: 'static> {
 #[allow(dead_code)] // reusable component; wired by the Data Transfer window track
 impl<S: 'static> DataTransferTerminalResults<S> {
     /// React's props: `jobs`, `excludeJobId`, `hide`.
-    pub fn new(
-        jobs: Vec<TerminalJobView>,
-        exclude_job_id: Option<String>,
-        hide: bool,
-    ) -> Self {
+    pub fn new(jobs: Vec<TerminalJobView>, exclude_job_id: Option<String>, hide: bool) -> Self {
         Self {
             jobs,
             exclude_job_id,
@@ -588,7 +588,10 @@ impl<S: 'static> DataTransferTerminalResults<S> {
             cancel_requested: details.job.cancel_requested,
             commit_boundaries: Some(&details.commit_boundaries),
             recovery_verdict: details.recovery.as_ref().map(|r| r.verdict.as_str()),
-            recovery_reason: details.recovery.as_ref().and_then(|r| r.reason_code.as_deref()),
+            recovery_reason: details
+                .recovery
+                .as_ref()
+                .and_then(|r| r.reason_code.as_deref()),
             error: details.job.error.as_deref(),
             committed_rows: read_job_counter(&details.job.progress.committed),
             unknown_rows: read_job_counter(&details.job.progress.unknown),

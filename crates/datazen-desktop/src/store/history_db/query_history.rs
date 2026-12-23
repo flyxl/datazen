@@ -138,6 +138,38 @@ impl HistoryDb {
         })
     }
 
+    pub fn clear_query_history_for_scope(
+        &self,
+        connection_id: Option<&str>,
+        database: Option<&str>,
+    ) -> Result<u64, HistoryDbError> {
+        if database.is_some() && connection_id.is_none() {
+            return Err(HistoryDbError::Other(
+                "A connection is required when clearing one database's query history.".into(),
+            ));
+        }
+        self.with_conn(|conn| {
+            let removed = match (connection_id, database) {
+                (None, None) => conn.execute("DELETE FROM query_history", [])?,
+                (Some(connection), None) => conn.execute(
+                    "DELETE FROM query_history WHERE connection_id = ?1",
+                    [connection],
+                )?,
+                (Some(connection), Some(database)) => conn.execute(
+                    "DELETE FROM query_history WHERE connection_id = ?1 AND database = ?2",
+                    rusqlite::params![connection, database],
+                )?,
+                (None, Some(_)) => {
+                    return Err(HistoryDbError::Other(
+                        "A connection is required when clearing one database's query history."
+                            .into(),
+                    ));
+                }
+            };
+            Ok(removed as u64)
+        })
+    }
+
     /// Delete exactly one history row. Returns the number of rows removed, which
     /// is `0` for an unknown id — callers can tell a no-op from a real delete
     /// instead of assuming success.

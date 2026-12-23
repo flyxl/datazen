@@ -301,8 +301,14 @@ impl DataSyncHandler {
                         break;
                     }
                     Err(e) if matches!(e, DataSyncError::Cancelled(_)) => {
-                        let _ = executor.rollback().await;
-                        return Err(ApplyFailure::cancelled(boundaries, committed_rows));
+                        return Err(cancelled_after_rollback(
+                            executor.as_mut(),
+                            boundaries,
+                            committed_rows,
+                            unknown_rows,
+                            0,
+                        )
+                        .await);
                     }
                     Err(e) if matches!(e, DataSyncError::OutcomeUnknown(_)) => {
                         let _ = executor.discard().await;
@@ -313,24 +319,28 @@ impl DataSyncHandler {
                         ));
                     }
                     Err(e) => {
-                        let _ = executor.rollback().await;
-                        return Err(ApplyFailure::failed(
+                        return Err(failed_after_rollback(
+                            executor.as_mut(),
                             e,
                             boundaries,
                             committed_rows,
                             unknown_rows,
-                        ));
+                            0,
+                        )
+                        .await);
                     }
                 }
             }
             if let Some(reason) = conflict {
-                let _ = executor.rollback().await;
-                return Err(ApplyFailure::failed_with_code(
+                return Err(failed_after_rollback(
+                    executor.as_mut(),
                     DataSyncError::conflict(reason),
-                    ExecutionErrorCode::SqlError,
                     boundaries,
                     committed_rows,
-                ));
+                    unknown_rows,
+                    0,
+                )
+                .await);
             }
             // 生成 SQL 并执行
             let changes: Vec<RowChange> = batch
@@ -358,8 +368,15 @@ impl DataSyncHandler {
             let statements = match statements {
                 Ok(s) => s,
                 Err(f) => {
-                    let _ = executor.rollback().await;
-                    return Err(f);
+                    return Err(failed_after_rollback(
+                        executor.as_mut(),
+                        f.err,
+                        f.boundaries,
+                        f.progress.committed.0,
+                        f.progress.unknown.0,
+                        0,
+                    )
+                    .await);
                 }
             };
             statements_generated += statements.len() as u64;
@@ -386,13 +403,15 @@ impl DataSyncHandler {
                         break;
                     }
                     Err(e) => {
-                        let _ = executor.rollback().await;
-                        return Err(ApplyFailure::failed(
+                        return Err(failed_after_rollback(
+                            executor.as_mut(),
                             e,
                             boundaries,
                             committed_rows,
                             unknown_rows,
-                        ));
+                            batch.blocks.len() as u64,
+                        )
+                        .await);
                     }
                 }
             }
@@ -405,13 +424,15 @@ impl DataSyncHandler {
                 ));
             }
             if let Some(reason) = batch_conflict {
-                let _ = executor.rollback().await;
-                return Err(ApplyFailure::failed_with_code(
+                return Err(failed_after_rollback(
+                    executor.as_mut(),
                     DataSyncError::conflict(reason),
-                    ExecutionErrorCode::SqlError,
                     boundaries,
                     committed_rows,
-                ));
+                    unknown_rows,
+                    batch.blocks.len() as u64,
+                )
+                .await);
             }
             // Cancellation may arrive while the final write is in flight.
             // Stop before committing that batch and report an unconfirmed
@@ -456,17 +477,25 @@ impl DataSyncHandler {
                     ));
                 }
                 Err(e) if matches!(e, DataSyncError::Cancelled(_)) => {
-                    let _ = executor.rollback().await;
-                    return Err(ApplyFailure::cancelled(boundaries, committed_rows));
+                    return Err(cancelled_after_rollback(
+                        executor.as_mut(),
+                        boundaries,
+                        committed_rows,
+                        unknown_rows,
+                        batch.blocks.len() as u64,
+                    )
+                    .await);
                 }
                 Err(e) => {
-                    let _ = executor.rollback().await;
-                    return Err(ApplyFailure::failed(
+                    return Err(failed_after_rollback(
+                        executor.as_mut(),
                         e,
                         boundaries,
                         committed_rows,
                         unknown_rows,
-                    ));
+                        batch.blocks.len() as u64,
+                    )
+                    .await);
                 }
             }
         }
@@ -538,30 +567,6 @@ impl ApplyFailure {
         }
     }
 
-    fn failed_with_code(
-        err: DataSyncError,
-        code: ExecutionErrorCode,
-        boundaries: Vec<CommitBoundary>,
-        committed_rows: u64,
-    ) -> Self {
-        let effect = if boundaries.is_empty() {
-            EffectOutcome::RolledBack
-        } else {
-            EffectOutcome::PartiallyApplied
-        };
-        Self {
-            terminal: StageTerminal::Failed,
-            effect,
-            code: Some(code),
-            err,
-            boundaries,
-            progress: JobProgress {
-                committed: Counter::new(committed_rows),
-                ..JobProgress::default()
-            },
-        }
-    }
-
     fn unknown(boundaries: Vec<CommitBoundary>, committed_rows: u64, unknown_rows: u64) -> Self {
         Self {
             terminal: StageTerminal::Unknown,
@@ -594,5 +599,45 @@ impl ApplyFailure {
                 ..JobProgress::default()
             },
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn failed_after_rollback(
+    executor: &mut dyn super::super::host::TargetExecutor,
+    error: DataSyncError,
+    boundaries: Vec<CommitBoundary>,
+    committed_rows: u64,
+    unknown_rows: u64,
+    possibly_written_rows: u64,
+) -> ApplyFailure {
+    if executor.rollback().await.is_ok() {
+        ApplyFailure::failed(error, boundaries, committed_rows, unknown_rows)
+    } else {
+        let _ = executor.discard().await;
+        ApplyFailure::unknown(
+            boundaries,
+            committed_rows,
+            unknown_rows.saturating_add(possibly_written_rows),
+        )
+    }
+}
+
+async fn cancelled_after_rollback(
+    executor: &mut dyn super::super::host::TargetExecutor,
+    boundaries: Vec<CommitBoundary>,
+    committed_rows: u64,
+    unknown_rows: u64,
+    possibly_written_rows: u64,
+) -> ApplyFailure {
+    if executor.rollback().await.is_ok() {
+        ApplyFailure::cancelled(boundaries, committed_rows)
+    } else {
+        let _ = executor.discard().await;
+        ApplyFailure::unknown(
+            boundaries,
+            committed_rows,
+            unknown_rows.saturating_add(possibly_written_rows),
+        )
     }
 }

@@ -15,7 +15,8 @@ import {
 import { formatSql } from '../../lib/sqlFormat';
 import { copyToClipboard } from '../../lib/fetchRelationDdl';
 import { databaseObjectIdentityKey } from '../../lib/databaseObjectIdentity';
-import type { DatabaseObject, DatabaseObjectKind } from '../../types';
+import { DB_REGISTRY } from '../../lib/databaseTypes';
+import type { DatabaseObject, DatabaseObjectKind, DatabaseType } from '../../types';
 import { Spinner } from '../../components/ui/Spinner';
 
 const KINDS: DatabaseObjectKind[] = ['function', 'procedure', 'trigger', 'sequence', 'type'];
@@ -26,13 +27,21 @@ function sameObjectIdentity(left: DatabaseObject | null, right: DatabaseObject):
 
 interface ObjectBrowserProps {
   dbSessionId: string;
-  databaseType?: string;
+  databaseType?: DatabaseType;
+  readOnly?: boolean;
   database: string;
 }
 
-export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBrowserProps) {
+export function ObjectBrowser({
+  dbSessionId,
+  databaseType,
+  database,
+  readOnly = false,
+}: ObjectBrowserProps) {
   const { t } = useI18n();
-  const [kind, setKind] = useState<DatabaseObjectKind>('function');
+  const kinds = databaseType ? (DB_REGISTRY[databaseType]?.supportedObjectKinds ?? []) : KINDS;
+  const [requestedKind, setKind] = useState<DatabaseObjectKind>('function');
+  const kind = kinds.includes(requestedKind) ? requestedKind : kinds[0];
   const [objects, setObjects] = useState<DatabaseObject[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +50,7 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
   const [running, setRunning] = useState(false);
   const [runMessage, setRunMessage] = useState<string | null>(null);
   const editorRef = useRef<SqlEditorHandle>(null);
+  const definitionRequest = useRef(0);
 
   const fetchObjectDdl = useCallback(
     (obj: DatabaseObject) => {
@@ -90,18 +100,22 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
   );
 
   useEffect(() => {
-    void load(kind);
+    if (kind) void load(kind);
   }, [kind, load]);
 
   const openObject = useCallback(
     async (obj: DatabaseObject) => {
+      const request = ++definitionRequest.current;
       setSelected(obj);
+      setDdl('');
       setRunMessage(null);
       try {
         const text = await fetchObjectDdl(obj);
-        setDdl(text);
+        if (definitionRequest.current === request) setDdl(text);
       } catch (e) {
-        setDdl(`-- ${e instanceof Error ? e.message : String(e)}`);
+        if (definitionRequest.current === request) {
+          setDdl(`-- ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
     },
     [fetchObjectDdl],
@@ -120,7 +134,7 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
   );
 
   const handleExecute = useCallback(async () => {
-    if (!ddl.trim()) return;
+    if (readOnly || !ddl.trim()) return;
     setRunning(true);
     setRunMessage(null);
     try {
@@ -132,13 +146,13 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
         selected?.schema ?? null,
       );
       setRunMessage(t('objects.executeOk'));
-      void load(kind);
+      if (kind) void load(kind);
     } catch (e) {
       setRunMessage(e instanceof Error ? e.message : String(e));
     } finally {
       setRunning(false);
     }
-  }, [database, dbSessionId, ddl, kind, load, selected?.schema, t]);
+  }, [database, dbSessionId, ddl, kind, load, readOnly, selected?.schema, t]);
 
   const handleListContextMenu = useCallback(
     (e: React.MouseEvent, obj: DatabaseObject) => {
@@ -161,7 +175,7 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
               void copyObjectDdl(obj);
             },
             onRefresh: () => {
-              void load(kind);
+              if (kind) void load(kind);
             },
           },
         }),
@@ -201,7 +215,7 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
     <div className="flex min-h-0 flex-1" data-testid="object-browser">
       <aside className="flex w-64 shrink-0 flex-col border-r border-edge bg-surface-alt">
         <div className="flex gap-1 border-b border-edge p-2">
-          {KINDS.map((k) => (
+          {kinds.map((k) => (
             <button
               key={k}
               type="button"
@@ -211,6 +225,7 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
                 kind === k ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg',
               )}
               onClick={() => {
+                ++definitionRequest.current;
                 setKind(k);
                 setSelected(null);
                 setDdl('');
@@ -264,6 +279,11 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
               onContextMenu={(e) => handleListContextMenu(e, obj)}
             >
               <span className="truncate">{obj.name}</span>
+              {obj.signature != null && (
+                <span className="max-w-full truncate text-[10px] text-fg-muted">
+                  ({obj.signature})
+                </span>
+              )}
               {obj.schema && <span className="text-[10px] text-fg-muted">{obj.schema}</span>}
             </button>
           ))}
@@ -275,25 +295,34 @@ export function ObjectBrowser({ dbSessionId, databaseType, database }: ObjectBro
             {selected ? `${selected.kind} · ${selected.name}` : t('objects.pick')}
           </span>
           <div className="flex-1" />
-          <Button
-            variant="run"
-            className="h-7 gap-1 px-2 text-xs"
-            disabled={running || !ddl.trim()}
-            onClick={() => void handleExecute()}
-          >
-            <Play className="h-3.5 w-3.5" />
-            {t('query.execute')}
-          </Button>
+          {!readOnly && (
+            <Button
+              variant="run"
+              data-testid="object-browser-execute"
+              className="h-7 gap-1 px-2 text-xs"
+              disabled={running || !ddl.trim()}
+              onClick={() => void handleExecute()}
+            >
+              <Play className="h-3.5 w-3.5" />
+              {t('query.execute')}
+            </Button>
+          )}
         </div>
         <div className="min-h-0 flex-1">
-          <SqlEditor
-            ref={editorRef}
-            value={ddl}
-            onChange={setDdl}
-            databaseType={databaseType}
-            placeholder={t('objects.placeholder')}
-            onContextMenu={handleEditorContextMenu}
-          />
+          {readOnly ? (
+            <pre className="h-full overflow-auto whitespace-pre-wrap p-3 text-xs text-fg">
+              {ddl}
+            </pre>
+          ) : (
+            <SqlEditor
+              ref={editorRef}
+              value={ddl}
+              onChange={setDdl}
+              databaseType={databaseType}
+              placeholder={t('objects.placeholder')}
+              onContextMenu={handleEditorContextMenu}
+            />
+          )}
         </div>
         {runMessage && (
           <div className="border-t border-edge px-3 py-1.5 text-[11px] text-fg-muted">

@@ -143,7 +143,15 @@ impl<B: SchemaDiffJobBackend> SchemaDiffHandler<B> {
         let ok_boundaries: Vec<CommitBoundary> = deploy
             .statement_results
             .iter()
-            .filter(|r| r.ok)
+            // A statement can succeed inside a transaction that ultimately
+            // rolls back. Its execution result is retained below, but it
+            // cannot establish a durable commit boundary.
+            .filter(|r| {
+                r.ok && !matches!(
+                    deploy.status,
+                    DeployStatus::RolledBack | DeployStatus::Failed
+                )
+            })
             .map(|r| CommitBoundary {
                 stage_id: StageId::new("apply"),
                 stable_target_fingerprint: fingerprint.to_string(),

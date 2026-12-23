@@ -5,8 +5,12 @@
 //! the adapter reads.
 
 use datazen::execution::runtime::driver_registry::DriverRegistry;
+use datazen::jobs::CancelToken;
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver, Value};
 use datazen_ui_api::ProgressSnapshot;
+
+mod server_backup;
+pub(crate) use server_backup::ServerBackup;
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -14,11 +18,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tempfile::NamedTempFile;
 
-struct FileJob(Mutex<ProgressSnapshot>);
+struct FileJob(Mutex<ProgressSnapshot>, CancelToken);
 
 struct JobOutput {
     path: PathBuf,
     body: String,
+    compress: bool,
     sqlite_backup_source: Option<String>,
 }
 
@@ -56,6 +61,7 @@ impl FileJob {
     fn stop(&self) {
         let mut snapshot = self.snapshot();
         if snapshot.status == "running" {
+            self.1.cancel();
             snapshot.status = "stopped".into();
             snapshot.log.push("stopped".into());
         }
@@ -66,26 +72,36 @@ impl FileJob {
             return Ok(());
         }
         let source = output.sqlite_backup_source.as_deref();
-        let staged = stage_output(&output.path, &output.body, source)
+        let staged = stage_output(&output.path, &output.body, source, output.compress)
             .map_err(|e| e.to_string())?;
         self.publish(staged, source)
     }
 
-    fn publish(&self, staged: StagedOutput, sqlite_backup_source: Option<&str>) -> Result<(), String> {
+    fn publish(
+        &self,
+        staged: StagedOutput,
+        sqlite_backup_source: Option<&str>,
+    ) -> Result<(), String> {
         // Only publication and the terminal state share the lock with Stop.
         // A stopped job drops its temporary file and leaves the destination intact.
         let mut snapshot = self.snapshot();
         if snapshot.status == "running" {
-            let StagedOutput { destination, file, create_only } = staged;
+            let StagedOutput {
+                destination,
+                file,
+                create_only,
+            } = staged;
             if create_only {
-                file.persist_noclobber(&destination).map_err(|e| e.error.to_string())?;
+                file.persist_noclobber(&destination)
+                    .map_err(|e| e.error.to_string())?;
             } else {
                 // Existing-output backup keeps the normal overwrite semantics
                 // for a distinct file. Recheck the actual resolved destination
                 // before publication, after the potentially slow staging.
                 verify_sqlite_backup_destination(&destination, sqlite_backup_source)
                     .map_err(|e| e.to_string())?;
-                file.persist(&destination).map_err(|e| e.error.to_string())?;
+                file.persist(&destination)
+                    .map_err(|e| e.error.to_string())?;
             }
             snapshot.status = "completed".into();
             snapshot.percent = 100;
@@ -106,16 +122,56 @@ fn verify_sqlite_backup_destination(path: &Path, source: Option<&str>) -> io::Re
         if !std::fs::metadata(path)?.is_file() {
             return Err(io::Error::other("Choose a writable file for this job."));
         }
-        let destination = datazen_driver_sqlite::sqlite_existing_file_identity(path)
-            .map_err(|_| io::Error::other("Could not verify the existing SQLite backup output file."))?;
+        let destination =
+            datazen_driver_sqlite::sqlite_existing_file_identity(path).map_err(|_| {
+                io::Error::other("Could not verify the existing SQLite backup output file.")
+            })?;
         if destination == source {
-            return Err(io::Error::other("Choose a backup file different from the SQLite source database."));
+            return Err(io::Error::other(
+                "Choose a backup file different from the SQLite source database.",
+            ));
         }
     }
     Ok(())
 }
 
-fn stage_output(path: &Path, body: &str, sqlite_backup_source: Option<&str>) -> io::Result<StagedOutput> {
+fn stage_output(
+    path: &Path,
+    body: &str,
+    sqlite_backup_source: Option<&str>,
+    compress: bool,
+) -> io::Result<StagedOutput> {
+    let (destination, permissions) = backup_destination(path, sqlite_backup_source)?;
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let mut file = NamedTempFile::new_in(parent)?;
+    if compress {
+        let mut gzip =
+            flate2::write::GzEncoder::new(file.as_file_mut(), flate2::Compression::default());
+        gzip.write_all(body.as_bytes())?;
+        gzip.finish()?;
+    } else {
+        file.write_all(body.as_bytes())?;
+    }
+    let create_only = sqlite_backup_source.is_some() && permissions.is_none();
+    if let Some(permissions) = permissions {
+        file.as_file().set_permissions(permissions)?;
+    }
+
+    Ok(StagedOutput {
+        destination,
+        file,
+        create_only,
+    })
+}
+
+fn backup_destination(
+    path: &Path,
+    sqlite_backup_source: Option<&str>,
+) -> io::Result<(PathBuf, Option<std::fs::Permissions>)> {
     // A save to an existing link still targets its file. Check write access
     // before staging: rename alone only requires access to the directory.
     let mut destination = path.to_owned();
@@ -133,24 +189,7 @@ fn stage_output(path: &Path, body: &str, sqlite_backup_source: Option<&str>) -> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let parent = destination
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    let file = stage_body(parent, body)?;
-    let create_only = sqlite_backup_source.is_some() && permissions.is_none();
-    if let Some(permissions) = permissions {
-        file.as_file().set_permissions(permissions)?;
-    }
-
-    Ok(StagedOutput { destination, file, create_only })
-}
-
-fn stage_body(parent: &Path, body: &str) -> io::Result<NamedTempFile> {
-    let mut staged = NamedTempFile::new_in(parent)?;
-    staged.write_all(body.as_bytes())?;
-    Ok(staged)
+    Ok((destination, permissions))
 }
 
 /// Preserve the chosen filename including an explicit extension, like the desktop exporter.
@@ -170,7 +209,10 @@ fn history_export_appends_an_extension_but_never_replaces_a_file() {
     let file = stem.with_extension("sql");
     save_history_sql(&stem, "SELECT '测';\n").unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "SELECT '测';\n");
-    assert_eq!(save_history_sql(&file, "replacement").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        save_history_sql(&file, "replacement").unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "SELECT '测';\n");
     let explicit = dir.path().join("queries.txt");
     save_history_sql(&explicit, "SELECT 2;").unwrap();
@@ -184,10 +226,14 @@ pub(super) fn save_new_file(path: &Path, body: &str) -> io::Result<()> {
 }
 
 pub(super) fn save_new_bytes(path: &Path, body: &[u8]) -> io::Result<()> {
-    let parent = path.parent().ok_or_else(|| io::Error::other("missing save directory"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing save directory"))?;
     let mut staged = NamedTempFile::new_in(parent)?;
     staged.write_all(body)?;
-    staged.persist_noclobber(path).map_err(|error| error.error)?;
+    staged
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
     Ok(())
 }
 
@@ -235,13 +281,44 @@ impl HostJobs {
             + Send
             + 'static,
     ) -> u64 {
+        self.spawn_file_job(name, first_log, move |worker| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| format!("the {name} runtime did not start: {error}"))?;
+            let output = runtime.block_on(async {
+                let driver = registry
+                    .get(&config.database_type)
+                    .await
+                    .ok_or_else(|| format!("no driver for '{}'", config.database_type))?;
+                let handle = driver.connect(&config).await.map_err(|e| e.to_string())?;
+                let result = read(driver.as_ref(), &handle, &worker).await;
+                let closed = driver.disconnect(handle).await;
+                let output = result?;
+                closed.map_err(|e| e.to_string())?;
+                Ok::<_, String>(output)
+            })?;
+            worker.write(output)
+        })
+    }
+
+    fn spawn_file_job(
+        &self,
+        name: &'static str,
+        first_log: String,
+        run: impl FnOnce(&Arc<FileJob>) -> Result<(), String> + Send + 'static,
+    ) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let job = Arc::new(FileJob(Mutex::new(ProgressSnapshot {
-            job: id,
-            status: "running".into(),
-            percent: 0,
-            log: vec![first_log],
-        })));
+        let job = Arc::new(FileJob(
+            Mutex::new(ProgressSnapshot {
+                job: id,
+                status: "running".into(),
+                percent: 0,
+                log: vec![first_log],
+                backup_progress: None,
+            }),
+            CancelToken::new(),
+        ));
         self.states
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -250,26 +327,7 @@ impl HostJobs {
         let thread = std::thread::Builder::new()
             .name(format!("datazen-{name}"))
             .spawn(move || {
-                let run = || -> Result<(), String> {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|error| format!("the {name} runtime did not start: {error}"))?;
-                    let output = runtime.block_on(async {
-                        let driver = registry
-                            .get(&config.database_type)
-                            .await
-                            .ok_or_else(|| format!("no driver for '{}'", config.database_type))?;
-                        let handle = driver.connect(&config).await.map_err(|e| e.to_string())?;
-                        let result = read(driver.as_ref(), &handle, &worker).await;
-                        let closed = driver.disconnect(handle).await;
-                        let output = result?;
-                        closed.map_err(|e| e.to_string())?;
-                        Ok::<_, String>(output)
-                    })?;
-                    worker.write(output)
-                };
-                if let Err(error) = run() {
+                if let Err(error) = run(&worker) {
                     worker.fail(error);
                 }
             });
@@ -317,7 +375,7 @@ impl HostJobs {
                     let table = table.replace(['/', '\\'], "-");
                     dir.join(format!("export-{table}-{}.{format}", chrono::Utc::now().format("%Y%m%d-%H%M%S")))
                 });
-                Ok(JobOutput { path, body, sqlite_backup_source: None })
+                Ok(JobOutput { path, body, compress: false, sqlite_backup_source: None })
             },
         )
     }
@@ -329,20 +387,42 @@ impl HostJobs {
         database: String,
         expected_identity: String,
         path: PathBuf,
+        compress: bool,
+        options: datazen_driver_api::BackupDumpOptions,
     ) -> u64 {
         let first_log = format!("backup {}", config.name);
-        self.spawn(registry, config, "backup", first_log, async move |driver, handle, job| {
-            job.progress(30, "connected".into())?;
-            let identity = driver.physical_database_identity(handle, &database).await
-                .ok().flatten().ok_or("Could not verify the SQLite backup source file.")?;
-            if identity != expected_identity {
-                return Err("The SQLite backup source file changed. Pick the output again.".into());
-            }
-            let dump = driver.dump_database(handle, &database, &Default::default())
-                .await.map_err(|error| error.to_string())?;
-            job.progress(70, "dumped".into())?;
-            Ok(JobOutput { path, body: dump, sqlite_backup_source: Some(identity) })
-        })
+        self.spawn(
+            registry,
+            config,
+            "backup",
+            first_log,
+            async move |driver, handle, job| {
+                job.progress(30, "connected".into())?;
+                let identity = driver
+                    .physical_database_identity(handle, &database)
+                    .await
+                    .ok()
+                    .flatten()
+                    .ok_or("Could not verify the SQLite backup source file.")?;
+                if identity != expected_identity {
+                    return Err(
+                        "The SQLite backup source file changed. Pick the output again.".into(),
+                    );
+                }
+                let dump = driver
+                    .dump_database_with_progress(handle, &database, &options, &mut |progress| {
+                        job.report_backup_progress(progress);
+                    })
+                    .await
+                    .map_err(|error| error.to_string())?;
+                Ok(JobOutput {
+                    path,
+                    body: dump,
+                    compress,
+                    sqlite_backup_source: Some(identity),
+                })
+            },
+        )
     }
 }
 
@@ -418,16 +498,25 @@ mod tests {
     use super::*;
 
     fn running() -> FileJob {
-        FileJob(Mutex::new(ProgressSnapshot {
-            job: 1,
-            status: "running".into(),
-            percent: 70,
-            log: vec!["read".into()],
-        }))
+        FileJob(
+            Mutex::new(ProgressSnapshot {
+                job: 1,
+                status: "running".into(),
+                percent: 70,
+                log: vec!["read".into()],
+                backup_progress: None,
+            }),
+            CancelToken::new(),
+        )
     }
 
     fn ordinary_output(path: &Path, body: &str) -> JobOutput {
-        JobOutput { path: path.to_owned(), body: body.to_owned(), sqlite_backup_source: None }
+        JobOutput {
+            path: path.to_owned(),
+            body: body.to_owned(),
+            compress: false,
+            sqlite_backup_source: None,
+        }
     }
 
     #[cfg(unix)]
@@ -460,11 +549,14 @@ mod tests {
         let chosen = dir.path().join("new.sql");
         std::fs::write(&source, "source file identity fixture").unwrap();
         let identity = datazen_driver_sqlite::sqlite_existing_file_identity(&source).unwrap();
-        let staged = stage_output(&chosen, "dump", Some(&identity)).unwrap();
+        let staged = stage_output(&chosen, "dump", Some(&identity), false).unwrap();
         std::fs::write(&chosen, "an intervening file").unwrap();
 
         assert!(running().publish(staged, Some(&identity)).is_err());
-        assert_eq!(std::fs::read_to_string(&chosen).unwrap(), "an intervening file");
+        assert_eq!(
+            std::fs::read_to_string(&chosen).unwrap(),
+            "an intervening file"
+        );
     }
 
     #[test]
@@ -475,14 +567,20 @@ mod tests {
         std::fs::write(&source, "source file identity fixture").unwrap();
         std::fs::write(&chosen, "a previous dump").unwrap();
         let identity = datazen_driver_sqlite::sqlite_existing_file_identity(&source).unwrap();
-        let staged = stage_output(&chosen, "dump", Some(&identity)).unwrap();
+        let staged = stage_output(&chosen, "dump", Some(&identity), false).unwrap();
         std::fs::remove_file(&chosen).unwrap();
         std::fs::hard_link(&source, &chosen).unwrap();
 
         let error = running().publish(staged, Some(&identity)).unwrap_err();
         assert!(error.contains("different from the SQLite source"));
-        assert_eq!(std::fs::read_to_string(&source).unwrap(), "source file identity fixture");
-        assert_eq!(std::fs::read_to_string(&chosen).unwrap(), "source file identity fixture");
+        assert_eq!(
+            std::fs::read_to_string(&source).unwrap(),
+            "source file identity fixture"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&chosen).unwrap(),
+            "source file identity fixture"
+        );
     }
 
     #[test]
@@ -492,7 +590,7 @@ mod tests {
         std::fs::write(&file, "original").unwrap();
 
         let stopped = running();
-        let staged = stage_output(&file, "discarded", None).unwrap();
+        let staged = stage_output(&file, "discarded", None, false).unwrap();
         stopped.stop();
         stopped.publish(staged, None).unwrap();
         stopped.fail("late failure".into());
@@ -501,7 +599,9 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 
         let completed = running();
-        completed.write(ordinary_output(&file, "published")).unwrap();
+        completed
+            .write(ordinary_output(&file, "published"))
+            .unwrap();
         completed.stop();
         assert_eq!(completed.snapshot().status, "completed");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "published");

@@ -41,9 +41,17 @@ fn a_save_dialog_that_cannot_show_starts_no_job_and_keeps_first_picker() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     runtime.frame(0.0);
-    assert!(exports.borrow().is_empty(), "no output path, no adapter call");
+    assert!(
+        exports.borrow().is_empty(),
+        "no output path, no adapter call"
+    );
     assert_eq!(runtime.state.export_job, None);
-    assert!(runtime.state.export_error.as_deref().unwrap().contains("nothing was written"));
+    assert!(runtime
+        .state
+        .export_error
+        .as_deref()
+        .unwrap()
+        .contains("nothing was written"));
 
     // The still-open first dialog answers later with its picked path.
     runtime
@@ -207,19 +215,36 @@ impl datazen_ui_api::DesktopAdapter for BackupAdapter {
             host: None,
         }])
     }
-    fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&datazen_ui_api::ColumnSort>, _: Option<&datazen_ui_api::ColumnFilter>) -> Result<datazen_ui_api::TablePage, String> {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&datazen_ui_api::ColumnSort>,
+        _: Option<&datazen_ui_api::ColumnFilter>,
+    ) -> Result<datazen_ui_api::TablePage, String> {
         Err("not part of this test port".into())
     }
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("not part of this test port".into())
     }
-    fn supports_native_backup(&self) -> bool { true }
-    fn supports_native_transfer(&self) -> bool { true }
+    fn supports_native_backup(&self) -> bool {
+        true
+    }
+    fn supports_native_transfer(&self) -> bool {
+        true
+    }
     fn native_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
         Some(self.source.borrow().clone())
     }
-    fn start_native_backup(&mut self, source: &datazen_ui_api::NativeBackupSource, path: &std::path::Path) -> Result<u64, String> {
-        if source != &*self.source.borrow() { return Err("stale source".into()); }
+    fn start_native_backup(
+        &mut self,
+        source: &datazen_ui_api::NativeBackupSource,
+        path: &std::path::Path,
+    ) -> Result<u64, String> {
+        if source != &*self.source.borrow() {
+            return Err("stale source".into());
+        }
         self.started.borrow_mut().push(path.into());
         self.terminal.set(false);
         Ok(88)
@@ -227,25 +252,46 @@ impl datazen_ui_api::DesktopAdapter for BackupAdapter {
     fn host_job_progress(&self, job: u64) -> Option<datazen_ui_api::ProgressSnapshot> {
         (job == 88).then(|| datazen_ui_api::ProgressSnapshot {
             job,
-            status: if self.terminal.get() { "stopped" } else { "running" }.into(),
+            status: if self.terminal.get() {
+                "stopped"
+            } else {
+                "running"
+            }
+            .into(),
             percent: 40,
-            log: vec![if self.terminal.get() { "stopped by the user" } else { "dumping" }.into()],
+            log: vec![if self.terminal.get() {
+                "stopped by the user"
+            } else {
+                "dumping"
+            }
+            .into()],
+            backup_progress: None,
         })
     }
     fn stop_host_job(&self, _: u64) -> Result<(), String> {
-        if self.terminal.replace(true) { Err("already stopped".into()) } else { Ok(()) }
+        if self.terminal.replace(true) {
+            Err("already stopped".into())
+        } else {
+            Ok(())
+        }
     }
 }
 
 #[test]
 fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_path_once() {
-    let source = std::rc::Rc::new(std::cell::RefCell::new(datazen_ui_api::NativeBackupSource {
-        connection_id: "synthetic".into(), database: "main".into(), session_generation: 1,
-    }));
+    let source = std::rc::Rc::new(std::cell::RefCell::new(
+        datazen_ui_api::NativeBackupSource {
+            connection_id: "synthetic".into(),
+            database: "main".into(),
+            session_generation: 1,
+        },
+    ));
     let started = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut runtime = runtime();
     runtime.state.desktop = Box::new(BackupAdapter {
-        source: source.clone(), started: started.clone(), terminal: std::cell::Cell::new(false),
+        source: source.clone(),
+        started: started.clone(),
+        terminal: std::cell::Cell::new(false),
     });
     runtime.state.desktop_connection = Some("synthetic".into());
     runtime.state.select(Section::Tools);
@@ -253,7 +299,9 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
     runtime.settle_all();
     let press = |rt: &mut Runtime<AppState>, key: &str| {
         rt.frame(1.0);
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing backup control {key}"));
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("missing backup control {key}"));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
@@ -270,20 +318,45 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
     source.borrow_mut().session_generation = 2;
     answer_save_dialog(&mut runtime, Some("/picked/backups/backup.sql"));
     runtime.settle_all();
-    assert!(started.borrow().is_empty(), "a stale source cannot start a write");
-    assert!(runtime.state.backup_error.as_deref().unwrap().contains("source connection changed"));
+    assert!(
+        started.borrow().is_empty(),
+        "a stale source cannot start a write"
+    );
+    assert!(runtime
+        .state
+        .backup_error
+        .as_deref()
+        .unwrap()
+        .contains("source connection changed"));
 
     press(&mut runtime, "backup-start");
     answer_save_dialog(&mut runtime, Some("/picked/backups/backup.sql"));
     runtime.settle_all();
-    assert_eq!(&*started.borrow(), &[std::path::PathBuf::from("/picked/backups/backup.sql")]);
-    assert_eq!(runtime.state.backup_snapshot.as_ref().unwrap().status, "running");
-    assert!(runtime.find("backup-start").is_none(), "one running owned job at a time");
+    assert_eq!(
+        &*started.borrow(),
+        &[std::path::PathBuf::from("/picked/backups/backup.sql")]
+    );
+    assert_eq!(
+        runtime.state.backup_snapshot.as_ref().unwrap().status,
+        "running"
+    );
+    assert!(
+        runtime.find("backup-start").is_none(),
+        "one running owned job at a time"
+    );
     assert!(runtime.find("backup-progress").is_some());
     press(&mut runtime, "backup-stop");
-    assert_eq!(runtime.state.backup_snapshot.as_ref().unwrap().status, "stopped");
+    assert_eq!(
+        runtime.state.backup_snapshot.as_ref().unwrap().status,
+        "stopped"
+    );
     press(&mut runtime, "backup-stop");
-    assert!(runtime.state.backup_error.as_deref().unwrap().contains("already stopped"));
+    assert!(runtime
+        .state
+        .backup_error
+        .as_deref()
+        .unwrap()
+        .contains("already stopped"));
 }
 
 #[test]
@@ -423,7 +496,9 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    runtime.update(|state, _| { state.open_table_tab("orders").unwrap(); });
+    runtime.update(|state, _| {
+        state.open_table_tab("orders").unwrap();
+    });
     runtime.frame(1.0);
     assert!(runtime.state.grid.has_page(), "the orders page loaded");
 
@@ -457,7 +532,9 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
     );
 
     // A table without outbound keys shows no chip.
-    runtime.update(|state, _| { state.open_table_tab("catalog").unwrap(); });
+    runtime.update(|state, _| {
+        state.open_table_tab("catalog").unwrap();
+    });
     runtime.frame(1.0);
     runtime.update(|state, _| state.grid.select(0, 0));
     runtime.frame(0.0);
@@ -479,7 +556,9 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    runtime.update(|state, _| { state.open_table_tab("customers").unwrap(); });
+    runtime.update(|state, _| {
+        state.open_table_tab("customers").unwrap();
+    });
     runtime.frame(1.0);
     runtime.update(|state, _| state.grid.select(0, 0));
     runtime.frame(0.0);
@@ -619,7 +698,10 @@ fn the_share_dialog_imports_only_on_submit_and_returns_focus_after_results() {
 
     let paths = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut rt = runtime();
-    rt.state.desktop = Box::new(ImportHostAdapter { paths: paths.clone(), reply: None });
+    rt.state.desktop = Box::new(ImportHostAdapter {
+        paths: paths.clone(),
+        reply: None,
+    });
     rt.poll = Some(datazen_ui::app_poll);
     rt.frame(0.0);
     let tap = |rt: &mut Runtime<AppState>, key: &str| {
@@ -629,20 +711,29 @@ fn the_share_dialog_imports_only_on_submit_and_returns_focus_after_results() {
         rt.frame(1.0);
     };
     let focus_key = |rt: &Runtime<AppState>| {
-        rt.elements().into_iter().find(|node| node.focused).and_then(|node| node.key)
+        rt.elements()
+            .into_iter()
+            .find(|node| node.focused)
+            .and_then(|node| node.key)
     };
     let until_focus = |rt: &mut Runtime<AppState>, key: &str| {
         for _ in 0..64 {
             if focus_key(rt).as_deref() == Some(key) {
                 return;
             }
-            rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+            rt.key(KeyEvent {
+                key: Key::Tab,
+                mods: Mods::default(),
+            });
             rt.frame(0.0);
         }
         panic!("{key} is reachable by Tab");
     };
     let enter = |rt: &mut Runtime<AppState>| {
-        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
         rt.frame(1.0);
     };
 
@@ -687,7 +778,10 @@ fn the_share_dialog_imports_only_on_submit_and_returns_focus_after_results() {
         rt.frame(1.0);
         assert!(rt.find("connection-share-dialog").is_none());
         assert!(rt.find("result-message-dialog").is_some());
-        assert_eq!(rt.find("result-message-copy").is_some(), password == "wrong");
+        assert_eq!(
+            rt.find("result-message-copy").is_some(),
+            password == "wrong"
+        );
         until_focus(&mut rt, "result-message-ok");
         enter(&mut rt);
         assert_eq!(focus_key(&rt).as_deref(), Some(OPENER));

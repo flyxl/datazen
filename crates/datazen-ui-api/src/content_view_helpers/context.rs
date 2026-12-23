@@ -28,8 +28,14 @@ pub fn resolve_connection_context(
     if entry.db_session_id.is_empty() {
         return None;
     }
-    let saved = saved_connections.iter().find(|saved| saved.id == entry.connection_id)?;
-    Some(build_context(&entry.connection_id, &entry.db_session_id, saved))
+    let saved = saved_connections
+        .iter()
+        .find(|saved| saved.id == entry.connection_id)?;
+    Some(build_context(
+        &entry.connection_id,
+        &entry.db_session_id,
+        saved,
+    ))
 }
 
 pub fn resolve_connection_context_by_connection(
@@ -41,6 +47,8 @@ pub fn resolve_connection_context_by_connection(
     if entry.db_session_id.is_empty() {
         return None;
     }
-    let saved = saved_connections.iter().find(|saved| saved.id == connection_id)?;
+    let saved = saved_connections
+        .iter()
+        .find(|saved| saved.id == connection_id)?;
     Some(build_context(connection_id, &entry.db_session_id, saved))
 }

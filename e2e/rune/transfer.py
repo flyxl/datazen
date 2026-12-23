@@ -89,7 +89,8 @@ class TransferJourneys:
         self.assertEqual(self.db.read_bytes(), source_original)
 
         duplicate = self.replay(confirm, until=10.5)
-        self.expect_rendered(duplicate, key="native-transfer-error",
+        self.expect_rendered(duplicate, key="native-transfer-error-dialog")
+        self.expect_rendered(duplicate, key="data-transfer-error-text",
                              text="The transfer did not commit. Check the mappings and table constraints.")
         self.assertFalse(visible(duplicate, key="native-transfer-success"))
         self.assertEqual(target_rows(), expected)

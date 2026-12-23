@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { render, fireEvent, cleanup, screen } from '@testing-library/react';
+import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
 import { QueryPanel } from '../QueryPanel';
 import { usePanelStore } from '../../../stores/panelStore';
 import { EMPTY_QUERY_EXEC } from '../../../stores/queryExecActions';
+import { queryCommands } from '../../../commands/query';
 import type { QueryHistoryEntry } from '../../../types';
 
 vi.mock('../../../hooks/useI18n', () => ({
@@ -162,7 +163,10 @@ function setState(overrides: Record<string, unknown> = {}) {
   } as Partial<ReturnType<typeof usePanelStore.getState>>);
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -266,5 +270,83 @@ describe('QueryPanel history sidebar', () => {
     expect(screen.getByText('query.noHistory')).toBeInTheDocument();
     expect(screen.queryByTestId('history-scope-current')).toBeNull();
     expect(screen.queryByTestId('history-scope-fallback-hint')).toBeNull();
+  });
+
+  it('requires review and preserves history on Escape and Cancel, restoring focus', () => {
+    const clearHistory = vi.spyOn(queryCommands, 'clearQueryHistory').mockResolvedValue(undefined);
+    const loadHistory = vi.fn().mockResolvedValue(undefined);
+    setState({ loadHistory });
+    renderPanel();
+    const loadHistoryCallsBeforeReview = loadHistory.mock.calls.length;
+
+    const trigger = screen.getByLabelText('query.clearHistory');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog');
+    expect(screen.getByText('query.historyClearConfirm')).toBeInTheDocument();
+    expect(visibleSqls()).toHaveLength(3);
+    expect(clearHistory).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(clearHistory).not.toHaveBeenCalled();
+    expect(visibleSqls()).toHaveLength(3);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
+    expect(clearHistory).not.toHaveBeenCalled();
+    expect(loadHistory).toHaveBeenCalledTimes(loadHistoryCallsBeforeReview);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('returns focus to the clear trigger after Escape when pointer activation did not focus it', async () => {
+    const clearHistory = vi.spyOn(queryCommands, 'clearQueryHistory').mockResolvedValue(undefined);
+    renderPanel();
+    const trigger = screen.getByLabelText('query.clearHistory');
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(clearHistory).not.toHaveBeenCalled();
+  });
+
+  it('clears history and refreshes the current connection only after confirmation', async () => {
+    const clearHistory = vi.spyOn(queryCommands, 'clearQueryHistory').mockResolvedValue(undefined);
+    const loadHistory = vi.fn().mockResolvedValue(undefined);
+    setState({ loadHistory });
+    renderPanel();
+
+    fireEvent.click(screen.getByLabelText('query.clearHistory'));
+    expect(clearHistory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('confirm-dialog-ok'));
+
+    await waitFor(() => expect(clearHistory).toHaveBeenCalledOnce());
+    expect(clearHistory).toHaveBeenCalledWith('cfg-1', 'app');
+    expect(loadHistory).toHaveBeenCalledWith('cfg-1');
+  });
+
+  it('clears every database for the current connection when All scope is selected', async () => {
+    const clearHistory = vi.spyOn(queryCommands, 'clearQueryHistory').mockResolvedValue(undefined);
+    renderPanel();
+    fireEvent.click(screen.getByTestId('history-scope-all'));
+    fireEvent.click(screen.getByLabelText('query.clearHistory'));
+    fireEvent.click(screen.getByTestId('confirm-dialog-ok'));
+
+    await waitFor(() => expect(clearHistory).toHaveBeenCalledWith('cfg-1', undefined));
+  });
+
+  it('keeps the selected database scope when its history is empty', async () => {
+    const clearHistory = vi.spyOn(queryCommands, 'clearQueryHistory').mockResolvedValue(undefined);
+    setState({ queryHistory: HISTORY.filter((item) => item.database === 'analytics') });
+    renderPanel();
+
+    fireEvent.click(screen.getByLabelText('query.clearHistory'));
+    fireEvent.click(screen.getByTestId('confirm-dialog-ok'));
+
+    await waitFor(() => expect(clearHistory).toHaveBeenCalledWith('cfg-1', 'app'));
   });
 });

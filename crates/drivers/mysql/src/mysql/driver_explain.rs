@@ -27,7 +27,11 @@ impl MysqlDriver {
                 Some(Value::String(text)) => serde_json::from_str(text).ok(),
                 _ => None,
             });
-        let text_rows = self.query(handle, &format!("EXPLAIN {sql}")).await?;
+        // Pin the tabular plan shape: newer MySQL versions default EXPLAIN to
+        // TREE output, which drops the stable table/access columns the UI uses.
+        let text_rows = self
+            .query(handle, &format!("EXPLAIN FORMAT=TRADITIONAL {sql}"))
+            .await?;
         let columns = text_rows.columns;
         let result_rows = text_rows.rows;
         let plan_lines: Vec<String> = if columns.is_empty() {

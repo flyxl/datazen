@@ -109,10 +109,7 @@ pub fn match_shortcut(def: &str, ctx: &ShortcutEvent) -> bool {
 /// The handler: the first shortcut that passes its scope gate and
 /// matches fires (the host preventDefaults and calls the action);
 /// `None` means the event is not the registry's.
-pub fn resolve_shortcut(
-    shortcuts: &[ShortcutDef],
-    event: &ShortcutEvent,
-) -> Option<Rc<dyn Fn()>> {
+pub fn resolve_shortcut(shortcuts: &[ShortcutDef], event: &ShortcutEvent) -> Option<Rc<dyn Fn()>> {
     for shortcut in shortcuts {
         // A table shortcut is skipped while typing in a field.
         if event.in_field && shortcut.scope == ShortcutScope::Table {
@@ -147,8 +144,14 @@ mod tests {
     fn the_spec_grammar_matches_exact_modifier_sets() {
         let ctx = event("k", true, false, false, false);
         assert!(match_shortcut("mod+k", &ctx));
-        assert!(match_shortcut("Mod + K", &ctx), "the spec is case-insensitive");
-        assert!(!match_shortcut("mod+shift+k", &ctx), "shift demanded but absent");
+        assert!(
+            match_shortcut("Mod + K", &ctx),
+            "the spec is case-insensitive"
+        );
+        assert!(
+            !match_shortcut("mod+shift+k", &ctx),
+            "shift demanded but absent"
+        );
         assert!(!match_shortcut("k", &ctx), "mod demanded but absent");
         let ctx = event("k", true, true, true, false);
         assert!(match_shortcut("mod+alt+shift+k", &ctx));
@@ -157,26 +160,44 @@ mod tests {
     #[test]
     fn the_special_key_names_have_their_aliases() {
         // delete also matches backspace.
-        assert!(match_shortcut("delete", &event("delete", false, false, false, false)));
-        assert!(match_shortcut("delete", &event("backspace", false, false, false, false)));
-        assert!(!match_shortcut("delete", &event("enter", false, false, false, false)));
+        assert!(match_shortcut(
+            "delete",
+            &event("delete", false, false, false, false)
+        ));
+        assert!(match_shortcut(
+            "delete",
+            &event("backspace", false, false, false, false)
+        ));
+        assert!(!match_shortcut(
+            "delete",
+            &event("enter", false, false, false, false)
+        ));
         // space matches " ".
-        assert!(match_shortcut("space", &event(" ", false, false, false, false)));
-        assert!(!match_shortcut("space", &event("spacebar", false, false, false, false)));
+        assert!(match_shortcut(
+            "space",
+            &event(" ", false, false, false, false)
+        ));
+        assert!(!match_shortcut(
+            "space",
+            &event("spacebar", false, false, false, false)
+        ));
         // escape and enter match themselves only.
-        assert!(match_shortcut("escape", &event("escape", false, false, false, false)));
-        assert!(match_shortcut("enter", &event("enter", false, false, false, false)));
+        assert!(match_shortcut(
+            "escape",
+            &event("escape", false, false, false, false)
+        ));
+        assert!(match_shortcut(
+            "enter",
+            &event("enter", false, false, false, false)
+        ));
     }
 
     #[test]
     fn the_first_match_wins() {
         let first = ShortcutDef::new("mod+k", ShortcutScope::Global, "first");
         let second = ShortcutDef::new("mod+k", ShortcutScope::Global, "second");
-        let fired = resolve_shortcut(
-            &[first, second],
-            &event("k", true, false, false, false),
-        )
-        .expect("fires");
+        let fired = resolve_shortcut(&[first, second], &event("k", true, false, false, false))
+            .expect("fires");
         drop(fired);
         // Ordering is observable through the description the caller
         // keeps; here the pin is that exactly one fires (the walk
@@ -190,9 +211,12 @@ mod tests {
         let counter = Rc::clone(&fired_in_field);
         table.action = Rc::new(move || counter.set(counter.get() + 1));
         // In a field: not offered.
-        assert!(resolve_shortcut(&[table.clone()], &event("t", true, false, false, true)).is_none());
+        assert!(
+            resolve_shortcut(&[table.clone()], &event("t", true, false, false, true)).is_none()
+        );
         // Outside: fires.
-        let action = resolve_shortcut(&[table], &event("t", true, false, false, false)).expect("fires");
+        let action =
+            resolve_shortcut(&[table], &event("t", true, false, false, false)).expect("fires");
         action();
         assert_eq!(fired_in_field.get(), 1);
     }
@@ -200,14 +224,18 @@ mod tests {
     #[test]
     fn an_editor_shortcut_fires_only_in_a_field() {
         let editor = ShortcutDef::new("mod+e", ShortcutScope::Editor, "editor");
-        assert!(resolve_shortcut(&[editor.clone()], &event("e", true, false, false, false)).is_none());
+        assert!(
+            resolve_shortcut(&[editor.clone()], &event("e", true, false, false, false)).is_none()
+        );
         assert!(resolve_shortcut(&[editor], &event("e", true, false, false, true)).is_some());
     }
 
     #[test]
     fn a_global_shortcut_fires_everywhere() {
         let global = ShortcutDef::new("mod+g", ShortcutScope::Global, "global");
-        assert!(resolve_shortcut(&[global.clone()], &event("g", true, false, false, true)).is_some());
+        assert!(
+            resolve_shortcut(&[global.clone()], &event("g", true, false, false, true)).is_some()
+        );
         assert!(resolve_shortcut(&[global], &event("g", true, false, false, false)).is_some());
     }
 

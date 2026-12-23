@@ -26,8 +26,9 @@ use rune::{col, icon, row, text, El, Tx};
 
 use crate::i18n::t;
 use crate::icons::{
-    ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PLUS,
-    ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN, ICON_SETTINGS, ICON_SPARKLES, ICON_TABLE, ICON_TERMINAL,
+    ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN,
+    ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN, ICON_PLUS, ICON_SETTINGS, ICON_SPARKLES,
+    ICON_TABLE, ICON_TERMINAL,
 };
 
 /// React `ToolbarShell` band height (`h-12 min-h-[48px]`).
@@ -71,11 +72,12 @@ pub fn content_toolbar_expanded_min_width(vm: &ContentToolbarVm) -> f32 {
         left_buttons += 1;
     }
     let right_cluster = 120.0;
-    let detail_toggle = if vm.detail_panel_applicable { 36.0 } else { 0.0 };
-    estimate_expanded_toolbar_width(
-        left_buttons,
-        TOOLBAR_GAP + right_cluster + detail_toggle,
-    )
+    let detail_toggle = if vm.detail_panel_applicable {
+        36.0
+    } else {
+        0.0
+    };
+    estimate_expanded_toolbar_width(left_buttons, TOOLBAR_GAP + right_cluster + detail_toggle)
 }
 
 /// The state relay of an active KV panel. Only the selected key matters: an
@@ -114,6 +116,7 @@ pub struct ContentToolbarVm {
     pub kv_panel: Option<KvPanelState>,
     /// `useCompactToolbar` hides labels in narrow bands.
     pub compact: bool,
+    pub catalog_view_dark: Option<bool>,
     /// Resolved `t("common.newQuery")` strings. The T0-03 sweep pins two calls
     /// to that key in `views/chrome.rs`, so the host supplies both the visible
     /// label and the accessible label instead of the builder calling `t`.
@@ -236,6 +239,23 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
 
     pub fn build(self, theme: tok::Theme) -> El {
         let vm = self.vm;
+        let palette = vm.catalog_view_dark.map(crate::ui::theme::colors);
+        let compact = if palette.is_some() {
+            rune::memo::layout_size("content-toolbar")
+                .is_none_or(|[width, _]| width < content_toolbar_expanded_min_width(vm))
+        } else {
+            vm.compact
+        };
+        let primary = palette.map(|p| ButtonPaint {
+            background: p.accent,
+            foreground: p.on_accent,
+            border: p.accent,
+        });
+        let secondary = palette.map(|p| ButtonPaint {
+            background: p.surface_alt,
+            foreground: p.fg,
+            border: p.edge,
+        });
         let mut bar = row()
             .key("content-toolbar")
             .role("toolbar")
@@ -244,7 +264,10 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
             .px(12.0)
             .gap(8.0)
             .center_y()
-            .fill(theme.bg);
+            .fill(palette.map_or(theme.bg, |p| p.surface_alt));
+        if let Some(palette) = palette {
+            bar = bar.border_sides([0.0, 0.0, 1.0, 0.0], palette.edge);
+        }
 
         if !vm.title.is_empty() {
             bar = bar.child(
@@ -274,8 +297,9 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 &vm.new_query_label,
                 &vm.new_query_aria,
                 &ICON_PLUS,
-                vm.compact,
+                compact,
                 false,
+                primary,
                 &self.actions.new_query,
             ));
         }
@@ -287,8 +311,9 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 t("common.newTable"),
                 t("common.newTable"),
                 &ICON_TABLE,
-                vm.compact,
+                compact,
                 false,
+                secondary,
                 &self.actions.create_table,
             ));
         }
@@ -302,8 +327,9 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 t("common.erDiagram"),
                 t("common.erDiagram"),
                 &crate::icons::ICON_GIT_FORK,
-                vm.compact,
+                compact,
                 false,
+                secondary,
                 &self.actions.er_diagram,
             );
             bar = bar.child(row().key("content-toolbar-er-diagram").child(inner));
@@ -316,10 +342,13 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 t("objects.title"),
                 t("objects.title"),
                 &ICON_CONNECTIONS,
-                vm.compact,
+                compact,
                 false,
+                secondary,
                 &self.actions.objects,
             ));
+        }
+        if self.actions.privileges.is_some() {
             bar = bar.child(button(
                 &theme,
                 "content-toolbar-privileges",
@@ -327,8 +356,9 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 t("privileges.title"),
                 t("privileges.title"),
                 &ICON_SETTINGS,
-                vm.compact,
+                compact,
                 false,
+                secondary,
                 &self.actions.privileges,
             ));
         }
@@ -340,8 +370,9 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 t("batchExport.title"),
                 t("batchExport.title"),
                 &ICON_DOWNLOAD,
-                vm.compact,
+                compact,
                 false,
+                secondary,
                 &None,
             );
             if let Some(action) = self.actions.batch_export {
@@ -369,6 +400,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 &ICON_TERMINAL,
                 true,
                 false,
+                None,
                 &self.actions.docs,
             ));
         }
@@ -390,6 +422,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 &ICON_SPARKLES,
                 true,
                 vm.ai_chat_open,
+                None,
                 &self.actions.ai_chat,
             ));
         }
@@ -415,6 +448,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 },
                 true,
                 vm.detail_open,
+                None,
                 &self.actions.detail,
             );
             if let Some(action) = self.actions.detail_tx.clone() {
@@ -426,6 +460,13 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ButtonPaint {
+    background: rune::Color,
+    foreground: rune::Color,
+    border: rune::Color,
+}
+
 fn button<S: 'static>(
     theme: &tok::Theme,
     key: &str,
@@ -435,6 +476,7 @@ fn button<S: 'static>(
     glyph: &'static rune::Icon,
     compact: bool,
     active: bool,
+    paint: Option<ButtonPaint>,
     action: &Option<Action<S>>,
 ) -> El {
     let mut el = row()
@@ -443,7 +485,11 @@ fn button<S: 'static>(
         .label(aria)
         .focusable(true)
         .h(32.0)
-        .px(10.0)
+        .px(if paint.is_some() && compact {
+            6.0
+        } else {
+            10.0
+        })
         .gap(6.0)
         .center_y()
         .radius(6.0)
@@ -452,9 +498,23 @@ fn button<S: 'static>(
         } else {
             rune::Color::TRANSPARENT
         })
-        .child(icon(glyph, 14.0).color(theme.text_secondary).a11y_hidden());
+        .child(
+            icon(glyph, 14.0)
+                .color(paint.map_or(theme.text_secondary, |p| p.foreground))
+                .a11y_hidden(),
+        );
+    if let Some(paint) = paint {
+        el = el
+            .radius(8.0)
+            .fill(paint.background)
+            .border(1.0, paint.border);
+    }
     if !compact {
-        el = el.child(text(label).font(type_::LABEL).color(theme.text));
+        el = el.child(
+            text(label)
+                .font(type_::LABEL)
+                .color(paint.map_or(theme.text, |p| p.foreground)),
+        );
     }
     if let Some(legacy) = legacy_key {
         el = el.child(

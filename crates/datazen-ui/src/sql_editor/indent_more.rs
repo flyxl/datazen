@@ -23,7 +23,9 @@ fn selected_line_starts(doc: &str, ranges: &[Sel]) -> Vec<usize> {
             if line.start == last.start {
                 break;
             }
-            let Some(next) = following_line(doc, &line, true) else { break };
+            let Some(next) = following_line(doc, &line, true) else {
+                break;
+            };
             line = next;
         }
     }
@@ -44,10 +46,15 @@ impl SqlEditor {
         let map = |position: usize| {
             position + INDENT.len() * starts.partition_point(|start| *start <= position)
         };
-        let ranges = self.selection.ranges().iter().map(|range| Sel {
-            anchor: map(range.anchor),
-            head: map(range.head),
-        }).collect();
+        let ranges = self
+            .selection
+            .ranges()
+            .iter()
+            .map(|range| Sel {
+                anchor: map(range.anchor),
+                head: map(range.head),
+            })
+            .collect();
         let main = self.selection.main_index();
         self.push_history();
         for start in starts.into_iter().rev() {

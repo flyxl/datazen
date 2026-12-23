@@ -35,7 +35,10 @@ fn titlebar_follows_platform_insets_without_reserving_phantom_buttons() {
     assert_title_is_centered(&rt);
 
     let leading = rune::Chrome::DEFAULT.titlebar_inset();
-    assert!(leading > 50.0, "legacy default emulates macOS traffic lights");
+    assert!(
+        leading > 50.0,
+        "legacy default emulates macOS traffic lights"
+    );
     // Native headless can still report a legacy Mac traffic-light inset
     // even when the per-platform chrome has no leading caption.
     rt.set_titlebar_inset(leading);
@@ -66,8 +69,130 @@ fn settings_shows_its_original_localized_title_and_leading_back_button() {
         .into_iter()
         .find(|element| element.key.as_deref() == Some("datazen-titlebar-label"))
         .expect("Settings title");
-    assert_eq!(title.text.as_deref(), Some(datazen_ui::i18n::t("win.settings")));
+    assert_eq!(
+        title.text.as_deref(),
+        Some(datazen_ui::i18n::t("win.settings"))
+    );
     assert_title_is_centered(&rt);
+}
+
+#[test]
+fn connected_long_title_stays_centered_when_resizing_and_returning_from_settings() {
+    let mut state = AppState::default();
+    let name = "DataZen Geometry Fixture ".repeat(32);
+    state.desktop_connections = Some(vec![ConnectionProfile {
+        id: "geometry".into(),
+        name: name.clone(),
+        engine: "sqlite".into(),
+        host: None,
+    }]);
+    state.desktop_connection = Some("geometry".into());
+    state.desktop_catalog = Some(Catalog {
+        databases: Vec::new(),
+    });
+    state.active = Section::Workspace;
+    let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(false, 1.0));
+    let mut insets = rune::ChromeInsets::default();
+    insets.leading = 66.0;
+    insets.height = 40.0;
+    rt.set_chrome_insets(insets);
+
+    for (size, scale) in [((1440.0, 900.0), 1.0), ((960.0, 640.0), 2.0)] {
+        rt.set_viewport(size, scale);
+        settle(&mut rt);
+        assert_title_is_centered(&rt);
+        let title = rt
+            .elements()
+            .into_iter()
+            .find(|node| !node.exiting && node.key.as_deref() == Some("datazen-titlebar-label"))
+            .expect("connection title");
+        assert!(title
+            .text
+            .as_deref()
+            .is_some_and(|text| text.starts_with(&name)));
+        assert!(
+            title.truncate && title.text_cut,
+            "the long title must ellipsize"
+        );
+        assert_eq!(rect(&rt, "datazen-titlebar")[3], 40.0);
+    }
+
+    let (x, y) = rt.find("rail-settings").expect("settings entry");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.active, Section::Settings);
+    assert_title_is_centered(&rt);
+    let (x, y) = rt.find("settings-back").expect("settings back");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.active, Section::Workspace);
+    assert_title_is_centered(&rt);
+    assert_eq!(rt.state.desktop_connection.as_deref(), Some("geometry"));
+    assert!(rt
+        .presented_focus_key()
+        .is_some_and(|key| key.ends_with("rail-settings")));
+}
+
+#[test]
+fn navigator_resize_discards_cancelled_preview_and_restores_committed_width() {
+    use datazen_ui::{NAVIGATOR_WIDTH_DEFAULT, NAVIGATOR_WIDTH_KEY};
+    use datazen_ui_api::WorkspaceApi;
+
+    let mut state = AppState::default();
+    state.workspace.connect("local").unwrap();
+    state.open_table_tab("customers").unwrap();
+    state.active = Section::Workspace;
+    let mut rt = Runtime::new(state, view, (960.0, 640.0), Env::new(false, 1.0));
+    let handle = format!("splitter:{NAVIGATOR_WIDTH_KEY}");
+    let click = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    };
+    settle(&mut rt);
+    let initial = rect(&rt, &handle)[0];
+    let (x, y) = rt.find(&handle).unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.splitter_preview,
+        Some((NAVIGATOR_WIDTH_KEY.into(), NAVIGATOR_WIDTH_DEFAULT))
+    );
+    rt.pointer_move(x + 44.0, y);
+    settle(&mut rt);
+    assert!(
+        (rect(&rt, &handle)[0] - initial - 44.0).abs() < 1.0,
+        "{:?}",
+        rt.state.splitter_preview
+    );
+    assert_eq!(rt.state.layout_size(NAVIGATOR_WIDTH_KEY), None);
+
+    rt.cancel_pointer();
+    settle(&mut rt);
+    assert!((rect(&rt, &handle)[0] - initial).abs() < 1.0);
+    assert_eq!(rt.state.layout_size(NAVIGATOR_WIDTH_KEY), None);
+
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(x + 55.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x + 55.0, y);
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.layout_size(NAVIGATOR_WIDTH_KEY),
+        Some(NAVIGATOR_WIDTH_DEFAULT + 55)
+    );
+    assert!((rect(&rt, &handle)[0] - initial - 55.0).abs() < 1.0);
+
+    click(&mut rt, "rail-settings");
+    assert!(rt.find(&handle).is_none());
+    click(&mut rt, "settings-back");
+    assert_eq!(rt.state.active, Section::Workspace);
+    assert!((rect(&rt, &handle)[0] - initial - 55.0).abs() < 1.0);
+    assert!(rt.find("data-grid").is_some());
 }
 
 #[test]
@@ -77,7 +202,10 @@ fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
             AppState::default(),
             view,
             (960.0, 640.0),
-            Env { system_dark: dark, scale: 2.0 },
+            Env {
+                system_dark: dark,
+                scale: 2.0,
+            },
         );
         let mut insets = rune::ChromeInsets::default();
         insets.leading = 66.0;
@@ -103,7 +231,10 @@ fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
                 .and_then(|node| node.key)
         };
         assert_eq!(focused(&rt).as_deref(), Some("rail-settings"));
-        let enter = rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() };
+        let enter = rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        };
         rt.key(enter.clone());
         rt.key_up(enter);
         settle(&mut rt);
@@ -111,7 +242,10 @@ fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
 
         rt.update(|_, tx| tx.focus("settings-back", true));
         settle(&mut rt);
-        let space = rune::KeyEvent { key: rune::Key::Text(" ".into()), mods: rune::Mods::default() };
+        let space = rune::KeyEvent {
+            key: rune::Key::Text(" ".into()),
+            mods: rune::Mods::default(),
+        };
         rt.key(space.clone());
         rt.key_up(space);
         settle(&mut rt);
@@ -132,12 +266,16 @@ fn settings_back_glyph_tracks_the_button_hover_in_both_themes() {
             AppState::default(),
             view,
             (1440.0, 900.0),
-            Env { system_dark: dark, scale: 1.0 },
+            Env {
+                system_dark: dark,
+                scale: 1.0,
+            },
         );
         rt.state.open_settings(None);
         settle(&mut rt);
         let node = |rt: &Runtime<AppState>, key: &str| {
-            rt.elements().into_iter()
+            rt.elements()
+                .into_iter()
                 .find(|e| !e.exiting && e.key.as_deref() == Some(key))
                 .unwrap_or_else(|| panic!("missing {key}"))
         };
@@ -151,10 +289,16 @@ fn settings_back_glyph_tracks_the_button_hover_in_both_themes() {
         let [x, y, _, _] = back.rect;
         rt.pointer_move(x + 3.0, y + 14.0);
         settle(&mut rt);
-        assert_eq!(node(&rt, "settings-back-icon").text_color.unwrap().hex(), hovered);
+        assert_eq!(
+            node(&rt, "settings-back-icon").text_color.unwrap().hex(),
+            hovered
+        );
         rt.pointer_move(x + 3.0, y + 40.0);
         settle(&mut rt);
-        assert_eq!(node(&rt, "settings-back-icon").text_color.unwrap().hex(), normal);
+        assert_eq!(
+            node(&rt, "settings-back-icon").text_color.unwrap().hex(),
+            normal
+        );
     }
 }
 
@@ -172,7 +316,13 @@ fn settings_nav_is_tabbable_with_dom_button_activation() {
     rt.set_tab_visits_controls(false);
     settle(&mut rt);
     let key = |rt: &mut Runtime<AppState>, key, shift| {
-        let event = KeyEvent { key, mods: Mods { shift, ..Mods::default() } };
+        let event = KeyEvent {
+            key,
+            mods: Mods {
+                shift,
+                ..Mods::default()
+            },
+        };
         rt.key(event.clone());
         if !matches!(&event.key, Key::Text(t) if t == " ") {
             rt.key_up(event);
@@ -180,7 +330,8 @@ fn settings_nav_is_tabbable_with_dom_button_activation() {
         settle(rt);
     };
     let focused = |rt: &Runtime<AppState>| {
-        rt.elements().into_iter()
+        rt.elements()
+            .into_iter()
             .find(|e| e.focused && !e.exiting)
             .and_then(|e| e.key)
     };
@@ -193,21 +344,35 @@ fn settings_nav_is_tabbable_with_dom_button_activation() {
     assert_eq!(focused(&rt).as_deref(), Some("settings-nav-general"));
     key(&mut rt, Key::Tab, false);
     assert_eq!(focused(&rt).as_deref(), Some("settings-nav-appearance"));
-    assert!(rt.elements().iter().any(|e| e.focus_visible && e.focused && e.role == "button"));
+    assert!(rt
+        .elements()
+        .iter()
+        .any(|e| e.focus_visible && e.focused && e.role == "button"));
     key(&mut rt, Key::Down, false);
     assert_eq!(focused(&rt).as_deref(), Some("settings-nav-appearance"));
-    assert_eq!(rt.state.settings_section(), "general", "focus alone never selects");
+    assert_eq!(
+        rt.state.settings_section(),
+        "general",
+        "focus alone never selects"
+    );
     key(&mut rt, Key::Enter, false);
     assert_eq!(rt.state.settings_section(), "appearance");
     assert_eq!(focused(&rt).as_deref(), Some("settings-nav-appearance"));
 
     key(&mut rt, Key::Tab, false);
     assert_eq!(focused(&rt).as_deref(), Some("settings-nav-dataBrowsing"));
-    let space = KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() };
+    let space = KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::default(),
+    };
     key(&mut rt, space.key.clone(), false);
     rt.repeat_key(space.clone());
     settle(&mut rt);
-    assert_eq!(rt.state.settings_section(), "appearance", "Space does not click until release");
+    assert_eq!(
+        rt.state.settings_section(),
+        "appearance",
+        "Space does not click until release"
+    );
     assert!(rt.key_up(space.clone()));
     settle(&mut rt);
     assert_eq!(rt.state.settings_section(), "dataBrowsing");
@@ -224,16 +389,30 @@ fn settings_nav_is_tabbable_with_dom_button_activation() {
     settle(&mut rt);
     assert!(rt.key_up(space));
     settle(&mut rt);
-    assert_eq!(rt.state.settings_section(), "dataBrowsing", "a lost focus cancels the old press");
+    assert_eq!(
+        rt.state.settings_section(),
+        "dataBrowsing",
+        "a lost focus cancels the old press"
+    );
 
-    let (x, y) = rt.find("settings-nav-editor").expect("editor navigation button");
+    let (x, y) = rt
+        .find("settings-nav-editor")
+        .expect("editor navigation button");
     rt.pointer_down(x, y);
     settle(&mut rt);
-    assert_eq!(rt.state.settings_section(), "dataBrowsing", "pointer press still waits for release");
+    assert_eq!(
+        rt.state.settings_section(),
+        "dataBrowsing",
+        "pointer press still waits for release"
+    );
     rt.pointer_move(x + 180.0, y);
     rt.pointer_up(x + 180.0, y);
     settle(&mut rt);
-    assert_eq!(rt.state.settings_section(), "dataBrowsing", "release outside cancels the click");
+    assert_eq!(
+        rt.state.settings_section(),
+        "dataBrowsing",
+        "release outside cancels the click"
+    );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(&mut rt);
@@ -256,11 +435,17 @@ fn settings_back_returns_keyboard_focus_to_the_settings_rail() {
         if focused(&rt, "settings-back") {
             break;
         }
-        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
         settle(&mut rt);
     }
     assert!(focused(&rt, "settings-back"));
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
     assert_eq!(rt.state.active, Section::Connections);
     assert!(focused(&rt, "rail-settings"));

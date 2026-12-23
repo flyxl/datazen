@@ -9,7 +9,8 @@ use datazen::{
     shared::context::OwnerRef,
     shared::id::{ConnectionId, IdempotencyKey, JobId, WorkerId},
 };
-use std::{path::PathBuf, sync::Arc};
+pub(crate) use input::RestoreSource;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 /// This path is supplied only by the native dialog (webdriver override is gated
@@ -19,7 +20,7 @@ pub(crate) async fn restore_from_native_file(
     app: &AppHandle,
     session: &str,
     database: Option<String>,
-    path: PathBuf,
+    source: RestoreSource,
     options: Option<Vec<String>>,
 ) -> Result<(), CommandError> {
     let adapter = state
@@ -103,12 +104,12 @@ pub(crate) async fn restore_from_native_file(
     let artifacts = adapter
         .artifact_store()
         .map_err(crate::platform::into_command_error)?;
-    let plan = input::upload_native_input(
+    let plan = input::upload(
         &context,
         artifacts.clone(),
         target,
         metadata.config_revision,
-        &path,
+        source,
         &options,
     )
     .await?;

@@ -74,7 +74,10 @@ mod tests {
             let message = format!(
                 "provided export for table 'orders' has no loaded rows (scope '{literal}'): current-page / selected exports need rows in the frontend"
             );
-            assert_eq!(resolve_fetcher(&request).err().as_deref(), Some(message.as_str()));
+            assert_eq!(
+                resolve_fetcher(&request).err().as_deref(),
+                Some(message.as_str())
+            );
         }
     }
 
@@ -88,7 +91,10 @@ mod tests {
                 "cannot resolve an exporter for table 'orders' (scope '{}'): entire-table and filtered exports need a database session",
                 scope.as_str()
             );
-            assert_eq!(resolve_fetcher(&request).err().as_deref(), Some(message.as_str()));
+            assert_eq!(
+                resolve_fetcher(&request).err().as_deref(),
+                Some(message.as_str())
+            );
             request.db_session_id = Some(String::new());
             assert!(resolve_fetcher(&request).is_err());
             request.db_session_id = Some("session-1".to_owned());

@@ -171,7 +171,13 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec
                 .map_or(&mut state.filter_editor, |vm| &mut vm.rename_value)
         })
         .on_action_tx(move |state, action, tx| act(state, &dispatch, action, tx));
-    let confirm = state.grid.toolbar.saved.confirmation.as_ref().filter(|_| current);
+    let confirm = state
+        .grid
+        .toolbar
+        .saved
+        .confirmation
+        .as_ref()
+        .filter(|_| current);
     if let Some(confirm) = confirm {
         confirmation(owner, confirm, dark, layer);
     } else if let Some(panel) = menu.panel(dark) {

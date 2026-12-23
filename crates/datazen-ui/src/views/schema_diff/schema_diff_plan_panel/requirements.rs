@@ -56,10 +56,7 @@ pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) 
         return None;
     }
     let k = kit(dark);
-    let mut section = col()
-        .key("schema-diff-plan-requirements")
-        .w_full()
-        .gap(6.0); // React space-y-2
+    let mut section = col().key("schema-diff-plan-requirements").w_full().gap(6.0); // React space-y-2
     for req in requirements {
         let target = requirement_target(req);
         if req.kind == PlanRequirementKindVm::Backfill {

@@ -1,7 +1,7 @@
 //! Compact, real disclosures for the existing Query Library views.
 
-use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_REFRESH, ICON_X};
 use crate::i18n::t;
+use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_REFRESH, ICON_X};
 use crate::query_history_state::QueryLibraryDock;
 use crate::state_def::AppState;
 use crate::types::QuerySidebarPanel::{self, Favorites, History, Snippets};
@@ -26,7 +26,7 @@ fn trigger_key(panel: QuerySidebarPanel) -> &'static str {
     match panel {
         Favorites => "query-library-favorites-toggle",
         History => "query-library-history-toggle",
-        Snippets => "query-library-snippets-toggle",
+        Snippets => super::query_snippets_menu::TRIGGER,
     }
 }
 
@@ -40,7 +40,13 @@ fn dock(panel: QuerySidebarPanel) -> Option<QueryLibraryDock> {
     }
 }
 
-pub(super) fn header(state: &AppState, panel: QuerySidebarPanel, dual: bool, theme: tok::Theme) -> El {
+pub(super) fn header(
+    state: &AppState,
+    panel: QuerySidebarPanel,
+    dual: bool,
+    theme: tok::Theme,
+    history_clear: Option<El>,
+) -> El {
     let trigger = trigger_key(panel);
     let title = match panel {
         History => t("query.historyTitle"),
@@ -62,23 +68,48 @@ pub(super) fn header(state: &AppState, panel: QuerySidebarPanel, dual: bool, the
             }
         };
         crate::ui::dialog::focused_enter(
-            row().key(key).size(22.0, 22.0).shrink().center().radius(6.0)
-                .role("button").label(label).help(label).focusable(true)
+            row()
+                .key(key)
+                .size(22.0, 22.0)
+                .shrink()
+                .center()
+                .radius(6.0)
+                .role("button")
+                .label(label)
+                .help(label)
+                .focusable(true)
                 .hover(theme.hover)
-                .child(icon(&ICON_CODE_2, 14.0).color(theme.text_secondary).a11y_hidden())
+                .child(
+                    icon(&ICON_CODE_2, 14.0)
+                        .color(theme.text_secondary)
+                        .a11y_hidden(),
+                )
                 .on_press_tx(select),
-            key.to_owned(), select,
+            key.to_owned(),
+            select,
         )
     });
     let refresh = (panel == Favorites && super::query_favorite_ui::scoped(state)).then(|| {
         let key = "query-favorites-refresh";
         let label = t("connWin.refresh");
         let press = |s: &mut AppState, _tx: &mut Tx| super::query_favorite_ui::manual_refresh(s);
-        let control = row().key(key).size(22.0, 22.0).shrink().center().radius(6.0)
-            .role("button").label(label).help(label).focusable(true)
+        let control = row()
+            .key(key)
+            .size(22.0, 22.0)
+            .shrink()
+            .center()
+            .radius(6.0)
+            .role("button")
+            .label(label)
+            .help(label)
+            .focusable(true)
             .disabled(!super::query_favorite_ui::can_refresh(state))
             .hover(theme.hover)
-            .child(icon(&ICON_REFRESH, 14.0).color(theme.text_secondary).a11y_hidden())
+            .child(
+                icon(&ICON_REFRESH, 14.0)
+                    .color(theme.text_secondary)
+                    .a11y_hidden(),
+            )
             .on_press_tx(press);
         crate::ui::dialog::focused_enter(control, key.to_owned(), press)
     });
@@ -95,28 +126,51 @@ pub(super) fn header(state: &AppState, panel: QuerySidebarPanel, dual: bool, the
         }
         tx.focus(trigger, true);
     };
-    row().w_full().center_y().gap(6.0)
-        .child(text(title.to_owned()).font(tok::type_::TITLE).color(theme.text)
-            .grow(1.0).min_w(0.0).truncate())
+    row()
+        .w_full()
+        .center_y()
+        .gap(6.0)
+        .child(
+            text(title.to_owned())
+                .font(tok::type_::TITLE)
+                .color(theme.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
         .children(refresh)
         .children(saved_snippets)
+        .children(history_clear)
         .child(crate::ui::dialog::focused_enter(
-            row().key(close_key).size(22.0, 22.0).shrink().center()
-                .radius(6.0).role("button").label(t("common.close")).help(t("common.close"))
-                .focusable(true).hover(theme.hover)
-                .child(icon(&ICON_X, 14.0).color(theme.text_secondary).a11y_hidden())
+            row()
+                .key(close_key)
+                .size(22.0, 22.0)
+                .shrink()
+                .center()
+                .radius(6.0)
+                .role("button")
+                .label(t("common.close"))
+                .help(t("common.close"))
+                .focusable(true)
+                .hover(theme.hover)
+                .child(
+                    icon(&ICON_X, 14.0)
+                        .color(theme.text_secondary)
+                        .a11y_hidden(),
+                )
                 .on_press_tx(close),
-            close_key.to_owned(), close,
+            close_key.to_owned(),
+            close,
         ))
 }
 
-pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let mut group = row().key("query-library-controls").shrink().px(8.0).gap(2.0).center_y()
-        .child(super::query_snippets_menu::trigger(state, dark));
-    for (panel, glyph) in [
-        (History, &ICON_CLOCK),
-        (Favorites, &BOOKMARK),
-    ] {
+pub(super) fn controls(state: &AppState, theme: tok::Theme, _dark: bool) -> El {
+    let mut group = row()
+        .key("query-library-controls")
+        .shrink()
+        .gap(8.0)
+        .center_y();
+    for (panel, glyph) in [(History, &ICON_CLOCK), (Favorites, &BOOKMARK)] {
         let active = state.query_sidebar_shows(panel);
         let label = t(label_key(panel));
         let key = trigger_key(panel);
@@ -135,18 +189,33 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .help(label)
             .expanded(active)
             .focusable(true)
-            .child(icon(glyph, 14.0)
-                .color(if active { theme.text } else { theme.text_secondary })
-                .a11y_hidden())
+            .child(
+                icon(glyph, 14.0)
+                    .color(if active {
+                        theme.text
+                    } else {
+                        theme.text_secondary
+                    })
+                    .a11y_hidden(),
+            )
             .on_press_tx(toggle);
-        button = if active { button.fill(theme.control_off) } else { button.hover(theme.hover) };
-        group = group.child(crate::ui::dialog::focused_enter(button, key.to_owned(), toggle));
+        button = if active {
+            button.fill(theme.control_off)
+        } else {
+            button.hover(theme.hover)
+        };
+        group = group.child(crate::ui::dialog::focused_enter(
+            button,
+            key.to_owned(),
+            toggle,
+        ));
     }
     group
 }
 
 pub(super) fn content_width() -> Option<f32> {
-    rune::memo::layout_size("query-tab").map(|[width, _]| width)
+    rune::memo::layout_size("query-tab")
+        .map(|[width, _]| width)
         .filter(|width| width.is_finite() && *width > 0.0)
 }
 
@@ -158,8 +227,14 @@ pub(super) fn dock_viewport(content: El, narrow: bool) -> El {
     if !narrow {
         return viewport;
     }
-    viewport.focusable(true)
-        .role("region").label(format!("{} · {}", t("query.favoritesTitle"), t("query.historyTitle")))
+    viewport
+        .focusable(true)
+        .role("region")
+        .label(format!(
+            "{} · {}",
+            t("query.favoritesTitle"),
+            t("query.historyTitle")
+        ))
         .scroll_x()
         .on_key(|_: &mut AppState, event, tx| {
             if event.mods != Mods::default() || tx.focused() != Some(KEY) {
@@ -221,7 +296,10 @@ pub(super) fn dual_widths(
     let right_cut = (deficit - left_cut).min(right_room);
     left_cut += deficit - left_cut - right_cut;
     debug_assert!(left_cut <= left_room && right_cut <= right_room);
-    Ok(DualWidths { left: left - left_cut, right: right - right_cut })
+    Ok(DualWidths {
+        left: left - left_cut,
+        right: right - right_cut,
+    })
 }
 
 #[cfg(test)]
@@ -230,24 +308,77 @@ mod dual_width_tests {
 
     #[test]
     fn retains_preferred_sizes_when_they_fit() {
-        assert_eq!(dual_widths(1119., 256, 256), Ok(DualWidths { left: 256, right: 256 }));
-        assert_eq!(dual_widths(794., 256, 256), Ok(DualWidths { left: 256, right: 256 }));
-        assert_eq!(dual_widths(1200., u32::MAX, 1), Ok(DualWidths { left: 420, right: 160 }));
+        assert_eq!(
+            dual_widths(1119., 256, 256),
+            Ok(DualWidths {
+                left: 256,
+                right: 256
+            })
+        );
+        assert_eq!(
+            dual_widths(794., 256, 256),
+            Ok(DualWidths {
+                left: 256,
+                right: 256
+            })
+        );
+        assert_eq!(
+            dual_widths(1200., u32::MAX, 1),
+            Ok(DualWidths {
+                left: 420,
+                right: 160
+            })
+        );
     }
 
     #[test]
     fn shrinks_both_then_respects_the_pane_floor_and_editor_budget() {
-        assert_eq!(dual_widths(639., 256, 256), Ok(DualWidths { left: 178, right: 179 }));
-        assert_eq!(dual_widths(639., 160, 420), Ok(DualWidths { left: 160, right: 197 }));
-        assert_eq!(dual_widths(639., 420, 160), Ok(DualWidths { left: 197, right: 160 }));
-        assert_eq!(dual_widths(602.875, 420, 420), Ok(DualWidths { left: 160, right: 160 }));
+        assert_eq!(
+            dual_widths(639., 256, 256),
+            Ok(DualWidths {
+                left: 178,
+                right: 179
+            })
+        );
+        assert_eq!(
+            dual_widths(639., 160, 420),
+            Ok(DualWidths {
+                left: 160,
+                right: 197
+            })
+        );
+        assert_eq!(
+            dual_widths(639., 420, 160),
+            Ok(DualWidths {
+                left: 197,
+                right: 160
+            })
+        );
+        assert_eq!(
+            dual_widths(602.875, 420, 420),
+            Ok(DualWidths {
+                left: 160,
+                right: 160
+            })
+        );
     }
 
     #[test]
     fn reports_unknown_or_insufficient_width_without_hiding_a_pane() {
-        assert_eq!(dual_widths(f32::NAN, 256, 256), Err(DualWidthError::NonFinite));
-        assert_eq!(dual_widths(f32::INFINITY, 256, 256), Err(DualWidthError::NonFinite));
-        assert_eq!(dual_widths(601.875, 256, 256),
-            Err(DualWidthError::Insufficient { available: 601.875, minimum: 602 }));
+        assert_eq!(
+            dual_widths(f32::NAN, 256, 256),
+            Err(DualWidthError::NonFinite)
+        );
+        assert_eq!(
+            dual_widths(f32::INFINITY, 256, 256),
+            Err(DualWidthError::NonFinite)
+        );
+        assert_eq!(
+            dual_widths(601.875, 256, 256),
+            Err(DualWidthError::Insufficient {
+                available: 601.875,
+                minimum: 602
+            })
+        );
     }
 }

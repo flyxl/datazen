@@ -27,12 +27,7 @@ impl FkNavigationMachine {
     /// React `push`: assign a fresh id, clear forward, drop the oldest entry
     /// past the depth limit and flag truncation.
     #[allow(dead_code)] // state transition; remove with the host wiring.
-    pub fn push(
-        &mut self,
-        panel_id: &str,
-        nav_key: &str,
-        origin: FkNavOriginVm,
-    ) -> FkNavEntryVm {
+    pub fn push(&mut self, panel_id: &str, nav_key: &str, origin: FkNavOriginVm) -> FkNavEntryVm {
         self.counter += 1;
         let entry = FkNavEntryVm {
             id: format!("fk-nav-{}", self.counter),
@@ -60,7 +55,11 @@ impl FkNavigationMachine {
             }
             index -= 1;
         }
-        let found = self.back.get(index).filter(|e| existing.contains(&e.panel_id)).cloned();
+        let found = self
+            .back
+            .get(index)
+            .filter(|e| existing.contains(&e.panel_id))
+            .cloned();
         match found {
             Some(entry) => {
                 self.back.truncate(index);
@@ -86,7 +85,11 @@ impl FkNavigationMachine {
             }
             index -= 1;
         }
-        let found = self.forward.get(index).filter(|e| existing.contains(&e.panel_id)).cloned();
+        let found = self
+            .forward
+            .get(index)
+            .filter(|e| existing.contains(&e.panel_id))
+            .cloned();
         match found {
             Some(entry) => {
                 self.back.push(entry.clone());
@@ -125,8 +128,10 @@ impl FkNavigationMachine {
     #[allow(dead_code)] // state transition; remove with the host wiring.
     pub fn prune(&mut self, existing: &BTreeSet<String>) {
         self.back.retain(|entry| existing.contains(&entry.panel_id));
-        self.forward.retain(|entry| existing.contains(&entry.panel_id));
-        self.viewports.retain(|panel_id, _| existing.contains(panel_id));
+        self.forward
+            .retain(|entry| existing.contains(&entry.panel_id));
+        self.viewports
+            .retain(|panel_id, _| existing.contains(panel_id));
     }
 
     /// React `recordViewport`: only the latest snapshot of a tab is kept.

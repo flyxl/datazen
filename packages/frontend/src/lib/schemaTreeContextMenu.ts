@@ -134,7 +134,7 @@ function item(
   label: string,
   action: (() => void) | undefined,
 ): NativeMenuItemDef | null {
-  if (!action) return null;
+  if (!action || label.trim().length === 0) return null;
   return { kind: 'item', id, label, action };
 }
 

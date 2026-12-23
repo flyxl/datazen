@@ -75,7 +75,7 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
         Some(_) => {
             return Err(
                 "Invalid workflow field: blocks must be an array of block objects".to_owned(),
-            )
+            );
         }
     };
     let mut seen = std::collections::HashSet::new();
@@ -86,7 +86,7 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
             None => {
                 return Err(format!(
                     "Invalid workflow field: blocks[{index}] must be an object"
-                ))
+                ));
             }
         };
         let id = match text_field(object, "id") {
@@ -94,7 +94,7 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
             _ => {
                 return Err(format!(
                     "Invalid workflow field: blocks[{index}].id must be a non-empty string"
-                ))
+                ));
             }
         };
         if !seen.insert(id.clone()) {
@@ -108,17 +108,19 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
             _ => {
                 return Err(format!(
                     "Invalid workflow field: blocks[{index}].type must be sessionBlock or transactionBlock"
-                ))
+                ));
             }
         };
         let steps = match object.get("steps") {
-            Some(Value::Array(items)) if !items.is_empty() && items.iter().all(is_workflow_step) => {
+            Some(Value::Array(items))
+                if !items.is_empty() && items.iter().all(is_workflow_step) =>
+            {
                 items.iter().map(to_step).collect::<Result<Vec<_>, _>>()?
             }
             _ => {
                 return Err(format!(
                     "Invalid workflow field: blocks[{index}].steps must be a non-empty array of step objects"
-                ))
+                ));
             }
         };
         let parallel = match object.get("parallel") {
@@ -126,7 +128,7 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
             Some(_) => {
                 return Err(format!(
                     "Invalid workflow field: blocks[{index}].parallel must be a boolean"
-                ))
+                ));
             }
             None => None,
         };
@@ -135,7 +137,9 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
             Some(Value::Object(retry)) => match retry.get("block") {
                 Some(Value::Number(number))
                     if number.as_u64().is_some()
-                        && number.as_u64().is_some_and(|value| value <= u32::MAX as u64) =>
+                        && number
+                            .as_u64()
+                            .is_some_and(|value| value <= u32::MAX as u64) =>
                 {
                     Some(WorkflowBlockRetry {
                         block: number.as_u64().unwrap_or(0) as u32,
@@ -144,13 +148,13 @@ pub fn parse_workflow_blocks(value: Option<&Value>) -> Result<Vec<WorkflowBlock>
                 _ => {
                     return Err(format!(
                         "Invalid workflow field: blocks[{index}].retry must be {{ block: <non-negative integer> }}"
-                    ))
+                    ));
                 }
             },
             Some(_) => {
                 return Err(format!(
                     "Invalid workflow field: blocks[{index}].retry must be {{ block: <non-negative integer> }}"
-                ))
+                ));
             }
         };
         blocks.push(WorkflowBlock {
@@ -189,7 +193,7 @@ pub fn parse_validated_workflow_definition(obj: &Value) -> Result<WorkflowDefini
         Some(_) => {
             return Err(
                 "Invalid workflow field: variables must be an array of variable objects".to_owned(),
-            )
+            );
         }
     };
 

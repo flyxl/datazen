@@ -10,13 +10,14 @@ import { usePanelStore, nextPanelId } from '../../stores/panelStore';
 import { useQueryExec } from '../../hooks/useQueryExec';
 import { useColumnResize } from '../../hooks/useColumnResize';
 import { useI18n } from '../../hooks/useI18n';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
+import { useConnectionStore } from '../../stores/connectionStore';
+import { DB_REGISTRY } from '../../lib/databaseTypes';
 import { databaseCommands } from '../../commands/database';
+import { driverCommands } from '../../commands/driver';
 import { cn } from '../../lib/cn';
 import {
-  buildMongoDeleteCommand,
   buildMongoFindCommand,
-  buildMongoInsertCommand,
-  buildMongoUpdateCommand,
   cellToDisplay,
   getDocumentId,
   parseMongoDocumentJson,
@@ -24,7 +25,7 @@ import {
   rowToDocument,
 } from '../../../../../crates/drivers/mongodb/ui/mongodbFind';
 import type { ConnectionViewProps } from '../../lib/connectionViews/types';
-import type { StatementResult, TableInfo } from '../../types';
+import type { DatabaseType, StatementResult, TableInfo } from '../../types';
 import { Spinner } from '../../components/ui/Spinner';
 
 const ROW_HEIGHT = 32;
@@ -38,8 +39,14 @@ export function DocumentConnectionView({
   connectionName,
   databaseType,
   initialDatabase,
+  initialCollection,
 }: ConnectionViewProps) {
   const { t } = useI18n();
+  const [confirmDelete, confirmDeleteDialog] = useConfirmDialog();
+  const readOnlyProfile = useConnectionStore(
+    (s) => s.connections.find((connection) => connection.id === connectionId)?.readOnly === true,
+  );
+  const readOnly = readOnlyProfile || DB_REGISTRY[databaseType as DatabaseType]?.readOnly === true;
   const databases = useConnectionSchemaField(dbSessionId, 'databases');
   const loading = useConnectionSchemaField(dbSessionId, 'loading');
   const loadForConnection = useSchemaStore((s) => s.loadForConnection);
@@ -60,6 +67,9 @@ export function DocumentConnectionView({
   const [editError, setEditError] = useState<string | null>(null);
   const [mutating, setMutating] = useState(false);
   const [insertMode, setInsertMode] = useState(false);
+  const openedInitialCollection = useRef(false);
+  const collectionRequest = useRef(0);
+  const documentRequest = useRef(0);
 
   useEffect(() => {
     void loadForConnection(dbSessionId, { skipLoadTables: true });
@@ -74,15 +84,16 @@ export function DocumentConnectionView({
 
   const loadCollections = useCallback(
     async (db: string) => {
+      const request = ++collectionRequest.current;
       setCollectionsLoading(true);
       try {
         const tables = await databaseCommands.listTables(dbSessionId, db);
-        setCollections(tables);
+        if (request === collectionRequest.current) setCollections(tables);
       } catch (e) {
         console.error('load collections failed:', e);
-        setCollections([]);
+        if (request === collectionRequest.current) setCollections([]);
       } finally {
-        setCollectionsLoading(false);
+        if (request === collectionRequest.current) setCollectionsLoading(false);
       }
     },
     [dbSessionId],
@@ -90,6 +101,9 @@ export function DocumentConnectionView({
 
   const handleSelectDb = useCallback(
     async (db: string) => {
+      documentRequest.current += 1;
+      setDocsLoading(false);
+      setCollections([]);
       setSelectedDb(db);
       setSelectedCollection(null);
       setResult(null);
@@ -106,6 +120,7 @@ export function DocumentConnectionView({
   const loadDocuments = useCallback(
     async (collection: string, filter: string, opts?: { preserveId?: unknown }) => {
       if (!selectedDb) return;
+      const request = ++documentRequest.current;
       setDocsLoading(true);
       setDocsError(null);
       setFilterError(null);
@@ -118,6 +133,7 @@ export function DocumentConnectionView({
           database: selectedDb,
         });
         const multi = await databaseCommands.executeSQL(dbSessionId, sql);
+        if (request !== documentRequest.current) return;
         const nextResult = multi.results[0] ?? null;
         setResult(nextResult);
 
@@ -139,6 +155,7 @@ export function DocumentConnectionView({
         setEditText('');
         setEditError(null);
       } catch (e) {
+        if (request !== documentRequest.current) return;
         const msg = e instanceof Error ? e.message : String(e);
         if (msg.includes('Filter must be') || msg.includes('JSON')) {
           setFilterError(msg);
@@ -147,7 +164,7 @@ export function DocumentConnectionView({
         }
         setResult(null);
       } finally {
-        setDocsLoading(false);
+        if (request === documentRequest.current) setDocsLoading(false);
       }
     },
     [dbSessionId, selectedDb],
@@ -155,6 +172,8 @@ export function DocumentConnectionView({
 
   const handleSelectCollection = useCallback(
     (name: string) => {
+      setResult(null);
+      setSelectedRowIdx(null);
       setSelectedCollection(name);
       setInsertMode(false);
       setEditText('');
@@ -163,6 +182,18 @@ export function DocumentConnectionView({
     },
     [filterText, loadDocuments],
   );
+
+  useEffect(() => {
+    if (
+      !openedInitialCollection.current &&
+      selectedDb === initialDatabase &&
+      initialCollection &&
+      collections.some((collection) => collection.name === initialCollection)
+    ) {
+      openedInitialCollection.current = true;
+      handleSelectCollection(initialCollection);
+    }
+  }, [collections, handleSelectCollection, initialCollection, initialDatabase, selectedDb]);
 
   const handleApplyFilter = useCallback(() => {
     if (selectedCollection) void loadDocuments(selectedCollection, filterText);
@@ -222,14 +253,15 @@ export function DocumentConnectionView({
   }, []);
 
   const handleInsertNew = useCallback(() => {
+    if (readOnly) return;
     setSelectedRowIdx(null);
     setInsertMode(true);
     setEditText('{}');
     setEditError(null);
-  }, []);
+  }, [readOnly]);
 
   const handleSaveDocument = useCallback(async () => {
-    if (!selectedCollection || !selectedDb) return;
+    if (readOnly || !selectedCollection || !selectedDb) return;
     setEditError(null);
     let doc: Record<string, unknown>;
     try {
@@ -238,87 +270,43 @@ export function DocumentConnectionView({
       setEditError(e instanceof Error ? e.message : String(e));
       return;
     }
-    const id = getDocumentId(doc);
+    const id = selectedDoc ? getDocumentId(selectedDoc) : undefined;
     if (id === undefined) {
       setEditError(t('docView.noIdHint'));
       return;
     }
-    const setFields = { ...doc };
-    delete setFields._id;
+    if (JSON.stringify(getDocumentId(doc)) !== JSON.stringify(id)) {
+      setEditError(t('docView.idImmutable'));
+      return;
+    }
+    const fields = Object.fromEntries(
+      Object.entries(doc).filter(
+        ([key, value]) =>
+          key !== '_id' && JSON.stringify(value) !== JSON.stringify(selectedDoc?.[key]),
+      ),
+    );
+    const request = documentRequest.current;
     setMutating(true);
     try {
-      const sql = buildMongoUpdateCommand({
-        collection: selectedCollection,
-        database: selectedDb,
-        filter: { _id: id },
-        setFields,
+      await driverCommands.execute({
+        dbSessionId,
+        command: 'mutate_document',
+        input: {
+          action: 'update',
+          database: selectedDb,
+          collection: selectedCollection,
+          id,
+          document: fields,
+        },
       });
-      await databaseCommands.executeSQL(dbSessionId, sql);
+      if (request !== documentRequest.current) return;
       if (selectedCollection) {
         await loadDocuments(selectedCollection, filterText, { preserveId: id });
       }
     } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setMutating(false);
-    }
-  }, [dbSessionId, editText, filterText, loadDocuments, selectedCollection, selectedDb, t]);
-
-  const handleInsertDocument = useCallback(async () => {
-    if (!selectedCollection || !selectedDb) return;
-    setEditError(null);
-    let doc: Record<string, unknown>;
-    try {
-      doc = parseMongoDocumentJson(editText);
-    } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
-      return;
-    }
-    setMutating(true);
-    try {
-      const sql = buildMongoInsertCommand({
-        collection: selectedCollection,
-        database: selectedDb,
-        documents: [doc],
-      });
-      await databaseCommands.executeSQL(dbSessionId, sql);
-      setInsertMode(false);
-      setEditText('');
-      if (selectedCollection) await loadDocuments(selectedCollection, filterText);
-    } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setMutating(false);
-    }
-  }, [dbSessionId, editText, filterText, loadDocuments, selectedCollection, selectedDb]);
-
-  const handleDeleteDocument = useCallback(async () => {
-    if (!selectedCollection || !selectedDb) return;
-    setEditError(null);
-    let doc: Record<string, unknown>;
-    try {
-      doc = selectedDoc ?? parseMongoDocumentJson(editText);
-    } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
-      return;
-    }
-    const id = getDocumentId(doc);
-    if (id === undefined) {
-      setEditError(t('docView.noIdHint'));
-      return;
-    }
-    setMutating(true);
-    try {
-      const sql = buildMongoDeleteCommand({
-        collection: selectedCollection,
-        database: selectedDb,
-        filter: { _id: id },
-      });
-      await databaseCommands.executeSQL(dbSessionId, sql);
-      handleCloseEditor();
-      if (selectedCollection) await loadDocuments(selectedCollection, filterText);
-    } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
+      if (request === documentRequest.current) {
+        setEditError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       setMutating(false);
     }
@@ -326,8 +314,90 @@ export function DocumentConnectionView({
     dbSessionId,
     editText,
     filterText,
+    loadDocuments,
+    readOnly,
+    selectedCollection,
+    selectedDb,
+    selectedDoc,
+    t,
+  ]);
+
+  const handleInsertDocument = useCallback(async () => {
+    if (readOnly || !selectedCollection || !selectedDb) return;
+    setEditError(null);
+    let doc: Record<string, unknown>;
+    try {
+      doc = parseMongoDocumentJson(editText);
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    const request = documentRequest.current;
+    setMutating(true);
+    try {
+      await driverCommands.execute({
+        dbSessionId,
+        command: 'mutate_document',
+        input: {
+          action: 'insert',
+          database: selectedDb,
+          collection: selectedCollection,
+          document: doc,
+        },
+      });
+      if (request !== documentRequest.current) return;
+      setInsertMode(false);
+      setEditText('');
+      if (selectedCollection) await loadDocuments(selectedCollection, filterText);
+    } catch (e) {
+      if (request === documentRequest.current) {
+        setEditError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      setMutating(false);
+    }
+  }, [dbSessionId, editText, filterText, loadDocuments, readOnly, selectedCollection, selectedDb]);
+
+  const handleDeleteDocument = useCallback(async () => {
+    if (readOnly || !selectedCollection || !selectedDb) return;
+    setEditError(null);
+    const id = selectedDoc ? getDocumentId(selectedDoc) : undefined;
+    if (id === undefined) {
+      setEditError(t('docView.noIdHint'));
+      return;
+    }
+    const request = documentRequest.current;
+    const confirmed = await confirmDelete({
+      title: t('common.delete'),
+      message: `${selectedDb}.${selectedCollection}\n_id ${JSON.stringify(id)}`,
+      confirmLabel: t('common.delete'),
+      kind: 'warning',
+    });
+    if (!confirmed || request !== documentRequest.current) return;
+    setMutating(true);
+    try {
+      await driverCommands.execute({
+        dbSessionId,
+        command: 'mutate_document',
+        input: { action: 'delete', database: selectedDb, collection: selectedCollection, id },
+      });
+      if (request !== documentRequest.current) return;
+      handleCloseEditor();
+      if (selectedCollection) await loadDocuments(selectedCollection, filterText);
+    } catch (e) {
+      if (request === documentRequest.current) {
+        setEditError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      setMutating(false);
+    }
+  }, [
+    confirmDelete,
+    dbSessionId,
+    filterText,
     handleCloseEditor,
     loadDocuments,
+    readOnly,
     selectedCollection,
     selectedDb,
     selectedDoc,
@@ -347,6 +417,7 @@ export function DocumentConnectionView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {confirmDeleteDialog}
       <div className="flex shrink-0 items-center gap-2 border-b border-edge bg-surface-alt px-4">
         <Button
           variant="secondary"
@@ -483,15 +554,17 @@ export function DocumentConnectionView({
                   >
                     {t('docView.applyFilter')}
                   </Button>
-                  <Button
-                    variant="secondary"
-                    className="h-7 gap-1 px-2 text-xs"
-                    onClick={handleInsertNew}
-                    disabled={docsLoading || mutating}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {t('docView.insert')}
-                  </Button>
+                  {!readOnly && (
+                    <Button
+                      variant="secondary"
+                      className="h-7 gap-1 px-2 text-xs"
+                      onClick={handleInsertNew}
+                      disabled={docsLoading || mutating}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t('docView.insert')}
+                    </Button>
+                  )}
                   {result && (
                     <span className="text-xs text-fg-muted">
                       {t('docView.docCount', { count: result.rows.length })}
@@ -534,6 +607,7 @@ export function DocumentConnectionView({
                       editText={editText}
                       editError={editError}
                       mutating={mutating}
+                      readOnly={readOnly}
                       insertMode={insertMode}
                       canSave={hasDocumentId && !insertMode}
                       canDelete={hasDocumentId && !insertMode}
@@ -573,6 +647,7 @@ function DocumentDetailEditor({
   editText,
   editError,
   mutating,
+  readOnly,
   insertMode,
   canSave,
   canDelete,
@@ -586,6 +661,7 @@ function DocumentDetailEditor({
   editText: string;
   editError: string | null;
   mutating: boolean;
+  readOnly: boolean;
   insertMode: boolean;
   canSave: boolean;
   canDelete: boolean;
@@ -604,16 +680,18 @@ function DocumentDetailEditor({
         <span className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg">
           {insertMode ? t('docView.insert') : t('docView.documentDetail')}
         </span>
-        <Button
-          variant={insertMode ? 'primary' : 'secondary'}
-          className="h-7 gap-1 px-2 text-xs"
-          onClick={insertMode ? onInsert : onInsertNew}
-          disabled={mutating}
-        >
-          {mutating && insertMode ? <Spinner size="md" /> : <Plus className="h-3.5 w-3.5" />}
-          {t('docView.insert')}
-        </Button>
-        {!insertMode && (
+        {!readOnly && (
+          <Button
+            variant={insertMode ? 'primary' : 'secondary'}
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={insertMode ? onInsert : onInsertNew}
+            disabled={mutating}
+          >
+            {mutating && insertMode ? <Spinner size="md" /> : <Plus className="h-3.5 w-3.5" />}
+            {t('docView.insert')}
+          </Button>
+        )}
+        {!readOnly && !insertMode && (
           <Button
             variant="primary"
             className="h-7 px-2 text-xs"
@@ -624,7 +702,7 @@ function DocumentDetailEditor({
             {mutating ? <Spinner size="md" /> : t('common.save')}
           </Button>
         )}
-        {!insertMode && (
+        {!readOnly && !insertMode && (
           <Button
             variant="secondary"
             className="h-7 gap-1 px-2 text-xs text-red-400 hover:text-red-300"
@@ -643,7 +721,7 @@ function DocumentDetailEditor({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-      {!canSave && !insertMode && (
+      {!readOnly && !canSave && !insertMode && (
         <div className="shrink-0 border-b border-edge/50 bg-surface-raised/30 px-3 py-1.5 text-[11px] text-fg-muted">
           {t('docView.noIdHint')}
         </div>
@@ -657,6 +735,7 @@ function DocumentDetailEditor({
       <div className="min-h-0 flex-1 p-2">
         <textarea
           value={editText}
+          readOnly={readOnly}
           onChange={(e) => onEditTextChange(e.target.value)}
           spellCheck={false}
           autoCapitalize="off"

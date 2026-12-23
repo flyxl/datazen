@@ -105,6 +105,7 @@ fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> Migratio
         conflict_count: 0,
         rollback_outcome: rollback.into(),
         error_summary: None,
+        confirmed_data_rows: Vec::new(),
     }
 }
 
@@ -148,9 +149,7 @@ fn not_started_and_rolled_back_are_localized_without_warning() {
             "{outcome}: rendered label is localized"
         );
         assert!(
-            keys(&rt).contains(&format!(
-                "migration-history-rollback-attrs-{outcome}-false"
-            )),
+            keys(&rt).contains(&format!("migration-history-rollback-attrs-{outcome}-false")),
             "{outcome}: warning marker is false"
         );
     }
@@ -171,7 +170,10 @@ fn reconcile_action_is_absent_without_a_callback() {
         },
         (1440.0, 816.0),
     );
-    assert!(keys(&rt).contains("migration-run-detail"), "detail still renders");
+    assert!(
+        keys(&rt).contains("migration-run-detail"),
+        "detail still renders"
+    );
     assert!(
         !keys(&rt).contains("migration-run-reconcile"),
         "no reconcile button without an on_reconcile callback"
@@ -202,7 +204,10 @@ fn detail_omits_optional_profile_and_error_lines_when_absent() {
         assert!(keys.contains(key), "detail key {key} is present");
     }
     for key in ["migration-run-detail-profile", "migration-run-detail-error"] {
-        assert!(!keys.contains(key), "optional key {key} is omitted when absent");
+        assert!(
+            !keys.contains(key),
+            "optional key {key} is omitted when absent"
+        );
     }
 }
 

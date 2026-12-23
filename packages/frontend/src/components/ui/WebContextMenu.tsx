@@ -48,7 +48,7 @@ function MenuPanel({
       ref={panelRef}
       data-testid={testId}
       role="menu"
-      className="fixed z-[10000] min-w-[180px] rounded-lg border border-edge bg-surface-alt py-1 shadow-xl"
+      className="fixed z-[10000] min-w-[160px] rounded-lg bg-surface-alt py-0.5 shadow-xl"
       style={style}
     >
       {items.map((item, idx) => {
@@ -57,7 +57,7 @@ function MenuPanel({
             <div
               key={item.kind === 'separator' ? (item.id ?? `sep-${idx}`) : `pre-sep-${idx}`}
               role="separator"
-              className="my-1 h-px bg-edge"
+              className="my-0.5 h-px bg-edge"
             />
           );
         }
@@ -70,7 +70,7 @@ function MenuPanel({
               role="menuitem"
               data-testid={`web-context-submenu-trigger-${id}`}
               className={cn(
-                'flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm text-fg',
+                'flex h-7 w-full items-center justify-between gap-2 px-3 pr-1.5 text-left text-[13px] leading-4 text-fg',
                 'hover:bg-surface-raised',
                 openSubmenuId === id && 'bg-surface-raised',
               )}
@@ -94,7 +94,7 @@ function MenuPanel({
               item.kind === 'item' ? `web-context-item-${item.id}` : `web-context-pre-${item.item}`
             }
             className={cn(
-              'flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-sm',
+              'flex h-7 w-full items-center justify-between gap-2 px-3 pr-1.5 text-left text-[13px] leading-4',
               enabled
                 ? 'text-fg hover:bg-surface-raised'
                 : 'cursor-not-allowed text-fg-muted opacity-50',
@@ -102,14 +102,25 @@ function MenuPanel({
             onMouseEnter={() => onItemEnter?.('', document.body)}
             onClick={() => {
               if (!enabled) return;
-              hide();
+              const state = useContextMenuStore.getState();
+              const transfersFocus =
+                item.kind === 'item' && state.focusTransferItemIds.includes(item.id);
+              if (transfersFocus && state.returnFocusTarget?.isConnected) {
+                state.returnFocusTarget.focus({ preventScroll: true });
+              }
+              if (transfersFocus) {
+                if (item.kind === 'item') void item.action();
+                hide();
+                return;
+              }
+              hide({ restoreFocus: true });
               if (item.kind === 'item') void item.action();
               else runPredefinedEdit(item.item);
             }}
           >
             <span className="min-w-0 truncate">{label}</span>
             {item.kind === 'item' && item.shortcut && (
-              <span className="shrink-0 text-xs text-fg-muted">{item.shortcut}</span>
+              <span className="shrink-0 text-[11px] leading-3 text-fg-muted">{item.shortcut}</span>
             )}
           </button>
         );
@@ -136,7 +147,7 @@ export function WebContextMenuHost() {
       return;
     }
     const el = rootRef.current;
-    const width = el?.offsetWidth ?? 180;
+    const width = el?.offsetWidth ?? 160;
     const height = el?.offsetHeight ?? 40;
     setRootPos(
       positionRootMenu(
@@ -168,7 +179,10 @@ export function WebContextMenuHost() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') hide();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        hide({ restoreFocus: true });
+      }
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node | null;

@@ -32,8 +32,41 @@ describe('exportChartAsPng', () => {
 
   it('exports chart element as PNG via file dialog', async () => {
     const el = document.createElement('div');
-    await exportChartAsPng(el, 'chart-1');
-    expect(mockToPng).toHaveBeenCalledWith(el, { backgroundColor: '#0b1220' });
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    const context = {
+      fillStyle: '',
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+    class MockImage {
+      naturalWidth = 20;
+      naturalHeight = 10;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    HTMLCanvasElement.prototype.getContext = (() =>
+      context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.toDataURL = (() =>
+      'data:image/png;base64,QUJD') as typeof HTMLCanvasElement.prototype.toDataURL;
+    vi.stubGlobal('Image', MockImage);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    el.appendChild(svg);
+    try {
+      await exportChartAsPng(el, 'chart-1');
+    } finally {
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+      HTMLCanvasElement.prototype.toDataURL = originalToDataURL;
+      vi.unstubAllGlobals();
+    }
+    expect(mockToSvg).toHaveBeenCalledWith(el, {
+      backgroundColor: '#0b1220',
+      skipFonts: true,
+    });
     expect(mockSaveBase64).toHaveBeenCalledWith('QUJD', 'chart-1.png', 'PNG', ['png']);
   });
 });
@@ -83,17 +116,13 @@ describe('exportElementAsSvg', () => {
     const el = document.createElement('div');
     await exportElementAsSvg(el, 'er-diagram-db', { backgroundColor: '#1a1a2e' });
     expect(mockToSvg).toHaveBeenCalledWith(el, { backgroundColor: '#1a1a2e' });
-    expect(mockSaveText).toHaveBeenCalledWith('<svg></svg>', 'er-diagram-db.svg', 'SVG', [
-      'svg',
-    ]);
+    expect(mockSaveText).toHaveBeenCalledWith('<svg></svg>', 'er-diagram-db.svg', 'SVG', ['svg']);
   });
 
   it('decodes a percent-encoded SVG data URL', async () => {
     mockToSvg.mockResolvedValueOnce('data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E');
     await exportElementAsSvg(document.createElement('div'), 'er-diagram-db');
-    expect(mockSaveText).toHaveBeenCalledWith('<svg></svg>', 'er-diagram-db.svg', 'SVG', [
-      'svg',
-    ]);
+    expect(mockSaveText).toHaveBeenCalledWith('<svg></svg>', 'er-diagram-db.svg', 'SVG', ['svg']);
   });
 
   it('saves a non-data-URL result verbatim', async () => {

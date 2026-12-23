@@ -16,7 +16,8 @@ pub(super) fn read_error(error: DriverError) -> String {
     match error {
         DriverError::QueryFailed(message) if message.starts_with("NOPERM: ") => ACL_DENIED,
         _ => READ_FAILED,
-    }.into()
+    }
+    .into()
 }
 
 // Unknown, renamed and module commands may contain arbitrary user-supplied text.
@@ -24,14 +25,59 @@ pub(super) fn read_error(error: DriverError) -> String {
 fn verb(value: &str) -> String {
     if value.len() <= 32 {
         let upper = value.to_ascii_uppercase();
-        if matches!(upper.as_str(),
-            "GET" | "SET" | "MGET" | "MSET" | "PING" | "ECHO" | "AUTH" | "HELLO" |
-            "ACL" | "CONFIG" | "INFO" | "SLOWLOG" | "DBSIZE" | "SELECT" | "DEL" | "UNLINK" |
-            "EXISTS" | "TYPE" | "TTL" | "PTTL" | "EXPIRE" | "SCAN" | "KEYS" |
-            "HGET" | "HSET" | "HGETALL" | "HSCAN" | "LRANGE" | "LPUSH" | "RPUSH" |
-            "SADD" | "SMEMBERS" | "SSCAN" | "ZADD" | "ZRANGE" | "ZSCAN" | "XADD" |
-            "XRANGE" | "XREAD" | "MULTI" | "EXEC" | "EVAL" | "EVALSHA" | "FCALL" |
-            "CLIENT" | "MEMORY" | "PUBLISH" | "SUBSCRIBE" | "INCR" | "INCRBY" | "SETEX"
+        if matches!(
+            upper.as_str(),
+            "GET"
+                | "SET"
+                | "MGET"
+                | "MSET"
+                | "PING"
+                | "ECHO"
+                | "AUTH"
+                | "HELLO"
+                | "ACL"
+                | "CONFIG"
+                | "INFO"
+                | "SLOWLOG"
+                | "DBSIZE"
+                | "SELECT"
+                | "DEL"
+                | "UNLINK"
+                | "EXISTS"
+                | "TYPE"
+                | "TTL"
+                | "PTTL"
+                | "EXPIRE"
+                | "SCAN"
+                | "KEYS"
+                | "HGET"
+                | "HSET"
+                | "HGETALL"
+                | "HSCAN"
+                | "LRANGE"
+                | "LPUSH"
+                | "RPUSH"
+                | "SADD"
+                | "SMEMBERS"
+                | "SSCAN"
+                | "ZADD"
+                | "ZRANGE"
+                | "ZSCAN"
+                | "XADD"
+                | "XRANGE"
+                | "XREAD"
+                | "MULTI"
+                | "EXEC"
+                | "EVAL"
+                | "EVALSHA"
+                | "FCALL"
+                | "CLIENT"
+                | "MEMORY"
+                | "PUBLISH"
+                | "SUBSCRIBE"
+                | "INCR"
+                | "INCRBY"
+                | "SETEX"
         ) {
             return upper;
         }
@@ -44,20 +90,27 @@ pub(super) fn decode(data: Value) -> Result<Vec<KvSlowLogEntry>, String> {
     if rows.len() > LIMIT {
         return Err(INVALID.into());
     }
-    rows.iter().map(|row| {
-        let command = row["command"].as_array().and_then(|args| args.first())
-            .and_then(Value::as_str).ok_or(INVALID)?;
-        let client_addr = row["clientAddr"].as_str().filter(|addr| addr.len() <= 64)
-            .and_then(|addr| addr.parse::<SocketAddr>().ok())
-            .map(|addr| addr.to_string());
-        Ok(KvSlowLogEntry {
-            id: row["id"].as_u64().ok_or(INVALID)?,
-            timestamp: row["timestamp"].as_i64().ok_or(INVALID)?,
-            duration_us: row["durationUs"].as_u64().ok_or(INVALID)?,
-            command: verb(command),
-            client_addr,
+    rows.iter()
+        .map(|row| {
+            let command = row["command"]
+                .as_array()
+                .and_then(|args| args.first())
+                .and_then(Value::as_str)
+                .ok_or(INVALID)?;
+            let client_addr = row["clientAddr"]
+                .as_str()
+                .filter(|addr| addr.len() <= 64)
+                .and_then(|addr| addr.parse::<SocketAddr>().ok())
+                .map(|addr| addr.to_string());
+            Ok(KvSlowLogEntry {
+                id: row["id"].as_u64().ok_or(INVALID)?,
+                timestamp: row["timestamp"].as_i64().ok_or(INVALID)?,
+                duration_us: row["durationUs"].as_u64().ok_or(INVALID)?,
+                command: verb(command),
+                client_addr,
+            })
         })
-    }).collect()
+        .collect()
 }
 
 #[cfg(test)]
@@ -67,9 +120,12 @@ mod tests {
 
     #[test]
     fn redis_acl_error_is_distinct_and_never_leaks_detail() {
-        assert_eq!(read_error(DriverError::QueryFailed(
-            "NOPERM: this user has no permissions to run the 'slowlog|get' command".into(),
-        )), ACL_DENIED);
+        assert_eq!(
+            read_error(DriverError::QueryFailed(
+                "NOPERM: this user has no permissions to run the 'slowlog|get' command".into(),
+            )),
+            ACL_DENIED
+        );
         for error in [
             DriverError::QueryFailed("ERR: key contains NOPERM: secret".into()),
             DriverError::QueryFailed("NOPERMISSION: secret".into()),
@@ -86,9 +142,15 @@ mod tests {
         let mut other = row.clone();
         other["command"] = json!(["my-secret-verb"]);
         other["clientAddr"] = json!("secret@127.0.0.1:12");
-        let rows = decode(json!([row,other])).unwrap();
-        assert_eq!((rows[0].command.as_str(), rows[0].client_addr.as_deref()), ("AUTH", Some("[::1]:123")));
-        assert_eq!((rows[1].command.as_str(), rows[1].client_addr.as_deref()), ("Unknown", None));
+        let rows = decode(json!([row, other])).unwrap();
+        assert_eq!(
+            (rows[0].command.as_str(), rows[0].client_addr.as_deref()),
+            ("AUTH", Some("[::1]:123"))
+        );
+        assert_eq!(
+            (rows[1].command.as_str(), rows[1].client_addr.as_deref()),
+            ("Unknown", None)
+        );
         assert!(!format!("{rows:?}").contains("my-"));
     }
 
@@ -96,8 +158,13 @@ mod tests {
     fn empty_is_distinct_from_invalid_or_oversized() {
         assert!(decode(json!([])).unwrap().is_empty());
         let row = json!({"id":1,"timestamp":2,"durationUs":3,"command":["get"]});
-        assert_eq!(decode(Value::Array(vec![row.clone(); LIMIT])).unwrap().len(), LIMIT);
-        assert!(decode(Value::Array(vec![row; LIMIT+1])).is_err());
+        assert_eq!(
+            decode(Value::Array(vec![row.clone(); LIMIT]))
+                .unwrap()
+                .len(),
+            LIMIT
+        );
+        assert!(decode(Value::Array(vec![row; LIMIT + 1])).is_err());
         assert!(decode(json!([{"command":["password"]}])).is_err());
     }
 }

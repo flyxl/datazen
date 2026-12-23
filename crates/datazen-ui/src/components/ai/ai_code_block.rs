@@ -31,9 +31,8 @@
 //!
 //! ## Keys (prefix defaults to `ai-code-block`)
 //!
-//! React reuses the same `data-testid`s in the inline and fullscreen
-//! renderings (only one is mounted at a time); Rune does the same, so the
-//! action keys below exist in both modes.
+//! The transcript overlay adds `-overlay` to the child prefix so the
+//! modal can retain and restore the inline trigger's identity.
 //!
 //! | part | key |
 //! |------|-----|
@@ -58,16 +57,9 @@
 //!
 //! ## Deliberate deviations
 //!
-//! * **No syntax highlighting.** `SqlCodeBlock` is a CodeMirror editor and
-//!   has no Rune port yet, so SQL renders as the same mono selectable text
-//!   as a non-SQL block (`k.ty.mono`, `text_base` for React's
-//!   `text-fg-secondary`). The dialect still selects which dialect the
-//!   future editor will highlight with; the value is kept in state.
-//! * **No fixed fullscreen overlay.** React mounts the fullscreen tree
-//!   `fixed inset-0 z-50`; Rune has no fixed positioning in a component,
-//!   so `build` returns the fullscreen tree (key `<prefix>-fullscreen`)
-//!   and the wiring track mounts it as the fullscreen layer, the same way
-//!   the modal layer mounts dialogs.
+//! * The transcript's fullscreen layer mounts a read-only `SqlCodeBlock`
+//!   with syntax highlighting and line numbers for SQL. Inline code uses
+//!   selectable monospace text with a bounded scroll viewport.
 //! * **No fixed 128pt SQL viewport.** React wraps the editor in an `h-32
 //!   min-h-[4rem]` box inside a `max-h-60` scroller. Rune text sizes to
 //!   its content, so the content is capped at 240pt (`max-h-60`) and
@@ -113,12 +105,12 @@ use super::ai_code_block_state::{
     SqlDialect, ToggleDialectOpenFn, ToggleFullscreenFn,
 };
 use crate::i18n::t;
-use std::rc::Rc;
 use crate::icons::{
     ICON_CHECK, ICON_CODE, ICON_COPY, ICON_MAXIMIZE_2, ICON_MINIMIZE_2, ICON_PLAY, ICON_PLUS,
 };
 use crate::ui::kit::kit;
 use crate::ui::select::Select;
+use std::rc::Rc;
 
 /// React `onInsertSql`: insert `code` into the editor.
 #[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
@@ -200,28 +192,19 @@ impl<S: 'static> AiCodeBlock<S> {
     }
 
     /// React `onInsertSql`; without it the insert button is not rendered.
-    pub fn on_insert_sql(
-        mut self,
-        on_insert_sql: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_insert_sql(mut self, on_insert_sql: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_insert_sql = Some(Rc::new(on_insert_sql));
         self
     }
 
     /// React `onRunCode`; without it the run button is not rendered.
-    pub fn on_run_code(
-        mut self,
-        on_run_code: impl Fn(&mut S, String, String) + 'static,
-    ) -> Self {
+    pub fn on_run_code(mut self, on_run_code: impl Fn(&mut S, String, String) + 'static) -> Self {
         self.on_run_code = Some(Rc::new(on_run_code));
         self
     }
 
     /// React `onNewQuery`; without it the new-query button is not rendered.
-    pub fn on_new_query(
-        mut self,
-        on_new_query: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_new_query(mut self, on_new_query: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_new_query = Some(Rc::new(on_new_query));
         self
     }
@@ -245,12 +228,7 @@ impl<S: 'static> AiCodeBlock<S> {
     /// already holds (the message content wiring passes the message's
     /// code-block slots), while the event closures still route through
     /// `S` when they fire.
-    pub fn build_with_state(
-        self,
-        state: &AiCodeBlockState,
-        dark: bool,
-        layer: &mut Vec<El>,
-    ) -> El {
+    pub fn build_with_state(self, state: &AiCodeBlockState, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let is_sql = is_sql_code_block(&self.props.language, &self.props.code);
         if state.fullscreen {
@@ -258,6 +236,49 @@ impl<S: 'static> AiCodeBlock<S> {
         } else {
             self.inline_tree(k, state, is_sql, layer)
         }
+    }
+
+    /// Mount the transcript overlay outside the scrolling bubble and keep its
+    /// inline trigger available for the modal's focus restoration.
+    pub(crate) fn build_in_transcript(
+        mut self,
+        state: &AiCodeBlockState,
+        dark: bool,
+        layer: &mut Vec<El>,
+    ) -> El {
+        if !state.fullscreen {
+            return self.build_with_state(state, dark, layer);
+        }
+        let k = kit(dark);
+        let is_sql = is_sql_code_block(&self.props.language, &self.props.code);
+        let mut inline_state = state.clone();
+        inline_state.dialect_open = false;
+        let inline = self.inline_tree(k, &inline_state, is_sql, layer);
+        let root = format!("{}-fullscreen", self.key);
+        self.key.push_str("-overlay");
+        let toggle = self.toggle_fullscreen.clone();
+        let mut popovers = Vec::new();
+        let content = if is_sql {
+            use crate::components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState};
+            let code = SqlCodeBlockState::new(&self.props.code, state.selected_dialect.value());
+            SqlCodeBlock::<S>::new(&code)
+                .build(dark)
+                .key(format!("{}-sql", self.key))
+                .grow(1.0)
+                .min_h(0.0)
+        } else {
+            self.content(k, false, true)
+        };
+        layer.push(
+            self.fullscreen_frame(k, state, is_sql, &mut popovers, content)
+                .key(root)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .role("dialog")
+                .label(t("chat.fullscreen"))
+                .modal(false, move |state: &mut S| toggle(state)),
+        );
+        layer.extend(popovers);
+        inline
     }
 
     /// React's inline rendering: bordered `bg-surface` card, header plus
@@ -274,6 +295,7 @@ impl<S: 'static> AiCodeBlock<S> {
         let mut root = col()
             .key(self.key.clone())
             .w_full()
+            .min_w(0.0)
             .border(1.0, k.c.border_base)
             .radius(k.radius.sm)
             .fill(k.c.bg_base);
@@ -294,13 +316,24 @@ impl<S: 'static> AiCodeBlock<S> {
         is_sql: bool,
         layer: &mut Vec<El>,
     ) -> El {
+        self.fullscreen_frame(k, state, is_sql, layer, self.content(k, is_sql, true))
+    }
+
+    fn fullscreen_frame(
+        &self,
+        k: &Kit,
+        state: &AiCodeBlockState,
+        is_sql: bool,
+        layer: &mut Vec<El>,
+        content: El,
+    ) -> El {
         col()
             .key(format!("{}-fullscreen", self.key))
             .w_full()
             .h_full()
             .fill(k.c.bg_base)
             .child(self.header(k, state, is_sql, layer, true))
-            .child(self.content(k, is_sql, true))
+            .child(content)
     }
 
     /// The header: `Code2` icon, uppercase language label, the dialect
@@ -327,7 +360,7 @@ impl<S: 'static> AiCodeBlock<S> {
             .px(if fullscreen { 12.0 } else { 8.0 })
             .py(if fullscreen { 6.0 } else { 4.0 });
         if !fullscreen {
-            header = header.fill(k.c.layer_01);
+            header = header.min_w(0.0).flex_wrap().fill(k.c.layer_01);
         }
 
         // React: `flex items-center gap-1.5 min-w-0`, Code2 plus the label.
@@ -381,7 +414,7 @@ impl<S: 'static> AiCodeBlock<S> {
         let toggle_dialect_open = self.toggle_dialect_open.clone();
         let mut select = Select::new(format!("{}-dialect-field", self.key), &labels)
             .values(&values)
-            .current(Some(state.selected_dialect.value()))
+            .current(Some(state.selected_dialect.label()))
             .label(t("chat.selectDialect"))
             .width(if fullscreen { 128.0 } else { 112.0 })
             .open(state.dialect_open);
@@ -502,10 +535,12 @@ impl<S: 'static> AiCodeBlock<S> {
         };
         let toggle_text = fullscreen.then(|| toggle_label.to_owned());
         let toggle_fullscreen = self.toggle_fullscreen.clone();
+        let toggle_key = format!("{}-fullscreen-toggle", self.key);
+        let toggle_by_key = toggle_fullscreen.clone();
         let toggle = self
             .tiny_button(
                 k,
-                format!("{}-fullscreen-toggle", self.key),
+                toggle_key.clone(),
                 toggle_label,
                 Some(toggle_icon),
                 k.c.text_muted,
@@ -514,7 +549,11 @@ impl<S: 'static> AiCodeBlock<S> {
             .on_press(move |s: &mut S| {
                 toggle_fullscreen(s);
             });
-        actions = actions.child(toggle);
+        actions = actions.child(crate::ui::dialog::focused_enter(
+            toggle,
+            toggle_key,
+            move |state, _| toggle_by_key(state),
+        ));
 
         actions
     }
@@ -566,12 +605,15 @@ impl<S: 'static> AiCodeBlock<S> {
     /// (`whitespace-pre-wrap`); SQL does not (CodeMirror's horizontal
     /// scroll).
     fn content(&self, k: &Kit, is_sql: bool, fullscreen: bool) -> El {
-        let mut content = col().key(format!("{}-content", self.key)).w_full();
+        let mut content = col()
+            .key(format!("{}-content", self.key))
+            .w_full()
+            .min_w(0.0);
         if !fullscreen && is_sql {
-            content = content.max_h(240.0);
+            content = content.max_h(240.0).scroll_xy();
         }
         if fullscreen {
-            content = content.h_full();
+            content = content.grow(1.0).min_h(0.0).scroll_xy();
         }
         if !is_sql {
             // React's `<pre>`: `p-2` inline, `p-4` fullscreen.

@@ -528,15 +528,15 @@ describe('ConnectionWorkspaceHome', () => {
           executionTimeMs: 15,
           success: true,
         },
-      {
-        id: 'hist-2',
-        connectionId: 'conn-1',
-        database: 'postgres',
-        sql: 'UPDATE users SET id = id;',
-        executedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
-        executionTimeMs: 8,
-        success: true,
-      },
+        {
+          id: 'hist-2',
+          connectionId: 'conn-1',
+          database: 'postgres',
+          sql: 'UPDATE users SET id = id;',
+          executedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+          executionTimeMs: 8,
+          success: true,
+        },
       ],
       total: 2,
     });
@@ -606,6 +606,7 @@ describe('ConnectionWorkspaceHome', () => {
 
   it('renders quick actions for an active connection', () => {
     const onNewQuery = vi.fn();
+    const onOpenObjects = vi.fn();
     render(
       <ConnectionWorkspaceHome
         hasConnections
@@ -614,18 +615,20 @@ describe('ConnectionWorkspaceHome', () => {
         showNewQuery
         showNewTable={false}
         showErDiagram={false}
-        showObjects={false}
+        showObjects
         onNewConnection={vi.fn()}
         onNewQuery={onNewQuery}
         onCreateTable={vi.fn()}
         onOpenErDiagram={vi.fn()}
-        onOpenObjects={vi.fn()}
+        onOpenObjects={onOpenObjects}
         onOpenPanel={vi.fn()}
       />,
     );
     expect(screen.getByText('Local PG')).toBeInTheDocument();
     fireEvent.click(screen.getByText('common.newQuery'));
     expect(onNewQuery).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId('home-quick-objects'));
+    expect(onOpenObjects).toHaveBeenCalledOnce();
   });
 
   it('lists recent panels and opens them on click', () => {

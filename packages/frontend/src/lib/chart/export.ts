@@ -58,7 +58,49 @@ export async function exportElementAsSvg(
 }
 
 export async function exportChartAsPng(chartElement: HTMLElement, filename: string): Promise<void> {
-  await exportElementAsPng(chartElement, filename);
+  if (!chartElement.querySelector('svg')) return;
+
+  // html-to-image's toPng waits for an animation frame after image decoding.
+  // Quiet macOS WebKit can suspend that paint callback, so rasterize the SVG
+  // from its image load event and keep the same Host save-dialog path.
+  const { toSvg } = await import('html-to-image');
+  const backgroundColor = chartBackground();
+  const svgDataUrl = await toSvg(chartElement, { backgroundColor, skipFonts: true });
+  const image = new Image();
+  await new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      reject(new Error('Chart image decoding timed out.'));
+    }, 10000);
+    image.onload = () => {
+      window.clearTimeout(timeout);
+      resolve();
+    };
+    image.onerror = () => {
+      window.clearTimeout(timeout);
+      reject(new Error('Chart image could not be decoded.'));
+    };
+    image.src = svgDataUrl;
+  });
+
+  const pixelRatio = window.devicePixelRatio || 1;
+  const width = image.naturalWidth || chartElement.clientWidth;
+  const height = image.naturalHeight || chartElement.clientHeight;
+  if (width <= 0 || height <= 0) {
+    throw new Error('Chart has no visible size to export.');
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * pixelRatio));
+  canvas.height = Math.max(1, Math.round(height * pixelRatio));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Chart PNG rendering is unavailable.');
+  context.fillStyle = backgroundColor;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1]! : dataUrl;
+  await fileCommands.saveBase64WithDialog(base64, `${filename}.png`, 'PNG', ['png']);
 }
 
 /**

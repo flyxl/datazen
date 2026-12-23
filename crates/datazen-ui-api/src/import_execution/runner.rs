@@ -24,7 +24,13 @@ fn single_row_sql(
     row_index: usize,
 ) -> Option<String> {
     let mut single = options.clone();
-    single.rows = options.rows.iter().skip(row_index).take(1).cloned().collect();
+    single.rows = options
+        .rows
+        .iter()
+        .skip(row_index)
+        .take(1)
+        .cloned()
+        .collect();
     single.commit_mode = ImportCommitMode::Autocommit;
     let planned = plan_import_chunks(&single, dialect);
     planned.first().map(|chunk| chunk.sql.clone())
@@ -63,7 +69,8 @@ pub fn execute_import(
     let run_one_row = |row_index: usize,
                        committed_rows: &mut usize,
                        failures: &mut Vec<ImportRowFailure>,
-                       transport: &mut ImportTransport| -> bool {
+                       transport: &mut ImportTransport|
+     -> bool {
         let Some(sql) = single_row_sql(options, dialect, row_index) else {
             return false;
         };
@@ -81,7 +88,13 @@ pub fn execute_import(
 
     for chunk in chunks {
         if signal.is_aborted() {
-            report(ImportProgressStatus::Cancelled, &mut progress, processed_rows, committed_rows, failures.len());
+            report(
+                ImportProgressStatus::Cancelled,
+                &mut progress,
+                processed_rows,
+                committed_rows,
+                failures.len(),
+            );
             return ImportRunResult {
                 status: ImportFinalStatus::Cancelled,
                 committed_rows,
@@ -93,11 +106,23 @@ pub fn execute_import(
             Ok(_) => {
                 committed_rows += chunk.row_count;
                 processed_rows += chunk.row_count;
-                report(ImportProgressStatus::Running, &mut progress, processed_rows, committed_rows, failures.len());
+                report(
+                    ImportProgressStatus::Running,
+                    &mut progress,
+                    processed_rows,
+                    committed_rows,
+                    failures.len(),
+                );
             }
             Err(error) => {
                 if signal.is_aborted() {
-                    report(ImportProgressStatus::Cancelled, &mut progress, processed_rows, committed_rows, failures.len());
+                    report(
+                        ImportProgressStatus::Cancelled,
+                        &mut progress,
+                        processed_rows,
+                        committed_rows,
+                        failures.len(),
+                    );
                     return ImportRunResult {
                         status: ImportFinalStatus::Cancelled,
                         committed_rows,
@@ -108,7 +133,13 @@ pub fn execute_import(
                 if on_error == ImportErrorStrategy::Stop {
                     let stopped_by = failure_for(chunk.row_start, row_origins, &error);
                     processed_rows += chunk.row_count;
-                    report(ImportProgressStatus::Stopped, &mut progress, processed_rows, committed_rows, failures.len());
+                    report(
+                        ImportProgressStatus::Stopped,
+                        &mut progress,
+                        processed_rows,
+                        committed_rows,
+                        failures.len(),
+                    );
                     return ImportRunResult {
                         status: ImportFinalStatus::Stopped,
                         committed_rows,
@@ -124,7 +155,13 @@ pub fn execute_import(
                     processed_rows += 1;
                 }
                 if signal.is_aborted() {
-                    report(ImportProgressStatus::Cancelled, &mut progress, processed_rows, committed_rows, failures.len());
+                    report(
+                        ImportProgressStatus::Cancelled,
+                        &mut progress,
+                        processed_rows,
+                        committed_rows,
+                        failures.len(),
+                    );
                     return ImportRunResult {
                         status: ImportFinalStatus::Cancelled,
                         committed_rows,
@@ -132,12 +169,24 @@ pub fn execute_import(
                         stopped_by: None,
                     };
                 }
-                report(ImportProgressStatus::Running, &mut progress, processed_rows, committed_rows, failures.len());
+                report(
+                    ImportProgressStatus::Running,
+                    &mut progress,
+                    processed_rows,
+                    committed_rows,
+                    failures.len(),
+                );
             }
         }
     }
 
-    report(ImportProgressStatus::Completed, &mut progress, processed_rows, committed_rows, failures.len());
+    report(
+        ImportProgressStatus::Completed,
+        &mut progress,
+        processed_rows,
+        committed_rows,
+        failures.len(),
+    );
     ImportRunResult {
         status: ImportFinalStatus::Completed,
         committed_rows,

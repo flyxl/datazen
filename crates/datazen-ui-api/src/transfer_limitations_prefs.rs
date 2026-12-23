@@ -71,10 +71,7 @@ mod tests {
     fn prefs() -> (DismissPrefs, Rc<MemoryStorage>) {
         let storage = Rc::new(MemoryStorage::default());
         let erased: Rc<dyn SessionLocalStorage> = storage.clone();
-        (
-            create_transfer_limitations_dismiss_prefs(erased),
-            storage,
-        )
+        (create_transfer_limitations_dismiss_prefs(erased), storage)
     }
 
     #[test]

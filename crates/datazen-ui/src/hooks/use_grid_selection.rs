@@ -47,8 +47,8 @@
 //! contract the cell renderer builds the same way.
 
 use crate::hooks::grid_keyboard_helpers::{
-    GridKeyDownEvent, cell_coord_equals, column_index_from_coord, grid_selection_contains,
-    is_composing_event, selection_from_anchor_focus, toggle_extra_range,
+    cell_coord_equals, column_index_from_coord, grid_selection_contains, is_composing_event,
+    selection_from_anchor_focus, toggle_extra_range, GridKeyDownEvent,
 };
 use crate::table_data_connection_state::{
     CellCoord, GridSelection, GridSelectionMode, EMPTY_GRID_SELECTION,
@@ -90,11 +90,7 @@ pub struct GridSelectionEnv<'a> {
 
 impl<'a> GridSelectionEnv<'a> {
     /// React's defaults: enabled, no editor, no gutter path.
-    pub fn new(
-        column_order: &'a [String],
-        row_count: usize,
-        selection: &'a GridSelection,
-    ) -> Self {
+    pub fn new(column_order: &'a [String], row_count: usize, selection: &'a GridSelection) -> Self {
         Self {
             column_order,
             row_count,
@@ -135,7 +131,11 @@ pub enum PointerDownEffect {
     None,
     /// The row gutter: the existing whole-row selection path
     /// (`onRowGutterSelect(rowIndex, { multi, range })`).
-    RowGutterSelect { row_index: usize, multi: bool, range: bool },
+    RowGutterSelect {
+        row_index: usize,
+        multi: bool,
+        range: bool,
+    },
     /// A session started: the host moves focus to the grid scroll
     /// container (cell interactions focus the grid host; editor inputs
     /// were excluded above).
@@ -294,9 +294,7 @@ impl GridSelectionHook {
         if session.additive {
             return Some(toggle_extra_range(env.selection, &anchor, env.column_order));
         }
-        if session.extended
-            && env.selection.mode == GridSelectionMode::Cell
-        {
+        if session.extended && env.selection.mode == GridSelectionMode::Cell {
             if let Some(existing_anchor) = env.selection.anchor.clone() {
                 return Some(selection_from_anchor_focus(
                     &existing_anchor,
@@ -306,7 +304,12 @@ impl GridSelectionHook {
                 ));
             }
         }
-        Some(selection_from_anchor_focus(&anchor, &anchor, GridSelectionMode::Cell, &[]))
+        Some(selection_from_anchor_focus(
+            &anchor,
+            &anchor,
+            GridSelectionMode::Cell,
+            &[],
+        ))
     }
 
     /// `onKeyDown`: the nav hook first (the host reports whether it
@@ -359,18 +362,17 @@ impl GridSelectionHook {
         row_index: usize,
         column_name: &str,
     ) -> bool {
-        let coord = CellCoord { row_index, column_name: column_name.to_owned() };
+        let coord = CellCoord {
+            row_index,
+            column_name: column_name.to_owned(),
+        };
         grid_selection_contains(env.selection, &coord, env.column_order)
     }
 
     /// `activeDescendantId`: the `aria-activedescendant` target for
     /// the focus cell (`` {prefix}-r{row}c{column} ``, the column an
     /// index in render order).
-    pub fn active_descendant_id(
-        &self,
-        env: &GridSelectionEnv,
-        id_prefix: &str,
-    ) -> Option<String> {
+    pub fn active_descendant_id(&self, env: &GridSelectionEnv, id_prefix: &str) -> Option<String> {
         let focus = (env.selection.mode == GridSelectionMode::Cell)
             .then(|| env.selection.focus.clone())
             .flatten()?;
@@ -400,7 +402,10 @@ mod tests {
     }
 
     fn coord(row: usize, column: &str) -> CellCoord {
-        CellCoord { row_index: row, column_name: column.to_owned() }
+        CellCoord {
+            row_index: row,
+            column_name: column.to_owned(),
+        }
     }
 
     fn empty() -> GridSelection {
@@ -416,15 +421,17 @@ mod tests {
         )
     }
 
-    fn env_for<'a>(
-        columns: &'a [String],
-        selection: &'a GridSelection,
-    ) -> GridSelectionEnv<'a> {
+    fn env_for<'a>(columns: &'a [String], selection: &'a GridSelection) -> GridSelectionEnv<'a> {
         GridSelectionEnv::new(columns, 10, selection)
     }
 
     fn pointer(button: i16, cell: Option<CellCoord>) -> GridPointerEvent {
-        GridPointerEvent { pointer_id: 7, button, target_cell: cell, ..Default::default() }
+        GridPointerEvent {
+            pointer_id: 7,
+            button,
+            target_cell: cell,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -486,7 +493,10 @@ mod tests {
         let env = env_for(&columns, &selection);
         let mut hook = GridSelectionHook::new();
         // Down on the blank surface: the session starts anchorless.
-        assert_eq!(hook.on_pointer_down(&env, &pointer(0, None)), PointerDownEffect::SessionStarted);
+        assert_eq!(
+            hook.on_pointer_down(&env, &pointer(0, None)),
+            PointerDownEffect::SessionStarted
+        );
         // A click clears.
         assert_eq!(hook.on_pointer_up(&env, &pointer(0, None)), Some(empty()));
         // A drag from blank never accumulates: the move gate ignores
@@ -527,8 +537,16 @@ mod tests {
         let _ = hook.on_pointer_down(&env, &down);
         let answer = hook.on_pointer_up(&env, &down);
         let next = answer.expect("a write");
-        assert_eq!(next.extra_ranges.len(), 1, "the cell joined as an extra range");
-        assert_eq!(next.anchor.as_ref(), selection.anchor.as_ref(), "the main region stays");
+        assert_eq!(
+            next.extra_ranges.len(),
+            1,
+            "the cell joined as an extra range"
+        );
+        assert_eq!(
+            next.anchor.as_ref(),
+            selection.anchor.as_ref(),
+            "the main region stays"
+        );
         // Toggling the same cell again drops it.
         let env_next = env_for(&columns, &next);
         let _ = hook.on_pointer_down(&env_next, &down);
@@ -564,7 +582,10 @@ mod tests {
         row_mode.focus = None;
         let env_row = env_for(&columns, &row_mode);
         let _ = hook.on_pointer_down(&env_row, &down);
-        assert_eq!(hook.on_pointer_up(&env_row, &down), Some(cell_selection((5, "notes"), (5, "notes"))));
+        assert_eq!(
+            hook.on_pointer_up(&env_row, &down),
+            Some(cell_selection((5, "notes"), (5, "notes")))
+        );
     }
 
     #[test]
@@ -579,7 +600,11 @@ mod tests {
         gutter.meta_key = true;
         assert_eq!(
             hook.on_pointer_down(&env, &gutter),
-            PointerDownEffect::RowGutterSelect { row_index: 4, multi: true, range: false }
+            PointerDownEffect::RowGutterSelect {
+                row_index: 4,
+                multi: true,
+                range: false
+            }
         );
         assert!(hook.session().is_none(), "the gutter starts no session");
         let mut range = pointer(0, None);
@@ -587,7 +612,11 @@ mod tests {
         range.shift_key = true;
         assert_eq!(
             hook.on_pointer_down(&env, &range),
-            PointerDownEffect::RowGutterSelect { row_index: 2, multi: false, range: true }
+            PointerDownEffect::RowGutterSelect {
+                row_index: 2,
+                multi: false,
+                range: true
+            }
         );
     }
 
@@ -598,21 +627,33 @@ mod tests {
         let env = env_for(&columns, &selection);
         let mut hook = GridSelectionHook::new();
         // A secondary button.
-        assert_eq!(hook.on_pointer_down(&env, &pointer(2, Some(coord(1, "id")))), PointerDownEffect::None);
+        assert_eq!(
+            hook.on_pointer_down(&env, &pointer(2, Some(coord(1, "id")))),
+            PointerDownEffect::None
+        );
         // An editable target (an open editor's input).
         let mut editable = pointer(0, Some(coord(1, "id")));
         editable.target_editable = true;
-        assert_eq!(hook.on_pointer_down(&env, &editable), PointerDownEffect::None);
+        assert_eq!(
+            hook.on_pointer_down(&env, &editable),
+            PointerDownEffect::None
+        );
         // A stale row outside the page: the session starts BLANK (the
         // click clears, the drag is ignored).
         let mut stale = pointer(0, Some(coord(99, "id")));
         stale.pointer_id = 3;
-        assert_eq!(hook.on_pointer_down(&env, &stale), PointerDownEffect::SessionStarted);
+        assert_eq!(
+            hook.on_pointer_down(&env, &stale),
+            PointerDownEffect::SessionStarted
+        );
         assert!(hook.session().map(|s| s.anchor.is_none()).unwrap_or(false));
         // Disabled: nothing at all.
         let mut disabled = env_for(&columns, &selection);
         disabled.enabled = false;
-        assert_eq!(hook.on_pointer_down(&disabled, &pointer(0, Some(coord(1, "id")))), PointerDownEffect::None);
+        assert_eq!(
+            hook.on_pointer_down(&disabled, &pointer(0, Some(coord(1, "id")))),
+            PointerDownEffect::None
+        );
     }
 
     #[test]
@@ -625,7 +666,10 @@ mod tests {
         let mut other = pointer(0, Some(coord(5, "notes")));
         other.pointer_id = 42;
         assert_eq!(hook.on_pointer_up(&env, &other), None);
-        assert!(hook.session().is_some(), "the session survives a foreign pointer");
+        assert!(
+            hook.session().is_some(),
+            "the session survives a foreign pointer"
+        );
     }
 
     #[test]
@@ -640,7 +684,10 @@ mod tests {
         moving.cell_from_point = Some(coord(5, "notes"));
         hook.on_pointer_move(&moving);
         assert!(hook.dragging());
-        let escape = GridKeyDownEvent { key: "Escape".to_owned(), ..Default::default() };
+        let escape = GridKeyDownEvent {
+            key: "Escape".to_owned(),
+            ..Default::default()
+        };
         assert_eq!(hook.on_key_down(&env, &escape, false), Some(empty()));
         assert!(hook.session().is_none());
         assert!(!hook.dragging());
@@ -654,7 +701,10 @@ mod tests {
         let selection = empty();
         let env = env_for(&columns, &selection);
         let mut hook = GridSelectionHook::new();
-        let escape = GridKeyDownEvent { key: "Escape".to_owned(), ..Default::default() };
+        let escape = GridKeyDownEvent {
+            key: "Escape".to_owned(),
+            ..Default::default()
+        };
         // The nav hook claimed it (defaultPrevented).
         assert_eq!(hook.on_key_down(&env, &escape, true), None);
         // An editor is open.
@@ -672,10 +722,17 @@ mod tests {
         composing.native_key_code = 229;
         assert_eq!(hook.on_key_down(&env, &composing, false), None);
         // Other keys are not the selection handler's.
-        let other = GridKeyDownEvent { key: "a".to_owned(), ..Default::default() };
+        let other = GridKeyDownEvent {
+            key: "a".to_owned(),
+            ..Default::default()
+        };
         assert_eq!(hook.on_key_down(&env, &other, false), None);
         // None-mode with no session: nothing to clear.
-        assert_eq!(hook.on_key_down(&env, &escape, false), None, "mode none, no session");
+        assert_eq!(
+            hook.on_key_down(&env, &escape, false),
+            None,
+            "mode none, no session"
+        );
     }
 
     #[test]
@@ -693,7 +750,10 @@ mod tests {
         moving.cell_from_point = Some(coord(4, "notes"));
         hook.on_pointer_move(&moving);
         assert!(hook.dragging());
-        let escape = GridKeyDownEvent { key: "Escape".to_owned(), ..Default::default() };
+        let escape = GridKeyDownEvent {
+            key: "Escape".to_owned(),
+            ..Default::default()
+        };
         assert_eq!(
             hook.on_key_down(&env, &escape, false),
             Some(empty()),
@@ -727,9 +787,18 @@ mod tests {
         let env = env_for(&columns, &selection);
         let hook = GridSelectionHook::new();
         assert!(hook.is_cell_selected(&env, 2, "name"), "inside the region");
-        assert!(!hook.is_cell_selected(&env, 3, "name"), "past the region's rows");
-        assert!(!hook.is_cell_selected(&env, 0, "id"), "above the region's rows");
-        assert!(hook.is_cell_selected(&env, 1, "notes"), "the region's corner is selected");
+        assert!(
+            !hook.is_cell_selected(&env, 3, "name"),
+            "past the region's rows"
+        );
+        assert!(
+            !hook.is_cell_selected(&env, 0, "id"),
+            "above the region's rows"
+        );
+        assert!(
+            hook.is_cell_selected(&env, 1, "notes"),
+            "the region's corner is selected"
+        );
         assert_eq!(
             hook.active_descendant_id(&env, "grid"),
             Some("grid-r2c2".to_owned()),

@@ -75,7 +75,10 @@ fn identifiers_are_quoted_through_driver_metadata() {
         Err(error) => panic!("context should build: {error}"),
     };
     let registry = registry();
-    assert_eq!(quote_table_identifier(&context, &registry), "`sales`.`order``items`");
+    assert_eq!(
+        quote_table_identifier(&context, &registry),
+        "`sales`.`order``items`"
+    );
     assert_eq!(
         build_safe_table_sql_template(&context, TableSqlActionKind::Select, &registry),
         Some("SELECT * FROM `sales`.`order``items`;".to_owned())
@@ -95,7 +98,10 @@ fn all_safe_templates_are_draft_text_with_no_guessed_columns() {
     let registry = registry();
     assert_eq!(
         build_safe_table_sql_template(&context, TableSqlActionKind::Insert, &registry),
-        Some("INSERT INTO `sales`.`order``items` /* driver-generated columns and values */;".to_owned())
+        Some(
+            "INSERT INTO `sales`.`order``items` /* driver-generated columns and values */;"
+                .to_owned()
+        )
     );
     assert_eq!(
         build_safe_table_sql_template(&context, TableSqlActionKind::Update, &registry),
@@ -103,7 +109,10 @@ fn all_safe_templates_are_draft_text_with_no_guessed_columns() {
     );
     assert_eq!(
         build_safe_table_sql_template(&context, TableSqlActionKind::Ddl, &registry),
-        Some("/* Driver-generated DDL for `sales`.`order``items`; use the existing DDL command. */".to_owned())
+        Some(
+            "/* Driver-generated DDL for `sales`.`order``items`; use the existing DDL command. */"
+                .to_owned()
+        )
     );
 }
 
@@ -135,7 +144,11 @@ fn the_five_actions_keep_the_product_order_and_draft_only_contract() {
     assert_eq!(actions[0].label, "Open Data");
     assert_eq!(actions[2].label, "INSERT");
     assert!(actions[0].sql_template.is_none());
-    assert!(actions[1].sql_template.as_deref().map(|sql| sql.contains("SELECT * FROM")).unwrap_or(false));
+    assert!(actions[1]
+        .sql_template
+        .as_deref()
+        .map(|sql| sql.contains("SELECT * FROM"))
+        .unwrap_or(false));
     assert!(!actions[0].requires_driver_generation);
     assert!(actions[2].requires_driver_generation);
     assert!(actions[3].requires_driver_generation);
@@ -152,7 +165,8 @@ fn explicit_specs_override_source_initial_sql_and_focus() {
         initial_sql: Some("SELECT 1".to_owned()),
         focus: Some(QueryOpenFocus::Result),
     };
-    let context = match build_query_open_context(&input(), TableActionInput::Spec(&spec), &registry) {
+    let context = match build_query_open_context(&input(), TableActionInput::Spec(&spec), &registry)
+    {
         Ok(value) => value,
         Err(error) => panic!("context should build: {error}"),
     };
@@ -173,7 +187,8 @@ fn an_empty_explicit_initial_sql_is_kept_instead_of_the_generic_select() {
         initial_sql: Some(String::new()),
         focus: None,
     };
-    let context = match build_query_open_context(&input(), TableActionInput::Spec(&spec), &registry) {
+    let context = match build_query_open_context(&input(), TableActionInput::Spec(&spec), &registry)
+    {
         Ok(value) => value,
         Err(error) => panic!("context should build: {error}"),
     };
@@ -238,12 +253,17 @@ fn the_no_primary_key_escape_hatch_is_a_read_first_select_draft() {
     assert_eq!(spec.focus, Some(QueryOpenFocus::Editor));
     assert_eq!(spec.initial_sql.as_deref(), Some(template.as_str()));
 
-    let context = match build_query_open_context(&input(), TableActionInput::Spec(&spec), &registry) {
+    let context = match build_query_open_context(&input(), TableActionInput::Spec(&spec), &registry)
+    {
         Ok(value) => value,
         Err(error) => panic!("context should build: {error}"),
     };
     assert_eq!(context.action, TableSqlActionKind::Select);
-    assert!(context.initial_sql.as_deref().map(|sql| sql.contains("WHERE")).unwrap_or(false));
+    assert!(context
+        .initial_sql
+        .as_deref()
+        .map(|sql| sql.contains("WHERE"))
+        .unwrap_or(false));
     assert_ne!(
         context.initial_sql,
         build_safe_table_sql_template(

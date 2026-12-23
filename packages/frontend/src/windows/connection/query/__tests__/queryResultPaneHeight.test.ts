@@ -38,18 +38,15 @@ describe('estimateQueryResultPaneHeight', () => {
     expect(estimateQueryResultPaneHeight({ ...base, result: null })).toBe(RESULT_PANE_MIN_HEIGHT);
   });
 
-  it('never sizes below the floor, even for a single row', () => {
-    // The floor lives in the estimate (not in CSS `min-height`) so it gives way
-    // on a panel smaller than itself instead of overflowing it.
-    expect(estimateQueryResultPaneHeight({ ...base, result: selectResult(1) })).toBe(
-      RESULT_PANE_MIN_HEIGHT,
-    );
+  it('reserves result workspace chrome so a single data row remains visible', () => {
+    expect(estimateQueryResultPaneHeight({ ...base, result: selectResult(1) })).toBe(220);
   });
 
   it('grows with the number of rows instead of claiming half the panel', () => {
     const threeRows = estimateQueryResultPaneHeight({ ...base, result: selectResult(3) });
     const tenRows = estimateQueryResultPaneHeight({ ...base, result: selectResult(10) });
 
+    expect(threeRows).toBe(246);
     expect(threeRows).toBeLessThan(tenRows);
     // A handful of rows must stay far below a half-height pane.
     expect(threeRows).toBeLessThan(300);

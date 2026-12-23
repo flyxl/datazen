@@ -124,13 +124,17 @@ fn the_assembly_time_binding_defaults_to_desktop_and_can_be_rebound() {
 
 #[test]
 fn an_origin_relative_url_parses_id_path_and_query() {
-    let target = match parse_wapp_asset_target("/wapps/acme.bill-audit/open?page=quota-check&uid=123") {
-        Ok(value) => value,
-        Err(error) => panic!("parse should succeed: {error}"),
-    };
+    let target =
+        match parse_wapp_asset_target("/wapps/acme.bill-audit/open?page=quota-check&uid=123") {
+            Ok(value) => value,
+            Err(error) => panic!("parse should succeed: {error}"),
+        };
     assert_eq!(target.wapp_id, "acme.bill-audit");
     assert_eq!(target.path, "open");
-    assert_eq!(target.query, query(&[("page", "quota-check"), ("uid", "123")]));
+    assert_eq!(
+        target.query,
+        query(&[("page", "quota-check"), ("uid", "123")])
+    );
 }
 
 #[test]

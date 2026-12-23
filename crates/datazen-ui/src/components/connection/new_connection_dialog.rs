@@ -39,7 +39,9 @@ use std::rc::Rc;
 
 use rune::{col, row, text, El, TextEdit};
 
-use crate::components::connection::connection_ai_notes::{AiNotesState, ConnectionAiNotes, NotesAction};
+use crate::components::connection::connection_ai_notes::{
+    AiNotesState, ConnectionAiNotes, NotesAction,
+};
 use crate::components::connection::connection_form_body::{
     ConnectionFormBody, FormAction, FormBodyVm, PRESET_GROUPS,
 };
@@ -276,7 +278,11 @@ impl<'a, S: 'static> NewConnectionDialog<'a, S> {
             .key("new-connection-dialog-root")
             .w_full()
             .h_full()
-            .child(rune::el().key("new-connection-dialog-backdrop").a11y_hidden());
+            .child(
+                rune::el()
+                    .key("new-connection-dialog-backdrop")
+                    .a11y_hidden(),
+            );
 
         if !vm.open {
             return root;
@@ -290,7 +296,9 @@ impl<'a, S: 'static> NewConnectionDialog<'a, S> {
             .placeholder(t("newConn.searchDrivers"));
         if let Some(accessor) = &self.on_vm {
             let accessor = accessor.clone();
-            search = search.on_edit(rune::edit_access(move |s: &mut S| &mut accessor(s).driver_query));
+            search = search.on_edit(rune::edit_access(move |s: &mut S| {
+                &mut accessor(s).driver_query
+            }));
         } else {
             search = search.disabled(true);
         }
@@ -370,15 +378,14 @@ impl<'a, S: 'static> NewConnectionDialog<'a, S> {
             .find(|(value, _)| *value == form_vm.group)
             .map(|(_, label)| label.clone())
             .unwrap_or_default();
-        let mut form_builder = ConnectionFormBody::<S>::new(form_vm)
-            .on_action({
-                let on_action = self.on_action.clone();
-                move |s: &mut S, action: FormAction| {
-                    if let Some(cb) = &on_action {
-                        cb(s, NewConnectionAction::FormEdit(action));
-                    }
+        let mut form_builder = ConnectionFormBody::<S>::new(form_vm).on_action({
+            let on_action = self.on_action.clone();
+            move |s: &mut S, action: FormAction| {
+                if let Some(cb) = &on_action {
+                    cb(s, NewConnectionAction::FormEdit(action));
                 }
-            });
+            }
+        });
         if let Some(accessor) = &self.on_vm {
             let accessor = accessor.clone();
             form_builder = form_builder.on_vm(move |s: &mut S| &mut accessor(s).form);
@@ -407,11 +414,7 @@ impl<'a, S: 'static> NewConnectionDialog<'a, S> {
             )
             .child(form);
         if group_options_fed {
-            body = body.child(
-                text(group_label)
-                    .key("new-conn-group-field")
-                    .a11y_hidden(),
-            );
+            body = body.child(text(group_label).key("new-conn-group-field").a11y_hidden());
         }
         if vm.edit_id.is_some() {
             let mut notes = ConnectionAiNotes::<S>::new(&vm.ai_notes);

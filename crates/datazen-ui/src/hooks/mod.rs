@@ -24,13 +24,6 @@ pub mod use_compact_toolbar;
 pub mod use_connection_command;
 pub mod use_fk_navigation_shortcuts;
 pub mod use_grid_clipboard;
-/// T376: per-window job hydration for the three migration windows
-/// (job-center-first read, watch re-subscribe, unsubscribe-only
-/// unmount).
-pub mod use_migration_job_hydration;
-/// T422: the foreign keys of one table as the grid needs them (DB-07:
-/// the schema-cache read, the column→group index, degradation).
-pub mod use_table_foreign_keys;
 /// T341a: the host-side alias for the single i18n hook (the table
 /// face + `{param}` interpolation).
 pub mod use_i18n;
@@ -44,12 +37,17 @@ pub mod use_kv_slot_selected_key;
 /// language (the stable-key ready gate; the packs themselves are
 /// compiled in under the T018 ruling).
 pub mod use_locale_domains;
+/// T376: per-window job hydration for the three migration windows
+/// (job-center-first read, watch re-subscribe, unsubscribe-only
+/// unmount).
+pub mod use_migration_job_hydration;
 /// T384: the OS detection hook (the user-agent parse, the probe
 /// cache, the synchronous first frame; absorbed `Platform` from the
 /// sql_editor_context_menu carry).
 pub mod use_platform;
-
-
+/// T422: the foreign keys of one table as the grid needs them (DB-07:
+/// the schema-cache read, the column→group index, degradation).
+pub mod use_table_foreign_keys;
 
 // T525/T527 seam: the grid keyboard semantics + the composing guard,
 // carried for the grid hooks until their own ledger tasks land (the
@@ -80,7 +78,7 @@ mod use_theme_sync;
 pub mod transfer_job_run_helpers;
 // T445: the host presentation pipeline wiring hook (the registry
 // revision + the cache-key-only plan memo over T157's builder).
-mod use_value_presentation;
+pub(crate) mod use_value_presentation;
 // T451: the snapshot provider hook (the store's stored value + O-5
 // revision counter + language over T184's parse/build).
 mod use_value_presentation_snapshot;

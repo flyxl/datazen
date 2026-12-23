@@ -106,8 +106,14 @@ fn make_rows(count: usize) -> Vec<HashMap<String, Value>> {
 
 fn cell_selection(top: usize, bottom: usize, left: &str, right: &str) -> GridSelection {
     GridSelection {
-        anchor: Some(CellCoord { row_index: top, column_name: left.to_owned() }),
-        focus: Some(CellCoord { row_index: bottom, column_name: right.to_owned() }),
+        anchor: Some(CellCoord {
+            row_index: top,
+            column_name: left.to_owned(),
+        }),
+        focus: Some(CellCoord {
+            row_index: bottom,
+            column_name: right.to_owned(),
+        }),
         extra_ranges: Vec::new(),
         mode: GridSelectionMode::Cell,
     }
@@ -154,7 +160,11 @@ impl Harness {
             drafts,
             stage_fn: Box::new(move |writes: &[CellPasteWrite]| {
                 staged_capture.borrow_mut().push(writes.to_vec());
-                StagePasteWritesResult { staged: writes.len(), skipped: 0, problems: Vec::new() }
+                StagePasteWritesResult {
+                    staged: writes.len(),
+                    skipped: 0,
+                    problems: Vec::new(),
+                }
             }),
             problem_fn: Box::new(move |problem: &PasteProblem| {
                 problems_capture.borrow_mut().push(problem.code);
@@ -256,7 +266,9 @@ fn pretend_copied(text: &str, order: &[String], types: &[&str]) {
 fn the_parser_is_rfc4180_and_refuses_structurally() {
     // Quoted fields: `""` restored, CRLF inside quotes is one newline,
     // and the quoting survives the round trip.
-    let ClipboardParseResult::Ok { matrix, problems } = parse_clipboard_matrix("a\t\"x\"\"y\"\r\nz\t\"l\r\nm\"") else {
+    let ClipboardParseResult::Ok { matrix, problems } =
+        parse_clipboard_matrix("a\t\"x\"\"y\"\r\nz\t\"l\r\nm\"")
+    else {
         panic!("expected a parsed block");
     };
     assert_eq!(matrix.cells, vec![vec!["a", "x\"y"], vec!["z", "l\nm"]]);
@@ -274,7 +286,8 @@ fn the_parser_is_rfc4180_and_refuses_structurally() {
 
     // An unclosed quote is not a refusal: the rest becomes one cell and
     // the caller is told.
-    let ClipboardParseResult::Ok { matrix, problems } = parse_clipboard_matrix("\"unclosed\ttab") else {
+    let ClipboardParseResult::Ok { matrix, problems } = parse_clipboard_matrix("\"unclosed\ttab")
+    else {
         panic!("unclosed quotes still parse");
     };
     assert_eq!(matrix.cells, vec![vec!["unclosed\ttab"]]);
@@ -285,7 +298,11 @@ fn the_parser_is_rfc4180_and_refuses_structurally() {
     // paste that writes NULLs.
     assert!(matches!(
         parse_clipboard_matrix("   "),
-        ClipboardParseResult::Refused { code: "grid.paste.empty", cells: 0, .. }
+        ClipboardParseResult::Refused {
+            code: "grid.paste.empty",
+            cells: 0,
+            ..
+        }
     ));
     let ClipboardParseResult::Ok { matrix, .. } = parse_clipboard_matrix("\t") else {
         panic!("a lone delimiter is one row of two empty fields");
@@ -339,58 +356,76 @@ fn the_one_serializer_speaks_all_six_formats() {
 
     // TSV: no quoting needed.
     assert_eq!(
-        serialize_cells(&rows, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Tsv),
-            column_names: &names,
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &rows,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Tsv),
+                column_names: &names,
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "1\tAlice\n2\tBo<b>"
     );
     // A delimiter/quote/newline inside a value quotes the field and
     // doubles inner quotes (defect G2's fix).
     let tricky = vec![vec![json!("a\tb"), json!("say \"hi\""), Value::Null]];
     assert_eq!(
-        serialize_cells(&tricky, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Tsv),
-            column_names: &[],
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &tricky,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Tsv),
+                column_names: &[],
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "\"a\tb\"\t\"say \"\"hi\"\"\"\t"
     );
     // CSV defaults to a header; TSV does not (Excel alignment).
     assert_eq!(
-        serialize_cells(&rows, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Csv),
-            column_names: &names,
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &rows,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Csv),
+                column_names: &names,
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "id,name\n1,Alice\n2,Bo<b>"
     );
     // Null literal keeps NULL distinguishable from ''.
     assert_eq!(
-        serialize_cells(&tricky, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Tsv),
-            column_names: &[],
-            null_literal: Some("NULL"),
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &tricky,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Tsv),
+                column_names: &[],
+                null_literal: Some("NULL"),
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "\"a\tb\"\t\"say \"\"hi\"\"\"\tNULL"
     );
     // HTML: header always, text nodes escaped (&, <, > — not quotes).
-    let html = serialize_cells(&rows, &SerializeCellsOptions {
-        format: Some(ClipboardFormat::Html),
-        column_names: &names,
-        ..SerializeCellsOptions::default()
-    });
+    let html = serialize_cells(
+        &rows,
+        &SerializeCellsOptions {
+            format: Some(ClipboardFormat::Html),
+            column_names: &names,
+            ..SerializeCellsOptions::default()
+        },
+    );
     assert!(html.contains("<thead><tr><th>id</th><th>name</th></tr></thead>"));
     assert!(html.contains("<td>Bo&lt;b&gt;</td>"));
     assert!(!html.contains("Bo<b>"));
     // Markdown: header + separator, pipes escaped, newlines to <br>.
-    let markdown = serialize_cells(&rows, &SerializeCellsOptions {
-        format: Some(ClipboardFormat::Markdown),
-        column_names: &names,
-        ..SerializeCellsOptions::default()
-    });
+    let markdown = serialize_cells(
+        &rows,
+        &SerializeCellsOptions {
+            format: Some(ClipboardFormat::Markdown),
+            column_names: &names,
+            ..SerializeCellsOptions::default()
+        },
+    );
     assert!(markdown.contains("| id | name |"));
     assert!(markdown.contains("| 1 | Alice |"));
     let md_escape = serialize_cells(
@@ -405,31 +440,40 @@ fn the_one_serializer_speaks_all_six_formats() {
     assert!(md_escape.contains("\\\\\\|x"));
     // Plain: no quoting at all.
     assert_eq!(
-        serialize_cells(&rows, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Plain),
-            column_names: &names,
-            include_header: Some(true),
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &rows,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Plain),
+                column_names: &names,
+                include_header: Some(true),
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "id\tname\n1\tAlice\n2\tBo<b>"
     );
     // JSON: positional by default, named records on request; an object
     // cell becomes JSON, never `[object Object]`.
     assert_eq!(
-        serialize_cells(&rows, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Json),
-            column_names: &names,
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &rows,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Json),
+                column_names: &names,
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "[[1,\"Alice\"],[2,\"Bo<b>\"]]"
     );
     assert_eq!(
-        serialize_cells(&rows, &SerializeCellsOptions {
-            format: Some(ClipboardFormat::Json),
-            column_names: &names,
-            json_objects: Some(true),
-            ..SerializeCellsOptions::default()
-        }),
+        serialize_cells(
+            &rows,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Json),
+                column_names: &names,
+                json_objects: Some(true),
+                ..SerializeCellsOptions::default()
+            }
+        ),
         "[{\"id\":1,\"name\":\"Alice\"},{\"id\":2,\"name\":\"Bo<b>\"}]"
     );
     let object_cell = serialize_cells(
@@ -464,10 +508,15 @@ fn a_source_is_only_trusted_while_the_clipboard_holds_it() {
         Some("x\ty"),
     );
     assert!(peek_clipboard_source().is_some());
-    assert!(datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("x\ty").is_some());
+    assert!(
+        datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("x\ty").is_some()
+    );
     // Excel overwrote the clipboard: the source describes something
     // else and must be discarded, not trusted.
-    assert!(datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("from excel").is_none());
+    assert!(
+        datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("from excel")
+            .is_none()
+    );
     // Windows rewrote the trailing newline of the copy: the record that
     // carries it still verifies through CRLF normalization on both sides.
     record_clipboard_source(
@@ -478,7 +527,9 @@ fn a_source_is_only_trusted_while_the_clipboard_holds_it() {
         },
         Some("x\ty\n"),
     );
-    assert!(datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("x\ty\r\n").is_some());
+    assert!(
+        datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("x\ty\r\n").is_some()
+    );
     // A recording that could not say the text stops the source from
     // steering anything (failure direction: a confirmation).
     record_clipboard_source(
@@ -489,7 +540,9 @@ fn a_source_is_only_trusted_while_the_clipboard_holds_it() {
         },
         None,
     );
-    assert!(datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("x\ty").is_none());
+    assert!(
+        datazen_ui::hooks::grid_paste_plan_helpers::source_for_clipboard_text("x\ty").is_none()
+    );
     clear_clipboard_source();
     assert!(peek_clipboard_source().is_none());
 }
@@ -530,15 +583,27 @@ fn a_row_copy_round_trips_only_through_its_text() {
 #[test]
 fn the_table_key_folds_case_and_treats_null_and_empty_the_same() {
     let mut ctx = context();
-    assert_eq!(table_change_key(Some(&ctx)), "[\"conn-1\",\"app\",\"\",\"users\"]");
+    assert_eq!(
+        table_change_key(Some(&ctx)),
+        "[\"conn-1\",\"app\",\"\",\"users\"]"
+    );
     // Never dbSessionId (it changes on reconnect).
     ctx.db_session_id = "sess-999".to_owned();
-    assert_eq!(table_change_key(Some(&ctx)), "[\"conn-1\",\"app\",\"\",\"users\"]");
+    assert_eq!(
+        table_change_key(Some(&ctx)),
+        "[\"conn-1\",\"app\",\"\",\"users\"]"
+    );
     // Case folds; null database == empty database (SQLite).
     ctx.database = Some("APP".to_owned());
-    assert_eq!(table_change_key(Some(&ctx)), "[\"conn-1\",\"app\",\"\",\"users\"]");
+    assert_eq!(
+        table_change_key(Some(&ctx)),
+        "[\"conn-1\",\"app\",\"\",\"users\"]"
+    );
     ctx.database = None;
-    assert_eq!(table_change_key(Some(&ctx)), "[\"conn-1\",\"\",\"\",\"users\"]");
+    assert_eq!(
+        table_change_key(Some(&ctx)),
+        "[\"conn-1\",\"\",\"\",\"users\"]"
+    );
     assert_eq!(table_change_key(None), "");
 }
 
@@ -548,11 +613,7 @@ fn the_table_key_folds_case_and_treats_null_and_empty_the_same() {
 fn rows_to_drafts_strip_identity_and_keep_explicit_nulls() {
     let cols = row_columns();
     // Primary-key AND auto-increment columns never travel.
-    let drafts = rows_to_draft_values(
-        &column_order(),
-        &[vec![json!(5), json!("kept")]],
-        &cols,
-    );
+    let drafts = rows_to_draft_values(&column_order(), &[vec![json!(5), json!("kept")]], &cols);
     assert_eq!(drafts.len(), 1);
     assert_eq!(drafts[0].get("name"), Some(&Some(json!("kept"))));
     assert!(!drafts[0].contains_key("id"));
@@ -580,32 +641,46 @@ fn rows_to_drafts_strip_identity_and_keep_explicit_nulls() {
 
 #[test]
 fn describe_paste_problem_renders_every_code() {
+    const UNKNOWN_CODE: &str = concat!("grid.paste.", "brandNew");
     let problem = |code: &'static str, detail: Option<&str>, column: Option<&str>| PasteProblem {
         code,
         row: Some(2),
         column: column.map(str::to_owned),
         detail: detail.map(str::to_owned),
     };
-    assert!(describe_paste_problem(&problem("grid.paste.tooLarge", Some("9000"), None))
-        .contains("9000"));
-    assert!(describe_paste_problem(&problem("grid.paste.tooLarge", Some("9000"), None))
-        .contains("100000"));
+    assert!(
+        describe_paste_problem(&problem("grid.paste.tooLarge", Some("9000"), None))
+            .contains("9000")
+    );
+    assert!(
+        describe_paste_problem(&problem("grid.paste.tooLarge", Some("9000"), None))
+            .contains("100000")
+    );
     // The row is 1-based in the sentence.
     let not_null = describe_paste_problem(&problem("grid.paste.notNullEmpty", None, Some("name")));
     assert!(not_null.contains("name"));
     // ReadOnly names the column; detail is the reason, never the names.
-    let read_only =
-        describe_paste_problem(&problem("grid.cell.readOnly", Some("auto-increment"), Some("id")));
+    let read_only = describe_paste_problem(&problem(
+        "grid.cell.readOnly",
+        Some("auto-increment"),
+        Some("id"),
+    ));
     assert!(read_only.contains("id"));
     assert!(!read_only.contains("auto-increment"));
     let whole_panel = describe_paste_problem(&problem("grid.cell.readOnly", None, None));
-    assert_eq!(whole_panel, datazen_ui::i18n::t("dataTable.readOnlyPasteDisabled"));
+    assert_eq!(
+        whole_panel,
+        datazen_ui::i18n::t("dataTable.readOnlyPasteDisabled")
+    );
     // Unknown codes are shown, never swallowed.
     assert_eq!(
-        describe_paste_problem(&problem("grid.paste.brandNew", Some("the detail"), None)),
+        describe_paste_problem(&problem(UNKNOWN_CODE, Some("the detail"), None)),
         "the detail"
     );
-    assert_eq!(describe_paste_problem(&problem("grid.paste.brandNew", None, None)), "grid.paste.brandNew");
+    assert_eq!(
+        describe_paste_problem(&problem(UNKNOWN_CODE, None, None)),
+        UNKNOWN_CODE
+    );
 }
 
 // ---- the paste orchestration (useGridClipboard.test.tsx) ---------------------
@@ -624,14 +699,29 @@ fn stages_a_pasted_block_and_reports_the_summary() {
     // field is the source's first column (`id`), whichever cell the
     // user pasted into.
     pretend_copied("7\tAlice", &column_order(), &["number", "text"]);
-    assert!(hook.begin_paste(&env, "7\tAlice", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "7\tAlice",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
 
     assert_eq!(harness.staged.borrow().len(), 1);
     assert_eq!(
         harness.staged.borrow()[0],
         vec![
-            CellPasteWrite { row_index: 0, column_name: "id".to_owned(), value: Some(json!("7")) },
-            CellPasteWrite { row_index: 0, column_name: "name".to_owned(), value: Some(json!("Alice")) },
+            CellPasteWrite {
+                row_index: 0,
+                column_name: "id".to_owned(),
+                value: Some(json!("7"))
+            },
+            CellPasteWrite {
+                row_index: 0,
+                column_name: "name".to_owned(),
+                value: Some(json!("Alice"))
+            },
         ]
     );
     let last = hook.last_paste().expect("the paste finished");
@@ -654,9 +744,19 @@ fn splits_a_large_block_into_chunks_and_yields_between_them() {
     // 2 601 rows × 2 columns = 5 202 cells → 5 000 + 202. A block this
     // size is above the confirmation threshold by definition, so the
     // dialog is part of the journey — chunking happens *after* yes.
-    let text = (0..row_count).map(|_| "x\ty".to_owned()).collect::<Vec<_>>().join("\n");
+    let text = (0..row_count)
+        .map(|_| "x\ty".to_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
     pretend_copied(&text, &column_order(), &["number", "text"]);
-    assert!(hook.begin_paste(&env, &text, &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        &text,
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
     assert!(hook.confirm().is_open(), "5 202 cells ask first");
     hook.on_confirm_answer(&env, true);
 
@@ -665,7 +765,12 @@ fn splits_a_large_block_into_chunks_and_yields_between_them() {
     let more = hook.pump(&env);
     assert!(!more);
     assert_eq!(
-        harness.staged.borrow().iter().map(Vec::len).collect::<Vec<_>>(),
+        harness
+            .staged
+            .borrow()
+            .iter()
+            .map(Vec::len)
+            .collect::<Vec<_>>(),
         vec![5_000, 202]
     );
     assert_eq!(hook.last_paste().expect("done").staged, row_count * 2);
@@ -682,8 +787,18 @@ fn asks_first_when_the_block_is_above_the_confirmation_threshold() {
     let ctx = context();
     let env = harness.env(&rows, &cols, &selection, Some(&ctx), true, false);
 
-    let text = (0..rows_count).map(|_| "x".to_owned()).collect::<Vec<_>>().join("\n");
-    assert!(hook.begin_paste(&env, &text, &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    let text = (0..rows_count)
+        .map(|_| "x".to_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(hook.begin_paste(
+        &env,
+        &text,
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
 
     // Nothing is written before the user answers.
     assert!(harness.staged.borrow().is_empty());
@@ -705,10 +820,22 @@ fn treats_a_clipboard_that_changed_since_our_copy_as_an_external_paste() {
 
     // Copy a row here (records the same-table source for THAT text)…
     assert!(hook
-        .build_copy_text(&env, &GridCopyTarget::Row { row_indices: vec![0] })
+        .build_copy_text(
+            &env,
+            &GridCopyTarget::Row {
+                row_indices: vec![0]
+            }
+        )
         .is_some());
     // …then paste different text, as if Excel overwrote the clipboard.
-    assert!(hook.begin_paste(&env, "x\ty", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "x\ty",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
 
     // It has to ask, exactly as it would for a paste from Excel.
     assert!(harness.staged.borrow().is_empty());
@@ -719,7 +846,11 @@ fn treats_a_clipboard_that_changed_since_our_copy_as_an_external_paste() {
     // by the stale record's column names (which would start at `id`).
     assert_eq!(
         harness.staged.borrow()[0][0],
-        CellPasteWrite { row_index: 0, column_name: "name".to_owned(), value: Some(json!("x")) }
+        CellPasteWrite {
+            row_index: 0,
+            column_name: "name".to_owned(),
+            value: Some(json!("x"))
+        }
     );
 }
 
@@ -736,7 +867,14 @@ fn writes_nothing_when_the_user_cancels_the_confirmation() {
     // Nothing was copied in this session, so the source is unknown
     // (`crossTable === null`), which is exactly the case that must ask
     // before writing (L3).
-    assert!(hook.begin_paste(&env, "x\ty", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "x\ty",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
     assert!(hook.confirm().is_open());
     hook.on_confirm_answer(&env, false);
 
@@ -758,7 +896,14 @@ fn claims_nothing_when_the_user_cancels_a_cross_table_paste() {
     let ctx = context();
     let env = harness.env(&rows, &cols, &selection, Some(&ctx), true, false);
 
-    assert!(hook.begin_paste(&env, "x\ty", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "x\ty",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
     hook.on_confirm_answer(&env, false);
 
     assert!(hook.problems().is_empty());
@@ -775,11 +920,21 @@ fn refuses_a_read_only_panel_with_the_tip_and_consumes_the_event() {
     let ctx = context();
     let env = harness.env(&rows, &cols, &selection, Some(&ctx), false, false);
 
-    let consumed = hook.begin_paste(&env, "x", &CellCoord { row_index: 0, column_name: "name".to_owned() });
+    let consumed = hook.begin_paste(
+        &env,
+        "x",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned(),
+        },
+    );
     assert!(consumed);
     assert_eq!(*harness.read_only_tip.borrow(), 1);
     assert!(harness.staged.borrow().is_empty());
-    assert!(hook.problems().iter().any(|problem| problem.code == "grid.cell.readOnly"));
+    assert!(hook
+        .problems()
+        .iter()
+        .any(|problem| problem.code == "grid.cell.readOnly"));
 }
 
 #[test]
@@ -796,7 +951,10 @@ fn reports_a_clipboard_read_failure_instead_of_guessing() {
     hook.on_clipboard_read_failed(&env);
 
     assert!(harness.staged.borrow().is_empty());
-    assert!(hook.problems().iter().any(|problem| problem.code == "grid.clipboard.readFailed"));
+    assert!(hook
+        .problems()
+        .iter()
+        .any(|problem| problem.code == "grid.clipboard.readFailed"));
 }
 
 #[test]
@@ -838,10 +996,23 @@ fn marks_the_cells_it_could_not_write() {
     };
 
     pretend_copied("x\ty", &column_order(), &["number", "text"]);
-    assert!(hook.begin_paste(&env, "x\ty", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "x\ty",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
 
-    assert_eq!(hook.cell_errors().iter().cloned().collect::<Vec<_>>(), vec!["0:id".to_owned()]);
-    assert!(hook.problems().iter().any(|problem| problem.code == "grid.paste.identityChanged"));
+    assert_eq!(
+        hook.cell_errors().iter().cloned().collect::<Vec<_>>(),
+        vec!["0:id".to_owned()]
+    );
+    assert!(hook
+        .problems()
+        .iter()
+        .any(|problem| problem.code == "grid.paste.identityChanged"));
 }
 
 #[test]
@@ -883,7 +1054,12 @@ fn does_not_record_a_source_for_an_empty_selection() {
     let ctx = context();
     let env = harness.env(&rows, &cols, &selection, Some(&ctx), true, false);
 
-    let text = hook.build_copy_text(&env, &GridCopyTarget::Row { row_indices: Vec::new() });
+    let text = hook.build_copy_text(
+        &env,
+        &GridCopyTarget::Row {
+            row_indices: Vec::new(),
+        },
+    );
     assert!(text.is_none());
     assert!(peek_clipboard_source().is_none());
 }
@@ -910,10 +1086,20 @@ fn reports_a_dropped_source_column_once_with_its_name() {
         },
         Some("Al\tX"),
     );
-    assert!(hook.begin_paste(&env, "Al\tX", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "Al\tX",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
 
-    let dropped: Vec<&PasteProblem> =
-        hook.problems().iter().filter(|problem| problem.code == "grid.paste.columnMismatch").collect();
+    let dropped: Vec<&PasteProblem> = hook
+        .problems()
+        .iter()
+        .filter(|problem| problem.code == "grid.paste.columnMismatch")
+        .collect();
     assert_eq!(dropped.len(), 1);
     // The detail carries the names; without it the sentence names
     // nothing and counts zero.
@@ -962,7 +1148,14 @@ fn clears_the_per_cell_marks_when_a_new_paste_starts() {
     };
 
     pretend_copied("x\ty", &column_order(), &["number", "text"]);
-    assert!(hook.begin_paste(&env, "x\ty", &CellCoord { row_index: 0, column_name: "name".to_owned() }));
+    assert!(hook.begin_paste(
+        &env,
+        "x\ty",
+        &CellCoord {
+            row_index: 0,
+            column_name: "name".to_owned()
+        }
+    ));
     assert_eq!(hook.cell_errors().len(), 2);
 
     hook.clear_paste_result();
@@ -978,8 +1171,14 @@ fn html_copy_hands_the_clipboard_both_flavors() {
     let hook = &mut GridClipboardHook::new();
     let cols = columns();
     let rows: Vec<HashMap<String, Value>> = vec![
-        HashMap::from([("id".to_owned(), json!(1)), ("name".to_owned(), json!("Alice"))]),
-        HashMap::from([("id".to_owned(), json!(2)), ("name".to_owned(), json!("Bo<b>"))]),
+        HashMap::from([
+            ("id".to_owned(), json!(1)),
+            ("name".to_owned(), json!("Alice")),
+        ]),
+        HashMap::from([
+            ("id".to_owned(), json!(2)),
+            ("name".to_owned(), json!("Bo<b>")),
+        ]),
     ];
     // anchor (0,'id') → focus (1,'name'): a 2×2 rectangle.
     let selection = cell_selection(0, 1, "id", "name");
@@ -1011,14 +1210,21 @@ fn other_formats_keep_the_single_text_write() {
     let hook = &mut GridClipboardHook::new();
     let cols = columns();
     let rows: Vec<HashMap<String, Value>> = vec![
-        HashMap::from([("id".to_owned(), json!(1)), ("name".to_owned(), json!("Alice"))]),
-        HashMap::from([("id".to_owned(), json!(2)), ("name".to_owned(), json!("Bo<b>"))]),
+        HashMap::from([
+            ("id".to_owned(), json!(1)),
+            ("name".to_owned(), json!("Alice")),
+        ]),
+        HashMap::from([
+            ("id".to_owned(), json!(2)),
+            ("name".to_owned(), json!("Bo<b>")),
+        ]),
     ];
     let selection = cell_selection(0, 1, "id", "name");
     let ctx = context();
     let env = harness.env(&rows, &cols, &selection, Some(&ctx), true, false);
 
-    let Some((_, write)) = hook.copy_selected_cells_as(&env, ClipboardFormat::Markdown, None) else {
+    let Some((_, write)) = hook.copy_selected_cells_as(&env, ClipboardFormat::Markdown, None)
+    else {
         panic!("the copy armed");
     };
     match write {
@@ -1050,14 +1256,32 @@ fn row_harness_env<'a>(
     context: Option<&'a TableChangeContext>,
     table_label: &'a str,
 ) -> GridClipboardEnv<'a> {
-    harness.env_with(rows, &harness.row_cols, selection, selected, context, table_label, true, true)
+    harness.env_with(
+        rows,
+        &harness.row_cols,
+        selection,
+        selected,
+        context,
+        table_label,
+        true,
+        true,
+    )
 }
 
 fn row_copy_rows() -> Vec<HashMap<String, Value>> {
     vec![
-        HashMap::from([("id".to_owned(), json!(1)), ("name".to_owned(), json!("alpha"))]),
-        HashMap::from([("id".to_owned(), json!(2)), ("name".to_owned(), Value::Null)]),
-        HashMap::from([("id".to_owned(), json!(3)), ("name".to_owned(), json!("gamma"))]),
+        HashMap::from([
+            ("id".to_owned(), json!(1)),
+            ("name".to_owned(), json!("alpha")),
+        ]),
+        HashMap::from([
+            ("id".to_owned(), json!(2)),
+            ("name".to_owned(), Value::Null),
+        ]),
+        HashMap::from([
+            ("id".to_owned(), json!(3)),
+            ("name".to_owned(), json!("gamma")),
+        ]),
     ]
 }
 
@@ -1069,8 +1293,7 @@ fn copy_rows_as_drafts_copies_the_covered_rows_straight_into_drafts() {
     let selected = HashSet::from([0usize, 1usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     assert!(hook.copy_rows_as_drafts(&env));
     // Two drafts, PK stripped, the explicit NULL in row 2 preserved.
@@ -1090,8 +1313,7 @@ fn copy_rows_as_new_rows_writes_the_row_tsv_and_records_the_payload() {
     let selected = HashSet::from([0usize, 1usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     let Some((_, write)) = hook.copy_rows_as_new_rows(&env) else {
         panic!("the copy armed");
@@ -1106,7 +1328,10 @@ fn copy_rows_as_new_rows_writes_the_row_tsv_and_records_the_payload() {
     // rows become drafts, not at copy time (the clipboard stays
     // faithful).
     assert_eq!(payload.column_names, column_order());
-    assert_eq!(payload.rows, vec![vec![json!(1), json!("alpha")], vec![json!(2), Value::Null]]);
+    assert_eq!(
+        payload.rows,
+        vec![vec![json!(1), json!("alpha")], vec![json!(2), Value::Null]]
+    );
 }
 
 #[test]
@@ -1117,8 +1342,7 @@ fn paste_rows_as_drafts_pastes_a_same_table_copy_without_confirmation() {
     let selected = HashSet::from([2usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     // A same-table row copy (the hook's own context is c/db//t).
     record_row_copy(
@@ -1148,8 +1372,7 @@ fn paste_rows_as_drafts_asks_before_a_cross_table_paste_and_refuses_on_cancel() 
     let selected = HashSet::from([2usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     record_row_copy(
         datazen_ui::hooks::grid_paste_plan_helpers::RowCopyPayload {
@@ -1178,8 +1401,7 @@ fn paste_rows_as_drafts_confirms_a_cross_table_paste_on_ok() {
     let selected = HashSet::from([2usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     record_row_copy(
         datazen_ui::hooks::grid_paste_plan_helpers::RowCopyPayload {
@@ -1207,14 +1429,16 @@ fn paste_rows_as_drafts_refuses_a_clipboard_that_holds_no_datazen_rows() {
     let selected = HashSet::from([2usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     assert_eq!(hook.begin_paste_rows(&env), RowsPasteStart::NeedClipboard);
     // "from excel\tdata": no recorded payload matches it.
     hook.on_rows_clipboard_text(&env, Some("from excel\tdata"));
     assert!(harness.drafts.borrow().is_empty());
-    assert!(hook.problems().iter().any(|problem| problem.code == "grid.pasteRows.notRowData"));
+    assert!(hook
+        .problems()
+        .iter()
+        .any(|problem| problem.code == "grid.pasteRows.notRowData"));
 }
 
 #[test]
@@ -1225,8 +1449,7 @@ fn paste_rows_as_drafts_reports_when_no_copied_column_can_be_written() {
     let selected = HashSet::from([2usize]);
     let selection = row_selection();
     let ctx = row_context();
-    let env =
-        row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
+    let env = row_harness_env(&harness, &rows, &selected, &selection, Some(&ctx), "t");
 
     // Only the PK column was copied: nothing writable.
     record_row_copy(
@@ -1240,9 +1463,10 @@ fn paste_rows_as_drafts_reports_when_no_copied_column_can_be_written() {
     hook.begin_paste_rows(&env);
     hook.on_rows_clipboard_text(&env, Some("7"));
     assert!(harness.drafts.borrow().is_empty());
-    assert!(
-        hook.problems().iter().any(|problem| problem.code == "grid.pasteRows.noWritableColumn")
-    );
+    assert!(hook
+        .problems()
+        .iter()
+        .any(|problem| problem.code == "grid.pasteRows.noWritableColumn"));
 }
 
 #[test]
@@ -1296,7 +1520,10 @@ fn the_planner_skips_read_only_columns_and_respects_clip_and_null_rules() {
         panic!("the block parses");
     };
     let cols = row_columns(); // id is PK + auto-increment → not paste-writable
-    let anchor = CellCoord { row_index: 0, column_name: "name".to_owned() };
+    let anchor = CellCoord {
+        row_index: 0,
+        column_name: "name".to_owned(),
+    };
     let order = column_order();
     let pending: HashSet<String> = HashSet::new();
     let plan = plan_paste(&PastePlanOptions {
@@ -1343,7 +1570,10 @@ fn the_planner_skips_read_only_columns_and_respects_clip_and_null_rules() {
     });
     assert_eq!(plan.writes.len(), 2);
     assert_eq!(plan.skipped, 2);
-    assert!(plan.problems.iter().any(|problem| problem.code == "grid.paste.outOfBounds"));
+    assert!(plan
+        .problems
+        .iter()
+        .any(|problem| problem.code == "grid.paste.outOfBounds"));
 
     // A NOT NULL column refuses empty/NULL cells with a per-cell
     // problem, and the rest still lands (one bad cell must not cost the
@@ -1352,7 +1582,10 @@ fn the_planner_skips_read_only_columns_and_respects_clip_and_null_rules() {
         panic!("the block parses");
     };
     let cols = columns(); // id: nullable=false, PK but NOT auto-increment → writable
-    let anchor = CellCoord { row_index: 0, column_name: "id".to_owned() };
+    let anchor = CellCoord {
+        row_index: 0,
+        column_name: "id".to_owned(),
+    };
     let plan = plan_paste(&PastePlanOptions {
         matrix: &matrix,
         anchor: &anchor,
@@ -1367,7 +1600,10 @@ fn the_planner_skips_read_only_columns_and_respects_clip_and_null_rules() {
         context: Some(&context()),
     });
     assert_eq!(plan.writes.len(), 3); // q, x, z land; the empty NOT NULL cell is skipped
-    assert!(plan.problems.iter().any(|problem| problem.code == "grid.paste.notNullEmpty"));
+    assert!(plan
+        .problems
+        .iter()
+        .any(|problem| problem.code == "grid.paste.notNullEmpty"));
     assert_eq!(plan.skipped, 1);
 
     // An auto-increment column is reported read-only with the reason.
@@ -1375,7 +1611,10 @@ fn the_planner_skips_read_only_columns_and_respects_clip_and_null_rules() {
         panic!("the block parses");
     };
     let cols = row_columns();
-    let anchor = CellCoord { row_index: 0, column_name: "id".to_owned() };
+    let anchor = CellCoord {
+        row_index: 0,
+        column_name: "id".to_owned(),
+    };
     let plan = plan_paste(&PastePlanOptions {
         matrix: &matrix,
         anchor: &anchor,

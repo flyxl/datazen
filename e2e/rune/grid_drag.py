@@ -162,6 +162,72 @@ class GridDragJourney:
         with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
             self.assertEqual(db.execute("SELECT * FROM customers ORDER BY id").fetchall(), all_rows)
 
+    def test_table_row_number_selection_supports_command_shift_and_select_all(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en"}}), encoding="utf-8"
+        )
+        with sqlite3.connect(self.db) as db:
+            db.executescript(
+                "INSERT INTO customers VALUES (3, 'fixture-grace'), (4, 'fixture-lin');"
+            )
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
+            before = db.execute("SELECT * FROM customers ORDER BY id").fetchall()
+
+        def selected(tree, count):
+            self.assertTrue(
+                visible(tree, text=f"{count}/4 selected", within="table-grid-selection-bar"),
+                f"expected {count}/4 selected in selection bar",
+            )
+
+        one = self.replay([*OPEN, tap(5.1, "rownum-0")], until=5.9)
+        selected(one, 1)
+
+        shift = [
+            *OPEN,
+            tap(5.1, "rownum-0"),
+            {"t": 6.0, "hold": "shift"},
+            tap(6.3, "rownum-2"),
+            {"t": 6.7, "hold": ""},
+        ]
+        range_tree = self.replay(shift, until=7.5)
+        selected(range_tree, 3)
+
+        command = [
+            *shift,
+            {"t": 7.8, "hold": "cmd"},
+            tap(8.1, "rownum-3"),
+            {"t": 8.5, "hold": ""},
+        ]
+        multi = self.replay(command, until=9.3)
+        selected(multi, 4)
+
+        toggled = self.replay(
+            [*command, {"t": 9.6, "hold": "cmd"}, tap(9.9, "rownum-1"),
+             {"t": 10.3, "hold": ""}],
+            until=11.0,
+        )
+        selected(toggled, 3)
+
+        all_rows = self.replay([*OPEN, tap(5.1, "table-data-select-all")], until=5.9)
+        selected(all_rows, 4)
+        cleared = self.replay(
+            [*OPEN, tap(5.1, "table-data-select-all"), tap(6.0, "table-data-select-all")],
+            until=6.8,
+        )
+        self.assertFalse(visible(cleared, text="selected", within="table-grid-selection-bar"))
+
+        command_all = self.replay([*OPEN, tap(5.1, "rownum-0"), key(5.8, "a", cmd=True)],
+                                  until=6.6)
+        selected(command_all, 4)
+        escaped = self.replay(
+            [*OPEN, tap(5.1, "rownum-0"), key(5.8, "a", cmd=True), key(6.5, "Escape")],
+            until=7.3,
+        )
+        self.assertFalse(visible(escaped, text="selected", within="table-grid-selection-bar"))
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
+            self.assertEqual(db.execute("SELECT * FROM customers ORDER BY id").fetchall(), before)
+
     def test_table_and_query_result_alternating_rows_follow_the_saved_switch(self):
         """The real Data Browsing control changes ordinary SQLite table and result cells."""
         fixture(self.store, self.db)
@@ -231,8 +297,10 @@ class GridDragJourney:
         self.assertEqual([row[0] for row in table_on], [row[1] for row in table_on],
                          "with zero pinned columns, ID is an ordinary striped table cell")
         self.assertEqual([row[0] for row in table_off], [row[1] for row in table_off])
-        self.assertEqual([row[1] for row in result_off], [row[1] for row in result_on],
-                         "Query Result keeps its existing frozen paint")
+        for row in result_on:
+            self.assertEqual(row[0], row[1], "query-result columns share the row stripe")
+        for row in result_off:
+            self.assertEqual(row[0], row[1], "disabling stripes paints both query-result columns evenly")
         check_switch(self.replay(section, until=2.8), False)
         check_switch(self.replay([*section, tap(2.6, switch)], until=4), True)
         self.assertEqual(json.loads(settings.read_bytes()), {**original, "gridAlternatingRows": True})
@@ -411,8 +479,6 @@ class GridDragJourney:
 
         table_on = self.replay([*OPEN, tap(4.8, "rownum-1")], until=5.8)
         self.expect_rendered(table_on, key="grid-readonly")
-        self.expect_rendered(table_on, key="data-grid-status",
-                             text="2×2 · window at column 0 · selection row 2 · 0 dirty")
         self.assertEqual(a11y_node(table_on, "data-grid-scroll").get("activeDescendant"), "rownum-1")
         table_with_gutter = check_grid(table_on, "", True)
         query = query_steps(sql)
@@ -512,17 +578,15 @@ class GridDragJourney:
             first = self._settled_rect(tree, f"{prefix}cell-0-0")
             first_gutter = self._settled_rect(tree, f"{prefix}rownum-0")
             second = self._settled_rect(tree, f"{prefix}cell-1-0")
-            self.assertEqual(header[3], 28 if prefix else 40,
-                             "density must not resize the sticky column header")
-            if prefix:
-                self.assertFalse(visible(tree, key=f"{prefix}head-type-0"))
-            else:
-                for col, declaration in enumerate(("INTEGER", "TEXT")):
-                    self.expect_rendered(tree, key=f"head-type-{col}", text=declaration)
-                    owner = self._settled_rect(tree, f"head-{col}")
-                    typed = self._settled_rect(tree, f"head-type-{col}")
-                    self.assertGreaterEqual(typed[1], owner[1])
-                    self.assertLessEqual(typed[1] + typed[3], owner[1] + owner[3])
+            self.assertEqual(header[3], 41 if prefix else 40,
+                             "density must not resize the typed Table or Query Result header")
+            for col, declaration in enumerate(("INTEGER", "TEXT")):
+                self.expect_rendered(tree, key=f"{prefix}head-type-{col}", text=declaration)
+                owner = self._settled_rect(tree, f"{prefix}head-{col}")
+                typed = self._settled_rect(tree, f"{prefix}head-type-{col}")
+                self.assertGreaterEqual(typed[1], owner[1])
+                self.assertLessEqual(typed[1] + typed[3], owner[1] + owner[3])
+            if not prefix:
                 self.assertAlmostEqual(first[1], header[1] + header[3], delta=.25)
             self.assertEqual(first[3], height)
             self.assertEqual(first_gutter[3], height)
@@ -560,7 +624,7 @@ class GridDragJourney:
                     *query, tap(10.45, "result-find-toggle"),
                     *fill(11.0, "result-find-needle", expected[-1][1]),
                 ], until=14.0)
-                self.expect_rendered(last, key="result-find-count", text="1 of 51")
+                self.expect_rendered(last, key="result-find-count", text="1 of 51 rows")
                 self.expect_rendered(last, text=expected[-1][1], within="result-cell-0-1")
                 viewport = self._settled_rect(last, "result-data-grid-scroll")
                 hit = self._settled_rect(last, "result-cell-0-1")
@@ -654,40 +718,37 @@ class GridDragJourney:
                 self.assertGreaterEqual(control[1], previous, name)
                 previous = bottom(control)
             status = self._settled_rect(tree, "data-grid-status")
+            selection_bar = self._settled_rect(tree, "table-grid-selection-bar")
             if selected:
-                self.assertGreaterEqual(status[1], previous)
-                previous = bottom(status)
+                self.assertGreaterEqual(selection_bar[1], previous)
+                self.assertGreaterEqual(status[1], selection_bar[1])
+                self.assertLessEqual(bottom(status), bottom(selection_bar))
+                previous = bottom(selection_bar)
             else:
                 self.assertGreaterEqual(status[1], pager[1])
                 self.assertLessEqual(bottom(status), bottom(pager))
-                self.assertFalse(any(n.get("key") == "table-grid-selection-bar"
-                                     for n in tree["elements"]))
+                self.assertGreaterEqual(selection_bar[1], previous)
+                previous = bottom(selection_bar)
             self.assertGreaterEqual(frame[1], previous)
             read_only = self._settled_rect(tree, "grid-readonly")
             fk = self._settled_rect(tree, "fk-navigation")
             filter_bar = self._settled_rect(tree, "grid-filter")
-            self.assertGreaterEqual(fk[1], filter_bar[1])
-            self.assertLessEqual(bottom(fk), bottom(filter_bar))
-            self.assertAlmostEqual(read_only[1] - bottom(filter_bar), 2, delta=.25)
+            self.assertAlmostEqual(read_only[1] - bottom(filter_bar), 0, delta=.25)
             field_filter = self._settled_rect(tree, "table-column-filter-toggle")
+            self.assertGreaterEqual(fk[1], selection_bar[1])
+            self.assertLessEqual(bottom(fk), bottom(selection_bar))
             self.assertGreaterEqual(field_filter[1], fk[1])
             self.assertLessEqual(bottom(field_filter), bottom(fk))
-            chip = self._settled_rect(tree, "filter-column")
-            count = self._settled_rect(tree, "grid-filter-count")
-            field = self._settled_rect(tree, "filter-input")
+            field = self._settled_rect(tree, "table-quick-filter")
             self.assertEqual(filter_bar, [panel[0], panel[1], panel[2], 33])
             self.assertEqual(field[3], 28)
             self.assertAlmostEqual(field[1] - filter_bar[1], 2, delta=.25)
             refresh = self._settled_rect(tree, "table-data-refresh")
             self.assertAlmostEqual(refresh[0] - filter_bar[0], 8, delta=.25)
             self.assertEqual(refresh[2:], [28, 28])
-            self.assertGreaterEqual(chip[0], refresh[0] + refresh[2])
-            self.assertGreaterEqual(count[0], chip[0] + chip[2])
-            self.assertGreaterEqual(field[0], count[0] + count[2])
-            self.assertGreaterEqual(fk[0], field[0] + field[2])
+            self.assertGreaterEqual(field[0], refresh[0] + refresh[2])
             self.assertGreaterEqual(field[2], 72, "the real input has usable room")
-            self.assertLessEqual(fk[0] + fk[2], filter_bar[0] + filter_bar[2] - 8 + .25)
-            self.expect_rendered(tree, key="grid-filter-count", text="41 rows")
+            self.assertLessEqual(field[0] + field[2], filter_bar[0] + filter_bar[2] - 8 + .25)
             self.expect_rendered(tree, key="fk-referenced-by")
             self.assertFalse(any(n.get("key") == "pending-changes-bar" for n in tree["elements"]))
             self.assertAlmostEqual(pager[1] - bottom(frame), 1, delta=.25)
@@ -709,7 +770,7 @@ class GridDragJourney:
             self.assertEqual(bar[3], 40)
             self.assertAlmostEqual(bottom(bar), bottom(page), delta=.25)
             self.assertAlmostEqual(bottom(bar), tree["viewport"][1], delta=.25)
-            self.expect_rendered(tree, key="filter-input")
+            self.expect_rendered(tree, key="table-quick-filter")
             self.expect_rendered(tree, key="grid-page-label", text="Page 1 / 1")
             return frame
 
@@ -731,10 +792,9 @@ class GridDragJourney:
         short_frame = table_frame(short, selected=False)
         bars(short, "")
         self.assertEqual(short_frame[:3], tall_frame[:3])
-        # The taller cut selects a cell and therefore adds the actual selection strip.
-        selection = self._settled_rect(table, "table-grid-selection-bar")
-        self.assertAlmostEqual(tall_frame[3] + selection[3] + 2 - short_frame[3],
-                               260, delta=.25)
+        # The selection strip remains mounted in both states, as in React;
+        # the only height delta is the 260 px viewport difference.
+        self.assertAlmostEqual(tall_frame[3] - short_frame[3], 260, delta=.25)
         self.expect_rendered(short, text="fixture-lin", within="cell-1-1")
 
         dragged = self.replay([

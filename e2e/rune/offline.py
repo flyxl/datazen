@@ -184,8 +184,15 @@ class OfflineJourneys:
         self.assertEqual(json.loads(settings.read_bytes()), expected)
         restarted = self.replay([SETTINGS], until=2.0)
         self.expect_rendered(restarted, text="Appearance", within="settings-nav-appearance")
-        self.expect_rendered(restarted, text="No external language packs installed yet.")
         self.assertEqual(json.loads(settings.read_bytes()), expected)
+        empty_hint = self.replay([SETTINGS], until=2.0)
+        # Native `El::help` is hover-triggered (AppKit owns the macOS surface); the
+        # Rune replay tree exposes its copy as help metadata, not a persistent tooltip node.
+        installed_row = next(
+            node for node in empty_hint["elements"]
+            if node.get("key") == "settings-language-packs-installed"
+        )
+        self.assertEqual(installed_row.get("help"), "No external language packs installed yet.")
 
     @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
                          "stock installed-language sample host is Linux/macOS only")
@@ -228,10 +235,32 @@ class OfflineJourneys:
         general = self.replay([SETTINGS], until=2.2)
         self.expect_rendered(general, key="settings-app-version", within="settings-section-general")
         self.expect_rendered(general, text=f"DataZen v{version}", within="settings-app-version")
+        self.expect_rendered(general, key="update-section", within="settings-section-general")
+        self.expect_rendered(general, key="update-variant", text="Current build: custom",
+                             within="update-section")
+        self.expect_rendered(general, key="update-open-releases", within="update-section")
         language = self._settled_rect(general, "settings-language-row")
+        update = self._settled_rect(general, "update-section")
+        update_title = self._settled_rect(general, "update-section-title")
+        variant = self._settled_rect(general, "update-variant")
+        releases = self._settled_rect(general, "update-open-releases")
         about = self._settled_rect(general, "settings-app-version")
         self.assertGreaterEqual(about[1], language[1] + language[3])
-        self.expect_rendered(general, key="settings-favorites")
+        self.assertGreaterEqual(about[1], update[1] + update[3])
+        self.assertAlmostEqual(variant[1], update_title[1] + update_title[3] + 20.0, delta=0.1)
+        self.assertAlmostEqual(releases[1], variant[1] + variant[3] + 20.0, delta=0.1)
+        self.assertAlmostEqual(about[1], releases[1] + releases[3] + 20.0, delta=0.1)
+        self.assertFalse(visible(general, key="settings-favorites"))
+
+        release_link = self.replay(
+            [SETTINGS, tap(1.5, "update-open-releases")],
+            until=2.2,
+            stderr_contains=(
+                "rune: open_url https://github.com/flyxl/datazen/releases "
+                "(headless: not opened)"
+            ),
+        )
+        self.expect_rendered(release_link, key="update-open-releases")
 
         appearance = self.replay([SETTINGS, tap(1.5, "settings-nav-appearance")], until=2.8)
         self.expect_rendered(appearance, key="appearance-color-scheme-select-trigger")
@@ -645,16 +674,23 @@ class OfflineJourneys:
             self.assertEqual("checked" in nodes[0].get("states", ()), expected)
 
         positive = query_steps("SELECT 'alpha' AS label, 2 AS total UNION ALL SELECT 'beta',5;")
-        checked(self.replay(route, until=2.6), False)
+        scroll_to_chart = {
+            "t": 1.9, "type": "wheel", "key": "settings-content-scroll-area", "dy": -1200,
+        }
+
+        def open_chart_setting(actions=(), *, until=3.1):
+            return self.replay([*route, scroll_to_chart, *actions], until=until)
+
+        checked(open_chart_setting(), False)
         self.assertEqual(config.read_bytes(), before)
         default = self.replay(positive, until=10.6)
         self.expect_rendered(default, key="result-grid")
         self.assertFalse(visible(default, key="result-chart"))
 
-        checked(self.replay([*route, tap(2.6, switch)], until=3.9), True)
+        checked(open_chart_setting([tap(2.6, switch)], until=3.9), True)
         enabled = {**original, "autoChartOnQuery": True}
         self.assertEqual(json.loads(config.read_bytes()), enabled)
-        checked(self.replay(route, until=2.6), True)
+        checked(open_chart_setting(), True)
         chart = self.replay(positive, until=10.6)
         self.expect_rendered(chart, key="result-chart")
         self.expect_rendered(chart, key="pie-chart", within="result-chart")
@@ -689,28 +725,28 @@ class OfflineJourneys:
         collision = config.with_suffix(".json.tmp")
         collision.mkdir()
         try:
-            blocked = self.replay([*route, tap(2.6, switch)], until=3.9)
+            blocked = open_chart_setting([tap(2.6, switch)], until=3.9)
             checked(blocked, True)
             self.expect_rendered(blocked, text="Could not save the automatic chart setting.",
                                  within="settings-error")
             self.assertEqual(json.loads(config.read_bytes()), enabled)
         finally:
             collision.rmdir()
-        checked(self.replay([*route, tap(2.6, switch)], until=3.9), False)
+        checked(open_chart_setting([tap(2.6, switch)], until=3.9), False)
         self.assertEqual(json.loads(config.read_bytes()), {**original, "autoChartOnQuery": False})
         self.expect_rendered(self.replay(positive, until=10.6), key="result-grid")
         self.assertEqual(self.db.read_bytes(), before_db)
 
-    def test_extensions_registered_redis_capabilities_are_localized_and_read_only(self):
+    def test_extensions_registered_redis_settings_persist_without_exposing_unknown_fields(self):
         path = self.root / "settings.json"
-        for locale, heading, routing_status, flush_status in [
-            ("en", "EXTENSIONS", "Native does not support choosing Auto or Pinned node here.",
-             "Native does not support enabling these commands."),
-            ("zh-CN", "扩展", "原生版不支持在此选择自动路由或固定节点。",
-             "原生版不支持启用这些命令。"),
+        checkbox = "driver-settings-capability-redis-0-toggle"
+        for locale, heading, routing_label, routing_description, flush_hint in [
+            ("en", "EXTENSIONS", "Cluster routing",
+             "How Redis Cluster connections route commands.", "Dangerous. Off by default."),
+            ("zh-CN", "扩展", "集群路由", "Redis 集群连接的命令路由方式。",
+             "此操作具有破坏性，默认关闭。"),
         ]:
             with self.subTest(locale=locale):
-                # A saved value is not a capability, even for a registered driver.
                 before = json.dumps({"ui": {"language": locale, "themeMode": "light"},
                                      "driverSettings": {"redis": {"clusterRouting": "pinnedNode",
                                                                   "allowFlush": True},
@@ -720,18 +756,46 @@ class OfflineJourneys:
                 tree = self.replay([SETTINGS, tap(1.4, "settings-nav-extensions")], until=2.6)
                 self.expect_rendered(tree, text=heading, within="driver-settings-title")
                 self.expect_rendered(tree, key="driver-settings-block-redis")
-                self.expect_rendered(tree, key="driver-settings-capability-redis-0-status", text=flush_status)
-                self.expect_rendered(tree, key="driver-settings-capability-redis-1-status", text=routing_status)
+                self.expect_rendered(tree, key=checkbox)
+                self.assertTrue(any(node.get("key") == checkbox and node.get("role") == "checkbox"
+                                    and node.get("label") == ("Allow FLUSHDB / FLUSHALL" if locale == "en"
+                                                                else "允许 FLUSHDB / FLUSHALL")
+                                    and node.get("description") == flush_hint for node in tree["elements"]))
+                self.expect_rendered(tree, key="driver-settings-capability-redis-1-label", text=routing_label)
+                self.expect_rendered(tree, key="driver-settings-capability-redis-1-status",
+                                     text=routing_description)
                 self.assertFalse(visible(tree, key="driver-settings-block-unknown"))
                 self.assertFalse(visible(tree, key="driver-settings-empty"))
                 self.assertFalse(visible(tree, key="driver-settings-saved"))
-                self.assertFalse(visible(tree, text="Pinned node", within="driver-settings-block-redis"))
                 driver_nodes = [e for e in tree["elements"] if
                                 "driver-settings-block-redis" in e["path"] and not e.get("exiting")]
                 self.assertTrue(driver_nodes)
-                self.assertFalse(any(e.get("focusable") or e.get("role") in
-                                     ("button", "checkbox", "switch", "combobox") for e in driver_nodes))
-                self.assertEqual(path.read_bytes(), before)
+                self.assertTrue(any(e.get("focusable") or e.get("role") == "checkbox"
+                                    for e in driver_nodes))
+                self.assertEqual(path.read_bytes(), before, "opening the form never normalizes settings")
+
+                changed = self.replay(
+                    [SETTINGS, tap(1.4, "settings-nav-extensions"), tap(2.2, checkbox)],
+                    until=3.0,
+                )
+                self.assertFalse(visible(changed, key="driver-settings-error"))
+                saved = json.loads(path.read_bytes())
+                self.assertIs(saved["driverSettings"]["redis"]["allowFlush"], False)
+                self.assertEqual(saved["driverSettings"]["redis"]["clusterRouting"], "pinnedNode")
+                self.assertEqual(saved["driverSettings"]["unknown"], {"enabled": True})
+                self.assertEqual(saved["other"], [42])
+
+                restarted = self.replay(
+                    [SETTINGS, tap(1.4, "settings-nav-extensions"), tap(2.2, checkbox)],
+                    until=3.0,
+                )
+                saved_after_restart = json.loads(path.read_bytes())
+                self.assertIs(saved_after_restart["driverSettings"]["redis"]["allowFlush"], True)
+                self.assertEqual(saved_after_restart["driverSettings"]["redis"]["clusterRouting"], "pinnedNode")
+                self.assertEqual(saved_after_restart["driverSettings"]["unknown"], {"enabled": True})
+                self.assertEqual(saved_after_restart["other"], [42])
+                self.expect_rendered(restarted, key="driver-settings-capability-redis-1-status",
+                                     text=routing_description)
 
     def test_settings_page_size_and_query_limit_survive_restart(self):
         # These journeys assert the localized trigger caption as well as disk
@@ -741,7 +805,9 @@ class OfflineJourneys:
         tree = self.replay([
             SETTINGS, DATA_SETTINGS, *open_custom_page_size(2.1),
             *fill(3.35, "settings-page-size-input", "17"), tap(4.45, "settings-page-size-set"),
-            tap(5.15, "settings-limit-select-results"), *open_custom_result_limit(5.9),
+            {"t": 4.8, "type": "wheel", "key": "settings-content", "dy": -1200},
+            {"t": 5.2, "type": "wheel", "key": "settings-content", "dy": -1200},
+            tap(5.55, "settings-limit-select-results"), *open_custom_result_limit(6.0),
             *fill(7.3, "settings-max-rows-input", "23"), tap(8.45, "settings-max-rows-set"),
         ], until=9.55)
         self.assertFalse(visible(tree, key="settings-error"))
@@ -749,6 +815,10 @@ class OfflineJourneys:
         self.assertEqual((ui["tablePageSize"], ui["queryMaxRows"]), (17, 23))
         tree = self.replay([SETTINGS, DATA_SETTINGS], until=2.5)
         self.expect_rendered(tree, text="17 rows", within=PAGE_SIZE)
+        tree = self.replay([
+            SETTINGS, DATA_SETTINGS,
+            {"t": 1.9, "type": "wheel", "key": "settings-content", "dy": -1200},
+        ], until=2.8)
         self.expect_rendered(tree, text="23 rows", within=RESULT_LIMIT)
 
     def test_settings_page_size_preset_persists_without_changing_the_query_limit(self):
@@ -768,9 +838,14 @@ class OfflineJourneys:
             key(2.8, "Escape"), key(3.3, "Enter"), tap(4.1, "option1"),
         ], until=5.1)
         self.expect_rendered(applied, text="50 rows", within=PAGE_SIZE)
-        self.expect_rendered(applied, text="23 rows", within=RESULT_LIMIT)
         ui = json.loads(config.read_text(encoding="utf-8"))["ui"]
         self.assertEqual((ui["tablePageSize"], ui["queryMaxRows"]), (50, 23))
+
+        result_limit = self.replay([
+            SETTINGS, DATA_SETTINGS,
+            {"t": 1.9, "type": "wheel", "key": "settings-content-scroll-area", "dy": -1200},
+        ], until=2.8)
+        self.expect_rendered(result_limit, text="23 rows", within=RESULT_LIMIT)
 
         restarted = self.replay([SETTINGS, DATA_SETTINGS], until=2.5)
         self.expect_rendered(restarted, text="50 rows", within=PAGE_SIZE)
@@ -865,24 +940,20 @@ class OfflineJourneys:
         self.addCleanup(self.db.chmod, 0o600)
         self.db.chmod(0o400)
         with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
-            expected = db.execute("SELECT customer_name FROM customers WHERE customer_name LIKE ?",
-                                  ("%lin%",)).fetchone()[0]
+            expected = db.execute("SELECT customer_name FROM customers WHERE customer_name = ?",
+                                  ("fixture-lin",)).fetchone()[0]
         original = self.db.read_bytes()
-        filtered = [*OPEN, tap(4.5, "filter-column"), *fill(5, "filter-input", "lin"),
+        filtered = [*OPEN, *fill(5, "table-quick-filter", "customer_name = 'fixture-lin'"),
                     key(6.1, "Enter")]
         tree = self.replay(filtered, until=7.8)
         self.expect_rendered(tree, key="grid-readonly")
         self.expect_rendered(tree, text=expected, within="data-grid")
-        self.expect_rendered(tree, key="grid-filter-count", text="1 rows", within="grid-filter")
-        self.expect_rendered(tree, text='Filter: customer_name contains "lin"', within="grid-filter-active")
         self.assertFalse(visible(tree, text="fixture-ada", within="data-grid"))
 
-        tree = self.replay([*filtered, tap(8, "filter-input"), key(8.35, "a", cmd=True),
+        tree = self.replay([*filtered, tap(8, "table-quick-filter"), key(8.35, "a", cmd=True),
                             key(8.6, "Backspace"), key(9, "Enter")], until=10.5)
         self.expect_rendered(tree, text="fixture-ada", within="data-grid")
         self.expect_rendered(tree, text=expected, within="data-grid")
-        self.expect_rendered(tree, key="grid-filter-count", text="2 rows", within="grid-filter")
-        self.assertFalse(visible(tree, key="grid-filter-active"))
         self.assertEqual(self.db.read_bytes(), original)
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
@@ -1521,7 +1592,14 @@ class OfflineJourneys:
         self.assertFalse(visible(closed, key="result-find-bar"))
         canvas = [n for n in closed["elements"] if n.get("key") == "sql-editor-scroll" and not n.get("exiting")]
         self.assertEqual(len(canvas), 1)
-        self.assertTrue(canvas[0]["focused"], "Escape restores the real SQL canvas")
+        path = canvas[0]["path"]
+        editors = [n for n in closed["elements"]
+                   if n["path"].startswith(path + "/") and n.get("role") == "textbox"
+                   and n.get("label") == "SQL" and not n.get("exiting")]
+        self.assertTrue(
+            any(n.get("focused") for n in editors) if editors else canvas[0].get("focused"),
+            "closing Result Find restores focus to the active SQL editor",
+        )
 
         other = [*entered, tap(11.35, "query-result-label-2")]
         second_tab = self.replay(other, until=12.0)
@@ -1631,7 +1709,7 @@ class OfflineJourneys:
 
         sql = "SELECT customer_name FROM customers WHERE id = 1;"
         query = self.replay(query_steps(sql), until=11)
-        self.assertEqual(fill_at(query, "sql-editor-body"), "#282a36ff")
+        self.assertEqual(fill_at(query, "sql-editor"), "#282a36ff")
         self.expect_rendered(query, text="fixture-ada", within="result-workspace")
 
         restored = self.replay([*opened, tap(3.4, "option0")], until=4.4)
@@ -1641,7 +1719,7 @@ class OfflineJourneys:
         self.assertEqual(json.loads(path.read_text()), {**original, "sqlSyntaxTheme": "default"})
 
         query = self.replay(query_steps(sql), until=11)
-        self.assertNotEqual(fill_at(query, "sql-editor-body"), "#282a36ff")
+        self.assertNotEqual(fill_at(query, "sql-editor"), "#282a36ff")
         self.expect_rendered(query, text="fixture-ada", within="result-workspace")
 
     def test_settings_prompt_reset_warning_uses_english_in_light_and_only_removes_the_approved_scope(self):
@@ -1699,7 +1777,10 @@ class OfflineJourneys:
         settings_before = settings.read_bytes()
         store = self.root / "snippets.json"
         route = [SETTINGS, tap(1.4, "settings-nav-editor")]
-        empty = self.replay(route, until=2.6)
+        empty = self.replay(
+            [*route, {"t": 2.3, "type": "wheel", "key": "settings-content", "dy": -1200}],
+            until=2.9,
+        )
         self.expect_rendered(empty, key="settings-snippets-custom-heading", text="CUSTOM (0)")
         self.expect_rendered(empty, key="settings-snippets-empty")
         self.assertFalse(store.exists())
@@ -1722,14 +1803,17 @@ class OfflineJourneys:
             self.assertLessEqual(delete[0] + delete[2], row[0] + row[2] + .1)
             self.assertAlmostEqual(edit[1] + edit[3] / 2, delete[1] + delete[3] / 2, delta=.1)
 
-        wide = self.replay(route, until=2.6)
+        wide = self.replay(
+            [*route, {"t": 2.3, "type": "wheel", "key": "settings-content", "dy": -1200}],
+            until=3.0,
+        )
         assert_row_layout(wide)
         sx, sy, sw, sh = self._settled_rect(wide, "settings-keymap-customize")
         ax, ay, aw, ah = self._settled_rect(wide, "settings-snippets-header")
         _, group_y, _, _ = self._settled_rect(wide, "settings-snippets-custom")
         self.assertLessEqual(sy + sh, ay)
         self.assertLessEqual(ay + ah, group_y)
-        narrow = [*route, {"t": 2.3, "type": "wheel", "key": "settings-content", "dy": -320}]
+        narrow = [*route, {"t": 2.3, "type": "wheel", "key": "settings-content", "dy": -1200}]
         assert_row_layout(self.replay(narrow, until=3.3, size="960x640"))
         self.assertEqual(store.read_bytes(), before)
 
@@ -1778,7 +1862,9 @@ class OfflineJourneys:
         blocked = target.with_suffix(".json.lock" if sys.platform in ("linux", "darwin") else ".json.tmp")
         blocked.mkdir()
         name, sql = "disk_retry_snippet", "SELECT 314;"
-        actions = [SETTINGS, tap(1.4, "settings-nav-editor"), tap(2.3, "snippet-add"),
+        actions = [SETTINGS, tap(1.4, "settings-nav-editor"),
+                   {"t": 2.05, "type": "wheel", "key": "settings-content", "dy": -1200},
+                   tap(2.3, "snippet-add"),
                    *fill(3.2, "snippet-name-input", name),
                    *fill(4.6, "snippet-sql-input", sql), tap(5.85, "snippet-save")]
         failed = self.replay(actions, until=6.6)
@@ -1793,7 +1879,10 @@ class OfflineJourneys:
         # actions after restoring disk access; the mounted Rust test exercises
         # the actual same-modal retry without re-entering either field.
         blocked.rmdir()
-        saved = self.replay(actions, until=6.6)
+        saved = self.replay(
+            [*actions, {"t": 6.3, "type": "wheel", "key": "settings-content", "dy": -120}],
+            until=7.0,
+        )
         self.assertFalse(visible(saved, key="snippet-edit-dialog"))
         self.expect_rendered(saved, text=name, within="snippet-row-1")
         retained, written = json.loads(target.read_text(encoding="utf-8"))
@@ -1806,7 +1895,9 @@ class OfflineJourneys:
         original_settings = (settings.read_bytes(), settings.stat().st_mtime_ns)
         editor = tap(1.4, "settings-nav-editor")
         target = self.root / "snippets.json"
-        add = [SETTINGS, editor, tap(2.3, "snippet-add")]
+        add = [SETTINGS, editor,
+               {"t": 2.05, "type": "wheel", "key": "settings-content", "dy": -1200},
+               tap(2.3, "snippet-add")]
         pending_add = self.replay(add, until=3)
         self.expect_rendered(pending_add, key="snippet-edit-dialog")
         self.expect_rendered(pending_add, text="Add Snippet", within="snippet-edit-dialog")
@@ -1818,10 +1909,12 @@ class OfflineJourneys:
         added = self.replay([*draft, tap(5.85, "snippet-save")], until=6.6)
         self.assertFalse(visible(added, key="snippet-edit-dialog"))
         self.assertIn("SELECT 42;", target.read_text(encoding="utf-8"))
-        tree = self.replay([SETTINGS, editor], until=3)
+        browse = [SETTINGS, editor,
+                  {"t": 2.2, "type": "wheel", "key": "settings-content", "dy": -1200}]
+        tree = self.replay(browse, until=3)
         self.expect_rendered(tree, text="rune_local_snippet", within="settings-snippets")
         untouched = (target.read_bytes(), target.stat().st_mtime_ns)
-        opened = [SETTINGS, editor, tap(2.5, "snippet-delete-0")]
+        opened = [*browse, tap(2.5, "snippet-delete-0")]
         pending = self.replay(opened, until=3.55)
         self.expect_rendered(pending, key="confirm-dialog")
         self.expect_rendered(pending, text="Delete Snippet", within="confirm-dialog")
@@ -1840,7 +1933,7 @@ class OfflineJourneys:
         self.assertFalse(visible(tree, text="rune_local_snippet", within="settings-snippets"))
         self.assertNotIn("SELECT 42;", target.read_text(encoding="utf-8"))
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), [])
-        restarted = self.replay([SETTINGS, editor], until=3)
+        restarted = self.replay(browse, until=3)
         self.assertFalse(visible(restarted, text="rune_local_snippet", within="settings-snippets"))
         self.assertFalse(visible(restarted, key="confirm-dialog"))
         self.assertEqual((settings.read_bytes(), settings.stat().st_mtime_ns), original_settings)
@@ -2193,8 +2286,12 @@ class OfflineJourneys:
             label = f"Page {number} / 3" if exact else f"Page {number}"
             self.expect_rendered(tree, key="grid-page-label", text=label)
             self.expect_rendered(tree, key="grid-readonly", within="data-grid")
-            footer = f"2 per page · {count} rows" if exact else "2 per page · Row count unavailable"
-            self.expect_rendered(tree, text=footer, within="grid-footer")
+            start = (number - 1) * 2 + 1
+            end = start + len(rows) - 1
+            total = str(count) if exact else "Row count unavailable"
+            self.expect_rendered(
+                tree, key="grid-page-range", text=f"{start}–{end} / {total}", within="grid-footer"
+            )
             self.expect_rendered(tree, key="status-context")
             context = [node["text"] for node in tree["elements"]
                        if node.get("key") == "status-context" and not node.get("exiting")]
@@ -2313,14 +2410,18 @@ class OfflineJourneys:
         settings, database = self._open_real_row_count_boundary_page(50, mode="none")
         first = self.replay(OPEN, until=4.9)
         self.expect_rendered(first, key="grid-page-label", text="Page 1")
-        self.expect_rendered(first, text="50 per page · Row count unavailable", within="grid-footer")
+        self.expect_rendered(
+            first, key="grid-page-range", text="1–50 / Row count unavailable", within="grid-footer"
+        )
         self.expect_rendered(first, text="boundary-001", within="cell-0-1")
         self._expect_row_count_next_action(first, True)
         probe = [*OPEN, self._row_count_next_at(first, 5.2)]
         retained = self.replay(probe, until=6.9)
         self.expect_rendered(retained, key="grid-page-label", text="Page 1")
         self.expect_rendered(retained, text="boundary-001", within="cell-0-1")
-        self.expect_rendered(retained, text="50 per page · Row count unavailable", within="grid-footer")
+        self.expect_rendered(
+            retained, key="grid-page-range", text="1–50 / Row count unavailable", within="grid-footer"
+        )
         self.assertFalse(visible(retained, text="50 rows", within="grid-footer"))
         self._expect_row_count_next_action(retained, False)
 
@@ -2338,7 +2439,9 @@ class OfflineJourneys:
                  key(11.3, "Backspace"), key(11.55, "Enter")]
         again = self.replay(clear, until=13.1)
         self.expect_rendered(again, text="boundary-001", within="cell-0-1")
-        self.expect_rendered(again, text="50 per page · Row count unavailable", within="grid-footer")
+        self.expect_rendered(
+            again, key="grid-page-range", text="1–50 / Row count unavailable", within="grid-footer"
+        )
         self._expect_row_count_next_action(again, True)
         self.assertEqual((self.root / "settings.json").read_bytes(), settings)
         self.assertEqual(self.db.read_bytes(), database)
@@ -2648,14 +2751,25 @@ class OfflineJourneys:
     def test_legacy_settings_navigation_switches_all_six_sections(self):
         """Migrate settings.ts SS-NAV-001 (navigation, not feature availability)."""
         sections = ("behavior", "logging", "ai", "mcpServer", "mcpClient", "extensions")
+        section_roots = {
+            "behavior": ("settings-section-behavior",),
+            "logging": ("settings-section-logging",),
+            "ai": ("settings-native-ai", "settings-section-ai"),
+            "mcpServer": ("mcp-settings-section", "settings-section-mcpServer"),
+            "mcpClient": ("mcp-client-section", "settings-section-mcpClient"),
+            "extensions": ("settings-section-extensions",),
+        }
         for section in sections:
             with self.subTest(section=section):
                 tree = self.replay([SETTINGS, tap(1.4, f"settings-nav-{section}")], until=2.3)
-                self.expect_rendered(tree, key=f"settings-section-{section}")
-                self.assertFalse(visible(tree, key="settings-section-general"))
+                self.assertTrue(
+                    any(visible(tree, key=root) for root in section_roots[section]),
+                    f"No rendered Native section for {section!r}",
+                )
                 for other in sections:
                     if other != section:
-                        self.assertFalse(visible(tree, key=f"settings-section-{other}"))
+                        for root in section_roots[other]:
+                            self.assertFalse(visible(tree, key=root))
         self.assertFalse((self.root / "settings.json").exists(), "navigation must not save settings")
 
     def test_legacy_sqlite_published_view_opens_and_shows_only_its_result(self):
@@ -2886,7 +3000,7 @@ class OfflineJourneys:
                 INSERT INTO er_decoy VALUES ('unrelated-er-row');
             """)
         original = self.db.read_bytes()
-        entry = [OPEN[0], tap(3, "content-toolbar-er-diagram-button"),
+        entry = [OPEN[0], tap(3, "home-quick-er-diagram"),
                  dict(tap(6, "er-title-er_target"), button="secondary")]
         popup = self.replay(entry, until=7.2)
         self.expect_rendered(popup, key="er-open-table-item0")
@@ -2921,10 +3035,10 @@ class OfflineJourneys:
             }
         connect = [OPEN[0]]
         connected = self.replay(connect, until=2.5)
-        self.expect_rendered(connected, key="content-toolbar-er-diagram-button")
+        self.expect_rendered(connected, key="home-quick-er-diagram")
         self.assertFalse(visible(connected, key="er-canvas"))
 
-        show = [*connect, tap(3.0, "content-toolbar-er-diagram-button")]
+        show = [*connect, tap(3.0, "home-quick-er-diagram")]
         diagram = self.replay(show, until=6.5)
         self.expect_rendered(diagram, key="er-page")
         self.expect_rendered(diagram, key="er-canvas")
@@ -2960,7 +3074,7 @@ class OfflineJourneys:
                 CREATE TABLE inventory(code TEXT REFERENCES "仓库"(code));
             """)
         original_db = self.db.read_bytes()
-        opened = [OPEN[0], tap(3.0, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3.0, "home-quick-er-diagram")]
         def capture(actions, until):
             return self.replay(actions, until=until, size="960x640")
         def rect(scene, key_name):
@@ -3082,7 +3196,7 @@ class OfflineJourneys:
             return next(e["rect"] for e in snapshot["elements"]
                         if e.get("key") == key and not e.get("exiting"))
 
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3, "home-quick-er-diagram")]
         edge = "er-edge-category-0"
         card = "er-box-category"
         for theme in ("light", "dark"):
@@ -3138,7 +3252,7 @@ class OfflineJourneys:
         self.assertEqual([(part[2], part[3], part[4]) for part in parts],
                          [("warehouse", "region", "region"), ("warehouse", "code", "code")])
 
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3, "home-quick-er-diagram")]
         stats = self.replay(opened, until=6)
         self.expect_rendered(stats, key="er-table-count", text=f"{len(tables)} 张表",
                              within="er-diagram-stats")
@@ -3169,7 +3283,9 @@ class OfflineJourneys:
             ("er-badge-warehouse-1-PK", "PK"),
         ]:
             self.expect_rendered(stats, key=key, text=caption, within="er-canvas")
-        self.expect_rendered(stats, key="er-relationship-legend", within="er-page")
+        self.expect_rendered(stats, key="er-legend-declared", within="er-relationship-legend-dock")
+        self.expect_rendered(stats, key="er-legend-declared-count", text=str(links),
+                             within="er-legend-declared")
         self.assertEqual(geometry(stats, "er-canvas"), geometry(stats, "er-page"))
         self.assertGreater(geometry(stats, "er-canvas")[3], 650)
         self.assertGreater(geometry(stats, "er-viewport-controls")[1],
@@ -3274,7 +3390,7 @@ class OfflineJourneys:
             ddl_before = tuple(db.iterdump())
         self.assertEqual(matches, ["pg_inventory", "pg_receipts"])
         search = "er-diagram-search"
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button"), tap(4.6,"er-title-customers")]
+        opened = [OPEN[0], tap(3, "home-quick-er-diagram"), tap(4.6,"er-title-customers")]
         baseline = self.replay(opened, until=5.1)
         names = ["customers", *matches]
         keys = [f"er-box-{name}" for name in names] + [
@@ -3343,7 +3459,7 @@ class OfflineJourneys:
             names = [name for (name,) in db.execute(
                 "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
             )]
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3, "home-quick-er-diagram")]
 
         def bounds(tree):
             result = {}
@@ -3374,7 +3490,7 @@ class OfflineJourneys:
     def test_legacy_er_zoom_controls_scale_real_nodes_not_toolbar(self):
         """Migrate er-diagram.ts ER-005, proving the canvas really zooms."""
         fixture(self.store, self.db)
-        opened = [OPEN[0], tap(3.0, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3.0, "home-quick-er-diagram")]
 
         def geometry(tree, label):
             self.expect_rendered(tree, key=label)
@@ -3403,7 +3519,7 @@ class OfflineJourneys:
 
     def test_er_only_double_click_on_empty_canvas_zooms_around_pointer(self):
         fixture(self.store, self.db)
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3, "home-quick-er-diagram")]
         def element(tree, key):
             return next(n for n in tree["elements"] if n.get("key") == key and not n.get("exiting"))
         initial = self.replay(opened, until=6)
@@ -3432,7 +3548,7 @@ class OfflineJourneys:
         profile["connections"][0]["readOnly"] = True
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         before = self.db.read_bytes()
-        opened = [OPEN[0], tap(3, "content-toolbar-er-diagram-button")]
+        opened = [OPEN[0], tap(3, "home-quick-er-diagram")]
         size = "704x640"
 
         def element(tree, key):
@@ -3449,6 +3565,12 @@ class OfflineJourneys:
         self.assertGreater(mx, ctl[0] + ctl[2])
         self.assertLessEqual(mx + mw, cx + cw)
         self.assertLessEqual(my + mh, cy + ch)
+        search = rect(initial, "er-toolbar")
+        stats = rect(initial, "er-diagram-stats")
+        legend = rect(initial, "er-relationship-legend-dock")
+        self.assertLessEqual(search[1] + search[3], stats[1])
+        self.assertLessEqual(legend[1] + legend[3], my)
+
         at = {"x": mx + mw * .43, "y": my + mh * .56}
         drag = {"t": 6.2, "type": "drag", **at, "dx": mw * .24, "dy": -mh * .13, "dur": .6}
         panned = self.replay([*opened, drag], until=8, size=size)
@@ -3460,8 +3582,10 @@ class OfflineJourneys:
         zoom_out = {"t": 6.4, "type": "wheel", **at, "dy": 2000}
         lo = self.replay([*opened, zoom_out], until=8, size=size)
         self.assertAlmostEqual(element(lo, world)["scale"], .1, delta=.005)
-        canvas_at = {"x": cx + cw * .5, "y": cy + ch * .53}
-        self.assertLess(canvas_at["y"], my, "wheel target must be above minimap")
+        clear_top = stats[1] + stats[3]
+        clear_bottom = min(legend[1], my)
+        self.assertLess(clear_top, clear_bottom, "overlays leave a clear canvas section")
+        canvas_at = {"x": cx + cw * .5, "y": (clear_top + clear_bottom) / 2}
         zoom_in = {"t": 8.3, "type": "wheel", **canvas_at, "dy": -2000}
         hi = self.replay([*opened, zoom_out, zoom_in], until=10, size=size)
         self.assertAlmostEqual(element(hi, world)["scale"], 10, delta=.02)

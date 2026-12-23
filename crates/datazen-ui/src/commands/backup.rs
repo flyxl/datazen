@@ -52,7 +52,10 @@ impl BackupRequest {
 /// dialog + ZIP export. The receipt is `false` when the dialog was
 /// dismissed.
 pub fn export_app_data_request(default_file_name: &str) -> BackupRequest {
-    BackupRequest::native("export_app_data", serde_json::json!({ "defaultFileName": default_file_name }))
+    BackupRequest::native(
+        "export_app_data",
+        serde_json::json!({ "defaultFileName": default_file_name }),
+    )
 }
 
 /// `backupCommands.pickAppDataImportFile()`: the native open dialog for
@@ -60,13 +63,19 @@ pub fn export_app_data_request(default_file_name: &str) -> BackupRequest {
 /// the shared `pick_import_file` host command; `kind` picks the filter.
 /// The receipt is the chosen path or `null` when cancelled.
 pub fn pick_app_data_import_file_request() -> BackupRequest {
-    BackupRequest::native("pick_import_file", serde_json::json!({ "kind": "app-data" }))
+    BackupRequest::native(
+        "pick_import_file",
+        serde_json::json!({ "kind": "app-data" }),
+    )
 }
 
 /// `backupCommands.importAppData(sourcePath)`: the ZIP import from a
 /// path chosen (and confirmed) in the UI.
 pub fn import_app_data_request(source_path: &str) -> BackupRequest {
-    BackupRequest::native("import_app_data", serde_json::json!({ "sourcePath": source_path }))
+    BackupRequest::native(
+        "import_app_data",
+        serde_json::json!({ "sourcePath": source_path }),
+    )
 }
 
 /// `backupCommands.saveEncryptionKeyWithDialog(defaultFileName)`: the
@@ -109,7 +118,10 @@ pub mod tests {
     fn pick_is_the_shared_command_with_the_app_data_kind() {
         assert_eq!(
             pick_app_data_import_file_request(),
-            BackupRequest { command: "pick_import_file", value: json!({ "kind": "app-data" }) }
+            BackupRequest {
+                command: "pick_import_file",
+                value: json!({ "kind": "app-data" })
+            }
         );
     }
 
@@ -137,15 +149,25 @@ pub mod tests {
 
     #[test]
     fn restart_sends_no_payload() {
-        assert_eq!(restart_app_request(), BackupRequest { command: "restart_app", value: json!({}) });
+        assert_eq!(
+            restart_app_request(),
+            BackupRequest {
+                command: "restart_app",
+                value: json!({})
+            }
+        );
     }
 
     #[test]
     fn the_pick_receipt_decodes_both_arms() {
         let chosen: PickedImportFile =
             serde_json::from_value(json!("/tmp/app-data.zip")).expect("a path decodes");
-        assert_eq!(chosen, PickedImportFile(Some("/tmp/app-data.zip".to_string())));
-        let cancelled: PickedImportFile = serde_json::from_value(json!(null)).expect("null decodes");
+        assert_eq!(
+            chosen,
+            PickedImportFile(Some("/tmp/app-data.zip".to_string()))
+        );
+        let cancelled: PickedImportFile =
+            serde_json::from_value(json!(null)).expect("null decodes");
         assert_eq!(cancelled, PickedImportFile(None));
     }
 }

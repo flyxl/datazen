@@ -23,11 +23,17 @@ use rune::{
     FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
 };
 
-/// One owned SQLite database-row tab. A parked tab keeps its identity, not
+#[derive(PartialEq, Eq)]
+enum ErTabOwner {
+    Sqlite(datazen_ui_api::native_sql_close::Owner),
+    Navigator(datazen_ui_api::native_navigator_objects::Attachment),
+}
+
+/// One owned Navigator ER tab. A parked tab keeps its identity, not
 /// the mounted canvas, active clipboard surface or asynchronous read lease.
 pub(crate) struct ErDatabaseTab {
     id: u32,
-    owner: datazen_ui_api::native_sql_close::Owner,
+    owner: ErTabOwner,
     scope: (String, String),
     opener: String,
     lease: std::rc::Rc<()>,
@@ -106,27 +112,45 @@ impl AppState {
         let catalog = self.catalog();
         let bound = self.selected_bound_table();
         let database = if let Some(owner) = bound {
-            catalog.databases.iter().find(|db| db.name == owner.database)
-                .filter(|db| db.schemas.iter().any(|schema| schema.name == owner.schema && schema.tables.contains(&owner.table)))
+            if !self.bound_structure_is_current(owner) {
+                return;
+            }
+            catalog
+                .databases
+                .iter()
+                .find(|db| db.name == owner.database)
         } else {
             catalog.databases.first()
         };
-        let Some(database) = database else { return; };
+        let Some(database) = database else {
+            return;
+        };
         let schema = if let Some(owner) = bound {
             Some(owner.schema.clone())
         } else {
             let selected = self.tabs.selected().map(|tab| tab.title.clone());
-            selected.and_then(|table| {
-                let mut matches = database.schemas.iter().filter(|schema| schema.tables.contains(&table));
-                let first = matches.next()?;
-                matches.next().is_none().then(|| first.name.clone())
-            }).or_else(|| database.schemas.first().map(|schema| schema.name.clone()))
+            selected
+                .and_then(|table| {
+                    let mut matches = database
+                        .schemas
+                        .iter()
+                        .filter(|schema| schema.tables.contains(&table));
+                    let first = matches.next()?;
+                    matches.next().is_none().then(|| first.name.clone())
+                })
+                .or_else(|| database.schemas.first().map(|schema| schema.name.clone()))
         };
         if let Some(schema) = schema {
             let database = database.name.clone();
-            let existing = self.er_database_tab.as_ref().filter(|tab| {
-                tab.scope.0 == database && tab.scope.1 == schema && self.er_database_tab_current(tab)
-            }).map(|tab| tab.id);
+            let existing = self
+                .er_database_tab
+                .as_ref()
+                .filter(|tab| {
+                    tab.scope.0 == database
+                        && tab.scope.1 == schema
+                        && self.er_database_tab_current(tab)
+                })
+                .map(|tab| tab.id);
             if let Some(id) = existing {
                 self.select_tab(id);
             } else {
@@ -143,8 +167,45 @@ impl AppState {
         owner: datazen_ui_api::native_sql_close::Owner,
         opener: String,
     ) -> Option<u32> {
-        let scope = (database.to_owned(), database.to_owned());
-        if self.active != Section::Workspace || self.native_kv.is_some()
+        if database != "main" {
+            return None;
+        }
+        self.open_navigator_er_tab(
+            (database.to_owned(), database.to_owned()),
+            ErTabOwner::Sqlite(owner),
+            opener,
+        )
+    }
+
+    pub(crate) fn navigator_schema_er_available(&self, database: &str, schema: &str) -> bool {
+        self.desktop
+            .native_navigator_objects_attachment()
+            .is_some_and(|owner| {
+                self.er_database_scope_current(
+                    &ErTabOwner::Navigator(owner),
+                    &(database.into(), schema.into()),
+                )
+            })
+    }
+
+    pub(crate) fn open_navigator_schema_er_tab(
+        &mut self,
+        database: String,
+        schema: String,
+        opener: String,
+    ) -> Option<u32> {
+        let owner = self.desktop.native_navigator_objects_attachment()?;
+        self.open_navigator_er_tab((database, schema), ErTabOwner::Navigator(owner), opener)
+    }
+
+    fn open_navigator_er_tab(
+        &mut self,
+        scope: (String, String),
+        owner: ErTabOwner,
+        opener: String,
+    ) -> Option<u32> {
+        if self.active != Section::Workspace
+            || self.native_kv.is_some()
             || !self.er_database_scope_current(&owner, &scope)
         {
             return None;
@@ -152,34 +213,78 @@ impl AppState {
         let _ = self.retire_stale_database_row_er();
         if let Some(tab) = &self.er_database_tab {
             let id = tab.id;
-            return self.select_tab(id).then_some(id);
+            if tab.scope == scope && tab.owner == owner {
+                if let Some(tab) = &mut self.er_database_tab {
+                    tab.opener = opener;
+                }
+                return self.select_tab(id).then_some(id);
+            }
+            self.close_database_er_tab(id);
         }
-        let title = crate::i18n::with_language(self.builtin_language(), || crate::i18n::t("common.erDiagram").to_owned());
+        let title = crate::i18n::with_language(self.builtin_language(), || {
+            crate::i18n::t("common.erDiagram").to_owned()
+        });
         let id = self.tabs.open(TabKind::Object, &title)?;
         self.er_database_tab = Some(ErDatabaseTab {
-            id, owner, scope, opener, lease: std::rc::Rc::new(()), mounted: false, focus: None,
+            id,
+            owner,
+            scope,
+            opener,
+            lease: std::rc::Rc::new(()),
+            mounted: false,
+            focus: None,
         });
         self.sync_grid_to_selected_tab();
         Some(id)
     }
 
-    fn er_database_scope_current(&self, owner: &datazen_ui_api::native_sql_close::Owner, scope: &(String, String)) -> bool {
-        if scope.0 != "main" || scope.1 != "main"
-            || self.desktop_connection.as_ref() != Some(&owner.connection_id)
-            || self.navigator_value_search_session_generation != Some(owner.session_generation)
-            || self.desktop.native_sql_close_owner().as_ref() != Some(owner)
+    fn er_database_scope_current(&self, owner: &ErTabOwner, scope: &(String, String)) -> bool {
+        if self.connect_loading.is_some()
+            || self.native_kv.is_some()
+            || self.sql_close_request.is_some()
         {
             return false;
         }
-        self.desktop_catalog.as_ref().is_some_and(|catalog| {
-            let [database] = catalog.databases.as_slice() else { return false; };
-            database.name == scope.0
-                && database.schemas.iter().filter(|schema| schema.name == scope.1).count() == 1
-        })
+        let current_owner = match owner {
+            ErTabOwner::Sqlite(owner) => {
+                scope.0 == "main"
+                    && scope.1 == "main"
+                    && self.desktop_connection.as_ref() == Some(&owner.connection_id)
+                    && self.navigator_value_search_session_generation
+                        == Some(owner.session_generation)
+                    && self.desktop.native_sql_close_owner().as_ref() == Some(owner)
+            }
+            ErTabOwner::Navigator(owner) => {
+                owner.relation_reads
+                    && self.desktop_connection.as_ref() == Some(&owner.connection)
+                    && self.navigator_value_search_session_generation == Some(owner.generation)
+                    && self.desktop.native_navigator_objects_attachment().as_ref() == Some(owner)
+                    && (owner.default_database.as_ref() == Some(&scope.0)
+                        || owner.object_databases.contains(&scope.0))
+            }
+        };
+        current_owner
+            && self.desktop_catalog.as_ref().is_some_and(|catalog| {
+                let mut databases = catalog
+                    .databases
+                    .iter()
+                    .filter(|database| database.name == scope.0);
+                databases.next().is_some_and(|database| {
+                    database
+                        .schemas
+                        .iter()
+                        .filter(|schema| schema.name == scope.1)
+                        .count()
+                        == 1
+                }) && databases.next().is_none()
+            })
     }
 
     fn er_database_tab_current(&self, tab: &ErDatabaseTab) -> bool {
-        self.tabs.tabs().iter().any(|t| t.id == tab.id && t.kind == TabKind::Object)
+        self.tabs
+            .tabs()
+            .iter()
+            .any(|t| t.id == tab.id && t.kind == TabKind::Object)
             && self.er_database_scope_current(&tab.owner, &tab.scope)
     }
 
@@ -187,15 +292,27 @@ impl AppState {
         self.er_database_tab.as_ref().map(|tab| tab.id)
     }
 
+    pub(crate) fn database_er_tab_connection(&self, id: u32) -> Option<&str> {
+        let tab = self.er_database_tab.as_ref().filter(|tab| tab.id == id)?;
+        match &tab.owner {
+            ErTabOwner::Sqlite(owner) => Some(owner.connection_id.as_str()),
+            ErTabOwner::Navigator(owner) => Some(owner.connection.as_str()),
+        }
+    }
+
     pub(crate) fn database_er_tab_lease(&self, id: u32) -> Option<std::rc::Rc<()>> {
-        self.er_database_tab.as_ref()
+        self.er_database_tab
+            .as_ref()
             .filter(|tab| tab.id == id && self.er_database_tab_current(tab))
             .map(|tab| tab.lease.clone())
     }
 
     pub(crate) fn activate_database_er_tab(&mut self, id: u32, lease: &std::rc::Rc<()>) -> bool {
-        self.active == Section::Workspace && self.native_kv.is_none()
-            && self.database_er_tab_lease(id).is_some_and(|current| std::rc::Rc::ptr_eq(&current, lease))
+        self.active == Section::Workspace
+            && self.native_kv.is_none()
+            && self
+                .database_er_tab_lease(id)
+                .is_some_and(|current| std::rc::Rc::ptr_eq(&current, lease))
             && self.select_tab(id)
     }
 
@@ -204,7 +321,9 @@ impl AppState {
     /// that field to discriminate their mounted input/selection owners.
     pub(crate) fn sync_er_to_selected_tab(&mut self) {
         let target = self.er_database_tab.as_ref().filter(|tab| {
-            self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
+            self.tabs
+                .selected()
+                .is_some_and(|selected| selected.id == tab.id)
                 && self.er_database_tab_current(tab)
         });
         if let Some(tab) = target {
@@ -225,37 +344,57 @@ impl AppState {
 
     fn mount_er_schema(&mut self, database: &str, schema: &str) -> bool {
         let catalog = self.catalog();
-        let Some(tables) = catalog.databases.iter().find(|db| db.name == database)
+        let Some(tables) = catalog
+            .databases
+            .iter()
+            .find(|db| db.name == database)
             .and_then(|db| db.schemas.iter().find(|node| node.name == schema))
             .map(|node| node.tables.clone())
-        else { return false; };
+        else {
+            return false;
+        };
         self.clear_er_view();
         self.er_schema = Some((database.to_owned(), schema.to_owned()));
         self.er_auto_fit_pending = !tables.is_empty();
         self.active = Section::Workspace;
         if !crate::views::er::metadata::begin(self, &tables) {
-            for table in tables { self.begin_structure_read(&table); }
+            for table in tables {
+                self.begin_structure_read(&table);
+            }
         }
         true
     }
 
     pub(crate) fn database_row_er_foreground(&self) -> bool {
-        self.active == Section::Workspace && self.native_kv.is_none()
+        self.active == Section::Workspace
+            && self.native_kv.is_none()
             && self.er_database_tab.as_ref().is_some_and(|tab| {
-                tab.mounted && self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
-                    && self.er_schema.as_ref() == Some(&tab.scope) && self.er_database_tab_current(tab)
+                tab.mounted
+                    && self
+                        .tabs
+                        .selected()
+                        .is_some_and(|selected| selected.id == tab.id)
+                    && self.er_schema.as_ref() == Some(&tab.scope)
+                    && self.er_database_tab_current(tab)
             })
     }
 
     pub(crate) fn database_er_focus(&self) -> Option<&datazen_ui_api::native_er_catalog::Identity> {
-        self.database_row_er_foreground().then(|| self.er_database_tab.as_ref()?.focus.as_ref()).flatten()
+        self.database_row_er_foreground()
+            .then(|| self.er_database_tab.as_ref()?.focus.as_ref())
+            .flatten()
     }
 
-    pub(crate) fn focus_database_er_table(&mut self, relation: datazen_ui_api::native_er_catalog::Identity) {
+    pub(crate) fn focus_database_er_table(
+        &mut self,
+        relation: datazen_ui_api::native_er_catalog::Identity,
+    ) {
         if !self.database_row_er_foreground() {
             return;
         }
-        let Some(tab) = self.er_database_tab.as_mut() else { return; };
+        let Some(tab) = self.er_database_tab.as_mut() else {
+            return;
+        };
         if tab.focus.as_ref() != Some(&relation) {
             tab.focus = Some(relation);
             // Disarm old canvas callbacks and pending export pickers even
@@ -270,24 +409,44 @@ impl AppState {
             return None;
         }
         if self.er_database_tab.as_ref().is_some_and(|tab| {
-            tab.mounted || self.tabs.selected().is_some_and(|selected| selected.id == tab.id)
+            tab.mounted
+                || self
+                    .tabs
+                    .selected()
+                    .is_some_and(|selected| selected.id == tab.id)
         }) {
-            return self.er_schema.as_ref().filter(|_| self.database_row_er_foreground());
+            return self
+                .er_schema
+                .as_ref()
+                .filter(|_| self.database_row_er_foreground());
         }
-        self.er_schema.as_ref().filter(|_| !crate::views::query_selected(self))
+        self.er_schema
+            .as_ref()
+            .filter(|_| !crate::views::query_selected(self))
     }
 
     pub(crate) fn retire_stale_database_row_er(&mut self) -> bool {
-        let stale = self.er_database_tab.as_ref().filter(|tab| !self.er_database_tab_current(tab)).map(|tab| tab.id);
+        let stale = self
+            .er_database_tab
+            .as_ref()
+            .filter(|tab| !self.er_database_tab_current(tab))
+            .map(|tab| tab.id);
         stale.is_some_and(|id| self.close_database_er_tab(id))
     }
 
     pub(crate) fn close_database_er_tab(&mut self, id: u32) -> bool {
-        let Some(tab) = self.er_database_tab.take_if(|tab| tab.id == id) else { return false; };
-        let active = self.tabs.selected().is_some_and(|selected| selected.id == id);
+        let Some(tab) = self.er_database_tab.take_if(|tab| tab.id == id) else {
+            return false;
+        };
+        let active = self
+            .tabs
+            .selected()
+            .is_some_and(|selected| selected.id == id);
         // React picks the tab occupying the removed position (the right
         // neighbor), or the last tab on its left when closing the last.
-        let next = active.then(|| er_close_neighbor(self.tabs.tabs(), id)).flatten();
+        let next = active
+            .then(|| er_close_neighbor(self.tabs.tabs(), id))
+            .flatten();
         let removed = self.tabs.close(id);
         if tab.mounted {
             self.clear_er_view();
@@ -301,22 +460,53 @@ impl AppState {
         removed
     }
 
-    pub(crate) fn close_database_er_tab_with_focus(&mut self, id: u32, lease: &std::rc::Rc<()>, tx: &mut Tx) {
+    pub(crate) fn close_er_tab_for_database(
+        &mut self,
+        connection_id: &str,
+        database: &str,
+    ) -> bool {
+        let id = self.er_database_tab.as_ref().and_then(|tab| {
+            let owned = match &tab.owner {
+                ErTabOwner::Sqlite(owner) => owner.connection_id == connection_id,
+                ErTabOwner::Navigator(owner) => owner.connection == connection_id,
+            };
+            (owned && tab.scope.0 == database).then_some(tab.id)
+        });
+        id.is_some_and(|id| self.close_database_er_tab(id))
+    }
+
+    pub(crate) fn close_database_er_tab_with_focus(
+        &mut self,
+        id: u32,
+        lease: &std::rc::Rc<()>,
+        tx: &mut Tx,
+    ) {
         let Some(tab) = self.er_database_tab.as_ref().filter(|tab| {
-            tab.id == id && std::rc::Rc::ptr_eq(&tab.lease, lease) && self.er_database_tab_current(tab)
-        }) else { return; };
+            tab.id == id
+                && std::rc::Rc::ptr_eq(&tab.lease, lease)
+                && self.er_database_tab_current(tab)
+        }) else {
+            return;
+        };
         if self.active != Section::Workspace || self.native_kv.is_some() {
             return;
         }
         let opener = tab.opener.clone();
         if self.close_database_er_tab(id) {
-            let key = self.tabs.selected().map(|tab| format!("tab-{}", tab.id)).unwrap_or(opener);
+            let key = self
+                .tabs
+                .selected()
+                .map(|tab| format!("tab-{}", tab.id))
+                .unwrap_or(opener);
             tx.focus(key, tx.by_keys());
         }
     }
 
     pub(crate) fn close_er_with_focus(&mut self, epoch: u64, _tx: &mut Tx) {
-        if self.er_graph_epoch == epoch && self.visible_er_schema().is_some() && !self.database_row_er_foreground() {
+        if self.er_graph_epoch == epoch
+            && self.visible_er_schema().is_some()
+            && !self.database_row_er_foreground()
+        {
             self.clear_er_view();
         }
     }
@@ -502,13 +692,19 @@ impl AppState {
             return; // canceled/closed pane, never deliver to a new or legacy pane
         };
         if saved_id != result.workflow_id
-            || self.workflow_saved_panel_ids.get(&panel_id) != Some(&saved_id) {
+            || self.workflow_saved_panel_ids.get(&panel_id) != Some(&saved_id)
+        {
             self.clear_workflow_results();
-            self.workflow_operation_error = Some("The workflow result did not match the saved ID.".into());
+            self.workflow_operation_error =
+                Some("The workflow result did not match the saved ID.".into());
             return;
         }
         let report = WorkflowExecutionResult::from_native_report(result.report);
-        self.set_workflow_report(result.summaries, report, Some((panel_id, result.history_run_id)));
+        self.set_workflow_report(
+            result.summaries,
+            report,
+            Some((panel_id, result.history_run_id)),
+        );
     }
 
     fn set_workflow_report(
@@ -522,14 +718,26 @@ impl AppState {
         self.workflow_results = results;
         let order = self.workflow_step_order();
         let answer = self.workflow_execution.clone();
-        if let Some(panel) = self.workflow_panels.iter_mut().find_map(|panel| match panel {
-            crate::views::workflow_page::WorkflowPanel::Run(run) if run.is_executing
-                && delivery.as_ref().is_none_or(|(panel_id, _)| panel_id == &run.id) => Some(run),
-            _ => None,
-        }) {
-            let run_id = delivery.and_then(|(_, run_id)| run_id)
+        if let Some(panel) = self
+            .workflow_panels
+            .iter_mut()
+            .find_map(|panel| match panel {
+                crate::views::workflow_page::WorkflowPanel::Run(run)
+                    if run.is_executing
+                        && delivery
+                            .as_ref()
+                            .is_none_or(|(panel_id, _)| panel_id == &run.id) =>
+                {
+                    Some(run)
+                }
+                _ => None,
+            })
+        {
+            let run_id = delivery
+                .and_then(|(_, run_id)| run_id)
                 .filter(|_| answer.as_ref().is_some_and(|report| report.success));
-            self.workflow_add_dashboard.set_run_provenance(panel.id.clone(), run_id);
+            self.workflow_add_dashboard
+                .set_run_provenance(panel.id.clone(), run_id);
             panel.is_executing = false;
             panel.result = answer;
             self.workflow_active_step = self.workflow_execution.as_ref().and_then(|result| {
@@ -631,16 +839,23 @@ impl AppState {
         if self.active != Section::Dashboards || self.dashboard_report_open {
             return;
         }
-        let Ok(Some(board)) = self.desktop.native_dashboard_board() else { return };
+        let Ok(Some(board)) = self.desktop.native_dashboard_board() else {
+            return;
+        };
         self.clear_dashboard_report_draft();
         self.dashboard_report_open = true;
-        if !self.uses_exact_dashboard_route() && self.desktop.supports_native_basic_dashboard_sql_draft(&board.id) {
+        if !self.uses_exact_dashboard_route()
+            && self
+                .desktop
+                .supports_native_basic_dashboard_sql_draft(&board.id)
+        {
             use crate::views::dashboard::native_basic_sql_draft::Draft;
             match Draft::prepare(self, &board.id) {
                 Ok(draft) => self.basic_dashboard_sql_draft = Some(draft),
                 Err(_) => {
                     self.stock_sql_prepare_failed = true;
-                    self.widget_error = Some(crate::i18n::t("dashboard.reportNeedsConnection").into());
+                    self.widget_error =
+                        Some(crate::i18n::t("dashboard.reportNeedsConnection").into());
                 }
             }
         } else {
@@ -649,7 +864,10 @@ impl AppState {
     }
 
     pub(crate) fn retire_dashboard_sql_drawer(&mut self) {
-        if self.stock_sql_prepare_failed || self.basic_dashboard_sql_draft.is_some() || self.dashboard_sql_add.is_some() {
+        if self.stock_sql_prepare_failed
+            || self.basic_dashboard_sql_draft.is_some()
+            || self.dashboard_sql_add.is_some()
+        {
             self.cancel_native_dashboard_report();
         }
     }
@@ -664,17 +882,17 @@ impl AppState {
     pub(crate) fn save_native_dashboard_report(&mut self) {
         if self.active != Section::Dashboards
             || !self.dashboard_report_open
-            || self.stock_sql_prepare_failed || self.dashboard_sql_add.is_some()
+            || self.stock_sql_prepare_failed
+            || self.dashboard_sql_add.is_some()
             || self.basic_dashboard_sql_draft.is_some()
             || !matches!(self.desktop.native_dashboard_board(), Ok(Some(_)))
             || !self.desktop.native_dashboard_report_session_open()
         {
             return;
         }
-        let saved = self.desktop.save_dashboard_widget(
-            self.widget_title.text.trim(),
-            self.widget_query.text.trim(),
-        );
+        let saved = self
+            .desktop
+            .save_dashboard_widget(self.widget_title.text.trim(), self.widget_query.text.trim());
         if self.finish_dashboard_report_save(saved, false) {
             self.dashboard_report_open = false;
         }
@@ -686,7 +904,8 @@ impl AppState {
             draft.cancel(self);
         }
         if let Some(draft) = self.dashboard_sql_add.take() {
-            self.desktop.release_native_dashboard_sql_add(&draft.owner.lease);
+            self.desktop
+                .release_native_dashboard_sql_add(&draft.owner.lease);
         }
         self.widget_error = None;
         self.widget_title = TextEdit::new(String::new());
@@ -710,7 +929,11 @@ impl AppState {
         self.finish_dashboard_report_save(saved, true);
     }
 
-    fn finish_dashboard_report_save(&mut self, saved: Result<u64, String>, refresh_demo: bool) -> bool {
+    fn finish_dashboard_report_save(
+        &mut self,
+        saved: Result<u64, String>,
+        refresh_demo: bool,
+    ) -> bool {
         match saved {
             Ok(_) => {
                 self.clear_dashboard_report_draft();

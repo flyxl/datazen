@@ -182,10 +182,13 @@ class NativeMcpApproval(unittest.TestCase):
     def assert_finished(self, tree):
         self.assertFalse(visible(tree, key=DIALOG))
         self.assertFalse(visible(tree, key="tab-2"))
+        [editor_path] = [node["path"] for node in tree["elements"]
+                         if node.get("key") == "sql-editor-scroll" and not node.get("exiting")]
         self.assertTrue(any(
-            node.get("key") == "sql-editor-scroll" and node.get("focused")
+            node.get("role") == "textbox" and node.get("focused")
+            and node["path"].startswith(editor_path + "/")
             for node in tree["elements"]
-        ), "focus returns to the worksheet after the local decision")
+        ), "focus returns to the worksheet editor after the local decision")
 
     def audit(self, expected):
         raw = (self.root / "mcp-audit.jsonl").read_text(encoding="utf-8")

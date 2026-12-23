@@ -11,6 +11,6 @@ pub use types::{
     AbortSignal, ImportBatch, ImportChunk, ImportColumnPair, ImportCommitMode, ImportErrorStrategy,
     ImportFinalStatus, ImportProgress, ImportProgressStatus, ImportRowFailure, ImportRunResult,
     ImportSqlDialect, ImportSqlOptions, ImportStreamEvent, ImportStreamProgress, ImportTransport,
-    PlanImportChunksOptions, IMPORT_DEFAULT_MAX_BATCHES_PER_CHUNK, IMPORT_DEFAULT_MAX_ROWS_PER_BATCH,
-    IMPORT_DEFAULT_MAX_SQL_BYTES, IMPORT_STREAM_GAP,
+    PlanImportChunksOptions, IMPORT_DEFAULT_MAX_BATCHES_PER_CHUNK,
+    IMPORT_DEFAULT_MAX_ROWS_PER_BATCH, IMPORT_DEFAULT_MAX_SQL_BYTES, IMPORT_STREAM_GAP,
 };

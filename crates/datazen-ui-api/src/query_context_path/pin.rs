@@ -23,10 +23,16 @@ pub struct SplitDatabasePin {
 pub fn split_path_hierarchy_database_pin(pin: &str) -> SplitDatabasePin {
     let trimmed = pin.trim();
     if trimmed.is_empty() {
-        return SplitDatabasePin { root: String::new(), namespace_path: Vec::new() };
+        return SplitDatabasePin {
+            root: String::new(),
+            namespace_path: Vec::new(),
+        };
     }
     let Some(slash) = trimmed.find('/') else {
-        return SplitDatabasePin { root: trimmed.to_owned(), namespace_path: Vec::new() };
+        return SplitDatabasePin {
+            root: trimmed.to_owned(),
+            namespace_path: Vec::new(),
+        };
     };
     SplitDatabasePin {
         root: trimmed[..slash].to_owned(),
@@ -83,7 +89,10 @@ pub fn path_hierarchy_connection_root(
     let resolve_candidate = |value: Option<&str>| -> Option<String> {
         let trimmed = value.map(str::trim).filter(|text| !text.is_empty())?;
         let SplitDatabasePin { root, .. } = split_path_hierarchy_database_pin(trimmed);
-        let alias = path_aliases.get(&root).map(|value| value.trim()).filter(|text| !text.is_empty());
+        let alias = path_aliases
+            .get(&root)
+            .map(|value| value.trim())
+            .filter(|text| !text.is_empty());
         if namespace_root_set.contains(root.as_str()) || path_aliases.contains_key(&root) {
             if let Some(alias) = alias {
                 return known_database_for(databases, alias).or_else(|| Some(alias.to_owned()));
@@ -104,7 +113,11 @@ pub fn path_hierarchy_connection_root(
 
     resolve_candidate(panel_database)
         .or_else(|| resolve_candidate(current_database))
-        .or_else(|| databases.iter().find_map(|database| resolve_candidate(Some(database))))
+        .or_else(|| {
+            databases
+                .iter()
+                .find_map(|database| resolve_candidate(Some(database)))
+        })
 }
 
 #[cfg(test)]
@@ -127,7 +140,10 @@ mod tests {
 
     #[test]
     fn pin_building_handles_empty_roots_and_paths() {
-        assert_eq!(build_path_hierarchy_database_pin("  ", &names(&["a", "b"])), "a/b");
+        assert_eq!(
+            build_path_hierarchy_database_pin("  ", &names(&["a", "b"])),
+            "a/b"
+        );
         assert_eq!(build_path_hierarchy_database_pin(" shop ", &[]), "shop");
         assert_eq!(build_path_hierarchy_database_pin("  ", &[]), "");
     }
@@ -160,7 +176,11 @@ mod tests {
         let databases = names(&["hive"]);
         let tree = NamespaceNode::default();
         assert_eq!(
-            path_hierarchy_relative_namespace_path(&databases, &tree, &names(&["hive", "hive", "snap"])),
+            path_hierarchy_relative_namespace_path(
+                &databases,
+                &tree,
+                &names(&["hive", "hive", "snap"])
+            ),
             vec!["hive", "snap"]
         );
     }
@@ -183,7 +203,13 @@ mod tests {
     fn connection_root_prefers_panel_then_current_then_databases() {
         let databases = names(&["shop:prod", "other"]);
         assert_eq!(
-            path_hierarchy_connection_root(&databases, Some("shop"), Some("other"), &BTreeMap::new(), &[]),
+            path_hierarchy_connection_root(
+                &databases,
+                Some("shop"),
+                Some("other"),
+                &BTreeMap::new(),
+                &[]
+            ),
             Some("shop:prod".to_owned())
         );
         assert_eq!(
@@ -207,7 +233,13 @@ mod tests {
         );
         let empty_aliases: BTreeMap<String, String> = BTreeMap::new();
         assert_eq!(
-            path_hierarchy_connection_root(&[], Some("hive/snap"), None, &empty_aliases, &names(&["hive"])),
+            path_hierarchy_connection_root(
+                &[],
+                Some("hive/snap"),
+                None,
+                &empty_aliases,
+                &names(&["hive"])
+            ),
             None
         );
     }
@@ -228,7 +260,13 @@ mod tests {
             Some("999".to_owned())
         );
         assert_eq!(
-            path_hierarchy_connection_root(&databases, Some("mystery"), None, &BTreeMap::new(), &[]),
+            path_hierarchy_connection_root(
+                &databases,
+                Some("mystery"),
+                None,
+                &BTreeMap::new(),
+                &[]
+            ),
             Some("known".to_owned())
         );
     }

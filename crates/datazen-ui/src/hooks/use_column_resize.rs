@@ -136,15 +136,22 @@ pub fn compute_initial_column_widths(
             let mut data_width = 0.0;
             let sample_count = rows.len().min(SAMPLE_ROWS);
             for row in rows.iter().take(sample_count) {
-                let Some(cell) = row.get(col_idx) else { continue };
-                let Some(text) = cell_display(cell) else { continue };
+                let Some(cell) = row.get(col_idx) else {
+                    continue;
+                };
+                let Some(text) = cell_display(cell) else {
+                    continue;
+                };
                 let w = text.encode_utf16().count() as f32 * DATA_CHAR_PX + CELL_PADDING;
                 if w > data_width {
                     data_width = w;
                 }
             }
 
-            type_width.max(header_width).max(data_width).clamp(MIN_COL_WIDTH, MAX_COL_WIDTH)
+            type_width
+                .max(header_width)
+                .max(data_width)
+                .clamp(MIN_COL_WIDTH, MAX_COL_WIDTH)
         })
         .collect()
 }
@@ -232,7 +239,12 @@ impl ColumnResizeState {
                 widths: compute_initial_column_widths(columns, opts.rows),
             });
         }
-        Some(self.smart.as_ref().map(|s| s.widths.as_slice()).unwrap_or_default())
+        Some(
+            self.smart
+                .as_ref()
+                .map(|s| s.widths.as_slice())
+                .unwrap_or_default(),
+        )
     }
 
     /// The `columnWidths` memo: the smart (or default) widths with the
@@ -242,8 +254,7 @@ impl ColumnResizeState {
     pub fn column_widths(&mut self, opts: &ColumnResizeOptions<'_>) -> Vec<f32> {
         // Compute (or hit the cache for) the smart widths first, then
         // read the dragged maps — the two borrows never overlap.
-        let smart: Option<Vec<f32>> =
-            self.ensure_smart(opts).map(<[f32]>::to_vec);
+        let smart: Option<Vec<f32>> = self.ensure_smart(opts).map(<[f32]>::to_vec);
         let smart = smart.as_deref();
         let Some(columns) = opts.columns else {
             return (0..opts.count)
@@ -262,9 +273,7 @@ impl ColumnResizeState {
                 self.resized_by_name
                     .get(col.name)
                     .copied()
-                    .or_else(|| {
-                        opts.persisted_widths.and_then(|p| p.get(col.name).copied())
-                    })
+                    .or_else(|| opts.persisted_widths.and_then(|p| p.get(col.name).copied()))
                     .or_else(|| smart.and_then(|s| s.get(i).copied()))
                     .unwrap_or(opts.default_width)
             })

@@ -28,7 +28,9 @@ fn fingerprint(file: &File) -> io::Result<[u8; 32]> {
     }
     let mut bytes = vec![0; meta.len() as usize];
     file.read_exact_at(&mut bytes, 0)?;
-    if file.metadata()?.len() != meta.len() { return Err(changed()); }
+    if file.metadata()?.len() != meta.len() {
+        return Err(changed());
+    }
     Ok(Sha256::digest(&bytes).into())
 }
 
@@ -41,14 +43,19 @@ impl Seal {
     }
 
     fn verify(&self, dir: &File) -> io::Result<()> {
-        if !same_entry(dir, OsStr::new(self.name), &self.file)? ||
-            fingerprint(&self.file)? != self.digest { return Err(changed()); }
+        if !same_entry(dir, OsStr::new(self.name), &self.file)?
+            || fingerprint(&self.file)? != self.digest
+        {
+            return Err(changed());
+        }
         Ok(())
     }
 }
 
 fn entries(path: &Path) -> io::Result<BTreeSet<String>> {
-    fs::read_dir(path)?.map(|e| e?.file_name().into_string().map_err(|_| changed())).collect()
+    fs::read_dir(path)?
+        .map(|e| e?.file_name().into_string().map_err(|_| changed()))
+        .collect()
 }
 
 pub(super) struct SeedSeal {
@@ -64,7 +71,11 @@ impl SeedSeal {
             root_files.push(Seal::new(root, "connections.json.lock")?);
         }
         let db = Seal::new(&sample, "playground.db")?;
-        let seal = Self { sample, db, root_files };
+        let seal = Self {
+            sample,
+            db,
+            root_files,
+        };
         seal.verify(root, path, false)?;
         Ok(seal)
     }
@@ -73,13 +84,20 @@ impl SeedSeal {
         verify_directory(root, path)?;
         let sample_path = path.join("sample");
         verify_directory(&self.sample, &sample_path)?;
-        let mut expected: BTreeSet<String> = self.root_files.iter().map(|f| f.name.to_owned()).collect();
+        let mut expected: BTreeSet<String> =
+            self.root_files.iter().map(|f| f.name.to_owned()).collect();
         expected.insert("sample".into());
-        if has_settings { expected.insert("settings.json".into()); }
-        if entries(path)? != expected || entries(&sample_path)? != BTreeSet::from(["playground.db".into()]) {
+        if has_settings {
+            expected.insert("settings.json".into());
+        }
+        if entries(path)? != expected
+            || entries(&sample_path)? != BTreeSet::from(["playground.db".into()])
+        {
             return Err(changed());
         }
-        for f in &self.root_files { f.verify(root)?; }
+        for f in &self.root_files {
+            f.verify(root)?;
+        }
         self.db.verify(&self.sample)
     }
 }

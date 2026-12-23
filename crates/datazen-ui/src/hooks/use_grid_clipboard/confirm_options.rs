@@ -17,10 +17,15 @@ pub fn cell_paste_confirm_options(
     env: &GridClipboardEnv<'_>,
     plan: &PastePlan,
 ) -> ConfirmOptionsVm {
-    let rows_written =
-        plan.bounds.as_ref().map_or(0, |bounds| bounds.bottom_row - bounds.top_row + 1);
-    let columns_written =
-        if !plan.dropped_columns.is_empty() { plan.matched_columns } else { plan.total_columns };
+    let rows_written = plan
+        .bounds
+        .as_ref()
+        .map_or(0, |bounds| bounds.bottom_row - bounds.top_row + 1);
+    let columns_written = if !plan.dropped_columns.is_empty() {
+        plan.matched_columns
+    } else {
+        plan.total_columns
+    };
     let source = peek_clipboard_source();
     let body = if plan.cross_table.is_none() {
         t("dataTable.pasteUnknownSourceBody")
@@ -28,7 +33,10 @@ pub fn cell_paste_confirm_options(
             .replace("{target}", env.table_label)
     } else {
         t("dataTable.pasteCrossTableBody")
-            .replace("{source}", source.as_ref().map(|s| s.table_key.as_str()).unwrap_or(""))
+            .replace(
+                "{source}",
+                source.as_ref().map(|s| s.table_key.as_str()).unwrap_or(""),
+            )
             .replace("{target}", env.table_label)
             .replace("{matched}", &plan.matched_columns.to_string())
             .replace("{total}", &plan.total_columns.to_string())
@@ -40,7 +48,13 @@ pub fn cell_paste_confirm_options(
                 .replace("{count}", &plan.dropped_columns.len().to_string())
                 .replace(
                     "{names}",
-                    &plan.dropped_columns.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+                    &plan
+                        .dropped_columns
+                        .iter()
+                        .take(5)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
         )
     } else {
@@ -88,7 +102,12 @@ pub fn rows_paste_confirm_options(
                 .replace("{count}", &dropped_columns.len().to_string())
                 .replace(
                     "{names}",
-                    &dropped_columns.iter().take(5).copied().collect::<Vec<_>>().join(", "),
+                    &dropped_columns
+                        .iter()
+                        .take(5)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 ),
         )
     } else {

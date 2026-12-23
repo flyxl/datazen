@@ -10,8 +10,18 @@
 import { installTauriEventUnlistenRaceWorkaround } from './platform/desktop/tauriEventCompat';
 import { assembleDesktopPlatform, showSubWindowWhenReady } from './shell/desktop/assembly';
 import { startSharedApp } from '@datazen/frontend/app';
+import { installE2eUpdaterFixture } from './platform/desktop/updaterE2eFixture';
+import { installE2eWindowRouterFailureFixture } from './platform/desktop/windowRouterE2eFixture';
 
 installTauriEventUnlistenRaceWorkaround();
+
+if (import.meta.env.VITE_E2E_UPDATER_FIXTURE === '1') {
+  installE2eUpdaterFixture();
+}
+
+if (import.meta.env.VITE_E2E_WINDOW_ROUTER_FAILURE_FIXTURE === '1') {
+  installE2eWindowRouterFailureFixture();
+}
 
 startSharedApp({
   // Backend binding + platform port injection + chrome registration; runs

@@ -30,7 +30,7 @@
 //! mocks CodeMirror away and asserts the host `data-testid`); the port's
 //! pins live in `tests/workflow_yaml_editor.rs`, driving the real surface.
 
-use rune::{El, col, row, text};
+use rune::{col, row, text, El};
 
 use crate::sql_editor::{editor_font, line_row, split_lines};
 use crate::ui::kit::kit;

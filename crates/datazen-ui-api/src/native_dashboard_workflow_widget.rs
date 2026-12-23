@@ -45,10 +45,19 @@ pub enum Outcome {
     Unavailable,
     Qualified(Ticket),
     /// Restores a previously stored result without submitting anything.
-    QualifiedPending { ticket: Ticket, latest: Option<(String, ProjectionTable)> },
-    Completed { execution: String, table: ProjectionTable },
+    QualifiedPending {
+        ticket: Ticket,
+        latest: Option<(String, ProjectionTable)>,
+    },
+    Completed {
+        execution: String,
+        table: ProjectionTable,
+    },
     History(Vec<RunSummary>),
-    Detail { execution: String, table: ProjectionTable },
+    Detail {
+        execution: String,
+        table: ProjectionTable,
+    },
 }
 
 /// A view choice changes no recipe, execution authority, or stored result.
@@ -72,7 +81,9 @@ pub struct ProjectionPresentation {
 pub struct ProjectionPresentationRevision(Option<String>);
 impl ProjectionPresentationRevision {
     #[doc(hidden)]
-    pub fn from_host_id(value: Option<String>) -> Self { Self(value) }
+    pub fn from_host_id(value: Option<String>) -> Self {
+        Self(value)
+    }
 }
 
 /// Qualified readback. No preferences yet means use the typed projection

@@ -34,7 +34,10 @@ pub fn build_kv_ai_context(facts: &KvAiFacts) -> Option<KvAiContext> {
         "[/kv-context]",
     ]
     .join("\n");
-    Some(KvAiContext { key_name: key_name.to_owned(), block })
+    Some(KvAiContext {
+        key_name: key_name.to_owned(),
+        block,
+    })
 }
 
 pub fn compose_kv_ai_message(content: &str, context: Option<&KvAiContext>) -> String {
@@ -92,7 +95,10 @@ mod tests {
         let mut input = facts(Some("secret-key"));
         input.connection_name = "redis://user:password@host:6379".to_owned();
         let context = build_kv_ai_context(&input).expect("context");
-        assert!(context.block.contains("redis://user:password@host:6379"), "the host-owned label is data");
+        assert!(
+            context.block.contains("redis://user:password@host:6379"),
+            "the host-owned label is data"
+        );
         assert!(!context.block.contains("ttl="));
         assert!(!context.block.contains("value="));
         assert!(!context.block.contains("size="));
@@ -101,7 +107,10 @@ mod tests {
     #[test]
     fn message_composition_appends_only_when_context_exists() {
         let context = build_kv_ai_context(&facts(Some("user:1")));
-        assert_eq!(compose_kv_ai_message("why?", context.as_ref()), format!("why?\n\n{}", context.expect("context").block));
+        assert_eq!(
+            compose_kv_ai_message("why?", context.as_ref()),
+            format!("why?\n\n{}", context.expect("context").block)
+        );
         assert_eq!(compose_kv_ai_message("why?", None), "why?");
     }
 

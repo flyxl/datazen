@@ -35,7 +35,10 @@ fn encode_uri_component(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         let keep = byte.is_ascii_alphanumeric()
-            || matches!(byte, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')');
+            || matches!(
+                byte,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            );
         if keep {
             out.push(byte as char);
         } else {
@@ -98,6 +101,13 @@ pub fn build_connection_url(
         query = format!("sslmode={ssl}");
     }
 
-    let query = if query.is_empty() { String::new() } else { format!("?{query}") };
-    Some(format!("{}://{user_info}{host_port}{path}{query}", meta.scheme))
+    let query = if query.is_empty() {
+        String::new()
+    } else {
+        format!("?{query}")
+    };
+    Some(format!(
+        "{}://{user_info}{host_port}{path}{query}",
+        meta.scheme
+    ))
 }

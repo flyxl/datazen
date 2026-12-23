@@ -10,8 +10,8 @@ pub use filter::{
     TABLE_CONTEXT_ALLOWED_KEYWORDS,
 };
 pub use keywords::{
-    detect_alias_dot_context, extract_qualifier_parts, infer_sql_completion_kind,
-    is_table_context, last_bare_sql_keyword, last_bare_sql_keyword_with_offset, SqlCompletionKind,
+    detect_alias_dot_context, extract_qualifier_parts, infer_sql_completion_kind, is_table_context,
+    last_bare_sql_keyword, last_bare_sql_keyword_with_offset, SqlCompletionKind,
 };
 
 fn apply_keywords(result: CompletionResult, kind: SqlCompletionKind) -> CompletionResult {
@@ -35,7 +35,9 @@ fn transform(
 ) -> CompletionOutcome {
     match raw {
         CompletionOutcome::Direct(None) => CompletionOutcome::Direct(None),
-        CompletionOutcome::Direct(Some(result)) => CompletionOutcome::Direct(Some(apply(result, kind))),
+        CompletionOutcome::Direct(Some(result)) => {
+            CompletionOutcome::Direct(Some(apply(result, kind)))
+        }
         CompletionOutcome::Deferred(task) => {
             CompletionOutcome::Deferred(Box::new(move || task().map(|result| apply(result, kind))))
         }

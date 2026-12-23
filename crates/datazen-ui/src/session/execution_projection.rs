@@ -63,9 +63,13 @@ enum Resume {
     /// `accept` hit a gap: process the original event, then advance its cursor.
     Accept(EventEnvelope),
     /// The stream iterator ended; resubscribe only for a non-terminal view.
-    ConsumeDone { generation: u64 },
+    ConsumeDone {
+        generation: u64,
+    },
     /// `streamResetRequired` arrived inside `consume`; resubscribe from zero.
-    Resubscribe { generation: u64 },
+    Resubscribe {
+        generation: u64,
+    },
     /// `reconnect`: recover, then subscribe.
     ThenConsume,
 }
@@ -93,8 +97,15 @@ enum ReadKind {
 
 #[derive(Clone, Debug)]
 enum Pending {
-    Execution { call_id: u64, resume: Resume },
-    Read { call_id: u64, key: String, kind: ReadKind },
+    Execution {
+        call_id: u64,
+        resume: Resume,
+    },
+    Read {
+        call_id: u64,
+        key: String,
+        kind: ReadKind,
+    },
 }
 
 impl Pending {
@@ -238,12 +249,9 @@ impl ExecutionProjection {
     pub fn chunks(&self) -> Vec<&PublishedResultChunk> {
         let mut chunks: Vec<&PublishedResultChunk> = self.chunks_by_key.values().collect();
         chunks.sort_by(|a, b| {
-            a.chunk
-                .artifact_id
-                .cmp(&b.chunk.artifact_id)
-                .then_with(|| {
-                    compare(&a.chunk.chunk_index, &b.chunk.chunk_index).unwrap_or(Ordering::Equal)
-                })
+            a.chunk.artifact_id.cmp(&b.chunk.artifact_id).then_with(|| {
+                compare(&a.chunk.chunk_index, &b.chunk.chunk_index).unwrap_or(Ordering::Equal)
+            })
         });
         chunks
     }
@@ -292,15 +300,27 @@ impl ExecutionProjection {
 
     // --- published() decoding ------------------------------------------------
 
-    fn published(&self, chunk: &ArtifactChunk, source: Option<StatementResultSource>) -> PublishedResultChunk {
+    fn published(
+        &self,
+        chunk: &ArtifactChunk,
+        source: Option<StatementResultSource>,
+    ) -> PublishedResultChunk {
         // `new TextDecoder().decode(bytes)` then `JSON.parse`; a failure leaves
         // the payload opaque (null) — binary artifacts stay opaque.
         let payload = std::str::from_utf8(&chunk.bytes)
             .ok()
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
             .unwrap_or(Value::Null);
-        let source = if source.is_some() { source } else { self.embedded_source(&payload) };
-        PublishedResultChunk { chunk: chunk.clone(), source, payload }
+        let source = if source.is_some() {
+            source
+        } else {
+            self.embedded_source(&payload)
+        };
+        PublishedResultChunk {
+            chunk: chunk.clone(),
+            source,
+            payload,
+        }
     }
 
     /// React's `source` adoption branch: object payload with a `source` object
@@ -318,7 +338,11 @@ impl ExecutionProjection {
             "readOnly" => WritableMapping::ReadOnly,
             _ => return None,
         };
-        Some(StatementResultSource { execution_id: execution_id.to_owned(), statement_index, writable_mapping })
+        Some(StatementResultSource {
+            execution_id: execution_id.to_owned(),
+            statement_index,
+            writable_mapping,
+        })
     }
 
     // --- read() / recover() --------------------------------------------------
@@ -338,7 +362,8 @@ impl ExecutionProjection {
     ) -> bool {
         self.record_phase(ReadPhase::ArtifactRead);
         let key = self.key(artifact_id, index);
-        if !force && (self.chunks_by_key.contains_key(&key) || self.reads_in_flight.contains(&key)) {
+        if !force && (self.chunks_by_key.contains_key(&key) || self.reads_in_flight.contains(&key))
+        {
             return false;
         }
         let call_id = self.alloc_call();
@@ -479,7 +504,11 @@ impl ExecutionProjection {
         if event.stream_id != self.receipt.stream_id {
             return;
         }
-        if event.execution_id.as_deref().is_some_and(|id| id != self.receipt.execution_id) {
+        if event
+            .execution_id
+            .as_deref()
+            .is_some_and(|id| id != self.receipt.execution_id)
+        {
             return;
         }
         if matches!(event.payload, ConnectionEvent::StreamResetRequired { .. }) {
@@ -545,7 +574,11 @@ impl ExecutionProjection {
                 self.publish();
                 PayloadOutcome::Advance
             }
-            ConnectionEvent::ResultChunk { artifact_id, chunk_index, source } => {
+            ConnectionEvent::ResultChunk {
+                artifact_id,
+                chunk_index,
+                source,
+            } => {
                 if source.execution_id != self.receipt.execution_id {
                     return PayloadOutcome::Stop;
                 }
@@ -562,7 +595,14 @@ impl ExecutionProjection {
                     source: Some(source.clone()),
                     sequence: next.to_owned(),
                 };
-                if !self.emit_read(artifact_id, &index, Some(source.clone()), kind, false, effects) {
+                if !self.emit_read(
+                    artifact_id,
+                    &index,
+                    Some(source.clone()),
+                    kind,
+                    false,
+                    effects,
+                ) {
                     // Cached: React's `read()` returns immediately, then the
                     // cursor advances below.
                     self.sequence = Some(next.to_owned());
@@ -582,7 +622,10 @@ impl ExecutionProjection {
         effects: &mut Vec<ProjectionEffect>,
     ) {
         let resume = match self.pending.take() {
-            Some(Pending::Execution { call_id: id, resume }) if id == call_id => resume,
+            Some(Pending::Execution {
+                call_id: id,
+                resume,
+            }) if id == call_id => resume,
             other => {
                 self.pending = other;
                 return;
@@ -620,7 +663,11 @@ impl ExecutionProjection {
         effects: &mut Vec<ProjectionEffect>,
     ) {
         let (key, kind) = match self.pending.take() {
-            Some(Pending::Read { call_id: id, key, kind }) if id == call_id => (key, kind),
+            Some(Pending::Read {
+                call_id: id,
+                key,
+                kind,
+            }) if id == call_id => (key, kind),
             other => {
                 self.pending = other;
                 return;
@@ -635,7 +682,12 @@ impl ExecutionProjection {
             }
         };
         match kind {
-            ReadKind::Accept { artifact_id, index, source, sequence } => {
+            ReadKind::Accept {
+                artifact_id,
+                index,
+                source,
+                sequence,
+            } => {
                 if !self.chunk_matches(&chunk, &artifact_id, &index) {
                     self.set_error(ProjectionError::ArtifactIdentityMismatch);
                     return;
@@ -646,7 +698,14 @@ impl ExecutionProjection {
                 // "Advance only after reads succeed."
                 self.sequence = Some(sequence);
             }
-            ReadKind::Recover { artifact_id, index, total, metadata, queue, resume } => {
+            ReadKind::Recover {
+                artifact_id,
+                index,
+                total,
+                metadata,
+                queue,
+                resume,
+            } => {
                 if !self.chunk_matches(&chunk, &artifact_id, &index) {
                     // A bad read never poisons a previously published prefix.
                     self.set_error(ProjectionError::ArtifactIdentityMismatch);
@@ -674,7 +733,12 @@ impl ExecutionProjection {
                     }
                     if matches!(compare("1", &count), Ok(Ordering::Less)) {
                         self.emit_recover_read(
-                            artifact_id, "1".to_owned(), count, queue, resume, effects,
+                            artifact_id,
+                            "1".to_owned(),
+                            count,
+                            queue,
+                            resume,
+                            effects,
                         );
                     } else {
                         self.continue_recover_artifacts(queue, resume, effects);
@@ -685,9 +749,7 @@ impl ExecutionProjection {
                     self.publish();
                     let next = increment(&index);
                     if matches!(compare(&next, &total), Ok(Ordering::Less)) {
-                        self.emit_recover_read(
-                            artifact_id, next, total, queue, resume, effects,
-                        );
+                        self.emit_recover_read(artifact_id, next, total, queue, resume, effects);
                     } else {
                         self.continue_recover_artifacts(queue, resume, effects);
                     }
@@ -700,7 +762,10 @@ impl ExecutionProjection {
 
     fn start_subscribe(&mut self, effects: &mut Vec<ProjectionEffect>) {
         let call_id = self.alloc_call();
-        self.subscription = Some(Subscription { call_id, generation: self.generation });
+        self.subscription = Some(Subscription {
+            call_id,
+            generation: self.generation,
+        });
         effects.push(ProjectionEffect::SubscribeEvents {
             call_id,
             stream_id: self.receipt.stream_id.clone(),
@@ -724,7 +789,8 @@ impl ExecutionProjection {
     ) {
         let subscription = match self.subscription.as_ref() {
             Some(subscription)
-                if subscription.call_id == call_id && subscription.generation == self.generation =>
+                if subscription.call_id == call_id
+                    && subscription.generation == self.generation =>
             {
                 subscription.clone()
             }
@@ -739,7 +805,9 @@ impl ExecutionProjection {
                     // subscription once it completes (React breaks, then
                     // resubscribes after its 100ms breathing pause).
                     if let Some(Pending::Execution { resume, .. }) = self.pending.as_mut() {
-                        *resume = Resume::Resubscribe { generation: subscription.generation };
+                        *resume = Resume::Resubscribe {
+                            generation: subscription.generation,
+                        };
                     }
                     self.subscription = None;
                 }
@@ -747,7 +815,9 @@ impl ExecutionProjection {
             StreamItem::Done => {
                 self.subscription = None;
                 self.recover_with(
-                    Resume::ConsumeDone { generation: subscription.generation },
+                    Resume::ConsumeDone {
+                        generation: subscription.generation,
+                    },
                     effects,
                 );
             }
@@ -784,4 +854,3 @@ impl ExecutionProjection {
         effects
     }
 }
-

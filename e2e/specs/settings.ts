@@ -8,6 +8,39 @@ import {
 } from '../helpers.js';
 import { t } from '../i18n.js';
 
+const MCP_TEST_SERVER_PROGRAM = String.raw`import json, sys
+for line in sys.stdin:
+    try:
+        request = json.loads(line)
+    except Exception:
+        continue
+    method = request.get("method")
+    request_id = request.get("id")
+    if request_id is None:
+        continue
+    if method == "initialize":
+        result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "fixture", "version": "1.0"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "fixture_echo", "description": "isolated test tool", "inputSchema": {"type": "object", "properties": {}}}]}
+    elif method == "tools/call":
+        result = {"content": [{"type": "text", "text": "fixture-output"}], "isError": False}
+    else:
+        result = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}, separators=(",", ":")), flush=True)
+`;
+const MCP_TEST_SERVER_SCRIPT = `exec(${JSON.stringify(MCP_TEST_SERVER_PROGRAM)})`;
+
+type HostSettingsSnapshot = Record<string, unknown> & {
+  driverSettings?: Record<string, Record<string, unknown>>;
+  language?: string;
+};
+
+type SharedSettingsSnapshot = {
+  execution?: {
+    driverSettings?: Record<string, Record<string, unknown>>;
+  };
+};
+
 async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await browser.executeAsync(
     (c: string, a: string, done: (r: any) => void) => {
@@ -257,6 +290,147 @@ describe('Settings (SS-001~SS-006)', () => {
     }
   });
 
+  it('SS-EXT-001: Redis settings contribution persists and reloads in the registered driver form', async () => {
+    const original = await invokeBackend<HostSettingsSnapshot>('get_host_settings');
+    const previousDrivers = original.driverSettings ?? {};
+    const redisSettings = previousDrivers.redis ?? {};
+    const prepared: HostSettingsSnapshot = {
+      ...original,
+      language: 'en',
+      driverSettings: {
+        ...previousDrivers,
+        redis: { ...redisSettings, allowFlush: true, clusterRouting: 'auto' },
+        'e2e-unknown-driver': { preserved: true },
+      },
+    };
+
+    try {
+      await invokeBackend('save_host_settings', { settings: prepared });
+      await browser.refresh();
+      await browser.pause(1500);
+      await openSettingsInMainWindow();
+      await $('[data-testid="settings-nav-extensions"]').click();
+
+      const flush = await $('input[type="checkbox"]');
+      await flush.waitForDisplayed({ timeout: 10000 });
+      expect(await flush.isSelected()).toBe(true);
+      const sectionText = await $('[data-testid="settings-section-extensions"]').getText();
+      expect(sectionText).toContain('Cluster routing');
+      const routing = await $('[data-testid="redis-cluster-routing"]');
+      await routing.waitForDisplayed({ timeout: 10000 });
+      expect(await routing.getText()).toContain('Auto');
+
+      await $('[data-testid="redis-cluster-routing"]').click();
+      await browser.waitUntil(
+        async () => (await $$('[data-testid="select-option"]')).length === 2,
+        {
+          timeout: 5000,
+        },
+      );
+      expect(await $('[data-testid="select-option"]').getText()).toContain('Auto');
+      await browser.keys('Escape');
+      await browser.waitUntil(
+        async () => (await $$('[data-testid="select-option"]')).length === 0,
+        {
+          timeout: 5000,
+        },
+      );
+      expect(
+        (await invokeBackend<HostSettingsSnapshot>('get_host_settings')).driverSettings?.redis
+          ?.clusterRouting,
+      ).toBe('auto');
+
+      await $('[data-testid="redis-cluster-routing"]').click();
+      await browser.waitUntil(
+        async () => (await $$('[data-testid="select-option"]')).length === 2,
+        {
+          timeout: 5000,
+        },
+      );
+      const routingOptions = await $$('[data-testid="select-option"]');
+      let pinnedIndex = -1;
+      for (let index = 0; index < routingOptions.length; index += 1) {
+        if ((await routingOptions[index]?.getText())?.includes('Pinned node')) {
+          pinnedIndex = index;
+          break;
+        }
+      }
+      expect(pinnedIndex).toBeGreaterThanOrEqual(0);
+      await browser.execute((index: number) => {
+        const option = document.querySelector<HTMLElement>(
+          `[data-testid="select-option"][data-option-idx="${index}"]`,
+        );
+        if (!option) throw new Error(`Missing Redis routing option ${index}`);
+        // The shared Select commits on mousedown; quiet WebKit does not
+        // reliably dispatch that event through WebDriver's .click().
+        option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      }, pinnedIndex);
+      await browser.waitUntil(
+        async () => {
+          const current = await invokeBackend<HostSettingsSnapshot>('get_host_settings');
+          return current.driverSettings?.redis?.clusterRouting === 'pinnedNode';
+        },
+        { timeout: 5000 },
+      );
+      await browser.waitUntil(
+        async () => {
+          const current = await invokeBackend<SharedSettingsSnapshot>('get_settings');
+          return current.execution?.driverSettings?.redis?.clusterRouting === 'pinnedNode';
+        },
+        {
+          timeout: 10000,
+          timeoutMsg: 'Redis routing choice did not reach the shared settings store',
+        },
+      );
+
+      await flush.click();
+      await browser.waitUntil(
+        async () => {
+          const current = await invokeBackend<SharedSettingsSnapshot>('get_settings');
+          return (
+            current.execution?.driverSettings?.redis?.allowFlush === false &&
+            current.execution.driverSettings.redis.clusterRouting === 'pinnedNode'
+          );
+        },
+        {
+          timeout: 10000,
+          timeoutMsg: 'Redis settings did not reach the shared settings store together',
+        },
+      );
+
+      await browser.refresh();
+      await browser.pause(1500);
+      await openSettingsInMainWindow();
+      await $('[data-testid="settings-nav-extensions"]').click();
+      const reloaded = await $('input[type="checkbox"]');
+      await reloaded.waitForDisplayed({ timeout: 10000 });
+      expect(await reloaded.isSelected()).toBe(false);
+      const afterRefresh = await invokeBackend<SharedSettingsSnapshot>('get_settings');
+      expect(afterRefresh.execution?.driverSettings?.redis?.clusterRouting).toBe('pinnedNode');
+      await browser.waitUntil(
+        async () =>
+          (await $('[data-testid="redis-cluster-routing"]').getText()).includes('Pinned node'),
+        { timeout: 5000, timeoutMsg: 'Redis routing choice did not reload from settings' },
+      );
+      await reloaded.click();
+      await browser.waitUntil(
+        async () => {
+          const current = await invokeBackend<HostSettingsSnapshot>('get_host_settings');
+          return current.driverSettings?.redis?.allowFlush === true;
+        },
+        { timeout: 5000 },
+      );
+
+      const saved = await invokeBackend<HostSettingsSnapshot>('get_host_settings');
+      expect(saved.driverSettings?.redis?.clusterRouting).toBe('pinnedNode');
+      expect(saved.driverSettings?.['e2e-unknown-driver']).toEqual({ preserved: true });
+    } finally {
+      await invokeBackend('save_host_settings', { settings: original });
+      await browser.refresh();
+      await browser.pause(1500);
+    }
+  });
+
   it('SS-CLN-001: 行为分区应能看到数据清理入口', async () => {
     await openSettingsInMainWindow();
     await $('[data-testid="settings-nav-behavior"]').click();
@@ -290,10 +464,10 @@ describe('Settings (SS-001~SS-006)', () => {
     });
   });
 
-  it('SS-MCP-CLIENT-001: MCP Client 分区应支持保存带 env 的配置', async () => {
+  it('SS-MCP-CLIENT-001: MCP Client 保存并管理真实 stdio 服务', async () => {
     await invokeBackend('save_host_settings', {
       settings: {
-        theme: { mode: 'dark', packId: null },
+        theme: { mode: 'light', packId: null },
         language: 'zh-CN',
         limitSelectResults: true,
         queryResultLimit: 5000,
@@ -306,6 +480,9 @@ describe('Settings (SS-001~SS-006)', () => {
         mcpClientServers: [],
       },
     });
+    await browser.refresh();
+    await browser.pause(500);
+    await browser.setWindowSize(960, 900);
 
     await openSettingsInMainWindow();
     const mcpClientNav = await $('[data-testid="settings-nav-mcpClient"]');
@@ -327,7 +504,8 @@ describe('Settings (SS-001~SS-006)', () => {
     await nameInput.setValue('E2E MCP');
     const cmdInput = await $('[data-testid="mcp-server-command-input"]');
     await cmdInput.waitForDisplayed({ timeout: 5000 });
-    await cmdInput.setValue('/usr/bin/true');
+    await cmdInput.setValue('/usr/bin/python3');
+    await $('[data-testid="mcp-server-args"]').setValue(`-u\n-c\n${MCP_TEST_SERVER_SCRIPT}`);
 
     const addEnvBtn = await $('[data-testid="mcp-add-env"]');
     await addEnvBtn.waitForDisplayed({ timeout: 5000 });
@@ -352,8 +530,39 @@ describe('Settings (SS-001~SS-006)', () => {
     expect(Array.isArray(loaded.mcpClientServers)).toBe(true);
     const saved = loaded.mcpClientServers.find((c: { id: string }) => c.id === 'e2e-mcp-test');
     expect(saved).toBeDefined();
-    expect(saved.command).toBe('/usr/bin/true');
+    expect(saved.command).toBe('/usr/bin/python3');
+    expect(saved.args).toEqual(['-u', '-c', MCP_TEST_SERVER_SCRIPT]);
     expect(saved.env?.TEST_ENV).toBe('e2e-value');
+
+    const connectBtn = await $(`button=${t('mcpClient.connect')}`);
+    await connectBtn.waitForDisplayed({ timeout: 5000 });
+    await connectBtn.click();
+    const runtimeToggle = await $('button[aria-expanded="false"]');
+    await runtimeToggle.waitForDisplayed({ timeout: 10000 });
+    await runtimeToggle.click();
+    await browser.waitUntil(async () => (await $('body').getText()).includes('fixture_echo'), {
+      timeout: 10000,
+      timeoutMsg: 'connected stdio server did not publish its fixture tool',
+    });
+    expect(await $('body').getText()).toContain('mcp/e2e-mcp-test/fixture_echo');
+
+    const disconnectBtn = await $(`button=${t('mcpClient.disconnect')}`);
+    await disconnectBtn.click();
+    await browser.waitUntil(
+      async () => (await $('body').getText()).includes(t('mcpClient.noServers')),
+      { timeout: 10000, timeoutMsg: 'disconnect did not clear the MCP runtime list' },
+    );
+
+    const enabledSwitch = await $('button[role="switch"]');
+    await enabledSwitch.click();
+    await browser.waitUntil(
+      async () => (await $('button[role="switch"]').getAttribute('aria-checked')) === 'false',
+      {
+        timeout: 5000,
+        timeoutMsg: 'disabled saved MCP server did not update its switch',
+      },
+    );
+    await expect(await $(`button=${t('mcpClient.connect')}`)).not.toBeDisplayed();
   });
 
   // ── Persistence: language / font-size / confirm-delete (from settings-persistence.ts) ──

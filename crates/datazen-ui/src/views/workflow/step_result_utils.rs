@@ -220,16 +220,20 @@ pub struct StatementPreview {
 impl WorkflowExecutionResult {
     /// Preserve the real engine's bounded result shape and stable step identities.
     pub fn from_native_report(result: datazen_ui_api::WorkflowExecutionResult) -> Self {
-        let steps = result.steps.into_iter().map(|step| StepExecutionResult {
-            step_id: step.step_id,
-            step_type: Some(step.step_type),
-            status: WorkflowStepStatus::from_str(step.status.as_str()),
-            result: step.result,
-            execution_time_ms: step.execution_time_ms,
-            error: step.error,
-            connection_name: step.connection_name,
-            sql_executed: step.sql_executed,
-        }).collect();
+        let steps = result
+            .steps
+            .into_iter()
+            .map(|step| StepExecutionResult {
+                step_id: step.step_id,
+                step_type: Some(step.step_type),
+                status: WorkflowStepStatus::from_str(step.status.as_str()),
+                result: step.result,
+                execution_time_ms: step.execution_time_ms,
+                error: step.error,
+                connection_name: step.connection_name,
+                sql_executed: step.sql_executed,
+            })
+            .collect();
         Self {
             success: result.success,
             final_output: result.final_output,
@@ -432,9 +436,13 @@ pub fn step_to_statement_preview(step: &StepExecutionResult) -> Option<Statement
         .result
         .as_ref()
         .and_then(|result| {
-            result
-                .get("rows")
-                .and_then(|slot| if slot.is_object() { slot.get("rows_count") } else { result.get("rows_count") })
+            result.get("rows").and_then(|slot| {
+                if slot.is_object() {
+                    slot.get("rows_count")
+                } else {
+                    result.get("rows_count")
+                }
+            })
         })
         .and_then(Value::as_u64)
         .map_or_else(|| statement.rows.len(), |count| count as usize);
@@ -471,7 +479,11 @@ pub fn is_chartable_preview(preview: &StatementPreview) -> bool {
         .any(|(index, column)| column_infers_numeric(column, preview, index))
 }
 
-pub fn column_infers_numeric(column: &StepColumn, preview: &StatementPreview, index: usize) -> bool {
+pub fn column_infers_numeric(
+    column: &StepColumn,
+    preview: &StatementPreview,
+    index: usize,
+) -> bool {
     let declared = column
         .data_type
         .as_deref()

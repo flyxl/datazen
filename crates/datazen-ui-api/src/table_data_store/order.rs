@@ -43,7 +43,10 @@ pub fn order_request(
 ) -> OrderRequest {
     let order = resolve_default_table_sort(override_value, setting);
     if order == DefaultTableSort::None {
-        return OrderRequest { default_order_columns: Some(Vec::new()), sorts: sorts.to_vec() };
+        return OrderRequest {
+            default_order_columns: Some(Vec::new()),
+            sorts: sorts.to_vec(),
+        };
     }
     if order == DefaultTableSort::PrimaryKeyDesc && sorts.is_empty() {
         let key_columns: Vec<&ColumnSchema> = columns
@@ -60,7 +63,10 @@ pub fn order_request(
             };
         }
     }
-    OrderRequest { sorts: sorts.to_vec(), default_order_columns: None }
+    OrderRequest {
+        sorts: sorts.to_vec(),
+        default_order_columns: None,
+    }
 }
 
 pub fn upsert_sort(sorts: &[SortCondition], sort: SortCondition) -> Vec<SortCondition> {

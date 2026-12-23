@@ -185,7 +185,12 @@ impl DbTypeBadge {
 }
 
 /// Use the bundled driver art at the size of the current connection surface.
-pub(crate) fn driver_badge(database_type: &str, key: impl Into<String>, size: f32, dark: bool) -> El {
+pub(crate) fn driver_badge(
+    database_type: &str,
+    key: impl Into<String>,
+    size: f32,
+    dark: bool,
+) -> El {
     let engine = canonical_db_type(database_type);
     let Some(glyph) = driver_icon(&engine) else {
         return DbTypeBadge::new(engine).key(key).size(size).build(dark);
@@ -220,7 +225,13 @@ fn driver_icon(database_type: &str) -> Option<&'static rune::Icon> {
             static ICON: rune::Icon = rune::Icon {
                 name: concat!("db.", $id),
                 view: 24.0,
-                body: include_str!(concat!("../../../drivers/", $driver, "/ui/icons/", $id, ".svg")),
+                body: include_str!(concat!(
+                    "../../../drivers/",
+                    $driver,
+                    "/ui/icons/",
+                    $id,
+                    ".svg"
+                )),
             };
             &ICON
         }};

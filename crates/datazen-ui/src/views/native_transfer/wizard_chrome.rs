@@ -1,4 +1,4 @@
-use rune::{ChromeInsets, El, TextStyle, Tx, col, icon, row, text};
+use rune::{col, icon, row, text, ChromeInsets, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::{
@@ -13,14 +13,7 @@ use super::wizard::{prefix, step_name, steps, title};
 
 pub(crate) const TITLEBAR_HEIGHT: f32 = 40.0;
 
-pub(super) fn primary_kit(dark: bool) -> Kit {
-    let mut primary = kit(dark).clone();
-    let c = colors(dark);
-    primary.c.bg_button_neutral = c.accent;
-    primary.c.text_base = c.on_accent;
-    primary.c.hover = c.accent_hover;
-    primary
-}
+pub(super) use crate::ui::kit::primary_kit;
 
 pub(super) fn title_bar(
     tool: NativeTool,
@@ -51,25 +44,34 @@ pub(super) fn title_bar(
                 .px(0.0),
         );
     }
+    let actions_key = format!("{}-window-actions", prefix(tool));
+    let actions_width = rune::memo::layout_with(&actions_key, |rect| rect[2]).unwrap_or(0.0);
+    let leading = insets.leading + 12.0;
+    let trailing = insets.trailing + 14.0;
+    // Reserve equal space around the title while leaving the actions at the
+    // trailing edge. Native traffic lights and history controls differ in width.
+    let title_inset = leading.max(trailing + actions_width);
     row()
         .key(format!("{}-window-chrome", prefix(tool)))
         .w_full()
         .h(TITLEBAR_HEIGHT)
         .min_h(TITLEBAR_HEIGHT)
-        .pl(insets.leading + 12.0)
-        .pr(insets.trailing + 14.0)
+        .pl(title_inset)
+        .pr(trailing)
         .center_y()
         .fill(c.titlebar)
         .window_drag()
         .child(
             row().w(0.0).grow(1.0).min_w(0.0).justify_center().child(
                 text(title(tool))
+                    .key(format!("{}-window-title", prefix(tool)))
                     .font(TextStyle::new(12.0, 500.0).lh(18.0))
                     .color(c.titlebar_fg)
                     .truncate(),
             ),
         )
-        .child(actions)
+        .child(row().w(title_inset - trailing - actions_width))
+        .child(actions.key(actions_key))
 }
 
 pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> El {
@@ -161,6 +163,32 @@ pub(super) fn nav_button(
         dark,
         action,
     )
+}
+
+pub(super) fn outline_button(
+    key: &'static str,
+    caption: &str,
+    dark: bool,
+    action: Option<fn(&mut AppState, &mut Tx)>,
+) -> El {
+    let button = Button::new(caption)
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::ExtraLarge)
+        .disabled(action.is_none());
+    let element = match action {
+        Some(action) => button.on_press_tx(action),
+        None => button,
+    }
+    .build(kit(dark))
+    .key(key)
+    .h(36.0)
+    .px(18.0)
+    .radius(9.0);
+    if let Some(action) = action {
+        focused_enter(element, key.into(), action)
+    } else {
+        element
+    }
 }
 
 pub(super) fn execute_button(

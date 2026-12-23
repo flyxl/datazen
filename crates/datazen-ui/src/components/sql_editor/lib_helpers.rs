@@ -162,8 +162,11 @@ pub fn parse_qualified_path_parents(text: &str, cursor: usize) -> Vec<String> {
     let Some((value, ends_with_dot)) = extract_qualified_token(text, pos) else {
         return Vec::new();
     };
-    let segments: Vec<String> =
-        value.split('.').filter(|s| !s.is_empty()).map(String::from).collect();
+    let segments: Vec<String> = value
+        .split('.')
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
     if ends_with_dot {
         return segments;
     }
@@ -172,5 +175,3 @@ pub fn parse_qualified_path_parents(text: &str, cursor: usize) -> Vec<String> {
     }
     segments[..segments.len() - 1].to_vec()
 }
-
-

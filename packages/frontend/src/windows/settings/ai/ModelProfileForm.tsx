@@ -32,6 +32,7 @@ export function ModelProfileForm({
   onCancel,
 }: Readonly<ModelProfileFormProps>) {
   const { t } = useI18n();
+  const formInputClass = variant === 'dialog' ? cn(inputClass, 'h-6 py-0') : inputClass;
 
   return (
     <div
@@ -77,7 +78,7 @@ export function ModelProfileForm({
               value={d.draft.name}
               onChange={(e) => d.updateDraft({ name: e.target.value })}
               placeholder={t('settings.ai.modelNamePlaceholder')}
-              className={inputClass}
+              className={formInputClass}
             />
           </SettingRow>
 
@@ -114,7 +115,7 @@ export function ModelProfileForm({
                   value={d.localCliPath}
                   onChange={(e) => d.handleLocalCliPathChange('executablePath', e.target.value)}
                   placeholder={t('settings.ai.localCliPathPlaceholder')}
-                  className={inputClass}
+                  className={formInputClass}
                   data-testid="ai-local-cli-path"
                 />
               </SettingRow>
@@ -124,7 +125,7 @@ export function ModelProfileForm({
                   value={d.localCliWorkspace}
                   onChange={(e) => d.handleLocalCliPathChange('workspaceDir', e.target.value)}
                   placeholder={t('settings.ai.localCliWorkspacePlaceholder')}
-                  className={inputClass}
+                  className={formInputClass}
                   data-testid="ai-local-cli-workspace"
                 />
               </SettingRow>
@@ -139,7 +140,7 @@ export function ModelProfileForm({
                   value={d.draft.apiKey ?? ''}
                   onChange={(e) => d.updateDraft({ apiKey: e.target.value })}
                   placeholder={t('settings.ai.apiKeyPlaceholder')}
-                  className={inputClass}
+                  className={formInputClass}
                 />
               </SettingRow>
 
@@ -149,7 +150,7 @@ export function ModelProfileForm({
                   value={d.draft.endpoint ?? ''}
                   onChange={(e) => d.updateDraft({ endpoint: e.target.value })}
                   placeholder={t('settings.ai.endpointPlaceholder')}
-                  className={inputClass}
+                  className={formInputClass}
                 />
               </SettingRow>
 
@@ -184,7 +185,7 @@ export function ModelProfileForm({
                     value={d.draft.model}
                     onChange={(e) => d.updateDraft({ model: e.target.value })}
                     placeholder="e.g. gpt-4o, claude-3-7-sonnet, qwen2.5-coder"
-                    className={inputClass}
+                    className={formInputClass}
                   />
                 ) : (
                   <Select
@@ -203,7 +204,7 @@ export function ModelProfileForm({
                     d.updateDraft({ maxTokens: parseInt(e.target.value, 10) || 200000 })
                   }
                   min={1000}
-                  className={inputClass}
+                  className={formInputClass}
                 />
               </SettingRow>
             </>
@@ -479,9 +480,12 @@ export function ModelProfileForm({
           className="max-w-md"
         >
           <div className="flex flex-col gap-4">
-            <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-400">
+            <div
+              data-testid="ai-profile-high-risk-warning"
+              className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-400"
+            >
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-              <div className="text-xs leading-relaxed">
+              <div data-testid="ai-profile-high-risk-message" className="text-xs leading-relaxed">
                 {t('settings.ai.unrestrictedWarningMessage')}
               </div>
             </div>

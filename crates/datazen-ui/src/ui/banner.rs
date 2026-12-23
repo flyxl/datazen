@@ -113,10 +113,7 @@ impl Banner {
         label: &'static str,
         f: impl Fn(&mut S) + 'static,
     ) -> Self {
-        self.dismiss = Some((
-            label.to_owned(),
-            Box::new(move |e: El| e.on_press(f)),
-        ));
+        self.dismiss = Some((label.to_owned(), Box::new(move |e: El| e.on_press(f))));
         self
     }
 

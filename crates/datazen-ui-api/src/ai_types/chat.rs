@@ -494,8 +494,7 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     #[test]
@@ -509,7 +508,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: AiMessageStatus = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -525,7 +527,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: AiMessageRole = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
         // A role outside the vocabulary is a contract violation (the T040
         // corrupted-storage branch drops such messages).
@@ -567,21 +572,33 @@ mod tests {
         });
         let message: AiChatMessage = decode(wire.clone());
         assert_eq!(message.role, AiMessageRole::Assistant);
-        assert_eq!(message.reasoning.as_deref(), Some("the user asked for a plan"));
+        assert_eq!(
+            message.reasoning.as_deref(),
+            Some("the user asked for a plan")
+        );
         assert_eq!(message.questions.as_ref().map(Vec::len), Some(1));
         assert_eq!(
-            message.questions.as_ref().and_then(|questions| questions[0].allow_multiple),
+            message
+                .questions
+                .as_ref()
+                .and_then(|questions| questions[0].allow_multiple),
             Some(true)
         );
         assert_eq!(
-            message.tool_calls.as_ref().map(|calls| calls[0].name.as_str()),
+            message
+                .tool_calls
+                .as_ref()
+                .map(|calls| calls[0].name.as_str()),
             Some("query_tool")
         );
         assert_eq!(message.tool_call_id.as_deref(), Some("call-1"));
         assert_eq!(message.status, Some(AiMessageStatus::Complete));
         assert_eq!(message.memory_used.as_ref().map(Vec::len), Some(1));
         assert_eq!(
-            message.memory_used.as_ref().map(|memories| memories[0].reference.as_str()),
+            message
+                .memory_used
+                .as_ref()
+                .map(|memories| memories[0].reference.as_str()),
             Some("M1")
         );
         assert_eq!(serde_json::to_value(&message).ok(), Some(wire));
@@ -750,8 +767,14 @@ mod tests {
         assert_eq!(preview.rows[0][3], AiPreviewCell::Null);
         // Number cells keep their exact wire spelling: the float stays a
         // float, the integer stays an integer (no 7 → 7.0 re-spelling).
-        assert_eq!(serde_json::to_value(&preview.rows[0][1]).ok(), Some(serde_json::json!(2.5)));
-        assert_eq!(serde_json::to_value(&preview.rows[1][2]).ok(), Some(serde_json::json!(7)));
+        assert_eq!(
+            serde_json::to_value(&preview.rows[0][1]).ok(),
+            Some(serde_json::json!(2.5))
+        );
+        assert_eq!(
+            serde_json::to_value(&preview.rows[1][2]).ok(),
+            Some(serde_json::json!(7))
+        );
         assert_eq!(preview.row_count, Some(2));
         assert_eq!(preview.elapsed_ms, Some(31));
         assert_eq!(serde_json::to_value(&preview).ok(), Some(wire));
@@ -788,7 +811,10 @@ mod tests {
         assert_eq!(chunk.request_id, "req-1");
         assert!(!chunk.done);
         assert_eq!(chunk.cancelled, None);
-        assert_eq!(chunk.usage.as_ref().map(|usage| usage.total_tokens), Some(15));
+        assert_eq!(
+            chunk.usage.as_ref().map(|usage| usage.total_tokens),
+            Some(15)
+        );
         assert_eq!(chunk.tool_calls.as_ref().map(Vec::len), Some(1));
         assert_eq!(chunk.egress_summary.as_deref(), Some("shop"));
         assert_eq!(chunk.memory_used.as_ref().map(Vec::len), Some(1));

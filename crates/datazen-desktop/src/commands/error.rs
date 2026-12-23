@@ -61,14 +61,24 @@ impl std::fmt::Display for CommandError {
 impl serde::Serialize for CommandError {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         if let Self::RestoreOutcome(details) = self {
+            let unsupported = details.job.effect_outcome
+                == Some(datazen::execution::EffectOutcome::NotStarted)
+                && details
+                    .domain_results
+                    .iter()
+                    .any(|result| result.result_code == "restoreUnsupported");
             return serde::Serialize::serialize(
                 &serde_json::json!({
                     "code": "restoreOutcome",
                     "message": self.to_string(),
+                    "summary": if unsupported {
+                        "Restore is unsupported for this connection. No database write was submitted."
+                    } else {
+                        datazen::backup::restore_job::restore_failure_summary(details.job.effect_outcome)
+                    },
                     "details": details,
                     "automaticRetryAllowed": false,
-                    "unsupported": details.job.effect_outcome == Some(datazen::execution::EffectOutcome::NotStarted)
-                        && details.domain_results.iter().any(|result| result.result_code == "restoreUnsupported"),
+                    "unsupported": unsupported,
                 }),
                 serializer,
             );
@@ -354,6 +364,9 @@ mod tests {
             assert_eq!(value["automaticRetryAllowed"], false);
             assert_eq!(value["details"]["job"]["state"], state);
             assert_eq!(value["details"]["job"]["effectOutcome"], effect);
+            if effect == "unknown" {
+                assert_eq!(value["summary"], "The restore outcome could not be verified. Inspect the target before retrying.");
+            }
             assert!(value["message"]
                 .as_str()
                 .unwrap()

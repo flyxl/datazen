@@ -84,7 +84,9 @@ impl AiStore {
         }
         let request_id = request_id.into();
         let message = outgoing_message(
-            self.workflow_chat.as_ref().and_then(|session| session.messages.last()),
+            self.workflow_chat
+                .as_ref()
+                .and_then(|session| session.messages.last()),
             content,
             &message_id.into(),
             &created_at.into(),

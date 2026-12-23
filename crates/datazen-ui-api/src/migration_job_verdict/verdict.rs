@@ -27,7 +27,9 @@ fn pick_severity(
         return VerdictSeverity::Failed;
     }
     match cancel_disposition {
-        CancelDisposition::NotStarted | CancelDisposition::SettledRolledBack => VerdictSeverity::Failed,
+        CancelDisposition::NotStarted | CancelDisposition::SettledRolledBack => {
+            VerdictSeverity::Failed
+        }
         CancelDisposition::SettledCompleted => VerdictSeverity::Ok,
         CancelDisposition::SettledPartially
         | CancelDisposition::SettledUnknown
@@ -38,7 +40,10 @@ fn pick_severity(
 
 pub fn derive_migration_job_verdict(input: &MigrationJobVerdictInput) -> MigrationJobVerdict {
     let boundaries = input.commit_boundaries.as_deref().unwrap_or(&[]);
-    let verified_boundaries = boundaries.iter().filter(|item| !item.evidence.is_empty()).count();
+    let verified_boundaries = boundaries
+        .iter()
+        .filter(|item| !item.evidence.is_empty())
+        .count();
     let unverified_boundaries = boundaries.len() - verified_boundaries;
     let in_flight = is_migration_job_in_flight(&input.state);
     let cancel_disposition = derive_cancel_disposition(

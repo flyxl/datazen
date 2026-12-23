@@ -98,6 +98,36 @@ fn query_history_connection_id_filter() {
 }
 
 #[test]
+fn clear_query_history_for_scope_keeps_other_databases_and_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = HistoryDb::open(dir.path()).unwrap();
+    let mut app = sample_query_for_config("SELECT 1", "cfg-a");
+    app.database = "app".into();
+    db.add_query_history(app).unwrap();
+    let mut analytics = sample_query_for_config("SELECT 2", "cfg-a");
+    analytics.database = "analytics".into();
+    db.add_query_history(analytics).unwrap();
+    let mut peer = sample_query_for_config("SELECT 3", "cfg-b");
+    peer.database = "app".into();
+    db.add_query_history(peer).unwrap();
+
+    assert_eq!(
+        db.clear_query_history_for_scope(Some("cfg-a"), Some("app"))
+            .unwrap(),
+        1
+    );
+    let remaining = db.get_query_history(10, None, None, None).unwrap();
+    assert_eq!(remaining.len(), 2);
+    assert!(remaining
+        .iter()
+        .any(|entry| entry.connection_id == "cfg-a" && entry.database == "analytics"));
+    assert!(remaining
+        .iter()
+        .any(|entry| entry.connection_id == "cfg-b" && entry.database == "app"));
+    assert!(db.clear_query_history_for_scope(None, Some("app")).is_err());
+}
+
+#[test]
 fn query_history_dedup_scoped_by_connection_id() {
     let dir = tempfile::tempdir().unwrap();
     let db = HistoryDb::open(dir.path()).unwrap();

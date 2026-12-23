@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { CopyableError } from '../../components/ui/CopyableError';
@@ -34,6 +34,27 @@ export function InstallWappDialog({ open, onClose, onInstalled }: InstallWappDia
   const [inspecting, setInspecting] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const closeDialog = () => {
+    if (inspecting || installing) return;
+    setStep('select');
+    setPickToken(null);
+    setPackageLabel('');
+    setManifest(null);
+    setError(null);
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    if (step === 'review' && manifest) {
+      document.querySelector<HTMLButtonElement>('[data-testid="extension-install-back"]')?.focus();
+    } else if (error) {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="extension-install-browse-zip"]')
+        ?.focus();
+    }
+  }, [error, manifest, open, step]);
 
   const backToSelect = () => {
     setStep('select');
@@ -91,7 +112,7 @@ export function InstallWappDialog({ open, onClose, onInstalled }: InstallWappDia
       open={open}
       title={t('extensions.install.title')}
       description={t('extensions.install.description')}
-      onClose={onClose}
+      onClose={closeDialog}
       footer={
         step === 'review' ? (
           <>
@@ -113,7 +134,7 @@ export function InstallWappDialog({ open, onClose, onInstalled }: InstallWappDia
           </>
         ) : (
           <>
-            <Button variant="ghost" onClick={onClose} disabled={inspecting}>
+            <Button variant="ghost" onClick={closeDialog} disabled={inspecting}>
               {t('common.cancel')}
             </Button>
           </>

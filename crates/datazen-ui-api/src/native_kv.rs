@@ -32,10 +32,22 @@ pub enum KvReadKind {
         persistent: bool,
     },
     /// One standalone, names-only SCAN MATCH round, scoped to an attached DB.
-    ZipPatternPage { pattern: String, cursor: u64 },
-    MemberScan { key: String, kind: KvMemberKind, cursor: u64, pattern: String },
+    ZipPatternPage {
+        pattern: String,
+        cursor: u64,
+    },
+    MemberScan {
+        key: String,
+        kind: KvMemberKind,
+        cursor: u64,
+        pattern: String,
+    },
     /// Read-only exact UTF-8 Hash field scan, tied to one owned detail.
-    HashScan { key: String, cursor: u64, pattern: String },
+    HashScan {
+        key: String,
+        cursor: u64,
+        pattern: String,
+    },
     Folder {
         prefix: String,
         cursor: u64,
@@ -45,7 +57,9 @@ pub enum KvReadKind {
         key: String,
     },
     /// Explicit Overview key jump; returns the same Detail reply.
-    OverviewDetail { key: String },
+    OverviewDetail {
+        key: String,
+    },
     /// Connection-scoped, never dispatched to Redis.
     OverviewRecent(KvOverviewRecentOp),
     /// Browse a nonzero page of an already selected List.
@@ -60,10 +74,14 @@ pub enum KvReadKind {
     /// Read-only server slow log, requested by the owning DB pane.
     SlowLog,
     /// Read-only XINFO GROUPS for the exact selected stream.
-    StreamGroups { key: String },
+    StreamGroups {
+        key: String,
+    },
     /// A host-owned group operation for one concrete database pane incarnation.
-    PubSubGroups { pane: u64, action: KvPubSubAction },
-    OverviewBigKeys(KvOverviewBigKeysSeed),
+    PubSubGroups {
+        pane: u64,
+        action: KvPubSubAction,
+    },
     Tool(KvTool),
 }
 
@@ -83,7 +101,6 @@ pub enum KvReply {
     PubSubGroups(KvPubSubGroups),
     Console(Vec<KvConsoleResult>),
     Overview(KvOverview),
-    OverviewBigKeys(KvOverviewBigKeys),
     OverviewRecent(KvOverviewRecentReply),
     Tool(String),
 }
@@ -114,7 +131,8 @@ pub struct KvOverviewRecentEntry {
 
 impl std::fmt::Debug for KvOverviewRecentEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KvOverviewRecentEntry").finish_non_exhaustive()
+        f.debug_struct("KvOverviewRecentEntry")
+            .finish_non_exhaustive()
     }
 }
 
@@ -152,24 +170,16 @@ impl KvCreateKeyValue {
             Self::Hash { field, value } => bounded(field) && bounded(value),
             Self::List { element } => bounded(element),
             Self::Set { member } => bounded(member),
-            Self::ZSet { member, score } => bounded(member) && score.len() <= 128
-                && score.parse::<f64>().is_ok_and(f64::is_finite),
+            Self::ZSet { member, score } => {
+                bounded(member)
+                    && score.len() <= 128
+                    && score.parse::<f64>().is_ok_and(f64::is_finite)
+            }
         }
     }
 }
 
-pub const KV_OVERVIEW_BIG_KEYS_LIMIT: usize = 5;
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct KvOverviewBigKeysSeed {
-    pub keys: Vec<String>,
-}
-
-impl std::fmt::Debug for KvOverviewBigKeysSeed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KvOverviewBigKeysSeed").finish_non_exhaustive()
-    }
-}
+pub const KV_OVERVIEW_BIG_KEYS_LIMIT: usize = 3;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct KvOverviewBigKey {
@@ -177,13 +187,13 @@ pub struct KvOverviewBigKey {
     pub bytes: u64,
     pub key_type: Option<String>,
     pub ttl_ms: Option<i64>,
+    pub missing: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct KvOverviewBigKeys {
     pub db_index: u32,
-    pub requested: usize,
-    pub checked: usize,
+    pub truncated: bool,
     pub rows: Vec<KvOverviewBigKey>,
 }
 
@@ -193,11 +203,21 @@ impl std::fmt::Debug for KvOverviewBigKeys {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum KvOverviewBigKeysStatus {
+    Ready(KvOverviewBigKeys),
+    Unauthorized,
+    Failed,
+    #[default]
+    Unavailable,
+}
+
 /// Overview-only projection from the already-issued INFO reply.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KvOverview {
     pub summary: String,
     pub memory: KvOverviewMemory,
+    pub big_keys: KvOverviewBigKeysStatus,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -254,15 +274,18 @@ pub struct KvMemberPage {
 pub enum KvConsoleResult {
     Success { text: String, truncated: bool },
     ReadFailed,
+    Rejected,
 }
 
 impl std::fmt::Debug for KvConsoleResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Success { truncated, .. } => f.debug_struct("Success")
+            Self::Success { truncated, .. } => f
+                .debug_struct("Success")
                 .field("truncated", truncated)
                 .finish_non_exhaustive(),
             Self::ReadFailed => f.write_str("ReadFailed"),
+            Self::Rejected => f.write_str("Rejected"),
         }
     }
 }
@@ -296,9 +319,11 @@ impl std::fmt::Debug for KvPubSubAction {
 
 impl std::fmt::Debug for KvPubSubGroup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KvPubSubGroup").field("id", &self.id)
+        f.debug_struct("KvPubSubGroup")
+            .field("id", &self.id)
             .field("channel_count", &self.channels.len())
-            .field("pattern_count", &self.patterns.len()).finish()
+            .field("pattern_count", &self.patterns.len())
+            .finish()
     }
 }
 
@@ -494,7 +519,9 @@ pub struct KvHashPage {
 
 impl std::fmt::Debug for KvHashPage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KvHashPage").field("rows", &self.rows.len()).finish_non_exhaustive()
+        f.debug_struct("KvHashPage")
+            .field("rows", &self.rows.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -503,7 +530,10 @@ impl std::fmt::Debug for KvHashPage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvCollectionPreview {
     /// Bounded display only; partial means more rows than this preview.
-    Hash { rows: Vec<(String, String)>, partial: bool },
+    Hash {
+        rows: Vec<(String, String)>,
+        partial: bool,
+    },
     /// (zero-based index, value)
     List(Vec<(usize, String)>),
     Set(Vec<String>),
@@ -669,7 +699,10 @@ pub enum KvTool {
         key: String,
         value: String,
     },
-    CreateTypedKey { key: String, initial: KvCreateKeyValue },
+    CreateTypedKey {
+        key: String,
+        initial: KvCreateKeyValue,
+    },
     RenameKey {
         key: String,
         target: String,

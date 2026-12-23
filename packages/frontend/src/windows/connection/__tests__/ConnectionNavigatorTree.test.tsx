@@ -380,6 +380,22 @@ async function ensureDbTableVisible(
   });
 }
 
+async function ensurePgTableVisible(
+  findByText: (text: string) => Promise<HTMLElement>,
+  queryAllByText: (text: string) => HTMLElement[],
+) {
+  const schemaButton = (await findByText('public')).closest('button')!;
+  if (schemaButton.getAttribute('aria-expanded') !== 'true') fireEvent.click(schemaButton);
+  const tablesCategory = await waitFor(() => {
+    const nodes = queryAllByText('schemaTree.tables');
+    expect(nodes.length).toBeGreaterThan(0);
+    return nodes[nodes.length - 1]!;
+  });
+  const categoryButton = tablesCategory.closest('button')!;
+  if (categoryButton.getAttribute('aria-expanded') !== 'true') fireEvent.click(categoryButton);
+  await waitFor(() => expect(queryAllByText('users').length).toBeGreaterThan(0));
+}
+
 /** Activate the local SQL context on `dbName` by opening one of its tables. */
 async function activateDatabaseContext(
   findByText: (text: string) => Promise<HTMLElement>,
@@ -969,7 +985,7 @@ describe('ConnectionNavigatorTree drop database', () => {
     await triggerDropDatabase(findByText, 'db_a');
 
     await waitFor(() => {
-      expect(activeSchema()?.currentDatabase).toBe('postgres');
+      expect(activeSchema()?.currentDatabase).toBe('db_b');
       expect(mockDriverExecute).toHaveBeenCalledWith({
         dbSessionId: 'conn-1',
         command: 'drop_database',
@@ -1172,6 +1188,19 @@ describe('ConnectionNavigatorTree context menu new query', () => {
     activeConnectionsState.connections = {
       'cfg-mysql': { status: 'connected', dbSessionId: 'conn-1', connectionId: 'cfg-mysql' },
     };
+  });
+
+  it('transfers focus when opening the Navigator table export dialog', async () => {
+    const { findByText, queryAllByText } = render(<ConnectionNavigatorTree {...baseProps} />);
+    await ensureDbTableVisible(findByText, queryAllByText, 'db_a', 'users');
+
+    fireEvent.contextMenu((await findByText('users')).closest('button')!);
+
+    await waitFor(() => {
+      expect(lastMenuItems().some((item) => item.id === 'export')).toBe(true);
+    });
+    const call = vi.mocked(showWebContextMenu).mock.calls.at(-1);
+    expect(call?.[3]).toEqual({ focusTransferItemIds: ['export'] });
   });
 });
 
@@ -2766,6 +2795,14 @@ describe('ConnectionNavigatorTree multi-db tree variants', () => {
     await openMenuAndPick(dbButton, 'new-table');
     expect(createTable).toHaveBeenCalled();
 
+    const prefill = { sourceId: 'cfg-mysql', sourceDatabase: 'db_a' };
+    await openMenuAndPick(dbButton, 'data-transfer');
+    expect(openDataTransferWindowMock).toHaveBeenLastCalledWith(prefill);
+    await openMenuAndPick(dbButton, 'compare-schema');
+    expect(openSchemaDiffWindowMock).toHaveBeenLastCalledWith(prefill);
+    await openMenuAndPick(dbButton, 'compare-data');
+    expect(openDataSyncWindowMock).toHaveBeenLastCalledWith(prefill);
+
     await openMenuAndPick(dbButton, 'backup');
     expect(openBackupWindowMock).toHaveBeenCalledWith('backup', {
       connectionId: 'cfg-mysql',
@@ -2807,13 +2844,31 @@ describe('ConnectionNavigatorTree schema context menu', () => {
 
     await openMenuAndPick(schemaButton, 'view-er-diagram');
     // Same contract for schema nodes: pass the owning database explicitly.
-    expect(openErDiagram).toHaveBeenCalledWith(undefined, 'db_a');
+    expect(openErDiagram).toHaveBeenCalledWith(
+      undefined,
+      'db_a',
+      expect.objectContaining({
+        connectionId: 'cfg-pg',
+        connectionName: 'PG Conn',
+        databaseType: 'postgresql',
+        dbSessionId: 'conn-pg',
+        schema: 'public',
+      }),
+    );
 
     await openMenuAndPick(schemaButton, 'query-history');
     expect(openQueryHistory).toHaveBeenCalled();
 
     await openMenuAndPick(schemaButton, 'execute-sql-file');
     expect(openSqlFile).toHaveBeenCalled();
+
+    const prefill = { sourceId: 'cfg-pg', sourceDatabase: 'db_a', sourceSchema: 'public' };
+    await openMenuAndPick(schemaButton, 'data-transfer');
+    expect(openDataTransferWindowMock).toHaveBeenLastCalledWith(prefill);
+    await openMenuAndPick(schemaButton, 'compare-schema');
+    expect(openSchemaDiffWindowMock).toHaveBeenLastCalledWith(prefill);
+    await openMenuAndPick(schemaButton, 'compare-data');
+    expect(openDataSyncWindowMock).toHaveBeenLastCalledWith(prefill);
 
     await openMenuAndPick(schemaButton, 'new-table');
     expect(createTable).toHaveBeenCalled();
@@ -2884,6 +2939,103 @@ describe('ConnectionNavigatorTree schema context menu', () => {
         'public',
       );
       expect(mockGetTables).toHaveBeenCalledWith('conn-pg', 'db_a', null, 'cfg-pg');
+    });
+  });
+
+  it('drops a view after confirmation and removes relation panels', async () => {
+    mockRemovePanelsForRelation.mockClear();
+    confirmMock.mockClear();
+    const { findByText } = await renderPgTree({}, [
+      { name: 'users', tableType: 'table', schema: 'public' },
+      { name: 'v_report', tableType: 'view', schema: 'public' },
+    ] as TableInfo[]);
+    await findByText('public');
+    fireEvent.click((await findByText('public')).closest('button')!);
+    const viewsCategory = await waitFor(() => findByText('schemaTree.views'));
+    fireEvent.click(viewsCategory.closest('button')!);
+    mockExecuteQuery.mockClear();
+
+    await openMenuAndPick((await findByText('v_report')).closest('button')!, 'drop-view');
+
+    await waitFor(() => {
+      expect(confirmMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'schemaTree.dropView',
+          message: 'schemaTree.confirmDropView',
+          confirmLabel: 'schemaTree.dropView',
+        }),
+      );
+      expect(mockExecuteQuery).toHaveBeenCalledWith(
+        'conn-pg',
+        'DROP VIEW "public"."v_report"',
+        undefined,
+        'db_a',
+        'public',
+      );
+      expect(mockRemovePanelsForRelation).toHaveBeenCalledWith('cfg-pg', 'v_report', 'db_a');
+    });
+  });
+
+  it('does not execute or close relation panels when view deletion is cancelled', async () => {
+    confirmMock.mockResolvedValueOnce(false);
+    mockExecuteQuery.mockClear();
+    mockRemovePanelsForRelation.mockClear();
+    const { findByText } = await renderPgTree({}, [
+      { name: 'v_report', tableType: 'view', schema: 'public' },
+    ] as TableInfo[]);
+    await findByText('public');
+    fireEvent.click((await findByText('public')).closest('button')!);
+    const viewsCategory = await waitFor(() => findByText('schemaTree.views'));
+    fireEvent.click(viewsCategory.closest('button')!);
+
+    await openMenuAndPick((await findByText('v_report')).closest('button')!, 'drop-view');
+
+    expect(confirmMock).toHaveBeenCalled();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+    expect(mockRemovePanelsForRelation).not.toHaveBeenCalled();
+  });
+
+  it('keeps relation panels open and reports an error when view deletion fails', async () => {
+    const onShowMessage = vi.fn();
+    mockExecuteQuery.mockRejectedValueOnce(new Error('permission denied'));
+    mockRemovePanelsForRelation.mockClear();
+    const { findByText } = await renderPgTree({ onShowMessage }, [
+      { name: 'v_report', tableType: 'view', schema: 'public' },
+    ] as TableInfo[]);
+    await findByText('public');
+    fireEvent.click((await findByText('public')).closest('button')!);
+    const viewsCategory = await waitFor(() => findByText('schemaTree.views'));
+    fireEvent.click(viewsCategory.closest('button')!);
+
+    await openMenuAndPick((await findByText('v_report')).closest('button')!, 'drop-view');
+
+    await waitFor(() => {
+      expect(onShowMessage).toHaveBeenCalledWith('permission denied', 'error');
+    });
+    expect(mockRemovePanelsForRelation).not.toHaveBeenCalled();
+  });
+
+  it('uses materialized-view DDL for a materialized view context action', async () => {
+    confirmMock.mockClear();
+    mockExecuteQuery.mockClear();
+    const { findByText } = await renderPgTree({}, [
+      { name: 'mv_report', tableType: 'materializedView', schema: 'public' },
+    ] as TableInfo[]);
+    await findByText('public');
+    fireEvent.click((await findByText('public')).closest('button')!);
+    const viewsCategory = await waitFor(() => findByText('schemaTree.views'));
+    fireEvent.click(viewsCategory.closest('button')!);
+
+    await openMenuAndPick((await findByText('mv_report')).closest('button')!, 'drop-view');
+
+    await waitFor(() => {
+      expect(mockExecuteQuery).toHaveBeenCalledWith(
+        'conn-pg',
+        'DROP MATERIALIZED VIEW "public"."mv_report"',
+        undefined,
+        'db_a',
+        'public',
+      );
     });
   });
 
@@ -2979,6 +3131,56 @@ describe('ConnectionNavigatorTree schema context menu', () => {
         null,
       );
     });
+  });
+
+  it('truncates a PostgreSQL table after confirmation', async () => {
+    const { findByText, queryAllByText } = await renderPgTree();
+    await ensurePgTableVisible(findByText, queryAllByText);
+    mockExecuteQuery.mockClear();
+
+    await openMenuAndPick((await findByText('users')).closest('button')!, 'truncate');
+
+    expect(confirmMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'schemaTree.truncate',
+        message: 'schemaTree.confirmTruncate',
+        confirmLabel: 'schemaTree.truncate',
+      }),
+    );
+    expect(mockExecuteQuery).toHaveBeenCalledWith(
+      'conn-pg',
+      'TRUNCATE TABLE "public"."users"',
+      undefined,
+      'db_a',
+      'public',
+    );
+  });
+
+  it('does not execute table truncation when confirmation is cancelled', async () => {
+    confirmMock.mockResolvedValueOnce(false);
+    const { findByText, queryAllByText } = await renderPgTree();
+    await ensurePgTableVisible(findByText, queryAllByText);
+    mockExecuteQuery.mockClear();
+
+    await openMenuAndPick((await findByText('users')).closest('button')!, 'truncate');
+
+    expect(confirmMock).toHaveBeenCalled();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
+  it('reports a table truncation failure without removing relation panels', async () => {
+    const onShowMessage = vi.fn();
+    mockExecuteQuery.mockRejectedValueOnce(new Error('permission denied'));
+    mockRemovePanelsForRelation.mockClear();
+    const { findByText, queryAllByText } = await renderPgTree({ onShowMessage });
+    await ensurePgTableVisible(findByText, queryAllByText);
+
+    await openMenuAndPick((await findByText('users')).closest('button')!, 'truncate');
+
+    await waitFor(() => {
+      expect(onShowMessage).toHaveBeenCalledWith('permission denied', 'error');
+    });
+    expect(mockRemovePanelsForRelation).not.toHaveBeenCalled();
   });
 
   it('reports an error when dropping a table fails', async () => {
@@ -3166,6 +3368,9 @@ describe('ConnectionNavigatorTree connection context menu actions', () => {
 
     await openMenuAndPick(row, 'create-user');
     expect(viewActions.openCreateUser).toHaveBeenCalled();
+    expect(vi.mocked(showWebContextMenu).mock.calls.at(-1)?.[3]).toEqual({
+      focusTransferItemIds: ['object-filter', 'create-database', 'create-user'],
+    });
 
     await openMenuAndPick(row, 'process-list');
     expect(viewActions.openProcessList).toHaveBeenCalledWith(

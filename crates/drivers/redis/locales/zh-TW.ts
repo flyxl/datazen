@@ -296,6 +296,13 @@ const locale = {
   'redis.grp.bitmap': '位元圖',
   // 即時 MONITOR
   'redis.monitorStart': '開始監控',
+  'redis.monitor': '監控',
+  'redis.monitorBufferSize': '事件緩衝區',
+  'redis.monitorAutoScroll': '自動捲動',
+  'redis.monitorTime': '時間',
+  'redis.monitorDatabase': '資料庫',
+  'redis.monitorClient': '用戶端',
+  'redis.monitorCommand': '命令',
   'redis.monitorStop': '停止監控',
   'redis.monitorPause': '暫停',
   'redis.monitorResume': '恢復',

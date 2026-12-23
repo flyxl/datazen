@@ -101,6 +101,33 @@ describe('McpApprovalHost', () => {
     await waitFor(() => expect(cancelMock).toHaveBeenCalledWith('req-1'));
   });
 
+  it('traps Tab, cancels on Escape, and restores the opener focus', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Approval opener';
+    document.body.append(opener);
+    opener.focus();
+
+    render(<McpApprovalHost />);
+    await emit(approval());
+    await screen.findByRole('dialog');
+    const stop = screen.getByTestId('mcp-approval-host-stop');
+    const deny = screen.getByTestId('mcp-approval-host-deny');
+    const allow = screen.getByTestId('mcp-approval-host-allow-once');
+    await waitFor(() => expect(document.activeElement).toBe(deny));
+
+    stop.focus();
+    fireEvent.keyDown(stop, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(allow);
+    fireEvent.keyDown(allow, { key: 'Tab' });
+    expect(document.activeElement).toBe(stop);
+
+    fireEvent.keyDown(stop, { key: 'Escape' });
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledWith('req-1'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it('treats an expired request as timeout and disables Allow once', async () => {
     render(<McpApprovalHost />);
     await emit(approval({ expiresAt: new Date(Date.now() - 1000).toISOString() }));

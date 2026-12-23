@@ -33,6 +33,9 @@ pub(crate) async fn start_migration_run(
         cancelled: false,
         rollback_outcome: "notRequired".into(),
         error_summary: None,
+        confirmed_data_rows: Vec::new(),
+        recovery_target_digest: None,
+        transfer_recovery_scope: None,
     };
     match crate::platform::ipc::require_history_service(state) {
         Ok(service) => {

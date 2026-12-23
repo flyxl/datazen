@@ -69,8 +69,8 @@ use crate::support::value_presentation::presentation_plan::{
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
-use crate::support::value_presentation::value_presentation_rules::ValuePresentationRule;
 use crate::support::value_presentation::value_presentation_rules::validate_value_presentation_rules;
+use crate::support::value_presentation::value_presentation_rules::ValuePresentationRule;
 
 /// One renderer's stored settings: the global switch plus its options in
 /// the T02 TimestampOptions JSON shape (kept opaque here; deep validation
@@ -142,8 +142,7 @@ pub fn parse_stored_value_presentation_settings(
             // Keep plain-object entries verbatim; contents (enabled /
             // options) are interpreted at snapshot build, not here.
             if entry.is_object() {
-                if let Ok(parsed) =
-                    serde_json::from_value::<StoredRendererSettings>(entry.clone())
+                if let Ok(parsed) = serde_json::from_value::<StoredRendererSettings>(entry.clone())
                 {
                     renderers.insert(id.clone(), parsed);
                 }
@@ -162,23 +161,32 @@ pub fn parse_stored_value_presentation_settings(
         };
     }
     let rules = match object.get("rules") {
-        Some(serde_json::Value::Array(entries)) => {
-            Some(validate_value_presentation_rules(&serde_json::Value::Array(entries.clone())))
-        }
+        Some(serde_json::Value::Array(entries)) => Some(validate_value_presentation_rules(
+            &serde_json::Value::Array(entries.clone()),
+        )),
         _ => None,
     };
     let column_overrides = match object.get("columnOverrides") {
-        Some(value @ serde_json::Value::Object(_)) => {
-            Some(validate_stored_column_overrides(value))
-        }
+        Some(value @ serde_json::Value::Object(_)) => Some(validate_stored_column_overrides(value)),
         _ => None,
     };
     let extra = object
         .iter()
-        .filter(|(key, _)| !matches!(key.as_str(), "version" | "renderers" | "rules" | "columnOverrides"))
+        .filter(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "version" | "renderers" | "rules" | "columnOverrides"
+            )
+        })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    StoredValuePresentationSettings { version, renderers, rules, column_overrides, extra }
+    StoredValuePresentationSettings {
+        version,
+        renderers,
+        rules,
+        column_overrides,
+        extra,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -205,8 +213,10 @@ pub fn build_value_presentation_snapshot(
             rules: Vec::new(),
         };
     }
-    let mut configs: BTreeMap<String, crate::support::value_presentation::contracts::VersionedPresentationConfig> =
-        BTreeMap::new();
+    let mut configs: BTreeMap<
+        String,
+        crate::support::value_presentation::contracts::VersionedPresentationConfig,
+    > = BTreeMap::new();
     let mut enabled_renderer_ids: Vec<String> = Vec::new();
     for (id, entry) in &stored.renderers {
         let Some(contribution) = registry.get(id) else {
@@ -236,9 +246,10 @@ pub fn build_value_presentation_snapshot(
     // enabled (capability gate). Rules carry their own options, so the
     // global options' validity is irrelevant.
     let rules = match stored.renderers.get(TIMESTAMP_CONTRIBUTION_ID) {
-        Some(entry) if entry.enabled => {
-            validate_value_presentation_rules(&serde_json::to_value(stored.rules.clone().unwrap_or_default()).unwrap_or(serde_json::Value::Array(Vec::new())))
-        }
+        Some(entry) if entry.enabled => validate_value_presentation_rules(
+            &serde_json::to_value(stored.rules.clone().unwrap_or_default())
+                .unwrap_or(serde_json::Value::Array(Vec::new())),
+        ),
         _ => Vec::new(),
     };
     // Overrides fill in with no enabled gate: custom bypasses the switch

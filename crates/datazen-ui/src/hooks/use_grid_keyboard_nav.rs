@@ -45,9 +45,8 @@
 //! surface paints). No `data-testid` of its own.
 
 use crate::hooks::grid_keyboard_helpers::{
-    GridKeyDownEvent, GridKeyCommand, GridKeyboardContext, clamp_grid_cursor,
-    read_grid_key_intent, resolve_grid_key_command, resolve_keyboard_cursor,
-    to_grid_key_event_like,
+    clamp_grid_cursor, read_grid_key_intent, resolve_grid_key_command, resolve_keyboard_cursor,
+    to_grid_key_event_like, GridKeyCommand, GridKeyDownEvent, GridKeyboardContext,
 };
 use crate::table_data_connection_state::{CellCoord, GridSelection, GridSelectionMode};
 
@@ -114,7 +113,10 @@ pub enum GridKeyboardNavEffect {
     /// the row-number slot, `Cmd+Home` must not scroll the page).
     PreventDefaultOnly,
     /// `set-selection` + the focus-cell scroll request.
-    SetSelection { selection: GridSelection, scroll_into_view: Option<CellCoord> },
+    SetSelection {
+        selection: GridSelection,
+        scroll_into_view: Option<CellCoord>,
+    },
     /// `row-select` + the first-column scroll request (the row
     /// highlight has to stay visible: the row mode carries no cell
     /// cursor, so the scroll request is the only thing that follows
@@ -177,15 +179,22 @@ impl GridKeyboardNavHook {
         if derived.is_some() {
             self.remembered = derived.clone();
         }
-        let cursor =
-            clamp_grid_cursor(derived.or_else(|| self.remembered.clone()).as_ref(), env.row_count, env.column_order);
+        let cursor = clamp_grid_cursor(
+            derived.or_else(|| self.remembered.clone()).as_ref(),
+            env.row_count,
+            env.column_order,
+        );
         let active_coord = (env.enabled && env.selection.mode == GridSelectionMode::Cell)
             .then(|| cursor.clone())
             .flatten();
         let active_row_index = (env.enabled && env.selection.mode == GridSelectionMode::Row)
             .then(|| cursor.as_ref().map(|c| c.row_index))
             .flatten();
-        GridKeyboardNavFrame { cursor, active_coord, active_row_index }
+        GridKeyboardNavFrame {
+            cursor,
+            active_coord,
+            active_row_index,
+        }
     }
 
     /// The remembered cursor (the landing spot after `Escape`).
@@ -226,8 +235,7 @@ impl GridKeyboardNavHook {
             extend: projection.shift_key,
         };
         let intent = read_grid_key_intent(&projection, &context);
-        let mut command =
-            resolve_grid_key_command(&intent, &context, env.selection);
+        let mut command = resolve_grid_key_command(&intent, &context, env.selection);
         // `Cmd+A` is the only command that needs an action the grid may
         // not have: a grid without a select-all path has nothing to
         // select. The key is then claimed and **nothing is written** —
@@ -257,9 +265,16 @@ impl GridKeyboardNavHook {
                     .has_scroll_into_view
                     .then(|| selection.focus.clone())
                     .flatten();
-                GridKeyboardNavEffect::SetSelection { selection, scroll_into_view }
+                GridKeyboardNavEffect::SetSelection {
+                    selection,
+                    scroll_into_view,
+                }
             }
-            GridKeyCommand::RowSelect { row_index, multi, range } => {
+            GridKeyCommand::RowSelect {
+                row_index,
+                multi,
+                range,
+            } => {
                 // The row highlight has to stay visible: the row mode
                 // carries no cell cursor, so the scroll request is the
                 // only thing that follows the row (volume 10's hook
@@ -273,7 +288,12 @@ impl GridKeyboardNavHook {
                         })
                     })
                     .flatten();
-                GridKeyboardNavEffect::RowSelect { row_index, multi, range, scroll_into_view }
+                GridKeyboardNavEffect::RowSelect {
+                    row_index,
+                    multi,
+                    range,
+                    scroll_into_view,
+                }
             }
             GridKeyCommand::SelectAllRows => GridKeyboardNavEffect::ToggleSelectAll,
             GridKeyCommand::BeginEdit { coord } => GridKeyboardNavEffect::BeginEdit { coord },
@@ -309,7 +329,10 @@ mod tests {
     }
 
     fn cell_selection(row: usize, column: &str) -> GridSelection {
-        let coord = CellCoord { row_index: row, column_name: column.to_owned() };
+        let coord = CellCoord {
+            row_index: row,
+            column_name: column.to_owned(),
+        };
         GridSelection {
             anchor: Some(coord.clone()),
             focus: Some(coord),
@@ -319,7 +342,10 @@ mod tests {
     }
 
     fn key_down(key: &str) -> GridKeyDownEvent {
-        GridKeyDownEvent { key: key.to_owned(), ..Default::default() }
+        GridKeyDownEvent {
+            key: key.to_owned(),
+            ..Default::default()
+        }
     }
 
     /// The options of a grid that has every action (the test file's
@@ -329,7 +355,8 @@ mod tests {
         selection: &'a GridSelection,
         last_selected_index: Option<usize>,
     ) -> GridKeyboardNavEnv<'a> {
-        let mut env = GridKeyboardNavEnv::new(columns, 10, selection, last_selected_index, false, 20);
+        let mut env =
+            GridKeyboardNavEnv::new(columns, 10, selection, last_selected_index, false, 20);
         env.has_select_all = true;
         env.has_scroll_into_view = true;
         env
@@ -349,7 +376,10 @@ mod tests {
         cmd_a.meta_key = true;
         // `fireEvent` reports `true` when the default was prevented: the
         // missing-action branch is `ignored`, never prevented.
-        assert_eq!(hook.handle_key_down(&env, &cmd_a), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &cmd_a),
+            GridKeyboardNavEffect::Idle
+        );
     }
 
     #[test]
@@ -361,7 +391,10 @@ mod tests {
         let mut cmd_a = key_down("a");
         cmd_a.meta_key = true;
         // `fireEvent` reports `false`: the default WAS prevented.
-        assert_eq!(hook.handle_key_down(&env, &cmd_a), GridKeyboardNavEffect::ToggleSelectAll);
+        assert_eq!(
+            hook.handle_key_down(&env, &cmd_a),
+            GridKeyboardNavEffect::ToggleSelectAll
+        );
     }
 
     #[test]
@@ -393,7 +426,10 @@ mod tests {
         let mut env = full_env(&columns, &selection, None);
         env.enabled = false;
         let mut hook = GridKeyboardNavHook::new();
-        assert_eq!(hook.handle_key_down(&env, &key_down("ArrowDown")), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &key_down("ArrowDown")),
+            GridKeyboardNavEffect::Idle
+        );
         // The active projections are gone too.
         let frame = hook.frame(&env);
         assert!(frame.active_coord.is_none());
@@ -408,7 +444,10 @@ mod tests {
         let mut hook = GridKeyboardNavHook::new();
         let mut from_editor = key_down("ArrowDown");
         from_editor.target_editable = true;
-        assert_eq!(hook.handle_key_down(&env, &from_editor), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &from_editor),
+            GridKeyboardNavEffect::Idle
+        );
     }
 
     #[test]
@@ -418,15 +457,21 @@ mod tests {
         let env = full_env(&columns, &selection, None);
         let mut hook = GridKeyboardNavHook::new();
         let effect = hook.handle_key_down(&env, &key_down("ArrowDown"));
-        let GridKeyboardNavEffect::SetSelection { selection, scroll_into_view } = effect else {
+        let GridKeyboardNavEffect::SetSelection {
+            selection,
+            scroll_into_view,
+        } = effect
+        else {
             panic!("expected a selection");
         };
         assert_eq!(selection.focus.as_ref().map(|c| c.row_index), Some(4));
         assert_eq!(selection.mode, GridSelectionMode::Cell);
-        assert!(selection.extra_ranges.is_empty(), "a plain move collapses the region");
+        assert!(
+            selection.extra_ranges.is_empty(),
+            "a plain move collapses the region"
+        );
         assert_eq!(
-            scroll_into_view,
-            selection.focus,
+            scroll_into_view, selection.focus,
             "the scroll follows the focus cell"
         );
     }
@@ -439,7 +484,10 @@ mod tests {
         env.has_scroll_into_view = false;
         let mut hook = GridKeyboardNavHook::new();
         let effect = hook.handle_key_down(&env, &key_down("ArrowDown"));
-        let GridKeyboardNavEffect::SetSelection { scroll_into_view, .. } = effect else {
+        let GridKeyboardNavEffect::SetSelection {
+            scroll_into_view, ..
+        } = effect
+        else {
             panic!("expected a selection");
         };
         assert!(scroll_into_view.is_none());
@@ -451,7 +499,10 @@ mod tests {
         let selection = cell_selection(3, "name");
         let env = full_env(&columns, &selection, None);
         let mut hook = GridKeyboardNavHook::new();
-        assert_eq!(hook.handle_key_down(&env, &key_down("Tab")), GridKeyboardNavEffect::PreventDefaultOnly);
+        assert_eq!(
+            hook.handle_key_down(&env, &key_down("Tab")),
+            GridKeyboardNavEffect::PreventDefaultOnly
+        );
     }
 
     #[test]
@@ -464,14 +515,20 @@ mod tests {
             assert_eq!(
                 hook.handle_key_down(&env, &key_down(key)),
                 GridKeyboardNavEffect::BeginEdit {
-                    coord: CellCoord { row_index: 3, column_name: "name".to_owned() }
+                    coord: CellCoord {
+                        row_index: 3,
+                        column_name: "name".to_owned()
+                    }
                 }
             );
         }
         // Without a selection the key is claimed but idle.
         let none = empty_selection();
         let env = full_env(&columns, &none, None);
-        assert_eq!(hook.handle_key_down(&env, &key_down("Enter")), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &key_down("Enter")),
+            GridKeyboardNavEffect::Idle
+        );
     }
 
     #[test]
@@ -514,14 +571,22 @@ mod tests {
         let env = full_env(&columns, &none, None);
         let frame = hook.frame(&env);
         assert!(frame.active_coord.is_none());
-        assert_eq!(frame.cursor.as_ref().map(|c| c.row_index), Some(3), "still clamped-visible");
+        assert_eq!(
+            frame.cursor.as_ref().map(|c| c.row_index),
+            Some(3),
+            "still clamped-visible"
+        );
         // The next arrow re-enters AT the remembered cell — an arrow
         // never invents a move in `none` mode.
         let effect = hook.handle_key_down(&env, &key_down("ArrowDown"));
         let GridKeyboardNavEffect::SetSelection { selection, .. } = effect else {
             panic!("expected a selection");
         };
-        assert_eq!(selection.focus.as_ref().map(|c| c.row_index), Some(3), "the remembered row");
+        assert_eq!(
+            selection.focus.as_ref().map(|c| c.row_index),
+            Some(3),
+            "the remembered row"
+        );
         assert_eq!(
             selection.focus.as_ref().map(|c| c.column_name.clone()),
             Some("name".to_owned()),
@@ -537,10 +602,16 @@ mod tests {
         let mut hook = GridKeyboardNavHook::new();
         let mut composing = key_down("ArrowDown");
         composing.native_is_composing = true;
-        assert_eq!(hook.handle_key_down(&env, &composing), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &composing),
+            GridKeyboardNavEffect::Idle
+        );
         let mut legacy = key_down("process");
         legacy.native_key_code = 229;
-        assert_eq!(hook.handle_key_down(&env, &legacy), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &legacy),
+            GridKeyboardNavEffect::Idle
+        );
     }
 
     #[test]
@@ -550,7 +621,10 @@ mod tests {
         let mut env = full_env(&columns, &selection, None);
         env.editing = true;
         let mut hook = GridKeyboardNavHook::new();
-        assert_eq!(hook.handle_key_down(&env, &key_down("ArrowDown")), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &key_down("ArrowDown")),
+            GridKeyboardNavEffect::Idle
+        );
     }
 
     #[test]
@@ -562,23 +636,41 @@ mod tests {
         for key in ["c", "x", "v", "z"] {
             let mut clipboard = key_down(key);
             clipboard.meta_key = true;
-            assert_eq!(hook.handle_key_down(&env, &clipboard), GridKeyboardNavEffect::Idle);
+            assert_eq!(
+                hook.handle_key_down(&env, &clipboard),
+                GridKeyboardNavEffect::Idle
+            );
         }
         let mut alt = key_down("ArrowDown");
         alt.alt_key = true;
-        assert_eq!(hook.handle_key_down(&env, &alt), GridKeyboardNavEffect::Idle);
-        assert_eq!(hook.handle_key_down(&env, &key_down("Escape")), GridKeyboardNavEffect::Idle);
+        assert_eq!(
+            hook.handle_key_down(&env, &alt),
+            GridKeyboardNavEffect::Idle
+        );
+        assert_eq!(
+            hook.handle_key_down(&env, &key_down("Escape")),
+            GridKeyboardNavEffect::Idle
+        );
     }
 
     #[test]
     fn an_extended_move_keeps_the_selections_extras() {
         let columns = columns();
         let extra = CellRange {
-            start: CellCoord { row_index: 8, column_name: "id".to_owned() },
-            end: CellCoord { row_index: 8, column_name: "id".to_owned() },
+            start: CellCoord {
+                row_index: 8,
+                column_name: "id".to_owned(),
+            },
+            end: CellCoord {
+                row_index: 8,
+                column_name: "id".to_owned(),
+            },
         };
         let mut selection = cell_selection(3, "name");
-        selection.anchor = Some(CellCoord { row_index: 3, column_name: "id".to_owned() });
+        selection.anchor = Some(CellCoord {
+            row_index: 3,
+            column_name: "id".to_owned(),
+        });
         selection.extra_ranges = vec![extra.clone()];
         let env = full_env(&columns, &selection, None);
         let mut hook = GridKeyboardNavHook::new();
@@ -588,8 +680,19 @@ mod tests {
         let GridKeyboardNavEffect::SetSelection { selection, .. } = effect else {
             panic!("expected a selection");
         };
-        assert_eq!(selection.anchor.as_ref().map(|c| c.column_name.clone()), Some("id".to_owned()));
-        assert_eq!(selection.focus.as_ref().map(|c| c.column_name.clone()), Some("id".to_owned()), "name -> id under Shift");
-        assert_eq!(selection.extra_ranges, vec![extra], "Shift keeps the extras");
+        assert_eq!(
+            selection.anchor.as_ref().map(|c| c.column_name.clone()),
+            Some("id".to_owned())
+        );
+        assert_eq!(
+            selection.focus.as_ref().map(|c| c.column_name.clone()),
+            Some("id".to_owned()),
+            "name -> id under Shift"
+        );
+        assert_eq!(
+            selection.extra_ranges,
+            vec![extra],
+            "Shift keeps the extras"
+        );
     }
 }

@@ -43,7 +43,7 @@ const pack = {
   'migration.progress.counts': 'Lidos / convertidos / tentados / confirmados / desconhecidos',
   'migration.cancel.none': 'Nenhum cancelamento foi solicitado.',
   'migration.cancel.notStarted':
-    'O cancelamento foi solicitado antes do início da execução; nada foi gravado.',
+    'O cancelamento foi registrado, mas nenhuma fronteira confirmada foi comprovada.',
   'migration.cancel.requestedInFlight':
     'O cancelamento foi solicitado enquanto a execução estava em andamento. O ponto de parada ainda é desconhecido — verifique o veredito abaixo.',
   'migration.cancel.settledPartially':

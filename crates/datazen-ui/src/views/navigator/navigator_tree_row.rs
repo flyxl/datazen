@@ -4,13 +4,13 @@
 //! The Navigator host binds context menus and drag gestures to the rendered
 //! rows. ARIA level and visual indent remain independent during search.
 
-use rune::{icon, row, text, El, TextStyle};
+use rune::{col, icon, row, text, El, TextStyle};
 use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::icons::{
-    ICON_BRACES, ICON_HASH, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_EYE, ICON_FOLDER,
-    ICON_FOLDER_OPEN, ICON_PLUS, ICON_SHAPES, ICON_TABLE_2, ICON_X, ICON_ZAP,
+    ICON_BRACES, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_EYE, ICON_FOLDER,
+    ICON_FOLDER_OPEN, ICON_HASH, ICON_PLUS, ICON_SHAPES, ICON_TABLE_2, ICON_X, ICON_ZAP,
 };
 use crate::ui::kit::kit;
 
@@ -22,8 +22,8 @@ mod aria;
 pub use actions::{RowAction, TreeRowHostPort};
 pub use aria::{
     aria_expanded, aria_level_of, indent_of, is_decoration, is_navigator_branch, searched,
-    section_group_key, RowConnectionStatus, RowKind, RowVm, PINNED_GROUP_KEY,
-    RECENT_GROUP_KEY, TREE_TOP_LEVEL,
+    section_group_key, RowConnectionStatus, RowKind, RowVm, PINNED_GROUP_KEY, RECENT_GROUP_KEY,
+    TREE_TOP_LEVEL,
 };
 
 fn marker(key: &str) -> El {
@@ -287,8 +287,10 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                         .grow(1.0)
                         .truncate(),
                 )
-                .children(super::tree_status_dot::render_connection_status(id, *status, dark)
-                    .map(|dot| dot.key(format!("conn-status-{id}")).role("img")));
+                .children(
+                    super::tree_status_dot::render_connection_status(id, *status, dark)
+                        .map(|dot| dot.key(format!("conn-status-{id}")).role("img")),
+                );
             if let Some(reason) = match_reason {
                 el = el.child(
                     row()
@@ -673,32 +675,41 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                     .color(k.c.text_muted),
             )
         }
-        RowKind::NoConnections => tree_item("nav-tree-no-connections", vm, "", hover_fill, dark)
-            .child(
-                text(t("main.noConnections"))
-                    .font(body)
-                    .color(palette.fg_secondary)
-                    .min_w(0.0)
-                    .truncate(),
-            )
-            .child({
-                let mut button = row()
-                    .key("new-connection-button")
-                    .gap(6.0)
-                    .label(t("main.createFirst"))
-                    .focusable(true)
-                    .child(icon(&ICON_PLUS, 14.0).color(k.c.text_accent))
-                    .child(
-                        text(t("main.createFirst"))
-                            .font(k.ty.text_small)
-                            .color(k.c.text_accent),
-                    );
-                if let Some(on_action) = host.on_action.clone() {
-                    button =
-                        button.on_press(move |s: &mut S| on_action(s, RowAction::NewConnection));
-                }
-                button
-            }),
+        RowKind::NoConnections => {
+            let mut button = row()
+                .key("new-connection-button")
+                .mt(12.0)
+                .h(30.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(6.0)
+                .role("button")
+                .label(t("main.createFirst"))
+                .focusable(true)
+                .hover(palette.surface_raised)
+                .child(icon(&ICON_PLUS, 14.0).color(k.c.text_accent))
+                .child(
+                    text(t("main.createFirst"))
+                        .font(k.ty.text_small)
+                        .color(palette.fg_muted),
+                );
+            if let Some(on_action) = host.on_action.clone() {
+                button = button.on_press(move |s: &mut S| on_action(s, RowAction::NewConnection));
+            }
+            col()
+                .key("nav-tree-no-connections")
+                .w_full()
+                .px(16.0)
+                .py(48.0)
+                .items_center()
+                .child(
+                    text(t("main.noConnections"))
+                        .font(body)
+                        .color(palette.fg_muted),
+                )
+                .child(button)
+        }
     }
 }
 
@@ -708,12 +719,30 @@ fn db_name_from_segments(key: &str) -> String {
 
 fn relation_icon(category: &str, k: &Kit) -> (&'static rune::Icon, rune::Color) {
     match category {
-        "views" => (&ICON_EYE, rune::color::hex("#c084fc").unwrap_or(k.c.info.fg)),
-        "function" => (&ICON_BRACES, rune::color::hex("#fb923c").unwrap_or(k.c.warning.fg)),
-        "procedure" => (&ICON_BRACES, rune::color::hex("#34d399").unwrap_or(k.c.success.fg)),
-        "sequence" => (&ICON_HASH, rune::color::hex("#22d3ee").unwrap_or(k.c.info.fg)),
-        "trigger" => (&ICON_ZAP, rune::color::hex("#fbbf24").unwrap_or(k.c.warning.fg)),
-        "type" => (&ICON_SHAPES, rune::color::hex("#f472b6").unwrap_or(k.c.info.fg)),
+        "views" => (
+            &ICON_EYE,
+            rune::color::hex("#c084fc").unwrap_or(k.c.info.fg),
+        ),
+        "function" => (
+            &ICON_BRACES,
+            rune::color::hex("#fb923c").unwrap_or(k.c.warning.fg),
+        ),
+        "procedure" => (
+            &ICON_BRACES,
+            rune::color::hex("#34d399").unwrap_or(k.c.success.fg),
+        ),
+        "sequence" => (
+            &ICON_HASH,
+            rune::color::hex("#22d3ee").unwrap_or(k.c.info.fg),
+        ),
+        "trigger" => (
+            &ICON_ZAP,
+            rune::color::hex("#fbbf24").unwrap_or(k.c.warning.fg),
+        ),
+        "type" => (
+            &ICON_SHAPES,
+            rune::color::hex("#f472b6").unwrap_or(k.c.info.fg),
+        ),
         _ => (&ICON_TABLE_2, k.c.text_accent),
     }
 }

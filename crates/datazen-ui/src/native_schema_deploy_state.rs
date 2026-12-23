@@ -1,13 +1,16 @@
 use datazen_ui_api::{
-    AdapterJob,
     native_schema_deploy::{
         DeployRequest, DeployResult, PlanRequest, ReviewedPlan, Risk, UnifiedDeployRequest,
         UnifiedPlanRequest,
     },
+    AdapterJob,
 };
 use rune::TextEdit;
 
-use crate::{native_transfer_state::{MigrationStep, NativeTool}, state_def::AppState};
+use crate::{
+    native_transfer_state::{MigrationStep, NativeTool},
+    state_def::AppState,
+};
 
 #[derive(Default)]
 pub(crate) struct SchemaDeployForm {
@@ -71,8 +74,15 @@ impl AppState {
             return;
         }
         let profiles = &mut state.profiles;
-        profiles.name = profiles.selected.as_ref()
-            .and_then(|revision| profiles.rows.iter().find(|row| row.revision.id == revision.id))
+        profiles.name = profiles
+            .selected
+            .as_ref()
+            .and_then(|revision| {
+                profiles
+                    .rows
+                    .iter()
+                    .find(|row| row.revision.id == revision.id)
+            })
             .map_or_else(TextEdit::default, |row| TextEdit::new(row.name.clone()));
         profiles.error = None;
         profiles.focus_action = None;

@@ -22,7 +22,7 @@ native-settings-locale-entry-witness = ["native-settings-locale-render-witness"]
 [dependencies]
 swash = "0.2"
 datazen-ui-api = { workspace = true }
-datazen-er-layout = { path = "../datazen-er-layout" }
+datazen-er-layout = { workspace = true }
 datazen-sql = { workspace = true, features = ["schema"] }
 rune = { workspace = true }
 rune-kit = { workspace = true }

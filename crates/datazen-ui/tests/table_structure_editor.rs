@@ -70,7 +70,11 @@ fn vm(mode: EditorMode) -> StructureEditorVm {
 }
 
 fn scene(vm: StructureEditorVm, dark: bool) -> Probe {
-    Probe { vm, actions: Rc::new(RefCell::new(Vec::new())), dark }
+    Probe {
+        vm,
+        actions: Rc::new(RefCell::new(Vec::new())),
+        dark,
+    }
 }
 
 fn view(p: &Probe, _cx: &mut Cx<Probe>) -> El {
@@ -78,13 +82,27 @@ fn view(p: &Probe, _cx: &mut Cx<Probe>) -> El {
     let on_action: Option<StructureEditorActionFn<Probe>> =
         Some(Rc::new(move |_s, action| actions.borrow_mut().push(action)));
     let mut layer = Vec::new();
-    build(&p.vm, &on_action, p.dark, &mut layer);
+    build(
+        &p.vm,
+        &on_action,
+        Some(Rc::new(|p: &mut Probe| &mut p.vm)),
+        p.dark,
+        &mut layer,
+    );
     col().w_full().h_full().children(layer)
 }
 
 fn runtime(p: Probe, size: (f32, f32)) -> Runtime<Probe> {
     let dark = p.dark;
-    let mut rt = Runtime::new(p, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        p,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -97,11 +115,17 @@ fn element(rt: &Runtime<Probe>, key: &str) -> rune::ElementInfo {
 }
 
 fn has_key(rt: &Runtime<Probe>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn text(rt: &Runtime<Probe>, key: &str) -> String {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text).unwrap_or_default()
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.text)
+        .unwrap_or_default()
 }
 
 fn click(rt: &mut Runtime<Probe>, key: &str) {
@@ -118,12 +142,18 @@ fn titles_and_capability_validity_gates() {
     assert_eq!(create.title(), t("common.newTable"));
     assert_eq!(create.execute_label(), t("structEditor.createTable"));
     assert!(create.is_valid());
-    assert!(create.can_add_column(), "create mode uses createTable capability");
+    assert!(
+        create.can_add_column(),
+        "create mode uses createTable capability"
+    );
     assert!(create.can_add_index());
     assert!(!create.can_export(), "create mode has no export control");
 
     let alter = vm(EditorMode::Alter);
-    assert_eq!(alter.title(), format!("{} · users", t("common.editTableStructure")));
+    assert_eq!(
+        alter.title(),
+        format!("{} · users", t("common.editTableStructure"))
+    );
     assert_eq!(alter.execute_label(), t("structEditor.saveChanges"));
     assert!(alter.can_export());
 
@@ -148,13 +178,27 @@ fn shell_keys_slots_and_toolbar_actions() {
     let mut state = vm(EditorMode::Alter);
     state.show_back_button = true;
     let mut rt = runtime(scene(state, true), DESIGN);
-    for key in [ROOT_KEY, TITLE_KEY, BACK_KEY, COLUMN_TABLE_KEY, ADD_COLUMN_KEY, ADD_INDEX_KEY, EXECUTE_KEY] {
+    for key in [
+        ROOT_KEY,
+        TITLE_KEY,
+        BACK_KEY,
+        COLUMN_TABLE_KEY,
+        ADD_COLUMN_KEY,
+        ADD_INDEX_KEY,
+        EXECUTE_KEY,
+    ] {
         assert!(has_key(&rt, key), "{key} is composed");
     }
-    assert_eq!(text(&rt, TITLE_KEY), format!("{} · users", t("common.editTableStructure")));
+    assert_eq!(
+        text(&rt, TITLE_KEY),
+        format!("{} · users", t("common.editTableStructure"))
+    );
     assert!(has_key(&rt, TARGET_KEY));
     click(&mut rt, BACK_KEY);
-    assert_eq!(*rt.state.actions.borrow(), vec![StructureEditorAction::Back]);
+    assert_eq!(
+        *rt.state.actions.borrow(),
+        vec![StructureEditorAction::Back]
+    );
 
     click(&mut rt, ADD_COLUMN_KEY);
     click(&mut rt, ADD_INDEX_KEY);
@@ -163,6 +207,59 @@ fn shell_keys_slots_and_toolbar_actions() {
     assert!(actions.contains(&StructureEditorAction::AddColumn));
     assert!(actions.contains(&StructureEditorAction::AddIndex));
     assert!(actions.contains(&StructureEditorAction::Execute));
+}
+
+#[test]
+fn create_name_edits_feed_preview_and_driver_capability_gates_actions() {
+    let mut state = vm(EditorMode::Create);
+    state.table_name.clear();
+    state.table_name_edit = TextEdit::new(String::new());
+    let mut rt = runtime(scene(state, false), DESIGN);
+    let (x, y) = rt
+        .find("struct-editor-table-name")
+        .expect("table name field");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.paste("customer_notes");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.vm.table_name, "customer_notes");
+    click(&mut rt, "struct-editor-preview");
+    assert_eq!(
+        *rt.state.actions.borrow(),
+        vec![
+            StructureEditorAction::SetTableName("customer_notes".into()),
+            StructureEditorAction::Preview,
+        ]
+    );
+
+    rt.update(|state, _| state.vm.caps = Some(caps(false)));
+    rt.frame(1.0 / 60.0);
+    assert!(!element(&rt, "struct-editor-preview").focusable);
+    assert!(!element(&rt, EXECUTE_KEY).focusable);
+    click(&mut rt, "struct-editor-preview");
+    click(&mut rt, EXECUTE_KEY);
+    assert_eq!(rt.state.actions.borrow().len(), 2);
+}
+
+#[test]
+fn create_column_edits_and_constraints_feed_the_editor_draft() {
+    let mut state = vm(EditorMode::Create);
+    state.columns = vec![column("")];
+    state.columns[0].id = "draft-column".into();
+    state.caps.as_mut().unwrap().alter_primary_key = true;
+    let mut rt = runtime(scene(state, false), DESIGN);
+    click(&mut rt, "structure-column-name-draft-column");
+    rt.paste("customer_id");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.vm.columns[0].name, "customer_id");
+    assert!(rt.state.vm.can_preview());
+    click(&mut rt, "structure-column-pk-draft-column");
+    click(&mut rt, "structure-column-unique-draft-column");
+    let draft = &rt.state.vm.columns[0];
+    assert!(draft.is_primary_key && !draft.nullable && draft.is_unique);
+    click(&mut rt, "structure-column-remove-draft-column");
+    assert!(rt.state.vm.columns.is_empty());
+    assert!(!rt.state.vm.can_preview());
 }
 
 #[test]
@@ -185,12 +282,50 @@ fn unsupported_loading_error_and_plan_preview_states() {
     assert_eq!(text(&rt, "struct-editor-error-text"), "planner exploded");
 
     let mut preview = vm(EditorMode::Create);
-    preview.preview_plan = Some(StructureChangePlan { statements: Vec::new(), warnings: None });
+    preview.preview_plan = Some(StructureChangePlan {
+        statements: Vec::new(),
+        warnings: None,
+    });
     let mut rt = runtime(scene(preview, true), DESIGN);
     assert!(has_key(&rt, PLAN_KEY));
     assert!(has_key(&rt, PLAN_CLOSE_KEY));
     click(&mut rt, PLAN_CLOSE_KEY);
-    assert!(rt.state.actions.borrow().contains(&StructureEditorAction::ClosePreview));
+    assert!(rt
+        .state
+        .actions
+        .borrow()
+        .contains(&StructureEditorAction::ClosePreview));
+}
+
+#[test]
+fn narrow_editor_scrolls_to_indexes_without_moving_the_toolbar() {
+    let mut state = vm(EditorMode::Create);
+    state.columns = (0..32)
+        .map(|index| column(&format!("field_{index}")))
+        .collect();
+    let mut rt = runtime(scene(state, false), MIN);
+    let [x, y, width, height] = element(&rt, "struct-editor-drafts").rect;
+    let toolbar = element(&rt, "struct-editor-toolbar").rect;
+    assert!(element(&rt, ADD_INDEX_KEY).rect[1] >= y + height);
+
+    for _ in 0..8 {
+        rt.wheel(x + width / 2.0, y + height / 2.0, -400.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    let [_, index_y, _, index_height] = element(&rt, ADD_INDEX_KEY).rect;
+    assert!(
+        index_y >= y && index_y + index_height <= y + height,
+        "index {index_y}..{} outside {y}..{}",
+        index_y + index_height,
+        y + height
+    );
+    assert_eq!(element(&rt, "struct-editor-toolbar").rect, toolbar);
+    click(&mut rt, ADD_INDEX_KEY);
+    assert_eq!(
+        *rt.state.actions.borrow(),
+        vec![StructureEditorAction::AddIndex]
+    );
 }
 
 #[test]
@@ -199,13 +334,26 @@ fn geometry_both_sizes_both_palettes() {
         for dark in [true, false] {
             let mut state = vm(EditorMode::Alter);
             state.show_back_button = true;
-            state.preview_plan = Some(StructureChangePlan { statements: Vec::new(), warnings: None });
+            state.preview_plan = Some(StructureChangePlan {
+                statements: Vec::new(),
+                warnings: None,
+            });
             state.error = "a fairly long failure message".to_owned();
             let rt = runtime(scene(state, dark), (w, h));
             for el in rt.elements().into_iter().filter(|e| !e.exiting) {
                 let [x, y, ew, eh] = el.rect;
-                assert!(x >= -0.5 && x + ew <= w + 0.5, "{w}x{h} dark={dark}: {:?} {:?} horizontal", el.key, el.rect);
-                assert!(y >= -0.5 && y + eh <= h + 0.5, "{w}x{h} dark={dark}: {:?} {:?} vertical", el.key, el.rect);
+                assert!(
+                    x >= -0.5 && x + ew <= w + 0.5,
+                    "{w}x{h} dark={dark}: {:?} {:?} horizontal",
+                    el.key,
+                    el.rect
+                );
+                assert!(
+                    y >= -0.5 && y + eh <= h + 0.5,
+                    "{w}x{h} dark={dark}: {:?} {:?} vertical",
+                    el.key,
+                    el.rect
+                );
             }
         }
     }

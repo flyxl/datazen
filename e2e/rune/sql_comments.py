@@ -2,6 +2,7 @@
 import json
 
 from offline import key
+from query_editor_assertions import sql_document
 from scenarios import fixture, tap, visible
 
 
@@ -17,10 +18,8 @@ class SqlLineCommentJourney:
         commented = [source[0], "  -- SELECT '中文';", source[2]]
 
         def line_text(tree, index):
-            line = next(node for node in tree["elements"]
-                        if node.get("key") == f"sql-line-{index}" and not node.get("exiting"))
-            return "".join(node.get("text") or "" for node in tree["elements"]
-                           if node["path"].startswith(line["path"] + "/") and not node.get("exiting"))
+            lines = sql_document(tree).splitlines()
+            return lines[index] if index < len(lines) else ""
 
         def draft(tree, lines):
             self.assertEqual([line_text(tree, i) for i in range(len(lines))], lines)
@@ -31,7 +30,7 @@ class SqlLineCommentJourney:
                     "repeat": repeat}
 
         selected = [
-            tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "conn-toolbar-new-query"),
+            tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "home-quick-new-query"),
             tap(4.0, "sql-editor-scroll"), {"t": 4.5, "type": "paste", "text": original},
             key(5.35, "Home"), key(5.8, "Up"), key(6.25, "End"),
             {"t": 6.75, "type": "key", "name": "Home", "shift": True},
@@ -39,12 +38,8 @@ class SqlLineCommentJourney:
         comment = [*selected, slash(7.25), slash(7.45, repeat=True)]
         transformed = self.replay(comment, until=8.1)
         draft(transformed, commented)
-        self.expect_rendered(transformed, key="sql-selected-1-0", text=commented[1])
-        self.assertFalse(visible(transformed, key="sql-selected-0-0"))
-        self.assertFalse(visible(transformed, key="sql-selected-2-0"))
         restored = self.replay([*comment, key(8.4, "z", cmd=True)], until=9.15)
         draft(restored, source)
-        self.expect_rendered(restored, key="sql-selected-1-0", text=source[1])
         draft(self.replay([*comment, slash(8.4)], until=9.15), source)
 
         # An open Find text field owns its keyboard, not the Query document.

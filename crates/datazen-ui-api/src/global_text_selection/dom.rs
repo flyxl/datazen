@@ -6,14 +6,27 @@ pub const SELECTABLE_HINT_SELECTOR: &str = ".selectable, .select-text, .copyable
 
 const NATIVE_TAGS: [&str; 3] = ["input", "textarea", "select"];
 const INTERACTIVE_ROLES: [&str; 11] = [
-    "button", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "checkbox",
-    "radio", "switch", "slider", "option", "combobox",
+    "button",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "tab",
+    "checkbox",
+    "radio",
+    "switch",
+    "slider",
+    "option",
+    "combobox",
 ];
 const SELECTABLE_CLASSES: [&str; 4] = ["selectable", "select-text", "copyable", "error-message"];
 const SELECTABLE_TAGS: [&str; 2] = ["pre", "code"];
 
 pub fn tag(element: &DomElement) -> &str {
-    element.attributes.get("tag").map(String::as_str).unwrap_or("")
+    element
+        .attributes
+        .get("tag")
+        .map(String::as_str)
+        .unwrap_or("")
 }
 
 pub fn attr<'a>(element: &'a DomElement, key: &str) -> Option<&'a str> {
@@ -25,12 +38,16 @@ pub fn is_body(element: &DomElement) -> bool {
 }
 
 fn has_class(element: &DomElement, name: &str) -> bool {
-    attr(element, "class").is_some_and(|classes| classes.split_whitespace().any(|value| value == name))
+    attr(element, "class")
+        .is_some_and(|classes| classes.split_whitespace().any(|value| value == name))
 }
 
 fn matches_native_selectable(element: &DomElement) -> bool {
     NATIVE_TAGS.contains(&tag(element))
-        || matches!(attr(element, "contenteditable"), Some("true" | "plaintext-only"))
+        || matches!(
+            attr(element, "contenteditable"),
+            Some("true" | "plaintext-only")
+        )
         || has_class(element, "cm-editor")
 }
 
@@ -40,7 +57,9 @@ fn matches_interactive_control(element: &DomElement) -> bool {
 }
 
 fn matches_selectable_hint(element: &DomElement) -> bool {
-    SELECTABLE_CLASSES.iter().any(|class| has_class(element, class))
+    SELECTABLE_CLASSES
+        .iter()
+        .any(|class| has_class(element, class))
         || attr(element, "role") == Some("alert")
         || attr(element, "data-error").is_some()
         || attr(element, "data-testid").is_some_and(|value| value.contains("error"))

@@ -152,7 +152,10 @@ pub fn selection_correction(
 
 /// React 43: `mode === 'structure' || mode === 'structureAndData'`.
 pub fn structure_mode(mode: TransferMode) -> bool {
-    matches!(mode, TransferMode::Structure | TransferMode::StructureAndData)
+    matches!(
+        mode,
+        TransferMode::Structure | TransferMode::StructureAndData
+    )
 }
 
 /// React's `key={selected.sourceTable}` remount, as a seed: the host
@@ -278,7 +281,9 @@ impl<'a, S: 'static> TransferMappingStep<'a, S> {
             .w(224.0)
             .min_h(0.0)
             .gap(4.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .radius(8.0)
             .border(1.0, k.c.border_base)
             .fill(k.c.surface_base)
@@ -326,7 +331,10 @@ impl<'a, S: 'static> TransferMappingStep<'a, S> {
         // accented when selected); the target line is `truncate
         // text-[11px] text-fg-muted`.
         let name_font = if is_selected {
-            TextStyle { weight: 500.0, ..k.ty.mono }
+            TextStyle {
+                weight: 500.0,
+                ..k.ty.mono
+            }
         } else {
             k.ty.mono
         };

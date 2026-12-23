@@ -72,7 +72,9 @@ impl SqlParameterStrategy {
     /// The identity filter React's test uses as "a strategy the driver
     /// bound" — and the shape of a driver with no disambiguation to do.
     pub fn passthrough() -> Self {
-        Self { filter_occurrences: Rc::new(|_, occurrences| occurrences.to_vec()) }
+        Self {
+            filter_occurrences: Rc::new(|_, occurrences| occurrences.to_vec()),
+        }
     }
 
     /// Reference identity — what React's `toEqual` checks for function
@@ -171,7 +173,8 @@ impl SqlParameterMeta {
     /// `meta?.sqlParameterPolicy ?? meta?.sqlDialectProfile?.parameterPolicy`
     /// — the focused policy wins, the profile's is the fallback.
     fn native_policy(&self) -> Option<DeclaredParameterPolicy> {
-        self.sql_parameter_policy.or(self.sql_dialect_profile_parameter_policy)
+        self.sql_parameter_policy
+            .or(self.sql_dialect_profile_parameter_policy)
     }
 }
 

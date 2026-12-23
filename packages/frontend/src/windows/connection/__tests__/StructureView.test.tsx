@@ -75,6 +75,7 @@ describe('StructureView', () => {
         'users',
         'catalog_db',
         null,
+        undefined,
       );
     });
   });

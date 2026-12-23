@@ -8,12 +8,30 @@ use super::strategy::{
 
 /// `MYSQL_OPTIONS`.
 const MYSQL_OPTIONS: &[BackupOption] = &[
-    BackupOption { id: "no-data", label: "--no-data" },
-    BackupOption { id: "add-drop-table", label: "--add-drop-table" },
-    BackupOption { id: "single-transaction", label: "--single-transaction" },
-    BackupOption { id: "routines", label: "--routines" },
-    BackupOption { id: "triggers", label: "--triggers" },
-    BackupOption { id: "no-create-info", label: "--no-create-info" },
+    BackupOption {
+        id: "no-data",
+        label: "--no-data",
+    },
+    BackupOption {
+        id: "add-drop-table",
+        label: "--add-drop-table",
+    },
+    BackupOption {
+        id: "single-transaction",
+        label: "--single-transaction",
+    },
+    BackupOption {
+        id: "routines",
+        label: "--routines",
+    },
+    BackupOption {
+        id: "triggers",
+        label: "--triggers",
+    },
+    BackupOption {
+        id: "no-create-info",
+        label: "--no-create-info",
+    },
 ];
 
 /// `mysqlDialect.ddl.getTableDdlQuery` — DDL is the second column of
@@ -36,7 +54,9 @@ fn view_ddl_query(view_name: &str, _schema: Option<&str>) -> DdlQuery {
 /// `mysqlDialect.index.getDropIndexSql` — MySQL qualifies the drop with
 /// the table.
 fn drop_index_sql(index_name: &str, table_name: &str, quote_char: char) -> String {
-    format!("DROP INDEX {quote_char}{index_name}{quote_char} ON {quote_char}{table_name}{quote_char}")
+    format!(
+        "DROP INDEX {quote_char}{index_name}{quote_char} ON {quote_char}{table_name}{quote_char}"
+    )
 }
 
 /// `mysqlDialect.index.getCreateIndexSql` — `USING hash` only for the
@@ -66,7 +86,12 @@ fn create_index_sql(opts: &CreateIndexOptions<'_>) -> String {
             _ => format!("{q}{trimmed}{q}"),
         }
     };
-    let quoted_cols = opts.columns.iter().map(|c| format_col(c)).collect::<Vec<_>>().join(", ");
+    let quoted_cols = opts
+        .columns
+        .iter()
+        .map(|c| format_col(c))
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
         "CREATE {unique_kw}INDEX {q}{index_name}{q} ON {q}{table_name}{q}{using_kw} ({quoted_cols})",
         index_name = opts.index_name,

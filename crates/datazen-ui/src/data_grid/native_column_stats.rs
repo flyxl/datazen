@@ -21,7 +21,7 @@ pub(crate) struct GridColumnStats {
     hook: ColumnStatsHook,
 }
 
-pub(super) fn target(state: &AppState) -> Option<NativeStructureTarget> {
+pub(super) fn table_target(state: &AppState) -> Option<NativeStructureTarget> {
     if state.active != Section::Workspace
         || state.table_view != TableView::Data
         || state.er_schema.is_some()
@@ -62,6 +62,11 @@ pub(super) fn target(state: &AppState) -> Option<NativeStructureTarget> {
             table: tab.title.clone(),
         }
     };
+    Some(target)
+}
+
+pub(super) fn target(state: &AppState) -> Option<NativeStructureTarget> {
+    let target = table_target(state)?;
     state
         .desktop
         .supports_native_column_stats(&target)

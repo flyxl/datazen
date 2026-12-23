@@ -1,5 +1,5 @@
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
@@ -61,12 +61,7 @@ pub(in crate::views::native_transfer) fn preview(
     contents
 }
 
-fn file_preview(
-    mut panel: El,
-    state: &AppState,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
+fn file_preview(mut panel: El, state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let form = &state.native_transfer.sql_file;
     if form.review.is_none() {
         return panel.children(
@@ -121,7 +116,10 @@ fn file_preview(
             state,
             dark,
             layer,
-            review.tables.iter().map(|table| (table.source_table.as_str(), table.target_table.as_str())),
+            review
+                .tables
+                .iter()
+                .map(|table| (table.source_table.as_str(), table.target_table.as_str())),
             |s, _| s.run_transfer_sql_file(),
         );
     }

@@ -38,15 +38,31 @@ use kv_slot::kv_view;
 #[allow(dead_code)] // host port; consumer: the content-view host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelAction {
-    SetSubTab { panel_id: String, sub_tab: SubTabId },
+    SetSubTab {
+        panel_id: String,
+        sub_tab: SubTabId,
+    },
     ExitStructureEditing(String),
-    EditTableStructure { panel_id: String, name: String },
-    SelectTable { table: String, schema: Option<String>, database: String },
-    OpenErDiagram { focus: Option<String>, database: Option<String> },
+    EditTableStructure {
+        panel_id: String,
+        name: String,
+    },
+    SelectTable {
+        table: String,
+        schema: Option<String>,
+        database: String,
+    },
+    OpenErDiagram {
+        focus: Option<String>,
+        database: Option<String>,
+    },
     ClosePanel(String),
     Refresh,
     /// A data-bearing panel (server status / processes) produced new cache data.
-    UpdatePanelData { panel_id: String, data_key: &'static str },
+    UpdatePanelData {
+        panel_id: String,
+        data_key: &'static str,
+    },
 }
 
 #[allow(dead_code)] // host port; consumer: the content-view host (not wired).
@@ -91,18 +107,30 @@ fn sub_tab_bar<S: 'static>(
             .px(12.0)
             .label(label.clone())
             .focusable(true)
-            .fill(if active { k.c.surface_base } else { k.c.surface_weak });
+            .fill(if active {
+                k.c.surface_base
+            } else {
+                k.c.surface_weak
+            });
         if let Some(on_action) = host.on_action.clone() {
             let panel_id = panel.id.clone();
             button = button.on_press(move |s: &mut S| {
-                on_action(s, PanelAction::SetSubTab { panel_id: panel_id.clone(), sub_tab: id })
+                on_action(
+                    s,
+                    PanelAction::SetSubTab {
+                        panel_id: panel_id.clone(),
+                        sub_tab: id,
+                    },
+                )
             });
         }
-        buttons = buttons.child(button.child(
-            text(label)
-                .font(k.ty.text_small)
-                .color(if active { k.c.text_base } else { k.c.text_muted }),
-        ));
+        buttons = buttons.child(
+            button.child(text(label).font(k.ty.text_small).color(if active {
+                k.c.text_base
+            } else {
+                k.c.text_muted
+            })),
+        );
     }
     bar = bar.child(buttons);
     let context = format_context_path(
@@ -123,18 +151,12 @@ fn sub_tab_bar<S: 'static>(
 
 fn slot(key: &str, label: &str, dark: bool) -> El {
     let k = kit(dark);
-    col()
-        .key(key)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(4.0)
-        .child(
-            text(label)
-                .key(format!("{key}-label"))
-                .font(k.ty.text_small)
-                .color(k.c.text_base),
-        )
+    col().key(key).w_full().grow(1.0).min_h(0.0).gap(4.0).child(
+        text(label)
+            .key(format!("{key}-label"))
+            .font(k.ty.text_small)
+            .color(k.c.text_base),
+    )
 }
 
 /// Build the renderer. `None` means React's `return null` (no panel or an
@@ -158,22 +180,28 @@ pub fn panel_content_renderer<S: 'static>(
         return Some(kv_view(panel, dark, slot_state, &host.kv, state));
     }
 
-    let database = panel
-        .database
-        .as_deref()
-        .or(current_database)
-        .unwrap_or("");
+    let database = panel.database.as_deref().or(current_database).unwrap_or("");
     let read_only = is_read_only_driver(&panel.database_type);
 
     let body = match panel.panel_type {
         PanelType::Table => {
             let tabs = sub_tabs(read_only, &|key| t(key).to_owned());
             let mut content = col().key("panel-slot-table").w_full().grow(1.0).gap(4.0);
-            content = content.child(sub_tab_bar(panel, panel.database.as_deref().or(current_database), tabs, dark, host, state));
+            content = content.child(sub_tab_bar(
+                panel,
+                panel.database.as_deref().or(current_database),
+                tabs,
+                dark,
+                host,
+                state,
+            ));
             match panel.sub_tab {
-                SubTabId::Data => content = content.child(slot("panel-slot-data", "Table data", dark)),
+                SubTabId::Data => {
+                    content = content.child(slot("panel-slot-data", "Table data", dark))
+                }
                 SubTabId::Structure if panel.structure_editing => {
-                    content = content.child(slot("panel-slot-structure-editor", "Edit structure", dark));
+                    content =
+                        content.child(slot("panel-slot-structure-editor", "Edit structure", dark));
                 }
                 SubTabId::Structure => {
                     content = content.child(slot("panel-slot-structure", "Structure", dark));
@@ -191,9 +219,18 @@ pub fn panel_content_renderer<S: 'static>(
         PanelType::View => {
             let tabs = view_sub_tabs(&|key| t(key).to_owned());
             let mut content = col().key("panel-slot-view").w_full().grow(1.0).gap(4.0);
-            content = content.child(sub_tab_bar(panel, panel.database.as_deref().or(current_database), tabs, dark, host, state));
+            content = content.child(sub_tab_bar(
+                panel,
+                panel.database.as_deref().or(current_database),
+                tabs,
+                dark,
+                host,
+                state,
+            ));
             match panel.sub_tab {
-                SubTabId::Data => content = content.child(slot("panel-slot-data", "View data", dark)),
+                SubTabId::Data => {
+                    content = content.child(slot("panel-slot-data", "View data", dark))
+                }
                 SubTabId::Structure => {
                     content = content.child(slot("panel-slot-structure", "Structure", dark))
                 }
@@ -221,7 +258,11 @@ pub fn panel_content_renderer<S: 'static>(
                 let label = format!(
                     "{} · {}",
                     t("common.default"),
-                    panel.table_schema.as_deref().or(last_table_schema).unwrap_or("")
+                    panel
+                        .table_schema
+                        .as_deref()
+                        .or(last_table_schema)
+                        .unwrap_or("")
                 );
                 Some(slot("panel-slot-create-table", &label, dark))
             }
@@ -251,10 +292,13 @@ pub fn panel_content_renderer<S: 'static>(
                 if let Some(on_action) = host.on_action.clone() {
                     let panel_id = panel.id.clone();
                     el = el.on_press(move |s: &mut S| {
-                        on_action(s, PanelAction::UpdatePanelData {
-                            panel_id: panel_id.clone(),
-                            data_key,
-                        })
+                        on_action(
+                            s,
+                            PanelAction::UpdatePanelData {
+                                panel_id: panel_id.clone(),
+                                data_key,
+                            },
+                        )
                     });
                 }
             }
@@ -263,7 +307,13 @@ pub fn panel_content_renderer<S: 'static>(
         PanelType::DbObject => Some(slot("panel-slot-db-object", &panel.table_name, dark)),
     }?;
 
-    Some(col().key("panel-content-renderer").w_full().h_full().child(body))
+    Some(
+        col()
+            .key("panel-content-renderer")
+            .w_full()
+            .h_full()
+            .child(body),
+    )
 }
 
 // Leftover L1 (removal stage): mount the real sub-views and the KV driver view

@@ -3,11 +3,11 @@ use crate::native_schema_tables::SchemaTables;
 use crate::native_transfer_state::{EndpointState, MigrationStep, NativeTool, NativeTransferState};
 use crate::state_def::AppState;
 use datazen_ui_api::{
-    AdapterJob,
     native_migration_profiles::SchemaOptions,
     native_schema_config::{Config, MAX_BYTES, MISSING_TABLE},
     native_schema_deploy::{ObjectCatalog, SchemaEndpoints},
     native_transfer::{TransferCatalog, TransferChoice, TransferSide},
+    AdapterJob,
 };
 use rune::{FileDialogOptions, TextEdit, Tx};
 
@@ -70,7 +70,9 @@ impl SchemaConfigForm {
         epoch: u32,
         result: Result<TransferCatalog, String>,
     ) {
-        let Some(import) = &mut self.pending_import else { return };
+        let Some(import) = &mut self.pending_import else {
+            return;
+        };
         let slot = match side {
             TransferSide::Source => &mut import.source,
             TransferSide::Target => &mut import.target,
@@ -166,18 +168,42 @@ impl AppState {
         };
         let profiles = self.visible_connections();
         let engine = |id: &str| {
-            profiles.iter().find(|profile| profile.id == id).map(|profile| profile.engine.as_str())
+            profiles
+                .iter()
+                .find(|profile| profile.id == id)
+                .map(|profile| profile.engine.as_str())
         };
-        let sqlite = match (engine(&config.source_connection_id), engine(&config.target_connection_id)) {
+        let sqlite = match (
+            engine(&config.source_connection_id),
+            engine(&config.target_connection_id),
+        ) {
             (Some("sqlite"), Some("sqlite")) => true,
             (Some("postgresql"), Some("postgresql")) | (Some("mysql"), Some("mysql")) => false,
             _ => {
-                self.native_transfer.schema_config.reject(
-                    "Select two available saved connections of the same database engine.",
-                );
+                self.native_transfer
+                    .schema_config
+                    .reject("Select two available saved connections of the same database engine.");
                 return;
             }
         };
+        if sqlite
+            && [
+                (&config.source_database, &config.source_schema),
+                (&config.target_database, &config.target_schema),
+            ]
+            .into_iter()
+            .any(|(database, schema)| {
+                database
+                    .as_deref()
+                    .is_some_and(|database| database != "main")
+                    || schema.as_deref().is_some_and(|schema| schema != "main")
+            })
+        {
+            self.native_transfer
+                .schema_config
+                .reject("The saved connection scopes are unavailable.");
+            return;
+        }
         // Starting a catalog read retires the host's old deployment review. Keep
         // the previous selections until every imported selection has been verified.
         self.invalidate_schema_plan();
@@ -185,29 +211,75 @@ impl AppState {
         let source = native.source.reserve_catalog_epoch();
         let target = native.target.reserve_catalog_epoch();
         let jobs = [
-            (TransferSide::Source, source, &config.source_connection_id, &native.source),
-            (TransferSide::Target, target, &config.target_connection_id, &native.target),
-        ].map(|(side, epoch, id, previous)| {
-            let choice = TransferChoice { connection_id: id.clone(), table: None };
+            (
+                TransferSide::Source,
+                source,
+                &config.source_connection_id,
+                &config.source_database,
+                &config.source_schema,
+                &native.source,
+            ),
+            (
+                TransferSide::Target,
+                target,
+                &config.target_connection_id,
+                &config.target_database,
+                &config.target_schema,
+                &native.target,
+            ),
+        ]
+        .map(|(side, epoch, id, database, schema, previous)| {
+            let requested_scope = database.as_ref().filter(|_| !sqlite).map(|database| {
+                datazen_ui_api::native_transfer::NativeSqlScope {
+                    engine: engine(id).unwrap_or_default().to_owned(),
+                    database: database.clone(),
+                    schema: schema.clone(),
+                }
+            });
+            let choice = TransferChoice {
+                requested_scope,
+                connection_id: id.clone(),
+                table: None,
+            };
             if sqlite {
-                let expected_file = previous.catalog.as_ref()
+                let expected_file = previous
+                    .catalog
+                    .as_ref()
                     .filter(|catalog| catalog.choice.connection_id == *id)
                     .map(|catalog| catalog.identity.clone());
-                AdapterJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file }
+                AdapterJob::ReadSqliteSchemaCatalog {
+                    epoch,
+                    side,
+                    choice,
+                    expected_file,
+                }
             } else {
-                AdapterJob::ReadNativeTransfer { epoch, side, choice, allow_sql: true }
+                AdapterJob::ReadNativeTransfer {
+                    epoch,
+                    side,
+                    choice,
+                    allow_sql: true,
+                }
             }
         });
         native.schema_config.import_error = None;
         native.schema_config.pending_import = Some(Import {
             config,
-            source: ImportCatalog { epoch: source, catalog: None },
-            target: ImportCatalog { epoch: target, catalog: None },
+            source: ImportCatalog {
+                epoch: source,
+                catalog: None,
+            },
+            target: ImportCatalog {
+                epoch: target,
+                catalog: None,
+            },
             objects: None,
         });
         for job in jobs {
             if !self.desktop.begin_job(job) {
-                self.native_transfer.schema_config.reject("Could not start the schema catalog read.");
+                self.native_transfer
+                    .schema_config
+                    .reject("Could not start the schema catalog read.");
                 return;
             }
         }
@@ -215,18 +287,50 @@ impl AppState {
 
     pub(crate) fn finish_schema_config_import(&mut self) {
         let native = &mut self.native_transfer;
-        let Some(import) = &mut native.schema_config.pending_import else { return };
-        if import.objects.is_some() || import.source.catalog.is_none() || import.target.catalog.is_none() {
+        let Some(import) = &mut native.schema_config.pending_import else {
+            return;
+        };
+        if import.objects.is_some()
+            || import.source.catalog.is_none()
+            || import.target.catalog.is_none()
+        {
             return;
         }
         let mut staged = NativeTransferState::default();
         staged.source.catalog = import.source.catalog.take();
         staged.target.catalog = import.target.catalog.take();
-        let verified = matches_previous_scope(&native.source, &staged.source, &import.config.source_connection_id)
-            && matches_previous_scope(&native.target, &staged.target, &import.config.target_connection_id)
-            && !staged.schema_cross_dialect();
+        let verify_scope = |previous,
+                            incoming: &crate::native_transfer_state::EndpointState,
+                            id,
+                            database: Option<&str>,
+                            schema: Option<&str>| {
+            if let (Some(database), Some(catalog)) = (database, incoming.catalog.as_ref()) {
+                if let Some(scope) = &catalog.sql_scope {
+                    return catalog.choice.connection_id == id
+                        && !catalog.identity.is_empty()
+                        && scope.database == database
+                        && schema.is_none_or(|schema| scope.schema.as_deref() == Some(schema));
+                }
+            }
+            matches_previous_scope(previous, incoming, id)
+        };
+        let verified = verify_scope(
+            &native.source,
+            &staged.source,
+            &import.config.source_connection_id,
+            import.config.source_database.as_deref(),
+            import.config.source_schema.as_deref(),
+        ) && verify_scope(
+            &native.target,
+            &staged.target,
+            &import.config.target_connection_id,
+            import.config.target_database.as_deref(),
+            import.config.target_schema.as_deref(),
+        ) && !staged.schema_cross_dialect();
         let Some(endpoints) = staged.schema_endpoints().filter(|_| verified) else {
-            native.schema_config.reject("The saved connection scopes are no longer available.");
+            native
+                .schema_config
+                .reject("The saved connection scopes are no longer available.");
             return;
         };
         if !staged.restore_schema_tables(&import.config.tables, &import.config.target_only_tables) {
@@ -241,13 +345,21 @@ impl AppState {
             target: staged.target.catalog,
             tables: staged.schema_tables,
         });
-        if !self.desktop.begin_job(AdapterJob::ReadNativeSchemaObjects { epoch, endpoints }) {
-            self.native_transfer.schema_config.reject("Could not start the schema object catalog read.");
+        if !self
+            .desktop
+            .begin_job(AdapterJob::ReadNativeSchemaObjects { epoch, endpoints })
+        {
+            self.native_transfer
+                .schema_config
+                .reject("Could not start the schema object catalog read.");
         }
     }
 
     pub(crate) fn schema_config_waits_for_objects(&self, epoch: u64) -> bool {
-        self.native_transfer.schema_config.pending_import.as_ref()
+        self.native_transfer
+            .schema_config
+            .pending_import
+            .as_ref()
             .and_then(|import| import.objects.as_ref())
             .is_some_and(|objects| objects.epoch == epoch)
     }
@@ -257,8 +369,12 @@ impl AppState {
         result: Result<(ObjectCatalog, ObjectCatalog), String>,
     ) {
         let native = &mut self.native_transfer;
-        let Some(import) = native.schema_config.pending_import.take() else { return };
-        let Some(objects) = import.objects else { return };
+        let Some(import) = native.schema_config.pending_import.take() else {
+            return;
+        };
+        let Some(objects) = import.objects else {
+            return;
+        };
         let config = import.config;
         let installed = SchemaObjectsForm::restore_import(
             &native.schema_objects,
@@ -309,8 +425,22 @@ impl AppState {
         let (source_objects, target_objects) = native.schema_objects.selected();
         let (tables, target_only_tables) = native.schema_table_config_names();
         let options = &native.profiles.schema_options;
+        let requested_scope = endpoints
+            .source
+            .sql_scope
+            .as_ref()
+            .filter(|_| endpoints.source.explicit_scope);
+        let target_scope = endpoints
+            .target
+            .sql_scope
+            .as_ref()
+            .filter(|_| endpoints.target.explicit_scope);
         let config = Config {
             version: 2,
+            target_database: target_scope.map(|scope| scope.database.clone()),
+            target_schema: target_scope.and_then(|scope| scope.schema.clone()),
+            source_database: requested_scope.map(|scope| scope.database.clone()),
+            source_schema: requested_scope.and_then(|scope| scope.schema.clone()),
             source_connection_id: endpoints.source.connection_id.clone(),
             target_connection_id: endpoints.target.connection_id.clone(),
             tables,
@@ -421,7 +551,9 @@ fn matches_previous_scope(
     proposed.catalog.as_ref().is_some_and(|catalog| {
         catalog.choice.connection_id == connection_id
             && !catalog.identity.is_empty()
-            && previous.catalog.as_ref()
+            && previous
+                .catalog
+                .as_ref()
                 .filter(|earlier| earlier.choice.connection_id == connection_id)
                 .is_none_or(|earlier| {
                     earlier.identity == catalog.identity && earlier.sql_scope == catalog.sql_scope
@@ -433,9 +565,9 @@ fn matches_previous_scope(
 mod tests {
     use super::*;
     use datazen_ui_api::{
-        AdapterDelivery, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
         native_schema_deploy::{ObjectCatalog, SchemaObject},
         native_transfer::TransferCatalog,
+        AdapterDelivery, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
     };
     use std::{cell::RefCell, rc::Rc};
 
@@ -498,7 +630,13 @@ mod tests {
         let queued = jobs.take();
         assert_eq!(queued.len(), 2);
         for job in queued {
-            let AdapterJob::ReadSqliteSchemaCatalog { epoch, side, mut choice, expected_file } = job else {
+            let AdapterJob::ReadSqliteSchemaCatalog {
+                epoch,
+                side,
+                mut choice,
+                expected_file,
+            } = job
+            else {
                 panic!("expected approved catalog read");
             };
             assert!(choice.table.is_none() && expected_file.is_none());
@@ -511,6 +649,8 @@ mod tests {
                 epoch,
                 side,
                 result: Ok(TransferCatalog {
+                    scope_databases: Vec::new(),
+                    scope_schemas: Vec::new(),
                     choice,
                     identity: format!("{}-file", side.key()),
                     tables,
@@ -563,7 +703,13 @@ mod tests {
     fn react_config_revalidates_both_saved_scopes_and_restores_exact_picks() {
         let (state, _) = restore(true);
         let native = &state.native_transfer;
-        assert_eq!(native.schema_table_config_names(), (vec!["audit".into(), "entries".into()], vec!["archive".into()]));
+        assert_eq!(
+            native.schema_table_config_names(),
+            (
+                vec!["audit".into(), "entries".into()],
+                vec!["archive".into()]
+            )
+        );
         assert_eq!(native.schema_objects.selected().0[0].name, "entry_view");
         assert!(native.profiles.schema_options.allow_destructive);
         assert!(!native.profiles.schema_options.include_indexes);
@@ -575,18 +721,80 @@ mod tests {
     }
 
     #[test]
+    fn portable_config_requests_and_verifies_an_explicit_target_scope() {
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.desktop = Box::new(Desktop(jobs.clone()));
+        state.desktop_connections = Some(
+            ["source", "target"]
+                .into_iter()
+                .map(|id| ConnectionProfile {
+                    id: id.into(),
+                    name: id.into(),
+                    engine: "postgresql".into(),
+                    host: None,
+                })
+                .collect(),
+        );
+        state.native_transfer.tool = NativeTool::SchemaDiff;
+        state.native_transfer.step = MigrationStep::Plan;
+        state.begin_schema_config_import();
+        state.schema_config_text().text = r#"{"version":2,"sourceConnectionId":"source","targetConnectionId":"target","sourceDatabase":"source_db","sourceSchema":"audit","targetDatabase":"target_db","targetSchema":"staging"}"#.into();
+        state.apply_schema_config_import();
+        let reads = jobs.take();
+        assert_eq!(reads.len(), 2);
+        for job in reads {
+            let AdapterJob::ReadNativeTransfer {
+                epoch,
+                side,
+                choice,
+                allow_sql: true,
+            } = job
+            else {
+                panic!("expected an explicit SQL catalog read");
+            };
+            let scope = choice.requested_scope.as_ref().unwrap();
+            if side == TransferSide::Target {
+                assert_eq!(scope.database, "target_db");
+                assert_eq!(scope.schema.as_deref(), Some("staging"));
+            }
+            let mut returned_scope = scope.clone();
+            if side == TransferSide::Target {
+                returned_scope.schema = Some("public".into());
+            }
+            state.deliver_host_job(AdapterDelivery::NativeTransferRead {
+                epoch,
+                side,
+                result: Ok(TransferCatalog {
+                    scope_databases: Vec::new(),
+                    scope_schemas: Vec::new(),
+                    choice,
+                    identity: returned_scope.database.clone(),
+                    tables: Vec::new(),
+                    columns: Vec::new(),
+                    column_types: Vec::new(),
+                    primary_keys: Vec::new(),
+                    read_only: false,
+                    sql_scope: Some(returned_scope),
+                }),
+            });
+        }
+        assert!(state.native_transfer.schema_config.import_error.is_some());
+        assert!(state.native_transfer.target.catalog.is_none());
+        assert!(jobs.borrow().is_empty());
+    }
+
+    #[test]
     fn removed_config_object_does_not_leave_a_partial_deployable_selection() {
         let (state, _) = restore(false);
         let native = &state.native_transfer;
         assert!(native.selected_schema_tables().is_empty());
         assert!(!native.schema_objects.has_selection());
-        assert!(
-            native
-                .schema_config
-                .import_error
-                .as_ref()
-                .is_some_and(|error| error.contains("missing"))
-        );
+        assert!(native
+            .schema_config
+            .import_error
+            .as_ref()
+            .is_some_and(|error| error.contains("missing")));
         assert!(native.schema_config.import_open);
         assert!(!native.schema_config.importing());
         assert!(native.schema_config.text.text.contains("entry_view"));
@@ -620,12 +828,10 @@ mod tests {
         assert!(runtime.state.native_transfer.schema_config.import_open);
         press(&mut runtime, "schema-diff-import-config-dialog-cancel");
         assert!(!runtime.state.native_transfer.schema_config.import_open);
-        assert!(
-            runtime
-                .elements()
-                .iter()
-                .any(|node| { node.focused && node.key.as_deref() == Some(IMPORT_ACTION) })
-        );
+        assert!(runtime
+            .elements()
+            .iter()
+            .any(|node| { node.focused && node.key.as_deref() == Some(IMPORT_ACTION) }));
         press(&mut runtime, EXPORT_ACTION);
         let (kind, options) = runtime.file_dialog().expect("real config Save picker");
         assert_eq!(kind, rune::FileDialogKind::Save);
@@ -640,14 +846,12 @@ mod tests {
             &mut runtime,
             Some("/tmp/selected-schema-config.json"),
         );
-        let [
-            AdapterJob::SaveNativeSchemaConfig {
-                epoch,
-                endpoints,
-                config,
-                destination,
-            },
-        ]: [AdapterJob; 1] = jobs
+        let [AdapterJob::SaveNativeSchemaConfig {
+            epoch,
+            endpoints,
+            config,
+            destination,
+        }]: [AdapterJob; 1] = jobs
             .take()
             .try_into()
             .ok()

@@ -1,12 +1,11 @@
 //! Conservative scoped relation completion for a native SELECT's first FROM or JOIN.
 use datazen_ui_api::{
-    BaseTableSqlGenerator, Catalog, NativeEditorCompletionQuotePolicy, SqlCompletionKind,
-    infer_sql_completion_kind,
-    last_bare_sql_keyword_with_offset,
+    infer_sql_completion_kind, last_bare_sql_keyword_with_offset, BaseTableSqlGenerator, Catalog,
+    NativeEditorCompletionQuotePolicy, SqlCompletionKind,
 };
 
+use super::model::{starts_with_ignore_ascii_case, word_start, COMPLETION_LIMIT};
 use crate::components::sql_editor::completion::SqlCompletionDialect;
-use super::model::{COMPLETION_LIMIT, starts_with_ignore_ascii_case, word_start};
 
 pub(super) fn identifier_continuation(ch: char) -> bool {
     ch.is_alphanumeric() || matches!(ch, '_' | '.' | '$' | '"' | '`' | '[')
@@ -15,9 +14,7 @@ pub(super) fn identifier_continuation(ch: char) -> bool {
 pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usize, &str)> {
     let before = doc.get(..head)?;
     let after = doc.get(head..)?;
-    if before.len() > 8_192
-        || after.chars().next().is_some_and(identifier_continuation)
-    {
+    if before.len() > 8_192 || after.chars().next().is_some_and(identifier_continuation) {
         return None;
     }
     let start = word_start(doc, head);
@@ -26,7 +23,11 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
         if !explicit {
             return None;
         }
-    } else if !prefix.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_') {
+    } else if !prefix
+        .as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+    {
         return None;
     }
     let left = before[..start].trim_start();
@@ -39,7 +40,9 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
     // This pilot deliberately doesn't infer complex/nested scope, comments,
     // quoted text or SQL outside a single simple SELECT.
     if rest.contains([';', '\'', '"', '`', '$', '\\', '[', ']'])
-        || rest.contains("--") || rest.contains("/*") || rest.contains("*/")
+        || rest.contains("--")
+        || rest.contains("/*")
+        || rest.contains("*/")
         || (explicit && rest.contains('#'))
     {
         return None;
@@ -60,7 +63,10 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
     if tail.is_empty() || !tail.chars().all(char::is_whitespace) {
         return None;
     }
-    let end_of_keyword = left.char_indices().nth(char_offset).map_or(left.len(), |(byte, _)| byte);
+    let end_of_keyword = left
+        .char_indices()
+        .nth(char_offset)
+        .map_or(left.len(), |(byte, _)| byte);
     let before_keyword = left.get(6..end_of_keyword.checked_sub(4)?)?;
     let projection = match keyword.as_str() {
         "from" => before_keyword,
@@ -68,7 +74,8 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
         _ => return None,
     };
     if projection.trim().is_empty()
-        || projection.split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+        || projection
+            .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
             .any(|word| word.eq_ignore_ascii_case("from") || word.eq_ignore_ascii_case("join"))
     {
         return None;
@@ -81,17 +88,26 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
 fn simple_join_projection(before_join: &str) -> Option<&str> {
     fn bare(part: &str) -> bool {
         let mut chars = part.bytes();
-        chars.next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_')
+        chars
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_')
             && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == b'_')
     }
     fn join_modifier(word: &str) -> bool {
-        ["inner", "left", "right", "full", "outer", "cross", "natural"]
-            .iter().any(|part| word.eq_ignore_ascii_case(part))
+        [
+            "inner", "left", "right", "full", "outer", "cross", "natural",
+        ]
+        .iter()
+        .any(|part| word.eq_ignore_ascii_case(part))
     }
     fn alias(word: &str) -> bool {
-        bare(word) && !["as", "from", "join", "select", "where", "on", "group", "order",
-            "limit", "union", "having", "offset"]
-            .iter().any(|part| word.eq_ignore_ascii_case(part))
+        bare(word)
+            && ![
+                "as", "from", "join", "select", "where", "on", "group", "order", "limit", "union",
+                "having", "offset",
+            ]
+            .iter()
+            .any(|part| word.eq_ignore_ascii_case(part))
     }
     let mut from = None;
     let mut offset = 0;
@@ -106,13 +122,16 @@ fn simple_join_projection(before_join: &str) -> Option<&str> {
     let projection = before_join.get(..at)?;
     // A shared SELECT projection may contain function parentheses; the existing
     // outer clause parser already rejects unbalanced/nested SELECT scope.
-    if projection.split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+    if projection
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
         .any(|word| word.eq_ignore_ascii_case("select"))
     {
         return None;
     }
     let mut source: Vec<_> = before_join.get(after..)?.split_whitespace().collect();
-    while source.last().is_some_and(|word| join_modifier(word)) { source.pop(); }
+    while source.last().is_some_and(|word| join_modifier(word)) {
+        source.pop();
+    }
     let (relation, suffix) = source.split_first()?;
     let parts: Vec<_> = relation.split('.').collect();
     if parts.len() > 2 || !parts.iter().all(|part| alias(part)) {
@@ -146,7 +165,10 @@ pub(super) fn relations_with_policy(
         .schemas
         .iter()
         .flat_map(|schema| {
-            schema.tables.iter().chain(&schema.views)
+            schema
+                .tables
+                .iter()
+                .chain(&schema.views)
                 .filter(move |table| starts_with_ignore_ascii_case(table, prefix))
                 .map(|table| (schema.name.as_str(), table.as_str()))
         })
@@ -164,13 +186,15 @@ pub(super) fn relations_with_policy(
                 return [Some(qualify(&|name| quote.quote(name))), None];
             };
             let quoted = || qualify(&|name| dialect.quote_identifier(name));
-            let minimally_quoted = || qualify(&|name| {
-                if dialect.should_quote_identifier(name) {
-                    dialect.quote_identifier(name)
-                } else {
-                    name.to_owned()
-                }
-            });
+            let minimally_quoted = || {
+                qualify(&|name| {
+                    if dialect.should_quote_identifier(name) {
+                        dialect.quote_identifier(name)
+                    } else {
+                        name.to_owned()
+                    }
+                })
+            };
             match policy {
                 Always => [Some(quoted()), None],
                 Unquoted => [Some(minimally_quoted()), None],
@@ -215,7 +239,10 @@ mod tests {
             assert!(from_prefix(doc, doc.len(), false).is_none(), "{doc}");
         }
         let doc = "SELECT * FROM cus";
-        assert_eq!(from_prefix(doc, doc.len(), false), Some((doc.len() - 3, "cus")));
+        assert_eq!(
+            from_prefix(doc, doc.len(), false),
+            Some((doc.len() - 3, "cus"))
+        );
     }
 
     #[test]

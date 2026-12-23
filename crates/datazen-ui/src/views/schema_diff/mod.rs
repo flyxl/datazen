@@ -38,14 +38,14 @@ pub mod use_schema_diff_job_lifecycle;
 pub mod schema_diff_job_status_panel;
 // T372: the clipboard-feedback hook (useSchemaDiffClipboardFeedback.ts;
 // the schemaDiffTableNames.ts full port rides in its own module).
-pub mod use_schema_diff_clipboard_feedback;
 pub mod schema_diff_table_names;
+pub mod use_schema_diff_clipboard_feedback;
 // T339: the wizard's step rail (SchemaDiffWizardProgress.tsx: the
 // step type, the two step lists, the three-tone progress band) and
 // the bottom navigation bar (SchemaDiffWindowNavigation.tsx: Back +
 // the Deploy/Next branch).
-pub mod schema_diff_wizard_progress;
 pub mod schema_diff_window_navigation;
+pub mod schema_diff_wizard_progress;
 // T420: the unified (non-table) object catalogs (the six-kind walks,
 // the opt-in selection over identity keys, the lifecycle evidence).
 pub mod use_schema_diff_unified_objects;
@@ -57,11 +57,11 @@ pub mod use_schema_diff_job_restore;
 pub mod schema_diff_window_job_section;
 // T384: the wizard's endpoint state (connections, the two sides, the
 // discovery owner gates, the catalog reads, swap/validate).
-pub mod use_schema_diff_endpoints;
 /// `lib/endpointIdentity.ts` + `lib/migrationWindowPrefill.ts` +
 /// data-sync `pickDefaultSchema` + the §13 error-code table, carried
 /// for the endpoints port (T384) until their own ledger tasks land.
 pub mod schema_diff_endpoint_helpers;
+pub mod use_schema_diff_endpoints;
 // T411: the saved setups (profile save/load/delete, the v2 config
 // import/export, the endpoint-preservation rule).
 pub mod use_schema_diff_saved_setups;

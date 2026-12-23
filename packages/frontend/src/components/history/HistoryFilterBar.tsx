@@ -7,7 +7,7 @@
  * place (`GlobalQueryHistoryDialog`).
  */
 
-import { useMemo } from 'react';
+import { useMemo, type RefObject } from 'react';
 import { Search } from 'lucide-react';
 import { Select } from '../ui/Select';
 import { useI18n } from '../../hooks/useI18n';
@@ -22,6 +22,7 @@ export interface HistoryFilterBarProps {
   value: HistoryQueryState;
   onChange: (next: HistoryQueryState) => void;
   connections: { id: string; name: string }[];
+  searchInputRef?: RefObject<HTMLInputElement>;
   /** Distinct database / schema names found in the currently loaded page. */
   databases: string[];
   schemas: string[];
@@ -31,6 +32,7 @@ export function HistoryFilterBar({
   value,
   onChange,
   connections,
+  searchInputRef,
   databases,
   schemas,
 }: Readonly<HistoryFilterBarProps>) {
@@ -59,6 +61,7 @@ export function HistoryFilterBar({
       <div className="relative flex-1 min-w-[180px]">
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
         <input
+          ref={searchInputRef}
           type="text"
           placeholder={t('query.searchHistory')}
           value={value.search}

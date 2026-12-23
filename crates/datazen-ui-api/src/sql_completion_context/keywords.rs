@@ -15,12 +15,32 @@ impl SqlCompletionKind {
     }
 }
 
-const TABLE_KWS: [&str; 7] = ["from", "join", "into", "update", "table", "using", "truncate"];
+const TABLE_KWS: [&str; 7] = [
+    "from", "join", "into", "update", "table", "using", "truncate",
+];
 
 const COLUMN_KWS: [&str; 21] = [
-    "select", "where", "having", "set", "on", "and", "or", "not", "between", "like",
-    "ilike", "in", "when", "returning", "group", "order", "by", "distinct", "values",
-    "limit", "offset",
+    "select",
+    "where",
+    "having",
+    "set",
+    "on",
+    "and",
+    "or",
+    "not",
+    "between",
+    "like",
+    "ilike",
+    "in",
+    "when",
+    "returning",
+    "group",
+    "order",
+    "by",
+    "distinct",
+    "values",
+    "limit",
+    "offset",
 ];
 
 fn is_word_char(ch: char) -> bool {
@@ -242,7 +262,11 @@ pub fn is_table_context(tail: &str) -> bool {
         return true;
     }
     if matches.len() == 1 {
-        let after = segment.char_indices().nth(matches[0].1).map(|(byte, _)| byte).unwrap_or(segment.len());
+        let after = segment
+            .char_indices()
+            .nth(matches[0].1)
+            .map(|(byte, _)| byte)
+            .unwrap_or(segment.len());
         return !segment[after..].starts_with(char::is_whitespace);
     }
     false
@@ -285,7 +309,12 @@ pub fn extract_qualifier_parts(text_before_cursor: &str) -> Vec<String> {
         while i > 0 && (chars[i] == ' ' || chars[i] == '\t') {
             i -= 1;
         }
-        if i == 0 && !is_word_char(chars[i]) && chars[i] != '"' && chars[i] != '`' && chars[i] != ']' {
+        if i == 0
+            && !is_word_char(chars[i])
+            && chars[i] != '"'
+            && chars[i] != '`'
+            && chars[i] != ']'
+        {
             break;
         }
         if chars[i] == '"' || chars[i] == '`' || chars[i] == ']' {
@@ -332,7 +361,10 @@ pub fn infer_sql_completion_kind(text_before_cursor: &str) -> SqlCompletionKind 
     if !extract_qualifier_parts(text_before_cursor).is_empty() {
         return SqlCompletionKind::Any;
     }
-    let stmt_start = text_before_cursor.rfind(';').map(|index| index + 1).unwrap_or(0);
+    let stmt_start = text_before_cursor
+        .rfind(';')
+        .map(|index| index + 1)
+        .unwrap_or(0);
     let stmt = &text_before_cursor[stmt_start..];
     if in_insert_column_list(stmt) {
         return SqlCompletionKind::Column;

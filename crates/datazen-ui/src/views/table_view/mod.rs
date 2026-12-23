@@ -11,16 +11,16 @@
 //! No production host mounts this view yet; the table host will own the
 //! snapshot and apply the actions. Per-item allow annotations carry that stage.
 
-mod logic;
 pub mod draft_rows;
+mod logic;
 mod view;
 
 pub use logic::*;
 #[allow(unused_imports)] // host/test seam; consumer: the table host + tests; drop when wired.
 pub use view::build;
 
-use std::collections::BTreeMap;
 use rune_kit::SortDir;
+use std::collections::BTreeMap;
 
 /// One result column (React `ColumnSchema`).
 #[allow(dead_code)] // VM mirror; supplied by the host result feed.
@@ -50,7 +50,12 @@ impl CellValue {
             Self::Null => "NULL".to_owned(),
             Self::Text(value) | Self::Number(value) | Self::Json(value) => value.clone(),
             Self::Bool(value) => value.to_string(),
-            Self::Blob(bytes) => bytes.iter().take(8).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
+            Self::Blob(bytes) => bytes
+                .iter()
+                .take(8)
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(" "),
         }
     }
 }
@@ -145,8 +150,15 @@ pub enum TableViewAction {
     SetSort(usize),
     ToggleColumn(String),
     SetPage(usize),
-    StageCell { row: usize, column: String, value: CellValue },
-    StartEdit { row: usize, column: String },
+    StageCell {
+        row: usize,
+        column: String,
+        value: CellValue,
+    },
+    StartEdit {
+        row: usize,
+        column: String,
+    },
     CancelEdit,
     DeleteRows(Vec<usize>),
     ConfirmDelete(Vec<usize>),
@@ -157,9 +169,16 @@ pub enum TableViewAction {
     PreviewPending,
     RollbackPending,
     RestoreRow(usize),
-    OpenQuickLook { row: usize, column: String },
+    OpenQuickLook {
+        row: usize,
+        column: String,
+    },
     CloseQuickLook,
-    CommitQuickLook { row: usize, column: String, value: CellValue },
+    CommitQuickLook {
+        row: usize,
+        column: String,
+        value: CellValue,
+    },
     ShowReadOnlyTip(ReadOnlyReason),
     PreviewSql,
     ExportFiltered,

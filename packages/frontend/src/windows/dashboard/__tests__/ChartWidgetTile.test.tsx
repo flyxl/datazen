@@ -101,6 +101,51 @@ describe('ChartWidgetTile', () => {
     expect(screen.getByTestId('mock-data-table')).toBeInTheDocument();
   });
 
+  it('closes the fullscreen dialog on Escape and restores focus to the expand control', () => {
+    render(
+      <ChartWidgetTile
+        widget={widget}
+        run={okRun}
+        onEdit={vi.fn()}
+        onHistory={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const expand = screen.getByTestId('dashboard-tile-expand');
+    fireEvent.click(expand);
+    expect(screen.getByRole('dialog', { name: 'Sales Chart' })).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-tile-collapse')).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog', { name: 'Sales Chart' })).not.toBeInTheDocument();
+    expect(expand).toHaveFocus();
+  });
+
+  it('closes fullscreen when a run ends in error and restores focus to refresh', () => {
+    const props = {
+      widget,
+      run: okRun,
+      onEdit: vi.fn(),
+      onHistory: vi.fn(),
+      onRefresh: vi.fn(),
+    };
+    const view = render(<ChartWidgetTile {...props} />);
+
+    fireEvent.click(screen.getByTestId('dashboard-tile-expand'));
+    expect(screen.getByRole('dialog', { name: 'Sales Chart' })).toBeInTheDocument();
+
+    view.rerender(
+      <ChartWidgetTile {...props} run={{ ...okRun, status: 'error', error: 'Query failed' }} />,
+    );
+
+    expect(screen.queryByRole('dialog', { name: 'Sales Chart' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-tile-expand')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-tile-refresh')).toHaveFocus();
+    expect(screen.getByText('Query failed')).toBeInTheDocument();
+  });
+
   it('fires edit, history, and refresh callbacks', () => {
     const onEdit = vi.fn();
     const onHistory = vi.fn();
@@ -123,6 +168,42 @@ describe('ChartWidgetTile', () => {
     expect(onEdit).toHaveBeenCalledTimes(1);
     expect(onHistory).toHaveBeenCalledTimes(1);
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes pointer drag, keyboard ordering, and resize callbacks', () => {
+    const onMoveUp = vi.fn();
+    const onMoveDown = vi.fn();
+    const onResize = vi.fn();
+    render(
+      <ChartWidgetTile
+        widget={widget}
+        run={okRun}
+        onEdit={vi.fn()}
+        onHistory={vi.fn()}
+        onRefresh={vi.fn()}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        onResize={onResize}
+      />,
+    );
+
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '' };
+    fireEvent.dragStart(screen.getByTestId('dashboard-tile-drag-handle'), { dataTransfer });
+    expect(dataTransfer.setData).toHaveBeenCalledWith(
+      'application/x-datazen-dashboard-widget',
+      'w1',
+    );
+    fireEvent.click(screen.getByTestId('dashboard-tile-move-up'));
+    fireEvent.click(screen.getByTestId('dashboard-tile-move-down'));
+    expect(onMoveUp).toHaveBeenCalledTimes(1);
+    expect(onMoveDown).toHaveBeenCalledTimes(1);
+
+    const resize = screen.getByTestId('dashboard-tile-resize');
+    fireEvent.pointerDown(resize, { pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(resize, { pointerId: 1, clientX: 90, clientY: 90 });
+    expect(onResize).toHaveBeenCalledWith(2, 1);
+    fireEvent.keyDown(resize, { key: 'ArrowLeft' });
+    expect(onResize).toHaveBeenLastCalledWith(-2, 0);
   });
 
   it('shows error state when run failed', () => {

@@ -38,8 +38,8 @@ use crate::i18n::t;
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::data_sync::client_sql_preview::OpFilter;
-use crate::views::data_sync::data_sync_compare_step::{DataSyncTableSelection, SyncState};
 use crate::views::data_sync::data_sync_compare_step::DataSyncTableResult;
+use crate::views::data_sync::data_sync_compare_step::{DataSyncTableSelection, SyncState};
 use crate::views::data_sync::sql_preview::{SqlPreview, SqlPreviewVm};
 
 /// React `DataSyncSelectedRow` (`backend-client/types/dataSync.ts:271`):

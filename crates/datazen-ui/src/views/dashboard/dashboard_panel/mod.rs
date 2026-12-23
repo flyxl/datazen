@@ -542,10 +542,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
 
     /// The rename field's `on_edit` projection (the host hands the field its
     /// `TextEdit` accessor, the T018 convention).
-    pub fn rename_edit(
-        mut self,
-        f: impl FnOnce(TextField<'a>) -> TextField<'a> + 'static,
-    ) -> Self {
+    pub fn rename_edit(mut self, f: impl FnOnce(TextField<'a>) -> TextField<'a> + 'static) -> Self {
         self.rename_edit = Some(Box::new(f));
         self
     }
@@ -645,9 +642,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
         // React's early returns, in order (the locale gate is elided — the
         // T018 ruling).
         if state.bootstrapping
-            || (state.list_loading
-                && state.active_dashboard_id.is_empty()
-                && state.list.is_empty())
+            || (state.list_loading && state.active_dashboard_id.is_empty() && state.list.is_empty())
         {
             return self.panel_root().child(self.bootstrapping_block(dark));
         }
@@ -783,7 +778,9 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false }) // overflow-auto
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }) // overflow-auto
             .px(MAIN_PAD) // p-4
             .py(MAIN_PAD);
         if state.loading && state.current.is_none() && !state.active_dashboard_id.is_empty() {
@@ -925,7 +922,12 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
     }
 
     fn add_widget_card(&self, k: &Kit) -> El {
-        add_widget_control(k, GRID_MIN_COL, self.state.loading, self.on_add_widget.clone())
+        add_widget_control(
+            k,
+            GRID_MIN_COL,
+            self.state.loading,
+            self.on_add_widget.clone(),
+        )
     }
 
     /// The T175 drawer mount (lines 699–707): the panel's history widget
@@ -965,7 +967,12 @@ pub fn monitor_toggle_glyph(paused: bool) -> &'static rune::Icon {
 }
 
 /// React DashboardPanel add card, shared with the production singleton grid.
-pub(in crate::views) fn add_widget_control<S: 'static>(k: &Kit, width: f32, disabled: bool, activate: Option<Rc<dyn Fn(&mut S)>>) -> El {
+pub(in crate::views) fn add_widget_control<S: 'static>(
+    k: &Kit,
+    width: f32,
+    disabled: bool,
+    activate: Option<Rc<dyn Fn(&mut S)>>,
+) -> El {
     let mut card = col()
         .key("dashboard-add-widget")
         .w(width) // the grid stretch (the 1fr simplification)

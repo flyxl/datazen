@@ -148,7 +148,9 @@ fn running_close_dialog(
         .build(kit(dark))
         .key("confirm-dialog-cancel");
     let cancel_btn = crate::ui::dialog::focused_enter(
-        cancel_btn.on_press_tx(cancel.clone()), "confirm-dialog-cancel".into(), cancel.clone(),
+        cancel_btn.on_press_tx(cancel.clone()),
+        "confirm-dialog-cancel".into(),
+        cancel.clone(),
     );
 
     let title = t(if window {
@@ -276,7 +278,11 @@ fn badge_pill(label: &str, k: &Kit) -> El {
 fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
     let k = kit(dark);
     let (shown, truncated) = truncate_code_preview(sql);
-    let visible = if copied { "✓" } else { t("query.editor.executionConfirm.copySql") };
+    let visible = if copied {
+        "✓"
+    } else {
+        t("query.editor.executionConfirm.copySql")
+    };
 
     let mut header = row()
         .key("running-close-dialog-code-head")
@@ -343,7 +349,9 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
                 .key("running-close-dialog-code-pre")
                 .w_full()
                 .max_h(160.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .px(12.0)
                 .py(12.0)
                 .child(

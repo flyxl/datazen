@@ -56,7 +56,10 @@ fn occ(
 fn the_syntax_and_kind_wire_literals_are_pinned() {
     assert_eq!(SqlParamSyntax::Colon.as_str(), "colon");
     assert_eq!(SqlParamSyntax::At.as_str(), "at");
-    assert_eq!(SqlParamSyntax::DollarPositional.as_str(), "dollar-positional");
+    assert_eq!(
+        SqlParamSyntax::DollarPositional.as_str(),
+        "dollar-positional"
+    );
     assert_eq!(SqlParamSyntax::DollarNamed.as_str(), "dollar-named");
     assert_eq!(SqlParamSyntax::Question.as_str(), "question");
     assert_eq!(SqlParamSyntax::Template.as_str(), "template");
@@ -90,7 +93,15 @@ fn colon_and_dollar_placeholders_keep_exact_spans() {
     assert_eq!(
         parse_sql_param_occurrences(sql, None),
         vec![
-            occ(27, 31, "named:uid", ":uid", SqlParamSyntax::Colon, "uid", None),
+            occ(
+                27,
+                31,
+                "named:uid",
+                ":uid",
+                SqlParamSyntax::Colon,
+                "uid",
+                None
+            ),
             occ(
                 40,
                 42,
@@ -175,10 +186,7 @@ fn five_syntax_families_share_named_ids_and_positional_ordinals() {
         param_fingerprint(&parse_sql_params(sql, None)),
         "named:col,question:1,dollar:1"
     );
-    assert_eq!(
-        param_fingerprint(&[]),
-        ""
-    );
+    assert_eq!(param_fingerprint(&[]), "");
 }
 
 #[test]
@@ -201,7 +209,15 @@ fn all_five_syntaxes_with_explicit_policy_keep_their_own_occurrences() {
     assert_eq!(
         parse_sql_param_occurrences(sql, Some(&policy)),
         vec![
-            occ(7, 12, "named:name", "@name", SqlParamSyntax::At, "name", None),
+            occ(
+                7,
+                12,
+                "named:name",
+                "@name",
+                SqlParamSyntax::At,
+                "name",
+                None
+            ),
             occ(
                 14,
                 21,
@@ -211,7 +227,15 @@ fn all_five_syntaxes_with_explicit_policy_keep_their_own_occurrences() {
                 "name",
                 None
             ),
-            occ(23, 24, "question:1", "?", SqlParamSyntax::Question, "1", Some(1)),
+            occ(
+                23,
+                24,
+                "question:1",
+                "?",
+                SqlParamSyntax::Question,
+                "1",
+                Some(1)
+            ),
             occ(
                 26,
                 28,
@@ -263,8 +287,24 @@ fn question_ordinals_are_consecutive_and_disableable() {
     assert_eq!(
         parse_sql_param_occurrences("SELECT ? , ?", None),
         vec![
-            occ(7, 8, "question:1", "?", SqlParamSyntax::Question, "1", Some(1)),
-            occ(11, 12, "question:2", "?", SqlParamSyntax::Question, "2", Some(2)),
+            occ(
+                7,
+                8,
+                "question:1",
+                "?",
+                SqlParamSyntax::Question,
+                "1",
+                Some(1)
+            ),
+            occ(
+                11,
+                12,
+                "question:2",
+                "?",
+                SqlParamSyntax::Question,
+                "2",
+                Some(2)
+            ),
         ]
     );
     assert_eq!(
@@ -345,8 +385,14 @@ fn coerce_param_value_covers_numbers_bools_and_null() {
     assert_eq!(coerce_param_value(&s("O'Brien")), s("O'Brien"));
     assert_eq!(coerce_param_value(&s("  hi  ")), s("  hi  "));
     assert_eq!(coerce_param_value(&ParamValue::Null), ParamValue::Null);
-    assert_eq!(coerce_param_value(&ParamValue::Bool(true)), ParamValue::Bool(true));
-    assert_eq!(coerce_param_value(&ParamValue::Number(7.0)), ParamValue::Number(7.0));
+    assert_eq!(
+        coerce_param_value(&ParamValue::Bool(true)),
+        ParamValue::Bool(true)
+    );
+    assert_eq!(
+        coerce_param_value(&ParamValue::Number(7.0)),
+        ParamValue::Number(7.0)
+    );
     assert_eq!(coerce_param_value(&s("1e3")), s("1e3"));
     assert_eq!(coerce_param_value(&s("1.")), s("1."));
     assert_eq!(coerce_param_value(&s("+1")), s("+1"));
@@ -354,11 +400,17 @@ fn coerce_param_value_covers_numbers_bools_and_null() {
 
 #[test]
 fn params_to_payload_falls_back_from_stable_id_to_name() {
-    let params = vec![named("id", SqlParamSyntax::Colon), named("flag", SqlParamSyntax::Colon)];
+    let params = vec![
+        named("id", SqlParamSyntax::Colon),
+        named("flag", SqlParamSyntax::Colon),
+    ];
     let raw = vals(&[("named:id", s("7")), ("flag", s("false"))]);
     assert_eq!(
         params_to_payload(&params, &raw),
-        vals(&[("id", ParamValue::Number(7.0)), ("flag", ParamValue::Bool(false))])
+        vals(&[
+            ("id", ParamValue::Number(7.0)),
+            ("flag", ParamValue::Bool(false))
+        ])
     );
     let missing = positional("x", "dollar:1", SqlParamSyntax::DollarPositional, None);
     assert_eq!(
@@ -372,7 +424,10 @@ fn bind_payload_v2_uses_stable_ids_and_keeps_occurrence_spans() {
     let sql = "SELECT :id";
     let payload = build_bind_payload_v2(sql, &vals(&[("named:id", s("42"))]), None);
     assert_eq!(payload.version, 2);
-    assert_eq!(payload.values, vals(&[("named:id", ParamValue::Number(42.0))]));
+    assert_eq!(
+        payload.values,
+        vals(&[("named:id", ParamValue::Number(42.0))])
+    );
     assert_eq!(
         payload.occurrences,
         vec![SqlParamOccurrenceV2 {
@@ -392,7 +447,12 @@ fn get_param_label_returns_original_syntax() {
     assert_eq!(get_param_label(&named("x", SqlParamSyntax::Colon)), ":x");
     assert_eq!(get_param_label(&named("x", SqlParamSyntax::At)), "@x");
     assert_eq!(
-        get_param_label(&positional("1", "dollar:1", SqlParamSyntax::DollarPositional, None)),
+        get_param_label(&positional(
+            "1",
+            "dollar:1",
+            SqlParamSyntax::DollarPositional,
+            None
+        )),
         "$1"
     );
     assert_eq!(
@@ -400,10 +460,18 @@ fn get_param_label_returns_original_syntax() {
         "$x"
     );
     assert_eq!(
-        get_param_label(&positional("1", "question:1", SqlParamSyntax::Question, Some(1))),
+        get_param_label(&positional(
+            "1",
+            "question:1",
+            SqlParamSyntax::Question,
+            Some(1)
+        )),
         "?"
     );
-    assert_eq!(get_param_label(&named("x", SqlParamSyntax::Template)), "${x}");
+    assert_eq!(
+        get_param_label(&named("x", SqlParamSyntax::Template)),
+        "${x}"
+    );
 }
 
 #[test]
@@ -488,7 +556,10 @@ fn crate_root_reexports_the_bind_param_surface() {
     resolves::<crate::SqlParamDialectPolicy>();
     resolves::<crate::SqlParamStableId>();
     resolves::<crate::SqlParamFilter>();
-    assert_eq!(crate::get_param_label(&named("x", SqlParamSyntax::Colon)), ":x");
+    assert_eq!(
+        crate::get_param_label(&named("x", SqlParamSyntax::Colon)),
+        ":x"
+    );
     assert_eq!(crate::param_fingerprint(&[]), "");
     assert!(crate::is_sensitive_param_name("token"));
     assert_eq!(crate::DEFAULT_ENABLE_DOLLAR_NAMED, false);

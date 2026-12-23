@@ -8,9 +8,25 @@ use crate::i18n::t;
 /// React `SHARED_FILTER_OPERATORS` (existing set plus the newer operators).
 #[allow(dead_code)] // pure table; consumed by the operator resolver and tests.
 pub const SHARED_OPERATORS: &[&str] = &[
-    "eq", "ne", "gt", "lt", "gte", "lte", "like", "in", "isNull", "isNotNull",
-    "notIn", "between", "notBetween", "contains", "notContains", "startsWith", "endsWith",
-    "isEmpty", "isNotEmpty",
+    "eq",
+    "ne",
+    "gt",
+    "lt",
+    "gte",
+    "lte",
+    "like",
+    "in",
+    "isNull",
+    "isNotNull",
+    "notIn",
+    "between",
+    "notBetween",
+    "contains",
+    "notContains",
+    "startsWith",
+    "endsWith",
+    "isEmpty",
+    "isNotEmpty",
 ];
 
 /// React `supportedOperatorsForMeta`: no declaration means the shared set.
@@ -34,8 +50,13 @@ pub fn displayed_columns(
     if visible.is_none() && order.is_none() {
         return names;
     }
-    let visible_set: Vec<String> = visible.map(|list| list.to_vec()).unwrap_or_else(|| names.clone());
-    let schema_order: Vec<String> = names.into_iter().filter(|name| visible_set.contains(name)).collect();
+    let visible_set: Vec<String> = visible
+        .map(|list| list.to_vec())
+        .unwrap_or_else(|| names.clone());
+    let schema_order: Vec<String> = names
+        .into_iter()
+        .filter(|name| visible_set.contains(name))
+        .collect();
     let Some(order) = order else {
         return schema_order;
     };
@@ -93,7 +114,10 @@ pub fn read_only_message_key(reason: ReadOnlyReason) -> &'static str {
 #[allow(dead_code)] // pure gate; consumed by the editor and tests.
 pub fn edit_refusal(vm: &TableViewVm, row: usize) -> Option<ReadOnlyReason> {
     if vm.read_only {
-        return Some(vm.read_only_reason.unwrap_or(ReadOnlyReason::ConnectionReadOnly));
+        return Some(
+            vm.read_only_reason
+                .unwrap_or(ReadOnlyReason::ConnectionReadOnly),
+        );
     }
     if vm.read_only_reason == Some(ReadOnlyReason::View) {
         return Some(ReadOnlyReason::View);
@@ -186,7 +210,10 @@ pub enum NoticeEvent {
 }
 
 #[allow(dead_code)] // pure reducer; consumed by the host and tests.
-pub fn reduce_notice(_current: Option<&str>, event: NoticeEvent) -> (Option<String>, Option<usize>) {
+pub fn reduce_notice(
+    _current: Option<&str>,
+    event: NoticeEvent,
+) -> (Option<String>, Option<usize>) {
     match event {
         NoticeEvent::CommitNotLocated => (
             Some(t("tableData.insertReturningUnavailable").to_owned()),

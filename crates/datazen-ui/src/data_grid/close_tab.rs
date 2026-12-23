@@ -21,7 +21,8 @@ pub(super) fn current(state: &AppState) -> Option<Lease> {
 }
 
 pub(super) fn focus_from_cell(state: &mut AppState, lease: Lease, row: u32, raw: u32, tx: &mut Tx) {
-    if current(state) == Some(lease) && state.grid.has_loaded_cell(row, raw)
+    if current(state) == Some(lease)
+        && state.grid.has_loaded_cell(row, raw)
         && state.grid.displayed_index(raw).is_some()
     {
         state.grid.close_focus = Some(lease);
@@ -94,7 +95,12 @@ mod tests {
             Ok(vec![])
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             panic!("fallback must not be used")
         }
@@ -111,11 +117,16 @@ mod tests {
         state.desktop = Box::new(QueuedRead);
         state.desktop_connection = Some("fixture".into());
         state.navigator_value_search_session_generation = Some(7);
-        state.desktop_catalog = Some(Catalog { databases: vec![DatabaseNode {
-            name: "db".into(), schemas: vec![SchemaNode {
-                name: "schema".into(), tables: vec!["a".into(), "b".into()], views: vec![],
+        state.desktop_catalog = Some(Catalog {
+            databases: vec![DatabaseNode {
+                name: "db".into(),
+                schemas: vec![SchemaNode {
+                    name: "schema".into(),
+                    tables: vec!["a".into(), "b".into()],
+                    views: vec![],
+                }],
             }],
-        }] });
+        });
         state.tabs.open(TabKind::Table, "a").unwrap();
         state.active = Section::Workspace;
         state.table_view = TableView::Data;
@@ -125,9 +136,16 @@ mod tests {
         state.deliver_host_job(AdapterDelivery::TablePage {
             generation: state.read_generation,
             page: Ok(TablePage {
-                table: "a".into(), columns: vec!["name".into()], rows,
-                page: 0, page_size, total_rows, sort: None, filter: None,
-                primary_key: vec![], read_only: read_only.map(str::to_owned),
+                table: "a".into(),
+                columns: vec!["name".into()],
+                rows,
+                page: 0,
+                page_size,
+                total_rows,
+                sort: None,
+                filter: None,
+                primary_key: vec![],
+                read_only: read_only.map(str::to_owned),
             }),
         });
         state
@@ -164,7 +182,12 @@ mod tests {
             let lease = current(&state).unwrap();
             let focus_key = super::super::view::empty_table_close_focus_key(&state).unwrap();
             assert_eq!(target(&state, Some(focus_key.as_str())), Some(lease.0));
-            for focus in [None, Some("data-grid-scroll"), Some("data-grid-empty-close-focus"), Some("filter-input")] {
+            for focus in [
+                None,
+                Some("data-grid-scroll"),
+                Some("data-grid-empty-close-focus"),
+                Some("filter-input"),
+            ] {
                 assert_eq!(target(&state, focus), None);
             }
             state.filter_editor.text = "unfinished filter".into();
@@ -200,8 +223,14 @@ mod tests {
 
         // The fallback store can retain a draft after the grid resets/reloads.
         state.workspace.connect("local").unwrap();
-        let page = state.workspace.open_table("customers", 0, 25, None, None).unwrap();
-        state.workspace.stage_cell(0, "name", page.rows[0][1].clone()).unwrap();
+        let page = state
+            .workspace
+            .open_table("customers", 0, 25, None, None)
+            .unwrap();
+        state
+            .workspace
+            .stage_cell(0, "name", page.rows[0][1].clone())
+            .unwrap();
         assert_eq!(state.grid.dirty_cells(), 0);
         assert_eq!(target(&state, focus), None);
         state.workspace.rollback_staged();
@@ -222,7 +251,12 @@ mod tests {
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
         state.grid.close_focus = Some(lease);
         assert_eq!(target(&state, Some("data-grid-scroll")), Some(lease.0));
-        for focus in [None, Some("filter-input"), Some("detail-panel-value"), Some("result-data-grid-scroll")] {
+        for focus in [
+            None,
+            Some("filter-input"),
+            Some("detail-panel-value"),
+            Some("result-data-grid-scroll"),
+        ] {
             assert_eq!(target(&state, focus), None);
         }
         state.navigator_value_search_session_generation = Some(8);

@@ -22,12 +22,13 @@ export async function runEditorExplain(
   );
   const receipt = await controller.execute({
     command: 'explain',
-    // F7: same envelope targeting rule as `query` (see runEditorQuery).
+    // Explain is session-bound: the pane registry already opened this
+    // controller for the selected database/schema above. Unlike `query`, the
+    // standard explain command has no target-aware driver method, so keep the
+    // target out of its driver input and send only the SQL payload.
     input: {
       sql,
       ...(params && Object.keys(params).length > 0 ? { params } : {}),
-      ...(database ? { database } : {}),
-      ...(schema ? { schema } : {}),
     },
   });
   const projection = new ExecutionProjection(

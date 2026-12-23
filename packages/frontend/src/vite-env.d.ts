@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly TAURI_ENV_FAMILY?: string;
   readonly TAURI_ENV_PLATFORM_VERSION?: string;
   readonly TAURI_ENV_DEBUG?: string;
+  /** Opt-in in-memory updater resolver used only by the R73 WebDriver build. */
+  readonly VITE_E2E_UPDATER_FIXTURE?: string;
 }
 
 interface ImportMeta {

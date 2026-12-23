@@ -34,7 +34,10 @@ pub fn normalize_refresh_policy(refresh: &RefreshPolicyVm) -> RefreshPolicyVm {
                 refresh.refresh_sec.unwrap_or(MIN_REFRESH_SEC),
             )),
         },
-        mode => RefreshPolicyVm { mode, refresh_sec: None },
+        mode => RefreshPolicyVm {
+            mode,
+            refresh_sec: None,
+        },
     }
 }
 
@@ -42,7 +45,9 @@ pub fn normalize_refresh_policy(refresh: &RefreshPolicyVm) -> RefreshPolicyVm {
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn should_warn_refresh_sec(refresh: &RefreshPolicyVm) -> bool {
     matches!(refresh.mode, RefreshModeVm::Interval)
-        && refresh.refresh_sec.is_some_and(|sec| sec < REFRESH_WARN_BELOW_SEC)
+        && refresh
+            .refresh_sec
+            .is_some_and(|sec| sec < REFRESH_WARN_BELOW_SEC)
 }
 
 /// React's `RefreshPreset` — the preset vocabulary the refresh select shows.
@@ -59,8 +64,13 @@ pub enum RefreshPreset {
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl RefreshPreset {
     /// The select's option order (React's inline options array).
-    pub const ALL: [Self; 5] =
-        [Self::Manual, Self::OnOpen, Self::Daily, Self::Hourly, Self::Custom];
+    pub const ALL: [Self; 5] = [
+        Self::Manual,
+        Self::OnOpen,
+        Self::Daily,
+        Self::Hourly,
+        Self::Custom,
+    ];
 
     /// The select's option value (React's wire spelling).
     pub fn as_str(self) -> &'static str {
@@ -124,8 +134,7 @@ pub enum IntervalUnit {
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl IntervalUnit {
     /// The select's option order (React's inline options array).
-    pub const ALL: [Self; 4] =
-        [Self::Days, Self::Hours, Self::Minutes, Self::Seconds];
+    pub const ALL: [Self; 4] = [Self::Days, Self::Hours, Self::Minutes, Self::Seconds];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -199,4 +208,3 @@ pub fn js_number_or_one(text: &str) -> f64 {
     let n = if n == 0.0 { 1.0 } else { n };
     n.max(1.0)
 }
-

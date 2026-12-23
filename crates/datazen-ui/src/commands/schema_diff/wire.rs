@@ -16,9 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::views::data_transfer::data_transfer_attached_jobs::{
-    JobCounter, JobProgress, JobState,
-};
+use crate::views::data_transfer::data_transfer_attached_jobs::{JobCounter, JobProgress, JobState};
 
 // ---- normalized vocabulary ---------------------------------------------------
 
@@ -100,7 +98,10 @@ pub struct RollbackCompletenessCountsVm {
 pub fn rollback_completeness_counts(plan: &SchemaDiffPlanVm) -> RollbackCompletenessCountsVm {
     let total = plan.statements.len();
     let missing = plan.rollback_completeness.missing.len();
-    RollbackCompletenessCountsVm { complete: total - missing, missing }
+    RollbackCompletenessCountsVm {
+        complete: total - missing,
+        missing,
+    }
 }
 
 /// React `TypeSuggestion`.
@@ -341,9 +342,13 @@ pub struct SchemaDiffProfileVm {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_only_tables: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_objects: Option<Vec<crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm>>,
+    pub source_objects: Option<
+        Vec<crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm>,
+    >,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_objects: Option<Vec<crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm>>,
+    pub target_objects: Option<
+        Vec<crate::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm>,
+    >,
     pub allow_destructive: bool,
     pub include_indexes: bool,
     pub require_rollback: bool,
@@ -430,7 +435,10 @@ fn denormalize_requirement(requirement: &PlanRequirementVm) -> PlanRequirementWi
                 format!("{}.{}", requirement.table, requirement.column)
             };
             PlanRequirementWire::Unsupported {
-                unsupported: UnsupportedBody { operation, reason: requirement.reason.clone() },
+                unsupported: UnsupportedBody {
+                    operation,
+                    reason: requirement.reason.clone(),
+                },
             }
         }
     }
@@ -535,7 +543,13 @@ fn normalize_plan(wire: &SchemaDiffPlanWire) -> Result<SchemaDiffPlanVm, String>
         requirements: wire
             .requirements
             .as_ref()
-            .map(|requirements| requirements.iter().cloned().map(normalize_requirement).collect())
+            .map(|requirements| {
+                requirements
+                    .iter()
+                    .cloned()
+                    .map(normalize_requirement)
+                    .collect()
+            })
             .unwrap_or_default(),
         rollback_completeness: RollbackCompletenessVm {
             complete: wire.rollback_completeness.complete,
@@ -571,7 +585,10 @@ fn plan_to_wire(vm: &SchemaDiffPlanVm) -> SchemaDiffPlanWire {
         statements: vm.statements.iter().map(PlanStatementWire::from).collect(),
         warnings: vm.warnings.clone(),
         requirements: Some(
-            vm.requirements.iter().map(denormalize_requirement).collect(),
+            vm.requirements
+                .iter()
+                .map(denormalize_requirement)
+                .collect(),
         ),
         rollback_completeness: RollbackCompletenessWire {
             complete: vm.rollback_completeness.complete,
@@ -784,9 +801,7 @@ struct SchemaDiffJobDetailsEnvelopeWire {
 /// `getJobDetails` / `verifyRecovery` answer path: deserialize the wire
 /// envelope, fold the tagged requirements, parse the enums. A shape the
 /// React client could not have produced is an error, not a default.
-pub fn normalize_job_details(
-    value: serde_json::Value,
-) -> Result<SchemaDiffJobDetailsVm, String> {
+pub fn normalize_job_details(value: serde_json::Value) -> Result<SchemaDiffJobDetailsVm, String> {
     let wire: SchemaDiffJobDetailsEnvelopeWire = serde_json::from_value(value)
         .map_err(|error| format!("schema-diff job details wire: {error}"))?;
     let job = wire.details.job;
@@ -829,13 +844,17 @@ pub fn normalize_job_details(
             })
         })
         .transpose()?;
-    let recovery = wire.details.recovery.map(|recovery| {
-        Ok::<JobRecoveryResultVm, String>(JobRecoveryResultVm {
-            verdict: JobRecoveryVerdictVm::from_wire_str(&recovery.verdict)
-                .ok_or_else(|| format!("unknown recovery verdict: {}", recovery.verdict))?,
-            reason_code: recovery.reason_code,
+    let recovery = wire
+        .details
+        .recovery
+        .map(|recovery| {
+            Ok::<JobRecoveryResultVm, String>(JobRecoveryResultVm {
+                verdict: JobRecoveryVerdictVm::from_wire_str(&recovery.verdict)
+                    .ok_or_else(|| format!("unknown recovery verdict: {}", recovery.verdict))?,
+                reason_code: recovery.reason_code,
+            })
         })
-    }).transpose()?;
+        .transpose()?;
     let recovery_targets = wire
         .details
         .recovery_targets
@@ -893,9 +912,7 @@ pub fn parse_job_views(value: serde_json::Value) -> Result<Vec<SchemaDiffJobView
 
 /// Deserialize one accepted receipt (`prepareSchemaDiffPlan` /
 /// `prepareSchemaUnifiedPlan` / `executeSchemaDiffDeploy` answers).
-pub fn parse_job_accepted(
-    value: serde_json::Value,
-) -> Result<SchemaDiffJobAcceptedVm, String> {
+pub fn parse_job_accepted(value: serde_json::Value) -> Result<SchemaDiffJobAcceptedVm, String> {
     let wire: SchemaDiffJobAcceptedWire = serde_json::from_value(value)
         .map_err(|error| format!("schema-diff job accepted wire: {error}"))?;
     SchemaDiffJobAcceptedVm::try_from(wire)

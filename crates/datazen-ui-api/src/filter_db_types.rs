@@ -39,7 +39,10 @@ mod tests {
     }
 
     fn item(value: &str, label: &str) -> Item {
-        Item { value: value.to_owned(), label: label.to_owned() }
+        Item {
+            value: value.to_owned(),
+            label: label.to_owned(),
+        }
     }
 
     fn items() -> Vec<Item> {
@@ -82,7 +85,10 @@ mod tests {
         let result = filter_db_types_by_query(&items(), "sql");
         assert_eq!(
             result,
-            vec![item("postgresql", "PostgreSQL"), item("mysql", "MySQL Server")]
+            vec![
+                item("postgresql", "PostgreSQL"),
+                item("mysql", "MySQL Server")
+            ]
         );
     }
 

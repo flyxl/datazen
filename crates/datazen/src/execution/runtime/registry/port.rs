@@ -393,7 +393,11 @@ mod tests {
             // `Unknown` 事务同样挡住 requireNoTransaction。
             // 把 Unknown 当成「无事务」放行，等于拿一句「已回滚」的谎话换一次成功返回。
             if mode == CloseMode::RequireNoTransaction
-                && state.view.observed_context.transaction_state != TransactionState::None
+                && state
+                    .view
+                    .observed_context
+                    .transaction_state
+                    .requires_resolution()
             {
                 return RuntimeError::CloseRejected("activeTransaction").rejected("closeSession");
             }

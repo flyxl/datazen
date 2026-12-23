@@ -119,8 +119,8 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
                 .key("schema-diff-table-list-header")
                 .pl(9.0)
                 .pr(9.0)
-                .pt(6.0)
-                .pb(6.0) // React px-3 py-2
+                .pt(8.0)
+                .pb(8.0) // Match the React header's 32px line box and py-2.
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                 .child(
                     text(t("schemaDiff.tables").to_uppercase())
@@ -135,7 +135,9 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
             .key("schema-diff-table-list-rows")
             .min_h(0.0)
             .grow(1.0)
-            .scroll(ScrollSpec { stick_bottom: false });
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
         if self.tables.is_empty() {
             list = list.child(
                 col()
@@ -175,8 +177,8 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
             .gap(6.0) // React gap-2
             .pl(9.0)
             .pr(9.0)
-            .pt(6.0)
-            .pb(6.0) // React px-3 py-2
+            .pt(8.0)
+            .pb(8.0) // Match the React row's measured 34px height.
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .fill(if active {
                 // React `active && 'bg-surface-alt'`.
@@ -247,7 +249,7 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
 /// React `text-[11px] font-semibold uppercase tracking-wider`
 /// (11px → 8.25pt, semibold 600).
 fn header_type() -> TextStyle {
-    TextStyle::new(8.25, 600.0)
+    TextStyle::new(8.25, 600.0).lh(16.5)
 }
 
 /// React `text-[10px] font-medium` (10px → 7.5pt, medium 500).

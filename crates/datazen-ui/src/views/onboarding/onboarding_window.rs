@@ -94,7 +94,12 @@ impl<S: 'static> OnboardingWindow<S> {
     /// sidebar's em-dash version placeholder.
     #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
     pub fn new() -> Self {
-        Self { version: None, viewport_width: None, wizard: None, on_complete: None }
+        Self {
+            version: None,
+            viewport_width: None,
+            wizard: None,
+            on_complete: None,
+        }
     }
 
     /// The sidebar's app version (React: the platform port's

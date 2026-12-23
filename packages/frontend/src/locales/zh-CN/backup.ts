@@ -17,8 +17,9 @@ const pack = {
   'backup.progressPreparing': '正在准备备份…',
   'backup.progressObject': '正在导出 {name}（{current}/{total}）',
   'backup.progressWriting': '正在写入备份文件…',
+  'backup.restoreOverwriteOption': '替换该 SQL 文件重新创建的现有对象',
   'backup.restoreOverwriteConfirm':
-    '目标数据库「{database}」已有 {count} 个对象。继续将先删除现有表/视图，再写入备份内容。是否覆盖？',
+    '目标数据库「{connection} / {database}」已有 {count} 个对象。继续将删除并重建 SQL 文件中与现有对象同名的对象。是否替换？',
   'backup.restorePreparing': '正在读取备份文件…',
   'backup.restoreProgress': '正在恢复 {name}（{current}/{total}）',
   'backup.progressLog': '执行日志',

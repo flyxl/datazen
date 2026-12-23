@@ -56,8 +56,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::views::dashboard::dashboard_panel::DashboardVm;
 use crate::views::dashboard::chart_widget_tile::WidgetRunVm;
+use crate::views::dashboard::dashboard_panel::DashboardVm;
 
 /// The store's per-dashboard entry — React's `DashboardEntry`.
 #[derive(Clone, Debug, Default)]
@@ -257,12 +257,7 @@ impl DashboardStore {
     }
 
     /// The success `set`s: the run lands under the widget, busy clears.
-    pub fn apply_refresh_ok(
-        &mut self,
-        dashboard_id: &str,
-        widget_id: &str,
-        run: WidgetRunVm,
-    ) {
+    pub fn apply_refresh_ok(&mut self, dashboard_id: &str, widget_id: &str, run: WidgetRunVm) {
         self.patch_entry(dashboard_id, |mut entry| {
             entry.runs.insert(widget_id.to_owned(), Some(run));
             entry.busy_widgets.remove(widget_id);
@@ -290,12 +285,7 @@ impl DashboardStore {
     /// React `setRun`: the run slot under the widget — `None` clears it
     /// the way React's `run: null` does. The entry materialises from the
     /// empty default when absent.
-    pub fn set_run(
-        &mut self,
-        dashboard_id: &str,
-        widget_id: &str,
-        run: Option<WidgetRunVm>,
-    ) {
+    pub fn set_run(&mut self, dashboard_id: &str, widget_id: &str, run: Option<WidgetRunVm>) {
         self.patch_entry(dashboard_id, |mut entry| {
             entry.runs.insert(widget_id.to_owned(), run);
             entry
@@ -512,14 +502,20 @@ mod store_tests {
         // An entry that exists takes the saved dashboard.
         store.mount_dashboard("a");
         store.apply_save(board("a", "A2", Vec::new()));
-        assert_eq!(store.entry("a").unwrap().dashboard.as_ref().unwrap().name, "A2");
+        assert_eq!(
+            store.entry("a").unwrap().dashboard.as_ref().unwrap().name,
+            "A2"
+        );
         assert_eq!(store.list[0].name, "A2");
     }
 
     #[test]
     fn delete_clears_both_halves_and_tolerates_unknowns() {
         let mut store = DashboardStore::default();
-        store.apply_fetch_ok(vec![board("a", "A", Vec::new()), board("b", "B", Vec::new())]);
+        store.apply_fetch_ok(vec![
+            board("a", "A", Vec::new()),
+            board("b", "B", Vec::new()),
+        ]);
         store.mount_dashboard("a");
         store.apply_delete("a");
         assert!(store.entry("a").is_none());
@@ -561,7 +557,13 @@ mod store_tests {
     fn set_run_writes_and_clears_the_slot() {
         let mut store = DashboardStore::default();
         store.set_run("d1", "w1", Some(run(5)));
-        assert_eq!(store.entry("d1").unwrap().runs["w1"].as_ref().unwrap().row_count, 5);
+        assert_eq!(
+            store.entry("d1").unwrap().runs["w1"]
+                .as_ref()
+                .unwrap()
+                .row_count,
+            5
+        );
 
         store.set_run("d1", "w1", None);
         assert!(store.entry("d1").unwrap().runs["w1"].is_none());
@@ -590,7 +592,11 @@ mod store_tests {
             board(
                 "d1",
                 "D",
-                vec![widget("on", true), widget("off", false), widget("on2", true)],
+                vec![
+                    widget("on", true),
+                    widget("off", false),
+                    widget("on2", true),
+                ],
             ),
             HashMap::new(),
         );

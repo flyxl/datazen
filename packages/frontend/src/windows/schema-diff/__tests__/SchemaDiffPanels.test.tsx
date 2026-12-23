@@ -555,36 +555,54 @@ describe('SchemaDiffDeployPanel', () => {
     expect(screen.queryByTestId('schema-diff-deploy-errors')).not.toBeInTheDocument();
   });
 
-  it('renders failed deploy result with error messages list', () => {
-    render(
-      <SchemaDiffDeployPanel
-        plan={samplePlan}
-        targetLabel="demo_db"
-        useTransaction
-        onUseTransactionChange={vi.fn()}
-        requireRollback={false}
-        onRequireRollbackChange={vi.fn()}
-        confirmText=""
-        onConfirmTextChange={vi.fn()}
-        deploying={false}
-        onDeploy={vi.fn()}
-        result={{
-          status: 'failed',
-          executedCount: 1,
-          statementCount: 4,
-          errors: ['Query failed: Multiple primary key defined'],
-          statementResults: [],
-        }}
-      />,
-    );
+  it.each([
+    {
+      status: 'failed',
+      executedCount: 1,
+      statementCount: 4,
+      error: 'Query failed: Multiple primary key defined',
+    },
+    {
+      status: 'rolled_back',
+      executedCount: 0,
+      statementCount: 2,
+      error: 'Deployment did not commit. The transaction was rolled back.',
+    },
+  ] as const)(
+    'renders the $status deploy result and committed statement count',
+    ({ status, executedCount, statementCount, error }) => {
+      render(
+        <SchemaDiffDeployPanel
+          plan={samplePlan}
+          targetLabel="demo_db"
+          useTransaction
+          onUseTransactionChange={vi.fn()}
+          requireRollback={false}
+          onRequireRollbackChange={vi.fn()}
+          confirmText=""
+          onConfirmTextChange={vi.fn()}
+          deploying={false}
+          onDeploy={vi.fn()}
+          result={{
+            status,
+            executedCount,
+            statementCount,
+            errors: [error],
+            statementResults: [],
+          }}
+        />,
+      );
 
-    expect(screen.getByTestId('schema-diff-deploy-result')).toBeInTheDocument();
-    expect(screen.getByTestId('schema-diff-deploy-status')).toHaveTextContent('failed');
-    expect(screen.getByTestId('schema-diff-deploy-count')).toHaveTextContent('1/4');
-    const errorsList = screen.getByTestId('schema-diff-deploy-errors');
-    expect(errorsList).toBeInTheDocument();
-    expect(errorsList).toHaveTextContent('Multiple primary key defined');
-  });
+      expect(screen.getByTestId('schema-diff-deploy-result')).toBeInTheDocument();
+      expect(screen.getByTestId('schema-diff-deploy-status')).toHaveTextContent(status);
+      expect(screen.getByTestId('schema-diff-deploy-count')).toHaveTextContent(
+        `${executedCount}/${statementCount}`,
+      );
+      const errorsList = screen.getByTestId('schema-diff-deploy-errors');
+      expect(errorsList).toBeInTheDocument();
+      expect(errorsList).toHaveTextContent(error);
+    },
+  );
 });
 
 it('blocks execution across rollback and result state transitions', () => {

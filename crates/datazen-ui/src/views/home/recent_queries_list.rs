@@ -24,9 +24,8 @@
 //! Rune has no `Intl` — replace with the locale formatter when one lands.
 //! No new colours: kit tokens only; icons come from the registry.
 //!
-//! Not composed into `connections_home.rs` yet: every item carries a per-item
-//! `#[allow(dead_code)]` with the removal stage "drop when the landing host
-//! mounts this section".
+//! The connection landing mounts this section from
+//! `views/connections_home/recent.rs` and supplies its host actions.
 
 use std::rc::Rc;
 
@@ -54,7 +53,6 @@ const DAY_MS: i64 = 86_400_000;
 const RELATIVE_WINDOW_MS: i64 = 7 * DAY_MS;
 
 /// React `QueryHistoryEntry` fields this section reads.
-#[allow(dead_code)] // view VM; consumer: the landing host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryHistoryVm {
     pub id: String,
@@ -68,7 +66,6 @@ pub struct QueryHistoryVm {
 }
 
 /// React `ConnectionConfig` fields this section reads.
-#[allow(dead_code)] // view VM; consumer: the landing host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedConnectionVm {
     pub id: String,
@@ -76,11 +73,13 @@ pub struct SavedConnectionVm {
 }
 
 /// React's `copiedSqlId` + `useCopyFeedback` flag and the loading state.
-#[allow(dead_code)] // VM; consumer: the landing host (not wired).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecentQueriesVm {
     pub entries: Vec<QueryHistoryVm>,
     pub saved_connections: Vec<SavedConnectionVm>,
+    /// The disconnected landing shows an explicit empty card; connected Home
+    /// only mounts the section when it has preview rows.
+    pub show_empty_state: bool,
     pub loading: bool,
     pub copied_sql_id: Option<String>,
     pub copied: bool,
@@ -88,7 +87,6 @@ pub struct RecentQueriesVm {
     pub now_ms: i64,
 }
 
-#[allow(dead_code)] // state helper; remove with the host.
 impl RecentQueriesVm {
     /// React gates the per-row marker on both flags. A rolled-back copy must
     /// not leave a stale "copied" marker on the last attempted row.
@@ -125,7 +123,6 @@ impl RecentQueriesVm {
 
 /// React `getRelativeTimeParts` + the hook's locale composition. `None` means
 /// the segment is omitted entirely (invalid timestamp or failed parts).
-#[allow(dead_code)] // pure helper; remove when the lib port lands.
 pub fn relative_label(timestamp_ms: i64, now_ms: i64) -> Option<String> {
     if timestamp_ms <= 0 {
         return None;
@@ -146,14 +143,10 @@ pub fn relative_label(timestamp_ms: i64, now_ms: i64) -> Option<String> {
     }
     if delta < DAY_MS {
         return Some(
-            t("connWin.home.queries.hoursAgo")
-                .replace("{count}", &(delta / HOUR_MS).to_string()),
+            t("connWin.home.queries.hoursAgo").replace("{count}", &(delta / HOUR_MS).to_string()),
         );
     }
-    Some(
-        t("connWin.home.queries.daysAgo")
-            .replace("{count}", &(delta / DAY_MS).to_string()),
-    )
+    Some(t("connWin.home.queries.daysAgo").replace("{count}", &(delta / DAY_MS).to_string()))
 }
 
 fn chrono_date(timestamp_ms: i64) -> String {
@@ -164,7 +157,6 @@ fn chrono_date(timestamp_ms: i64) -> String {
 }
 
 /// Host requests behind the three actions.
-#[allow(dead_code)] // host port; consumer: the landing host (not wired).
 pub struct RecentQueriesHostPort<S> {
     pub on_select: Option<Rc<dyn Fn(&mut S, &str) + 'static>>,
     pub on_open_history: Option<Rc<dyn Fn(&mut S) + 'static>>,
@@ -183,35 +175,26 @@ impl<S> Default for RecentQueriesHostPort<S> {
     }
 }
 
-/// Build the section into `layer`.
-#[allow(dead_code)] // view entry; remove when the landing host mounts it.
-pub fn build<S: 'static>(
-    vm: &RecentQueriesVm,
-    dark: bool,
-    host: RecentQueriesHostPort<S>,
-    layer: &mut Vec<El>,
-) {
+/// Build the section.
+pub fn build<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: RecentQueriesHostPort<S>) -> El {
     let k = kit(dark);
-    let mut section = col()
-        .key(ROOT_KEY)
-        .w_full()
-        .gap(10.0)
-        .child(
-            row()
-                .key("home-recent-queries-section")
-                .w_full()
-                .h(20.0)
-                .center_y()
-                .child(
-                    text(t("connWin.home.recentQueries"))
-                        .key(TITLE_KEY)
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_muted)
-                        .grow(1.0),
-                )
-                .child(view_all(dark, &host)),
-        )
-        .child(
+    let mut section = col().key(ROOT_KEY).w_full().gap(10.0).child(
+        row()
+            .key("home-recent-queries-section")
+            .w_full()
+            .h(20.0)
+            .center_y()
+            .child(
+                text(t("connWin.home.recentQueries"))
+                    .key(TITLE_KEY)
+                    .font(k.ty.small_medium)
+                    .color(k.c.text_muted)
+                    .grow(1.0),
+            )
+            .child(view_all(dark, &host)),
+    );
+    if !vm.entries.is_empty() || vm.show_empty_state {
+        section = section.child(
             col()
                 .key(CARD_KEY)
                 .w_full()
@@ -221,6 +204,7 @@ pub fn build<S: 'static>(
                 .padding(16.0)
                 .child(card_body(vm, dark, &host)),
         );
+    }
     if vm.loading {
         section = section.child(
             row()
@@ -240,7 +224,7 @@ pub fn build<S: 'static>(
                 ),
         );
     }
-    layer.push(section);
+    section
 }
 
 fn view_all<S: 'static>(dark: bool, host: &RecentQueriesHostPort<S>) -> El {
@@ -251,7 +235,11 @@ fn view_all<S: 'static>(dark: bool, host: &RecentQueriesHostPort<S>) -> El {
         .px(4.0)
         .gap(4.0)
         .center_y()
-        .child(text(t("connWin.home.viewAll")).font(k.ty.text_small).color(k.c.text_accent))
+        .child(
+            text(t("connWin.home.viewAll"))
+                .font(k.ty.text_small)
+                .color(k.c.text_accent),
+        )
         .child(rune_icon(&ICON_CHEVRON_RIGHT, 12.0).color(k.c.text_accent))
         .child(
             row()
@@ -261,16 +249,17 @@ fn view_all<S: 'static>(dark: bool, host: &RecentQueriesHostPort<S>) -> El {
         );
     if let Some(on_open) = &host.on_open_history {
         let on_open = on_open.clone();
-        button = button.on_press(move |state: &mut S| on_open(state));
+        button = button
+            .role("button")
+            .label(t("connWin.home.viewAll"))
+            .focusable(true)
+            .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
+            .on_press(move |state: &mut S| on_open(state));
     }
     button
 }
 
-fn card_body<S: 'static>(
-    vm: &RecentQueriesVm,
-    dark: bool,
-    host: &RecentQueriesHostPort<S>,
-) -> El {
+fn card_body<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: &RecentQueriesHostPort<S>) -> El {
     let k = kit(dark);
     if vm.entries.is_empty() {
         return col()
@@ -278,9 +267,14 @@ fn card_body<S: 'static>(
             .w_full()
             .gap(8.0)
             .center()
-            .child(rune_icon(&ICON_CLOCK, 24.0).color(k.c.text_muted).opacity(0.4))
+            .child(
+                rune_icon(&ICON_CLOCK, 24.0)
+                    .color(k.c.text_muted)
+                    .opacity(0.4),
+            )
             .child(
                 text(t("connWin.home.noRecentQueries"))
+                    .key("home-recent-empty-i18n")
                     .font(k.ty.text_small)
                     .color(k.c.text_muted),
             );
@@ -303,13 +297,22 @@ fn recent_row<S: 'static>(
     let relative = relative_label(entry.executed_at_ms, vm.now_ms);
     let copied = vm.copied_row_id() == Some(entry.id.as_str());
 
-    let mut meta = row().grow(1.0).min_w(0.0).gap(6.0).center_y().clip_soft(0.0);
+    let mut meta = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .center_y()
+        .clip_soft(0.0);
     meta = meta.child(
         row()
             .key(format!("home-query-status-{}", entry.id))
             .size(6.0, 6.0)
             .radius(3.0)
-            .fill(if entry.success { k.c.success.fg } else { k.c.danger.fg }),
+            .fill(if entry.success {
+                k.c.success.fg
+            } else {
+                k.c.danger.fg
+            }),
     );
     meta = meta.child(
         text(source.clone())
@@ -339,7 +342,11 @@ fn recent_row<S: 'static>(
             .gap(4.0)
             .center_y()
             .child(rune_icon(&ICON_PLAY, 12.0).color(k.c.text_muted))
-            .child(text(t("connWin.home.queries.rerun")).font(k.ty.text_small).color(k.c.text_muted));
+            .child(
+                text(t("connWin.home.queries.rerun"))
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted),
+            );
         if let Some(on_select) = &host.on_select {
             let id = entry.id.clone();
             let on_select = on_select.clone();
@@ -352,8 +359,11 @@ fn recent_row<S: 'static>(
         .gap(4.0)
         .center_y()
         .child(
-            rune_icon(if copied { &ICON_CHECK } else { &ICON_COPY }, 12.0)
-                .color(if copied { k.c.success.fg } else { k.c.text_muted }),
+            rune_icon(if copied { &ICON_CHECK } else { &ICON_COPY }, 12.0).color(if copied {
+                k.c.success.fg
+            } else {
+                k.c.text_muted
+            }),
         )
         .child(
             text(if copied {
@@ -362,7 +372,11 @@ fn recent_row<S: 'static>(
                 t("connWin.home.aiIntegration.copy")
             })
             .font(k.ty.text_small)
-            .color(if copied { k.c.success.fg } else { k.c.text_muted }),
+            .color(if copied {
+                k.c.success.fg
+            } else {
+                k.c.text_muted
+            }),
         );
     if let (Some(on_copy), Some(on_copied_change)) = (&host.on_copy, &host.on_copied_change) {
         let id = entry.id.clone();
@@ -384,7 +398,15 @@ fn recent_row<S: 'static>(
         .radius(8.0)
         .border(1.0, k.c.border_base)
         .fill(k.c.surface_base)
-        .child(row().w_full().min_w(0.0).gap(8.0).center_y().child(meta).child(actions))
+        .child(
+            row()
+                .w_full()
+                .min_w(0.0)
+                .gap(8.0)
+                .center_y()
+                .child(meta)
+                .child(actions),
+        )
         .child(
             text(entry.sql.clone())
                 .key(format!("home-query-sql-{}", entry.id))

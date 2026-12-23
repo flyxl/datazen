@@ -174,10 +174,7 @@ impl JsonViewer {
     }
 
     /// Called when a tree node toggle is pressed, with the node path.
-    pub fn on_toggle<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, String) + Clone + 'static,
-    ) -> Self {
+    pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, String) + Clone + 'static) -> Self {
         self.on_toggle = Some(Box::new(move |el, path| {
             let f = f.clone();
             el.on_press(move |s: &mut S| f(s, path.clone()))
@@ -215,7 +212,11 @@ impl JsonViewer {
         };
 
         let modes_bar = self.build_modes_bar(k, &available_modes, active_mode);
-        let mut root = col().key(self.key.clone()).w_full().gap(8.0).child(modes_bar);
+        let mut root = col()
+            .key(self.key.clone())
+            .w_full()
+            .gap(8.0)
+            .child(modes_bar);
         if self.grow {
             root = root.grow(1.0).min_h(0.0);
         }
@@ -244,7 +245,8 @@ impl JsonViewer {
                     self.build_text_body(k, &pretty)
                 }
                 JsonDisplayMode::Minify => {
-                    let min = serde_json::to_string(val.as_ref()).unwrap_or_else(|_| self.text.clone());
+                    let min =
+                        serde_json::to_string(val.as_ref()).unwrap_or_else(|_| self.text.clone());
                     self.build_text_body(k, &min)
                 }
             };
@@ -254,12 +256,7 @@ impl JsonViewer {
         root
     }
 
-    fn build_modes_bar(
-        &self,
-        k: &Kit,
-        modes: &[JsonDisplayMode],
-        active: JsonDisplayMode,
-    ) -> El {
+    fn build_modes_bar(&self, k: &Kit, modes: &[JsonDisplayMode], active: JsonDisplayMode) -> El {
         let mut bar = row()
             .key(format!("{}-mode-bar", self.key))
             .gap(2.0)
@@ -281,7 +278,11 @@ impl JsonViewer {
                 .child(
                     text(mode.label())
                         .font(k.ty.text_xsmall)
-                        .color(if selected { k.c.text_accent } else { k.c.text_muted }),
+                        .color(if selected {
+                            k.c.text_accent
+                        } else {
+                            k.c.text_muted
+                        }),
                 );
             if selected {
                 btn = btn.fill(k.alpha(k.c.bg_accent, 0.15));
@@ -302,7 +303,9 @@ impl JsonViewer {
             .w_full()
             .min_h(0.0)
             .max_h(360.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_base)
             .radius(k.radius.md)
@@ -315,19 +318,19 @@ impl JsonViewer {
     }
 
     fn build_text_body(&self, k: &Kit, content: &str) -> El {
-        self.scroll_body(k, "text")
-            .child(
-                text(content.to_owned())
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
-                    .selectable(self.validated_value.is_none())
-                    .wrap_anywhere(),
-            )
+        self.scroll_body(k, "text").child(
+            text(content.to_owned())
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .selectable(self.validated_value.is_none())
+                .wrap_anywhere(),
+        )
     }
 
     fn build_tree_body(&self, k: &Kit, value: &Value) -> El {
         let nodes = self.build_tree_node(k, "root", None, value, 0);
-        self.scroll_body(k, "tree").child(col().w_full().gap(2.0).child(nodes))
+        self.scroll_body(k, "tree")
+            .child(col().w_full().gap(2.0).child(nodes))
     }
 
     fn is_expanded(&self, path: &str, depth: usize) -> bool {
@@ -365,19 +368,24 @@ impl JsonViewer {
             }
             head = head.child(toggle);
         } else {
-            head = head.child(text("·").font(k.ty.text_xsmall).color(k.c.text_muted).px(2.0));
-        }
-
-        if let Some(n) = name {
             head = head.child(
-                text(format!("{n}:"))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base),
+                text("·")
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted)
+                    .px(2.0),
             );
         }
 
+        if let Some(n) = name {
+            head = head.child(text(format!("{n}:")).font(k.ty.mono).color(k.c.text_base));
+        }
+
         if is_branch {
-            let (open_ch, close_ch) = if value.is_array() { ("[…]", "[ ]") } else { ("{…}", "{ }") };
+            let (open_ch, close_ch) = if value.is_array() {
+                ("[…]", "[ ]")
+            } else {
+                ("{…}", "{ }")
+            };
             let summary = child_summary(value);
             let preview = if expanded { close_ch } else { open_ch };
             head = head.child(text(preview).font(k.ty.mono).color(k.c.text_muted));
@@ -401,7 +409,13 @@ impl JsonViewer {
                     let mut c = children;
                     for (i, item) in items.iter().enumerate() {
                         let child_path = format!("{path}[{i}]");
-                        c = c.child(self.build_tree_node(k, &child_path, Some(&i.to_string()), item, depth + 1));
+                        c = c.child(self.build_tree_node(
+                            k,
+                            &child_path,
+                            Some(&i.to_string()),
+                            item,
+                            depth + 1,
+                        ));
                     }
                     c
                 }
@@ -410,12 +424,22 @@ impl JsonViewer {
                     for (kname, item) in map.iter() {
                         let child_path = if self.validated_value.is_some() {
                             // Distinguish literal dotted/bracket/slash names from nested paths.
-                            let component: String = kname.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+                            let component: String = kname
+                                .as_bytes()
+                                .iter()
+                                .map(|byte| format!("{byte:02x}"))
+                                .collect();
                             format!("{path}.~{component}")
                         } else {
                             format!("{path}.{kname}")
                         };
-                        c = c.child(self.build_tree_node(k, &child_path, Some(kname), item, depth + 1));
+                        c = c.child(self.build_tree_node(
+                            k,
+                            &child_path,
+                            Some(kname),
+                            item,
+                            depth + 1,
+                        ));
                     }
                     c
                 }
@@ -458,7 +482,9 @@ fn scalar_text(k: &Kit, value: &Value) -> El {
         Value::Null => text("null").font(k.ty.mono).color(k.c.text_muted),
         Value::Bool(b) => text(b.to_string()).font(k.ty.mono).color(k.c.text_accent),
         Value::Number(n) => text(n.to_string()).font(k.ty.mono).color(k.c.text_base),
-        Value::String(s) => text(format!("\"{s}\"")).font(k.ty.mono).color(k.c.success.fg),
+        Value::String(s) => text(format!("\"{s}\""))
+            .font(k.ty.mono)
+            .color(k.c.success.fg),
         _ => text(value.to_string()).font(k.ty.mono).color(k.c.text_base),
     }
 }

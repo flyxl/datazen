@@ -33,6 +33,8 @@ mod context;
 mod sanitize;
 mod types;
 
+pub(crate) use sanitize::redact_sensitive_text;
+
 pub use actions::{
     bound_params_from_json, build_explain_action, build_fix_sql_action, build_retry_action,
     equal_bound_params,

@@ -89,8 +89,13 @@ pub fn pending_connect_indices(vm: &ConnectionTabsVm) -> Vec<usize> {
 #[allow(dead_code)] // decision; remove when the connection host wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConnectDecision {
-    Reuse { db_session_id: String },
-    Connect { connection_id: String, initial_database: Option<String> },
+    Reuse {
+        db_session_id: String,
+    },
+    Connect {
+        connection_id: String,
+        initial_database: Option<String>,
+    },
 }
 
 #[allow(dead_code)] // pure decision; consumed by the host and tests.
@@ -102,7 +107,9 @@ pub fn connect_decision(
         if existing.status == "connected" {
             if let Some(session) = &existing.db_session_id {
                 if !session.is_empty() {
-                    return ConnectDecision::Reuse { db_session_id: session.clone() };
+                    return ConnectDecision::Reuse {
+                        db_session_id: session.clone(),
+                    };
                 }
             }
         }

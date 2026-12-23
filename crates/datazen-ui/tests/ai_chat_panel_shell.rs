@@ -1120,6 +1120,13 @@ fn remember_button_records_a_candidate_through_the_shell() {
         rt.state.panel.memory_create_requests()[0].subject,
         "First line"
     );
+    let requests = rt.state.panel.take_memory_create_requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].subject, "First line");
+    assert!(
+        rt.state.panel.take_memory_create_requests().is_empty(),
+        "the Native host drains a Remember request at most once"
+    );
     assert!(has_key(&rt, "ai-memory-remember-toast"));
     assert_eq!(
         element_text(&rt, "ai-memory-remember-toast-text"),

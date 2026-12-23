@@ -5,7 +5,7 @@ use datazen_ui_api::{
     AdapterJob, NativeDashboardCaptureError as Error, NativeDashboardQueryRefresh,
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{El, icon, row, text};
+use rune::{icon, row, text, El};
 use rune_kit::Kit;
 
 use crate::{
@@ -32,7 +32,9 @@ pub(super) struct RefreshState {
 
 impl RefreshState {
     pub(super) fn has_pending(&self) -> bool {
-        self.widgets.values().any(|state| matches!(state, TileState::Pending(_)))
+        self.widgets
+            .values()
+            .any(|state| matches!(state, TileState::Pending(_)))
     }
 }
 

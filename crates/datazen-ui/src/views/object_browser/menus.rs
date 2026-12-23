@@ -19,7 +19,9 @@ use super::{
 };
 
 fn trigger(key: &str) -> El {
-    el().key(format!("{key}-trigger")).size(0.0, 0.0).a11y_hidden()
+    el().key(format!("{key}-trigger"))
+        .size(0.0, 0.0)
+        .a11y_hidden()
 }
 
 /// React's routine-list menu, anchored at the secondary press point.
@@ -76,7 +78,10 @@ pub fn build_editor_menu<S: 'static>(
 ) {
     let k = kit(dark);
     let sql = vm.ddl.text.clone();
-    let schema = vm.selected.as_ref().and_then(|object| object.schema.clone());
+    let schema = vm
+        .selected
+        .as_ref()
+        .and_then(|object| object.schema.clone());
     let execute = {
         let callback = on_action.clone();
         move |s: &mut S| {
@@ -95,14 +100,13 @@ pub fn build_editor_menu<S: 'static>(
         .min_width(160.0)
         .separator()
         .item(Item::new(t("query.execute")).on_select(execute))
-        .item(Item::new(t("query.format")).on_select(emit(
-            on_action,
-            ObjectBrowserAction::FormatDdl,
-        )))
-        .item(Item::new(t("query.comment")).on_select(emit(
-            on_action,
-            ObjectBrowserAction::ToggleComment,
-        )))
+        .item(
+            Item::new(t("query.format")).on_select(emit(on_action, ObjectBrowserAction::FormatDdl)),
+        )
+        .item(
+            Item::new(t("query.comment"))
+                .on_select(emit(on_action, ObjectBrowserAction::ToggleComment)),
+        )
         .on_close(emit(on_action, ObjectBrowserAction::CloseMenu));
     let _ = menu.build(k, layer);
 }

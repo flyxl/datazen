@@ -36,7 +36,7 @@ const pack = {
   'migration.boundary.unverified': '未附證據提交 — 未驗證',
   'migration.progress.counts': '已讀取 / 已轉換 / 已嘗試 / 已提交 / 未知',
   'migration.cancel.none': '未要求取消。',
-  'migration.cancel.notStarted': '在執行開始前要求取消，因此未寫入任何內容。',
+  'migration.cancel.notStarted': '已記錄取消要求，但沒有已確認的提交邊界。',
   'migration.cancel.requestedInFlight':
     '執行進行中要求了取消。停止位置尚未確定 — 請查看下方的判定。',
   'migration.cancel.settledPartially': '執行進行中要求了取消。部分邊界已提交，其餘未套用。',

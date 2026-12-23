@@ -33,8 +33,8 @@
 //! The full `lib/exportDialogShared.ts` port task (if the coordinator files
 //! one) can lift these items verbatim: they are `pub` and stateless.
 
-use crate::i18n::t;
 use crate::components::connection::batch_export_dialog::DataFormat;
+use crate::i18n::t;
 
 /// React's `ExportScope` union (`lib/exportData.ts`): what rows an export
 /// writes.
@@ -228,10 +228,7 @@ pub fn build_scope_options(
     let mut options = vec![
         ExportScopeOption {
             scope: ExportScope::CurrentPage,
-            label: format!(
-                "{} ({row_count} {rows})",
-                t("export.currentPage"),
-            ),
+            label: format!("{} ({row_count} {rows})", t("export.currentPage"),),
             disabled: false,
         },
         ExportScopeOption {
@@ -279,7 +276,14 @@ mod tests {
         assert_eq!(
             values,
             [
-                "csv", "tsv", "json", "markdown", "xlsx", "parquet", "sql_insert", "sql_update"
+                "csv",
+                "tsv",
+                "json",
+                "markdown",
+                "xlsx",
+                "parquet",
+                "sql_insert",
+                "sql_update"
             ]
         );
     }
@@ -322,14 +326,17 @@ mod tests {
         // The no-key rule is specific: it wins even on a web streaming scope,
         // where the other non-CSV formats carry the web reason instead.
         let web = build_format_options(ExportScope::EntireTable, false, false);
-        let web_update = format_option(&web, DataFormat::SqlUpdate).copied().unwrap_or_else(
-            || ExportFormatOption {
+        let web_update = format_option(&web, DataFormat::SqlUpdate)
+            .copied()
+            .unwrap_or_else(|| ExportFormatOption {
                 format: DataFormat::SqlUpdate,
                 disabled: false,
                 disabled_reason_key: None,
-            },
+            });
+        assert_eq!(
+            web_update.disabled_reason_key,
+            Some("export.formatDisabledNoKey")
         );
-        assert_eq!(web_update.disabled_reason_key, Some("export.formatDisabledNoKey"));
     }
 
     #[test]
@@ -397,8 +404,7 @@ mod tests {
         }
         let web_streaming = build_format_options(ExportScope::EntireTable, false, true);
         assert_eq!(
-            format_option(&web_streaming, DataFormat::Xlsx)
-                .map(|o| o.disabled_reason_key),
+            format_option(&web_streaming, DataFormat::Xlsx).map(|o| o.disabled_reason_key),
             Some(Some("export.formatDisabledWebSqlScope"))
         );
     }
@@ -407,13 +413,28 @@ mod tests {
     fn the_reasons_are_deduplicated_in_list_order() {
         let options = vec![
             option(DataFormat::Csv, false, None),
-            option(DataFormat::Parquet, true, Some("export.formatDisabledParquetRustOnly")),
-            option(DataFormat::SqlInsert, true, Some("export.formatDisabledWebSqlScope")),
-            option(DataFormat::SqlUpdate, true, Some("export.formatDisabledParquetRustOnly")),
+            option(
+                DataFormat::Parquet,
+                true,
+                Some("export.formatDisabledParquetRustOnly"),
+            ),
+            option(
+                DataFormat::SqlInsert,
+                true,
+                Some("export.formatDisabledWebSqlScope"),
+            ),
+            option(
+                DataFormat::SqlUpdate,
+                true,
+                Some("export.formatDisabledParquetRustOnly"),
+            ),
         ];
         assert_eq!(
             disabled_reason_keys(&options),
-            vec!["export.formatDisabledParquetRustOnly", "export.formatDisabledWebSqlScope"]
+            vec![
+                "export.formatDisabledParquetRustOnly",
+                "export.formatDisabledWebSqlScope"
+            ]
         );
     }
 

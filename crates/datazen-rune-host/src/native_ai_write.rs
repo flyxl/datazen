@@ -21,6 +21,7 @@ use datazen::execution::{
     application::requests::{CommandCall, ExecuteAtTargetRequest},
     IdempotentOperation,
 };
+use datazen::workflow::application::registry::WorkflowRegistry;
 use datazen_ui_api::{
     native_approvals::{
         ApprovalDecision, ApprovalError, ApprovalEvent, ApprovalOutcome, PendingApproval,
@@ -29,13 +30,11 @@ use datazen_ui_api::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{
-    super::{
-        live_query_command, native_safe_mode, ConnectionId, Counter, ExecutionTarget, LiveSession,
-        QueuedSqlAdmission, QueuedSqlOwner, RuntimeConnectionUseCases,
-    },
-    permits_review,
+use super::super::{
+    live_query_command, native_safe_mode, ConnectionId, Counter, ExecutionTarget, LiveSession,
+    QueuedSqlAdmission, QueuedSqlOwner, RuntimeConnectionUseCases,
 };
+use super::native_ai_chat_tools::permits_review;
 use crate::{
     ai_profiles::NativeAiProfileStore,
     backend::{profile_review::fingerprint, HostProfiles, HostSessionBackend},
@@ -49,6 +48,12 @@ const MAX_PENDING: usize = 32;
 pub(super) struct Target {
     pub(super) database: NativeQueryDatabase,
     owner: Arc<QueuedSqlOwner>,
+}
+
+impl Target {
+    pub(super) fn schema_session_id(&self) -> String {
+        format!("{}:{}", self.owner.connection, self.owner.generation)
+    }
 }
 
 #[derive(Clone)]
@@ -71,6 +76,8 @@ pub(super) struct ReviewHost {
     runtime: Arc<RuntimeConnectionUseCases>,
     profiles: Arc<HostProfiles>,
     execution_backend: Arc<HostSessionBackend>,
+    workflows: Arc<WorkflowRegistry>,
+    workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     store: WriteProposalStore,
     pending: Mutex<HashMap<String, Pending>>,
     applying: AtomicBool,
@@ -86,6 +93,8 @@ impl ReviewHost {
         runtime: Arc<RuntimeConnectionUseCases>,
         profiles: Arc<HostProfiles>,
         execution_backend: Arc<HostSessionBackend>,
+        workflows: Arc<WorkflowRegistry>,
+        workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     ) -> Self {
         Self {
             data_dir,
@@ -96,6 +105,8 @@ impl ReviewHost {
             runtime,
             profiles,
             execution_backend,
+            workflows,
+            workflow_history,
             store: WriteProposalStore::new(),
             pending: Mutex::new(HashMap::new()),
             applying: AtomicBool::new(false),
@@ -108,6 +119,98 @@ impl ReviewHost {
 
     pub(super) fn model_profiles(&self) -> &NativeAiProfileStore {
         &self.model_profiles
+    }
+
+    pub(super) fn runtime_for_ai_tools(&self) -> &Arc<RuntimeConnectionUseCases> {
+        &self.runtime
+    }
+
+    pub(super) fn profiles_for_ai_tools(&self) -> &Arc<HostProfiles> {
+        &self.profiles
+    }
+
+    pub(super) fn execution_backend_for_ai_tools(&self) -> &Arc<HostSessionBackend> {
+        &self.execution_backend
+    }
+
+    pub(super) fn workflows_for_ai_tools(&self) -> &Arc<WorkflowRegistry> {
+        &self.workflows
+    }
+
+    pub(super) fn workflow_history_for_ai_tools(
+        &self,
+    ) -> &Arc<crate::workflow_run_history::FileWorkflowRunHistory> {
+        &self.workflow_history
+    }
+
+    pub(super) fn session_for_ai_tools(&self) -> &Arc<Mutex<LiveSession>> {
+        &self.session
+    }
+
+    pub(super) async fn profile_for_ai_tools(
+        &self,
+        connection_id: &str,
+    ) -> Result<datazen_driver_api::ConnectionConfig, String> {
+        self.execution_backend.profile_config(connection_id).await
+    }
+
+    pub(super) async fn connections_for_ai_tools(
+        &self,
+    ) -> Result<Vec<datazen_driver_api::ConnectionConfig>, String> {
+        self.service
+            .list_redacted(&crate::host_connection_scope())
+            .await
+            .map_err(|_| "The connection list is unavailable".to_owned())
+    }
+
+    pub(super) fn physical_schema_session(
+        &self,
+        target: &Target,
+    ) -> Result<
+        (
+            Arc<dyn datazen_driver_api::DatabaseDriver>,
+            datazen_driver_api::ConnectionHandle,
+        ),
+        String,
+    > {
+        let live = self
+            .session
+            .lock()
+            .map_err(|_| "The database session is unavailable".to_owned())?;
+        if !matches_open_target(&live, &target.database)
+            || QueuedSqlAdmission::snapshot(&live).as_ref() != Some(target.owner.as_ref())
+        {
+            return Err("The database target is no longer active".to_owned());
+        }
+        let driver = live
+            .driver
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| "The database driver is unavailable".to_owned())?;
+        let handle = live
+            .handle
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| "The database session is unavailable".to_owned())?;
+        Ok((driver, handle))
+    }
+
+    pub(super) async fn configured_schema(&self, target: &Target) -> Option<String> {
+        if !self.still_attached(target) {
+            return None;
+        }
+        let config = self
+            .service
+            .get(
+                &crate::host_connection_scope(),
+                &target.database.connection_id,
+            )
+            .await
+            .ok()??;
+        (config.database.as_deref() == Some(target.database.database.as_str()))
+            .then_some(config.schema)
+            .flatten()
+            .filter(|schema| !schema.trim().is_empty())
     }
 
     pub(super) fn bind(
@@ -149,6 +252,10 @@ impl ReviewHost {
             matches_open_target(&live, &target.database)
                 && QueuedSqlAdmission::snapshot(&live).as_ref() == Some(target.owner.as_ref())
         })
+    }
+
+    pub(super) fn target_is_attached(&self, target: &Target) -> bool {
+        self.still_attached(target)
     }
 
     pub(super) async fn propose(

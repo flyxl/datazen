@@ -16,8 +16,8 @@ use crate::views::dashboard::dashboard_panel::{
 use crate::views::dashboard::monitor_schedule_authorization::MonitorScheduleAuthorizationState;
 
 use super::refresh::{
-    IntervalUnit, RefreshPreset, clamp_refresh_sec, js_number, js_number_or_one,
-    normalize_refresh_policy, refresh_policy_to_preset, sec_to_unit_and_value, MIN_REFRESH_SEC,
+    clamp_refresh_sec, js_number, js_number_or_one, normalize_refresh_policy,
+    refresh_policy_to_preset, sec_to_unit_and_value, IntervalUnit, RefreshPreset, MIN_REFRESH_SEC,
 };
 
 // ---- View models ------------------------------------------------------------
@@ -167,7 +167,12 @@ pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
             y_axes: vec!["v".to_owned()],
             ..Default::default()
         }),
-        layout: WidgetLayoutVm { x: 0, y: 0, w: 6, h: 4 },
+        layout: WidgetLayoutVm {
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4,
+        },
         refresh: RefreshPolicyVm::default(), // DEFAULT_REFRESH { mode: 'manual' }
         enabled: true,
         alert: None,
@@ -178,7 +183,10 @@ pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
 /// default).
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn default_hidden_sql() -> HiddenSqlVm {
-    HiddenSqlVm { connection_id: String::new(), sql: "SELECT 1 AS v".to_owned() }
+    HiddenSqlVm {
+        connection_id: String::new(),
+        sql: "SELECT 1 AS v".to_owned(),
+    }
 }
 
 /// The slice of the connection-store entry the drawer reads (id + name; the
@@ -328,7 +336,9 @@ impl WidgetEditorDrawerState {
         self.dashboard_id = dashboard_id.filter(|id| !id.is_empty()).map(str::to_owned);
         self.original = widget.cloned();
         self.original_hidden_sql = hidden_sql.cloned();
-        self.draft = widget.cloned().unwrap_or_else(|| empty_draft(new_widget_id));
+        self.draft = widget
+            .cloned()
+            .unwrap_or_else(|| empty_draft(new_widget_id));
         self.hidden_sql = hidden_sql.cloned().unwrap_or_else(default_hidden_sql);
         self.force_custom_refresh = false;
         self.open_select = None;
@@ -383,18 +393,22 @@ impl WidgetEditorDrawerState {
     pub fn set_refresh_preset(&mut self, preset: RefreshPreset) {
         self.force_custom_refresh = preset == RefreshPreset::Custom;
         self.draft.refresh = match preset {
-            RefreshPreset::Manual => {
-                RefreshPolicyVm { mode: RefreshModeVm::Manual, refresh_sec: None }
-            }
-            RefreshPreset::OnOpen => {
-                RefreshPolicyVm { mode: RefreshModeVm::OnOpen, refresh_sec: None }
-            }
-            RefreshPreset::Daily => {
-                RefreshPolicyVm { mode: RefreshModeVm::Interval, refresh_sec: Some(86400) }
-            }
-            RefreshPreset::Hourly => {
-                RefreshPolicyVm { mode: RefreshModeVm::Interval, refresh_sec: Some(3600) }
-            }
+            RefreshPreset::Manual => RefreshPolicyVm {
+                mode: RefreshModeVm::Manual,
+                refresh_sec: None,
+            },
+            RefreshPreset::OnOpen => RefreshPolicyVm {
+                mode: RefreshModeVm::OnOpen,
+                refresh_sec: None,
+            },
+            RefreshPreset::Daily => RefreshPolicyVm {
+                mode: RefreshModeVm::Interval,
+                refresh_sec: Some(86400),
+            },
+            RefreshPreset::Hourly => RefreshPolicyVm {
+                mode: RefreshModeVm::Interval,
+                refresh_sec: Some(3600),
+            },
             RefreshPreset::Custom => RefreshPolicyVm {
                 mode: RefreshModeVm::Interval,
                 refresh_sec: Some(clamp_refresh_sec(
@@ -448,7 +462,10 @@ impl WidgetEditorDrawerState {
     /// `d.chartConfig ?? DEFAULT_CHART_CONFIG`).
     pub fn set_chart_type(&mut self, chart_type: ChartType) {
         let config = self.draft.chart_config.clone().unwrap_or_default();
-        self.draft.chart_config = Some(ChartConfig { chart_type, ..config });
+        self.draft.chart_config = Some(ChartConfig {
+            chart_type,
+            ..config
+        });
         self.open_select = None;
     }
 
@@ -515,7 +532,11 @@ impl WidgetEditorDrawerState {
 
     /// A select trigger's press: flip the one open listbox.
     pub fn toggle_select(&mut self, which: WidgetEditorSelect) {
-        self.open_select = if self.open_select == Some(which) { None } else { Some(which) };
+        self.open_select = if self.open_select == Some(which) {
+            None
+        } else {
+            Some(which)
+        };
     }
 
     /// Outside press / Escape while a listbox is open.
@@ -565,8 +586,10 @@ impl WidgetEditorDrawerState {
             Some(original) => &self.draft != original,
             None => true,
         };
-        let original_hidden =
-            self.original_hidden_sql.clone().unwrap_or_else(default_hidden_sql);
+        let original_hidden = self
+            .original_hidden_sql
+            .clone()
+            .unwrap_or_else(default_hidden_sql);
         widget_dirty || self.hidden_sql != original_hidden
     }
 

@@ -3,7 +3,7 @@
  *
  * Layout (post-refactoring to match prototype):
  *  - Left: Key browser (RedisWorkbench with renderRightPanel override)
- *  - Right: Tabbed detail panel (键详情 / 命令行 / 发布订阅 / 慢日志)
+ *  - Right: Tabbed detail panel (键详情 / 命令行 / 监控 / 发布订阅 / 慢日志)
  *
  * The top-level tabs are gone; the right panel owns its own tab bar.  The key
  * browser is always visible on the left, giving the user constant access to the
@@ -35,7 +35,7 @@ function formatRedisDbName(database?: string): string {
  *  - 'items' → 'detail' (键详情)
  *  - 'console' → 'console'
  *  - 'pubsub' → 'pubsub'
- *  - 'monitor' → 'slowlog' when monitorSubPage is 'slowlog', else 'detail'
+ *  - 'monitor' → 'slowlog' when monitorSubPage is 'slowlog', else 'monitor'
  */
 function mapPendingTab(
   tab: RedisPendingAction['tab'],
@@ -43,7 +43,7 @@ function mapPendingTab(
 ): RightTab {
   if (tab === 'console') return 'console';
   if (tab === 'pubsub') return 'pubsub';
-  if (tab === 'monitor' && monitorSubPage === 'slowlog') return 'slowlog';
+  if (tab === 'monitor') return monitorSubPage === 'slowlog' ? 'slowlog' : 'monitor';
   return 'detail';
 }
 

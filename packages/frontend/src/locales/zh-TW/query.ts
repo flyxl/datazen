@@ -406,7 +406,8 @@ const pack = {
   'filter.anyColumnPlaceholder': '在所有可搜尋欄位中查找…',
   'filter.anyColumnScope': '將搜尋 {searchable} 欄；跳過 {skipped} 欄（不支援文字比對）',
   'filter.rawPlaceholder': "WHERE 述詞，如 total > 100 AND status = 'paid'",
-  'filter.rawPreviewOnly': '僅供預覽，不執行 SQL，表格維持不變。可輸入比較或 NULL 檢查，並用 AND、OR 或 NOT 組合。',
+  'filter.rawPreviewOnly':
+    '僅供預覽，不執行 SQL，表格維持不變。可輸入比較或 NULL 檢查，並用 AND、OR 或 NOT 組合。',
   'filter.rawHint':
     '進階功能：單一 WHERE 布林運算式。由伺服器校驗並組裝；禁止 DML/DDL、多語句與 ORDER BY/LIMIT。',
   'filter.rawBadge': 'SQL',
@@ -495,6 +496,7 @@ const pack = {
   'export.filteredScopeUnavailable': '無法建立過濾後的匯出語句；該頁或整個表仍然可用。',
   'export.selectColumns': '選擇欄位',
   'export.willExport': '將匯出 {rows} 列 {cols} 欄',
+  'export.willExportAllRows': '將匯出全部資料列，共 {cols} 欄',
   'export.formatAs': '格式為',
   'export.exporting': '匯出中…',
   'export.export': '匯出',

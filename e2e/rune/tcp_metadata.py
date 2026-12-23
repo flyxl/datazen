@@ -50,11 +50,13 @@ def catalog_oracle(database, schema, table, fk):
         indexes = records(database, f"""
             SELECT CONCAT(ci.relname, '|', string_agg(
                 pg_get_indexdef(ci.oid, slot, true), ', ' ORDER BY slot),
-                '|', CASE WHEN idx.indisunique THEN 'yes' ELSE 'no' END)
+                '|', am.amname, '|', CASE WHEN idx.indisunique THEN 'YES' ELSE 'NO' END,
+                '|', CASE WHEN idx.indisprimary THEN 'YES' ELSE 'NO' END)
             FROM pg_index idx JOIN pg_class ci ON ci.oid=idx.indexrelid
+            JOIN pg_am am ON am.oid=ci.relam
             CROSS JOIN LATERAL generate_series(1, idx.indnkeyatts) AS slot
             WHERE idx.indrelid='{schema}.{table}'::regclass
-            GROUP BY ci.oid, ci.relname, idx.indisunique ORDER BY ci.relname;
+            GROUP BY ci.oid, ci.relname, am.amname, idx.indisunique, idx.indisprimary ORDER BY ci.relname;
         """)
         definition = database.query(f"""
             SELECT pg_get_constraintdef(oid) FROM pg_constraint
@@ -69,9 +71,10 @@ def catalog_oracle(database, schema, table, fk):
         indexes = records(database, f"""
             SELECT CONCAT(index_name, '|',
                 GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ', '),
-                '|', CASE WHEN non_unique=0 THEN 'yes' ELSE 'no' END)
+                '|', LOWER(index_type), '|', CASE WHEN non_unique=0 THEN 'YES' ELSE 'NO' END,
+                '|', CASE WHEN index_name='PRIMARY' THEN 'YES' ELSE 'NO' END)
             FROM information_schema.statistics WHERE {condition}
-            GROUP BY index_name, non_unique ORDER BY index_name;
+            GROUP BY index_name, index_type, non_unique ORDER BY index_name;
         """)
         links = records(database, f"""
             SELECT CONCAT(column_name, '|', referenced_table_name, '|', referenced_column_name)
@@ -98,13 +101,64 @@ def row_cells(tree, prefix):
 
 
 class TcpMetadataJourneys:
+    def run_composite_fk_jump(self, engine, config):
+        database = DisposableSql(engine, config)
+        schema, child, parent, _, _, _ = metadata_fixture(self, database)
+        relation = f"{schema}.{child}"
+        reference = f"{schema}.{parent}"
+        database.query(f"""
+            INSERT INTO {reference} VALUES ('owned', 7), ('owned', 17), ('other', 7);
+            INSERT INTO {relation} VALUES (1, 'owned', 7, 'source-row');
+        """)
+        if engine == "postgresql":
+            database.query(f"""
+                CREATE TABLE public.{parent} (namespace VARCHAR(16) NOT NULL, entity INTEGER NOT NULL,
+                    payload VARCHAR(42), PRIMARY KEY(namespace, entity));
+                INSERT INTO public.{parent} VALUES ('owned', 7, 'wrong-schema');
+                ALTER TABLE {reference} ADD COLUMN payload VARCHAR(42) DEFAULT 'referenced-schema';
+            """)
+            self.addCleanup(database.query, f"DROP TABLE public.{parent};")
+        original = database.query(f"SELECT namespace, entity FROM {reference} ORDER BY 1, 2;")
+        database.write_profile(self, read_only=True)
+        source = [tap(.5, "conn-open-e2e-tcp-sql"), tap(4, f"tree-table-{child}"),
+                  tap(6, "cell-0-1")]
+        jump = [*source, tap(8.2, "fk-go-to")]
+        tree = self.replay(jump, until=10.7, size="960x640", theme="light")
+        self.expect_rendered(tree, key="fk-crumb-current", text=parent)
+        self.expect_rendered(tree, text="owned", within="cell-0-0")
+        self.expect_rendered(tree, text="7", within="cell-0-1")
+        if engine == "postgresql":
+            self.expect_rendered(tree, text="referenced-schema", within="cell-0-2")
+            self.assertFalse(visible(tree, text="wrong-schema", within="data-grid"))
+        self.assertFalse(visible(tree, key="cell-1-0"))
+        back = self.replay([*jump, tap(11, "fk-crumb-0")], until=13.4,
+                           size="960x640", theme="light")
+        self.expect_rendered(back, text="source-row", within="data-grid")
+        self.assertFalse(visible(back, key="fk-crumb-current"))
+        if engine == "postgresql":
+            database.query(f"""
+                CREATE TABLE public.{child} (id INTEGER PRIMARY KEY, label VARCHAR(42));
+                INSERT INTO public.{child} VALUES (1, 'wrong-source');
+            """)
+            self.addCleanup(database.query, f"DROP TABLE public.{child};")
+            reached = {"t": 10.7, "type": "mark", "name": "scoped-target",
+                       "key": "fk-crumb-current"}
+            scoped = self.replay([*jump, reached, tap(11, "fk-crumb-0")], until=13.4,
+                                 size="960x640", theme="light",
+                                 marker_callbacks={"scoped-target": lambda: None})
+            self.expect_rendered(scoped, text="source-row", within="data-grid")
+            self.assertFalse(visible(scoped, text="wrong-source", within="data-grid"))
+            self.assertFalse(visible(scoped, key="fk-crumb-current"))
+        self.assertEqual(database.query(f"SELECT namespace, entity FROM {reference} ORDER BY 1, 2;"),
+                         original)
+
     def run_metadata_journey(self, engine, config):
         database = DisposableSql(engine, config)
         schema, table, owner, fk, unique, secondary = metadata_fixture(self, database)
         columns, indexes, link = catalog_oracle(database, schema, table, fk)
         self.assertEqual([row[0] for row in columns], ["id", "region", "owner_id", "label"])
-        self.assertIn([unique, "label, owner_id", "yes"], indexes)
-        self.assertIn([secondary, "owner_id, region", "no"], indexes)
+        self.assertIn([unique, "label, owner_id", "btree", "YES", "NO"], indexes)
+        self.assertIn([secondary, "owner_id, region", "btree", "NO", "NO"], indexes)
         qualified_owner = f"{schema}.{owner}" if engine == "postgresql" else owner
         self.assertEqual(link, [fk, "region, owner_id", f"{qualified_owner} (namespace, entity)"])
         database.write_profile(self)
@@ -124,7 +178,9 @@ class TcpMetadataJourneys:
 
         index_tree = self.replay([*browse, tap(5.5, "view-indexes")], until=7.5)
         self.assertFalse(visible(index_tree, key="indexes-structure-notice"))
-        self.assertEqual(sorted(row_cells(index_tree, "index-row-")), sorted(indexes))
+        actual_indexes = [[name, cols, method.lower(), unique, primary]
+                          for name, cols, method, unique, primary in row_cells(index_tree, "index-row-")]
+        self.assertEqual(sorted(actual_indexes), sorted(indexes))
         fk_tree = self.replay([*browse, tap(5.5, "view-fks")], until=7.5)
         self.assertFalse(visible(fk_tree, key="fks-structure-notice"))
         self.assertEqual(row_cells(fk_tree, "fk-row-"), [link])
@@ -295,6 +351,10 @@ def with_metadata_journeys(suite, configs):
             self.run_metadata_journey(engine, config)
 
         setattr(suite, f"test_{engine}_native_catalog_structure_matches_server", journey)
+        def composite_fk(self, engine=engine, config=config):
+            self.run_composite_fk_jump(engine, config)
+
+        setattr(suite, f"test_{engine}_native_composite_fk_jump", composite_fk)
         if engine == "postgresql":
             def table_ddl(self, config=config):
                 return self.run_postgres_table_ddl(config)

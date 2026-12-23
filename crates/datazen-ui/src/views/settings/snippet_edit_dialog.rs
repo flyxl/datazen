@@ -120,12 +120,7 @@ impl SnippetEditDialogState {
 
     /// The `useEffect` seed: open (re)seeds the draft; the error
     /// always resets.
-    pub fn seed(
-        &mut self,
-        open: bool,
-        snippet: Option<&SqlSnippetItem>,
-        is_duplicate: bool,
-    ) {
+    pub fn seed(&mut self, open: bool, snippet: Option<&SqlSnippetItem>, is_duplicate: bool) {
         self.open = open;
         if !open {
             return;
@@ -172,10 +167,7 @@ impl SnippetEditDialogState {
             return Err(SnippetSaveError::PrefixInvalid);
         }
         let lower = trimmed_prefix.to_lowercase();
-        if existing_prefixes
-            .iter()
-            .any(|p| p.to_lowercase() == lower)
-        {
+        if existing_prefixes.iter().any(|p| p.to_lowercase() == lower) {
             self.error = Some(SnippetSaveError::PrefixDuplicate);
             return Err(SnippetSaveError::PrefixDuplicate);
         }
@@ -305,8 +297,8 @@ impl<'a, S: 'static> SnippetEditDialog<'a, S> {
         let mut dialog = Dialog::new("snippet-edit-dialog", title)
             .open(true)
             .width(576.0); // max-w-xl
-        // The dismissal policy (the header close, Escape): a dialog
-        // without it mounts nothing — the host's `onClose` is it.
+                           // The dismissal policy (the header close, Escape): a dialog
+                           // without it mounts nothing — the host's `onClose` is it.
         if let Some(on_close) = &self.on_close {
             let on_close = Rc::clone(on_close);
             dialog = dialog.on_close(move |s: &mut S| on_close(s));
@@ -351,7 +343,9 @@ impl<'a, S: 'static> SnippetEditDialog<'a, S> {
             .placeholder(t("query.snippets.prefixPlaceholder"))
             .on_edit::<S>(move |s: &mut S| prefix_lens(s));
         let mut prefix_block = col().key("snippet-prefix-block").w_full().gap(6.0);
-        prefix_block = prefix_block.child(prefix_label).child(prefix_field.build(self.dark));
+        prefix_block = prefix_block
+            .child(prefix_label)
+            .child(prefix_field.build(self.dark));
         body = body.child(prefix_block);
 
         // The description field.
@@ -371,8 +365,11 @@ impl<'a, S: 'static> SnippetEditDialog<'a, S> {
 
         // The template field (required, mono, with the syntax guide
         // hint).
-        let mut template_label =
-            row().key("snippet-template-label").gap(4.0).center_y().child(
+        let mut template_label = row()
+            .key("snippet-template-label")
+            .gap(4.0)
+            .center_y()
+            .child(
                 text(format!("{} *", t("query.snippets.template")))
                     .font(TEXT_XS_MEDIUM)
                     .color(k.c.text_muted),
@@ -396,7 +393,9 @@ impl<'a, S: 'static> SnippetEditDialog<'a, S> {
             .text_style(TextStyle::new(12.0, 400.0).mono())
             .on_edit::<S>(move |s: &mut S| template_lens(s));
         let mut template_block = col().key("snippet-template-block").w_full().gap(6.0);
-        template_block = template_block.child(template_label).child(template_field.build(self.dark));
+        template_block = template_block
+            .child(template_label)
+            .child(template_field.build(self.dark));
         body = body.child(template_block);
 
         dialog = dialog.child(body);
@@ -515,7 +514,9 @@ mod tests {
         state.description = TextEdit::new("  ".to_owned());
         state.template = TextEdit::new("  SELECT 1;  ".to_owned());
         // The description falls back to the trimmed prefix.
-        let item = state.save(Some("snip-1"), || "fresh".to_owned(), &[]).unwrap();
+        let item = state
+            .save(Some("snip-1"), || "fresh".to_owned(), &[])
+            .unwrap();
         assert_eq!(item.id, "snip-1", "the edited id is kept");
         assert_eq!(item.prefix, "nuevo*");
         assert_eq!(item.description_key, "nuevo*");

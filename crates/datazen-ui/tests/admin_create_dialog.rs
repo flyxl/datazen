@@ -647,6 +647,25 @@ fn cancel_closes_and_resets() {
 }
 
 #[test]
+fn explicitly_non_cancellable_create_stays_open_until_worker_result() {
+    let mut probe = Probe::new(db_config().keep_open_while_running());
+    probe.dialog.set_definition(db_definition());
+    probe.dialog.open_dialog();
+    probe.dialog.set_name("queued_database");
+    probe.dialog.create();
+    let mut rt = runtime(probe, 960.0, 640.0);
+
+    press(&mut rt, Key::Escape);
+
+    assert!(rt.state.dialog.is_open());
+    assert!(rt.state.dialog.running());
+    assert_eq!(rt.state.dialog.execute_requests().len(), 1);
+    rt.state.dialog.execute_succeeded();
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.dialog.is_open());
+}
+
+#[test]
 fn tab_reaches_cancel_and_enter_closes() {
     let mut rt = runtime(Probe::open_db(), 1440.0, 900.0);
     focus_by_tab(&mut rt, "admin-create-cancel");

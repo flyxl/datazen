@@ -314,7 +314,9 @@ impl SampleStep {
             .child(
                 text(t("onboarding.s1.sampleReadyDesc").to_owned())
                     .key("onboarding-sample-status-desc")
-                    .w_full().min_w(0.0).wrap()
+                    .w_full()
+                    .min_w(0.0)
+                    .wrap()
                     .font(TextStyle::new(12.5, 400.0).lh(20.3125))
                     .mt(2.0) // mt-0.5
                     .color(k.c.text_muted), // text-fg-secondary

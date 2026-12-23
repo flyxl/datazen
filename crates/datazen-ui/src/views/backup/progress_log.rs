@@ -129,10 +129,7 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
     /// body.
     pub fn build(self, k: &Kit) -> El {
         if self.lines.is_empty() {
-            return col()
-                .key("backup-progress-log-spacer")
-                .grow(1.0)
-                .min_h(0.0);
+            return col().key("backup-progress-log-spacer").grow(1.0).min_h(0.0);
         }
         let copy = self
             .on_copy

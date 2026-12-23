@@ -257,12 +257,18 @@ export async function seedSecondPgConnection(browser: Browser, workerDb?: string
  * Upsert the default PostgreSQL connection used by most DB specs.
  * @param workerDb  Optional per-worker database name (overrides env).
  */
-export async function seedDefaultPgConnection(browser: Browser, workerDb?: string): Promise<void> {
+export async function seedDefaultPgConnection(
+  browser: Browser,
+  workerDb?: string | null,
+): Promise<void> {
   const pgHost = process.env.E2E_PG_HOST || process.env.PG_HOST || '127.0.0.1';
   const pgPort = Number(process.env.E2E_PG_PORT || process.env.PG_PORT) || 5432;
   const pgUser = process.env.E2E_PG_USER || process.env.PG_USER || 'postgres';
   const pgPassword = process.env.E2E_PG_PASSWORD || process.env.PG_PASSWORD || '';
-  const pgDatabase = workerDb || process.env.E2E_PG_DB || process.env.PG_DATABASE || 'postgres';
+  const pgDatabase =
+    workerDb === null
+      ? ''
+      : workerDb || process.env.E2E_PG_DB || process.env.PG_DATABASE || 'postgres';
   // Deliberately no connection-level `schema`. Every DB spec creates its fixture
   // objects unqualified, so they all live in the connection's default schema
   // (`public` for PostgreSQL) and that is what the table panel reports as its
@@ -325,7 +331,8 @@ export async function closeWorkspacePanels(browser: Browser): Promise<void> {
   if (handles[0]) await browser.switchToWindow(handles[0]);
   for (;;) {
     const tabs = await browser.$$('[data-testid="panel-tab"]');
-    if (tabs.length === 0) break;
+    const tabCount = await tabs.length;
+    if (tabCount === 0) break;
     const tab = tabs[0];
     const close = await tab.$('[data-testid="panel-tab-close"]');
     await close.scrollIntoView({ block: 'center' });
@@ -333,7 +340,7 @@ export async function closeWorkspacePanels(browser: Browser): Promise<void> {
     // directly rather than relying on opacity/geometry under quiet WebKit.
     await browser.execute((element) => (element as unknown as HTMLElement).click(), close);
     await browser.waitUntil(
-      async () => (await browser.$$('[data-testid="panel-tab"]')).length < tabs.length,
+      async () => (await browser.$$('[data-testid="panel-tab"]').length) < tabCount,
       {
         timeout: 15000,
         interval: 100,

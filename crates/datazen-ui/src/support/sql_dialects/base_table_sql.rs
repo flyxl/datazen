@@ -48,19 +48,28 @@ impl BaseTableSqlGenerator {
     /// `new BaseTableSqlGenerator(quoteChar)` — React's default is `'"'`;
     /// every landed dialect passes its own char. The base (ANSI) shapes.
     pub const fn new(quote_char: char) -> Self {
-        Self { kind: GeneratorKind::Ansi, quote_char }
+        Self {
+            kind: GeneratorKind::Ansi,
+            quote_char,
+        }
     }
 
     /// `new ClickHouseTableSqlGenerator()` — backtick quoting with the
     /// `ALTER TABLE` write shapes.
     pub const fn clickhouse() -> Self {
-        Self { kind: GeneratorKind::ClickHouse, quote_char: '`' }
+        Self {
+            kind: GeneratorKind::ClickHouse,
+            quote_char: '`',
+        }
     }
 
     /// `new ElasticsearchTableSqlGenerator()` — double-quote wrapping
     /// whose writes throw.
     pub const fn elasticsearch() -> Self {
-        Self { kind: GeneratorKind::Elasticsearch, quote_char: '"' }
+        Self {
+            kind: GeneratorKind::Elasticsearch,
+            quote_char: '"',
+        }
     }
 
     /// The constructor's kind (the subclass a React dialect passed).
@@ -113,11 +122,7 @@ impl BaseTableSqlGenerator {
     /// placeholder values — the declared default, `0` for int/numeric
     /// types, `''` otherwise; `DEFAULT VALUES` when nothing is insertable.
     /// Elasticsearch's override throws.
-    pub fn generate_insert(
-        &self,
-        table_ref: &str,
-        schema: &TableSchema,
-    ) -> Result<String, String> {
+    pub fn generate_insert(&self, table_ref: &str, schema: &TableSchema) -> Result<String, String> {
         if self.kind == GeneratorKind::Elasticsearch {
             return Err("Elasticsearch SQL does not support INSERT statements".to_owned());
         }
@@ -156,17 +161,15 @@ impl BaseTableSqlGenerator {
             })
             .collect::<Vec<_>>()
             .join(",\n");
-        Ok(format!("INSERT INTO {table_ref} (\n{col_list}\n) VALUES (\n{val_list}\n);"))
+        Ok(format!(
+            "INSERT INTO {table_ref} (\n{col_list}\n) VALUES (\n{val_list}\n);"
+        ))
     }
 
     /// `generateUpdate`: SET the non-PK columns (all columns when every
     /// column keys the row), WHERE the effective primary keys.
     /// ClickHouse spells `ALTER TABLE … UPDATE`; Elasticsearch throws.
-    pub fn generate_update(
-        &self,
-        table_ref: &str,
-        schema: &TableSchema,
-    ) -> Result<String, String> {
+    pub fn generate_update(&self, table_ref: &str, schema: &TableSchema) -> Result<String, String> {
         if self.kind == GeneratorKind::Elasticsearch {
             return Err("Elasticsearch SQL does not support UPDATE statements".to_owned());
         }
@@ -178,11 +181,7 @@ impl BaseTableSqlGenerator {
 
     /// `generateDelete`: WHERE the effective primary keys. ClickHouse
     /// spells `ALTER TABLE … DELETE WHERE`; Elasticsearch throws.
-    pub fn generate_delete(
-        &self,
-        table_ref: &str,
-        schema: &TableSchema,
-    ) -> Result<String, String> {
+    pub fn generate_delete(&self, table_ref: &str, schema: &TableSchema) -> Result<String, String> {
         if self.kind == GeneratorKind::Elasticsearch {
             return Err("Elasticsearch SQL does not support DELETE statements".to_owned());
         }

@@ -15,7 +15,11 @@ impl PanelResultEditStore {
         Self::default()
     }
 
-    pub fn begin_resolve(&mut self, key: &str, request: ResultOriginRequest) -> Option<ResolveTicket> {
+    pub fn begin_resolve(
+        &mut self,
+        key: &str,
+        request: ResultOriginRequest,
+    ) -> Option<ResolveTicket> {
         if self.resolving.get(key).copied().unwrap_or(false) {
             return None;
         }
@@ -23,11 +27,21 @@ impl PanelResultEditStore {
         self.generations.insert(key.to_owned(), generation);
         self.resolving.insert(key.to_owned(), true);
         self.errors.insert(key.to_owned(), None);
-        Some(ResolveTicket { key: key.to_owned(), generation, request })
+        Some(ResolveTicket {
+            key: key.to_owned(),
+            generation,
+            request,
+        })
     }
 
-    pub fn complete_resolve(&mut self, ticket: ResolveTicket, result: Result<ServerEditability, String>) {
-        let ResolveTicket { key, generation, .. } = ticket;
+    pub fn complete_resolve(
+        &mut self,
+        ticket: ResolveTicket,
+        result: Result<ServerEditability, String>,
+    ) {
+        let ResolveTicket {
+            key, generation, ..
+        } = ticket;
         if self.generations.get(&key).copied().unwrap_or(0) != generation {
             return;
         }

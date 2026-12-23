@@ -19,6 +19,94 @@ use datazen_ui::views::indexes_view::{
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
+#[test]
+fn mounted_indexes_distinguish_loading_failure_and_loaded_empty() {
+    use datazen_ui::test_support::{
+        runtime, AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
+        DatabaseNode, DesktopAdapter, SchemaNode, TablePage, TableStructure, WorkspaceApi,
+    };
+
+    struct StructurePort;
+    impl DesktopAdapter for StructurePort {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not a host page fixture".into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not a write fixture".into())
+        }
+
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            matches!(job, AdapterJob::ReadStructure { .. })
+        }
+    }
+
+    let mut rt = runtime();
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.desktop_connection = Some("local".into());
+    rt.state.desktop_catalog = Some(Catalog {
+        databases: vec![DatabaseNode {
+            name: "app_db".into(),
+            schemas: vec![SchemaNode {
+                name: "public".into(),
+                tables: vec!["customers".into()],
+                views: Vec::new(),
+            }],
+        }],
+    });
+    rt.state.navigator_value_search_session_generation = Some(7);
+    rt.state.desktop = Box::new(StructurePort);
+    rt.state.open_table_tab("customers").unwrap();
+    rt.frame(0.0);
+    let (x, y) = rt.find("view-indexes").expect("indexes tab");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.find(LOADING_KEY).is_some());
+    assert!(rt.find("indexes-list").is_none());
+
+    let generation = rt.state.structures["customers"].generation;
+    rt.state.deliver_host_job(AdapterDelivery::StructureRead {
+        generation,
+        table: "customers".into(),
+        structure: Err("test metadata failure".into()),
+    });
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(rt.find(ERROR_KEY).is_some());
+    assert!(rt.find("indexes-list").is_none());
+    let (x, y) = rt.find("idx-retry").expect("retry control");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(rt.find(LOADING_KEY).is_some());
+    let retry = rt.state.structures["customers"].generation;
+    assert_ne!(retry, generation);
+    rt.state.deliver_host_job(AdapterDelivery::StructureRead {
+        generation: retry,
+        table: "customers".into(),
+        structure: Ok(TableStructure::default()),
+    });
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(rt.find("indexes-list").is_some());
+    assert!(rt.find("indexes-empty").is_some());
+    assert!(rt.find(LOADING_KEY).is_none());
+    assert!(rt.find(ERROR_KEY).is_none());
+    assert!(rt.find("index-row-0").is_none());
+}
+
 #[derive(Clone)]
 struct Scene {
     identity: IndexesIdentity,
@@ -40,7 +128,13 @@ fn identity() -> IndexesIdentity {
     }
 }
 
-fn index(name: &str, columns: &[&str], unique: bool, primary: bool, kind: Option<&str>) -> IndexInfo {
+fn index(
+    name: &str,
+    columns: &[&str],
+    unique: bool,
+    primary: bool,
+    kind: Option<&str>,
+) -> IndexInfo {
     IndexInfo {
         name: name.to_owned(),
         columns: columns.iter().map(|c| (*c).to_owned()).collect(),
@@ -76,7 +170,11 @@ fn table_state() -> IndexesViewState {
             index("idx_users_email", &["email"], true, false, None),
             index("idx_users_name", &["name"], false, false, Some("hash")),
         ],
-        columns: vec![column("id", "integer"), column("email", "text"), column("name", "text")],
+        columns: vec![
+            column("id", "integer"),
+            column("email", "text"),
+            column("name", "text"),
+        ],
         ..Default::default()
     }
 }
@@ -123,7 +221,15 @@ fn settle(rt: &mut Runtime<Scene>) {
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -170,15 +276,29 @@ fn the_six_headers_and_count_are_the_exact_react_copy() {
             "header {at} uses the React i18n key"
         );
     }
-    assert_eq!(text_of(&rt, "idx-title"), "users", "the table name is the title");
+    assert_eq!(
+        text_of(&rt, "idx-title"),
+        "users",
+        "the table name is the title"
+    );
     let count = t("common.indexCount").replace("{count}", "3");
-    assert_eq!(text_of(&rt, "idx-count"), count, "the count uses common.indexCount");
+    assert_eq!(
+        text_of(&rt, "idx-count"),
+        count,
+        "the count uses common.indexCount"
+    );
     assert_eq!(
         text_of(&rt, "idx-new-index-label"),
         t("common.newIndex"),
         "the new-index button uses common.newIndex"
     );
-    for key in [ROOT_KEY, HEADER_KEY, TABLE_KEY, "idx-head", "idx-row-users_pkey"] {
+    for key in [
+        ROOT_KEY,
+        HEADER_KEY,
+        TABLE_KEY,
+        "idx-head",
+        "idx-row-users_pkey",
+    ] {
         assert!(has_key(&rt, key), "{key} is composed");
     }
 }
@@ -211,25 +331,39 @@ fn rows_carry_columns_flags_and_a_default_type_badge() {
         "NO",
         "the primary flag renders NO for a secondary index"
     );
-    assert!(has_key(&rt, "idx-column-idx_users_email-0"), "the column chip is composed");
+    assert!(
+        has_key(&rt, "idx-column-idx_users_email-0"),
+        "the column chip is composed"
+    );
     // React's `idx.indexType ?? 'btree'`: a missing type shows btree.
     let badge_types: Vec<String> = rt
         .elements()
         .into_iter()
         .filter(|e| {
-            e.key.as_deref().is_some_and(|k| k.starts_with("idx-type-text-"))
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("idx-type-text-"))
         })
         .filter_map(|e| e.text)
         .collect();
-    assert!(badge_types.contains(&"btree".to_owned()), "a missing indexType falls back to btree");
-    assert!(badge_types.contains(&"hash".to_owned()), "an explicit indexType is shown verbatim");
+    assert!(
+        badge_types.contains(&"btree".to_owned()),
+        "a missing indexType falls back to btree"
+    );
+    assert!(
+        badge_types.contains(&"hash".to_owned()),
+        "an explicit indexType is shown verbatim"
+    );
 }
 
 #[test]
 fn delete_is_hidden_for_primary_indexes_and_emits_a_request() {
     let mut rt = runtime(scene(table_state(), true), DESIGN);
     rt.frame(0.0);
-    assert!(has_key(&rt, "idx-delete-index-idx_users_email"), "a secondary index can be deleted");
+    assert!(
+        has_key(&rt, "idx-delete-index-idx_users_email"),
+        "a secondary index can be deleted"
+    );
     assert!(
         !has_key(&rt, "idx-delete-index-users_pkey"),
         "the primary index never offers a delete button"
@@ -239,14 +373,21 @@ fn delete_is_hidden_for_primary_indexes_and_emits_a_request() {
         all_actions(&rt).contains(&IndexesAction::RequestDelete("idx_users_email".to_owned())),
         "pressing the row trash requests the matching delete target"
     );
-    assert!(has_key(&rt, DELETE_KEY), "the request opens the confirm dialog");
+    assert!(
+        has_key(&rt, DELETE_KEY),
+        "the request opens the confirm dialog"
+    );
     assert_eq!(
         text_of(&rt, "idx-delete-title"),
         t("indexes.confirmDeleteTitle"),
         "the confirm title uses the React key"
     );
     let message = t("indexes.confirmDeleteMsg").replace("{name}", "idx_users_email");
-    assert_eq!(text_of(&rt, "idx-delete-msg"), message, "the confirm message carries the name");
+    assert_eq!(
+        text_of(&rt, "idx-delete-msg"),
+        message,
+        "the confirm message carries the name"
+    );
 }
 
 #[test]
@@ -273,10 +414,15 @@ fn safe_mode_never_emits_a_drop_command() {
     scene.vm.delete_target = Some("idx_users_email".to_owned());
     let mut rt = runtime(scene, MIN);
     rt.frame(0.0);
-    assert!(!has_key(&rt, "idx-delete-index-idx_users_email"), "safe mode hides row trash");
+    assert!(
+        !has_key(&rt, "idx-delete-index-idx_users_email"),
+        "safe mode hides row trash"
+    );
     press(&mut rt, "idx-delete-confirm");
     assert!(
-        !all_actions(&rt).iter().any(|a| matches!(a, IndexesAction::DropIndex { .. })),
+        !all_actions(&rt)
+            .iter()
+            .any(|a| matches!(a, IndexesAction::DropIndex { .. })),
         "safe mode leaves the confirm inert"
     );
 }
@@ -298,9 +444,17 @@ fn create_dialog_previews_and_emits_the_exact_sql() {
         "pressing a column row toggles it into the selection"
     );
     press(&mut rt, "idx-unique-toggle");
-    assert!(rt.state.vm.is_unique, "pressing the unique row sets the flag");
-    press(&mut rt, "idx-method-gin");
-    assert_eq!(rt.state.vm.index_type, IndexMethod::Gin, "pressing a method selects it");
+    assert!(
+        rt.state.vm.is_unique,
+        "pressing the unique row sets the flag"
+    );
+    press(&mut rt, "idx-method-trigger");
+    press(&mut rt, "option2");
+    assert_eq!(
+        rt.state.vm.index_type,
+        IndexMethod::Gin,
+        "pressing a method selects it"
+    );
     assert_eq!(
         text_of(&rt, "idx-sql-text"),
         "CREATE UNIQUE INDEX \"idx_users_email\" ON \"users\" USING gin (\"email\")",
@@ -327,29 +481,50 @@ fn create_dialog_previews_and_emits_the_exact_sql() {
 fn empty_loading_and_error_branches_pin_their_keys() {
     let mut rt = runtime(scene(IndexesViewState::default(), true), MIN);
     rt.frame(0.0);
-    assert!(has_key(&rt, EMPTY_KEY), "an empty index list shows the empty state");
+    assert!(
+        has_key(&rt, EMPTY_KEY),
+        "an empty index list shows the empty state"
+    );
     assert_eq!(
         text_of(&rt, "idx-empty-text"),
         t("indexes.noIndexes"),
         "the empty line uses indexes.noIndexes"
     );
-    assert!(has_key(&rt, "idx-edit-in-structure-empty"), "the empty edit button is kept");
-    assert!(has_key(&rt, "idx-create-first"), "the empty create button is kept");
+    assert!(
+        has_key(&rt, "idx-edit-in-structure-empty"),
+        "the empty edit button is kept"
+    );
+    assert!(
+        has_key(&rt, "idx-create-first"),
+        "the empty create button is kept"
+    );
     press(&mut rt, "idx-create-first");
-    assert!(has_key(&rt, CREATE_KEY), "create-first opens the dialog too");
+    assert!(
+        has_key(&rt, CREATE_KEY),
+        "create-first opens the dialog too"
+    );
 
     let mut loading = IndexesViewState::default();
     loading.loading = true;
     let rt = runtime(scene(loading, false), MIN);
-    assert!(has_key(&rt, LOADING_KEY), "the loading branch shows the spinner state");
+    assert!(
+        has_key(&rt, LOADING_KEY),
+        "the loading branch shows the spinner state"
+    );
     assert_eq!(text_of(&rt, "idx-loading-text"), t("indexes.loading"));
 
     let mut error = IndexesViewState::default();
     error.error = "disk gone".to_owned();
     let mut rt = runtime(scene(error, false), MIN);
     rt.frame(0.0);
-    assert!(has_key(&rt, ERROR_KEY), "the error branch shows the copyable error");
-    assert!(has_key(&rt, "idx-error-text"), "the error message node is composed");
+    assert!(
+        has_key(&rt, ERROR_KEY),
+        "the error branch shows the copyable error"
+    );
+    assert!(
+        has_key(&rt, "idx-error-text"),
+        "the error message node is composed"
+    );
     press(&mut rt, "idx-retry");
     assert!(
         all_actions(&rt).contains(&IndexesAction::Retry),
@@ -363,7 +538,11 @@ fn the_edit_structure_port_navigates_with_the_table_name() {
     rt.frame(0.0);
     press(&mut rt, "idx-edit-in-structure");
     let navigated = rt.state.navigated.borrow().clone();
-    assert_eq!(navigated, vec!["users".to_owned()], "edit-in-structure forwards tableName");
+    assert_eq!(
+        navigated,
+        vec!["users".to_owned()],
+        "edit-in-structure forwards tableName"
+    );
 }
 
 #[test]
@@ -371,7 +550,9 @@ fn geometry_stays_inside_both_windows_in_both_themes() {
     for (width, height) in [MIN, DESIGN] {
         for dark in [true, false] {
             let mut state = table_state();
-            state.indexes.extend((0..8).map(|i| index(&format!("idx_extra_{i}"), &["id"], false, false, None)));
+            state.indexes.extend(
+                (0..8).map(|i| index(&format!("idx_extra_{i}"), &["id"], false, false, None)),
+            );
             let mut rt = runtime(scene(state, dark), (width, height));
             rt.frame(0.0);
             // Check the table first, then the create and delete overlays.
@@ -408,11 +589,22 @@ fn no_host_port_keeps_the_view_read_only() {
     scene.no_port = true;
     let mut rt = runtime(scene, MIN);
     rt.frame(0.0);
-    assert!(has_key(&rt, ROOT_KEY), "no-port composition still renders the table");
-    assert!(has_key(&rt, "idx-new-index"), "the new-index button is still shown");
-    let (x, y) = rt.find("idx-new-index").unwrap_or_else(|| panic!("new-index button exists"));
+    assert!(
+        has_key(&rt, ROOT_KEY),
+        "no-port composition still renders the table"
+    );
+    assert!(
+        has_key(&rt, "idx-new-index"),
+        "the new-index button is still shown"
+    );
+    let (x, y) = rt
+        .find("idx-new-index")
+        .unwrap_or_else(|| panic!("new-index button exists"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    assert!(!has_key(&rt, CREATE_KEY), "without a callback the button is inert");
+    assert!(
+        !has_key(&rt, CREATE_KEY),
+        "without a callback the button is inert"
+    );
 }

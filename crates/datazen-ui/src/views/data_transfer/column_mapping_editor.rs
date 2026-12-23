@@ -129,16 +129,15 @@ use rune::{col, row, text, El, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::column_mapping_row::{
-    target_options, ColumnMappingPatch, ColumnMappingRow, ColumnMappingRowVm,
-    TransferColumnMapping,
+    target_options, ColumnMappingPatch, ColumnMappingRow, ColumnMappingRowVm, TransferColumnMapping,
 };
 use super::recordset_editor::{
     RecordsetEditor, RecordsetEditorVm, RecordsetHost, TransferRecordset,
 };
 use super::transfer_mapping_view::{
-    auto_match_column_mappings, clear_unmapped_column_mappings,
-    normalize_column_mappings, show_create_new_toggle, show_target_type,
-    unmapped_target_columns, ColumnMappingTablePatch, TransferTableVm,
+    auto_match_column_mappings, clear_unmapped_column_mappings, normalize_column_mappings,
+    show_create_new_toggle, show_target_type, unmapped_target_columns, ColumnMappingTablePatch,
+    TransferTableVm,
 };
 use crate::i18n::t;
 use crate::ui::field::TextField;
@@ -235,11 +234,7 @@ impl ColumnMappingEditorState {
     /// Re-seed the recordset editor's buffers from the model, keyed by
     /// the table's primary keys (`table.sourcePrimaryKeys ?? []`).
     pub fn resync_recordset(&mut self) {
-        let primary_keys = self
-            .table
-            .source_primary_keys
-            .clone()
-            .unwrap_or_default();
+        let primary_keys = self.table.source_primary_keys.clone().unwrap_or_default();
         self.recordset_host
             .resync(&self.table.recordset, &primary_keys);
     }
@@ -262,7 +257,8 @@ impl ColumnMappingEditorState {
                 None => ColumnMappingRowHost::new(mapping),
             };
             if host.target_column_edit.text != mapping.target_column {
-                host.target_column_edit.replace_text(mapping.target_column.clone());
+                host.target_column_edit
+                    .replace_text(mapping.target_column.clone());
             }
             let native = mapping.target_native_type.as_deref().unwrap_or_default();
             if host.target_native_type_edit.text != native {
@@ -284,10 +280,11 @@ impl ColumnMappingEditorState {
             row: mapping.clone(),
             create_new: table.create_new,
             show_target_type: show_target_type(self.structure_mode, table),
-            source_type: table
-                .source_type(&mapping.source_column)
-                .map(str::to_owned),
-            suggested_target_type: self.target_type_suggestions.get(&mapping.source_column).cloned(),
+            source_type: table.source_type(&mapping.source_column).map(str::to_owned),
+            suggested_target_type: self
+                .target_type_suggestions
+                .get(&mapping.source_column)
+                .cloned(),
             type_text_updates_live: false,
             target_options: target_options(
                 &target_columns,
@@ -350,10 +347,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
     /// React `onChange`: receives the table patch for every commit the
     /// shell makes (target-table submit, toggle, auto-match, clear,
     /// and each row's patch, re-expressed as a full `columnMappings`).
-    pub fn on_change(
-        mut self,
-        f: impl Fn(&mut S, ColumnMappingTablePatch) + 'static,
-    ) -> Self {
+    pub fn on_change(mut self, f: impl Fn(&mut S, ColumnMappingTablePatch) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
         self
     }
@@ -384,13 +378,9 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let mappings = state.mappings();
         let unmapped_targets = unmapped_target_columns(table);
         let show_types = show_target_type(state.structure_mode, table);
-        let target_table_invalid =
-            table.create_new && table.target_table.trim().is_empty();
+        let target_table_invalid = table.create_new && table.target_table.trim().is_empty();
 
-        let change: TableChange<S> = self
-            .on_change
-            .clone()
-            .unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change: TableChange<S> = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
         let editor = self.editor.clone();
 
         // React root: `flex min-h-0 flex-1 flex-col gap-3`.
@@ -444,12 +434,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let (recordset_el, recordset_layer) = self.recordset_section(dark, &change, &editor);
         layer.extend(recordset_layer);
         root = root.child(recordset_el);
-        root = root.child(
-            col()
-                .key("data-transfer-source-filter")
-                .w_full()
-                .min_w(0.0),
-        );
+        root = root.child(col().key("data-transfer-source-filter").w_full().min_w(0.0));
 
         root
     }
@@ -490,7 +475,8 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 .font(k.ty.ui)
                 .color(k.c.text_muted),
         );
-        label_col = label_col.child(self.target_table_field(k, dark, change, editor, target_table_invalid));
+        label_col =
+            label_col.child(self.target_table_field(k, dark, change, editor, target_table_invalid));
         top = top.child(label_col);
 
         if show_create_new_toggle(state.structure_mode, table) {
@@ -557,12 +543,10 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 .color(k.c.text_base)
                 .truncate();
         };
-        let mut field = TextField::new(
-            "data-transfer-target-table-input",
-            &state.target_table_edit,
-        )
-        .height(40.0)
-        .disabled(disabled);
+        let mut field =
+            TextField::new("data-transfer-target-table-input", &state.target_table_edit)
+                .height(40.0)
+                .disabled(disabled);
         if invalid {
             field = field.border(1.0, k.c.danger.fg);
         }
@@ -618,7 +602,13 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         };
         let existing = mappings.to_vec();
         let auto_change = Rc::clone(change);
-        let mut auto_match = Button::new(t("transfer.mapping.autoMatch"))
+        let auto_match_label = t("transfer.mapping.autoMatch");
+        let mut auto_match = Button::new(auto_match_label)
+            .label_with(move |_, ink| {
+                text(auto_match_label)
+                    .font(TextStyle::new(12.0, 600.0).lh(16.0))
+                    .color(ink)
+            })
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .disabled(disabled);
@@ -638,11 +628,17 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 },
             );
         });
-        actions = actions.child(auto_match.build(k).key("data-transfer-auto-match"));
+        actions = actions.child(auto_match.build(k).key("data-transfer-auto-match").px(8.5));
 
         let mappings = mappings.to_vec();
         let clear_change = Rc::clone(change);
-        let mut clear = Button::new(t("transfer.mapping.clearUnmapped"))
+        let clear_label = t("transfer.mapping.clearUnmapped");
+        let mut clear = Button::new(clear_label)
+            .label_with(move |_, ink| {
+                text(clear_label)
+                    .font(TextStyle::new(12.0, 600.0).lh(16.0))
+                    .color(ink)
+            })
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .disabled(disabled);
@@ -658,7 +654,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 },
             );
         });
-        actions = actions.child(clear.build(k).key("data-transfer-clear-unmapped"));
+        actions = actions.child(clear.build(k).key("data-transfer-clear-unmapped").px(8.5));
 
         actions
     }
@@ -703,13 +699,11 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             ));
         }
         // `w-16 shrink-0 text-center`.
-        header = header.child(
-            row().w(64.0).center().child(header_cell(
-                t("transfer.mapping.skip").to_uppercase(),
-                None,
-                k,
-            )),
-        );
+        header = header.child(row().w(64.0).center().child(header_cell(
+            t("transfer.mapping.skip").to_uppercase(),
+            None,
+            k,
+        )));
         header
     }
 
@@ -863,15 +857,14 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 );
             });
             let edit_acc = Rc::clone(&acc);
-            builder = builder
-                .on_start_edit(move |s: &mut S| &mut edit_acc(s).recordset_host.start_edit);
+            builder =
+                builder.on_start_edit(move |s: &mut S| &mut edit_acc(s).recordset_host.start_edit);
             let edit_acc = Rc::clone(&acc);
             builder =
                 builder.on_end_edit(move |s: &mut S| &mut edit_acc(s).recordset_host.end_edit);
             let edit_acc = Rc::clone(&acc);
-            builder = builder.on_limit_edit(move |s: &mut S| {
-                &mut edit_acc(s).recordset_host.limit_edit
-            });
+            builder =
+                builder.on_limit_edit(move |s: &mut S| &mut edit_acc(s).recordset_host.limit_edit);
             let tuple_acc = Rc::clone(&acc);
             builder = builder.on_tuple_start_edit(move |s: &mut S, index: usize| {
                 &mut tuple_acc(s).recordset_host.tuple_start_edits[index]
@@ -899,12 +892,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
 /// source / target cells.
 fn header_cell(label: String, width: Option<f32>, k: &rune_kit::Kit) -> El {
     let mut cell = text(label)
-        .font(TextStyle {
-            size: 11.0,
-            weight: 600.0,
-            tracking: 0.55,
-            ..k.ty.small
-        })
+        .font(TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.55))
         .color(k.c.text_muted)
         .truncate();
     match width {

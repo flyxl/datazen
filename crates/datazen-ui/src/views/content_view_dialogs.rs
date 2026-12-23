@@ -26,19 +26,19 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
-use crate::views::execute_sql_file_dialog::{
-    execute_sql_file_dialog, ExecuteSqlFileHostPort, ExecuteSqlFileState, ExecuteSqlFileVm,
-    SqlFileRequest,
-};
-use crate::views::import_dialog::{
-    build as build_import, ImportAction, ImportDialogVm, ImportVmFn,
-};
 use crate::views::create_database_dialog::{
     build_snapshot as build_db_snapshot, AdminCreateAction, AdminCreateState, DB_SPEC,
 };
 use crate::views::create_schema_dialog::build_schema_snapshot;
 use crate::views::create_user_dialog::{
     build_snapshot as build_user_snapshot, CreateUserAction, CreateUserState,
+};
+use crate::views::execute_sql_file_dialog::{
+    execute_sql_file_dialog, ExecuteSqlFileHostPort, ExecuteSqlFileState, ExecuteSqlFileVm,
+    SqlFileRequest,
+};
+use crate::views::import_dialog::{
+    build as build_import, ImportAction, ImportDialogVm, ImportVmFn,
 };
 
 /// React's export capability union (mirrors `lib/exportCapability.ts`).
@@ -176,9 +176,13 @@ fn build_with_options<S: 'static>(
                 let on_action = on_action.clone();
                 Rc::new(move |s: &mut S, action: ExportAction| match action {
                     ExportAction::Close => on_action(s, DialogAction::CloseExport),
-                    ExportAction::Export | ExportAction::SetFormat(_) | ExportAction::SetScope(_)
-                    | ExportAction::ToggleColumn(_) | ExportAction::SelectAll
-                    | ExportAction::ClearAll | ExportAction::ResetDefault
+                    ExportAction::Export
+                    | ExportAction::SetFormat(_)
+                    | ExportAction::SetScope(_)
+                    | ExportAction::ToggleColumn(_)
+                    | ExportAction::SelectAll
+                    | ExportAction::ClearAll
+                    | ExportAction::ResetDefault
                     | ExportAction::CancelExport => on_action(s, DialogAction::CloseExport),
                     // Select open/close is VM-local; it is not a host command.
                     ExportAction::FormatSelectOpen(_) | ExportAction::ScopeSelectOpen(_) => {}
@@ -313,7 +317,9 @@ fn build_with_options<S: 'static>(
         let close_action = on_action.clone();
         let execute_action = on_action.clone();
         let host = ExecuteSqlFileHostPort {
-            on_close: Some(Rc::new(move |s: &mut S| close_action(s, DialogAction::CloseSqlFile))),
+            on_close: Some(Rc::new(move |s: &mut S| {
+                close_action(s, DialogAction::CloseSqlFile)
+            })),
             on_execute: Some(Rc::new(move |s: &mut S, _request: SqlFileRequest| {
                 execute_action(s, DialogAction::Executed)
             })),
@@ -322,7 +328,10 @@ fn build_with_options<S: 'static>(
         let sql_vm = ExecuteSqlFileVm {
             open: true,
             connection_name: ctx.connection_name.clone(),
-            database: vm.current_database.clone().or_else(|| vm.initial_database.clone()),
+            database: vm
+                .current_database
+                .clone()
+                .or_else(|| vm.initial_database.clone()),
             db_session_id: ctx.db_session_id.clone(),
             state: ExecuteSqlFileState::default(),
         };
@@ -424,14 +433,16 @@ fn shell<S: 'static>(
         .fit()
         .width(480.0)
         .body_max_height(280.0)
-        .child(row().key(format!("{key}-body")).w_full().min_w(0.0).child(
-            text(context.to_owned())
-                .key(text_key)
-                .font(type_::LABEL)
-                .color(theme.text_secondary)
-                .wrap()
-                .min_w(0.0),
-        ))
+        .child(
+            row().key(format!("{key}-body")).w_full().min_w(0.0).child(
+                text(context.to_owned())
+                    .key(text_key)
+                    .font(type_::LABEL)
+                    .color(theme.text_secondary)
+                    .wrap()
+                    .min_w(0.0),
+            ),
+        )
         .footer(
             Button::new(t("common.cancel"))
                 .variant(ButtonVariant::Ghost)

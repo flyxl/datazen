@@ -62,7 +62,9 @@ mod tests {
 
     impl MemoryStorage {
         fn set_value(&self, key: &str, value: &str) {
-            self.values.borrow_mut().insert(key.to_owned(), value.to_owned());
+            self.values
+                .borrow_mut()
+                .insert(key.to_owned(), value.to_owned());
         }
 
         fn get_value(&self, key: &str) -> Option<String> {
@@ -72,7 +74,9 @@ mod tests {
 
     impl SessionLocalStorage for MemoryStorage {
         fn get(&self, key: &str) -> Result<Option<String>, String> {
-            self.calls.borrow_mut().push(("get".to_owned(), key.to_owned()));
+            self.calls
+                .borrow_mut()
+                .push(("get".to_owned(), key.to_owned()));
             if *self.fail_get.borrow() {
                 return Err("get failed".to_owned());
             }
@@ -80,7 +84,9 @@ mod tests {
         }
 
         fn set(&self, key: &str, value: &str) -> Result<(), String> {
-            self.calls.borrow_mut().push(("set".to_owned(), format!("{key}={value}")));
+            self.calls
+                .borrow_mut()
+                .push(("set".to_owned(), format!("{key}={value}")));
             if *self.fail_set.borrow() {
                 return Err("set failed".to_owned());
             }
@@ -89,7 +95,9 @@ mod tests {
         }
 
         fn remove(&self, key: &str) -> Result<(), String> {
-            self.calls.borrow_mut().push(("remove".to_owned(), key.to_owned()));
+            self.calls
+                .borrow_mut()
+                .push(("remove".to_owned(), key.to_owned()));
             if *self.fail_remove.borrow() {
                 return Err("remove failed".to_owned());
             }
@@ -108,7 +116,10 @@ mod tests {
     fn fresh_prefs_are_not_dismissed() {
         let (prefs, storage) = prefs("onboarding");
         assert!(!prefs.is_dismissed());
-        assert_eq!(storage.calls.borrow().as_slice(), &[("get".to_owned(), "onboarding".to_owned())]);
+        assert_eq!(
+            storage.calls.borrow().as_slice(),
+            &[("get".to_owned(), "onboarding".to_owned())]
+        );
     }
 
     #[test]
@@ -171,7 +182,10 @@ mod tests {
         assert!(!second.is_dismissed());
 
         let third = create_dismiss_prefs("a".to_owned(), Rc::new(MemoryStorage::default()));
-        assert!(!third.is_dismissed(), "a separate storage has its own state");
+        assert!(
+            !third.is_dismissed(),
+            "a separate storage has its own state"
+        );
     }
 
     #[test]

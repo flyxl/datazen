@@ -53,7 +53,9 @@ pub struct MigrationEndpointConnection {
     pub id: String,
 }
 
-pub fn read_migration_prefill_from_url(params: &BTreeMap<String, String>) -> MigrationWindowPrefill {
+pub fn read_migration_prefill_from_url(
+    params: &BTreeMap<String, String>,
+) -> MigrationWindowPrefill {
     let mut prefill = MigrationWindowPrefill::default();
     for key in PREFILL_KEYS {
         let Some(value) = params.get(key) else {
@@ -178,8 +180,10 @@ pub fn apply_migration_endpoint_prefill(
         return None;
     }
     *applied = true;
-    let has_source = source.is_some_and(|id| connections.iter().any(|connection| &connection.id == id));
-    let has_target = target.is_some_and(|id| connections.iter().any(|connection| &connection.id == id));
+    let has_source =
+        source.is_some_and(|id| connections.iter().any(|connection| &connection.id == id));
+    let has_target =
+        target.is_some_and(|id| connections.iter().any(|connection| &connection.id == id));
     Some(EndpointPrefillEffect {
         source_id: if has_source { source.cloned() } else { None },
         target_id: if has_target { target.cloned() } else { None },
@@ -191,7 +195,10 @@ mod tests {
     use super::*;
 
     fn params(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
     }
 
     fn names(values: &[&str]) -> Vec<String> {
@@ -200,7 +207,17 @@ mod tests {
 
     #[test]
     fn prefill_keys_and_window_kinds_are_exact() {
-        assert_eq!(PREFILL_KEYS, ["sourceId", "targetId", "sourceDatabase", "targetDatabase", "sourceSchema", "targetSchema"]);
+        assert_eq!(
+            PREFILL_KEYS,
+            [
+                "sourceId",
+                "targetId",
+                "sourceDatabase",
+                "targetDatabase",
+                "sourceSchema",
+                "targetSchema"
+            ]
+        );
         assert_eq!(MigrationWindowKind::DataSync.as_str(), "data-sync");
         assert_eq!(MigrationWindowKind::DataTransfer.as_str(), "data-transfer");
         assert_eq!(MigrationWindowKind::SchemaDiff.as_str(), "schema-diff");
@@ -231,10 +248,14 @@ mod tests {
             source_schema: Some("".to_owned()),
             ..Default::default()
         };
-        let built = build_migration_window_url_params(MigrationWindowKind::SchemaDiff, Some(&prefill));
+        let built =
+            build_migration_window_url_params(MigrationWindowKind::SchemaDiff, Some(&prefill));
         assert_eq!(built.get("window").map(String::as_str), Some("schema-diff"));
         assert_eq!(built.get("sourceId").map(String::as_str), Some("c1"));
-        assert_eq!(built.get("targetDatabase").map(String::as_str), Some("shop"));
+        assert_eq!(
+            built.get("targetDatabase").map(String::as_str),
+            Some("shop")
+        );
         assert!(!built.contains_key("sourceSchema"));
         assert_eq!(built.len(), 3);
         let bare = build_migration_window_url_params(MigrationWindowKind::DataSync, None);
@@ -244,10 +265,19 @@ mod tests {
     #[test]
     fn default_database_prefers_preferred_then_prev_then_first() {
         let list = names(&["shop", "analytics"]);
-        assert_eq!(resolve_default_database(Some(&list), "analytics", "shop"), "analytics");
-        assert_eq!(resolve_default_database(Some(&list), "missing", "shop"), "shop");
+        assert_eq!(
+            resolve_default_database(Some(&list), "analytics", "shop"),
+            "analytics"
+        );
+        assert_eq!(
+            resolve_default_database(Some(&list), "missing", "shop"),
+            "shop"
+        );
         assert_eq!(resolve_default_database(Some(&list), "missing", ""), "shop");
-        assert_eq!(resolve_default_database(Some(&list), "missing", "also-missing"), "shop");
+        assert_eq!(
+            resolve_default_database(Some(&list), "missing", "also-missing"),
+            "shop"
+        );
         assert_eq!(resolve_default_database(None, "x", "y"), "");
         let empty: [String; 0] = [];
         assert_eq!(resolve_default_database(Some(&empty), "x", "y"), "");
@@ -314,36 +344,66 @@ mod tests {
             target_id: Some("c2".to_owned()),
             ..Default::default()
         };
-        let connections = vec![MigrationEndpointConnection { id: "c1".to_owned() }];
+        let connections = vec![MigrationEndpointConnection {
+            id: "c1".to_owned(),
+        }];
         let mut applied = false;
         let effect = apply_migration_endpoint_prefill(&prefill, &mut applied, &connections);
-        assert_eq!(effect, Some(EndpointPrefillEffect {
-            source_id: Some("c1".to_owned()),
-            target_id: None,
-        }));
+        assert_eq!(
+            effect,
+            Some(EndpointPrefillEffect {
+                source_id: Some("c1".to_owned()),
+                target_id: None,
+            })
+        );
         assert!(applied);
-        assert_eq!(apply_migration_endpoint_prefill(&prefill, &mut applied, &connections), None);
+        assert_eq!(
+            apply_migration_endpoint_prefill(&prefill, &mut applied, &connections),
+            None
+        );
     }
 
     #[test]
     fn endpoint_prefill_never_applies_without_ids_or_connections() {
         let empty = MigrationWindowPrefill::default();
-        let connections = vec![MigrationEndpointConnection { id: "c1".to_owned() }];
+        let connections = vec![MigrationEndpointConnection {
+            id: "c1".to_owned(),
+        }];
         let mut applied = false;
-        assert_eq!(apply_migration_endpoint_prefill(&empty, &mut applied, &connections), None);
+        assert_eq!(
+            apply_migration_endpoint_prefill(&empty, &mut applied, &connections),
+            None
+        );
         assert!(!applied);
-        let prefill = MigrationWindowPrefill { source_id: Some("c1".to_owned()), ..Default::default() };
-        assert_eq!(apply_migration_endpoint_prefill(&prefill, &mut applied, &[]), None);
+        let prefill = MigrationWindowPrefill {
+            source_id: Some("c1".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            apply_migration_endpoint_prefill(&prefill, &mut applied, &[]),
+            None
+        );
         assert!(!applied);
     }
 
     #[test]
     fn endpoint_prefill_marks_applied_even_when_no_id_matches() {
-        let prefill = MigrationWindowPrefill { source_id: Some("c1".to_owned()), ..Default::default() };
-        let connections = vec![MigrationEndpointConnection { id: "other".to_owned() }];
+        let prefill = MigrationWindowPrefill {
+            source_id: Some("c1".to_owned()),
+            ..Default::default()
+        };
+        let connections = vec![MigrationEndpointConnection {
+            id: "other".to_owned(),
+        }];
         let mut applied = false;
         let effect = apply_migration_endpoint_prefill(&prefill, &mut applied, &connections);
-        assert_eq!(effect, Some(EndpointPrefillEffect { source_id: None, target_id: None }));
+        assert_eq!(
+            effect,
+            Some(EndpointPrefillEffect {
+                source_id: None,
+                target_id: None
+            })
+        );
         assert!(applied);
     }
 }

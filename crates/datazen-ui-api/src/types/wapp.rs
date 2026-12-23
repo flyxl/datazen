@@ -239,13 +239,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     /// The handshake literal: the frontend constant must equal the kernel's
@@ -317,10 +315,7 @@ mod tests {
                     command: WappAiToolCommand::Query,
                     connection: "primary".into(),
                     database: None,
-                    input_schema: BTreeMap::from([(
-                        "type".into(),
-                        serde_json::json!("object"),
-                    )]),
+                    input_schema: BTreeMap::from([("type".into(), serde_json::json!("object"))]),
                     input: None,
                 }],
             }),
@@ -330,7 +325,10 @@ mod tests {
         assert_eq!(wire["apiVersion"], serde_json::json!(2));
         assert_eq!(wire["contributes"]["pages"][0]["showIn"], "workspace");
         assert_eq!(wire["ai"]["tools"][0]["inputSchema"]["type"], "object");
-        assert!(wire.get("author").is_none(), "an absent optional stays absent");
+        assert!(
+            wire.get("author").is_none(),
+            "an absent optional stays absent"
+        );
         let back: WappManifest = decode(wire);
         assert_eq!(back, manifest);
     }

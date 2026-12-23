@@ -29,19 +29,37 @@ pub(super) fn apply(mapping: &mut TableMapping, selection: &SourceSelection) -> 
 }
 
 pub(super) fn read(mapping: &TableMapping) -> Result<SourceSelection, String> {
-    let predicate = mapping.source_filter.as_ref()
-        .map(|filter| serde_json::from_value::<datazen_ui_api::native_transfer_scope::Predicate>(filter.0.clone()))
-        .transpose().map_err(|_| "The saved source row filter is invalid.")?;
-    if predicate.as_ref().is_some_and(|predicate| predicate.filters.iter().any(|condition| {
-        use datazen_ui_api::FilterOperator::*;
-        !matches!(condition.operator, Eq | Ne | Gt | Lt | Gte | Lte | Like | In | IsNull | IsNotNull)
-    })) {
+    let predicate = mapping
+        .source_filter
+        .as_ref()
+        .map(|filter| {
+            serde_json::from_value::<datazen_ui_api::native_transfer_scope::Predicate>(
+                filter.0.clone(),
+            )
+        })
+        .transpose()
+        .map_err(|_| "The saved source row filter is invalid.")?;
+    if predicate.as_ref().is_some_and(|predicate| {
+        predicate.filters.iter().any(|condition| {
+            use datazen_ui_api::FilterOperator::*;
+            !matches!(
+                condition.operator,
+                Eq | Ne | Gt | Lt | Gte | Lte | Like | In | IsNull | IsNotNull
+            )
+        })
+    }) {
         return Err("The saved row filter uses an unsupported operator.".into());
     }
-    let recordset = mapping.recordset.as_ref()
+    let recordset = mapping
+        .recordset
+        .as_ref()
         .map(|recordset| serde_json::to_value(recordset).and_then(serde_json::from_value))
-        .transpose().map_err(|_| "The saved source recordset range is invalid.")?;
-    Ok(SourceSelection { predicate, recordset })
+        .transpose()
+        .map_err(|_| "The saved source recordset range is invalid.")?;
+    Ok(SourceSelection {
+        predicate,
+        recordset,
+    })
 }
 
 pub(super) fn validate(

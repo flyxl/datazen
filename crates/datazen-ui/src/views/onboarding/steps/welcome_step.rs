@@ -211,7 +211,9 @@ impl<S: 'static> WelcomeStep<S> {
                     .child(entry_card(
                         &k,
                         dark,
-                        CardChrome::Import { selected: self.selected_entry == Entry::Import },
+                        CardChrome::Import {
+                            selected: self.selected_entry == Entry::Import,
+                        },
                         "onboarding-entry-import",
                         &ICON_DOWNLOAD,
                         "onboarding.s0.importCard",
@@ -280,12 +282,16 @@ fn entry_card<S: 'static>(
 ) -> El {
     // The border, the 3px accent ring and the hover fill of this chrome.
     let (border_color, ring_alpha, hover_fill) = match chrome {
-        CardChrome::Import { selected: true } => {
-            (k.c.bg_accent.alpha(0.55), 0.10, palette::welcome_card_hover(dark))
-        }
-        CardChrome::Import { selected: false } => {
-            (k.c.bg_accent.alpha(0.45), 0.06, palette::welcome_card_hover(dark))
-        }
+        CardChrome::Import { selected: true } => (
+            k.c.bg_accent.alpha(0.55),
+            0.10,
+            palette::welcome_card_hover(dark),
+        ),
+        CardChrome::Import { selected: false } => (
+            k.c.bg_accent.alpha(0.45),
+            0.06,
+            palette::welcome_card_hover(dark),
+        ),
         CardChrome::Plain => (k.c.border_base, 0.0, k.c.surface_raised),
     };
 

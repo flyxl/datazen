@@ -1,8 +1,7 @@
 //! Lifecycle half of the sqlite provider contract: capabilities, acquire and
 //! close, statement execution and cancellation.
 //!
-//! Each test names the honesty rule it defends. Nothing here touches a real
-//! database file — `FakeSqlite` is the whole wire.
+//! Most cases use `FakeSqlite`; the close regression uses an in-memory database.
 
 use super::test_support::*;
 use crate::resource_capabilities::sqlite_capability_set;
@@ -96,6 +95,49 @@ async fn acquire_charges_the_budget_once_and_close_releases_it_once() {
         .expect("a repeated close is not an error");
     assert_eq!(repeat, CloseDisposition::Closed);
     assert_eq!(budget.released(), 1);
+}
+
+#[tokio::test]
+async fn completed_native_read_reports_idle_to_the_close_guard() {
+    use datazen_driver_api::session::TransactionState;
+    use std::sync::Arc;
+
+    let provider = SqliteResourceProvider::new_with_publication(
+        Arc::new(crate::SqliteDriver::new()),
+        "sqlite",
+    );
+    let mut request = acquire_request();
+    request.connection_config.database = Some(":memory:".into());
+    let budget = RecordingBudget::new();
+    let handle = provider
+        .acquire_resource(&request, &budget_as_port(&budget))
+        .await
+        .expect("open an isolated SQLite resource");
+    let completion = provider
+        .execute_on_resource(
+            &handle,
+            &QueryExecutionId::new("sqlite-read"),
+            &call("query"),
+            &RecordingSink::default(),
+        )
+        .await
+        .expect("execute a read-only query");
+    assert_eq!(completion.completion_status, completion_status_succeeded());
+    assert_eq!(
+        completion.context_after.transaction_state,
+        TransactionState::Idle,
+    );
+
+    let observation = provider
+        .observe_session(&handle)
+        .await
+        .expect("observe before close");
+    assert_eq!(observation.transaction.state, TransactionState::Idle);
+    assert_eq!(observation.context.autocommit, Some(true));
+    assert_eq!(
+        provider.close_resource(&handle).await.unwrap(),
+        CloseDisposition::Closed
+    );
 }
 
 #[tokio::test]

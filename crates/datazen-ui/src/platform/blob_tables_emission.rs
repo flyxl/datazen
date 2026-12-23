@@ -17,8 +17,7 @@ use serde_json::Value;
 
 use super::blob_tables_exporter::{
     base64_to_bytes, csv_cell, download_blob, BlobTablesExportError, BlobTablesExporter,
-    DeliveredContent, EmittedDataPlan, ExportTablesOutcome, PlannedExport,
-    TablePageRequestContext,
+    DeliveredContent, EmittedDataPlan, ExportTablesOutcome, PlannedExport, TablePageRequestContext,
 };
 use super::export_format::{format_rows_as_text, format_rows_as_xlsx};
 use super::export_plan::{
@@ -183,15 +182,17 @@ impl BlobTablesExporter {
                 )
                 .await?;
             if first {
-                let header: Vec<String> =
-                    page.columns.iter().map(|col| csv_cell(&Value::String(col.clone()))).collect();
+                let header: Vec<String> = page
+                    .columns
+                    .iter()
+                    .map(|col| csv_cell(&Value::String(col.clone())))
+                    .collect();
                 chunks.push_str(&header.join(","));
                 chunks.push('\n');
                 first = false;
             }
             for row in &page.rows {
-                let cells: Vec<String> =
-                    row.iter().map(csv_cell).collect();
+                let cells: Vec<String> = row.iter().map(csv_cell).collect();
                 chunks.push_str(&cells.join(","));
                 chunks.push('\n');
             }

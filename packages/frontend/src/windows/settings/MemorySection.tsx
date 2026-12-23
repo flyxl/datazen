@@ -270,7 +270,10 @@ export function MemorySection({ config }: { config: AiSettingsConfig }) {
         <p className="mt-1 text-xs text-fg-muted">{t('settings.ai.memory.privacySummary')}</p>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-edge/80 bg-surface p-3">
+      <div
+        className="space-y-3 rounded-xl border border-edge/80 bg-surface p-3"
+        data-testid="ai-memory-settings-card"
+      >
         <ToggleRow
           label={t('settings.ai.memory.enable')}
           hint={t('settings.ai.memory.enableHint')}
@@ -293,7 +296,7 @@ export function MemorySection({ config }: { config: AiSettingsConfig }) {
           </p>
         )}
         <div className="flex items-center justify-between gap-4">
-          <div className="text-sm text-fg-secondary">
+          <div className="text-sm text-fg-secondary" data-testid="ai-memory-policy-meta">
             {t('settings.ai.memory.cloudPolicy')}
             <p className="mt-0.5 text-[11px] text-fg-muted">
               {t('settings.ai.memory.cloudPolicyHint')}
@@ -384,7 +387,10 @@ export function MemorySection({ config }: { config: AiSettingsConfig }) {
       </div>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2"
+          data-testid="ai-memory-list-head"
+        >
           <SectionTitle>{t('settings.ai.memory.listTitle')}</SectionTitle>
           <div className="flex items-center gap-1">
             <Button
@@ -470,7 +476,10 @@ export function MemorySection({ config }: { config: AiSettingsConfig }) {
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 rounded border border-edge/70 bg-surface p-2">
+        <div
+          className="flex flex-wrap items-center gap-2 rounded border border-edge/70 bg-surface p-2"
+          data-testid="ai-memory-candidates"
+        >
           <span
             className="text-xs font-medium text-fg-secondary"
             data-testid="ai-memory-candidates-title"
@@ -707,9 +716,16 @@ export function MemorySection({ config }: { config: AiSettingsConfig }) {
         )}
       </div>
 
-      <div className="rounded border border-edge/70 bg-surface-alt/40 p-3 text-[11px] text-fg-muted">
-        <p className="font-medium text-fg-secondary">{t('settings.ai.memory.privacyTitle')}</p>
-        <p className="mt-1">{t('settings.ai.memory.privacyBody')}</p>
+      <div
+        className="rounded border border-edge/70 bg-surface-alt/40 p-3 text-[11px] text-fg-muted"
+        data-testid="ai-memory-privacy"
+      >
+        <p className="font-medium text-fg-secondary" data-testid="ai-memory-privacy-title">
+          {t('settings.ai.memory.privacyTitle')}
+        </p>
+        <p className="mt-1" data-testid="ai-memory-privacy-body">
+          {t('settings.ai.memory.privacyBody')}
+        </p>
       </div>
     </div>
   );

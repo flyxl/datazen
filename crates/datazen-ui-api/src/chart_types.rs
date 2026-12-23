@@ -315,8 +315,7 @@ mod tests {
     // and the Option/null/dynamic-key shapes the mirror rules promise.
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     #[test]
@@ -332,7 +331,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: ChartType = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
         // DEFAULT_CHART_CONFIG.chartType is 'bar'.
         assert_eq!(ChartType::default(), ChartType::Bar);
@@ -353,7 +355,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: AggregationType = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
         // DEFAULT_CHART_CONFIG.aggregation is 'none'.
         assert_eq!(AggregationType::default(), AggregationType::None);
@@ -372,7 +377,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: InferredFieldType = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -390,7 +398,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: ChartSortBy = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
         // DEFAULT_CHART_CONFIG.sortBy is 'none'.
         assert_eq!(ChartSortBy::default(), ChartSortBy::None);
@@ -568,14 +579,23 @@ mod tests {
         // Any column name may key the row; built in scrambled order, the
         // same point twice compares equal and iterates sorted.
         let mut point = ChartDataPoint(BTreeMap::new());
-        point.0.insert(String::from("y"), ChartDataPointValue::Number(7.5));
-        point.0.insert(String::from("x"), ChartDataPointValue::Str(String::from("q1")));
+        point
+            .0
+            .insert(String::from("y"), ChartDataPointValue::Number(7.5));
+        point.0.insert(
+            String::from("x"),
+            ChartDataPointValue::Str(String::from("q1")),
+        );
         point.0.insert(String::from("z"), ChartDataPointValue::Null);
 
         let mut same = ChartDataPoint(BTreeMap::new());
         same.0.insert(String::from("z"), ChartDataPointValue::Null);
-        same.0.insert(String::from("x"), ChartDataPointValue::Str(String::from("q1")));
-        same.0.insert(String::from("y"), ChartDataPointValue::Number(7.5));
+        same.0.insert(
+            String::from("x"),
+            ChartDataPointValue::Str(String::from("q1")),
+        );
+        same.0
+            .insert(String::from("y"), ChartDataPointValue::Number(7.5));
         assert_eq!(point, same);
 
         let keys: Vec<&str> = point.0.keys().map(String::as_str).collect();
@@ -601,13 +621,19 @@ mod tests {
             point.0.get("category"),
             Some(&ChartDataPointValue::Str(String::from("tools")))
         );
-        assert_eq!(point.0.get("amount"), Some(&ChartDataPointValue::Number(120.5)));
+        assert_eq!(
+            point.0.get("amount"),
+            Some(&ChartDataPointValue::Number(120.5))
+        );
         assert_eq!(point.0.get("note"), Some(&ChartDataPointValue::Null));
         assert_eq!(serde_json::to_value(&point).ok(), Some(wire));
 
         // An integer literal decodes as the JS double it is.
         let point: ChartDataPoint = decode(serde_json::json!({ "amount": 42 }));
-        assert_eq!(point.0.get("amount"), Some(&ChartDataPointValue::Number(42.0)));
+        assert_eq!(
+            point.0.get("amount"),
+            Some(&ChartDataPointValue::Number(42.0))
+        );
 
         // The union is closed: anything beyond string | number | null
         // (a boolean here) is not a chart data point.

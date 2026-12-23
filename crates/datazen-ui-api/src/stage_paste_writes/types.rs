@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{PendingRowChange, ValueMap, Value};
+use crate::{PendingRowChange, Value, ValueMap};
 
 pub const STAGE_PASTE_WRITES_GAP: [&str; 3] = [
     "the caller applies the proposal in one set()",
@@ -113,11 +113,17 @@ impl GridErrorCode {
             GridErrorCode::PasteRowsNoWritableColumn => "grid.pasteRows.noWritableColumn",
             GridErrorCode::FilterRawWhereEmpty => "grid.filter.rawWhereEmpty",
             GridErrorCode::FilterRawWhereTooLong => "grid.filter.rawWhereTooLong",
-            GridErrorCode::FilterRawWhereUnterminatedString => "grid.filter.rawWhereUnterminatedString",
-            GridErrorCode::FilterRawWhereUnterminatedIdentifier => "grid.filter.rawWhereUnterminatedIdentifier",
+            GridErrorCode::FilterRawWhereUnterminatedString => {
+                "grid.filter.rawWhereUnterminatedString"
+            }
+            GridErrorCode::FilterRawWhereUnterminatedIdentifier => {
+                "grid.filter.rawWhereUnterminatedIdentifier"
+            }
             GridErrorCode::FilterRawWhereComment => "grid.filter.rawWhereComment",
             GridErrorCode::FilterRawWhereMultiStatement => "grid.filter.rawWhereMultiStatement",
-            GridErrorCode::FilterRawWhereUnbalancedParenthesis => "grid.filter.rawWhereUnbalancedParenthesis",
+            GridErrorCode::FilterRawWhereUnbalancedParenthesis => {
+                "grid.filter.rawWhereUnbalancedParenthesis"
+            }
             GridErrorCode::FilterRawWhereForbiddenKeyword => "grid.filter.rawWhereForbiddenKeyword",
             GridErrorCode::FilterRawWhereDollarSign => "grid.filter.rawWhereDollarSign",
             GridErrorCode::FilterRawWhereUnsupported => "grid.filter.rawWhereUnsupported",

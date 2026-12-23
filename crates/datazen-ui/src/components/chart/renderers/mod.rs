@@ -11,10 +11,10 @@
 
 pub mod area_chart_renderer;
 pub mod bar_chart_renderer;
+mod export;
 pub mod line_chart_renderer;
 pub mod pie_chart_renderer;
 pub mod scatter_chart_renderer;
-mod export;
 
 use std::rc::Rc;
 
@@ -27,9 +27,12 @@ struct NamedPalette(Rc<[rune::Color]>);
 
 impl NamedPalette {
     fn lookup(name: &str) -> Option<Self> {
-        let (_, swatches) = super::axis_configurator::COLOR_PALETTES.iter()
+        let (_, swatches) = super::axis_configurator::COLOR_PALETTES
+            .iter()
             .find(|(key, _)| *key == name)?;
-        let colors = swatches.iter().map(|hex| rune::color::hex(hex))
+        let colors = swatches
+            .iter()
+            .map(|hex| rune::color::hex(hex))
             .collect::<Option<Vec<_>>>()?;
         (!colors.is_empty()).then(|| Self(colors.into()))
     }
@@ -85,15 +88,25 @@ mod named_palette_tests {
     #[test]
     fn exact_schemes_wrap_by_own_length_only_when_enabled() {
         let plain = NativeChartRenderers::default();
-        assert!(plain.area.palette.is_none() && plain.bar.palette.is_none()
-            && plain.line.palette.is_none() && plain.pie.palette.is_none()
-            && plain.scatter.palette.is_none());
+        assert!(
+            plain.area.palette.is_none()
+                && plain.bar.palette.is_none()
+                && plain.line.palette.is_none()
+                && plain.pie.palette.is_none()
+                && plain.scatter.palette.is_none()
+        );
         for (scheme, first, second) in [
-            ("warm", "#f97316", "#ef4444"), ("ocean", "#0ea5e9", "#0284c7"),
+            ("warm", "#f97316", "#ef4444"),
+            ("ocean", "#0ea5e9", "#0284c7"),
         ] {
             let engines = plain.clone().with_named_palette(scheme);
-            for palette in [engines.area.palette, engines.bar.palette, engines.line.palette,
-                engines.pie.palette, engines.scatter.palette] {
+            for palette in [
+                engines.area.palette,
+                engines.bar.palette,
+                engines.line.palette,
+                engines.pie.palette,
+                engines.scatter.palette,
+            ] {
                 let palette = palette.expect("each engine receives the named palette");
                 assert_eq!(palette.at(0), rune::color::hex(first).unwrap());
                 assert_eq!(palette.at(1), rune::color::hex(second).unwrap());

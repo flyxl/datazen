@@ -318,6 +318,7 @@ export function McpClientSection() {
           </SettingRow>
           <SettingRow label={t('mcpClient.args')}>
             <textarea
+              data-testid="mcp-server-args"
               value={argsText}
               onChange={(e) => setArgsText(e.target.value)}
               placeholder="--flag1&#10;--flag2"

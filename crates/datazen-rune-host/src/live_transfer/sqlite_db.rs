@@ -1,13 +1,11 @@
-use super::{
-    driver, fingerprint, identity, profile, tables, TransferObservation, MAIN, SQLITE,
-};
 use super::super::live_transfer_scope;
+use super::{driver, fingerprint, identity, profile, tables, TransferObservation, MAIN, SQLITE};
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::migration::data_transfer::{
     build_preview, enforce_transfer_pairing, execute_transfer_data_with_write_observer,
     inspect_tables,
-    model::{ColumnMapping, Endpoint, TableInspectResult, TransferOptions, TableMappingStatus},
+    model::{ColumnMapping, Endpoint, TableInspectResult, TableMappingStatus, TransferOptions},
     plan_store::fingerprint_schemas,
     recordset::SourceScope,
     TableMapping, TransferJob, TransferMode, ValueFormatter, WriteMode,
@@ -43,9 +41,15 @@ pub(super) async fn review(
     let mut source = profile(service, &request.source.connection_id).await?;
     source.read_only = true;
     let driver = driver(registry).await?;
-    let sh = driver.connect(&source).await.map_err(|_| "Could not open the source for review.")?;
+    let sh = driver
+        .connect(&source)
+        .await
+        .map_err(|_| "Could not open the source for review.")?;
     let result = async {
-        let th = driver.connect(&target).await.map_err(|_| "Could not open the target for review.")?;
+        let th = driver
+            .connect(&target)
+            .await
+            .map_err(|_| "Could not open the target for review.")?;
         let result = async {
             if identity(driver.as_ref(), &sh).await? != request.source.identity
                 || identity(driver.as_ref(), &th).await? != request.target.identity
@@ -54,14 +58,26 @@ pub(super) async fn review(
             }
             let plan = prepare(driver.as_ref(), &sh, &th, request, options).await?;
             let source_selection = live_transfer_scope::summarize(
-                driver.as_ref(), &sh, &plan.job.source, &plan.job.tables[0], plan.scope,
-                plan.inspected.first().and_then(|table| table.source_row_count),
-            ).await?;
-            Ok(NativeTransferReview { fingerprint: plan.fingerprint, source_selection })
-        }.await;
+                driver.as_ref(),
+                &sh,
+                &plan.job.source,
+                &plan.job.tables[0],
+                plan.scope,
+                plan.inspected
+                    .first()
+                    .and_then(|table| table.source_row_count),
+            )
+            .await?;
+            Ok(NativeTransferReview {
+                fingerprint: plan.fingerprint,
+                source_selection,
+            })
+        }
+        .await;
         let _ = driver.disconnect(th).await;
         result
-    }.await;
+    }
+    .await;
     let _ = driver.disconnect(sh).await;
     result
 }
@@ -73,10 +89,15 @@ pub(super) async fn verify(
     request: &NativeTransferRequest,
     options: TransferOptions,
 ) -> Result<(), String> {
-    let expected = request.reviewed_schema.as_deref().ok_or("Review the source selection before executing.")?;
+    let expected = request
+        .reviewed_schema
+        .as_deref()
+        .ok_or("Review the source selection before executing.")?;
     let plan = prepare(driver, source, target, request, options).await?;
     if plan.fingerprint != expected {
-        return Err("The selected table structure or source selection changed. Review it again.".into());
+        return Err(
+            "The selected table structure or source selection changed. Review it again.".into(),
+        );
     }
     Ok(())
 }
@@ -161,7 +182,8 @@ async fn prepare(
         fingerprint_schemas([
             ("source".into(), Some(source_schema.clone())),
             ("target".into(), Some(target_schema.clone())),
-        ]).map_err(|_| "Could not identify the reviewed table structures.")?,
+        ])
+        .map_err(|_| "Could not identify the reviewed table structures.")?,
         &job.tables,
         &job.options,
     ))?;
@@ -187,7 +209,13 @@ async fn prepare(
     {
         return Err("The selected SQLite transfer plan cannot execute.".into());
     }
-    Ok(Plan { job, fingerprint, source_schemas, inspected, scope })
+    Ok(Plan {
+        job,
+        fingerprint,
+        source_schemas,
+        inspected,
+        scope,
+    })
 }
 
 pub(super) async fn execute(
@@ -199,8 +227,14 @@ pub(super) async fn execute(
     observation: &mut TransferObservation,
 ) -> Result<u64, String> {
     let plan = prepare(driver, source, target, &request, options).await?;
-    if request.reviewed_schema.as_ref().is_some_and(|expected| expected != &plan.fingerprint) {
-        return Err("The selected table structure or source selection changed. Review it again.".into());
+    if request
+        .reviewed_schema
+        .as_ref()
+        .is_some_and(|expected| expected != &plan.fingerprint)
+    {
+        return Err(
+            "The selected table structure or source selection changed. Review it again.".into(),
+        );
     }
     let result = execute_transfer_data_with_write_observer(
         driver,

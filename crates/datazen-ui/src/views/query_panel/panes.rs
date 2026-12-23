@@ -12,8 +12,9 @@ use crate::icons::{ICON_PLAY, ICON_X};
 use crate::ui::kit::kit;
 
 use super::{
-    CancelAvailability, QueryPanelAction, QueryPanelActionFn, QueryPanelVm, EDITOR_KEY, EXECUTE_KEY,
-    NEW_SESSION_KEY, RESULTS_HOST_KEY, ROOT_KEY, SESSION_BANNER_KEY, SIDEBAR_KEY, STOP_KEY,
+    CancelAvailability, QueryPanelAction, QueryPanelActionFn, QueryPanelVm, EDITOR_KEY,
+    EXECUTE_KEY, NEW_SESSION_KEY, RESULTS_HOST_KEY, ROOT_KEY, SESSION_BANNER_KEY, SIDEBAR_KEY,
+    STOP_KEY,
 };
 
 /// Build the panel root and its layout regions into `layer`.
@@ -102,12 +103,7 @@ fn action_bar<S: 'static>(
             if let Some(callback) = on_action.clone() {
                 let pane = pane.clone();
                 button = button.on_press(move |s: &mut S| {
-                    callback(
-                        s,
-                        QueryPanelAction::Execute {
-                            pane: pane.clone(),
-                        },
-                    )
+                    callback(s, QueryPanelAction::Execute { pane: pane.clone() })
                 });
             }
             button
@@ -133,12 +129,7 @@ fn action_bar<S: 'static>(
                 if let Some(callback) = on_action.clone() {
                     let pane = pane.clone();
                     button = button.on_press(move |s: &mut S| {
-                        callback(
-                            s,
-                            QueryPanelAction::Cancel {
-                                pane: pane.clone(),
-                            },
-                        )
+                        callback(s, QueryPanelAction::Cancel { pane: pane.clone() })
                     });
                 }
             }
@@ -156,10 +147,7 @@ fn action_bar<S: 'static>(
         .child(control)
 }
 
-fn session_banner<S: 'static>(
-    on_action: &Option<QueryPanelActionFn<S>>,
-    dark: bool,
-) -> El {
+fn session_banner<S: 'static>(on_action: &Option<QueryPanelActionFn<S>>, dark: bool) -> El {
     let k = kit(dark);
     let mut button = Button::new(t("query.session.openNew"))
         .variant(ButtonVariant::Neutral)

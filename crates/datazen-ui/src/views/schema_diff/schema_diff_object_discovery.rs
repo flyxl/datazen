@@ -80,7 +80,7 @@
 
 use super::schema_diff_object_identity::SchemaDiffObjectIdentityVm;
 use super::schema_diff_table_names::{
-    merge_schema_diff_table_picks, TableInfoVm, SchemaDiffTablePickVm,
+    merge_schema_diff_table_picks, SchemaDiffTablePickVm, TableInfoVm,
 };
 
 /// React `TargetCommandPhase` (`lib/session/targetCommandPhase.ts`): the
@@ -186,7 +186,11 @@ const RECEIPT_KINDS: [&str; 7] = [
 
 /// The receipt effects (the second half of the controlled string).
 const RECEIPT_EFFECTS: [&str; 5] = [
-    "notStarted", "completed", "rolledBack", "partiallyApplied", "unknown",
+    "notStarted",
+    "completed",
+    "rolledBack",
+    "partiallyApplied",
+    "unknown",
 ];
 
 /// The JS builtin error class names allowed into the banner verbatim.
@@ -253,7 +257,10 @@ fn receipt_category(message: &str) -> Option<&'static str> {
     if !RECEIPT_EFFECTS.contains(&effect) {
         return None;
     }
-    RECEIPT_KINDS.iter().copied().find(|candidate| *candidate == kind)
+    RECEIPT_KINDS
+        .iter()
+        .copied()
+        .find(|candidate| *candidate == kind)
 }
 
 /// React `discoveryFailure` (`schemaDiffObjectDiscovery.ts:11`): the
@@ -461,18 +468,24 @@ pub fn discover_schema_diff_objects<H: SchemaDiffDiscoveryHost>(
     )))
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
-    use super::*;
     use super::super::schema_diff_object_identity::SchemaDiffObjectKindVm;
     use super::super::schema_diff_table_names::{TablePickOriginVm, TableTypeVm};
+    use super::*;
 
     fn api(code: &str, message: &str) -> DiscoveryErrorVm {
-        DiscoveryErrorVm::Api { code: code.to_owned(), message: message.to_owned() }
+        DiscoveryErrorVm::Api {
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }
     }
 
     fn plain(name: &str, message: &str) -> DiscoveryErrorVm {
-        DiscoveryErrorVm::Plain { name: name.to_owned(), message: message.to_owned() }
+        DiscoveryErrorVm::Plain {
+            name: name.to_owned(),
+            message: message.to_owned(),
+        }
     }
 
     fn table(schema: Option<&str>, name: &str) -> TableInfoVm {
@@ -485,7 +498,10 @@ pub mod tests {
     }
 
     fn relation(kind: TableTypeVm, schema: Option<&str>, name: &str) -> TableInfoVm {
-        TableInfoVm { table_type: kind, ..table(schema, name) }
+        TableInfoVm {
+            table_type: kind,
+            ..table(schema, name)
+        }
     }
 
     fn view_object(name: &str) -> SchemaDiffObjectIdentityVm {
@@ -542,7 +558,10 @@ pub mod tests {
         calls: Vec<&'static str>,
         listings: Vec<(String, String, Option<String>, String)>,
         loaded_sessions: Option<(String, String)>,
-        restored: Option<(Vec<SchemaDiffObjectIdentityVm>, Vec<SchemaDiffObjectIdentityVm>)>,
+        restored: Option<(
+            Vec<SchemaDiffObjectIdentityVm>,
+            Vec<SchemaDiffObjectIdentityVm>,
+        )>,
     }
 
     impl ScriptedHost {
@@ -566,8 +585,10 @@ pub mod tests {
 
     impl SchemaDiffDiscoveryHost for ScriptedHost {
         fn ensure_connected(&mut self, side: DiscoverySide) -> Option<String> {
-            self.calls
-                .push(match side { DiscoverySide::Source => "ensure-source", _ => "ensure-target" });
+            self.calls.push(match side {
+                DiscoverySide::Source => "ensure-source",
+                _ => "ensure-target",
+            });
             match side {
                 DiscoverySide::Source => self.ensure_source.clone(),
                 DiscoverySide::Target => self.ensure_target.clone(),
@@ -641,7 +662,11 @@ pub mod tests {
     #[test]
     fn registered_api_code_is_the_category() {
         assert_eq!(
-            discovery_failure(DiscoveryStageVm::ListSourceTables, &api("SessionLost", "gone"), None),
+            discovery_failure(
+                DiscoveryStageVm::ListSourceTables,
+                &api("SessionLost", "gone"),
+                None
+            ),
             "schemaObjectDiscovery.list-source-tables:SessionLost"
         );
         assert_eq!(
@@ -680,7 +705,11 @@ pub mod tests {
             "",
         ] {
             assert_eq!(
-                discovery_failure(DiscoveryStageVm::ObjectCatalog, &plain("Error", message), None),
+                discovery_failure(
+                    DiscoveryStageVm::ObjectCatalog,
+                    &plain("Error", message),
+                    None
+                ),
                 "schemaObjectDiscovery.object-catalog:Error",
                 "message {message:?} must not parse as a receipt"
             );
@@ -698,13 +727,19 @@ pub mod tests {
             );
         }
         assert_eq!(
-            discovery_failure(DiscoveryStageVm::EnsureTarget, &plain("SyntaxError", "boom"), None),
+            discovery_failure(
+                DiscoveryStageVm::EnsureTarget,
+                &plain("SyntaxError", "boom"),
+                None
+            ),
             "schemaObjectDiscovery.ensure-target:unknown"
         );
         assert_eq!(
             discovery_failure(
                 DiscoveryStageVm::EnsureTarget,
-                &DiscoveryErrorVm::Opaque { display: "weird".to_owned() },
+                &DiscoveryErrorVm::Opaque {
+                    display: "weird".to_owned()
+                },
                 None,
             ),
             "schemaObjectDiscovery.ensure-target:unknown"
@@ -717,7 +752,11 @@ pub mod tests {
     #[test]
     fn out_of_set_api_code_walks_the_plain_branch() {
         assert_eq!(
-            discovery_failure(DiscoveryStageVm::ObjectCatalog, &api("MadeUpCode", "boom"), None),
+            discovery_failure(
+                DiscoveryStageVm::ObjectCatalog,
+                &api("MadeUpCode", "boom"),
+                None
+            ),
             "schemaObjectDiscovery.object-catalog:unknown"
         );
         assert_eq!(
@@ -763,14 +802,37 @@ pub mod tests {
         assert_eq!(
             API_ERROR_CODES,
             [
-                "InvalidArgument", "TargetRequired", "TargetConflict", "TargetUnsupported",
-                "SessionNotFound", "SessionLost", "RuntimeEpochMismatch", "ContextConflict",
-                "PermissionDenied", "ResourceBusy", "QueueFull", "TransactionResolutionRequired",
-                "CapabilityUnsupported", "UnsupportedPlan", "EndpointOverlap",
-                "SessionQuotaExceeded", "IdempotencyExpired", "RollbackFailed", "CleanupFailed",
-                "OutcomeUnknown", "PlanStale", "SourceChanged", "TargetConflictRows",
-                "IdempotencyConflict", "Unauthenticated", "NotFound", "PayloadTooLarge",
-                "QuotaExceeded", "RateLimited", "ServiceUnavailable", "ConfigRevisionMismatch",
+                "InvalidArgument",
+                "TargetRequired",
+                "TargetConflict",
+                "TargetUnsupported",
+                "SessionNotFound",
+                "SessionLost",
+                "RuntimeEpochMismatch",
+                "ContextConflict",
+                "PermissionDenied",
+                "ResourceBusy",
+                "QueueFull",
+                "TransactionResolutionRequired",
+                "CapabilityUnsupported",
+                "UnsupportedPlan",
+                "EndpointOverlap",
+                "SessionQuotaExceeded",
+                "IdempotencyExpired",
+                "RollbackFailed",
+                "CleanupFailed",
+                "OutcomeUnknown",
+                "PlanStale",
+                "SourceChanged",
+                "TargetConflictRows",
+                "IdempotencyConflict",
+                "Unauthenticated",
+                "NotFound",
+                "PayloadTooLarge",
+                "QuotaExceeded",
+                "RateLimited",
+                "ServiceUnavailable",
+                "ConfigRevisionMismatch",
             ]
         );
     }
@@ -791,11 +853,16 @@ pub mod tests {
         );
         let opaque = SchemaObjectDiscoveryError::new(
             DiscoveryStageVm::ObjectCatalog,
-            &DiscoveryErrorVm::Opaque { display: "[object Object]".to_owned() },
+            &DiscoveryErrorVm::Opaque {
+                display: "[object Object]".to_owned(),
+            },
             None,
         );
         assert_eq!(opaque.message, "[object Object]");
-        assert_eq!(opaque.diagnostic, "schemaObjectDiscovery.object-catalog:unknown");
+        assert_eq!(
+            opaque.diagnostic,
+            "schemaObjectDiscovery.object-catalog:unknown"
+        );
     }
 
     // ---- the run -------------------------------------------------------------
@@ -806,12 +873,18 @@ pub mod tests {
     fn ensure_failure_stops_quietly() {
         let mut host = ScriptedHost::scripted();
         host.ensure_source = None;
-        assert_eq!(discover_schema_diff_objects(&mut host, &endpoints()).unwrap(), None);
+        assert_eq!(
+            discover_schema_diff_objects(&mut host, &endpoints()).unwrap(),
+            None
+        );
         assert_eq!(host.calls, vec!["ensure-source"]);
 
         let mut host = ScriptedHost::scripted();
         host.ensure_target = None;
-        assert_eq!(discover_schema_diff_objects(&mut host, &endpoints()).unwrap(), None);
+        assert_eq!(
+            discover_schema_diff_objects(&mut host, &endpoints()).unwrap(),
+            None
+        );
         assert_eq!(host.calls, vec!["ensure-source", "ensure-target"]);
     }
 
@@ -833,7 +906,10 @@ pub mod tests {
             error.diagnostic,
             "schemaObjectDiscovery.list-source-tables:target-admission:protocolError"
         );
-        assert_eq!(host.calls, vec!["ensure-source", "ensure-target", "list-tables"]);
+        assert_eq!(
+            host.calls,
+            vec!["ensure-source", "ensure-target", "list-tables"]
+        );
 
         let mut host = ScriptedHost::scripted();
         host.target_phases = vec![TargetCommandPhaseVm::ArtifactRead];
@@ -867,7 +943,13 @@ pub mod tests {
         );
         assert_eq!(
             host.calls,
-            vec!["ensure-source", "ensure-target", "list-tables", "list-tables", "load"]
+            vec![
+                "ensure-source",
+                "ensure-target",
+                "list-tables",
+                "list-tables",
+                "load"
+            ]
         );
     }
 
@@ -877,7 +959,10 @@ pub mod tests {
     fn invalidated_catalog_stops_before_restore() {
         let mut host = ScriptedHost::scripted();
         host.catalog = Ok(None);
-        assert_eq!(discover_schema_diff_objects(&mut host, &endpoints()).unwrap(), None);
+        assert_eq!(
+            discover_schema_diff_objects(&mut host, &endpoints()).unwrap(),
+            None
+        );
         assert!(!host.calls.contains(&"restore"));
     }
 
@@ -894,8 +979,10 @@ pub mod tests {
             relation(TableTypeVm::Table, Some("public"), ""),
             relation(TableTypeVm::View, Some("public"), "orders_view"),
         ]);
-        host.target_listing =
-            Ok(vec![table(None, "orders"), table(Some("reports"), "report_lines")]);
+        host.target_listing = Ok(vec![
+            table(None, "orders"),
+            table(Some("reports"), "report_lines"),
+        ]);
         host.selection = vec![view_object("old_selection")];
         let picks = discover_schema_diff_objects(&mut host, &endpoints())
             .unwrap()
@@ -903,18 +990,33 @@ pub mod tests {
         assert_eq!(
             host.calls,
             vec![
-                "ensure-source", "ensure-target", "list-tables", "list-tables", "load", "restore"
+                "ensure-source",
+                "ensure-target",
+                "list-tables",
+                "list-tables",
+                "load",
+                "restore"
             ]
         );
         // Source listing: session, database, schema ('public'), connection.
         assert_eq!(
             host.listings[0],
-            ("source-session".into(), "sales".into(), Some("public".into()), "conn-a".into())
+            (
+                "source-session".into(),
+                "sales".into(),
+                Some("public".into()),
+                "conn-a".into()
+            )
         );
         // Target listing: the empty schema folds to None.
         assert_eq!(
             host.listings[1],
-            ("target-session".into(), "sales_copy".into(), None, "conn-b".into())
+            (
+                "target-session".into(),
+                "sales_copy".into(),
+                None,
+                "conn-b".into()
+            )
         );
         // The catalog load got both ensured sessions.
         assert_eq!(
@@ -922,13 +1024,34 @@ pub mod tests {
             Some(("source-session".into(), "target-session".into()))
         );
         // The restore saw the pre-load selection, not the emptied one.
-        assert_eq!(host.restored, Some((vec![view_object("old_selection")], Vec::new())));
+        assert_eq!(
+            host.restored,
+            Some((vec![view_object("old_selection")], Vec::new()))
+        );
         assert_eq!(
             picks,
             vec![
-                pick("public.orders", true, TablePickOriginVm::Both, Some("public.orders"), Some("orders")),
-                pick("public.users", true, TablePickOriginVm::SourceOnly, Some("public.users"), None),
-                pick("reports.report_lines", false, TablePickOriginVm::TargetOnly, None, Some("reports.report_lines")),
+                pick(
+                    "public.orders",
+                    true,
+                    TablePickOriginVm::Both,
+                    Some("public.orders"),
+                    Some("orders")
+                ),
+                pick(
+                    "public.users",
+                    true,
+                    TablePickOriginVm::SourceOnly,
+                    Some("public.users"),
+                    None
+                ),
+                pick(
+                    "reports.report_lines",
+                    false,
+                    TablePickOriginVm::TargetOnly,
+                    None,
+                    Some("reports.report_lines")
+                ),
             ]
         );
     }

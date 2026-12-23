@@ -46,7 +46,7 @@ export function InstallLanguagePackDialog({ open, onClose }: InstallLanguagePack
     setInspecting(true);
     setError(null);
     try {
-      const picked = await languagePackCommands.inspectLanguagePackFileWithDialog('zip');
+      const picked = await languagePackCommands.inspectLanguagePackFileWithDialog();
       if (!picked) {
         return;
       }

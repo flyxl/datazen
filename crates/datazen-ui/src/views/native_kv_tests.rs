@@ -13,8 +13,29 @@ fn reply(preview: &str) -> Result<KvReply, String> {
         string_hex: None,
         string_edit: None,
         hash_fields: Vec::new(),
-        list_has_next: false, collection_preview: None, collection_edits: Vec::new(),
+        list_has_next: false,
+        collection_preview: None,
+        collection_edits: Vec::new(),
     }))
+}
+
+#[test]
+fn monitor_overview_tool_renders_the_typed_overview_summary() {
+    let mut vm = workbench(3);
+    vm.set_overview_visible(false);
+    let request = vm.request(KvReadKind::Tool(KvTool::Overview));
+    vm.tools.request = Some(request.request_id);
+
+    vm.receive(
+        request,
+        Ok(KvReply::Overview(datazen_ui_api::native_kv::KvOverview {
+            summary: "Redis version: 8.4.0".into(),
+            ..Default::default()
+        })),
+    );
+
+    assert_eq!(vm.tools.output, "Redis version: 8.4.0");
+    assert!(vm.tools.request.is_none());
 }
 
 #[test]
@@ -30,7 +51,10 @@ fn old_selection_and_reconnected_session_cannot_overwrite_detail() {
     assert_eq!(vm.detail_request, Some(second.request_id));
     vm.receive(second, reply("correct"));
     vm.receive(first, reply("late"));
-    assert_eq!(vm.detail.as_ref().expect("current value").preview, "correct");
+    assert_eq!(
+        vm.detail.as_ref().expect("current value").preview,
+        "correct"
+    );
 }
 
 #[test]
@@ -125,13 +149,25 @@ fn empty_scan_page_is_not_completion_and_repeated_keys_are_deduplicated() {
 
 #[test]
 fn failed_open_detaches_only_the_retired_current_redis_generation() {
-    use datazen_ui_api::{AdapterDelivery, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+    use datazen_ui_api::{
+        AdapterDelivery, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+    };
 
     struct Lease(Option<u32>);
     impl DesktopAdapter for Lease {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(vec![]) }
-        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
-                           _: Option<&ColumnFilter>) -> Result<TablePage, String> { unreachable!() }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            unreachable!()
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             unreachable!()
         }
@@ -155,11 +191,16 @@ fn failed_open_detaches_only_the_retired_current_redis_generation() {
         state.read_generation = 8;
         state.connect_loading = Some(8);
         state.deliver_host_job(AdapterDelivery::ConnectionOpened {
-            generation: delivered, id: id.into(), catalog: Err("failed open".into()),
+            generation: delivered,
+            id: id.into(),
+            catalog: Err("failed open".into()),
         });
         assert_eq!(state.native_kv.is_none(), detached);
         assert_eq!(state.desktop_connection.is_none(), detached);
-        assert_eq!(state.navigator_value_search_session_generation.is_none(), detached);
+        assert_eq!(
+            state.navigator_value_search_session_generation.is_none(),
+            detached
+        );
         if delivered == 8 {
             assert_eq!(state.desktop_error.as_deref(), Some("failed open"));
         }

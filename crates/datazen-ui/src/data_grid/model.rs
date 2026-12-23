@@ -1,7 +1,10 @@
+mod binary_edits;
 mod display;
 mod result_columns;
+mod row_deletion;
+mod row_selection;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount};
 use rune::TextEdit;
@@ -26,7 +29,7 @@ pub(super) enum QuickLookWrite {
 enum Selection {
     None,
     Cells,
-    Row(u32),
+    Rows,
 }
 
 struct DragSelection {
@@ -41,7 +44,9 @@ pub struct DataGrid {
     pub(crate) view_read_only_tip_until: Option<f64>,
     pub rows: u32,
     pub cols: u32,
-    edits: HashMap<(u32, u32), String>,
+    deleted_rows: BTreeMap<u32, datazen_ui_api::RowEdit>,
+    edits: HashMap<(u32, u32), Option<String>>,
+    binary_edits: std::collections::BTreeMap<(u32, u32), datazen_ui_api::BinaryCellEdit>,
     source: Option<Vec<Vec<String>>>,
     result_rows: Option<Vec<usize>>,
     result_nulls: Vec<Vec<bool>>,
@@ -50,7 +55,10 @@ pub struct DataGrid {
     // The private renderer harness has no production receipt or preference producer.
     #[cfg(test)]
     pub(super) temporal_paint_fixture: Option<super::temporal_paint::Fixture>,
-    pub(super) applied_plan: Option<(Option<datazen_ui_api::ColumnFilter>, datazen_ui_api::NativeAppliedTablePlan)>,
+    pub(super) applied_plan: Option<(
+        Option<datazen_ui_api::ColumnFilter>,
+        datazen_ui_api::NativeAppliedTablePlan,
+    )>,
     pub(super) filter_panel_column: u32,
     pub(super) filter_editor_host: crate::components::filter_editor::FilterEditorState,
     pub(super) filter_mode: crate::components::filter_editor::FilterPanelMode,
@@ -82,6 +90,8 @@ pub struct DataGrid {
     pub anchor: (u32, u32),
     pub focus: (u32, u32),
     selection: Selection,
+    selected_rows: BTreeSet<u32>,
+    last_selected_row: Option<u32>,
     detail_row_revision: u64,
     drag_selection: Option<DragSelection>,
     pub editing: bool,
@@ -141,6 +151,8 @@ impl DataGrid {
             rows: ROW_COUNT,
             cols: COL_COUNT,
             edits: HashMap::new(),
+            binary_edits: BTreeMap::new(),
+            deleted_rows: BTreeMap::new(),
             source: None,
             result_rows: None,
             result_nulls: Vec::new(),
@@ -181,6 +193,8 @@ impl DataGrid {
             anchor: (0, 0),
             focus: (0, 0),
             selection: Selection::Cells,
+            selected_rows: BTreeSet::new(),
+            last_selected_row: None,
             detail_row_revision: 0,
             drag_selection: None,
             editing: false,
@@ -365,32 +379,48 @@ impl DataGrid {
             return 0.0;
         }
         let count = self.displayed_count();
-        (from.min(count)..to.min(count)).map(|at| self.displayed_width(at)).sum()
+        (from.min(count)..to.min(count))
+            .map(|at| self.displayed_width(at))
+            .sum()
     }
 
     pub fn cell(&self, row: u32, col: u32) -> String {
+        if let Some(edit) = self.binary_edits.get(&(row, col)) {
+            return crate::i18n::t("detail.binaryByteCount")
+                .replace("{count}", &edit.replacement.len().to_string());
+        }
         if let Some(value) = self.edits.get(&(row, col)) {
-            return value.clone();
+            return value.clone().unwrap_or_default();
         }
         self.original(row, col)
     }
 
     pub(crate) fn original_row(&self, row: u32) -> usize {
-        self.result_rows.as_ref().and_then(|rows| rows.get(row as usize))
-            .copied().unwrap_or(row as usize)
+        self.result_rows
+            .as_ref()
+            .and_then(|rows| rows.get(row as usize))
+            .copied()
+            .unwrap_or(row as usize)
     }
 
     pub(crate) fn result_row_filter(&self) -> Option<&[usize]> {
         self.result_rows.as_deref()
     }
 
-    pub(crate) fn set_result_row_filter(&mut self, query: &crate::views::result_workspace::result_table_view::cells::FindQuery) {
+    pub(crate) fn set_result_row_filter(
+        &mut self,
+        query: &crate::views::result_workspace::result_table_view::cells::FindQuery,
+    ) {
         use crate::views::result_workspace::result_table_view::cells::text_row_matches;
         let Some(source) = &self.source else { return };
         self.result_rows = (!query.needle.is_empty()).then(|| {
-            source.iter().enumerate().filter_map(|(index, row)| {
-                text_row_matches(row, &self.columns, query).then_some(index)
-            }).collect()
+            source
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| {
+                    text_row_matches(row, &self.columns, query).then_some(index)
+                })
+                .collect()
         });
         self.rows = self.result_rows.as_ref().map_or(source.len(), Vec::len) as u32;
         self.focus = (0, 0);
@@ -400,27 +430,50 @@ impl DataGrid {
 
     /// No generated demo fallback: metadata actions must be attached to an actual loaded cell.
     pub(in crate::data_grid) fn has_loaded_cell(&self, row: u32, column: u32) -> bool {
-        self.source.as_ref().and_then(|rows| rows.get(row as usize))
-            .and_then(|cells| cells.get(column as usize)).is_some()
+        self.source
+            .as_ref()
+            .and_then(|rows| rows.get(row as usize))
+            .and_then(|cells| cells.get(column as usize))
+            .is_some()
     }
 
     pub(super) fn has_detail_provenance(&self) -> bool {
         self.cell_copy_kinds.iter().any(|row| !row.is_empty())
     }
 
-    pub(super) fn detail_value(&self, row: u32, col: u32) -> crate::components::data_table::detail_panel::OwnedValue<'_> {
+    pub(super) fn detail_value(
+        &self,
+        row: u32,
+        col: u32,
+    ) -> crate::components::data_table::detail_panel::OwnedValue<'_> {
         use crate::components::data_table::detail_panel::OwnedValue;
-        let value = self.source.as_ref().and_then(|rows| rows.get(row as usize))
+        let value = self
+            .source
+            .as_ref()
+            .and_then(|rows| rows.get(row as usize))
             .and_then(|cells| cells.get(col as usize));
-        let kind = self.cell_copy_kinds.get(row as usize).and_then(|cells| cells.get(col as usize));
+        let kind = self
+            .cell_copy_kinds
+            .get(row as usize)
+            .and_then(|cells| cells.get(col as usize));
         if let Some(draft) = self.edits.get(&(row, col)) {
+            let Some(draft) = draft else {
+                return OwnedValue::Unavailable;
+            };
             // An editable table's selected native TEXT may display the local
             // draft, but it must not masquerade as loaded/copyable content.
-            return if self.detail_row_owner().is_some_and(|(current, _)| current == row)
-                && self.editable && self.read_only.is_none()
-                && value.is_some() && matches!(kind, Some(NativeCellCopyKind::Text))
-                && self.column_type(col).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
-                && draft.len() <= 16 * 1024 && !draft.contains('\0')
+            return if self
+                .detail_row_owner()
+                .is_some_and(|(current, _)| current == row)
+                && self.editable
+                && self.read_only.is_none()
+                && value.is_some()
+                && matches!(kind, Some(NativeCellCopyKind::Text))
+                && self
+                    .column_type(col)
+                    .is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
+                && draft.len() <= 16 * 1024
+                && !draft.contains('\0')
             {
                 OwnedValue::StagedText(draft)
             } else {
@@ -431,9 +484,13 @@ impl DataGrid {
             (Some(NativeCellCopyKind::Text), Some(value)) => OwnedValue::Text(value),
             (Some(NativeCellCopyKind::Scalar), Some(value)) => OwnedValue::Scalar(value),
             (Some(NativeCellCopyKind::BinaryPreview(bytes)), Some(_))
-                if self.column_type(col).is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
-                    && bytes.len() <= datazen_ui_api::NATIVE_BINARY_PREVIEW_CELL_BYTES
-                => OwnedValue::BinarySize(bytes.len()),
+                if self
+                    .column_type(col)
+                    .is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
+                    && bytes.len() <= datazen_ui_api::NATIVE_BINARY_PREVIEW_CELL_BYTES =>
+            {
+                OwnedValue::BinarySize(bytes.len())
+            }
             (Some(NativeCellCopyKind::Null), Some(value)) if value.is_empty() => OwnedValue::Null,
             _ => OwnedValue::Unavailable,
         }
@@ -442,7 +499,9 @@ impl DataGrid {
     /// Only original bytes on a claimed selected row/visible raw column;
     /// no fallback to the grid's display conversion or clipboard channel.
     pub(super) fn detail_binary(&self, row: u32, revision: u64, raw: u32) -> Option<&[u8]> {
-        if self.detail_row_owner() != Some((row, revision)) { return None; }
+        if self.detail_row_owner() != Some((row, revision)) {
+            return None;
+        }
         self.grid_binary(row, raw)
     }
 
@@ -451,11 +510,19 @@ impl DataGrid {
     pub(super) fn grid_binary(&self, row: u32, raw: u32) -> Option<&[u8]> {
         if self.displayed_index(raw).is_none()
             || self.edits.contains_key(&(row, raw))
+            || self.binary_edits.contains_key(&(row, raw))
             || !self.has_loaded_cell(row, raw)
-            || !self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
-        { return None; }
+            || !self
+                .column_type(raw)
+                .is_some_and(|ty| ty.eq_ignore_ascii_case("BLOB"))
+        {
+            return None;
+        }
         let NativeCellCopyKind::BinaryPreview(bytes) =
-            self.cell_copy_kinds.get(row as usize)?.get(raw as usize)? else { return None; };
+            self.cell_copy_kinds.get(row as usize)?.get(raw as usize)?
+        else {
+            return None;
+        };
         (bytes.len() <= datazen_ui_api::NATIVE_BINARY_PREVIEW_CELL_BYTES).then_some(bytes.as_ref())
     }
 
@@ -470,15 +537,24 @@ impl DataGrid {
     pub(super) fn temporal_paint_source_text(&self, row: u32, col: u32) -> Option<&str> {
         if self.edits.contains_key(&(row, col))
             || self.displayed_index(col).is_none()
-            || !matches!(self.cell_copy_kinds.get(row as usize)?.get(col as usize)?, NativeCellCopyKind::Text)
+            || !matches!(
+                self.cell_copy_kinds.get(row as usize)?.get(col as usize)?,
+                NativeCellCopyKind::Text
+            )
         {
             return None;
         }
-        self.source.as_ref()?.get(row as usize)?.get(col as usize).map(String::as_str)
+        self.source
+            .as_ref()?
+            .get(row as usize)?
+            .get(col as usize)
+            .map(String::as_str)
     }
 
     pub(in crate::data_grid) fn copy_source_cell(&self, row: u32, col: u32) -> Option<&str> {
-        if self.edits.contains_key(&(row, col)) { return None; }
+        if self.edits.contains_key(&(row, col)) || self.binary_edits.contains_key(&(row, col)) {
+            return None;
+        }
         let raw = self.source.as_ref()?.get(row as usize)?.get(col as usize)?;
         match self.cell_copy_kinds.get(row as usize)?.get(col as usize)? {
             NativeCellCopyKind::Text => Some(raw.as_str()),
@@ -488,7 +564,9 @@ impl DataGrid {
         }
     }
 
-    pub(super) fn primary_key_columns(&self) -> &[String] { &self.pk }
+    pub(super) fn primary_key_columns(&self) -> &[String] {
+        &self.pk
+    }
 
     pub fn column_name(&self, col: u32) -> Option<&str> {
         self.columns.get(col as usize).map(String::as_str)
@@ -496,23 +574,35 @@ impl DataGrid {
 
     /// Only the current native table delivery can supply declared types.
     pub(crate) fn column_type(&self, col: u32) -> Option<&str> {
-        self.column_types.get(col as usize).map(String::as_str).filter(|ty| !ty.trim().is_empty())
+        self.column_types
+            .get(col as usize)
+            .map(String::as_str)
+            .filter(|ty| !ty.trim().is_empty())
     }
 
     /// The exact driver type from the selected native query receipt, without
     /// any inference from rendered text. Legacy and malformed results give None.
     pub fn query_column_type(&self, col: u32) -> Option<&str> {
-        self.query_column_types.get(col as usize).map(String::as_str)
+        self.query_column_types
+            .get(col as usize)
+            .map(String::as_str)
             .filter(|name| !name.trim().is_empty())
     }
 
     pub(crate) fn set_query_column_types(&mut self, types: Vec<String>) {
         // Do not attach a partial header by position.
-        self.query_column_types = if types.len() == self.columns.len() { types } else { Vec::new() };
+        self.query_column_types = if types.len() == self.columns.len() {
+            types
+        } else {
+            Vec::new()
+        };
     }
 
     pub(crate) fn is_declared_numeric(&self, col: u32) -> bool {
-        self.numeric_columns.get(col as usize).copied().unwrap_or(false)
+        self.numeric_columns
+            .get(col as usize)
+            .copied()
+            .unwrap_or(false)
     }
 
     /// The column's index on the loaded page, by name.
@@ -542,17 +632,27 @@ impl DataGrid {
 
     pub fn load_native_table_page(&mut self, read: &NativeTablePage) {
         self.load_page_with_count(&read.page, read.row_count, read.bounded_offset);
-        self.applied_plan = read.applied_plan.clone().map(|plan| (read.page.filter.clone(), plan));
+        self.applied_plan = read
+            .applied_plan
+            .clone()
+            .map(|plan| (read.page.filter.clone(), plan));
         if read.cell_copy_kinds.len() == read.page.rows.len()
-            && read.cell_copy_kinds.iter().zip(&read.page.rows)
-                .all(|(kinds, row)| kinds.len() == row.len() && row.len() == read.page.columns.len())
+            && read
+                .cell_copy_kinds
+                .iter()
+                .zip(&read.page.rows)
+                .all(|(kinds, row)| {
+                    kinds.len() == row.len() && row.len() == read.page.columns.len()
+                })
         {
             self.cell_copy_kinds.clone_from(&read.cell_copy_kinds);
         }
         if read.column_types.len() == self.columns.len() {
             use crate::support::cell_types::{resolve_cell_type, CellType};
             self.column_types.clone_from(&read.column_types);
-            self.numeric_columns = self.column_types.iter()
+            self.numeric_columns = self
+                .column_types
+                .iter()
                 .map(|ty| resolve_cell_type(Some(ty), None) == CellType::Number)
                 .collect();
         }
@@ -575,7 +675,9 @@ impl DataGrid {
         self.cell_copy_kinds.clear();
         self.time_display_accepted = None;
         #[cfg(test)]
-        { self.temporal_paint_fixture = None; }
+        {
+            self.temporal_paint_fixture = None;
+        }
         self.applied_plan = None;
         self.filter_sql_owner = None;
         self.filter_sql_menu = None;
@@ -603,6 +705,8 @@ impl DataGrid {
         self.table = Some(page.table.clone());
         self.col_widths = vec![COL_W as u32; self.cols as usize];
         self.edits.clear();
+        self.binary_edits.clear();
+        self.deleted_rows.clear();
         self.anchor = (0, 0);
         self.focus = (0, 0);
         self.clear_selection();
@@ -617,22 +721,28 @@ impl DataGrid {
     fn detail_owner_row(&self) -> Option<u32> {
         match self.selection {
             Selection::None => None,
-            Selection::Row(row) => Some(row),
+            Selection::Rows => self.single_selected_row(),
             Selection::Cells if self.anchor.0 == self.focus.0 => Some(self.focus.0),
             Selection::Cells => None,
-        }.filter(|row| *row < self.rows)
+        }
+        .filter(|row| *row < self.rows)
     }
 
     fn mark_detail_owner_change(&mut self, before: Option<u32>) {
         if before != self.detail_owner_row() {
-            self.detail_row_revision = self.detail_row_revision.checked_add(1)
+            self.detail_row_revision = self
+                .detail_row_revision
+                .checked_add(1)
                 .expect("finite cell selection changes");
         }
     }
 
     pub(super) fn detail_row_owner(&self) -> Option<(u32, u64)> {
-        if !self.has_selection() { return None; }
-        self.detail_owner_row().map(|row| (row, self.detail_row_revision))
+        if !self.has_selection() {
+            return None;
+        }
+        self.detail_owner_row()
+            .map(|row| (row, self.detail_row_revision))
     }
 
     pub fn select(&mut self, row: u32, col: u32) {
@@ -646,6 +756,7 @@ impl DataGrid {
         let row = row.min(self.rows.saturating_sub(1));
         let col = col.min(self.cols.saturating_sub(1));
         let before = self.detail_owner_row();
+        self.clear_row_selection_state();
         self.anchor = (row, col);
         self.focus = (row, col);
         self.selection = if self.rows > 0 && self.cols > 0 {
@@ -659,8 +770,11 @@ impl DataGrid {
     /// Extend an existing cell range from its original anchor. A row
     /// selection is not a cell anchor, so shift-click starts a new range.
     pub fn click_cell(&mut self, row: u32, col: u32, extend: bool) {
-        if !extend || self.selection != Selection::Cells || self.editing
-            || row >= self.rows || self.displayed_index(col).is_none()
+        if !extend
+            || self.selection != Selection::Cells
+            || self.editing
+            || row >= self.rows
+            || self.displayed_index(col).is_none()
         {
             self.select(row, col);
             return;
@@ -714,7 +828,8 @@ impl DataGrid {
     pub(crate) fn cancel_table_drag_if_needed(&mut self, mounted: bool) -> bool {
         let displaced = self.drag_selection.as_ref().is_some_and(|drag| {
             let (x, y) = drag.scroll;
-            !mounted || (x - self.scroll_x.get()).abs() > 0.5
+            !mounted
+                || (x - self.scroll_x.get()).abs() > 0.5
                 || (y - self.table_scroll_y.get()).abs() > 0.5
         });
         if displaced {
@@ -723,64 +838,37 @@ impl DataGrid {
         displaced
     }
 
-    /// Row selection has no active cell; anchor and focus remain navigation
-    /// coordinates, not endpoints of the selected row.
-    pub fn select_row(&mut self, row: u32) {
-        if row >= self.rows || self.cols == 0 {
-            return;
-        }
-        if self.editing {
-            self.commit_edit();
-        }
-        self.drag_selection = None;
-        let before = self.detail_owner_row();
-        self.selection = Selection::Row(row);
-        self.mark_detail_owner_change(before);
-    }
-
-    pub fn selected_row(&self) -> Option<u32> {
-        match self.selection {
-            Selection::Row(row) => Some(row),
-            _ => None,
-        }
-    }
-
     /// Navigation coordinates can exist even though no cells are selected.
     pub fn has_selection(&self) -> bool {
-        self.selection != Selection::None && self.rows > 0 && self.displayed_count() > 0
-    }
-
-    fn select_all_bounds(&self) -> Option<((u32, u32), (u32, u32))> {
-        let last_row = self.rows.checked_sub(1)?;
-        let last_column = self.displayed_count().checked_sub(1)?;
-        Some(((0, self.displayed_raw(0)?), (last_row, self.displayed_raw(last_column)?)))
+        (self.selection == Selection::Rows && !self.selected_rows.is_empty())
+            || (self.selection == Selection::Cells && self.rows > 0 && self.displayed_count() > 0)
     }
 
     pub(super) fn all_selected(&self) -> bool {
-        self.selection == Selection::Cells
-            && self.select_all_bounds().is_some_and(|(first, last)| self.anchor == first && self.focus == last)
+        self.selection == Selection::Rows
+            && self.rows > 0
+            && self.selected_rows.len() == self.rows as usize
     }
 
     pub(super) fn toggle_select_all(&mut self) {
-        if self.all_selected() {
-            self.clear_selection();
-        } else if let Some((first, last)) = self.select_all_bounds() {
-            self.select(first.0, first.1);
-            self.click_cell(last.0, last.1, true);
-        }
+        self.toggle_select_all_rows();
     }
 
     pub fn clear_selection(&mut self) {
         self.drag_selection = None;
         let before = self.detail_owner_row();
+        self.clear_row_selection_state();
         self.selection = Selection::None;
         self.anchor = self.focus;
         self.mark_detail_owner_change(before);
     }
 
     pub fn begin_edit(&mut self) {
-        if !self.editable || self.rows == 0 || self.displayed_index(self.focus.1).is_none()
-            || self.selected_row().is_some()
+        if !self.editable
+            || self.rows == 0
+            || self.displayed_index(self.focus.1).is_none()
+            || self.is_row_selection()
+            || self.binary_edits.contains_key(&self.focus)
         {
             return;
         }
@@ -788,6 +876,7 @@ impl DataGrid {
             self.commit_edit();
         }
         let before = self.detail_owner_row();
+        self.clear_row_selection_state();
         self.selection = Selection::Cells;
         self.mark_detail_owner_change(before);
         self.editor = TextEdit::new(self.cell(self.focus.0, self.focus.1));
@@ -805,6 +894,12 @@ impl DataGrid {
         if !self.editing {
             return;
         }
+        // The typed editor only stages values through its validated key handler.
+        // Selection changes also call this method and must not stage raw dates.
+        if super::temporal_edit::kind(self, self.focus).is_some() {
+            self.cancel_edit();
+            return;
+        }
         self.stage_local_text(self.focus, self.editor.text.clone());
         self.editing = false;
         // The editor element is about to unmount; an editor that keeps the IME
@@ -813,18 +908,71 @@ impl DataGrid {
     }
 
     fn stage_local_text(&mut self, cell: (u32, u32), value: String) {
-        self.edits.insert(cell, value);
+        if !self.binary_edits.contains_key(&cell) {
+            self.edits.insert(cell, Some(value));
+        }
+    }
+
+    pub(super) fn commit_temporal_edit(&mut self, text: &str) {
+        if self.editing && self.editable {
+            self.stage_temporal_edit(self.focus, text);
+            self.cancel_edit();
+        }
+    }
+
+    pub(super) fn stage_temporal_edit(&mut self, cell: (u32, u32), text: &str) {
+        self.edits
+            .insert(cell, (!text.is_empty()).then(|| text.to_owned()));
+    }
+
+    fn original_edit_value(&self, row: u32, col: u32) -> Option<String> {
+        let kind = self
+            .cell_copy_kinds
+            .get(self.original_row(row))
+            .and_then(|cells| cells.get(col as usize));
+        if matches!(kind, Some(NativeCellCopyKind::Null)) {
+            None
+        } else {
+            Some(self.original(row, col))
+        }
+    }
+
+    pub(super) fn is_table_null(&self, row: u32, col: u32) -> bool {
+        if self.binary_edits.contains_key(&(row, col)) {
+            return false;
+        }
+        match self.edits.get(&(row, col)) {
+            Some(value) => value.is_none(),
+            None => matches!(
+                self.cell_copy_kinds
+                    .get(self.original_row(row))
+                    .and_then(|cells| cells.get(col as usize)),
+                Some(NativeCellCopyKind::Null)
+            ),
+        }
+    }
+
+    pub(crate) fn has_nullable_edits(&self) -> bool {
+        self.edits.iter().any(|(&(row, col), value)| {
+            value.is_none() || self.original_edit_value(row, col).is_none()
+        })
     }
 
     /// Existing local draft path only. The modal independently proves the
     /// live Table lease and ticket before calling this focused staging seam.
     pub(super) fn can_stage_owned_text(
-        &self, row: u32, origin: QuickLookWrite, raw: u32,
-        expected_column: &str, expected_source: &str, replacement: &str,
+        &self,
+        row: u32,
+        origin: QuickLookWrite,
+        raw: u32,
+        expected_column: &str,
+        expected_source: &str,
+        replacement: &str,
     ) -> bool {
         const MAX_BYTES: usize = 16 * 1024;
         let bounded_text = |value: &str| {
-            value.len() <= MAX_BYTES && !value.contains('\0')
+            value.len() <= MAX_BYTES
+                && !value.contains('\0')
                 && (!matches!(value.trim_start().as_bytes().first(), Some(b'{' | b'['))
                     || super::quick_look_structured::admits_structure(value))
         };
@@ -832,21 +980,40 @@ impl DataGrid {
             QuickLookWrite::Selected(revision) => self.detail_row_owner() == Some((row, revision)),
             QuickLookWrite::Clicked => self.has_loaded_cell(row, raw),
         };
-        live_origin && self.editable && self.read_only.is_none() && !self.editing
-            && self.displayed_index(raw).is_some() && !self.pk.is_empty()
+        live_origin
+            && self.editable
+            && self.read_only.is_none()
+            && !self.editing
+            && self.displayed_index(raw).is_some()
+            && !self.pk.is_empty()
             && self.column_name(raw) == Some(expected_column)
             && !self.is_primary_key(expected_column)
-            && self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
-            && bounded_text(expected_source) && bounded_text(replacement)
+            && self
+                .column_type(raw)
+                .is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
+            && bounded_text(expected_source)
+            && bounded_text(replacement)
             && matches!(self.detail_value(row, raw),
                 crate::components::data_table::detail_panel::OwnedValue::Text(text) if text == expected_source)
     }
 
     pub(super) fn stage_owned_quick_look_text(
-        &mut self, row: u32, origin: QuickLookWrite, raw: u32,
-        expected_column: &str, expected_source: &str, replacement: String,
+        &mut self,
+        row: u32,
+        origin: QuickLookWrite,
+        raw: u32,
+        expected_column: &str,
+        expected_source: &str,
+        replacement: String,
     ) -> bool {
-        if !self.can_stage_owned_text(row, origin, raw, expected_column, expected_source, &replacement) {
+        if !self.can_stage_owned_text(
+            row,
+            origin,
+            raw,
+            expected_column,
+            expected_source,
+            &replacement,
+        ) {
             return false;
         }
         if replacement != expected_source {
@@ -865,16 +1032,27 @@ impl DataGrid {
     }
 
     pub(crate) fn is_result_null(&self, row: usize, column: u32) -> bool {
-        self.result_nulls.get(row).and_then(|cells| cells.get(column as usize)).copied().unwrap_or(false)
+        self.result_nulls
+            .get(row)
+            .and_then(|cells| cells.get(column as usize))
+            .copied()
+            .unwrap_or(false)
     }
 
     pub(crate) fn patch_result_cell(&mut self, row: usize, col: u32, value: String, is_null: bool) {
-        if let Some(cell) = self.source.as_mut().and_then(|rows| rows.get_mut(row))
+        if let Some(cell) = self
+            .source
+            .as_mut()
+            .and_then(|rows| rows.get_mut(row))
             .and_then(|cells| cells.get_mut(col as usize))
         {
             *cell = value;
         }
-        if let Some(cell) = self.result_nulls.get_mut(row).and_then(|cells| cells.get_mut(col as usize)) {
+        if let Some(cell) = self
+            .result_nulls
+            .get_mut(row)
+            .and_then(|cells| cells.get_mut(col as usize))
+        {
             *cell = is_null;
         }
     }
@@ -889,16 +1067,24 @@ impl DataGrid {
     }
 
     pub(super) fn has_unfinished_interaction(&self) -> bool {
-        self.editing || !self.edits.is_empty() || self.drag_selection.is_some()
+        self.editing
+            || !self.edits.is_empty()
+            || !self.binary_edits.is_empty()
+            || !self.deleted_rows.is_empty()
+            || self.drag_selection.is_some()
     }
 
-    /// Cells whose displayed value differs from the loaded page's value. An edit
-    /// that lands back on the original value is not dirty.
+    /// Count changed cells and staged row deletions. A deleted row replaces
+    /// its cell drafts in this count until its deletion is undone.
     pub fn dirty_cells(&self) -> u32 {
-        self.edits
-            .iter()
-            .filter(|((row, col), value)| self.original(*row, *col) != **value)
-            .count() as u32
+        let edits = self.edits.iter().filter(|((row, col), value)| {
+            !self.deleted_rows.contains_key(row) && self.original_edit_value(*row, *col) != **value
+        });
+        let binary = self
+            .binary_edits
+            .keys()
+            .filter(|(row, _)| !self.deleted_rows.contains_key(row));
+        (edits.count() + binary.count() + self.deleted_rows.len()) as u32
     }
 
     /// The staged edits as one batch for the commit use case: (row, column
@@ -909,7 +1095,8 @@ impl DataGrid {
             .iter()
             .filter_map(|((row, col), value)| {
                 self.column_name(*col)
-                    .map(|column| (*row, column.to_owned(), value.clone()))
+                    .zip(value.as_ref())
+                    .map(|(column, value)| (*row, column.to_owned(), value.clone()))
             })
             .collect();
         edits.sort_by_key(|(row, _, _)| *row);
@@ -926,46 +1113,32 @@ impl DataGrid {
         if table.is_empty() {
             return None;
         }
-        let staged = self.staged_edits();
-        let mut rows: Vec<datazen_ui_api::RowEdit> = Vec::new();
-        for (row, column, value) in staged {
-            let original = self.original(row, self.column_index(&column)?);
-            if original == value {
+        let mut staged: Vec<_> = self.edits.iter().collect();
+        staged.sort_by_key(|(&cell, _)| cell);
+        let mut rows: Vec<_> = self.deleted_rows.values().cloned().collect();
+        for (&(row, col), value) in staged {
+            if self.deleted_rows.contains_key(&row) {
                 continue;
             }
-            let entry = match rows.iter_mut().find(|edit| edit.index == row) {
-                Some(entry) => entry,
-                None => {
-                    // The row's identity: each PK column's value as the page
-                    // showed it. A missing PK column name means the page
-                    // never carried a usable key — the host will refuse the
-                    // commit, which is the honest answer.
-                    let identity = self
-                        .pk
-                        .iter()
-                        .map(|name| {
-                            let index = self.column_index(name).unwrap_or(u32::MAX);
-                            let value = if index == u32::MAX {
-                                String::new()
-                            } else {
-                                self.original(row, index)
-                            };
-                            (name.clone(), value)
-                        })
-                        .collect();
-                    rows.push(datazen_ui_api::RowEdit {
-                        index: row,
-                        identity,
-                        changes: Vec::new(),
-                    });
-                    rows.last_mut().expect("just pushed")
-                }
-            };
-            entry.changes.push((column, original, value));
+            let column = self.column_name(col)?.to_owned();
+            let original = self.original_edit_value(row, col);
+            if original == *value {
+                continue;
+            }
+            let entry = self.row_edit_entry(&mut rows, row);
+            entry.changes.push((column, original, value.clone()));
+        }
+        for (&(row, _), edit) in &self.binary_edits {
+            if !self.deleted_rows.contains_key(&row) {
+                self.row_edit_entry(&mut rows, row)
+                    .binary_changes
+                    .push(edit.clone());
+            }
         }
         if rows.is_empty() {
             return None;
         }
+        rows.sort_by_key(|row| row.index);
         Some(datazen_ui_api::CellEditBatch {
             table,
             page: self.page,
@@ -976,9 +1149,59 @@ impl DataGrid {
         })
     }
 
+    fn row_edit_entry<'a>(
+        &self,
+        rows: &'a mut Vec<datazen_ui_api::RowEdit>,
+        row: u32,
+    ) -> &'a mut datazen_ui_api::RowEdit {
+        let at = match rows.iter().position(|edit| edit.index == row) {
+            Some(at) => at,
+            None => {
+                let identity = self
+                    .pk
+                    .iter()
+                    .map(|name| {
+                        let value = self
+                            .column_index(name)
+                            .map(|index| self.original(row, index))
+                            .unwrap_or_default();
+                        (name.clone(), value)
+                    })
+                    .collect();
+                rows.push(datazen_ui_api::RowEdit {
+                    index: row,
+                    identity,
+                    changes: Vec::new(),
+                    delete_originals: None,
+                    binary_changes: Vec::new(),
+                });
+                rows.len() - 1
+            }
+        };
+        &mut rows[at]
+    }
+
     pub fn copy_tsv(&self) -> String {
         if !self.has_selection() {
             return String::new();
+        }
+        if self.is_row_selection() {
+            let columns = (0..self.displayed_count())
+                .filter_map(|at| self.displayed_raw(at))
+                .collect::<Vec<_>>();
+            return self
+                .selected_row_indices()
+                .into_iter()
+                .flatten()
+                .map(|row| {
+                    columns
+                        .iter()
+                        .map(|&column| self.cell(row, column))
+                        .collect::<Vec<_>>()
+                        .join("\t")
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
         }
         let (r0, r1, c0, c1) = self.rect();
         let columns = self.displayed_range(c0, c1);
@@ -995,14 +1218,16 @@ impl DataGrid {
 
     /// Paste TSV with the focus cell as the top-left. Cells outside the grid are dropped.
     pub fn paste_tsv(&mut self, text: &str) {
-        if self.selected_row().is_some() {
+        if self.is_row_selection() {
             return;
         }
         if self.editing {
             self.commit_edit();
         }
         let (row0, col0) = self.focus;
-        let Some(start) = self.displayed_index(col0) else { return; };
+        let Some(start) = self.displayed_index(col0) else {
+            return;
+        };
         for (dr, line) in text.split('\n').enumerate() {
             let line = line.trim_end_matches('\r');
             if line.is_empty() {
@@ -1012,12 +1237,15 @@ impl DataGrid {
                 let Some(row) = (row0 as usize).checked_add(dr) else {
                     continue;
                 };
-                let Some(col) = (start as usize).checked_add(dc)
+                let Some(col) = (start as usize)
+                    .checked_add(dc)
                     .and_then(|index| u32::try_from(index).ok())
                     .and_then(|at| self.displayed_raw(at))
-                else { continue; };
+                else {
+                    continue;
+                };
                 if row < self.rows as usize {
-                    self.edits.insert((row as u32, col), value.to_owned());
+                    self.stage_local_text((row as u32, col), value.to_owned());
                 }
             }
         }
@@ -1060,12 +1288,15 @@ impl DataGrid {
         let r = (row as i32 + dr).clamp(0, self.rows as i32 - 1) as u32;
         let position = self.displayed_index(self.focus.1).unwrap_or(0);
         let next = (position as i32 + dc).clamp(0, count as i32 - 1) as u32;
-        let Some(c) = self.displayed_raw(next) else { return; };
+        let Some(c) = self.displayed_raw(next) else {
+            return;
+        };
         let before = self.detail_owner_row();
         self.focus = (r, c);
         if !extend || self.selection != Selection::Cells {
             self.anchor = (r, c);
         }
+        self.clear_row_selection_state();
         self.selection = Selection::Cells;
         self.mark_detail_owner_change(before);
         if !self.is_projected() {
@@ -1074,7 +1305,9 @@ impl DataGrid {
     }
 
     fn reveal_focus(&mut self) {
-        let Some(col) = self.displayed_index(self.focus.1) else { return; };
+        let Some(col) = self.displayed_index(self.focus.1) else {
+            return;
+        };
         let end = self.origin_col.saturating_add(COL_WINDOW);
         if col < self.origin_col || col >= end {
             self.origin_col = col.saturating_sub(COL_WINDOW / 2);
@@ -1086,6 +1319,11 @@ impl DataGrid {
         if let Some(row) = self.selected_row() {
             return (row, row, 0, self.cols.saturating_sub(1));
         }
+        if self.is_row_selection() {
+            let first = self.selected_rows.first().copied().unwrap_or(0);
+            let last = self.selected_rows.last().copied().unwrap_or(first);
+            return (first, last, 0, self.cols.saturating_sub(1));
+        }
         let r0 = self.anchor.0.min(self.focus.0);
         let r1 = self.anchor.0.max(self.focus.0);
         let c0 = self.anchor.1.min(self.focus.1);
@@ -1096,6 +1334,9 @@ impl DataGrid {
     pub fn covers(&self, row: u32, col: u32) -> bool {
         if !self.has_selection() || self.displayed_index(col).is_none() {
             return false;
+        }
+        if self.is_row_selection() {
+            return self.selected_rows.contains(&row);
         }
         let (r0, r1, c0, c1) = self.rect();
         row >= r0 && row <= r1 && col >= c0 && col <= c1
@@ -1205,6 +1446,7 @@ impl DataGrid {
             let before = self.detail_owner_row();
             self.anchor = (r, c);
             self.focus = (r, c);
+            self.clear_row_selection_state();
             self.selection = Selection::Cells;
             self.mark_detail_owner_change(before);
             self.reveal_focus();

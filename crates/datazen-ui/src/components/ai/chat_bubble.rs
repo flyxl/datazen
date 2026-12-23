@@ -266,7 +266,12 @@ impl ChatBubbleState {
     pub fn sync_code_blocks(&mut self, content: &str, sql_dialect: &str) {
         let needed = crate::components::ai::ai_message_content::parse_message_segments(content)
             .iter()
-            .filter(|segment| matches!(segment, crate::components::ai::ai_message_content::MessageSegment::Code { .. }))
+            .filter(|segment| {
+                matches!(
+                    segment,
+                    crate::components::ai::ai_message_content::MessageSegment::Code { .. }
+                )
+            })
             .count();
         while self.code_blocks.len() < needed {
             self.code_blocks.push(AiCodeBlockState::new(sql_dialect));
@@ -513,10 +518,7 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
     /// The host's clipboard write starter for a code segment's copy
     /// button (React's `navigator.clipboard`); without it the copy button
     /// renders but does nothing.
-    pub fn on_copy_code(
-        mut self,
-        f: impl Fn(&mut S, String, u64) + 'static,
-    ) -> Self {
+    pub fn on_copy_code(mut self, f: impl Fn(&mut S, String, u64) + 'static) -> Self {
         self.on_copy_code = Some(Rc::new(f));
         self
     }
@@ -657,6 +659,8 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             });
         if is_user {
             body = body.self_end();
+        } else if self.code_wiring.is_some() {
+            body = body.w_full();
         } else {
             body = body.self_start();
         }
@@ -837,20 +841,17 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
                     builder.on_new_query(move |s: &mut S, code: String| on_new_query(s, &code));
             }
             if let Some(on_copy_code) = self.on_copy_code.clone() {
-                builder =
-                    builder.on_copy_code(move |s: &mut S, code: String, request: u64| {
-                        on_copy_code(s, code, request);
-                    });
+                builder = builder.on_copy_code(move |s: &mut S, code: String, request: u64| {
+                    on_copy_code(s, code, request);
+                });
             }
             if let Some(on_cite_memory) = self.on_cite_memory.clone() {
-                builder =
-                    builder.on_cite_memory(move |s: &mut S, reference: String| {
-                        on_cite_memory(s, &reference);
-                    });
+                builder = builder.on_cite_memory(move |s: &mut S, reference: String| {
+                    on_cite_memory(s, &reference);
+                });
             }
             if let Some(on_open_link) = self.on_open_link.clone() {
-                builder =
-                    builder.on_open_link(move |s: &mut S, url: String| on_open_link(s, url));
+                builder = builder.on_open_link(move |s: &mut S, url: String| on_open_link(s, url));
             }
             return builder.build(self.state.code_blocks(), dark, layer);
         }

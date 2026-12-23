@@ -51,8 +51,15 @@ import {
   ConnectionNavigatorTreeProps,
   NAVIGATOR_ROW_HEIGHT,
 } from './navigator/types';
-import { useNavigatorContextMenus } from './navigator/useNavigatorContextMenus';
+import { ExportDialog } from './ExportDialog';
+import {
+  useNavigatorContextMenus,
+  type NavigatorExportTarget,
+} from './navigator/useNavigatorContextMenus';
+
 import { useNavigatorDbState } from './navigator/useNavigatorDbState';
+
+const EMPTY_EXPORT_COLUMNS: [] = [];
 
 export type { ConnectionNavigatorTreeHandle, ConnectionNavigatorTreeProps };
 
@@ -119,6 +126,14 @@ export const ConnectionNavigatorTree = forwardRef<
   const [confirmTruncateTable, confirmTruncateTableDialog] = useConfirmDialog();
   const removeRelation = useSchemaStore((s) => s.removeRelation);
   const [objectFilterConn, setObjectFilterConn] = useState<ConnectionConfig | null>(null);
+  const objectFilterReturnFocusTargetRef = useRef<HTMLElement | null>(null);
+  const setObjectFilterConnFromContext = useCallback(
+    (conn: ConnectionConfig | null, returnFocusTarget?: HTMLElement | null) => {
+      objectFilterReturnFocusTargetRef.current = conn ? (returnFocusTarget ?? null) : null;
+      setObjectFilterConn(conn);
+    },
+    [],
+  );
   const schemas = useSchemaStore((s) => s.schemas);
   const loadForConnection = useSchemaStore((s) => s.loadForConnection);
   const ensureNamespacePath = useSchemaStore((s) => s.ensureNamespacePath);
@@ -469,13 +484,14 @@ export const ConnectionNavigatorTree = forwardRef<
     [dbState.refreshAllConnections, dbState.refreshConnection],
   );
 
+  const [exportTarget, setExportTarget] = useState<NavigatorExportTarget>();
   const contextMenus = useNavigatorContextMenus({
+    onExportTable: setExportTarget,
     t,
     safeMode,
     groups,
     connections,
     activeConnections,
-    dbTablesMap: dbState.dbTablesMap,
     onSelectConnection,
     onSelectTable,
     onDisconnect,
@@ -509,7 +525,7 @@ export const ConnectionNavigatorTree = forwardRef<
     setNewGroupName,
     setRenamingGroup,
     setRenameValue,
-    setObjectFilterConn,
+    setObjectFilterConn: setObjectFilterConnFromContext,
     onNewConnection: (defaultGroup) => onNewConnection(defaultGroup),
   });
 
@@ -861,6 +877,7 @@ export const ConnectionNavigatorTree = forwardRef<
         renameGroup={renameGroup}
         objectFilterConn={objectFilterConn}
         setObjectFilterConn={setObjectFilterConn}
+        objectFilterReturnFocusTarget={objectFilterReturnFocusTargetRef.current}
         saveConnection={saveConnection}
         refreshConnection={dbState.refreshConnection}
         confirmDeleteGroupDialog={confirmDeleteGroupDialog}
@@ -869,6 +886,19 @@ export const ConnectionNavigatorTree = forwardRef<
         confirmDropRelationDialog={confirmDropRelationDialog}
         confirmTruncateTableDialog={confirmTruncateTableDialog}
       />
+
+      {exportTarget && (
+        <ExportDialog
+          {...exportTarget}
+          open
+          onClose={() => setExportTarget(undefined)}
+          columns={EMPTY_EXPORT_COLUMNS}
+          rows={[]}
+          selectedRows={new Set()}
+          defaultScope="entire_table"
+          entireTableOnly
+        />
+      )}
 
       {valueSearchSession && (
         <DatabaseValueSearchDialog

@@ -59,7 +59,7 @@ pub fn delete_tunnel_and_unbind(
                 message: message_of(error, t.translate(KEY_DELETE_FAILED, &[])),
                 rolled_back: Vec::new(),
                 rollback_failed: Vec::new(),
-            }
+            };
         }
     };
 
@@ -90,11 +90,17 @@ pub fn delete_tunnel_and_unbind(
     if let Err(error) = (deps.delete_tunnel)(tunnel_id) {
         return DeleteTunnelOutcome::DeleteFailed {
             message: message_of(error, t.translate(KEY_DELETE_FAILED, &[])),
-            unbound_connection_ids: unbound.iter().map(|connection| connection.id.clone()).collect(),
+            unbound_connection_ids: unbound
+                .iter()
+                .map(|connection| connection.id.clone())
+                .collect(),
         };
     }
 
     DeleteTunnelOutcome::Deleted {
-        unbound_connection_ids: unbound.iter().map(|connection| connection.id.clone()).collect(),
+        unbound_connection_ids: unbound
+            .iter()
+            .map(|connection| connection.id.clone())
+            .collect(),
     }
 }

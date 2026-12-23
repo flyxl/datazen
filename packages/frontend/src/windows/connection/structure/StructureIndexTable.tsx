@@ -131,6 +131,7 @@ export function StructureIndexTable({
               <td className="px-2 py-1.5 align-top">
                 <Input
                   value={idx.name}
+                  aria-label={t('indexes.indexName')}
                   disabled={!canEdit}
                   title={!canEdit ? disabledTitle('createIndex') : undefined}
                   onChange={(e) => onUpdate(idx.id, { name: e.target.value })}
@@ -160,6 +161,7 @@ export function StructureIndexTable({
                 <input
                   type="checkbox"
                   checked={idx.isUnique}
+                  aria-label={t('indexes.unique')}
                   disabled={!canEdit}
                   title={!canEdit ? disabledTitle('createIndex') : undefined}
                   onChange={(e) => onUpdate(idx.id, { isUnique: e.target.checked })}
@@ -172,7 +174,7 @@ export function StructureIndexTable({
                     value={idx.indexType || indexMethods[0] || 'btree'}
                     options={methodOptions}
                     disabled={!canEdit}
-                    title={!canEdit ? disabledTitle('indexType') : undefined}
+                    title={disabledTitle('indexType') ?? t('indexes.indexType')}
                     onChange={(v) => onUpdate(idx.id, { indexType: v })}
                     className="h-7 text-xs"
                   />

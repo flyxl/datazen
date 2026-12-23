@@ -56,6 +56,9 @@ impl MigrationHistory {
             cancelled: false,
             rollback_outcome: "notRequired".into(),
             error_summary: None,
+            confirmed_data_rows: Vec::new(),
+            recovery_target_digest: None,
+            transfer_recovery_scope: None,
         };
         if let Err(error) = self.runs.save(organization_id, run.clone()).await {
             tracing::warn!(%error, operation, "failed to persist migration run start");

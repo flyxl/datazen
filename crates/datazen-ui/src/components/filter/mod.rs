@@ -6,11 +6,11 @@ mod filter_condition_editor;
 mod filter_connector_toggle;
 mod filter_labels;
 mod filter_operators;
-mod filter_types;
-mod filter_values;
 pub mod filter_sql_preview_dialog;
 mod filter_token_input;
+mod filter_types;
 mod filter_value_input;
+mod filter_values;
 pub(crate) mod named_view_menu;
 
 #[allow(unused_imports)] // consumed by the component tests until the filter panel view lands

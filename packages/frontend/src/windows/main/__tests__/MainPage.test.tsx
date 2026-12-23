@@ -16,6 +16,7 @@ vi.mock('../../../lib/updateReminderSchedule', () => ({
 const storeState = {
   connections: [] as Array<{ id: string }>,
   connectionsLoaded: false,
+  loading: false,
   error: null as string | null,
   fetchConnections: fetchConnectionsMock,
   fetchGroups: fetchGroupsMock,
@@ -95,6 +96,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   storeState.connections = [];
   storeState.connectionsLoaded = false;
+  storeState.loading = false;
   storeState.error = null;
 });
 
@@ -141,6 +143,32 @@ describe('MainPage', () => {
     render(<MainPage />);
     fireEvent.click(screen.getByTestId('main-load-retry'));
     expect(fetchConnectionsMock).toHaveBeenCalled();
+  });
+
+  it('retains Retry focus and ignores duplicate activation while reloading', () => {
+    storeState.connectionsLoaded = true;
+    storeState.error = 'first failure';
+    const { rerender } = render(<MainPage />);
+    const retry = screen.getByTestId('main-load-retry');
+    retry.focus();
+    fireEvent.click(retry);
+    const calls = fetchConnectionsMock.mock.calls.length;
+
+    storeState.loading = true;
+    rerender(<MainPage />);
+    expect(retry).toHaveFocus();
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(retry);
+    expect(fetchConnectionsMock).toHaveBeenCalledTimes(calls);
+
+    storeState.error = 'second failure';
+    storeState.loading = false;
+    rerender(<MainPage />);
+    expect(screen.getByText('second failure')).toBeVisible();
+    expect(retry).toHaveFocus();
+    expect(retry).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(retry);
+    expect(fetchConnectionsMock).toHaveBeenCalledTimes(calls + 1);
   });
 
   it('renders ConnectionPage when connections exist even if load error is set', () => {

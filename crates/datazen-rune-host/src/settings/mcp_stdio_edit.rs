@@ -82,7 +82,7 @@ pub(crate) fn apply(root: &Path, edit: Edit) -> Result<(), Error> {
     let path = settings_path(root);
     match fs::symlink_metadata(&path) {
         Ok(meta) if !meta.is_file() || meta.permissions().readonly() => {
-            return Err(Error::UnreadableSettings)
+            return Err(Error::UnreadableSettings);
         }
         Err(error) if error.kind() != ErrorKind::NotFound => return Err(Error::UnreadableSettings),
         _ => (),

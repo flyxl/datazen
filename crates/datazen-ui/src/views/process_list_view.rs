@@ -26,6 +26,7 @@ use crate::ui::table::{CellValue, Column, DataTable, Row};
 const ROOT: &str = "process-list-view";
 /// React's `h-9` toolbar.
 const TOOLBAR_HEIGHT: f32 = 36.0;
+const MIN_TABLE_WIDTH: f32 = 620.0;
 
 /// React `ProcessListCache.columns` / `ColumnInfo` projected into the view.
 #[allow(dead_code)] // VM mirror; supplied by the host result feed.
@@ -73,27 +74,43 @@ impl ProcessResult {
     #[allow(dead_code)] // pure helper; consumed by the table builder and tests.
     pub fn columns(&self) -> Vec<Column> {
         let source: Vec<ProcessColumn> = if self.columns.is_empty() {
-            ["pid", "user", "database", "client", "state", "query", "durationMs"]
-                .into_iter()
-                .map(|name| ProcessColumn {
-                    name: name.to_owned(),
-                    data_type: if name == "pid" || name == "durationMs" { "integer" } else { "string" }.to_owned(),
-                })
-                .collect()
+            [
+                "pid",
+                "user",
+                "database",
+                "client",
+                "state",
+                "query",
+                "durationMs",
+            ]
+            .into_iter()
+            .map(|name| ProcessColumn {
+                name: name.to_owned(),
+                data_type: if name == "pid" || name == "durationMs" {
+                    "integer"
+                } else {
+                    "string"
+                }
+                .to_owned(),
+            })
+            .collect()
         } else {
             self.columns.clone()
         };
         source
             .iter()
             .map(|column| {
-                let title = column_label_key(&column.name).map(t).unwrap_or(&column.name).to_owned();
+                let title = column_label_key(&column.name)
+                    .map(t)
+                    .unwrap_or(&column.name)
+                    .to_owned();
                 let col = Column::new(title);
                 if column.name == "pid" || column.name == "durationMs" {
                     col.width(72.0).end()
                 } else if column.name == "query" {
                     col
                 } else {
-                    col.width(120.0)
+                    col.width(100.0)
                 }
             })
             .collect()
@@ -102,6 +119,7 @@ impl ProcessResult {
     /// React `rows` as table cells; a null cell is shown as an em dash.
     #[allow(dead_code)] // pure helper; consumed by the table builder and tests.
     pub fn table_rows(&self) -> Vec<Row> {
+        let pid_column = pid_column_index(self);
         self.rows
             .iter()
             .enumerate()
@@ -109,8 +127,18 @@ impl ProcessResult {
                 let key = format!("process-row-{index}");
                 let cells = values
                     .iter()
-                    .map(|value| {
-                        let cell = CellValue::new(if value.is_empty() { "—".to_owned() } else { value.clone() });
+                    .enumerate()
+                    .map(|(column, value)| {
+                        let mut cell = CellValue::new(if value.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            value.clone()
+                        });
+                        if pid_column == Some(column) {
+                            if let Ok(pid) = value.trim().parse::<u64>() {
+                                cell = cell.key(format!("process-list-pid-{pid}"));
+                            }
+                        }
                         if value.parse::<f64>().is_ok() {
                             cell.mono()
                         } else {
@@ -118,7 +146,10 @@ impl ProcessResult {
                         }
                     })
                     .collect();
-                Row { key: Some(key), cells }
+                Row {
+                    key: Some(key),
+                    cells,
+                }
             })
             .collect()
     }
@@ -168,11 +199,24 @@ pub fn rendered_order(result: &ProcessResult, sort: Option<(usize, SortDir)>) ->
     let mut order: Vec<usize> = (0..result.rows.len()).collect();
     if let Some((column, dir)) = sort {
         order.sort_by(|&a, &b| {
-            let left = result.rows.get(a).and_then(|row| row.get(column)).map(String::as_str).unwrap_or("");
-            let right = result.rows.get(b).and_then(|row| row.get(column)).map(String::as_str).unwrap_or("");
+            let left = result
+                .rows
+                .get(a)
+                .and_then(|row| row.get(column))
+                .map(String::as_str)
+                .unwrap_or("");
+            let right = result
+                .rows
+                .get(b)
+                .and_then(|row| row.get(column))
+                .map(String::as_str)
+                .unwrap_or("");
             let cmp = match (left.trim().parse::<f64>(), right.trim().parse::<f64>()) {
                 (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
-                _ => left.to_lowercase().cmp(&right.to_lowercase()).then_with(|| left.cmp(right)),
+                _ => left
+                    .to_lowercase()
+                    .cmp(&right.to_lowercase())
+                    .then_with(|| left.cmp(right)),
             };
             dir.apply(cmp)
         });
@@ -198,7 +242,10 @@ pub enum ProcessListAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ProcessListAction) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ProcessListAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: ProcessListAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -209,11 +256,7 @@ fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: ProcessListAction) 
 
 /// Build the panel.
 #[allow(dead_code)] // consumer: the connection-page host (not landed).
-pub fn build<S: 'static>(
-    vm: &ProcessListViewVm,
-    on_action: Option<ActionFn<S>>,
-    dark: bool,
-) -> El {
+pub fn build<S: 'static>(vm: &ProcessListViewVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     build_panel(vm, on_action, true, true, dark)
 }
 
@@ -255,7 +298,11 @@ fn build_panel<S: 'static>(
     let kill_target = match vm.highlighted_pid() {
         Some(pid) => {
             let part = format!("{}: {}", t("processList.colPid"), pid);
-            if kill_target.is_empty() { part } else { format!("{kill_target} · {part}") }
+            if kill_target.is_empty() {
+                part
+            } else {
+                format!("{kill_target} · {part}")
+            }
         }
         None => kill_target,
     };
@@ -267,17 +314,23 @@ fn build_panel<S: 'static>(
         ),
         None => t("processList.killTitle").to_owned(),
     };
-    let kill_action = vm.highlighted_pid().map(|pid| ProcessListAction::KillRequest {
-        db_session_id: vm.db_session_id.clone(),
-        pid,
-        title: t("processList.killTitle").to_owned(),
-        message: kill_message,
-        confirm_label: t("processList.kill").to_owned(),
-    });
+    let kill_action = vm
+        .highlighted_pid()
+        .map(|pid| ProcessListAction::KillRequest {
+            db_session_id: vm.db_session_id.clone(),
+            pid,
+            title: t("processList.killTitle").to_owned(),
+            message: kill_message,
+            confirm_label: t("processList.kill").to_owned(),
+        });
     let mut kill = Button::new(t("processList.kill"))
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
-        .icon(if vm.killing { &ICON_LOADER2 } else { &ICON_SKULL })
+        .icon(if vm.killing {
+            &ICON_LOADER2
+        } else {
+            &ICON_SKULL
+        })
         .disabled(!can_terminate || vm.loading || !vm.can_kill());
     if let (Some(callback), Some(action)) = (on_action.clone(), kill_action) {
         kill = kill.on_press(move |s: &mut S| callback(s, action.clone()));
@@ -293,7 +346,11 @@ fn build_panel<S: 'static>(
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(text(t("common.processList")).font(TextStyle::new(13.0, 600.0)).color(k.c.text_base))
+        .child(
+            text(t("common.processList"))
+                .font(TextStyle::new(13.0, 600.0))
+                .color(k.c.text_base),
+        )
         .child(
             text(vm.connection_name.clone())
                 .key("process-list-connection")
@@ -307,19 +364,34 @@ fn build_panel<S: 'static>(
         .child(refresh)
         .child(kill);
 
-    let mut body = col().key("process-list-body").w_full().min_w(0.0).grow(1.0).min_h(0.0).gap(6.0);
+    let mut body = col()
+        .key("process-list-body")
+        .w_full()
+        .min_w(0.0)
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(6.0);
     if !vm.error.is_empty() {
         body = body.child(CopyableError::new("process-list-error", vm.error.clone()).build::<S>(k));
     }
     if show_sort_controls && !columns.is_empty() {
-        let mut sort_strip = row().key("process-sort-strip").w_full().gap(6.0).flex_wrap().center_y();
+        let mut sort_strip = row()
+            .key("process-sort-strip")
+            .w_full()
+            .gap(6.0)
+            .flex_wrap()
+            .center_y();
         for (index, column) in columns.iter().enumerate() {
             sort_strip = sort_strip.child(
                 text(column.title.clone())
                     .key(format!("process-sort-{index}"))
                     .role("button")
                     .focusable(true)
-                    .color(if vm.sort.is_some_and(|(col, _)| col == index) { k.c.text_base } else { k.c.text_muted })
+                    .color(if vm.sort.is_some_and(|(col, _)| col == index) {
+                        k.c.text_base
+                    } else {
+                        k.c.text_muted
+                    })
                     .on_press(emit(&on_action, ProcessListAction::Sort(index))),
             );
         }
@@ -335,9 +407,25 @@ fn build_panel<S: 'static>(
     }
     table = table.selected(vm.highlighted_row);
     if let Some(callback) = on_action {
-        table = table.on_select(move |s: &mut S, row| callback(s, ProcessListAction::SelectRow(row)));
+        table =
+            table.on_select(move |s: &mut S, row| callback(s, ProcessListAction::SelectRow(row)));
     }
-    body = body.child(table.build(dark));
+    body = body.child(
+        row()
+            .key("process-list-horizontal-scroll")
+            .w_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .grow(1.0)
+            .scroll_x()
+            .child(
+                col()
+                    .w_full()
+                    .min_w(MIN_TABLE_WIDTH)
+                    .h_full()
+                    .child(table.build(dark)),
+            ),
+    );
 
     col()
         .key(ROOT)

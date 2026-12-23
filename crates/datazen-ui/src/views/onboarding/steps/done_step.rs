@@ -107,7 +107,7 @@ use crate::views::onboarding::onboarding_wizard::Entry;
 // `connection_summary`).
 #[allow(unused_imports)]
 pub use crate::views::onboarding::wizard_state::{
-    ConnectionSummary, connection_summary, imported_count,
+    connection_summary, imported_count, ConnectionSummary,
 };
 
 use super::import_step::ImportSummary;
@@ -240,7 +240,11 @@ impl<S: 'static> DoneStep<S> {
         // one when it only replaced), the created connection's name, or
         // the not-configured line.
         let conn_value = match &summary {
-            ConnectionSummary::Imported { imported, overwritten, source } => {
+            ConnectionSummary::Imported {
+                imported,
+                overwritten,
+                source,
+            } => {
                 if *imported > 0 {
                     t("onboarding.s3.importedValue")
                         .replace("{count}", &imported.to_string())
@@ -371,7 +375,10 @@ impl<S: 'static> DoneStep<S> {
         if let Some(on_open) = self.on_open {
             open = open.on_press(move |s: &mut S| on_open(s));
         }
-        root.child(open.build(&crate::views::onboarding::onboarding_layout::primary_kit(k)).key("onboard-open-datazen")) // React data-testid, verbatim
+        root.child(
+            open.build(&crate::views::onboarding::onboarding_layout::primary_kit(k))
+                .key("onboard-open-datazen"),
+        ) // React data-testid, verbatim
     }
 }
 
@@ -385,7 +392,14 @@ impl<S: 'static> Default for DoneStep<S> {
 /// with the bottom border on every row but the last — the check glyph
 /// (`CheckCircle2`, muted when skipped, green otherwise), the fixed-width
 /// label and the elided mono value.
-fn summary_row(k: &Kit, label: &str, value: &str, skipped: bool, last: bool, testid: &'static str) -> El {
+fn summary_row(
+    k: &Kit,
+    label: &str,
+    value: &str,
+    skipped: bool,
+    last: bool,
+    testid: &'static str,
+) -> El {
     let mut row = row()
         .key(testid) // React data-testid, verbatim
         .w_full()

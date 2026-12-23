@@ -33,7 +33,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
+use rune::{col, row, text, El, Tx};
 use rune_kit::Kit;
 
 use crate::i18n::t;
@@ -52,9 +52,10 @@ pub struct DataSyncObjectsStep<S: 'static> {
     dark: bool,
     on_toggle_disabled: Option<Rc<dyn Fn(&mut S, String)>>,
     on_open_schema_diff: Option<Rc<dyn Fn(&mut S)>>,
+    on_open_schema_diff_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_open_data_transfer: Option<Rc<dyn Fn(&mut S)>>,
-    on_update_source_filter:
-        Option<Rc<dyn Fn(&mut S, String, Option<StructuredSourceFilter>)>>,
+    on_open_data_transfer_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+    on_update_source_filter: Option<Rc<dyn Fn(&mut S, String, Option<StructuredSourceFilter>)>>,
     on_toggle_filter_editor: Option<Rc<dyn Fn(&mut S, String)>>,
     scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
 }
@@ -72,7 +73,9 @@ impl<S: 'static> DataSyncObjectsStep<S> {
             dark: true,
             on_toggle_disabled: None,
             on_open_schema_diff: None,
+            on_open_schema_diff_tx: None,
             on_open_data_transfer: None,
+            on_open_data_transfer_tx: None,
             on_update_source_filter: None,
             on_toggle_filter_editor: None,
             scope_editor: None,
@@ -97,9 +100,21 @@ impl<S: 'static> DataSyncObjectsStep<S> {
         self
     }
 
+    /// Tx-aware navigation used by Native hosts that open a sibling window.
+    pub fn on_open_schema_diff_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.on_open_schema_diff_tx = Some(Rc::new(f));
+        self
+    }
+
     /// `onOpenDataTransfer` — passed through (required in this step).
     pub fn on_open_data_transfer(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_open_data_transfer = Some(Rc::new(f));
+        self
+    }
+
+    /// Tx-aware navigation used by Native hosts that open a sibling window.
+    pub fn on_open_data_transfer_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.on_open_data_transfer_tx = Some(Rc::new(f));
         self
     }
 
@@ -173,11 +188,18 @@ impl<S: 'static> DataSyncObjectsStep<S> {
         if let Some(callback) = self.on_open_schema_diff.clone() {
             panel = panel.on_open_schema_diff(move |s| callback(s));
         }
+        if let Some(callback) = self.on_open_schema_diff_tx.clone() {
+            panel = panel.on_open_schema_diff_tx(move |s, tx| callback(s, tx));
+        }
         if let Some(callback) = self.on_open_data_transfer.clone() {
             panel = panel.on_open_data_transfer(move |s| callback(s));
         }
+        if let Some(callback) = self.on_open_data_transfer_tx.clone() {
+            panel = panel.on_open_data_transfer_tx(move |s, tx| callback(s, tx));
+        }
         if let Some(callback) = self.on_update_source_filter.clone() {
-            panel = panel.on_update_source_filter(move |s, table, filter| callback(s, table, filter));
+            panel =
+                panel.on_update_source_filter(move |s, table, filter| callback(s, table, filter));
         }
         if let Some(callback) = self.on_toggle_filter_editor.clone() {
             panel = panel.on_toggle_filter_editor(move |s, table| callback(s, table));

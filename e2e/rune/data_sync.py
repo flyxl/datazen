@@ -192,8 +192,9 @@ class DataSyncJourneys:
         self.expect_rendered(initial, key="native-sync-target-only", text="Target-only (kept): 1")
 
         reopened = self.replay([
-            *setup, tap(6.0, "native-tool-transfer"), tap(6.8, "native-tool-data-sync"),
-        ], until=8.0)
+            *setup, tap(6.0, "native-tool-transfer"), tap(6.8, "data-transfer-limitations-close"),
+            tap(7.6, "native-tool-data-sync"),
+        ], until=8.8)
         self.expect_rendered(reopened, key="native-sync-compare")
         self.assertFalse(visible(reopened, key="native-sync-results"))
 

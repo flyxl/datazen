@@ -6,9 +6,7 @@ use super::helpers::{
     compute_is_multi_database, is_schema_grouping_schema, parse_path_hierarchy_database_entry,
     resolve_preferred_database, resolve_visible_databases,
 };
-use super::namespace::{
-    merge_namespace_path, omit_table_leaf, path_key,
-};
+use super::namespace::{merge_namespace_path, omit_table_leaf, path_key};
 use super::state::{commit_connection_patch, create_empty_connection_schema};
 use super::types::{
     DatabaseTypeMeta, LoadDatabasesDecision, LoadForConnectionOptions, NamespaceMergeKind,
@@ -21,11 +19,21 @@ fn blank(id: &str) -> bool {
 }
 
 fn existing<'a>(store: &'a SchemaStoreSnapshot, id: &str) -> SchemaSessionState {
-    store.schemas.get(id).cloned().unwrap_or_else(create_empty_connection_schema)
+    store
+        .schemas
+        .get(id)
+        .cloned()
+        .unwrap_or_else(create_empty_connection_schema)
 }
 
-pub fn set_active_connection(store: &SchemaStoreSnapshot, id: Option<String>) -> SchemaStoreSnapshot {
-    SchemaStoreSnapshot { active_db_session_id: id, ..store.clone() }
+pub fn set_active_connection(
+    store: &SchemaStoreSnapshot,
+    id: Option<String>,
+) -> SchemaStoreSnapshot {
+    SchemaStoreSnapshot {
+        active_db_session_id: id,
+        ..store.clone()
+    }
 }
 
 pub fn remove_connection(store: &SchemaStoreSnapshot, id: &str) -> SchemaStoreSnapshot {
@@ -41,14 +49,21 @@ pub fn remove_connection(store: &SchemaStoreSnapshot, id: &str) -> SchemaStoreSn
     }
 }
 
-pub fn record_session_error(store: &SchemaStoreSnapshot, id: &str, message: &str) -> SchemaStoreSnapshot {
+pub fn record_session_error(
+    store: &SchemaStoreSnapshot,
+    id: &str,
+    message: &str,
+) -> SchemaStoreSnapshot {
     if blank(id) {
         return store.clone();
     }
     commit_connection_patch(
         store,
         id,
-        SchemaPatch { error: Some(Some(message.to_owned())), ..Default::default() },
+        SchemaPatch {
+            error: Some(Some(message.to_owned())),
+            ..Default::default()
+        },
         false,
     )
 }
@@ -65,7 +80,10 @@ pub fn set_current_schema(
     commit_connection_patch(
         store,
         id,
-        SchemaPatch { current_schema: Some(normalized.map(str::to_owned)), ..Default::default() },
+        SchemaPatch {
+            current_schema: Some(normalized.map(str::to_owned)),
+            ..Default::default()
+        },
         false,
     )
 }
@@ -83,14 +101,19 @@ pub fn set_current_database(
         return store.clone();
     };
     let session = store.schemas.get(id);
-    let databases = session.map(|entry| entry.databases.as_slice()).unwrap_or(&[]);
+    let databases = session
+        .map(|entry| entry.databases.as_slice())
+        .unwrap_or(&[]);
     if !databases.is_empty() && !databases.iter().any(|db| db == normalized) {
         return store.clone();
     }
     commit_connection_patch(
         store,
         id,
-        SchemaPatch { current_database: Some(Some(normalized.to_owned())), ..Default::default() },
+        SchemaPatch {
+            current_database: Some(Some(normalized.to_owned())),
+            ..Default::default()
+        },
         false,
     )
 }
@@ -138,7 +161,10 @@ pub fn cache_path_items(
     commit_connection_patch(
         store,
         id,
-        SchemaPatch { path_items: Some(path_items), ..Default::default() },
+        SchemaPatch {
+            path_items: Some(path_items),
+            ..Default::default()
+        },
         false,
     )
 }
@@ -168,11 +194,7 @@ pub fn register_path_aliases(
     merge_namespace(&patched, &[], NamespaceMergeKind::Branch, &names, id)
 }
 
-pub fn schema_of_relation(
-    store: &SchemaStoreSnapshot,
-    name: &str,
-    id: &str,
-) -> Option<String> {
+pub fn schema_of_relation(store: &SchemaStoreSnapshot, name: &str, id: &str) -> Option<String> {
     let schema = store.schemas.get(id)?;
     let target = name.trim();
     if target.is_empty() {
@@ -211,18 +233,26 @@ pub fn set_loaded_tables(
     let mut table_catalogs = schema.table_catalogs.clone();
     table_catalogs.insert(database.to_owned(), all.to_vec());
     let pin = options.map_or(true, |options| options.pin_current_database);
-    let option_schemas: &[String] = options.map(|options| options.schema_names.as_slice()).unwrap_or(&[]);
+    let option_schemas: &[String] = options
+        .map(|options| options.schema_names.as_slice())
+        .unwrap_or(&[]);
     if !pin && schema.current_database.as_deref() != Some(database) {
         return commit_connection_patch(
             store,
             id,
-            SchemaPatch { table_catalogs: Some(table_catalogs), ..Default::default() },
+            SchemaPatch {
+                table_catalogs: Some(table_catalogs),
+                ..Default::default()
+            },
             false,
         );
     }
 
-    let real_items: Vec<SchemaTableInfo> =
-        all.iter().filter(|item| !item.name.is_empty()).cloned().collect();
+    let real_items: Vec<SchemaTableInfo> = all
+        .iter()
+        .filter(|item| !item.name.is_empty())
+        .cloned()
+        .collect();
     let tables: Vec<SchemaTableInfo> = real_items
         .iter()
         .filter(|item| item.table_type != "view")
@@ -237,8 +267,12 @@ pub fn set_loaded_tables(
     let mut next_loaded = schema.loaded_paths.clone();
 
     if !schema.namespace_owned_by_plugin && !meta_plugin_owned {
-        let has_grouping = option_schemas.iter().any(|name| is_schema_grouping_schema(Some(name)))
-            || all.iter().any(|item| is_schema_grouping_schema(item.schema.as_deref()));
+        let has_grouping = option_schemas
+            .iter()
+            .any(|name| is_schema_grouping_schema(Some(name)))
+            || all
+                .iter()
+                .any(|item| is_schema_grouping_schema(item.schema.as_deref()));
         if has_grouping {
             let mut by_schema: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for name in option_schemas {
@@ -257,7 +291,10 @@ pub fn set_loaded_tables(
                     by_schema.entry(schema_name.to_owned()).or_default();
                     continue;
                 }
-                by_schema.entry(schema_name.to_owned()).or_default().push(item.name.clone());
+                by_schema
+                    .entry(schema_name.to_owned())
+                    .or_default()
+                    .push(item.name.clone());
             }
             next_loaded = schema.loaded_paths.clone();
             for (schema_name, names) in by_schema {
@@ -314,7 +351,11 @@ pub fn set_loaded_tables(
             schema_names: Some(schema_names),
             column_inflight: Some(BTreeSet::new()),
             relation_columns: Some(relation_columns),
-            current_database: if pin { Some(Some(database.to_owned())) } else { None },
+            current_database: if pin {
+                Some(Some(database.to_owned()))
+            } else {
+                None
+            },
             namespace_tree: Some(next_tree),
             loaded_paths: Some(next_loaded),
             ..Default::default()
@@ -336,8 +377,20 @@ pub fn remove_relation(store: &SchemaStoreSnapshot, name: &str, id: &str) -> Sch
         store,
         id,
         SchemaPatch {
-            tables: Some(schema.tables.into_iter().filter(|item| item.name != name).collect()),
-            views: Some(schema.views.into_iter().filter(|item| item.name != name).collect()),
+            tables: Some(
+                schema
+                    .tables
+                    .into_iter()
+                    .filter(|item| item.name != name)
+                    .collect(),
+            ),
+            views: Some(
+                schema
+                    .views
+                    .into_iter()
+                    .filter(|item| item.name != name)
+                    .collect(),
+            ),
             namespace_tree: Some(omit_table_leaf(&schema.namespace_tree, name)),
             selected_id: Some(selected),
             ..Default::default()
@@ -386,7 +439,10 @@ pub fn toggle_expand(store: &SchemaStoreSnapshot, item_id: &str, id: &str) -> Sc
     commit_connection_patch(
         store,
         id,
-        SchemaPatch { expanded: Some(expanded), ..Default::default() },
+        SchemaPatch {
+            expanded: Some(expanded),
+            ..Default::default()
+        },
         false,
     )
 }
@@ -399,7 +455,10 @@ pub fn set_selected(
     commit_connection_patch(
         store,
         id,
-        SchemaPatch { selected_id: Some(item_id), ..Default::default() },
+        SchemaPatch {
+            selected_id: Some(item_id),
+            ..Default::default()
+        },
         false,
     )
 }
@@ -437,8 +496,13 @@ pub fn load_databases_decision(
             ),
         }
     } else {
-        let resolved = resolve_visible_databases(all_databases, options.preferred_database.as_deref());
-        (resolved.databases, resolved.preferred, resolved.locked_to_configured)
+        let resolved =
+            resolve_visible_databases(all_databases, options.preferred_database.as_deref());
+        (
+            resolved.databases,
+            resolved.preferred,
+            resolved.locked_to_configured,
+        )
     };
 
     let is_multi_database =
@@ -448,7 +512,10 @@ pub fn load_databases_decision(
         .map(str::to_owned)
         .or_else(|| preferred.clone());
     let alias_entries = if uses_plugin_db_list {
-        all_databases.iter().map(|entry| parse_path_hierarchy_database_entry(entry)).collect()
+        all_databases
+            .iter()
+            .map(|entry| parse_path_hierarchy_database_entry(entry))
+            .collect()
     } else {
         Vec::new()
     };

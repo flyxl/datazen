@@ -91,6 +91,34 @@ describe('layoutErGraph', () => {
     expect(at(laid, 'a')).not.toEqual(at(laid, 'b'));
   });
 
+  it('packs a large disconnected catalog along both axes without changing relationship direction', () => {
+    const nodes = Array.from({ length: 200 }, (_, i) =>
+      node(`table${i.toString().padStart(3, '0')}`),
+    );
+    const edges = Array.from({ length: 40 }, (_, i) => edge(nodes[i]!.id, nodes[i + 100]!.id));
+    const laid = layoutErGraph(nodes, edges);
+    const width = Math.max(...laid.map((n) => n.position.x + (n.width ?? 0)));
+    const height = Math.max(...laid.map((n) => n.position.y + (n.height ?? 0)));
+    expect(width / height).toBeGreaterThan(0.5);
+    expect(width / height).toBeLessThan(2.5);
+    expect(
+      laid.some((a, i) =>
+        laid
+          .slice(i + 1)
+          .some(
+            (b) =>
+              a.position.x < b.position.x + (b.width ?? 0) &&
+              b.position.x < a.position.x + (a.width ?? 0) &&
+              a.position.y < b.position.y + (b.height ?? 0) &&
+              b.position.y < a.position.y + (a.height ?? 0),
+          ),
+      ),
+    ).toBe(false);
+    for (const fk of edges) {
+      expect(at(laid, fk.target).x).toBeGreaterThan(at(laid, fk.source).x);
+    }
+  });
+
   it('ignores an edge whose table is not on the canvas', () => {
     // Focus mode filters tables out; a dangling edge must not make dagre invent a
     // node for a table that is not drawn.

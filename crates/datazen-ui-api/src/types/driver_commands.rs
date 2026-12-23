@@ -126,13 +126,11 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
-        serde_json::to_value(value)
-            .unwrap_or_else(|error| panic!("wire encode failed: {error}"))
+        serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
     }
 
     #[test]
@@ -197,10 +195,18 @@ mod tests {
         let wire = encode(&definition);
         assert_eq!(wire["id"], "export_csv");
         assert_eq!(wire["metadata"]["category"], "observe");
-        assert_eq!(wire["metadata"]["saveDialog"]["dataBase64Field"], "dataBase64");
+        assert_eq!(
+            wire["metadata"]["saveDialog"]["dataBase64Field"],
+            "dataBase64"
+        );
         // `?: T | null` legs keep explicit nulls; plain `?:` stays absent.
         assert_eq!(wire["outputSchema"], serde_json::Value::Null);
-        assert!(wire.get("metadata").unwrap().get("replacedBy").unwrap().is_null());
+        assert!(wire
+            .get("metadata")
+            .unwrap()
+            .get("replacedBy")
+            .unwrap()
+            .is_null());
         let back: DriverCommandDefinition = decode(wire);
         assert_eq!(back, definition);
     }

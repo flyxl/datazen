@@ -152,6 +152,7 @@ impl DesktopAdapter for WebAdapter {
                         page,
                         execution_stats,
                         artifact: None,
+                        published: None,
                         native_block_reason: None,
                     })
                 });

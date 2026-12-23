@@ -30,7 +30,11 @@ impl Default for Tabs {
 
 impl Tabs {
     pub fn new() -> Self {
-        Self { next_id: 0, tabs: Vec::new(), selected: None }
+        Self {
+            next_id: 0,
+            tabs: Vec::new(),
+            selected: None,
+        }
     }
 
     pub fn tabs(&self) -> &[Tab] {
@@ -38,7 +42,8 @@ impl Tabs {
     }
 
     pub fn selected(&self) -> Option<&Tab> {
-        self.selected.and_then(|id| self.tabs.iter().find(|tab| tab.id == id))
+        self.selected
+            .and_then(|id| self.tabs.iter().find(|tab| tab.id == id))
     }
 
     pub fn open(&mut self, kind: TabKind, title: &str) -> Option<u32> {
@@ -48,7 +53,11 @@ impl Tabs {
         }
         self.next_id += 1;
         let id = self.next_id;
-        self.tabs.push(Tab { id, kind, title: title.to_owned() });
+        self.tabs.push(Tab {
+            id,
+            kind,
+            title: title.to_owned(),
+        });
         self.selected = Some(id);
         Some(id)
     }
@@ -60,6 +69,12 @@ impl Tabs {
         }
         self.selected = Some(id);
         true
+    }
+
+    /// Clear the active tab while keeping every open tab available for later
+    /// selection. Returns whether an active tab was cleared.
+    pub fn clear_selection(&mut self) -> bool {
+        self.selected.take().is_some()
     }
 
     /// Closing the selected tab selects the tab on its left, or the new first tab
@@ -110,5 +125,21 @@ mod tests {
         assert_eq!(tabs.selected().unwrap().id, id);
         assert!(!tabs.close(id + 9));
         assert_eq!(tabs.tabs().len(), 1);
+    }
+
+    #[test]
+    fn clearing_selection_keeps_open_tabs_and_can_select_them_again() {
+        let mut tabs = Tabs::new();
+        let first = tabs.open(TabKind::Query, "draft").unwrap();
+        let second = tabs.open(TabKind::Table, "customers").unwrap();
+
+        assert!(tabs.clear_selection());
+        assert_eq!(tabs.tabs().len(), 2);
+        assert!(tabs.selected().is_none());
+        assert!(!tabs.clear_selection());
+        assert!(tabs.select(first));
+        assert_eq!(tabs.selected().map(|tab| tab.id), Some(first));
+        assert!(tabs.close(second));
+        assert_eq!(tabs.selected().map(|tab| tab.id), Some(first));
     }
 }

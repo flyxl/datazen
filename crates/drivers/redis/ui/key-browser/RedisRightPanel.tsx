@@ -24,16 +24,18 @@ import { cn, useI18n } from '@datazen/ui';
 import type { KeyDetail } from '../shared/types';
 import { DetailColumn } from './DetailColumn';
 import { RedisConsole } from '../console/RedisConsole';
+import { RealtimeMonitor } from '../observe/RealtimeMonitor';
 import { PubSubPanel } from '../observe/PubSubPanel';
 import { SlowlogPanel } from '../observe/SlowlogPanel';
 import { requestDraftLeave } from '../shared/draftGuard';
 import { useRightTab, writeRightTab, type RightTab } from '../shared/rightTabState';
 
-const RIGHT_TABS: RightTab[] = ['detail', 'console', 'pubsub', 'slowlog'];
+const RIGHT_TABS: RightTab[] = ['detail', 'console', 'monitor', 'pubsub', 'slowlog'];
 
 const RIGHT_TAB_LABEL_KEYS: Record<RightTab, string> = {
   detail: 'redis.items',
   console: 'redis.console',
+  monitor: 'redis.monitor',
   pubsub: 'redis.pubsub',
   slowlog: 'redis.slowlog',
 };
@@ -165,7 +167,7 @@ export function RedisRightPanel({
         <div className="flex-1" />
         {connectionName && selectedDb && (
           <span
-            className="max-w-[40%] truncate px-3 text-[11px] text-fg-muted"
+            className="hidden max-w-[40%] truncate px-3 text-[11px] text-fg-muted xl:inline"
             title={`${connectionName} · ${selectedDb}`}
             data-testid="redis-right-context"
           >
@@ -263,6 +265,12 @@ function TabContent({
             pinnedNodeAddr={pinnedNodeAddr}
             onPinnedNodeAddrChange={onPinnedNodeAddrChange}
           />
+        </div>
+      );
+    case 'monitor':
+      return (
+        <div key="monitor" className="flex min-h-0 flex-1 flex-col">
+          <RealtimeMonitor dbSessionId={dbSessionId} />
         </div>
       );
     case 'pubsub':

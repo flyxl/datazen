@@ -26,11 +26,11 @@ use std::rc::Rc;
 
 use rune::{col, text, El};
 
-use crate::views::query::query_editor_section::ExecutionStrategy;
 use crate::i18n::t;
 use crate::icons::ICON_FILTER;
 use crate::ui::kit::kit;
 use crate::ui::toolbar::{ToolbarButton, ToolbarButtonVariant};
+use crate::views::query::query_editor_section::ExecutionStrategy;
 
 const TITLE_KEY: &str = "query.executionStrategy.title";
 const TRIGGER_KEY: &str = "editor-execution-strategy-button";
@@ -116,7 +116,8 @@ pub fn build<S: 'static>(
         .variant(ToolbarButtonVariant::Ghost)
         .disabled(vm.disabled);
     if let Some(callback) = on_action.clone() {
-        trigger = trigger.on_press(move |s: &mut S| callback(s, ExecutionStrategyAction::ToggleMenu));
+        trigger =
+            trigger.on_press(move |s: &mut S| callback(s, ExecutionStrategyAction::ToggleMenu));
     }
     let trigger = trigger
         .build(dark)
@@ -135,7 +136,11 @@ pub fn build<S: 'static>(
             .label(t(TITLE_KEY))
             .gap(2.0);
         for strategy in all_strategies() {
-            let check = if strategy == vm.strategy { "✓ " } else { "   " };
+            let check = if strategy == vm.strategy {
+                "✓ "
+            } else {
+                "   "
+            };
             let item_label = format!("{check}{}", t(strategy.label_key()));
             menu = menu.child(
                 text(item_label.clone())

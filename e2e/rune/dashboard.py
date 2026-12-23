@@ -1,9 +1,11 @@
 """Migrate the SQL-backed dashboard journey using an isolated SQLite file."""
 import json
+import os
 import sqlite3
 
 from offline import fill
 from scenarios import fixture, tap, visible
+from dashboard_theme import expect_native_dashboard_theme, native_dashboard_theme
 from workflow import saved_workflow_key
 
 
@@ -53,19 +55,27 @@ class DashboardJourney:
             self.assertEqual(tracks, columns)
         width = (max(420, gw) - (tracks - 1) * 12) / tracks
         ax, ay, aw, ah = self._settled_rect(tree, "dashboard-add-widget")
-        self.assertAlmostEqual(aw, width, delta=1)
         self.assertEqual(ah, 320)
         if first_report is None:
+            self.assertAlmostEqual(aw, width, delta=1)
             self.assertAlmostEqual(ax, gx, delta=1)
             self.assertAlmostEqual(ay, gy, delta=1)
             return
-        # One real report. Add follows it in the same row or the next
-        # according to real track capacity, not a duplicate toolbar button.
+        # One real report. React's DashboardLayoutGrid keeps the add card in
+        # its own full-width row after the saved widget row. In wide mode, the
+        # default persisted widget width is six of twelve columns; narrow mode
+        # stacks it at the available grid width.
         rx, ry, rw, rh = self._settled_rect(tree, f"widget-{first_report}")
-        for actual, expected in zip([rx, ry, rw, rh], [gx, gy, width, 320]):
+        if gw >= 852:
+            column = (gw - 132) / 12
+            widget_width = column * 6 + 60
+        else:
+            widget_width = gw
+        for actual, expected in zip([rx, ry, rw, rh], [gx, gy, widget_width, 320]):
             self.assertAlmostEqual(actual, expected, delta=1)
-        self.assertAlmostEqual(ax, rx + (width + 12 if tracks > 1 else 0), delta=1)
-        self.assertAlmostEqual(ay, ry + (0 if tracks > 1 else 332), delta=1)
+        self.assertAlmostEqual(ax, gx, delta=1)
+        self.assertAlmostEqual(aw, gw, delta=1)
+        self.assertAlmostEqual(ay, ry + rh + 12, delta=1)
         self.assertFalse(visible(tree, key="dashboard-add-widget", within="dashboard-report-actions"))
 
     def _create_local_dashboard_fixture(self):
@@ -79,13 +89,15 @@ class DashboardJourney:
         return (self.root / "dashboards.json").read_bytes()
 
     def test_create_first_dashboard_without_database_then_restore_exact_board(self):
+        theme = native_dashboard_theme()
         (self.root / "settings.json").write_text(
-            json.dumps({"ui": {"language": "en"}}), encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8",
         )
         path = self.root / "dashboards.json"
         workflows = self.root / "workflows.json"
         enter = [tap(.55, "rail-dashboards")]
         empty = self.replay(enter, until=1.8)
+        expect_native_dashboard_theme(self, empty, theme)
         self.expect_rendered(empty, key="dashboard-empty-boards")
         self.expect_rendered(empty, key="dashboard-create-first", within="dashboard-empty-boards")
         self.assertFalse(visible(empty, key="widget-save"))
@@ -105,6 +117,7 @@ class DashboardJourney:
         self.assertFalse(self.db.exists())
 
         restored = self.replay(enter, until=1.8)
+        expect_native_dashboard_theme(self, restored, theme)
         self.expect_rendered(restored, key="dashboard-selected-board-title", text="New Dashboard")
         self.expect_rendered(restored, key="dashboard-empty")
         self._expect_selected_dashboard_chrome(restored, 0, empty_add=True)
@@ -115,6 +128,7 @@ class DashboardJourney:
         back = self.replay([
             *enter, tap(2.0, "rail-settings"), tap(3.5, "settings-back"), tap(4.9, "widget-refresh"),
         ], until=6.0)
+        expect_native_dashboard_theme(self, back, theme)
         self.expect_rendered(back, key="dashboard-selected-board-title", text="New Dashboard")
         self.expect_rendered(back, key="dashboard-empty")
         self._expect_selected_dashboard_chrome(back, 0, empty_add=True)
@@ -122,9 +136,55 @@ class DashboardJourney:
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse(workflows.exists())
 
+    def test_native_new_panel_from_singleton_can_select_and_delete_exact_board(self):
+        theme = native_dashboard_theme()
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}}),
+                            encoding="utf-8")
+        self._create_local_dashboard_fixture()
+        path = self.root / "dashboards.json"
+        created = self.replay([
+            tap(.55, "rail-dashboards"),
+            tap(2.0, "dashboard-exact-new-panel"),
+        ], until=3.5)
+        expect_native_dashboard_theme(self, created, theme)
+        self.expect_rendered(created, key="dashboard-exact-empty")
+        self.expect_rendered(created, key="dashboard-exact-new-panel")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(len(document["dashboards"]), 2)
+        self.assertEqual(document["dashboards"][0]["id"], "default")
+        self.assertEqual(document["dashboards"][0]["name"], "New Dashboard")
+        new_board = document["dashboards"][1]
+        self.assertNotEqual(new_board["id"], "default")
+        self.assertEqual(new_board["name"], "New dashboard")
+        self.assertEqual(document["widgets"], [])
+        self.assertFalse(document.get("workflow_captures", []))
+        self.expect_rendered(created, key=f"dashboard-exact-board-{new_board['id']}")
+
+        # Select the original tab, then delete that exact board. The new panel
+        # must remain selected and persisted with no widget or workflow writes.
+        deleted = self.replay([
+            tap(.55, "rail-dashboards"),
+            tap(1.6, "dashboard-exact-board-default"),
+            tap(2.7, "dashboard-delete-panel"),
+            tap(3.6, "dashboard-delete-confirm"),
+        ], until=4.7)
+        expect_native_dashboard_theme(self, deleted, theme)
+        self.assertFalse(visible(deleted, key="dashboard-panel-delete-dialog"))
+        self.assertFalse(visible(deleted, key="dashboard-exact-board-default"))
+        self.expect_rendered(deleted, key=f"dashboard-exact-board-{new_board['id']}")
+        self.expect_rendered(deleted, key="dashboard-exact-empty")
+        persisted = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["dashboards"], [new_board])
+        self.assertEqual(persisted["widgets"], [])
+        self.assertFalse(persisted.get("workflow_captures", []))
+        self.assertFalse((self.root / "workflows.json").exists())
+        self.assertFalse(self.store.exists())
+        self.assertFalse(self.db.exists())
+
     def test_dashboard_add_report_cancel_is_unsaved_without_database(self):
         (self.root / "settings.json").write_text(
-            json.dumps({"ui": {"language": "en"}}), encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8",
         )
         before = self._create_local_dashboard_fixture()
         path = self.root / "dashboards.json"
@@ -159,6 +219,7 @@ class DashboardJourney:
     def test_dashboard_does_not_present_unknown_record_as_create_first(self):
         path = self.root / "dashboards.json"
         before = json.dumps({
+            "unsupportedHostField": {"retained": True},
             "dashboards": [{
                 "id": "existing-unsupported",
                 "name": "Keep this board",
@@ -183,6 +244,10 @@ class DashboardJourney:
         self.assertFalse((self.root / "workflows.json").exists())
 
     def test_dashboard_sql_widget_persists_and_refreshes_live_sqlite(self):
+        theme = native_dashboard_theme()
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8",
+        )
         fixture(self.store, self.db)
         title = "SQLite E2E Bars"
         sql = "SELECT customer_name, id FROM customers ORDER BY id"
@@ -205,6 +270,7 @@ class DashboardJourney:
             tap(7, "dashboard-stock-sql-code-editor"), {"t": 7.45, "type": "paste", "text": sql},
             tap(9.6, "widget-editor-save"), tap(10.8, "widget-refresh"),
         ], until=12.6)
+        expect_native_dashboard_theme(self, created, theme)
         widgets = json.loads((self.root / "dashboards.json").read_text())["widgets"]
         self.assertEqual(len(widgets), 1)
         self.assertEqual(widgets[0]["title"], title)
@@ -239,6 +305,7 @@ class DashboardJourney:
         with sqlite3.connect(self.db) as connection:
             connection.execute("UPDATE customers SET customer_name='dashboard-fresh' WHERE id=2")
         refreshed = self.replay([*start, tap(4.5, "widget-refresh")], until=6.5)
+        expect_native_dashboard_theme(self, refreshed, theme)
         self.expect_rendered(refreshed, text="fixture-ada 1", within="dashboards-page")
         self.expect_rendered(refreshed, text="dashboard-fresh 2", within="dashboards-page")
         self._expect_selected_dashboard_chrome(refreshed, 1)
@@ -271,10 +338,14 @@ class DashboardJourney:
         save = "dashboard-widget-title-save"
         panel = "dashboard-widget-title-panel"
 
-        for theme, size, dismiss in [
+        theme_mode = os.environ.get("DATAZEN_RUNE_THEME_MODE", "all")
+        if theme_mode not in ("all", "light", "dark"):
+            self.fail("DATAZEN_RUNE_THEME_MODE must be all, light, or dark")
+        theme_cases = [
             ("light", "1440x900", tap(4.9, cancel)),
             ("dark", "960x640", {"t": 4.9, "type": "key", "name": "Escape"}),
-        ]:
+        ]
+        for theme, size, dismiss in (case for case in theme_cases if theme_mode in ("all", case[0])):
             settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8")
             with self.subTest(theme=theme):
                 shot = self.artifacts / f"o01-widget-editor-{theme}.png" if self.artifacts else None
@@ -298,7 +369,9 @@ class DashboardJourney:
                 self.assertEqual(boards.read_bytes(), original_board)
                 self.assertEqual(workflows.read_bytes(), original_workflows)
 
-        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "dark"}}), encoding="utf-8")
+        attempt_theme = "dark" if theme_mode == "all" else theme_mode
+        attempt_size = "960x640" if attempt_theme == "dark" else "1440x900"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": attempt_theme}}), encoding="utf-8")
         attempt = [*start, *fill(3.2, title, "Retained changed title"), tap(4.9, save)]
         def lock():
             boards.chmod(0o400)
@@ -306,7 +379,7 @@ class DashboardJourney:
             boards.chmod(0o600)
         try:
             lock()
-            failed = self.replay(attempt, until=5.9, size="960x640", theme="dark")
+            failed = self.replay(attempt, until=5.9, size=attempt_size, theme=attempt_theme)
             self.expect_rendered(failed, key=panel)
             self.expect_rendered(failed, key="dashboard-widget-edit-error")
             self.expect_rendered(failed, text="Retained changed title", within=title)
@@ -319,7 +392,7 @@ class DashboardJourney:
             lock()
             saved = self.replay([
                 *attempt, {"t": 6.05, "type": "mark", "name": "unlock-report-store"}, tap(6.6, save),
-            ], until=7.6, size="960x640", theme="dark",
+            ], until=7.6, size=attempt_size, theme=attempt_theme,
                 marker_callbacks={"unlock-report-store": unlock})
         finally:
             unlock()
@@ -334,7 +407,13 @@ class DashboardJourney:
     def test_dashboard_report_editor_persists_source_refresh_enabled_and_alert(self):
         fixture(self.store, self.db)
         self._create_local_dashboard_fixture()
-        (self.root / "settings.json").write_text(json.dumps({"ui": {"language": "en"}}), encoding="utf-8")
+        theme_mode = os.environ.get("DATAZEN_RUNE_THEME_MODE", "all")
+        if theme_mode not in ("all", "light", "dark"):
+            self.fail("DATAZEN_RUNE_THEME_MODE must be all, light, or dark")
+        edit_error_theme = "dark" if theme_mode == "all" else theme_mode
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": edit_error_theme}}), encoding="utf-8",
+        )
         profiles = json.loads(self.store.read_text())
         second_db = self.root / "report-second.sqlite"
         with sqlite3.connect(second_db) as connection:
@@ -345,7 +424,7 @@ class DashboardJourney:
         })
         self.store.write_text(json.dumps(profiles))
         old_sql = "SELECT customer_name, id FROM customers ORDER BY id"
-        new_sql = "SELECT label, value FROM sample"
+        new_sql = "SELECT 'Edited' AS category, 77 AS amount"
         self.replay([
             tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards"),
             tap(4.2, "dashboard-add-widget"), *fill(5.3, "widget-editor-title-field", "Editable report"),
@@ -371,7 +450,7 @@ class DashboardJourney:
             tap(6.75, "option3"),
             tap(7.5, "widget-editor-enabled"),
             tap(8.05, "widget-editor-alert-enabled"),
-            *fill(9, "widget-editor-alert-column-field", "value"),
+            *fill(9, "widget-editor-alert-column-field", "amount"),
             tap(10.5, "widget-editor-alert-operator-select-trigger"),
             tap(11.05, "option1"),
             *fill(12, "widget-editor-alert-threshold-field", "40"),
@@ -385,7 +464,8 @@ class DashboardJourney:
 
         try:
             registry.chmod(0o400)
-            failed = self.replay([*edits, tap(13.5, save)], until=14.4, size="1440x1150", theme="dark")
+            failed = self.replay([*edits, tap(13.5, save)], until=14.4,
+                                 size="1440x1150", theme=edit_error_theme)
             self.expect_rendered(failed, key=panel)
             self.expect_rendered(failed, key="dashboard-widget-edit-error")
             self.expect_rendered(failed, text="Second SQLite", within="widget-editor-connection-select-trigger")
@@ -394,9 +474,10 @@ class DashboardJourney:
         finally:
             registry.chmod(0o600)
 
-        saved = self.replay([*edits, tap(13.5, save)], until=14.4, size="1440x1150", theme="dark")
+        saved = self.replay([*edits, tap(13.5, save)], until=14.4,
+                            size="1440x1150", theme=edit_error_theme)
         self.assertFalse(visible(saved, key=panel))
-        self.assertFalse(visible(saved, text="new-source 42", within="dashboards-page"))
+        self.assertFalse(visible(saved, text="Edited 77", within="dashboards-page"))
         self.assertTrue(any(n.get("key") == opener and n.get("focused") for n in saved["elements"]))
         (persisted,) = json.loads(catalog.read_bytes())["widgets"]
         self.assertEqual(persisted["id"], widget["id"])
@@ -404,7 +485,7 @@ class DashboardJourney:
         self.assertEqual((persisted["refreshMode"], persisted["refreshSec"], persisted["enabled"]),
                          ("interval", 3600, False))
         self.assertEqual(json.loads(persisted["alertJson"]), {
-            "metric": {"kind": "column", "column": "value"}, "op": ">=", "threshold": 40.0,
+            "metric": {"kind": "column", "column": "amount"}, "op": ">=", "threshold": 40.0,
             "cooldownSec": 300, "channels": ["app"],
         })
         recipes = {recipe["id"]: recipe for recipe in json.loads(registry.read_bytes())}
@@ -426,12 +507,12 @@ class DashboardJourney:
             tap(4.6, "widget-editor-enabled"), tap(5.5, save),
         ], until=8.0, size="1440x1150", theme="light")
         self.assertFalse(visible(reenabled, key=panel))
-        self.expect_rendered(reenabled, text="new-source 42", within="dashboards-page")
+        self.expect_rendered(reenabled, text="Edited 77", within="dashboards-page")
         self.expect_rendered(reenabled, key="dashboard-report-alert-fired")
         self.assertEqual(registry.read_bytes(), edited_registry)
         self.assertEqual(json.loads(catalog.read_bytes())["widgets"][0]["refreshMode"], "onOpen")
         restarted = self.replay([tap(.75, "rail-dashboards")], until=3.5)
-        self.expect_rendered(restarted, text="new-source 42", within="dashboards-page")
+        self.expect_rendered(restarted, text="Edited 77", within="dashboards-page")
         self.expect_rendered(restarted, key="dashboard-report-alert-fired")
 
     def test_dashboard_interval_authorizes_delivers_and_revokes_on_macos(self):
@@ -675,7 +756,11 @@ class DashboardJourney:
             self.assertTrue(any(node.get("key") == target and node.get("focused")
                                 for node in tree["elements"]), f"Expected focus on {target}")
 
-        for theme, size in (("light", "1440x900"), ("dark", "960x640"), ("light", "480x480")):
+        theme_mode = os.environ.get("DATAZEN_RUNE_THEME_MODE", "all")
+        if theme_mode not in ("all", "light", "dark"):
+            self.fail("DATAZEN_RUNE_THEME_MODE must be all, light, or dark")
+        theme_cases = (("light", "1440x900"), ("dark", "960x640"), ("light", "480x480"))
+        for theme, size in (case for case in theme_cases if theme_mode in ("all", case[0])):
             with self.subTest(theme=theme, size=size):
                 self._set_dashboard_delete_test_theme(theme)
                 asked = self.replay([*enter, open_board], until=3.3, size=size)
@@ -745,7 +830,15 @@ class DashboardJourney:
         close = "dashboard-exact-retained-collapse"
         actions = [tap(.55, "rail-dashboards"), tap(1.5, "dashboard-exact-board-ops"),
                    tap(2.5, opener)]
-        for theme, size in (("light", "1440x900"), ("dark", "960x640")):
+        theme_mode = os.environ.get("DATAZEN_RUNE_THEME_MODE", "all")
+        if theme_mode not in ("all", "light", "dark"):
+            self.fail("DATAZEN_RUNE_THEME_MODE must be all, light, or dark")
+        theme_cases = (("light", "1440x900"), ("dark", "960x640"))
+        if theme_mode == "light":
+            theme_cases = (("light", "960x640"), ("light", "1440x900"))
+        elif theme_mode == "dark":
+            theme_cases = (("dark", "960x640"),)
+        for theme, size in (case for case in theme_cases if theme_mode in ("all", case[0])):
             with self.subTest(theme=theme, size=size):
                 self._set_dashboard_delete_test_theme(theme)
                 screenshot = self.artifacts / f"workflow-table-fullscreen-{theme}.png" if self.artifacts else None

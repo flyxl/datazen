@@ -43,10 +43,13 @@ pub struct OnboardingState {
 /// handler merges it via `updateSettings({ onboarding: … })` before the
 /// window's completion action fires (the T114 `on_open` seam's feed-in).
 pub fn completed_onboarding_state() -> OnboardingState {
-    OnboardingState { completed: true, version: ONBOARDING_VERSION }
+    OnboardingState {
+        completed: true,
+        version: ONBOARDING_VERSION,
+    }
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
     use super::*;
 
@@ -56,7 +59,10 @@ pub mod tests {
     fn completed_state_stamps_the_current_journey_revision() {
         assert_eq!(
             completed_onboarding_state(),
-            OnboardingState { completed: true, version: ONBOARDING_VERSION }
+            OnboardingState {
+                completed: true,
+                version: ONBOARDING_VERSION
+            }
         );
     }
 
@@ -80,6 +86,12 @@ pub mod tests {
     fn fresh_install_materialization_loads_verbatim() {
         let state: OnboardingState =
             serde_json::from_str(r#"{"completed":false,"version":1}"#).unwrap();
-        assert_eq!(state, OnboardingState { completed: false, version: ONBOARDING_VERSION });
+        assert_eq!(
+            state,
+            OnboardingState {
+                completed: false,
+                version: ONBOARDING_VERSION
+            }
+        );
     }
 }

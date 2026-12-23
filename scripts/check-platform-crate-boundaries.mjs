@@ -248,6 +248,7 @@ export const RULES = Object.freeze([
     specTokens: [
       'crates/datazen-ui',
       'crates/datazen-ui-api',
+      'crates/datazen-er-layout',
       'vendor/rune/crates/*',
       'vendor/rune/themes/*',
     ],

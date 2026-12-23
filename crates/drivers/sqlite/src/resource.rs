@@ -121,6 +121,12 @@ impl SqliteResourceProvider {
     /// requests. Generic mock/wrapped providers do not advertise this path.
     pub(crate) fn new_with_publication(driver: Arc<crate::SqliteDriver>, driver_id: &str) -> Self {
         let mut provider = Self::new(driver.clone(), driver_id);
+        provider.capabilities.snapshot.confirmed.insert(
+            datazen_driver_api::sql_dump::stream::BACKUP_CAPABILITY.into(),
+            "bounded SQL dump from the acquired main database".into(),
+        );
+        provider.capabilities.capabilities.backup =
+            datazen_driver_api::capability_domains::BackupSupport::ArtifactOnly;
         provider.publication_driver = Some(driver);
         provider
     }
@@ -172,6 +178,26 @@ impl SqliteResourceProvider {
                 effect: None,
                 revision: 0,
             },
+        }
+    }
+
+    async fn observe_transaction(
+        &self,
+        resource: &ResourceHandle,
+        connection: &ConnectionHandle,
+    ) -> (TransactionObservation, Option<bool>) {
+        let mut observation = self.transaction_observation(resource);
+        if observation.state != TransactionState::Unknown {
+            return (observation, None);
+        }
+        let Some(driver) = &self.publication_driver else {
+            return (observation, None);
+        };
+        if let Some((state, autocommit)) = driver.observe_transaction_state(connection).await {
+            observation.state = state;
+            (observation, Some(autocommit))
+        } else {
+            (observation, None)
         }
     }
 
@@ -408,28 +434,61 @@ impl ResourceProvider for SqliteResourceProvider {
             .await
             .map_err(ResourceError::Driver)?;
 
-        let outcome = match call.command.as_str() {
+        let mut outcome = match call.command.as_str() {
+            datazen_driver_api::sql_dump::stream::BACKUP_COMMAND => {
+                let result = if let Some(driver) = &self.publication_driver {
+                    driver.backup_to_sink(&connection, &call.input, sink).await
+                } else {
+                    Err(ResourceError::unsupported(
+                        &self.driver_id,
+                        "backup_dump",
+                        "native SQLite resource required",
+                    ))
+                };
+                match result {
+                    Ok(()) => self.completion(handle, Vec::new(), EffectOutcome::Completed),
+                    Err(error) => {
+                        let _ = self
+                            .driver
+                            .cleanup_query_execution(&connection, execution_id)
+                            .await;
+                        return Err(error);
+                    }
+                }
+            }
             "query" => {
                 let sql = sql_of(&self.driver_id, &call.input)?;
                 let multi = if let Some(value) = call.input.get("publishedRowLimit") {
                     if call.input.get("limit").is_some() {
                         return Err(datazen_driver_api::DriverError::InvalidConfig(
                             "Specify a fetch limit or a publication limit, not both".into(),
-                        ).into());
+                        )
+                        .into());
                     }
-                    let rows = value.as_u64().filter(|n| (1..=10_001).contains(n))
-                        .ok_or_else(|| datazen_driver_api::DriverError::InvalidConfig(
-                            "Published row limit must be 1..=10001".into(),
-                        ))?;
+                    let rows = value
+                        .as_u64()
+                        .filter(|n| (1..=10_001).contains(n))
+                        .ok_or_else(|| {
+                            datazen_driver_api::DriverError::InvalidConfig(
+                                "Published row limit must be 1..=10001".into(),
+                            )
+                        })?;
                     let publisher = self.publication_driver.as_ref().ok_or_else(|| {
-                        ResourceError::unsupported(&self.driver_id, "execute_on_resource",
-                                                   "this driver has no native bounded publisher")
+                        ResourceError::unsupported(
+                            &self.driver_id,
+                            "execute_on_resource",
+                            "this driver has no native bounded publisher",
+                        )
                     })?;
-                    publisher.query_for_publication(&connection, &sql, rows as usize, sql_target)
-                        .await.map_err(ResourceError::Driver)?
+                    publisher
+                        .query_for_publication(&connection, &sql, rows as usize, sql_target)
+                        .await
+                        .map_err(ResourceError::Driver)?
                 } else {
-                    self.driver.query_multi_at(&connection, &sql, limit_of(&call.input), sql_target)
-                        .await.map_err(ResourceError::Driver)?
+                    self.driver
+                        .query_multi_at(&connection, &sql, limit_of(&call.input), sql_target)
+                        .await
+                        .map_err(ResourceError::Driver)?
                 };
                 for (statement_index, statement) in multi.results.iter().enumerate() {
                     // Awaiting the write is the backpressure signal: a slow
@@ -447,11 +506,21 @@ impl ResourceProvider for SqliteResourceProvider {
             }
             "execute" => {
                 let sql = sql_of(&self.driver_id, &call.input)?;
-                let rows_affected = self
-                    .driver
-                    .execute_at(&connection, &sql, sql_target)
-                    .await
-                    .map_err(ResourceError::Driver)?;
+                let rows_affected = if let Some(parameters) = call.input.get("boundParameters") {
+                    let parameters: Vec<datazen_driver_api::Value> =
+                        serde_json::from_value(parameters.clone()).map_err(|_| {
+                            datazen_driver_api::DriverError::InvalidConfig(
+                                "invalid bound parameters".into(),
+                            )
+                        })?;
+                    let qualified = self.driver.qualified_sql(&sql, sql_target);
+                    self.driver
+                        .execute_with_params(&connection, &qualified, &parameters)
+                        .await
+                } else {
+                    self.driver.execute_at(&connection, &sql, sql_target).await
+                }
+                .map_err(ResourceError::Driver)?;
                 sink.write(ResultChunk {
                     statement_index: 0,
                     sql: sql.clone(),
@@ -497,6 +566,10 @@ impl ResourceProvider for SqliteResourceProvider {
             );
         }
 
+        let (transaction, autocommit) = self.observe_transaction(handle, &connection).await;
+        outcome.context_after.transaction_state = transaction.state;
+        outcome.context_after.autocommit = autocommit;
+        outcome.transaction_observation = transaction;
         sink.complete().await?;
         Ok(outcome)
     }
@@ -507,7 +580,7 @@ impl ResourceProvider for SqliteResourceProvider {
     ) -> Result<SessionObservation, ResourceError> {
         let connection = self.connection_of(handle, "observe_session")?;
         let revision = self.next_revision();
-        let transaction = self.transaction_observation(handle);
+        let (transaction, autocommit) = self.observe_transaction(handle, &connection).await;
         let transaction_state = transaction.state;
 
         // Real read-back: `PRAGMA database_list` is the only accepted evidence of
@@ -528,13 +601,10 @@ impl ResourceProvider for SqliteResourceProvider {
                 search_path: Vec::new(),
                 effective_identity: None,
                 transaction_state,
-                // `None` is "the driver cannot tell", which is the truth: the
-                // provider never issues `PRAGMA foreign_keys` or an equivalent.
-                autocommit: None,
+                autocommit,
                 // `Partial`, matching the declared `context_observation`: the
-                // attached databases came off the wire but the transaction state
-                // is the provider's own bookkeeping, so the context as a whole is
-                // not fully confirmed.
+                // namespace and transaction are observed, but process identity
+                // and other context fields are not.
                 confidence: if observed {
                     ObservationConfidence::Partial
                 } else {

@@ -3,7 +3,7 @@
 //! 端口注入是构造参数而非可选字段——漏注入是编译错误（§7.3 存储端口
 //! 口径）。用例语义与桌面既有行为逐字对齐：
 //! * `recent` 读取失败时返回空列表并告警（热列表不阻塞命令分发）；
-//! * `clear_query_history` 经 `purge(Query, None)` 完成；
+//! * `clear_query_history` 可清全部历史或精确连接/数据库范围；
 //! * 运行历史的三段式（start → finish）由调用方组装 `MigrationRunRecord`，
 //!   服务只负责持久化与读取——不引入第二个"运行中"状态源。
 
@@ -74,8 +74,15 @@ impl HistoryService {
     /// 清空查询历史（经 purge 的 Query 作用域）。
     pub async fn clear_query_history(
         &self,
+        connection_id: Option<&str>,
+        database: Option<&str>,
     ) -> Result<u64, crate::history::domain::repository::HistoryError> {
-        self.queries.purge(HistoryScope::Query, None).await
+        if database.is_some() && connection_id.is_none() {
+            return Err(crate::history::domain::repository::HistoryError::new(
+                "A connection is required when clearing one database's query history.",
+            ));
+        }
+        self.queries.clear_scope(connection_id, database).await
     }
 
     /// 按作用域执行保留策略清除；`retain_days` 为 `None` 时全清。
@@ -178,6 +185,23 @@ mod tests {
             Ok((before - all.len()) as u64)
         }
 
+        async fn clear_scope(
+            &self,
+            connection_id: Option<&str>,
+            database: Option<&str>,
+        ) -> Result<u64, HistoryError> {
+            if database.is_some() && connection_id.is_none() {
+                return Err(HistoryError::new("connection required"));
+            }
+            let mut all = self.entries.lock().unwrap();
+            let before = all.len();
+            all.retain(|entry| {
+                connection_id.is_some_and(|id| entry.connection_id != id)
+                    || database.is_some_and(|name| entry.database != name)
+            });
+            Ok((before - all.len()) as u64)
+        }
+
         async fn purge(
             &self,
             scope: HistoryScope,
@@ -265,6 +289,9 @@ mod tests {
             cancelled: false,
             rollback_outcome: "notRequired".into(),
             error_summary: None,
+            confirmed_data_rows: Vec::new(),
+            recovery_target_digest: None,
+            transfer_recovery_scope: None,
         }
     }
 
@@ -284,13 +311,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn clear_query_history_purges_only_the_query_scope() {
+    async fn clear_query_history_can_target_one_connection_or_all() {
         let fake = FakeHistory::new();
         let service = HistoryService::new(fake.clone(), fake.clone());
         service.add_query_history(entry("h1")).await;
-        service.add_query_history(entry("h2")).await;
-        let removed = service.clear_query_history().await.unwrap();
-        assert_eq!(removed, 2);
+        let mut same_connection = entry("h2");
+        same_connection.database = "other-db".into();
+        service.add_query_history(same_connection).await;
+        let mut other_connection = entry("h3");
+        other_connection.connection_id = "other-connection".into();
+        service.add_query_history(other_connection).await;
+
+        let removed = service
+            .clear_query_history(Some("c1"), Some("db"))
+            .await
+            .unwrap();
+        assert_eq!(removed, 1);
+        let remaining = service.recent_query_history(10, None, None, None).await;
+        assert_eq!(remaining.len(), 2);
+        assert!(remaining.iter().any(|entry| entry.database == "other-db"));
+        assert!(remaining
+            .iter()
+            .any(|entry| entry.connection_id == "other-connection"));
+
+        let connection_removed = service.clear_query_history(Some("c1"), None).await.unwrap();
+        assert_eq!(connection_removed, 1);
+        let remaining = service.recent_query_history(10, None, None, None).await;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].connection_id, "other-connection");
+
+        assert!(service.clear_query_history(None, Some("db")).await.is_err());
+        assert_eq!(
+            service
+                .recent_query_history(10, None, None, None)
+                .await
+                .len(),
+            1
+        );
+
+        let all_removed = service.clear_query_history(None, None).await.unwrap();
+        assert_eq!(all_removed, 1);
         assert!(service
             .recent_query_history(10, None, None, None)
             .await

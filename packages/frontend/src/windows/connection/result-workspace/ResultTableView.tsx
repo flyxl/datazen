@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Search } from 'lucide-react';
 import { DataTable } from '../../../components/DataTable/DataTable';
 import type { ColumnDef } from '../../../components/DataTable/TableHeader';
@@ -112,6 +112,7 @@ export function ResultTableView({
   const [pendingBusy, setPendingBusy] = useState(false);
   const [previewPlan, setPreviewPlan] = useState<RowChangePlan | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const gridScrollElement = useRef<HTMLDivElement | null>(null);
 
   const { verdict } = useResultVerdict(writeBackKey);
   const serverVerdict = verdict ?? UNJUDGED;
@@ -154,6 +155,37 @@ export function ResultTableView({
     [columnNames, findQuery, result.rows],
   );
   const findFiltering = findOpen && findQuery.needle !== '';
+  const updateGridScrollElement = useCallback((element: HTMLDivElement | null) => {
+    gridScrollElement.current = element;
+  }, []);
+  useEffect(() => {
+    if (!findFiltering) return;
+    const element = gridScrollElement.current;
+    if (!element) return;
+    element.scrollTop = 0;
+    element.dispatchEvent(new Event('scroll', { bubbles: true }));
+    const firstCell = element.querySelector<HTMLElement>('[data-testid="data-table-cell"]');
+    if (!firstCell) return;
+    let scrollParent = element.parentElement;
+    while (scrollParent) {
+      const overflowY = getComputedStyle(scrollParent).overflowY;
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll') &&
+        scrollParent.scrollHeight > scrollParent.clientHeight + 1
+      ) {
+        const viewport = scrollParent.getBoundingClientRect();
+        const cell = firstCell.getBoundingClientRect();
+        if (cell.bottom > viewport.bottom) {
+          scrollParent.scrollTop += cell.bottom - viewport.bottom;
+          scrollParent.dispatchEvent(new Event('scroll', { bubbles: true }));
+        } else if (cell.top < viewport.top) {
+          scrollParent.scrollTop -= viewport.top - cell.top;
+          scrollParent.dispatchEvent(new Event('scroll', { bubbles: true }));
+        }
+      }
+      scrollParent = scrollParent.parentElement;
+    }
+  }, [findFiltering, originalIndexes]);
   const baseRows = result.rows;
   const effectiveRows = useMemo(() => {
     if (pendingEdits.size === 0) return baseRows;
@@ -561,6 +593,7 @@ export function ResultTableView({
           exportTableName="query_result"
           dbSessionId={result.runtimeBinding?.handle.dbSessionId}
           dataExportCapability={dataExportCapability}
+          onScrollElementChange={updateGridScrollElement}
           presentationSnapshot={presentationSnapshot}
           className="mr-1 min-h-[9rem] rounded-b-md rounded-t-none border-x border-b border-t-0"
         />

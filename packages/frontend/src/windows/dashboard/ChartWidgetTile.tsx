@@ -1,8 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BarChart3,
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
   History,
   LineChart as LineChartIcon,
   Maximize2,
@@ -47,6 +50,9 @@ export interface ChartWidgetTileProps {
   onViewModeChange?: (mode: ViewMode) => void;
   onChartTypeChange?: (type: ChartType) => void;
   onChartConfigChange?: (config: ChartConfig) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  onResize?: (widthDelta: number, heightDelta: number) => void;
 }
 
 export function ChartWidgetTile({
@@ -60,10 +66,49 @@ export function ChartWidgetTile({
   onViewModeChange,
   onChartTypeChange,
   onChartConfigChange,
+  onMoveUp,
+  onMoveDown,
+  onResize,
 }: Readonly<ChartWidgetTileProps>) {
   const { t } = useI18n();
   const viewMode = widget.viewMode;
   const [expanded, setExpanded] = useState(false);
+  const resizeStart = useRef<{ x: number; y: number } | null>(null);
+  const tileRootRef = useRef<HTMLDivElement>(null);
+  const restoreExpandedFocusRef = useRef(false);
+
+  const openExpanded = useCallback(() => {
+    restoreExpandedFocusRef.current = true;
+    setExpanded(true);
+  }, []);
+
+  const closeExpanded = useCallback(() => setExpanded(false), []);
+
+  useEffect(() => {
+    if (expanded && run?.status !== 'ok') setExpanded(false);
+  }, [expanded, run?.status]);
+
+  useLayoutEffect(() => {
+    if (expanded || !restoreExpandedFocusRef.current) return;
+    restoreExpandedFocusRef.current = false;
+    const testId = run?.status === 'ok' ? 'dashboard-tile-expand' : 'dashboard-tile-refresh';
+    const target = tileRootRef.current?.querySelector<HTMLButtonElement>(
+      `[data-testid="${testId}"]`,
+    );
+    target?.focus();
+  }, [expanded, run?.status]);
+
+  const finishResize = useCallback(
+    (event: React.PointerEvent<HTMLButtonElement>) => {
+      const start = resizeStart.current;
+      resizeStart.current = null;
+      if (!start || !onResize) return;
+      const widthDelta = Math.round((event.clientX - start.x) / 80) * 2;
+      const heightDelta = Math.round((event.clientY - start.y) / 80);
+      if (widthDelta !== 0 || heightDelta !== 0) onResize(widthDelta, heightDelta);
+    },
+    [onResize],
+  );
 
   const chartData = useMemo(
     () =>
@@ -87,8 +132,9 @@ export function ChartWidgetTile({
 
   return (
     <div
+      ref={tileRootRef}
       className={cn(
-        'flex h-80 flex-col overflow-hidden rounded-lg border border-edge bg-surface-raised',
+        'relative flex h-full min-h-80 flex-col overflow-hidden rounded-lg border border-edge bg-surface-raised',
         !widget.enabled && 'opacity-60',
       )}
       data-testid="dashboard-tile"
@@ -98,6 +144,20 @@ export function ChartWidgetTile({
         className="flex shrink-0 items-center gap-1 border-b border-edge px-2 py-1.5"
         data-no-drag
       >
+        <button
+          type="button"
+          draggable
+          aria-label={t('dashboard.moveWidget')}
+          title={t('dashboard.moveWidget')}
+          data-testid="dashboard-tile-drag-handle"
+          className="flex h-6 w-5 shrink-0 cursor-grab items-center justify-center text-fg-muted active:cursor-grabbing"
+          onDragStart={(event) => {
+            event.dataTransfer.setData('application/x-datazen-dashboard-widget', widget.id);
+            event.dataTransfer.effectAllowed = 'move';
+          }}
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </button>
         <span className="selectable min-w-0 flex-1 truncate text-xs font-medium text-fg">
           {widget.title}
         </span>
@@ -175,7 +235,8 @@ export function ChartWidgetTile({
             className="h-6 w-6 px-0"
             data-testid="dashboard-tile-expand"
             title={t('dashboard.expand')}
-            onClick={() => setExpanded(true)}
+            aria-label={t('dashboard.expand')}
+            onClick={openExpanded}
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </Button>
@@ -198,6 +259,30 @@ export function ChartWidgetTile({
             onClick={onDelete}
           >
             <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
+        {onMoveUp && (
+          <Button
+            variant="ghost"
+            className="h-6 w-6 px-0"
+            data-testid="dashboard-tile-move-up"
+            title={t('dashboard.moveUp')}
+            aria-label={t('dashboard.moveUp')}
+            onClick={onMoveUp}
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </Button>
+        )}
+        {onMoveDown && (
+          <Button
+            variant="ghost"
+            className="h-6 w-6 px-0"
+            data-testid="dashboard-tile-move-down"
+            title={t('dashboard.moveDown')}
+            aria-label={t('dashboard.moveDown')}
+            onClick={onMoveDown}
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
           </Button>
         )}
       </div>
@@ -263,6 +348,39 @@ export function ChartWidgetTile({
         )}
       </div>
 
+      {onResize && (
+        <button
+          type="button"
+          aria-label={t('dashboard.resizeWidget')}
+          title={t('dashboard.resizeWidget')}
+          data-testid="dashboard-tile-resize"
+          className="absolute bottom-0 right-0 z-10 flex h-6 w-6 touch-none cursor-nwse-resize items-center justify-center rounded-tl border border-edge bg-surface-raised text-fg-muted"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            resizeStart.current = { x: event.clientX, y: event.clientY };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerUp={finishResize}
+          onPointerCancel={() => {
+            resizeStart.current = null;
+          }}
+          onKeyDown={(event) => {
+            const delta = {
+              ArrowRight: [2, 0],
+              ArrowLeft: [-2, 0],
+              ArrowDown: [0, 1],
+              ArrowUp: [0, -1],
+            }[event.key];
+            if (delta) {
+              event.preventDefault();
+              onResize(delta[0], delta[1]);
+            }
+          }}
+        >
+          <GripVertical className="h-3.5 w-3.5 rotate-45" />
+        </button>
+      )}
+
       {expanded &&
         run?.status === 'ok' &&
         createPortal(
@@ -274,7 +392,7 @@ export function ChartWidgetTile({
             hasChart={hasChart}
             viewMode={viewMode}
             t={t}
-            onClose={() => setExpanded(false)}
+            onClose={closeExpanded}
             onChartConfigChange={onChartConfigChange}
           />,
           document.body,
@@ -302,6 +420,7 @@ function TileExpandOverlay({
   onClose: () => void;
   onChartConfigChange?: (config: ChartConfig) => void;
 }) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [localConfig, setLocalConfig] = useState<ChartConfig>(
     () =>
       widget.chartConfig ?? {
@@ -338,13 +457,33 @@ function TileExpandOverlay({
     [onChartConfigChange],
   );
 
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 top-10 z-50 flex flex-col bg-surface/95 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 top-10 z-50 flex flex-col bg-surface/95 backdrop-blur-sm"
+      data-testid="dashboard-tile-fullscreen"
+      role="dialog"
+      aria-modal="true"
+      aria-label={widget.title}
+    >
       <div className="flex shrink-0 items-center gap-2 border-b border-edge px-4 py-2">
         <span className="text-sm font-medium text-fg">{widget.title}</span>
         <div className="flex-1" />
         <button
+          ref={closeButtonRef}
           type="button"
+          data-testid="dashboard-tile-collapse"
+          aria-label={t('dashboard.collapse')}
           className="flex items-center gap-1 rounded px-2 py-1 text-xs text-fg-muted hover:bg-surface-alt hover:text-fg-secondary transition-colors"
           onClick={onClose}
           title={t('dashboard.collapse')}

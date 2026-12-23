@@ -340,25 +340,46 @@ pub fn normalize_data_type(data_type: &str) -> String {
 }
 
 fn family_of(value: &str) -> TypeFamily {
-    if UUID_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if UUID_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::Uuid;
     }
-    if NUMERIC_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if NUMERIC_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::Numeric;
     }
-    if BOOLEAN_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if BOOLEAN_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::Boolean;
     }
-    if TEMPORAL_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if TEMPORAL_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::Temporal;
     }
-    if JSON_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if JSON_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::Json;
     }
-    if BINARY_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if BINARY_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::Binary;
     }
-    if STRING_TYPE_SPELLINGS.iter().any(|spelling| *spelling == value) {
+    if STRING_TYPE_SPELLINGS
+        .iter()
+        .any(|spelling| *spelling == value)
+    {
         return TypeFamily::String;
     }
     TypeFamily::Other
@@ -437,7 +458,10 @@ fn strip_trailing_parenthesized(value: &str) -> String {
             continue;
         }
         // ASCII `(` → `index + 1` is the next char boundary.
-        if value[index + 1..tail_start].chars().any(is_js_line_terminator) {
+        if value[index + 1..tail_start]
+            .chars()
+            .any(is_js_line_terminator)
+        {
             continue;
         }
         return value[..index].to_string();
@@ -498,9 +522,18 @@ mod tests {
         // separator — quoted and bracket-quoted identifiers included — and
         // runs of them produce no empty words.
         assert_eq!(split_identifier_words("\"Users\""), vec!["users"]);
-        assert_eq!(split_identifier_words("`order items`"), vec!["order", "items"]);
-        assert_eq!(split_identifier_words("[dbo].[users]"), vec!["dbo", "users"]);
-        assert_eq!(split_identifier_words("public.users"), vec!["public", "users"]);
+        assert_eq!(
+            split_identifier_words("`order items`"),
+            vec!["order", "items"]
+        );
+        assert_eq!(
+            split_identifier_words("[dbo].[users]"),
+            vec!["dbo", "users"]
+        );
+        assert_eq!(
+            split_identifier_words("public.users"),
+            vec!["public", "users"]
+        );
         assert_eq!(split_identifier_words("café_x"), vec!["caf", "x"]);
         assert!(split_identifier_words("").is_empty());
         assert!(split_identifier_words("___").is_empty());

@@ -50,7 +50,9 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::table_data_connection_state::{ColumnSchema, PendingRowChange, TableState, WriteExpressionId};
+use crate::table_data_connection_state::{
+    ColumnSchema, PendingRowChange, TableState, WriteExpressionId,
+};
 
 /// React `DirtyRowState` (`dirtyIndex.ts:32`): `dirty` (uncommitted column
 /// changes), `deleted` (marked for deletion — its cells carry no dirty
@@ -289,9 +291,10 @@ pub fn normalize_edit_value(value: Option<&Value>) -> Option<Value> {
     match value {
         None => None,
         Some(Value::Null) => Some(Value::Null),
-        Some(Value::Bool(_)) | Some(Value::String(_)) | Some(Value::Array(_)) | Some(Value::Object(_)) => {
-            value.cloned()
-        }
+        Some(Value::Bool(_))
+        | Some(Value::String(_))
+        | Some(Value::Array(_))
+        | Some(Value::Object(_)) => value.cloned(),
         Some(Value::Number(number)) => match number.as_f64() {
             Some(float) if float.is_finite() => Some(Value::Number(number.clone())),
             _ => None,
@@ -358,9 +361,7 @@ fn really_changed_columns(change: &PendingRowChange) -> Vec<String> {
 /// about the current page, so a panel whose rows were dropped or that has
 /// not loaded yet still reports the right number of staged changes.
 #[allow(dead_code)] // reusable selector; the panel header wires it
-pub fn select_dirty_counts(
-    pending_changes: &HashMap<String, PendingRowChange>,
-) -> DirtyCounts {
+pub fn select_dirty_counts(pending_changes: &HashMap<String, PendingRowChange>) -> DirtyCounts {
     let mut update_rows = 0;
     let mut delete_rows = 0;
     let mut total_cells = 0;

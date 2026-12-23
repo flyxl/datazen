@@ -4,11 +4,10 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit};
+use rune::{col, row, text, El, TextEdit};
 use rune_kit::Button;
 
 use crate::i18n::t;
-use crate::icons::ICON_X;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
@@ -16,7 +15,6 @@ use crate::ui::toggle::Checkbox;
 use super::model::{PrivilegeAction, PrivilegeHostPort};
 
 /// React `GrantDialog`'s local state.
-#[allow(dead_code)] // view VM; consumer: the privilege host (not wired).
 #[derive(Clone, Debug)]
 pub struct GrantDialogVm {
     pub username: TextEdit,
@@ -38,10 +36,9 @@ impl Default for GrantDialogVm {
     }
 }
 
-#[allow(dead_code)] // view entry point; consumer: the privilege view (not wired).
 pub fn grant_dialog<S: 'static>(
     vm: &GrantDialogVm,
-    options: &[String],
+    options: &[datazen_ui_api::native_navigator_objects::PrivilegeGroup],
     users: &[String],
     dark: bool,
     host: &PrivilegeHostPort<S>,
@@ -50,74 +47,117 @@ pub fn grant_dialog<S: 'static>(
 ) -> El {
     let k = kit(dark);
     let mut user_field = TextField::new("priv-grant-user", &vm.username)
-        .height(28.0)
-        .pad_x(8.0)
+        .height(32.0)
+        .pad_x(10.0)
+        .fill(k.c.surface_weak)
+        .border(1.0, k.c.border_base)
+        .radius(4.0)
         .placeholder(t("privileges.userPlaceholder"));
     if let Some(accessor) = username_edit.clone() {
         user_field = user_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
     }
     let mut db_field = TextField::new("priv-grant-database", &vm.database)
-        .height(28.0)
-        .pad_x(8.0)
+        .height(32.0)
+        .pad_x(10.0)
+        .fill(k.c.surface_weak)
+        .border(1.0, k.c.border_base)
+        .radius(4.0)
         .placeholder(t("privileges.dbPlaceholder"));
     if let Some(accessor) = database_edit.clone() {
         db_field = db_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
     }
 
     let mut root = col()
-        .key("priv-grant-dialog")
-        .w(420.0)
-        .gap(10.0)
-        .padding(16.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
-        .radius(8.0)
+        .key("priv-grant-form")
+        .w_full()
+        .gap(12.0)
         .child(
-            row()
+            col()
                 .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(text(t("common.grantPrivileges")).font(k.ty.text_small).color(k.c.text_base))
-                .child({
-                    let mut close = icon(&ICON_X, 14.0).color(k.c.text_muted).key("priv-grant-close");
-                    if let Some(on_action) = host.on_action.clone() {
-                        close = close.on_press(move |s: &mut S| on_action(s, PrivilegeAction::CloseGrantDialog));
-                    }
-                    close
-                }),
+                .gap(4.0)
+                .child(
+                    text(t("privileges.targetUser"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                )
+                .child(user_field.build(dark))
+                .child(
+                    row()
+                        .key("priv-grant-users")
+                        .label(users.join(","))
+                        .a11y_hidden(),
+                ),
         )
-        .child(text(t("privileges.targetUser")).font(k.ty.text_xsmall).color(k.c.text_muted))
-        .child(user_field.build(dark))
-        .child(row().key("priv-grant-users").label(users.join(",")).a11y_hidden())
-        .child(text(t("privileges.targetDatabase")).font(k.ty.text_xsmall).color(k.c.text_muted))
-        .child(db_field.build(dark))
+        .child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(
+                    text(t("privileges.targetDatabase"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                )
+                .child(db_field.build(dark)),
+        )
         .child(
             row()
                 .w_full()
                 .gap(6.0)
                 .center_y()
-                .child(text(t("privileges.selectPrivileges")).font(k.ty.text_xsmall).color(k.c.text_muted))
-                .child(text_button("priv-grant-select-all", t("common.selectAll").to_owned(), dark, host, |_| PrivilegeAction::SelectAllPrivileges))
-                .child(text_button("priv-grant-deselect-all", t("common.deselectAll").to_owned(), dark, host, |_| PrivilegeAction::DeselectAllPrivileges)),
+                .child(
+                    text(t("privileges.selectPrivileges"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                )
+                .child(row().grow(1.0))
+                .child(text_button(
+                    "priv-grant-select-all",
+                    t("common.selectAll").to_owned(),
+                    dark,
+                    host,
+                    |_| PrivilegeAction::SelectAllPrivileges,
+                ))
+                .child(text_button(
+                    "priv-grant-deselect-all",
+                    t("common.deselectAll").to_owned(),
+                    dark,
+                    host,
+                    |_| PrivilegeAction::DeselectAllPrivileges,
+                )),
         );
 
     // The privilege grid is a true checkbox list; toggles are host actions so
     // the dialog never owns the persisted selection.
-    let mut grid = row().key("priv-grant-privileges").w_full().gap(6.0).flex_wrap();
-    for privilege in options {
-        let checked = vm.selected.contains(privilege);
-        let mut checkbox = Checkbox::new(
-            format!("priv-grant-option-{privilege}"),
-            checked,
-        )
-        .label(privilege.clone());
-        if let Some(on_action) = host.on_action.clone() {
-            let privilege = privilege.clone();
-            checkbox = checkbox.on_toggle(move |s: &mut S| {
-                on_action(s, PrivilegeAction::ToggleGrantPrivilege(privilege.clone()));
-            });
+    let mut grid = col().key("priv-grant-privileges").w_full().gap(6.0);
+    for group in options {
+        if !group.label.is_empty() {
+            grid = grid.child(
+                text(group.label.to_uppercase())
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            );
         }
-        grid = grid.child(checkbox.build(k));
+        for group in group.privileges.chunks(3) {
+            let mut line = row().w_full().gap(6.0);
+            for privilege in group {
+                let mut checkbox = Checkbox::new(
+                    format!("priv-grant-option-{privilege}"),
+                    vm.selected.contains(privilege),
+                )
+                .label(privilege.clone());
+                if let Some(on_action) = host.on_action.clone() {
+                    let privilege = privilege.clone();
+                    checkbox = checkbox.on_toggle(move |s: &mut S| {
+                        on_action(s, PrivilegeAction::ToggleGrantPrivilege(privilege.clone()));
+                    });
+                }
+                line = line.child(row().grow(1.0).min_w(0.0).child(checkbox.build(k)));
+            }
+            for _ in group.len()..3 {
+                line = line.child(row().grow(1.0).min_w(0.0));
+            }
+            grid = grid.child(line);
+        }
     }
     root = root.child(grid);
 
@@ -130,25 +170,68 @@ pub fn grant_dialog<S: 'static>(
         );
     }
 
-    let can_grant = !vm.username.text.trim().is_empty() && !vm.selected.is_empty() && !vm.submitting;
-    let mut grant = Button::new(t("privileges.grant"))
-        .variant(rune_kit::ButtonVariant::Contrast)
+    let can_grant =
+        !vm.username.text.trim().is_empty() && !vm.selected.is_empty() && !vm.submitting;
+    let grant = Button::new(t("privileges.grant"))
+        .variant(rune_kit::ButtonVariant::Submit)
         .control_size(rune_kit::ControlSize::Small)
         .disabled(!can_grant);
     if let Some(on_action) = host.on_action.clone() {
-        let (username, database, selected) =
-            (vm.username.text.trim().to_owned(), vm.database.text.trim().to_owned(), vm.selected.iter().cloned().collect::<Vec<_>>());
-        grant = grant.on_press(move |s: &mut S| on_action(s, PrivilegeAction::Grant {
-            username: username.clone(), database: database.clone(), privileges: selected.clone(),
-        }));
+        let (username, database, selected) = (
+            vm.username.text.trim().to_owned(),
+            vm.database.text.trim().to_owned(),
+            vm.selected.iter().cloned().collect::<Vec<_>>(),
+        );
+        let request = move |s: &mut S, tx: &mut rune::Tx| {
+            on_action(
+                s,
+                PrivilegeAction::Grant {
+                    username: username.clone(),
+                    database: database.clone(),
+                    privileges: selected.clone(),
+                },
+            );
+            tx.focus("confirm-dialog-close", tx.by_keys());
+        };
+        let grant = grant
+            .on_press_tx(request.clone())
+            .build(k)
+            .key("priv-grant-submit");
+        let grant = crate::ui::dialog::focused_enter(grant, "priv-grant-submit".into(), request);
+        return root.child(footer(host, dark, grant));
     }
-    root.child(
-        row()
+    root.child(footer(host, dark, grant.build(k).key("priv-grant-submit")))
+}
+
+fn footer<S: 'static>(host: &PrivilegeHostPort<S>, dark: bool, grant: El) -> El {
+    let k = kit(dark);
+    let mut cancel = Button::new(t("common.cancel"))
+        .variant(rune_kit::ButtonVariant::Ghost)
+        .control_size(rune_kit::ControlSize::Small);
+    if let Some(on_action) = host.on_action.clone() {
+        let close = move |s: &mut S, tx: &mut rune::Tx| {
+            on_action(s, PrivilegeAction::CloseGrantDialog);
+            tx.return_focus("priv-grant-open", tx.by_keys());
+        };
+        cancel = cancel.on_press_tx(close.clone());
+        let cancel = crate::ui::dialog::focused_enter(
+            cancel.build(k).key("priv-grant-cancel"),
+            "priv-grant-cancel".into(),
+            close,
+        );
+        return row()
             .w_full()
+            .justify_end()
             .gap(8.0)
-            .child(text_button("priv-grant-cancel", t("common.cancel").to_owned(), dark, host, |_| PrivilegeAction::CloseGrantDialog))
-            .child(grant.build(k).key("priv-grant-submit")),
-    )
+            .child(cancel)
+            .child(grant);
+    }
+    row()
+        .w_full()
+        .justify_end()
+        .gap(8.0)
+        .child(cancel.build(k).key("priv-grant-cancel"))
+        .child(grant)
 }
 
 fn text_button<S: 'static, F: Fn(&mut S) -> PrivilegeAction + 'static>(

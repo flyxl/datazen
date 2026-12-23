@@ -73,13 +73,7 @@
 //!   table the execution-result panel's preview took (columns + rows, no
 //!   virtualisation, no row-height/export chrome) — the container task swaps
 //!   it.
-//! - **`ChartView`'s `lib/chart` pipeline** (fieldInference/recommend/transform,
-//!   T079's family): the page injects the lean [`WorkflowChartPipeline`] —
-//!   the chartability-relevant type slice T176 already ported
-//!   ([`column_infers_numeric`]), no recommendation rule (ChartView's own
-//!   default config covers it), and the ungrouped pass-through transform.
-//!   Native chart engines draw the resulting series; image export is still
-//!   an explicit feedback seam.
+//! - **ChartView** uses the shared native pipeline, axis controls, and image export.
 //! - **The variables' engine binding**: the run panel's variable inputs are
 //!   real state (React's `variables` record as `TextEdit`s); the lite host
 //!   runner takes only the workflow name, so the binding is the host engine's
@@ -110,9 +104,7 @@
 //! | add-to-dashboard pending dialog | `workflow-add-dashboard-dialog` + `-pending` / `-close` |
 
 use rune::tok;
-use rune::{
-    col, el, icon, row, text, Color, El, PointerPress, ScrollSpec, TextEdit, TextStyle,
-};
+use rune::{col, el, icon, row, text, Color, El, PointerPress, ScrollSpec, TextEdit, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -131,7 +123,7 @@ use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::workflow::editor_action_bar::workflow_editor_action_bar;
 use crate::views::workflow::history_section::{HistoryListSlots, WorkflowHistoryList};
 use crate::views::workflow::step_result_utils::{
-    column_infers_numeric, extract_step_column_names, is_chartable_preview, js_string, step_to_statement_preview,
+    extract_step_column_names, is_chartable_preview, js_string, step_to_statement_preview,
     step_to_statement_result, StatementResult, StepExecutionResult, WorkflowExecutionResult,
     WorkflowStepStatus,
 };
@@ -218,15 +210,25 @@ impl WorkflowListItem {
             saved_id: Some(flow.id),
             name: flow.name,
             description: (!flow.description.is_empty()).then_some(flow.description),
-            variables: flow.variables.into_iter().map(|variable| WorkflowVariableItem {
-                name: variable.name,
-                var_type: variable.r#type,
-                description: (!variable.description.is_empty()).then_some(variable.description),
-                required: variable.required.unwrap_or(false),
-                default: variable.default.filter(|value| !value.is_null()).map(|value| {
-                    value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
-                }),
-            }).collect(),
+            variables: flow
+                .variables
+                .into_iter()
+                .map(|variable| WorkflowVariableItem {
+                    name: variable.name,
+                    var_type: variable.r#type,
+                    description: (!variable.description.is_empty()).then_some(variable.description),
+                    required: variable.required.unwrap_or(false),
+                    default: variable
+                        .default
+                        .filter(|value| !value.is_null())
+                        .map(|value| {
+                            value
+                                .as_str()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| value.to_string())
+                        }),
+                })
+                .collect(),
             scheduled: flow.scheduled.unwrap_or(false),
         }
     }
@@ -343,7 +345,15 @@ fn step_order_label(order: WorkflowStepOrder) -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorkflowConfirmKind {
     DeleteWorkflow(String),
-    DeleteSavedWorkflow { row_key: String, saved_id: String },
+    DeleteSavedWorkflow {
+        row_key: String,
+        saved_id: String,
+    },
+    DeleteCompactWorkflow {
+        connection: String,
+        saved_id: String,
+        name: String,
+    },
     ClearHistory(super::compact_history::HistorySurface),
 }
 
@@ -368,7 +378,11 @@ pub struct WorkflowContextMenuRequest {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum WorkflowRowMenuAction { Open, Delete, CopyName }
+pub(crate) enum WorkflowRowMenuAction {
+    Open,
+    Delete,
+    CopyName,
+}
 
 // ── pure helpers (React's module scope) ─────────────────────────────────────
 
@@ -392,7 +406,10 @@ pub fn step_needs_database(
     connections: &[WorkflowConnectionOption],
 ) -> bool {
     draft.steps.iter().any(|step| {
-        if !matches!(step.kind, WorkflowStepKind::Query | WorkflowStepKind::Command) {
+        if !matches!(
+            step.kind,
+            WorkflowStepKind::Query | WorkflowStepKind::Command
+        ) {
             return false;
         }
         let conn_id = step.connection.clone().or_else(|| draft.connection.clone());
@@ -420,13 +437,13 @@ pub fn panel_tab_label(state: &AppState, panel: &WorkflowPanel) -> String {
         edit: t("workflows.edit").to_owned(),
         create: t("workflows.create").to_owned(),
     };
-    let draft_name = state.workflow_edit_snapshots.get(panel.id())
-        .map_or(&state.workflow_draft.name.text, |snapshot| &snapshot.draft.name.text);
-    super::workflow_panel_guards::panel_tab_label(
-        panel,
-        &labels,
-        draft_name.as_str(),
-    )
+    let draft_name = state
+        .workflow_edit_snapshots
+        .get(panel.id())
+        .map_or(&state.workflow_draft.name.text, |snapshot| {
+            &snapshot.draft.name.text
+        });
+    super::workflow_panel_guards::panel_tab_label(panel, &labels, draft_name.as_str())
 }
 
 /// React's `workflowDefinitionToDraft` (`workflowDraftConvert.ts`) — the
@@ -493,158 +510,6 @@ pub fn parse_lite_workflow_yaml(document: &str) -> Option<(String, Vec<String>)>
 
 // ── the lean lib/chart pipeline ─────────────────────────────────────────────
 
-use crate::components::chart::chart_canvas::{
-    ChartField, InferredFieldType,
-};
-use crate::components::chart::chart_view::{
-    ChartPipeline, ChartRecommendation, StatementResult as ChartStatementResult, TransformResult,
-};
-
-/// The `lib/chart` pipeline the page mounts `ChartView` with (the T102
-/// container's required trait injection): the lean stand-in for the
-/// field-inference / recommendation / transform tasks. The type slice is the
-/// chartability ladder T176 already ported ([`column_infers_numeric`]); no
-/// recommendation rule fires (T079's are unported — `ChartView`'s own default
-/// config plots the first numeric column, exactly what React does when
-/// `recommendChart` returns null); the transform is the ungrouped
-/// pass-through (one point per row, the x text and the configured y numbers —
-/// the grouping/pivot/aggregation fold is T079's).
-struct WorkflowChartPipeline;
-
-impl ChartPipeline for WorkflowChartPipeline {
-    fn infer_fields(&self, result: &ChartStatementResult) -> Vec<ChartField> {
-        result
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                let declared = column.data_type.to_lowercase();
-                let inferred = if declared.contains("bool") {
-                    InferredFieldType::Boolean
-                } else if column_infers_numeric(
-                    &crate::views::workflow::step_result_utils::StepColumn {
-                        name: column.name.clone(),
-                        data_type: Some(column.data_type.clone()),
-                    },
-                    &chartability_preview(result),
-                    index,
-                ) {
-                    InferredFieldType::Numeric
-                } else if declared.contains("timestamp")
-                    || declared.contains("date")
-                    || declared.contains("time")
-                {
-                    InferredFieldType::Datetime
-                } else {
-                    InferredFieldType::Categorical
-                };
-                ChartField {
-                    name: column.name.clone(),
-                    data_type: column.data_type.clone(),
-                    inferred_type: inferred,
-                    distinct_count: None,
-                    sample_values: Vec::new(),
-                }
-            })
-            .collect()
-    }
-
-    fn recommend(&self, _fields: &[ChartField], _row_count: usize) -> Option<ChartRecommendation> {
-        // T079's recommendation rules are unported; `None` is the honest
-        // no-rule-fires answer ChartView's default config covers.
-        None
-    }
-
-    fn transform(
-        &self,
-        result: &ChartStatementResult,
-        config: &crate::components::chart::chart_canvas::ChartConfig,
-    ) -> TransformResult {
-        use crate::components::chart::chart_canvas::{ChartDataPoint, ChartValue};
-        use crate::components::chart::chart_view::StatementCell;
-        // The x field: the configured axis, else the first non-numeric column,
-        // else the first column (React's default resolve).
-        let fields = self.infer_fields(result);
-        let x_axis = config
-            .x_axis
-            .clone()
-            .or_else(|| {
-                fields
-                    .iter()
-                    .find(|field| field.inferred_type != InferredFieldType::Numeric)
-                    .map(|field| field.name.clone())
-            })
-            .or_else(|| result.columns.first().map(|column| column.name.clone()));
-        let value_of = |cell: &StatementCell| match cell {
-            StatementCell::Text(text) => ChartValue::Text(text.clone()),
-            StatementCell::Number(number) => ChartValue::Number(*number),
-            _ => ChartValue::Null,
-        };
-        let mut data = Vec::new();
-        for row in &result.rows {
-            let mut point = ChartDataPoint::new();
-            if let Some(x_axis) = &x_axis {
-                if let Some(index) = result.columns.iter().position(|c| &c.name == x_axis) {
-                    if let Some(cell) = row.get(index) {
-                        point.insert(x_axis.clone(), value_of(cell));
-                    }
-                }
-            }
-            for y_axis in &config.y_axes {
-                if let Some(index) = result.columns.iter().position(|c| &c.name == y_axis) {
-                    if let Some(cell) = row.get(index) {
-                        point.insert(y_axis.clone(), value_of(cell));
-                    }
-                }
-            }
-            data.push(point);
-        }
-        TransformResult {
-            data,
-            // The ungrouped fold: the configured y axes are the series.
-            series_keys: config.y_axes.clone(),
-        }
-    }
-}
-
-/// The chartability slice's preview shape over the chart mirror's statement
-/// result — the same columns/rows the ladder reads, with the cell values
-/// carried as the JSON space it samples.
-fn chartability_preview(result: &ChartStatementResult) -> crate::views::workflow::step_result_utils::StatementPreview {
-    use crate::components::chart::chart_view::StatementCell;
-    crate::views::workflow::step_result_utils::StatementPreview {
-        columns: result
-            .columns
-            .iter()
-            .map(|column| crate::views::workflow::step_result_utils::StepColumn {
-                name: column.name.clone(),
-                data_type: Some(column.data_type.clone()),
-            })
-            .collect(),
-        rows: result
-            .rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match cell {
-                        StatementCell::Text(text) => {
-                            Some(serde_json::Value::String(text.clone()))
-                        }
-                        StatementCell::Number(number) => {
-                            Some(serde_json::Number::from_f64(*number)
-                                .map(serde_json::Value::Number)
-                                .unwrap_or(serde_json::Value::Null))
-                        }
-                        StatementCell::Bool(flag) => Some(serde_json::Value::Bool(*flag)),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .collect(),
-        rows_count: result.rows.len(),
-    }
-}
-
 // ── the page ────────────────────────────────────────────────────────────────
 
 /// The workflow page — React's `WorkflowPage` body, branch by branch: the
@@ -653,10 +518,9 @@ fn chartability_preview(result: &ChartStatementResult) -> crate::views::workflow
 /// variables + execute row, the run status and steps bars, the active panel's
 /// content) and the dialogs the root modal layer mounts. The confirm dialog
 /// and the add-to-dashboard pending dialog live in `views/modals.rs`.
-pub fn workflow_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub fn workflow_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let _ = theme; // the kit tokens carry the page's paint (the wapps ruling)
     let k = kit(dark);
-    let mut layer = Vec::new();
     let sidebar_w = splitter::splitter_size(state, SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH_DEFAULT) as f32;
     // Enlarge the actual drag/cursor target, not a spacer beside it. The
     // native shared drag handlers, keyboard actions, and width bounds stay.
@@ -676,7 +540,7 @@ pub fn workflow_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 
     // React: `flex h-full flex-col` — the page fills its slot in the shell's
     // page column (the embedded branch's `h-full min-h-0`).
-    let page = col()
+    col()
         .key("workflow-workspace")
         .fill(k.c.page)
         .w_full()
@@ -689,11 +553,10 @@ pub fn workflow_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(workflow_sidebar(state, k, dark, sidebar_w, &mut layer))
+                .child(workflow_sidebar(state, k, dark, sidebar_w, layer))
                 .child(sidebar_resize)
-                .child(workflow_main(state, k, dark, &mut layer)),
-        );
-    rune_kit::root(page, layer)
+                .child(workflow_main(state, k, dark, layer)),
+        )
 }
 
 // ── the toolbar ──────────────────────────────────────────────────────────────
@@ -734,7 +597,11 @@ fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
             |state: &mut AppState, _| state.open_workflow_ai_create_panel(),
             k,
         ));
-    if state.workflow_dir.as_deref().is_some_and(|dir| !dir.is_empty()) {
+    if state
+        .workflow_dir
+        .as_deref()
+        .is_some_and(|dir| !dir.is_empty())
+    {
         toolbar = toolbar.child(toolbar_icon_button(
             "workflow-open-dir",
             t("workflows.openDir"),
@@ -797,7 +664,10 @@ fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32, layer: &m
     // Preserve legacy text feedback. A native saved edit instead carries its
     // actual outcome until this view has the correct rendering language.
     let feedback = if !state.workflow_feedback.is_empty() {
-        Some((state.workflow_feedback.as_str(), state.workflow_feedback.starts_with("Error")))
+        Some((
+            state.workflow_feedback.as_str(),
+            state.workflow_feedback.starts_with("Error"),
+        ))
     } else {
         state.saved_edit_feedback.map(|outcome| {
             use datazen_ui_api::native_workflow_edit::Error::*;
@@ -815,7 +685,11 @@ fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32, layer: &m
         })
     };
     if let Some((message, is_error)) = feedback {
-        let ink = if is_error { k.c.danger.fg } else { k.c.success.fg };
+        let ink = if is_error {
+            k.c.danger.fg
+        } else {
+            k.c.success.fg
+        };
         sidebar = sidebar.child(
             text(message.to_owned())
                 .key("workflow-feedback")
@@ -873,7 +747,9 @@ fn workflow_sidebar(state: &AppState, k: &Kit, dark: bool, width: f32, layer: &m
             .key("workflow-sidebar-scroll")
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(list),
     )
 }
@@ -918,7 +794,11 @@ fn side_tab_button(
     on_press: impl Fn(&mut AppState) + 'static,
     k: &Kit,
 ) -> El {
-    let ink = if active { k.c.text_base } else { k.c.text_faint };
+    let ink = if active {
+        k.c.text_base
+    } else {
+        k.c.text_faint
+    };
     let tab_type = TextStyle::new(12.0, if active { 500.0 } else { 400.0 }).lh(16.0);
     let mut button = row()
         .key(key)
@@ -937,7 +817,11 @@ fn side_tab_button(
     }
     if let Some(glyph) = glyph {
         let glyph = icon(glyph, 12.0).color(ink).a11y_hidden();
-        button = button.child(if active { glyph } else { glyph.group_color(k.c.text_base) });
+        button = button.child(if active {
+            glyph
+        } else {
+            glyph.group_color(k.c.text_base)
+        });
     }
     let label = text(label.to_owned())
         .key(format!("{key}-text"))
@@ -946,12 +830,20 @@ fn side_tab_button(
         .min_w(0.0)
         .truncate();
     button
-        .child(if active { label } else { label.group_color(k.c.text_base) })
+        .child(if active {
+            label
+        } else {
+            label.group_color(k.c.text_base)
+        })
         .child(
             el().key(format!("{key}-underline"))
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
                 .h(SIDE_TAB_UNDERLINE)
-                .fill(if active { k.c.bg_accent } else { Color::TRANSPARENT })
+                .fill(if active {
+                    k.c.bg_accent
+                } else {
+                    Color::TRANSPARENT
+                })
                 .a11y_hidden(),
         )
 }
@@ -1016,7 +908,13 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
 /// `hidden group-hover:flex` reveal is a DOM trick — the port keeps them
 /// visible, the history-section ruling). The row's secondary press records
 /// the context-menu seam's trigger.
-fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: &Kit, layer: &mut Vec<El>) -> El {
+fn workflow_row(
+    state: &AppState,
+    workflow: &WorkflowListItem,
+    active: bool,
+    k: &Kit,
+    layer: &mut Vec<El>,
+) -> El {
     let id = workflow.id.clone();
     // Render identity is not the legacy title used by callbacks. Put saved
     // IDs under a different prefix and encode them without path separators.
@@ -1066,16 +964,22 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
             let workflow = workflow.clone();
             move |state: &mut AppState| state.select_workflow_list_item(&workflow)
         })
-        .on_secondary_press(move |state: &mut AppState, point: PointerPress, _: &mut rune::Tx| {
-            state.open_workflow_context_menu(&id, point);
-        });
+        .on_secondary_press(
+            move |state: &mut AppState, point: PointerPress, _: &mut rune::Tx| {
+                state.open_workflow_context_menu(&id, point);
+            },
+        );
 
     let mut name_row = row().items_center().gap(4.0);
     name_row = name_row.child(
         text(workflow.name.clone())
             .key(format!("{row_widget_key}-name"))
             .font(k.ty.text_xsmall_medium)
-            .color(if active { k.c.text_accent } else { k.c.text_base })
+            .color(if active {
+                k.c.text_accent
+            } else {
+                k.c.text_base
+            })
             .w_full()
             .min_w(0.0)
             .shrink()
@@ -1112,7 +1016,11 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
         );
     }
 
-    let ink = if active { k.c.text_accent } else { k.c.text_base };
+    let ink = if active {
+        k.c.text_accent
+    } else {
+        k.c.text_base
+    };
     let trigger = row_el
         .child(icon(&ICON_WAND_SPARKLES, 14.0).color(ink).shrink())
         .child(body)
@@ -1150,10 +1058,14 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
             },
             k,
         ));
-    let request = state.workflow_context_menu.as_ref().filter(|request| {
-        request.workflow_id == workflow.id
+    let request = state
+        .workflow_context_menu
+        .as_ref()
+        .filter(|request| request.workflow_id == workflow.id);
+    let point = request.map(|request| PointerPress {
+        x: request.point.0,
+        y: request.point.1,
     });
-    let point = request.map(|request| PointerPress { x: request.point.0, y: request.point.1 });
     let lease = request.map(|request| request.lease.clone());
     let item = |label: &str, action: WorkflowRowMenuAction| {
         let row_id = workflow.id.clone();
@@ -1166,8 +1078,11 @@ fn workflow_row(state: &AppState, workflow: &WorkflowListItem, active: bool, k: 
     };
     menu::context_menu(context_widget_key, trigger, point)
         .item(item(t("workflows.open"), WorkflowRowMenuAction::Open))
-        .item(item(t("workflows.delete"), WorkflowRowMenuAction::Delete).danger(true)
-            .disabled(request.is_none_or(|request| request.saved_id.is_none())))
+        .item(
+            item(t("workflows.delete"), WorkflowRowMenuAction::Delete)
+                .danger(true)
+                .disabled(request.is_none_or(|request| request.saved_id.is_none())),
+        )
         .item(item(t("common.copyName"), WorkflowRowMenuAction::CopyName))
         .on_close(move |state: &mut AppState| {
             if let Some(lease) = &lease {
@@ -1212,16 +1127,14 @@ fn row_action_button(
 fn workflow_main(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     let active = state.active_workflow_panel();
     let current_result = active.as_ref().and_then(|panel| panel.execution_result());
-    let current_workflow = active
-        .as_ref()
-        .and_then(|panel| match panel {
-            WorkflowPanel::Run(run) => state
-                .workflow_list
-                .iter()
-                .find(|workflow| workflow.id == run.workflow_id)
-                .cloned(),
-            _ => None,
-        });
+    let current_workflow = active.as_ref().and_then(|panel| match panel {
+        WorkflowPanel::Run(run) => state
+            .workflow_list
+            .iter()
+            .find(|workflow| workflow.id == run.workflow_id)
+            .cloned(),
+        _ => None,
+    });
 
     let mut main = col().key("workflow-main").grow(1.0).min_h(0.0).min_w(0.0);
 
@@ -1299,7 +1212,11 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
             text(panel_tab_label(state, panel))
                 .key(format!("workflow-tab-{}-label", panel.id()))
                 .font(k.ty.text_xsmall)
-                .color(if is_active { k.c.text_base } else { k.c.text_muted })
+                .color(if is_active {
+                    k.c.text_base
+                } else {
+                    k.c.text_muted
+                })
                 .max_w(140.0)
                 .shrink()
                 .truncate(),
@@ -1369,7 +1286,9 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         let restore = !tx.by_keys()
             && tx.button() == rune::PointerButton::Primary
             && is_final_archive(state, &close_id)
-            && tx.focused().is_none_or(|key| key == close_key || key == focus_tab_key);
+            && tx
+                .focused()
+                .is_none_or(|key| key == close_key || key == focus_tab_key);
         state.close_workflow_panel(&close_id);
         if restore
             && state.active == crate::Section::Workflows
@@ -1395,11 +1314,14 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         )
         // The active tab's accent underline.
         .child(
-            el()
-                .key(format!("workflow-tab-{}-underline", panel.id()))
+            el().key(format!("workflow-tab-{}-underline", panel.id()))
                 .h(2.0)
                 .w_full()
-                .fill(if is_active { k.c.bg_accent } else { Color::TRANSPARENT }),
+                .fill(if is_active {
+                    k.c.bg_accent
+                } else {
+                    Color::TRANSPARENT
+                }),
         )
 }
 
@@ -1424,8 +1346,13 @@ fn variables_row(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> 
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .fill(k.c.page);
 
-    if let Some(run) = active.filter(|run| !run.variables.is_empty()
-        && state.workflow_list.iter().any(|flow| flow.id == run.workflow_id)) {
+    if let Some(run) = active.filter(|run| {
+        !run.variables.is_empty()
+            && state
+                .workflow_list
+                .iter()
+                .any(|flow| flow.id == run.workflow_id)
+    }) {
         let mut fields = row()
             .key("workflow-variables-fields")
             .w_full()
@@ -1434,7 +1361,9 @@ fn variables_row(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> 
             .flex_wrap()
             .items_end();
         for (variable, edit) in &run.variables {
-            fields = fields.child(variable_field(state, &run.id, variable, edit, k, dark, layer));
+            fields = fields.child(variable_field(
+                state, &run.id, variable, edit, k, dark, layer,
+            ));
         }
         body = body.child(fields);
     }
@@ -1571,7 +1500,8 @@ fn variable_field(
                 // The field edits a variable the run panel carried at open;
                 // the panel owns the name for its lifetime (the family's
                 // row-binding precedent).
-                state.edit_workflow_variable(&panel_id, &field_name)
+                state
+                    .edit_workflow_variable(&panel_id, &field_name)
                     .expect("workflow variable edits a live run panel")
             })
             .build(dark)
@@ -1661,9 +1591,17 @@ fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -> El 
     let mut tabs = row().items_center().gap(4.0).px(12.0);
     let indices = step_indices(result, state.workflow_step_order());
     for index in indices {
-        let Some(step) = result.steps.get(index) else { continue };
+        let Some(step) = result.steps.get(index) else {
+            continue;
+        };
         let active = state.workflow_active_step == Some(index);
-        tabs = tabs.child(step_tab(step, index, active, state.workflow_active_panel.as_deref(), k));
+        tabs = tabs.child(step_tab(
+            step,
+            index,
+            active,
+            state.workflow_active_panel.as_deref(),
+            k,
+        ));
     }
     bar.child(
         row()
@@ -1686,7 +1624,13 @@ fn step_indices(result: &WorkflowExecutionResult, order: WorkflowStepOrder) -> V
 
 /// One step tab (React's `relative flex items-center gap-1 rounded px-2 py-1
 /// text-[11px]` button; the active one accent-tinted).
-fn step_tab(step: &StepExecutionResult, index: usize, active: bool, owner: Option<&str>, k: &Kit) -> El {
+fn step_tab(
+    step: &StepExecutionResult,
+    index: usize,
+    active: bool,
+    owner: Option<&str>,
+    k: &Kit,
+) -> El {
     let owner = owner.map(str::to_owned);
     let step_id = step.step_id.clone();
     let key = format!("workflow-step-{step_id}");
@@ -1713,11 +1657,16 @@ fn step_tab(step: &StepExecutionResult, index: usize, active: bool, owner: Optio
         })
         .on_press(move |state: &mut AppState| state.set_workflow_active_step(index))
         .on_key(move |state: &mut AppState, event, tx| {
-            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
-                || !tx.by_keys() || tx.focused() != Some(key.as_str())
+            if event.key != rune::Key::Enter
+                || event.mods != rune::Mods::default()
+                || !tx.by_keys()
+                || tx.focused() != Some(key.as_str())
                 || state.active != crate::Section::Workflows
-                || owner.is_none() || state.workflow_active_panel != owner
-                || !state.active_workflow_panel().and_then(WorkflowPanel::execution_result)
+                || owner.is_none()
+                || state.workflow_active_panel != owner
+                || !state
+                    .active_workflow_panel()
+                    .and_then(WorkflowPanel::execution_result)
                     .and_then(|result| result.steps.get(index))
                     .is_some_and(|step| step.step_id == step_id)
             {
@@ -1766,7 +1715,11 @@ fn step_tab(step: &StepExecutionResult, index: usize, active: bool, owner: Optio
                 line_height: 14.0,
                 ..k.ty.text_xsmall
             })
-            .color(if active { k.c.text_accent } else { k.c.text_faint })
+            .color(if active {
+                k.c.text_accent
+            } else {
+                k.c.text_faint
+            })
             .shrink(),
     );
     if let Some(step_type) = step.step_type.as_deref() {
@@ -1930,42 +1883,39 @@ fn edit_pane(
 ) -> El {
     let original = edit.native_edit.as_ref();
     let readonly = original.filter(|doc| doc.draft.is_none());
-    let saved_steps = original.and_then(|doc| doc.draft.as_ref())
+    let saved_steps = original
+        .and_then(|doc| doc.draft.as_ref())
         .map_or(&[][..], |draft| draft.steps.as_slice());
     let visual = state.workflow_editor_mode == WorkflowEditorMode::Visual;
-    let mut pane = col()
-        .key("workflow-edit-panel")
-        .grow(1.0)
-        .min_h(0.0)
-        .child(
-            row()
-                .key("workflow-editor-mode-tabs")
-                .w_full()
-                .shrink()
-                .items_center()
-                .gap(4.0)
-                .px(12.0)
-                .py(6.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                .child(mode_tab(
-                    "workflow-mode-visual",
-                    t("workflows.editor.visual"),
-                    WorkflowEditorMode::Visual,
-                    visual,
-                    readonly.is_none(),
-                    &edit.id,
-                    k,
-                ))
-                .child(mode_tab(
-                    "workflow-mode-yaml",
-                    t("workflows.editor.yaml"),
-                    WorkflowEditorMode::Yaml,
-                    !visual,
-                    readonly.is_none(),
-                    &edit.id,
-                    k,
-                )),
-        );
+    let mut pane = col().key("workflow-edit-panel").grow(1.0).min_h(0.0).child(
+        row()
+            .key("workflow-editor-mode-tabs")
+            .w_full()
+            .shrink()
+            .items_center()
+            .gap(4.0)
+            .px(12.0)
+            .py(6.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+            .child(mode_tab(
+                "workflow-mode-visual",
+                t("workflows.editor.visual"),
+                WorkflowEditorMode::Visual,
+                visual,
+                readonly.is_none(),
+                &edit.id,
+                k,
+            ))
+            .child(mode_tab(
+                "workflow-mode-yaml",
+                t("workflows.editor.yaml"),
+                WorkflowEditorMode::Yaml,
+                !visual,
+                readonly.is_none(),
+                &edit.id,
+                k,
+            )),
+    );
     if visual {
         pane = pane.child(
             col()
@@ -1974,7 +1924,9 @@ fn edit_pane(
                 .min_h(0.0)
                 // The bounded edit pane lends its remaining height to
                 // this scroll body, not to a fixed-height form or footer.
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(
                     WorkflowForm::new(
                         &state.workflow_form_connections,
@@ -1982,31 +1934,65 @@ fn edit_pane(
                     )
                     .editing_id(edit.editing_id.as_deref())
                     .lock_saved_step_ids(saved_steps)
-                    .allow_saved_variable_append(original.is_some_and(|doc| doc.can_append_variable))
-                    .removable_saved_variables(original.map_or(&[], |doc| doc.removable_variable_rows.as_slice()), original.and_then(|doc| doc.draft.as_ref()).map(|draft| draft.variables.len()))
-                    .renamable_saved_variables(original.map_or(&[], |doc| doc.renamable_variable_rows.as_slice()))
-                    .editable_saved_variable_metadata(original.is_some_and(|doc| doc.editable_variable_metadata))
+                    .allow_saved_variable_append(
+                        original.is_some_and(|doc| doc.can_append_variable),
+                    )
+                    .removable_saved_variables(
+                        original.map_or(&[], |doc| doc.removable_variable_rows.as_slice()),
+                        original
+                            .and_then(|doc| doc.draft.as_ref())
+                            .map(|draft| draft.variables.len()),
+                    )
+                    .renamable_saved_variables(
+                        original.map_or(&[], |doc| doc.renamable_variable_rows.as_slice()),
+                    )
+                    .editable_saved_variable_metadata(
+                        original.is_some_and(|doc| doc.editable_variable_metadata),
+                    )
                     .native_create(edit.native_create)
                     .variant(WorkflowFormVariant::Page)
-                    .query_keys(owns_visual_query_step_keys, AppState::workflow_format_key, AppState::workflow_format_field_changed)
+                    .query_keys(
+                        owns_visual_query_step_keys,
+                        AppState::workflow_format_key,
+                        AppState::workflow_format_field_changed,
+                    )
                     .show_action_bar(false)
                     .build_into_layer(state, dark, layer),
                 ),
         );
     } else if let Some(document) = readonly {
         pane = pane.child(
-            col().key("workflow-edit-yaml-read-only").w_full().min_w(0.0).grow(1.0).min_h(0.0)
-                .padding(12.0).gap(8.0)
-                .child(text("This saved definition is available to view, but cannot be safely edited.")
-                    .key("workflow-edit-read-only-notice").font(k.ty.text_small).color(k.c.text_muted))
+            col()
+                .key("workflow-edit-yaml-read-only")
+                .w_full()
+                .min_w(0.0)
+                .grow(1.0)
+                .min_h(0.0)
+                .padding(12.0)
+                .gap(8.0)
                 .child(
-                    col().key("workflow-read-only-yaml-scroll")
-                        .w_full().min_w(0.0).grow(1.0).min_h(0.0)
-                        .scroll(ScrollSpec { stick_bottom: false })
+                    text(
+                        "This saved definition is available to view, but cannot be safely edited.",
+                    )
+                    .key("workflow-edit-read-only-notice")
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted),
+                )
+                .child(
+                    col()
+                        .key("workflow-read-only-yaml-scroll")
+                        .w_full()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
                         .child(
                             text(document.yaml.clone())
                                 .key("workflow-read-only-yaml")
-                                .w_full().min_w(0.0)
+                                .w_full()
+                                .min_w(0.0)
                                 .color(k.c.text_base)
                                 .selectable(true)
                                 .wrap_anywhere(),
@@ -2032,12 +2018,18 @@ fn edit_pane(
     // React's Save-disabled rule: the visual mode's draft validity (id, name,
     // steps, the multi-db database need); the yaml mode's parse is the
     // command's own.
-    let save_disabled = readonly.is_some() || visual
-        && (state.workflow_draft.id_trimmed().is_empty()
-            || state.workflow_draft.name_trimmed().is_empty()
-            || state.workflow_draft.steps.is_empty()
-            || (edit.native_create && state.workflow_draft.steps.iter().any(|step| step.sql.text.trim().is_empty()))
-            || step_needs_database(&state.workflow_draft, &state.workflow_form_connections));
+    let save_disabled = readonly.is_some()
+        || visual
+            && (state.workflow_draft.id_trimmed().is_empty()
+                || state.workflow_draft.name_trimmed().is_empty()
+                || state.workflow_draft.steps.is_empty()
+                || (edit.native_create
+                    && state
+                        .workflow_draft
+                        .steps
+                        .iter()
+                        .any(|step| step.sql.text.trim().is_empty()))
+                || step_needs_database(&state.workflow_draft, &state.workflow_form_connections));
     pane.child(workflow_editor_action_bar::<AppState>(
         "workflow-yaml-save",
         save_disabled,
@@ -2082,9 +2074,15 @@ fn mode_tab(
             text(label.to_owned())
                 .key(format!("{key}-text"))
                 .font(k.ty.text_xsmall)
-                .color(if active { k.c.text_accent } else { k.c.text_faint }),
+                .color(if active {
+                    k.c.text_accent
+                } else {
+                    k.c.text_faint
+                }),
         );
-    if !enabled { return button; }
+    if !enabled {
+        return button;
+    }
     button.on_press(move |state: &mut AppState| state.set_workflow_editor_mode(mode))
         .on_key(move |state: &mut AppState, event, tx| {
             // Rune already presses focused buttons with Space; React's
@@ -2224,18 +2222,22 @@ fn step_detail_view(
                         .w_full()
                         .min_h(0.0)
                         .max_h(80.0)
-                        .scroll(ScrollSpec { stick_bottom: false })
-                        .child(text(sql.to_owned())
-                        .key("workflow-step-sql-text")
-                        .font(TextStyle {
-                            size: 11.0,
-                            line_height: 14.0,
-                            ..k.ty.mono
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
                         })
-                        .color(k.c.text_muted)
-                        .w_full()
-                        .wrap_anywhere()
-                        .selectable(true)),
+                        .child(
+                            text(sql.to_owned())
+                                .key("workflow-step-sql-text")
+                                .font(TextStyle {
+                                    size: 11.0,
+                                    line_height: 14.0,
+                                    ..k.ty.mono
+                                })
+                                .color(k.c.text_muted)
+                                .w_full()
+                                .wrap_anywhere()
+                                .selectable(true),
+                        ),
                 ),
         );
     }
@@ -2281,11 +2283,14 @@ fn step_detail_view(
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                     .child(
                         // React caps its scroll viewport, not the retained result.
-                        col().key("workflow-step-ai-result-scroll")
+                        col()
+                            .key("workflow-step-ai-result-scroll")
                             .w_full()
                             .min_h(0.0)
                             .max_h(240.0)
-                            .scroll(ScrollSpec { stick_bottom: false })
+                            .scroll(ScrollSpec {
+                                stick_bottom: false,
+                            })
                             .child(
                                 text(js_string(result))
                                     .key("workflow-step-ai-result-text")
@@ -2336,7 +2341,9 @@ fn step_detail_view(
                         ),
                 );
             }
-            view = view.child(chart_view_mount(state, step, statement, dark, layer));
+            view = view.child(super::result_chart::mount(
+                state, step, statement, dark, layer,
+            ));
         }
     } else if let Some(statement) = statement.as_ref().filter(|_| has_data) {
         if let Some(status) = result_csv::status(state, k) {
@@ -2388,7 +2395,10 @@ fn step_status_mark(step: &StepExecutionResult, k: &Kit) -> El {
 /// The table/chart view toggle (React's `ml-auto` segmented pair, rendered
 /// only when the result is chartable).
 fn view_toggle(state: &AppState, step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
-    let owner = (state.workflow_active_panel.clone(), state.workflow_active_step);
+    let owner = (
+        state.workflow_active_panel.clone(),
+        state.workflow_active_step,
+    );
     let step_id = step.step_id.clone();
     row()
         .key("workflow-step-view-toggle")
@@ -2434,7 +2444,11 @@ fn view_toggle_entry(
     k: &Kit,
 ) -> El {
     let keyboard_step = step_id.clone();
-    let ink = if active { k.c.text_accent } else { k.c.text_faint };
+    let ink = if active {
+        k.c.text_accent
+    } else {
+        k.c.text_faint
+    };
     row()
         .key(key)
         .shrink()
@@ -2462,13 +2476,17 @@ fn view_toggle_entry(
             state.set_workflow_step_chart(&step_id, chart);
         })
         .on_key(move |state: &mut AppState, event, tx| {
-            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
-                || !tx.by_keys() || tx.focused() != Some(key)
+            if event.key != rune::Key::Enter
+                || event.mods != rune::Mods::default()
+                || !tx.by_keys()
+                || tx.focused() != Some(key)
                 || state.active != crate::Section::Workflows
                 || owner.0.is_none()
                 || state.workflow_active_panel != owner.0
                 || state.workflow_active_step != owner.1
-                || !state.active_workflow_panel().and_then(WorkflowPanel::execution_result)
+                || !state
+                    .active_workflow_panel()
+                    .and_then(WorkflowPanel::execution_result)
                     .zip(owner.1)
                     .and_then(|(result, index)| result.steps.get(index))
                     .is_some_and(|step| step.step_id == keyboard_step)
@@ -2486,146 +2504,6 @@ fn view_toggle_entry(
 /// config slot (`workflow_chart_configs`, keyed by step id), the split /
 /// expand / export-open flags, the toolbar's change seam, and the data-point
 /// click that flips back to the table view (React's `setViewMode('table')`).
-fn chart_view_mount(
-    state: &AppState,
-    step: &StepExecutionResult,
-    statement: &StatementResult,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
-    use crate::components::chart::chart_view::{
-        ChartView, StatementCell, StatementResult as ChartStatementResult,
-    };
-    use serde_json::Value;
-
-    // The chart mirror of the step's statement result (the columns and rows
-    // the pipeline reads; non-scalar cells ride as the chart value space's
-    // null arm).
-    let chart_result = ChartStatementResult {
-        columns: statement
-            .columns
-            .iter()
-            .map(|column| crate::components::chart::chart_view::ColumnInfo {
-                name: column.name.clone(),
-                data_type: column.data_type.clone(),
-            })
-            .collect(),
-        rows: statement
-            .rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match cell.as_ref() {
-                        Some(Value::Number(number)) => {
-                            StatementCell::Number(number.as_f64().unwrap_or_default())
-                        }
-                        Some(Value::String(text)) => StatementCell::Text(text.clone()),
-                        Some(Value::Bool(flag)) => StatementCell::Bool(*flag),
-                        _ => StatementCell::Null,
-                    })
-                    .collect()
-            })
-            .collect(),
-    };
-
-    let pipeline = WorkflowChartPipeline;
-    let fields = pipeline.infer_fields(&chart_result);
-    let recommendation = pipeline.recommend(&fields, chart_result.rows.len());
-    // React's config derive: the saved config wins, else the recommendation,
-    // else the first numeric column (the notify side rides the toolbar's
-    // change seam — the first edit lands the derived config in the slot).
-    let saved = state.workflow_chart_configs.get(&step.step_id);
-    let mut sync = crate::components::chart::chart_view::sync_config(
-        saved,
-        recommendation.as_ref(),
-        &fields,
-    );
-
-    // The engines need the same X field the transform uses for data points.
-    if sync.config.x_axis.is_none() {
-        sync.config.x_axis = fields
-            .iter()
-            .find(|field| field.inferred_type != InferredFieldType::Numeric)
-            .or_else(|| fields.first())
-            .map(|field| field.name.clone());
-    }
-
-    let step_id = step.step_id.clone();
-    let chart_key = (state.workflow_active_panel.clone(), step_id.clone());
-    let engines = {
-        let mut retained = state.workflow_chart_renderers.borrow_mut();
-        if retained.as_ref().is_none_or(|(key, _)| key != &chart_key) {
-            *retained = Some((chart_key, Default::default()));
-        }
-        retained.as_ref().map(|(_, engines)| engines.clone()).unwrap_or_default()
-    };
-    let expanded = state.workflow_chart_expanded.contains(&step_id);
-    let split = state.workflow_chart_split.contains(&step_id);
-    let export_open = state.workflow_chart_export_open.contains(&step_id);
-
-    let mut view = ChartView::<AppState>::new(&chart_result, &pipeline, &sync.config)
-        .renderer_factory(move |kind| engines.renderer(kind))
-        .expanded(expanded)
-        .split_view(split)
-        .export_open(export_open)
-        .on_change(move |state, config| {
-            state.workflow_chart_configs.insert(step_id.clone(), config);
-        });
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_toggle_split(move |state| {
-            if state.workflow_chart_split.contains(&step_id) {
-                state.workflow_chart_split.remove(&step_id);
-            } else {
-                state.workflow_chart_split.insert(step_id.clone());
-            }
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_expand(move |state| {
-            state.workflow_chart_expanded.insert(step_id.clone());
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_close(move |state| {
-            state.workflow_chart_expanded.remove(&step_id);
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_export_toggle(move |state| {
-            if state.workflow_chart_export_open.contains(&step_id) {
-                state.workflow_chart_export_open.remove(&step_id);
-            } else {
-                state.workflow_chart_export_open.insert(step_id.clone());
-            }
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_export_close(move |state| {
-            state.workflow_chart_export_open.remove(&step_id);
-        });
-    }
-    // The export request seam (`lib/chart/export.ts` unported): the press
-    // says so in the page's feedback slot — no phantom download.
-    view = view.on_export(|state, format| {
-        state.workflow_feedback = format!(
-            "chart export is not ported yet — lib/chart/export.ts will write the {} file",
-            format.menu_label()
-        );
-    });
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_data_point_click(move |state, _index| {
-            state.set_workflow_step_chart(&step_id, false);
-        });
-    }
-    view.build(dark, layer)
-}
-
 /// Read-only preview of the real result, with the original DataTable's
 /// 40pt index lane/header and the workflow's 32pt body rows. The grid does
 /// not expose the unported export, virtualisation, or column-menu controls.
@@ -2633,10 +2511,17 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
     // The statement converter supplies "text" for chart compatibility when
     // the source carries no type. Do not present that fallback as a declared
     // driver type or guess a type from one sampled value.
-    let metadata = step.result.as_ref().map(|result| {
-        let view = result.get("rows").filter(|rows| rows.is_object()).unwrap_or(result);
-        extract_step_column_names(view)
-    }).unwrap_or_default();
+    let metadata = step
+        .result
+        .as_ref()
+        .map(|result| {
+            let view = result
+                .get("rows")
+                .filter(|rows| rows.is_object())
+                .unwrap_or(result);
+            extract_step_column_names(view)
+        })
+        .unwrap_or_default();
     use crate::hooks::use_column_resize::{
         compute_initial_column_widths, ColumnWidthInput, SAMPLE_ROWS,
     };
@@ -2644,32 +2529,62 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
     // The original read-only DataTable estimates from metadata and at most
     // its first 20 rows. Size headers and values from the same estimate;
     // display the actual type badge separately (never a guessed type).
-    let columns: Vec<_> = statement.columns.iter()
+    let columns: Vec<_> = statement
+        .columns
+        .iter()
         .map(|column| ColumnWidthInput::new(&column.name, Some(&column.data_type)))
         .collect();
-    let samples: Vec<_> = statement.rows.iter().take(SAMPLE_ROWS)
-        .map(|row| row.iter().map(|value| value.clone().unwrap_or_default()).collect())
+    let samples: Vec<_> = statement
+        .rows
+        .iter()
+        .take(SAMPLE_ROWS)
+        .map(|row| {
+            row.iter()
+                .map(|value| value.clone().unwrap_or_default())
+                .collect()
+        })
         .collect();
     let widths = compute_initial_column_widths(&columns, &samples);
-    let grid_width = 40.0 + widths.iter().sum::<f32>();
-    let cell = |index: usize, element: El| {
-        element.w(widths[index]).min_w(widths[index]).shrink()
-    };
+    let column_width = 40.0 + widths.iter().sum::<f32>();
+    let viewport_width =
+        rune::memo::layout_size("workflow-step-table").map_or(0.0, |[width, _]| width - 6.0);
+    let grid_width = column_width.max(viewport_width);
+    let cell = |index: usize, element: El| element.w(widths[index]).min_w(widths[index]).shrink();
     let index_cell = |label: String, key: String, height: f32| {
-        row().w(40.0).min_w(40.0).h(height).shrink()
+        row()
+            .w(40.0)
+            .min_w(40.0)
+            .h(height)
+            .shrink()
             .center()
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .child(text(label).key(key).font(k.ty.text_xsmall).color(k.c.text_muted))
+            .child(
+                text(label)
+                    .key(key)
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted),
+            )
     };
     let mut head = row()
         .key("workflow-step-table-head")
-        .w_full().h(40.0).shrink().items_center()
+        .w_full()
+        .h(40.0)
+        .shrink()
+        .items_center()
         .sticky_top(0.0)
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(index_cell("#".to_owned(), "workflow-step-table-index-header".to_owned(), 40.0));
+        .child(index_cell(
+            "#".to_owned(),
+            "workflow-step-table-index-header".to_owned(),
+            40.0,
+        ));
     for (column_index, column) in statement.columns.iter().enumerate() {
-        let mut caption = col().key(format!("workflow-step-table-col-slot-{column_index}")).h(40.0).px(12.0).justify_center()
+        let mut caption = col()
+            .key(format!("workflow-step-table-col-slot-{column_index}"))
+            .h(40.0)
+            .px(12.0)
+            .justify_center()
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(
                 text(column.name.clone())
@@ -2679,7 +2594,8 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
                     .shrink()
                     .truncate(),
             );
-        if let Some(kind) = metadata.get(column_index)
+        if let Some(kind) = metadata
+            .get(column_index)
             .filter(|field| field.name == column.name)
             .and_then(|field| field.data_type.as_deref())
             .filter(|kind| !kind.trim().is_empty())
@@ -2696,12 +2612,17 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
     }
     let mut content = col()
         .key("workflow-step-table-content")
-        .w_full().min_w(grid_width).shrink()
+        .w_full()
+        .min_w(grid_width)
+        .shrink()
         .child(head);
     for (row_index, cells) in statement.rows.iter().enumerate() {
         let mut row_el = row()
             .key(format!("workflow-step-table-row-{row_index}"))
-            .w_full().h(32.0).shrink().items_center()
+            .w_full()
+            .h(32.0)
+            .shrink()
+            .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .child(index_cell(
                 (row_index + 1).to_string(),
@@ -2709,24 +2630,43 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
                 32.0,
             ));
         for column_index in 0..widths.len() {
-            let display = cells.get(column_index).and_then(Option::as_ref)
-                .map(js_string).unwrap_or_default();
-            row_el = row_el.child(
-                cell(column_index, row().h(32.0).px(12.0).center_y()
+            let display = cells
+                .get(column_index)
+                .and_then(Option::as_ref)
+                .map(js_string)
+                .unwrap_or_default();
+            row_el = row_el.child(cell(
+                column_index,
+                row()
+                    .h(32.0)
+                    .px(12.0)
+                    .center_y()
                     .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-                    .child(text(display)
-                        .key(format!("workflow-step-table-cell-{row_index}-{column_index}"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_base)
-                        .min_w(0.0)
-                        .shrink()
-                        .truncate())),
-            );
+                    .child(
+                        text(display)
+                            .key(format!(
+                                "workflow-step-table-cell-{row_index}-{column_index}"
+                            ))
+                            .font(k.ty.text_xsmall)
+                            .color(k.c.text_base)
+                            .min_w(0.0)
+                            .shrink()
+                            .truncate(),
+                    ),
+            ));
         }
         content = content.child(row_el);
     }
-    col().key("workflow-step-table")
-        .w_full().grow(1.0).min_h(0.0).min_w(0.0).pr(4.0)
+    col()
+        .key("workflow-step-table")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .min_w(0.0)
+        .pr(4.0)
+        .radius(k.radius.md)
+        .border(1.0, k.c.border_base)
+        .clip_rounded(k.radius.md)
         .scroll_xy()
         .child(content)
 }
@@ -2741,26 +2681,42 @@ mod query_step_comment_key_tests {
         rt.settle_all();
         rt.frame(0.0);
         let nodes = rt.elements();
-        let frame = nodes.iter().find(|node| node.key.as_deref() == Some(key) && !node.exiting)
+        let frame = nodes
+            .iter()
+            .find(|node| node.key.as_deref() == Some(key) && !node.exiting)
             .expect("actual mounted workflow field");
         let prefix = format!("{}/", frame.path);
-        let input = nodes.iter().find(|node| {
-            node.path.starts_with(&prefix) && node.key.as_deref() == Some("input")
-                && node.focusable && !node.inert && !node.exiting
-        }).expect("the actual editable child, not the padding wrapper");
+        let input = nodes
+            .iter()
+            .find(|node| {
+                node.path.starts_with(&prefix)
+                    && node.key.as_deref() == Some("input")
+                    && node.focusable
+                    && !node.inert
+                    && !node.exiting
+            })
+            .expect("the actual editable child, not the padding wrapper");
         let path = input.path.clone();
         let [x, y, w, h] = input.rect;
         rt.pointer_down(x + w * 0.5, y + h * 0.5);
         rt.pointer_up(x + w * 0.5, y + h * 0.5);
         rt.frame(0.0);
-        assert!(rt.elements().iter().any(|node| node.path == path && node.focused && !node.exiting));
+        assert!(rt
+            .elements()
+            .iter()
+            .any(|node| node.path == path && node.focused && !node.exiting));
     }
 
     fn command(rt: &mut Runtime<AppState>, key: char) {
-        rt.key(KeyEvent { key: Key::Command(key), mods: Mods {
-            cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"),
-            ..Mods::default()
-        }});
+        rt.key(KeyEvent {
+            key: Key::Command(key),
+            mods: Mods {
+                cmd: true,
+                ctrl: !cfg!(target_os = "macos"),
+                logo: cfg!(target_os = "macos"),
+                ..Mods::default()
+            },
+        });
         rt.frame(0.0);
     }
 
@@ -2776,10 +2732,22 @@ mod query_step_comment_key_tests {
         target.sql = rune::TextEdit::new(same_sql);
         state.workflow_draft.steps.push(target);
 
-        let mut rt = Runtime::new(state, crate::view, (1440.0, 1400.0), Env { system_dark: false, scale: 1.0 });
+        let mut rt = Runtime::new(
+            state,
+            crate::view,
+            (1440.0, 1400.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.on_key = Some(crate::app_key);
         click_inner(&mut rt, "workflow-form-step-1-sql-input");
-        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(same_sql.len(), 0));
+        rt.update(|s, _| {
+            s.workflow_draft.steps[1]
+                .sql
+                .set_selection(same_sql.len(), 0)
+        });
         rt.frame(0.0);
 
         rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
@@ -2790,15 +2758,25 @@ mod query_step_comment_key_tests {
         assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
         rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
         rt.frame(0.0);
-        rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(same_sql.len(), 0));
+        rt.update(|s, _| {
+            s.workflow_draft.steps[1]
+                .sql
+                .set_selection(same_sql.len(), 0)
+        });
         rt.frame(0.0);
 
         command(&mut rt, '/');
         assert_eq!(rt.state.workflow_draft.steps[0].sql.text, same_sql);
         let edited = &rt.state.workflow_draft.steps[1].sql;
-        assert_eq!(edited.text, "  -- SELECT '多隆';
-  --   SELECT 2;");
-        assert!(edited.anchor > edited.focus, "keep the real backward selection");
+        assert_eq!(
+            edited.text,
+            "  -- SELECT '多隆';
+  --   SELECT 2;"
+        );
+        assert!(
+            edited.anchor > edited.focus,
+            "keep the real backward selection"
+        );
         assert!(rt.state.workflow_loading.is_none());
         command(&mut rt, 'z');
         let restored = &rt.state.workflow_draft.steps[1].sql;
@@ -2816,9 +2794,12 @@ mod query_step_comment_key_tests {
     fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_reply() {
         use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-        use crate::test_support::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+        use crate::test_support::{
+            ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        };
         use datazen_ui_api::native_sql_format::{
-            NativeSqlFormatError, WorkflowFormatDelivery, WorkflowFormatGeneration, WorkflowFormatRequest,
+            NativeSqlFormatError, WorkflowFormatDelivery, WorkflowFormatGeneration,
+            WorkflowFormatRequest,
         };
 
         #[derive(Default)]
@@ -2831,24 +2812,45 @@ mod query_step_comment_key_tests {
 
         struct Adapter(Rc<RefCell<Wire>>);
         impl DesktopAdapter for Adapter {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
+            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+                Ok(Vec::new())
+            }
             fn read_table_page(
-                &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-            ) -> Result<TablePage, String> { panic!("Workflow Format does not read tables") }
-            fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>,
+            ) -> Result<TablePage, String> {
+                panic!("Workflow Format does not read tables")
+            }
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
                 panic!("Workflow Format does not write tables")
             }
-            fn native_sql_format_context(&self) -> Option<datazen_ui_api::native_sql_format::NativeSqlFormatContext> {
+            fn native_sql_format_context(
+                &self,
+            ) -> Option<datazen_ui_api::native_sql_format::NativeSqlFormatContext> {
                 panic!("Workflow editor cannot ask for the Query formatter")
             }
             fn workflow_format_shortcut(&self) -> Option<String> {
                 (!self.0.borrow().shortcut_unavailable).then(|| "Mod-Shift-j".into())
             }
-            fn begin_workflow_format(&mut self, request: WorkflowFormatRequest) -> Result<(), NativeSqlFormatError> {
+            fn begin_workflow_format(
+                &mut self,
+                request: WorkflowFormatRequest,
+            ) -> Result<(), NativeSqlFormatError> {
                 self.0.borrow_mut().requests.push(request);
                 Ok(())
             }
-            fn poll_workflow_format(&mut self, _: WorkflowFormatGeneration) -> Option<WorkflowFormatDelivery> {
+            fn poll_workflow_format(
+                &mut self,
+                _: WorkflowFormatGeneration,
+            ) -> Option<WorkflowFormatDelivery> {
                 self.0.borrow_mut().replies.pop_front()
             }
             fn cancel_workflow_format(&mut self, generation: WorkflowFormatGeneration) {
@@ -2857,10 +2859,16 @@ mod query_step_comment_key_tests {
         }
 
         fn key(rt: &mut Runtime<AppState>, ch: char) {
-            rt.key(KeyEvent { key: Key::Command(ch), mods: Mods {
-                shift: true, cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"),
-                ..Mods::default()
-            }});
+            rt.key(KeyEvent {
+                key: Key::Command(ch),
+                mods: Mods {
+                    shift: true,
+                    cmd: true,
+                    ctrl: !cfg!(target_os = "macos"),
+                    logo: cfg!(target_os = "macos"),
+                    ..Mods::default()
+                },
+            });
             rt.frame(0.0);
         }
 
@@ -2879,19 +2887,33 @@ mod query_step_comment_key_tests {
         state.workflow_draft.steps.push(target);
         state.desktop = Box::new(Adapter(Rc::clone(&wire)));
 
-        let mut rt = Runtime::new(state, crate::view, (1440.0, 1400.0), Env { system_dark: false, scale: 1.0 });
+        let mut rt = Runtime::new(
+            state,
+            crate::view,
+            (1440.0, 1400.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.on_key = Some(crate::app_key);
         rt.poll = Some(crate::app_poll);
         click_inner(&mut rt, "workflow-form-step-1-sql-input");
         rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
         rt.frame(0.0);
         key(&mut rt, 'f');
-        assert!(wire.borrow().requests.is_empty(), "configured key replaces default");
+        assert!(
+            wire.borrow().requests.is_empty(),
+            "configured key replaces default"
+        );
         rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
         rt.frame(0.0);
         assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
         key(&mut rt, 'j');
-        assert!(wire.borrow().requests.is_empty(), "intermediate IME input must never be submitted");
+        assert!(
+            wire.borrow().requests.is_empty(),
+            "intermediate IME input must never be submitted"
+        );
         rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
         rt.frame(0.0);
         rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
@@ -2899,7 +2921,9 @@ mod query_step_comment_key_tests {
         key(&mut rt, 'j');
         let first = {
             let wire = wire.borrow();
-            let [request] = wire.requests.as_slice() else { panic!("exactly one mounted keyboard request") };
+            let [request] = wire.requests.as_slice() else {
+                panic!("exactly one mounted keyboard request")
+            };
             assert_eq!(request.saved_profile_id, "saved-explicit-mysql");
             assert_eq!(request.sql, "select 2;");
             request.generation
@@ -2909,7 +2933,10 @@ mod query_step_comment_key_tests {
             // LiveHost's nonblocking shortcut read can yield None while
             // its worker holds the cached settings lock.
             wire.shortcut_unavailable = true;
-            wire.replies.push_back(WorkflowFormatDelivery { generation: first, result: Ok("SELECT\n2;".into()) });
+            wire.replies.push_back(WorkflowFormatDelivery {
+                generation: first,
+                result: Ok("SELECT\n2;".into()),
+            });
         }
         rt.frame(0.05);
         assert!(!wire.borrow().canceled.contains(&first));
@@ -2941,7 +2968,10 @@ mod query_step_comment_key_tests {
         rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(0, 0));
         rt.frame(0.05);
         assert!(wire.borrow().canceled.contains(&second));
-        wire.borrow_mut().replies.push_back(WorkflowFormatDelivery { generation: second, result: Ok("MUST NOT APPLY".into()) });
+        wire.borrow_mut().replies.push_back(WorkflowFormatDelivery {
+            generation: second,
+            result: Ok("MUST NOT APPLY".into()),
+        });
         rt.frame(0.05);
         click_inner(&mut rt, "workflow-form-name");
         key(&mut rt, 'j');
@@ -2950,5 +2980,4 @@ mod query_step_comment_key_tests {
         assert_eq!(rt.state.workflow_draft.steps[1].sql.text, doc);
         assert!(rt.state.workflow_loading.is_none());
     }
-
 }

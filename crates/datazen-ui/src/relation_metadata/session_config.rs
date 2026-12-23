@@ -41,10 +41,7 @@ pub fn metadata_session_key(config: &EditorSessionConfig, db_session_id: &str) -
 
 /// Address of one (identity, configuration, session) partition.
 #[allow(dead_code)] // T032 reusable API: remove once a SQL editor / VQB consumer lands.
-pub fn editor_session_cache_key(
-    db_session_id: &str,
-    config: &EditorSessionConfig,
-) -> String {
+pub fn editor_session_cache_key(db_session_id: &str, config: &EditorSessionConfig) -> String {
     metadata_session_key(config, db_session_id)
 }
 

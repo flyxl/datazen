@@ -31,6 +31,14 @@ export function DataSyncJobStatusPanel({
   onCancelJob,
 }: DataSyncJobStatusPanelProps) {
   const { t } = useI18n();
+  const latestJobs = [...durableJobs]
+    .sort((left, right) => {
+      const updated = right.job.updatedAt - left.job.updatedAt;
+      if (updated !== 0) return updated;
+      const created = right.job.createdAt - left.job.createdAt;
+      return created || right.job.jobId.localeCompare(left.job.jobId);
+    })
+    .slice(0, 5);
 
   return (
     <>
@@ -54,7 +62,7 @@ export function DataSyncJobStatusPanel({
           data-testid="data-sync-job-history"
           className="max-h-24 overflow-auto border-b border-edge px-6 py-2 text-xs text-fg-muted"
         >
-          {durableJobs.slice(0, 5).map((details) => {
+          {latestJobs.map((details) => {
             const { job, recovery, domainResults } = details;
             const committed = Number(job.progress.committed);
             const stateLabel =
@@ -68,7 +76,12 @@ export function DataSyncJobStatusPanel({
               counters.find((counter) => counter.code === 'committed')?.value ?? committed,
             );
             return (
-              <div key={job.jobId} className="flex items-center justify-between gap-3 py-0.5">
+              <div
+                key={job.jobId}
+                data-testid="data-sync-job-history-row"
+                data-job-state={job.state}
+                className="flex items-center justify-between gap-3 py-0.5"
+              >
                 <span>{job.kind}</span>
                 <span>{stateLabel}</span>
                 <span>

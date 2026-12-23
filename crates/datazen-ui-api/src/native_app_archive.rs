@@ -4,12 +4,14 @@ use std::path::PathBuf;
 
 pub enum Request {
     Export { destination: PathBuf },
+    BackupKey { destination: PathBuf },
     RestoreOnRestart { source: PathBuf },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    Exported,
+    Exported { key_available: bool },
+    KeySaved,
     RestoreQueued,
 }
 

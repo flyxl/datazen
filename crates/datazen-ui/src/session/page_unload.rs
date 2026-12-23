@@ -156,7 +156,10 @@ impl PageUnloadRegistry {
                 self.last_errors.push(error);
             }
         }
-        ReleaseReport { fired, errors: self.last_errors.clone() }
+        ReleaseReport {
+            fired,
+            errors: self.last_errors.clone(),
+        }
     }
 
     #[allow(dead_code)] // consumer: host teardown diagnostics; remove when the host calls it.

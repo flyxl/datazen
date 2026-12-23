@@ -111,7 +111,12 @@ pub struct LoadForConnectionOptions {
 
 impl Default for LoadForConnectionOptions {
     fn default() -> Self {
-        Self { skip_load_tables: false, preferred_database: None, database_type: None, activate: true }
+        Self {
+            skip_load_tables: false,
+            preferred_database: None,
+            database_type: None,
+            activate: true,
+        }
     }
 }
 
@@ -150,7 +155,10 @@ pub struct SetLoadedTablesOptions {
 
 impl SetLoadedTablesOptions {
     pub fn pins() -> Self {
-        Self { pin_current_database: true, schema_names: Vec::new() }
+        Self {
+            pin_current_database: true,
+            schema_names: Vec::new(),
+        }
     }
 }
 

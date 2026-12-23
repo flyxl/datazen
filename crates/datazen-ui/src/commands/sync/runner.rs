@@ -5,7 +5,7 @@
 //! `session_cancel` pattern: no fake async; the host runs the
 //! transport and delivers the receipts back).
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::wire::{DataSyncSelectedRowVm, SyncOptionsVm};
 
@@ -108,23 +108,27 @@ pub fn selection_from_tables(
     // The requested set: the grid's selected, changed rows.
     let mut requested: Vec<String> = Vec::new();
     for table in tables {
-        let source_table = table.get("sourceTable").and_then(Value::as_str).unwrap_or("");
-        let target_table = table.get("targetTable").and_then(Value::as_str).unwrap_or("");
+        let source_table = table
+            .get("sourceTable")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let target_table = table
+            .get("targetTable")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         if let Some(Value::Array(rows)) = table.get("rows") {
             for row in rows {
-                let selected = row.get("selected").and_then(Value::as_bool).unwrap_or(false);
+                let selected = row
+                    .get("selected")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let operation = row.get("operation").and_then(Value::as_str).unwrap_or("");
                 if !selected || operation == "UNCHANGED" {
                     continue;
                 }
                 let key = row.get("key").and_then(|k| k.as_array()).cloned();
                 if let Some(key) = key {
-                    requested.push(row_identity(
-                        source_table,
-                        target_table,
-                        operation,
-                        &key,
-                    ));
+                    requested.push(row_identity(source_table, target_table, operation, &key));
                 }
             }
         }
@@ -135,13 +139,22 @@ pub fn selection_from_tables(
     let mut rows: Vec<Value> = Vec::new();
     if let Some(Value::Array(plan_tables)) = plan.get("tables") {
         for table in plan_tables {
-            let source_table = table.get("sourceTable").and_then(Value::as_str).unwrap_or("");
-            let target_table = table.get("targetTable").and_then(Value::as_str).unwrap_or("");
+            let source_table = table
+                .get("sourceTable")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let target_table = table
+                .get("targetTable")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let Some(Value::Array(table_rows)) = table.get("rows") else {
                 continue;
             };
             for row in table_rows {
-                let selected = row.get("selected").and_then(Value::as_bool).unwrap_or(false);
+                let selected = row
+                    .get("selected")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let operation = row.get("operation").and_then(Value::as_str).unwrap_or("");
                 if !selected || operation == "UNCHANGED" {
                     continue;
@@ -152,12 +165,7 @@ pub fn selection_from_tables(
                 let Some(key) = row.get("key").and_then(|k| k.as_array()).cloned() else {
                     continue;
                 };
-                if !requested.contains(&row_identity(
-                    source_table,
-                    target_table,
-                    operation,
-                    &key,
-                )) {
+                if !requested.contains(&row_identity(source_table, target_table, operation, &key)) {
                     continue;
                 }
                 rows.push(row_of(source_table, target_table, operation, &key));
@@ -178,18 +186,27 @@ pub fn selection_from_statements(plan: &Value, statements: &[Value]) -> Value {
     let mut rows: Vec<Value> = Vec::new();
     for statement in statements {
         let table_name = statement.get("table").and_then(Value::as_str).unwrap_or("");
-        let operation = statement.get("operation").and_then(Value::as_str).unwrap_or("");
+        let operation = statement
+            .get("operation")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let statement_key = statement.get("rowKey").and_then(|k| k.as_array()).cloned();
         let statement_key_token = statement_key.as_deref().map(value_token);
         let Some(Value::Array(plan_tables)) = plan.get("tables") else {
             continue;
         };
         for table in plan_tables {
-            let target_table = table.get("targetTable").and_then(Value::as_str).unwrap_or("");
+            let target_table = table
+                .get("targetTable")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if target_table != table_name {
                 continue;
             }
-            let source_table = table.get("sourceTable").and_then(Value::as_str).unwrap_or("");
+            let source_table = table
+                .get("sourceTable")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let table_rows = table.get("rows").and_then(|r| r.as_array()).cloned();
             let match_row = table_rows.as_deref().and_then(|rows| {
                 rows.iter().find(|row| {
@@ -211,15 +228,28 @@ pub fn selection_from_statements(plan: &Value, statements: &[Value]) -> Value {
                 rows.push(row_of(
                     source_table,
                     target_table,
-                    match_row.get("operation").and_then(Value::as_str).unwrap_or(""),
-                    match_row.get("key").and_then(|k| k.as_array()).cloned().unwrap_or_default().as_slice(),
+                    match_row
+                        .get("operation")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    match_row
+                        .get("key")
+                        .and_then(|k| k.as_array())
+                        .cloned()
+                        .unwrap_or_default()
+                        .as_slice(),
                 ));
                 break;
             }
             // Paged comparisons deliberately omit row payloads.
             if table_rows.is_none() {
                 if let Some(statement_key) = statement_key.clone() {
-                    rows.push(row_of(source_table, target_table, operation, &statement_key));
+                    rows.push(row_of(
+                        source_table,
+                        target_table,
+                        operation,
+                        &statement_key,
+                    ));
                 }
                 break;
             }
@@ -243,7 +273,10 @@ pub fn durable_failure(job: &Value, phase: &str) -> String {
         return "Data Sync job was not executed after restart; start a fresh comparison."
             .to_owned();
     }
-    let effect = job.get("effectOutcome").and_then(Value::as_str).unwrap_or("");
+    let effect = job
+        .get("effectOutcome")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let unknown_progress = job
         .get("progress")
         .and_then(|p| p.get("unknown"))
@@ -273,7 +306,10 @@ pub fn execution_from_job(details: &Value) -> Value {
     let job = details.get("job").cloned().unwrap_or(Value::Null);
     let state = job.get("state").and_then(Value::as_str).unwrap_or("");
     let error_code = job.get("error").and_then(Value::as_str).unwrap_or("");
-    let effect = job.get("effectOutcome").and_then(Value::as_str).unwrap_or("");
+    let effect = job
+        .get("effectOutcome")
+        .and_then(Value::as_str)
+        .unwrap_or("");
 
     // domainResults.find(entry => entry.stageId === 'apply')
     let apply_result = details
@@ -518,7 +554,7 @@ impl SyncCompareChain {
 mod tests {
     use super::*;
     use crate::commands::sync::wire::{
-        SyncMethod, SyncOptionsVm, start_data_sync_prepare_job_request,
+        start_data_sync_prepare_job_request, SyncMethod, SyncOptionsVm,
     };
 
     fn options() -> SyncOptionsVm {
@@ -615,26 +651,16 @@ mod tests {
         assert_eq!(selection["scopes"][0]["table"], "s.users");
         // Empty scopes (an empty array) stay absent — the
         // `activeScopes.length > 0` spread.
-        let selection = selection_from_tables(
-            &plan(),
-            &[],
-            &options(),
-            Some(&rows),
-            Some(&json!([])),
-        );
+        let selection =
+            selection_from_tables(&plan(), &[], &options(), Some(&rows), Some(&json!([])));
         assert!(selection.get("scopes").is_none());
     }
 
     #[test]
     fn the_tables_arm_folds_the_requested_set() {
         // The grid selected rows 1 and 3 (insert + delete).
-        let selection = selection_from_tables(
-            &plan(),
-            &[table_result(&[1, 3])],
-            &options(),
-            None,
-            None,
-        );
+        let selection =
+            selection_from_tables(&plan(), &[table_result(&[1, 3])], &options(), None, None);
         let rows = selection["rows"].as_array().unwrap();
         // Delete is disabled by the default options: only the insert.
         assert_eq!(rows.len(), 1);
@@ -646,24 +672,12 @@ mod tests {
         // Enabling delete keeps both.
         let mut opts = options();
         opts.delete = true;
-        let selection = selection_from_tables(
-            &plan(),
-            &[table_result(&[1, 3])],
-            &opts,
-            None,
-            None,
-        );
+        let selection = selection_from_tables(&plan(), &[table_result(&[1, 3])], &opts, None, None);
         assert_eq!(selection["rows"].as_array().unwrap().len(), 2);
 
         // A row the grid did not request (row 2, selected in the plan
         // but not in the table result) is not folded.
-        let selection = selection_from_tables(
-            &plan(),
-            &[table_result(&[1])],
-            &opts,
-            None,
-            None,
-        );
+        let selection = selection_from_tables(&plan(), &[table_result(&[1])], &opts, None, None);
         let folded: Vec<&str> = selection["rows"]
             .as_array()
             .unwrap()
@@ -675,9 +689,7 @@ mod tests {
 
     #[test]
     fn the_statements_arm_matches_the_plan_rows() {
-        let statements = vec![
-            json!({ "table": "t.users", "operation": "UPDATE", "rowKey": [2] }),
-        ];
+        let statements = vec![json!({ "table": "t.users", "operation": "UPDATE", "rowKey": [2] })];
         let selection = selection_from_statements(&plan(), &statements);
         assert_eq!(selection["revision"], "rev-2");
         assert_eq!(selection["rows"].as_array().unwrap().len(), 1);
@@ -685,18 +697,15 @@ mod tests {
         assert_eq!(selection["rows"][0]["key"][0], 2);
 
         // A paged table (rows null) trusts the statement.
-        let statements = vec![
-            json!({ "table": "t.orders", "operation": "INSERT", "rowKey": [42] }),
-        ];
+        let statements =
+            vec![json!({ "table": "t.orders", "operation": "INSERT", "rowKey": [42] })];
         let selection = selection_from_statements(&plan(), &statements);
         assert_eq!(selection["rows"][0]["sourceTable"], "s.orders");
         assert_eq!(selection["rows"][0]["operation"], "INSERT");
         assert_eq!(selection["rows"][0]["key"][0], 42);
 
         // A statement with no matching table folds nothing.
-        let statements = vec![
-            json!({ "table": "t.none", "operation": "INSERT", "rowKey": [1] }),
-        ];
+        let statements = vec![json!({ "table": "t.none", "operation": "INSERT", "rowKey": [1] })];
         let selection = selection_from_statements(&plan(), &statements);
         assert_eq!(selection["rows"].as_array().unwrap().len(), 0);
 
@@ -704,9 +713,8 @@ mod tests {
         // folds nothing (the fall-through arm — the plan's rows stay
         // the authority; only a table WITHOUT payloads trusts the
         // statement).
-        let statements = vec![
-            json!({ "table": "t.users", "operation": "DELETE", "rowKey": [999] }),
-        ];
+        let statements =
+            vec![json!({ "table": "t.users", "operation": "DELETE", "rowKey": [999] })];
         let selection = selection_from_statements(&plan(), &statements);
         assert_eq!(selection["rows"].as_array().unwrap().len(), 0);
     }
@@ -824,7 +832,16 @@ mod tests {
         let (method, _) = chain.begin_compare(
             "data-sync-uuid-1",
             start_data_sync_prepare_job_request(
-                "s1", "t1", None, "data-sync-uuid-1", None, None, None, None, None, None,
+                "s1",
+                "t1",
+                None,
+                "data-sync-uuid-1",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
             ),
         );
         assert_eq!(method, SyncMethod::StartDataSyncPrepareJob);
@@ -851,7 +868,9 @@ mod tests {
         let mut chain = SyncCompareChain::new();
         chain.begin_compare(
             "j",
-            start_data_sync_prepare_job_request("s1", "t1", None, "j", None, None, None, None, None, None),
+            start_data_sync_prepare_job_request(
+                "s1", "t1", None, "j", None, None, None, None, None, None,
+            ),
         );
         chain.note_prepare_accepted(&json!({ "jobId": "j" }));
         assert!(chain

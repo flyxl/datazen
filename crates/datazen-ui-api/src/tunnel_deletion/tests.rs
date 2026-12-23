@@ -47,7 +47,10 @@ fn translator(key: &str, _params: &[(&str, String)]) -> String {
 fn i18n_keys_are_pinned() {
     assert_eq!(KEY_DELETE_FAILED, "settings.tunnels.delete.failed");
     assert_eq!(KEY_UNBIND_FAILED, "settings.tunnels.delete.unbindFailed");
-    assert_eq!(translator(KEY_DELETE_FAILED, &[]), "T:settings.tunnels.delete.failed");
+    assert_eq!(
+        translator(KEY_DELETE_FAILED, &[]),
+        "T:settings.tunnels.delete.failed"
+    );
 }
 
 #[test]
@@ -302,5 +305,8 @@ fn crate_root_reexports_the_tunnel_deletion_surface() {
     resolves::<crate::SaveConnection<'static>>();
     resolves::<crate::DeleteTunnel<'static>>();
     assert_eq!(crate::KEY_DELETE_FAILED, "settings.tunnels.delete.failed");
-    assert_eq!(crate::unbind_connection_patch(&conn("a", None, None)).tunnel_id, None);
+    assert_eq!(
+        crate::unbind_connection_patch(&conn("a", None, None)).tunnel_id,
+        None
+    );
 }

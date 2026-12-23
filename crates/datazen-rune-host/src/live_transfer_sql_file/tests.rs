@@ -112,6 +112,7 @@ fn native_sql_file_export_is_window_owned_reviewed_and_atomically_published() {
         epoch: 1,
         side: TransferSide::Source,
         choice: TransferChoice {
+            requested_scope: None,
             connection_id: "owned-source".into(),
             table: Some("records".into())
         },
@@ -130,6 +131,7 @@ fn native_sql_file_export_is_window_owned_reviewed_and_atomically_published() {
     assert_eq!(picked.display_name, "reviewed-output.sql");
     let mut request = NativeSqlFileTransferRequest {
         source: TransferEndpoint {
+            explicit_scope: false,
             connection_id: catalog.choice.connection_id,
             table: catalog.choice.table.unwrap(),
             identity: catalog.identity,
@@ -241,8 +243,16 @@ fn native_sql_file_export_is_window_owned_reviewed_and_atomically_published() {
 
     let reviewed = select_review(port.as_mut(), 3, &request);
     assert_eq!(reviewed.tables[0].source_selection.estimated_rows, Some(2));
-    assert!(reviewed.tables[0].source_selection.predicate.as_deref().is_some_and(|sql| sql.contains('?')));
-    assert!(reviewed.tables[0].source_selection.recordset.as_deref().is_some_and(|sql| sql.contains("LIMIT")));
+    assert!(reviewed.tables[0]
+        .source_selection
+        .predicate
+        .as_deref()
+        .is_some_and(|sql| sql.contains('?')));
+    assert!(reviewed.tables[0]
+        .source_selection
+        .recordset
+        .as_deref()
+        .is_some_and(|sql| sql.contains("LIMIT")));
     assert!(reviewed
         .statements
         .iter()

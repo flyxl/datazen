@@ -44,7 +44,7 @@ use rune::{col, El};
 use rune_kit::Kit;
 
 use crate::components::migration::migration_endpoints_bar::{
-    EndpointsBarVm, EndpointVm, MigrationEndpointsBar, MigrationI18nPrefix,
+    EndpointVm, EndpointsBarVm, MigrationEndpointsBar, MigrationI18nPrefix,
 };
 use crate::ui::kit::kit;
 use crate::views::schema_diff::schema_diff_objects_step::SchemaDiffObjectsStep;
@@ -68,7 +68,11 @@ pub struct SelectionConnectionOption {
 
 impl SelectionConnectionOption {
     fn to_endpoint_option(&self) -> EndpointOption {
-        EndpointOption { value: self.value.clone(), label: self.label.clone(), disabled: self.disabled }
+        EndpointOption {
+            value: self.value.clone(),
+            label: self.label.clone(),
+            disabled: self.disabled,
+        }
     }
 }
 
@@ -102,13 +106,21 @@ pub struct SchemaDiffEndpointsVm {
 
 impl SchemaDiffEndpointsVm {
     fn conn_options(&self) -> Vec<EndpointOption> {
-        self.conn_options.iter().map(SelectionConnectionOption::to_endpoint_option).collect()
+        self.conn_options
+            .iter()
+            .map(SelectionConnectionOption::to_endpoint_option)
+            .collect()
     }
 
     fn target_options(&self) -> Vec<EndpointOption> {
         self.target_options
             .as_ref()
-            .map(|options| options.iter().map(SelectionConnectionOption::to_endpoint_option).collect())
+            .map(|options| {
+                options
+                    .iter()
+                    .map(SelectionConnectionOption::to_endpoint_option)
+                    .collect()
+            })
             .unwrap_or_else(|| self.conn_options())
     }
 }
@@ -213,10 +225,7 @@ impl<'a, S: 'static> SchemaDiffSelectionSteps<'a, S> {
     }
 
     /// The endpoints step's footer note (`endpointsCrossDialectNote`).
-    pub fn endpoints_cross_dialect_note(
-        mut self,
-        note: Option<String>,
-    ) -> Self {
+    pub fn endpoints_cross_dialect_note(mut self, note: Option<String>) -> Self {
         self.endpoints_cross_dialect_note = note;
         self
     }
@@ -259,19 +268,13 @@ impl<'a, S: 'static> SchemaDiffSelectionSteps<'a, S> {
     }
 
     /// `endpoints.setSourceSchema`.
-    pub fn on_source_schema_change(
-        mut self,
-        f: impl Fn(&mut S, Option<String>) + 'static,
-    ) -> Self {
+    pub fn on_source_schema_change(mut self, f: impl Fn(&mut S, Option<String>) + 'static) -> Self {
         self.on_source_schema_change = Some(Rc::new(f));
         self
     }
 
     /// `endpoints.setTargetSchema`.
-    pub fn on_target_schema_change(
-        mut self,
-        f: impl Fn(&mut S, Option<String>) + 'static,
-    ) -> Self {
+    pub fn on_target_schema_change(mut self, f: impl Fn(&mut S, Option<String>) + 'static) -> Self {
         self.on_target_schema_change = Some(Rc::new(f));
         self
     }
@@ -296,19 +299,13 @@ impl<'a, S: 'static> SchemaDiffSelectionSteps<'a, S> {
     }
 
     /// `onToggleUnifiedObject('source')(object)`.
-    pub fn on_toggle_unified_source(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_toggle_unified_source(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_toggle_unified_source = Some(Rc::new(f));
         self
     }
 
     /// `onToggleUnifiedObject('target')(object)`.
-    pub fn on_toggle_unified_target(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_toggle_unified_target(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_toggle_unified_target = Some(Rc::new(f));
         self
     }
@@ -384,11 +381,13 @@ impl<'a, S: 'static> SchemaDiffSelectionSteps<'a, S> {
         }
         if let Some(on_change) = &self.on_source_database_change {
             let on_change = Rc::clone(on_change);
-            bar = bar.on_source_database_change(move |s: &mut S, database| on_change(s, Some(database)));
+            bar = bar
+                .on_source_database_change(move |s: &mut S, database| on_change(s, Some(database)));
         }
         if let Some(on_change) = &self.on_target_database_change {
             let on_change = Rc::clone(on_change);
-            bar = bar.on_target_database_change(move |s: &mut S, database| on_change(s, Some(database)));
+            bar = bar
+                .on_target_database_change(move |s: &mut S, database| on_change(s, Some(database)));
         }
         if let Some(on_change) = &self.on_source_schema_change {
             let on_change = Rc::clone(on_change);

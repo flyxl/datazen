@@ -14,11 +14,19 @@ interface DDLViewProps {
   dbSessionId: string;
   tableName: string;
   database: string;
+  relationSchema?: string | null;
   databaseType?: string;
   isView?: boolean;
 }
 
-export function DDLView({ dbSessionId, tableName, database, databaseType, isView }: DDLViewProps) {
+export function DDLView({
+  dbSessionId,
+  tableName,
+  database,
+  relationSchema,
+  databaseType,
+  isView,
+}: DDLViewProps) {
   const { t } = useI18n();
   const [ddl, setDdl] = useState('');
   const [loading, setLoading] = useState(false);
@@ -31,7 +39,7 @@ export function DDLView({ dbSessionId, tableName, database, databaseType, isView
     setError(null);
     setDdl('');
 
-    fetchRelationDdl(dbSessionId, tableName, database, databaseType, isView, undefined)
+    fetchRelationDdl(dbSessionId, tableName, database, databaseType, isView, relationSchema)
       .then((result) => {
         if (!cancelled) {
           if (!result) {
@@ -54,7 +62,7 @@ export function DDLView({ dbSessionId, tableName, database, databaseType, isView
     return () => {
       cancelled = true;
     };
-  }, [dbSessionId, tableName, database, databaseType, isView, t]);
+  }, [dbSessionId, tableName, database, databaseType, isView, relationSchema, t]);
 
   const handleCopy = useCallback(async () => {
     if (!ddl) return;

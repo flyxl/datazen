@@ -187,7 +187,9 @@ impl ToolbarShell {
             .fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .border_layout()
-            .scroll(rune::ScrollSpec { stick_bottom: false });
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            });
 
         if !self.leading.is_empty() {
             let mut lead = row()

@@ -68,8 +68,13 @@ pub struct NativePromptRequest {
 #[derive(Clone, Debug, PartialEq)]
 pub enum NativePromptChange {
     List,
-    Save { scenario: PromptScenario, system: String },
-    Reset { scenario: PromptScenario },
+    Save {
+        scenario: PromptScenario,
+        system: String,
+    },
+    Reset {
+        scenario: PromptScenario,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

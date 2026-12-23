@@ -39,7 +39,9 @@ fn read_ident(input: &str, start: usize) -> Option<(String, usize)> {
         byte if byte.is_ascii_alphabetic() || byte == b'_' => {
             let mut index = start + 1;
             while index < bytes.len()
-                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_' || bytes[index] == b'$')
+                && (bytes[index].is_ascii_alphanumeric()
+                    || bytes[index] == b'_'
+                    || bytes[index] == b'$')
             {
                 index += 1;
             }
@@ -58,13 +60,10 @@ pub fn infer_sql_relation_path(sql: &str) -> Vec<String> {
             index += 1;
             continue;
         }
-        let Some(keyword) = RELATION_KEYWORDS
-            .iter()
-            .find(|candidate| {
-                index + candidate.len() <= bytes.len()
-                    && sql[index..index + candidate.len()].eq_ignore_ascii_case(candidate)
-            })
-        else {
+        let Some(keyword) = RELATION_KEYWORDS.iter().find(|candidate| {
+            index + candidate.len() <= bytes.len()
+                && sql[index..index + candidate.len()].eq_ignore_ascii_case(candidate)
+        }) else {
             index += 1;
             continue;
         };
@@ -108,7 +107,10 @@ pub fn infer_sql_relation_path(sql: &str) -> Vec<String> {
             segments.push(unquote_ident(&segment));
             end = next;
         }
-        last = segments.into_iter().filter(|segment| !segment.is_empty()).collect();
+        last = segments
+            .into_iter()
+            .filter(|segment| !segment.is_empty())
+            .collect();
         index = end;
     }
     last
@@ -166,7 +168,10 @@ mod tests {
     use super::*;
 
     fn opts<'a>(databases: &'a [String], roots: &'a [String]) -> QueryContextResolveOpts<'a> {
-        QueryContextResolveOpts { databases, namespace_roots: roots }
+        QueryContextResolveOpts {
+            databases,
+            namespace_roots: roots,
+        }
     }
 
     #[test]
@@ -183,10 +188,7 @@ mod tests {
             infer_sql_relation_path("SELECT * FROM first JOIN second"),
             vec!["second"]
         );
-        assert_eq!(
-            infer_sql_relation_path("UPDATE t SET x = 1"),
-            vec!["t"]
-        );
+        assert_eq!(infer_sql_relation_path("UPDATE t SET x = 1"), vec!["t"]);
         assert_eq!(
             infer_sql_relation_path("INSERT INTO target VALUES (1)"),
             vec!["target"]
@@ -244,9 +246,18 @@ mod tests {
     fn unqualified_and_unknown_root_sql_yield_no_context() {
         let databases = vec!["hive".to_owned()];
         let roots = Vec::new();
-        assert_eq!(resolve_query_context_path("SELECT * FROM orders", &opts(&databases, &roots)), None);
-        assert_eq!(resolve_query_context_path("SELECT * FROM public.users", &opts(&databases, &roots)), None);
-        assert_eq!(resolve_query_context_path("", &opts(&databases, &roots)), None);
+        assert_eq!(
+            resolve_query_context_path("SELECT * FROM orders", &opts(&databases, &roots)),
+            None
+        );
+        assert_eq!(
+            resolve_query_context_path("SELECT * FROM public.users", &opts(&databases, &roots)),
+            None
+        );
+        assert_eq!(
+            resolve_query_context_path("", &opts(&databases, &roots)),
+            None
+        );
     }
 
     #[test]

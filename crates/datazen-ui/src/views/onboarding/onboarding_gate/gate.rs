@@ -21,17 +21,20 @@ pub fn should_show_onboarding(state: Option<&OnboardingState>) -> bool {
     !state.completed
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
+    use super::super::state::{completed_onboarding_state, ONBOARDING_VERSION};
     use super::*;
-    use super::super::state::{ONBOARDING_VERSION, completed_onboarding_state};
 
     // --- shouldShowOnboarding (onboardingGate.test.ts:8) ----------------------
 
     #[test]
     fn shows_the_journey_only_for_an_explicitly_unfinished_state() {
         // Fresh install: the backend's materialized `{ completed: false }`.
-        let fresh = OnboardingState { completed: false, version: ONBOARDING_VERSION };
+        let fresh = OnboardingState {
+            completed: false,
+            version: ONBOARDING_VERSION,
+        };
         assert!(should_show_onboarding(Some(&fresh)));
     }
 
@@ -55,7 +58,10 @@ pub mod tests {
     /// belongs to the backend, not this gate).
     #[test]
     fn a_completed_state_from_an_older_revision_still_hides_the_journey() {
-        let stale = OnboardingState { completed: true, version: ONBOARDING_VERSION - 1 };
+        let stale = OnboardingState {
+            completed: true,
+            version: ONBOARDING_VERSION - 1,
+        };
         assert!(!should_show_onboarding(Some(&stale)));
     }
 
@@ -64,9 +70,15 @@ pub mod tests {
     /// revision, including a not-yet-written (`version: 0`) one.
     #[test]
     fn an_unfinished_state_shows_the_journey_at_any_version() {
-        let next = OnboardingState { completed: false, version: ONBOARDING_VERSION + 1 };
+        let next = OnboardingState {
+            completed: false,
+            version: ONBOARDING_VERSION + 1,
+        };
         assert!(should_show_onboarding(Some(&next)));
-        let unversioned = OnboardingState { completed: false, version: 0 };
+        let unversioned = OnboardingState {
+            completed: false,
+            version: 0,
+        };
         assert!(should_show_onboarding(Some(&unversioned)));
     }
 }

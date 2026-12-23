@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use datazen_ui_api::native_data_sync::TablePair;
-use rune::{El, col, text};
+use rune::{col, text, El};
 
 use crate::{
     i18n::t,

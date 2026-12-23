@@ -72,6 +72,7 @@ pub(super) async fn explain_query_observed(
         None,
         stop,
         None,
+        None,
         note_execution,
         |output| {
             if output["kind"] != "commandResult" {
@@ -104,6 +105,7 @@ pub(super) async fn consume_query_command(
     editor_handle: Option<&SessionHandle>,
     stop: &std::sync::atomic::AtomicBool,
     read_only: Option<QueryReadOnlyObservation<'_>>,
+    published: Option<&mut Option<datazen_ui_api::NativePublishedQueryResults>>,
     note_execution: impl Fn(bool),
     consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
@@ -125,7 +127,11 @@ pub(super) async fn consume_query_command(
         if let Some(session_handle) = editor_handle.or(handle.as_ref()) {
             let session = runtime.get_session(&ctx, session_handle.clone()).await?;
             let token = runtime
-                .issue_submission_token(&ctx, IdempotentOperation::ExecuteInSession, Some(session_handle))
+                .issue_submission_token(
+                    &ctx,
+                    IdempotentOperation::ExecuteInSession,
+                    Some(session_handle),
+                )
                 .await?;
             if retain_writable && editor_handle.is_none() {
                 input["verifyResultWrite"] = true.into();
@@ -172,6 +178,7 @@ pub(super) async fn consume_query_command(
                 &receipt.execution_id,
                 stop,
                 read_only,
+                published,
                 note_execution,
                 consume,
             )
@@ -203,11 +210,18 @@ pub(super) async fn open_for_editor(
         ExecutionTarget::new(
             ConnectionId::new(target.connection_id.clone()),
             datazen::connection::domain::NamespaceTarget::new(
-                Some(target.database.clone()), None, None, Vec::new(),
+                Some(target.database.clone()),
+                None,
+                None,
+                Vec::new(),
             ),
         ),
-        OwnerRef::Editor { client_instance_id: ctx.client_instance_id.clone(), editor_session_id: editor },
-    ).await
+        OwnerRef::Editor {
+            client_instance_id: ctx.client_instance_id.clone(),
+            editor_session_id: editor,
+        },
+    )
+    .await
 }
 
 async fn open_for_result(
@@ -215,10 +229,15 @@ async fn open_for_result(
     target: ExecutionTarget,
 ) -> Result<SessionHandle, datazen::shared::error::ApiError> {
     let ctx = crate::host_request_context();
-    open_query_session(runtime, target, OwnerRef::ClientSession {
-        client_instance_id: ctx.client_instance_id.clone(),
-        purpose: "native-query-result".into(),
-    }).await
+    open_query_session(
+        runtime,
+        target,
+        OwnerRef::ClientSession {
+            client_instance_id: ctx.client_instance_id.clone(),
+            purpose: "native-query-result".into(),
+        },
+    )
+    .await
 }
 
 async fn open_query_session(
@@ -262,7 +281,16 @@ pub(super) async fn capture(
     note_execution: impl Fn(bool),
     consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
-    capture_observed(runtime, execution, stop, None, note_execution, consume).await
+    capture_observed(
+        runtime,
+        execution,
+        stop,
+        None,
+        None,
+        note_execution,
+        consume,
+    )
+    .await
 }
 
 async fn capture_observed(
@@ -270,6 +298,7 @@ async fn capture_observed(
     execution: &datazen::shared::id::ExecutionId,
     stop: &std::sync::atomic::AtomicBool,
     read_only: Option<QueryReadOnlyObservation<'_>>,
+    published: Option<&mut Option<datazen_ui_api::NativePublishedQueryResults>>,
     note_execution: impl Fn(bool),
     mut consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
@@ -321,11 +350,44 @@ async fn capture_observed(
             observer.backend.forget_query_read_only_receipt(execution);
         }
     }
+    if let Some(published) = published {
+        use datazen::execution::ResultCompleteness;
+        if !view.artifact_ids.is_empty() && view.result_completeness != ResultCompleteness::Pending
+        {
+            *published = Some(datazen_ui_api::NativePublishedQueryResults {
+                execution_id: view.execution_id.as_str().to_owned(),
+                artifact_ids: view
+                    .artifact_ids
+                    .iter()
+                    .map(|id| id.as_str().to_owned())
+                    .collect(),
+                truncated: view.result_completeness == ResultCompleteness::Truncated,
+            });
+        }
+    }
     if view.state != datazen::execution::ExecutionState::Succeeded {
-        return Err(match view.error_code {
+        if view.error_code == Some(datazen::execution::ExecutionErrorCode::Cancelled) {
+            return Err("the statement failed: Cancelled".into());
+        }
+        let classification = match view.error_code {
             Some(code) => format!("the statement failed: {code:?}"),
             None => "the statement failed".to_string(),
-        });
+        };
+        let diagnostic = read_execution_diagnostic(runtime, &ctx, &view.artifact_ids).await;
+        let Some(diagnostic) = diagnostic else {
+            return Err(classification);
+        };
+        let effect_outcome = match view.effect_outcome {
+            datazen::execution::domain::EffectOutcome::NotStarted => "notStarted",
+            datazen::execution::domain::EffectOutcome::Completed => "completed",
+            datazen::execution::domain::EffectOutcome::RolledBack => "rolledBack",
+            datazen::execution::domain::EffectOutcome::PartiallyApplied => "partiallyApplied",
+            datazen::execution::domain::EffectOutcome::Unknown => "unknown",
+        };
+        return Err(format!(
+            "{classification}\n\n[DataZen safe diagnostic]\nfailed: {diagnostic}; effect: {}",
+            effect_outcome
+        ));
     }
     let mut retained = None;
     for artifact in &view.artifact_ids {
@@ -374,6 +436,49 @@ async fn capture_observed(
         }
     }
     Ok(retained)
+}
+
+async fn read_execution_diagnostic(
+    runtime: &RuntimeConnectionUseCases,
+    ctx: &datazen::shared::context::RequestContext,
+    artifact_ids: &[datazen::shared::id::ArtifactId],
+) -> Option<String> {
+    for artifact in artifact_ids.iter().rev().take(4) {
+        let Ok(first) = runtime
+            .read_artifact_chunk(ctx, artifact.clone(), Counter::ZERO)
+            .await
+        else {
+            continue;
+        };
+        let Some(last_index) = first.published_chunk_count.get().checked_sub(1) else {
+            continue;
+        };
+        let last = if last_index == 0 {
+            first
+        } else {
+            let Ok(last) = runtime
+                .read_artifact_chunk(ctx, artifact.clone(), Counter::new(last_index))
+                .await
+            else {
+                continue;
+            };
+            last
+        };
+        let Some(output) = last.output else {
+            continue;
+        };
+        if output["kind"] != "executionError" {
+            continue;
+        }
+        let Some(message) = output["message"].as_str() else {
+            continue;
+        };
+        let safe = datazen_infra::redaction::safe_message(message);
+        if !safe.trim().is_empty() {
+            return Some(safe);
+        }
+    }
+    None
 }
 
 pub(super) struct PublishedQueryArtifact {

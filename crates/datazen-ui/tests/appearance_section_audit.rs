@@ -7,12 +7,12 @@
 //! Tester-written: every expectation below is re-derived from the React
 //! files.
 
-use rune::{col, Env, El, Runtime};
+use rune::{col, El, Env, Runtime};
 
 use datazen_ui::views::appearance_section::{
-    collect_theme_options, encode_wapp_theme_pack_id, parse_wapp_theme_pack_id, resolve_pack_choice,
-    AppearanceSection, AppearanceWappTheme, AppearanceWappVm, PackChoice, ThemeMode,
-    ThemePreference, BUILTIN_PACK_VALUE,
+    collect_theme_options, encode_wapp_theme_pack_id, parse_wapp_theme_pack_id,
+    resolve_pack_choice, AppearanceSection, AppearanceWappTheme, AppearanceWappVm, PackChoice,
+    ThemeMode, ThemePreference, BUILTIN_PACK_VALUE,
 };
 
 fn wapp(id: &str, enabled: bool, themes: &[(&str, &str)]) -> AppearanceWappVm {
@@ -24,6 +24,7 @@ fn wapp(id: &str, enabled: bool, themes: &[(&str, &str)]) -> AppearanceWappVm {
             .map(|(id, name)| AppearanceWappTheme {
                 id: id.to_string(),
                 name: name.to_string(),
+                modes: vec!["light".into(), "dark".into()],
             })
             .collect(),
     }
@@ -81,14 +82,24 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             }
             s.pack_writes.push(choice);
         })
-        .listbox(|s: &AuditState| s.open, |s: &mut AuditState, open| s.open = open)
+        .listbox(
+            |s: &AuditState| s.open,
+            |s: &mut AuditState, open| s.open = open,
+        )
         .build(s, s.dark, &mut layer);
     col().max_w(640.0).h_full().child(section).children(layer)
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    let mut rt =
-        Runtime::new(scene, view, (960.0, 640.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        (960.0, 640.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -150,7 +161,10 @@ fn pack_ids_encode_and_parse_strictly() {
     assert_eq!(parse_wapp_theme_pack_id(Some("wapp:wapp:")), None);
     // A colon inside the wapp id is fine (the FIRST separator splits).
     let nested = encode_wapp_theme_pack_id("a:b", "t");
-    assert_eq!(parse_wapp_theme_pack_id(Some(&nested)), Some(("a".to_owned(), "b:t".to_owned())));
+    assert_eq!(
+        parse_wapp_theme_pack_id(Some(&nested)),
+        Some(("a".to_owned(), "b:t".to_owned()))
+    );
 }
 
 // ---- collectThemeOptions ----------------------------------------------------
@@ -165,21 +179,33 @@ fn only_enabled_wapps_contribute_options() {
     let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
     assert_eq!(labels, vec!["Midnight Blue", "Solar"]);
     // The pack ids are encoded.
-    assert_eq!(options[0].pack_id, encode_wapp_theme_pack_id("acme.bill-audit", "midnight-blue"));
-    assert!(!labels.contains(&"Ghost"), "a disabled wapp's themes are hidden");
+    assert_eq!(
+        options[0].pack_id,
+        encode_wapp_theme_pack_id("acme.bill-audit", "midnight-blue")
+    );
+    assert!(
+        !labels.contains(&"Ghost"),
+        "a disabled wapp's themes are hidden"
+    );
 }
 
 // ---- the no-op guard (resolve_pack_choice) -----------------------------------
 
 #[test]
 fn the_pack_guard_collapses_the_sentinel_and_rejects_no_ops() {
-    let builtin = ThemePreference { mode: ThemeMode::Dark, pack_id: None };
+    let builtin = ThemePreference {
+        mode: ThemeMode::Dark,
+        pack_id: None,
+    };
     // Builtin while builtin: nothing to apply.
     assert_eq!(resolve_pack_choice(BUILTIN_PACK_VALUE, &builtin), None);
     // The sentinel with a pack active: back to builtin.
     assert_eq!(resolve_pack_choice(BUILTIN_PACK_VALUE, &builtin), None);
     let solar = encode_wapp_theme_pack_id("acme.bill-audit", "solar");
-    let with_pack = ThemePreference { mode: ThemeMode::Dark, pack_id: Some(solar.clone()) };
+    let with_pack = ThemePreference {
+        mode: ThemeMode::Dark,
+        pack_id: Some(solar.clone()),
+    };
     assert_eq!(
         resolve_pack_choice(BUILTIN_PACK_VALUE, &with_pack),
         Some(PackChoice::Builtin)
@@ -210,8 +236,14 @@ fn mount_shows_both_selects_with_the_builtin_default() {
     assert!(has(&rt, "appearance-color-scheme-select-trigger"));
     assert!(has(&rt, "appearance-theme-select-trigger"));
     // Dark is the default mode: its label shows on the trigger.
-    assert!(option_text(&rt, "深色"), "the scheme trigger shows 深色 (theme.dark)");
-    assert!(option_text(&rt, "内置默认"), "the pack trigger shows the builtin default");
+    assert!(
+        option_text(&rt, "深色"),
+        "the scheme trigger shows 深色 (theme.dark)"
+    );
+    assert!(
+        option_text(&rt, "内置默认"),
+        "the pack trigger shows the builtin default"
+    );
 }
 
 #[test]
@@ -223,17 +255,25 @@ fn appearance_trigger_matches_field_size_inset_and_theme_tokens_without_a_fake_p
         let mut scene = AuditState::scene();
         scene.pack_adapter_enabled = false;
         scene.dark = dark;
-        scene.theme.mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+        scene.theme.mode = if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
         let rt = rt(scene);
         let elements = rt.elements();
-        let find = |key: &str| elements.iter()
-            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-            .unwrap_or_else(|| panic!("missing {key}"));
+        let find = |key: &str| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                .unwrap_or_else(|| panic!("missing {key}"))
+        };
         let scheme = find("appearance-color-scheme-select-trigger");
         let status = find("appearance-builtin-theme-status");
-        let label = elements.iter().find(|e| {
-            e.path.starts_with(&format!("{}/", scheme.path)) && e.text.is_some()
-        }).unwrap();
+        let label = elements
+            .iter()
+            .find(|e| e.path.starts_with(&format!("{}/", scheme.path)) && e.text.is_some())
+            .unwrap();
         assert_eq!(scheme.rect[3], 36.0);
         assert_eq!(scheme.radius, 9.0);
         assert_eq!(scheme.fill.hex(), inset);
@@ -259,20 +299,40 @@ fn scheme_popup_uses_the_original_surface_alt_without_repainting_other_selects()
     const PACK_POPUP: &str = "appearance-theme-select-content";
 
     for (dark, mode, option, inset, open_field, popup, page) in [
-        (false, ThemeMode::Light, "option0", "#ffffffff", "#e8eef6ff", "#f1f5f9ff", "#f6f8fbff"),
-        (true, ThemeMode::Dark, "option1", "#0a0d14ff", "#161b28ff", "#0e121bff", "#0b0e14ff"),
+        (
+            false,
+            ThemeMode::Light,
+            "option0",
+            "#ffffffff",
+            "#e8eef6ff",
+            "#f1f5f9ff",
+            "#f6f8fbff",
+        ),
+        (
+            true,
+            ThemeMode::Dark,
+            "option1",
+            "#0a0d14ff",
+            "#161b28ff",
+            "#0e121bff",
+            "#0b0e14ff",
+        ),
     ] {
         let mut scene = AuditState::scene();
         scene.dark = dark;
         scene.theme.mode = mode;
         let mut rt = rt(scene);
         let bounds = |rt: &Runtime<AuditState>, key: &str| {
-            rt.elements().into_iter()
+            rt.elements()
+                .into_iter()
                 .find(|e| !e.exiting && e.key.as_deref() == Some(key))
                 .unwrap_or_else(|| panic!("missing {key}"))
         };
         let escape = |rt: &mut Runtime<AuditState>| {
-            rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+            rt.key(KeyEvent {
+                key: Key::Escape,
+                mods: Mods::default(),
+            });
             settle(rt);
         };
         let closed_rect = bounds(&rt, SCHEME).rect;
@@ -318,10 +378,17 @@ fn keyboard_opens_the_appearance_field_commits_one_mode_and_returns_focus() {
         scene.theme.mode = ThemeMode::Light;
         let mut rt = rt(scene);
         const TRIGGER: &str = "appearance-color-scheme-select-trigger";
-        let focused = |rt: &Runtime<AuditState>| rt.elements().into_iter()
-            .find(|e| e.focused && !e.exiting).and_then(|e| e.key);
+        let focused = |rt: &Runtime<AuditState>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.focused && !e.exiting)
+                .and_then(|e| e.key)
+        };
         let key = |rt: &mut Runtime<AuditState>, key| {
-            rt.key(KeyEvent { key, mods: Mods::default() });
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
             settle(rt);
         };
 
@@ -334,7 +401,7 @@ fn keyboard_opens_the_appearance_field_commits_one_mode_and_returns_focus() {
         assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
         key(&mut rt, Key::Enter);
         assert_eq!(rt.state.open, Some(0));
-        assert!(has(&rt, "listbox"));
+        assert!(has(&rt, "appearance-color-scheme-select-content"));
         assert_eq!(focused(&rt).as_deref(), Some("option0"));
         assert!(rt.state.mode_writes.is_empty());
         key(&mut rt, Key::Down);
@@ -365,22 +432,31 @@ fn mounted_appearance_title_hint_uses_original_muted_ink_only() {
         scene.pack_adapter_enabled = false;
         let rt = rt(scene);
         let nodes = rt.elements();
-        let mark = nodes.iter().find(|e| !e.exiting
-            && e.key.as_deref() == Some("appearance-section-title-hint-mark"))
+        let mark = nodes
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("appearance-section-title-hint-mark"))
             .expect("live Appearance heading help mark");
         let ink_under = |root: &str, value: &str| {
-            nodes.iter().find(|e| !e.exiting && e.path.starts_with(root)
-                && e.text.as_deref() == Some(value))
+            nodes
+                .iter()
+                .find(|e| {
+                    !e.exiting && e.path.starts_with(root) && e.text.as_deref() == Some(value)
+                })
                 .and_then(|e| e.text_color)
-                .expect("rendered foreground").hex()
+                .expect("rendered foreground")
+                .hex()
         };
         assert_eq!([mark.rect[2], mark.rect[3]], [16.0, 16.0]);
         assert_eq!(ink_under(&(mark.path.clone() + "/"), "?"), muted);
-        let scheme = nodes.iter().find(|e| !e.exiting
-            && e.key.as_deref() == Some("appearance-section-scheme-row-label"))
+        let scheme = nodes
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("appearance-section-scheme-row-label"))
             .expect("live scheme setting label");
         let scheme_label = datazen_ui::i18n::t("settings.colorScheme");
-        assert_eq!(ink_under(&(scheme.path.clone() + "/"), scheme_label), secondary);
+        assert_eq!(
+            ink_under(&(scheme.path.clone() + "/"), scheme_label),
+            secondary
+        );
         assert!(rt.state.mode_writes.is_empty() && rt.state.pack_writes.is_empty());
     }
 }
@@ -390,9 +466,12 @@ fn reserved_appearance_help_is_real_and_keeps_the_settings_row_stable() {
     let mut scene = AuditState::scene();
     scene.pack_adapter_enabled = false;
     let mut rt = rt(scene);
-    let bounds = |rt: &Runtime<AuditState>, key: &str| rt.elements().into_iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("missing {key}"));
+    let bounds = |rt: &Runtime<AuditState>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+    };
     let title = bounds(&rt, "appearance-section-more-label");
     let mark = bounds(&rt, "appearance-section-more-mark");
     let pack = bounds(&rt, "appearance-builtin-theme-status");
@@ -410,10 +489,18 @@ fn reserved_appearance_help_is_real_and_keeps_the_settings_row_stable() {
     for _ in 0..90 {
         rt.frame(1.0 / 60.0);
     }
-    let (tip, tip_rect) = rt.help_tooltip().expect("hover shows the real Rune tooltip");
+    let (tip, tip_rect) = rt
+        .help_tooltip()
+        .expect("hover shows the real Rune tooltip");
     assert_eq!(tip, hint);
-    assert!(tip_rect[1] + tip_rect[3] < mark.rect[1], "help opens above the reserved row");
-    assert_eq!(bounds(&rt, "appearance-builtin-theme-status").rect, pack.rect);
+    assert!(
+        tip_rect[1] + tip_rect[3] < mark.rect[1],
+        "help opens above the reserved row"
+    );
+    assert_eq!(
+        bounds(&rt, "appearance-builtin-theme-status").rect,
+        pack.rect
+    );
     assert!(rt.state.mode_writes.is_empty());
     assert!(rt.state.pack_writes.is_empty());
 
@@ -475,12 +562,17 @@ fn unsupported_pack_is_not_misrepresented_as_the_builtin_palette() {
 #[test]
 fn the_theme_list_holds_enabled_wapps_themes_only() {
     let mut scene = AuditState::scene();
-    scene.wapps.push(wapp("acme.disabled-themes", false, &[("ghost", "Ghost")]));
+    scene
+        .wapps
+        .push(wapp("acme.disabled-themes", false, &[("ghost", "Ghost")]));
     let mut rt = rt(scene);
     press(&mut rt, "appearance-theme-select-trigger");
     assert!(option_text(&rt, "Midnight Blue"));
     assert!(option_text(&rt, "Solar"));
-    assert!(!option_text(&rt, "Ghost"), "disabled wapp themes are hidden");
+    assert!(
+        !option_text(&rt, "Ghost"),
+        "disabled wapp themes are hidden"
+    );
 }
 
 /// React test 4: applying a plugin theme persists the encoded pack id.
@@ -493,7 +585,10 @@ fn picking_a_theme_writes_the_encoded_pack_id() {
     assert_eq!(state.pack_writes.len(), 1);
     match &state.pack_writes[0] {
         PackChoice::Pack(id) => {
-            assert_eq!(id, &encode_wapp_theme_pack_id("acme.bill-audit", "midnight-blue"))
+            assert_eq!(
+                id,
+                &encode_wapp_theme_pack_id("acme.bill-audit", "midnight-blue")
+            )
         }
         other => panic!("a pack pick, not {other:?}"),
     }
@@ -522,7 +617,10 @@ fn picking_the_active_theme_is_a_no_op() {
     let mut rt = rt(scene);
     press(&mut rt, "appearance-theme-select-trigger");
     press(&mut rt, "option2"); // Solar
-    assert!(rt.state.pack_writes.is_empty(), "the guard rejected the no-op");
+    assert!(
+        rt.state.pack_writes.is_empty(),
+        "the guard rejected the no-op"
+    );
 }
 
 /// React test 7: the color scheme choice persists the new mode (pack

@@ -88,7 +88,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec};
+use rune::{col, row, text, El, ScrollSpec, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -198,7 +198,9 @@ fn js_number_of_text(s: &str) -> f64 {
         .or_else(|| trimmed.strip_prefix("+0X"));
     if let Some(hex) = hex {
         if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return u64::from_str_radix(hex, 16).map(|v| v as f64).unwrap_or(f64::NAN);
+            return u64::from_str_radix(hex, 16)
+                .map(|v| v as f64)
+                .unwrap_or(f64::NAN);
         }
         return f64::NAN;
     }
@@ -277,7 +279,7 @@ pub struct DataSyncJobStatusPanelVm {
 pub struct DataSyncJobStatusPanel<S: 'static> {
     vm: DataSyncJobStatusPanelVm,
     on_verify_recovery: Option<Rc<dyn Fn(&mut S, DataSyncJobDetailsVm)>>,
-    on_cancel_job: Option<Rc<dyn Fn(&mut S, String)>>,
+    on_cancel_job: Option<Rc<dyn Fn(&mut S, String, &mut Tx)>>,
 }
 
 impl<S: 'static> DataSyncJobStatusPanel<S> {
@@ -301,7 +303,14 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     }
 
     /// React `onCancelJob(jobId)`.
-    pub fn on_cancel_job(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
+    pub fn on_cancel_job(self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.on_cancel_job_tx(move |state, id, _| f(state, id))
+    }
+
+    pub(crate) fn on_cancel_job_tx(
+        mut self,
+        f: impl Fn(&mut S, String, &mut Tx) + 'static,
+    ) -> Self {
         self.on_cancel_job = Some(Rc::new(f));
         self
     }
@@ -345,9 +354,12 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
             .key("data-sync-job-history")
             .w_full()
             .max_h(96.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .px(24.0)
-            .py(8.0)
+            .pt(8.0)
+            .pb(9.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
         for details in self.vm.durable_jobs.iter().take(5) {
             history = history.child(self.job_row(k, details));
@@ -370,13 +382,13 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
             .child(
                 text(details.job.kind.clone())
                     .key(format!("{base}-kind"))
-                    .font(k.ty.text_xsmall)
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
                     .color(k.c.text_muted),
             )
             .child(
                 text(durable_job_state_label(details))
                     .key(format!("{base}-state"))
-                    .font(k.ty.text_xsmall)
+                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
                     .color(k.c.text_muted),
             )
             .child(
@@ -386,7 +398,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                     js_number_to_string(committed_result(details))
                 ))
                 .key(format!("{base}-committed"))
-                .font(k.ty.text_xsmall)
+                .font(TextStyle::new(12.0, 400.0).lh(16.0))
                 .color(k.c.text_muted),
             );
         if let Some(button) = self.verify_recovery_button(k, details) {
@@ -435,10 +447,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// local cancel), with the label swapping to
     /// `migrationJob.cancellingJob`.
     fn cancel_button(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> Option<El> {
-        if !matches!(
-            details.job.state,
-            JobState::Queued | JobState::Running
-        ) {
+        if !matches!(details.job.state, JobState::Queued | JobState::Running) {
             return None;
         }
         let cancelling = details.job.cancel_requested
@@ -456,7 +465,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
             if let Some(on_cancel) = &self.on_cancel_job {
                 let job_id = details.job.job_id.clone();
                 let on_cancel = on_cancel.clone();
-                button = button.on_press(move |s: &mut S| on_cancel(s, job_id.clone()));
+                button = button.on_press_tx(move |s: &mut S, tx| on_cancel(s, job_id.clone(), tx));
             }
         }
         Some(

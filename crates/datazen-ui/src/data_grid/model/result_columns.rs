@@ -1,27 +1,44 @@
 use super::DataGrid;
 
 impl DataGrid {
-    pub(crate) fn load_catalog_view_page(&mut self, read: &datazen_ui_api::NativeTablePage) {
+    pub(crate) fn load_table_page_with_column_sizing(
+        &mut self,
+        read: &datazen_ui_api::NativeTablePage,
+    ) {
         use crate::hooks::use_column_resize::{
             compute_initial_column_widths, ColumnWidthInput, SAMPLE_ROWS,
         };
 
         let previous = (self.table_label() == read.page.table
-            && self.columns == read.page.columns && self.column_types == read.column_types)
+            && self.columns == read.page.columns
+            && self.column_types == read.column_types)
             .then(|| self.column_widths());
         self.load_native_table_page(read);
         if let Some(widths) = previous {
             self.set_column_widths(widths);
             return;
         }
-        let columns = self.columns.iter().enumerate()
+        let columns = self
+            .columns
+            .iter()
+            .enumerate()
             .map(|(index, name)| ColumnWidthInput::new(name, self.column_type(index as u32)))
             .collect::<Vec<_>>();
-        let samples = self.source.iter().flatten().take(SAMPLE_ROWS)
-            .map(|row| row.iter().map(|cell| serde_json::Value::String(cell.clone())).collect())
+        let samples = self
+            .source
+            .iter()
+            .flatten()
+            .take(SAMPLE_ROWS)
+            .map(|row| {
+                row.iter()
+                    .map(|cell| serde_json::Value::String(cell.clone()))
+                    .collect()
+            })
             .collect::<Vec<_>>();
         let widths = compute_initial_column_widths(&columns, &samples)
-            .into_iter().map(|width| width.round() as u32).collect();
+            .into_iter()
+            .map(|width| width.round() as u32)
+            .collect();
         self.set_column_widths(widths);
     }
 

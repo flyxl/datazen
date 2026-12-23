@@ -45,12 +45,33 @@ pub enum SqlCompletionKind {
 }
 
 /// The keywords whose tail is a table position.
-const TABLE_KWS: &[&str] = &["from", "join", "into", "update", "table", "using", "truncate"];
+const TABLE_KWS: &[&str] = &[
+    "from", "join", "into", "update", "table", "using", "truncate",
+];
 
 /// The keywords whose tail is a column position.
 const COLUMN_KWS: &[&str] = &[
-    "select", "where", "having", "set", "on", "and", "or", "not", "between", "like", "ilike",
-    "in", "when", "returning", "group", "order", "by", "distinct", "values", "limit", "offset",
+    "select",
+    "where",
+    "having",
+    "set",
+    "on",
+    "and",
+    "or",
+    "not",
+    "between",
+    "like",
+    "ilike",
+    "in",
+    "when",
+    "returning",
+    "group",
+    "order",
+    "by",
+    "distinct",
+    "values",
+    "limit",
+    "offset",
 ];
 
 fn is_tracked_keyword(word: &str) -> bool {

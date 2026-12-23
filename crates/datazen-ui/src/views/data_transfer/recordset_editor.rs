@@ -444,11 +444,7 @@ impl RecordsetHost {
     /// inputs (which re-render from `table.recordset` after every
     /// commit). The tuple buffers are re-sized to the primary keys, so a
     /// table whose keys change cannot leave a stale buffer behind.
-    pub fn resync(
-        &mut self,
-        recordset: &Option<TransferRecordset>,
-        primary_keys: &[String],
-    ) {
+    pub fn resync(&mut self, recordset: &Option<TransferRecordset>, primary_keys: &[String]) {
         let bound_value = |name: BoundName| {
             recordset
                 .as_ref()
@@ -541,10 +537,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
 
     /// React `onChange`: receives the next recordset, or `None` when
     /// the enable toggle switches the recordset off.
-    pub fn on_change(
-        mut self,
-        f: impl Fn(&mut S, Option<TransferRecordset>) + 'static,
-    ) -> Self {
+    pub fn on_change(mut self, f: impl Fn(&mut S, Option<TransferRecordset>) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
         self
     }

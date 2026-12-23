@@ -235,7 +235,10 @@ pub fn is_column_editable(server: &ServerEditability, column_name: &str) -> bool
     if !server.writable {
         return false;
     }
-    server.editable_columns.iter().any(|column| column.column == column_name)
+    server
+        .editable_columns
+        .iter()
+        .any(|column| column.column == column_name)
 }
 
 #[cfg(test)]
@@ -245,11 +248,19 @@ mod tests {
     use super::*;
 
     fn identity(name: &str) -> IdentityColumn {
-        IdentityColumn { column: name.to_owned(), source_column: name.to_owned() }
+        IdentityColumn {
+            column: name.to_owned(),
+            source_column: name.to_owned(),
+        }
     }
 
     fn columns(names: &[&str]) -> Vec<GridColumn> {
-        names.iter().map(|name| GridColumn { name: (*name).to_owned() }).collect()
+        names
+            .iter()
+            .map(|name| GridColumn {
+                name: (*name).to_owned(),
+            })
+            .collect()
     }
 
     fn server(writable: bool, identities: &[&str], editable: &[&str]) -> ServerEditability {
@@ -264,11 +275,20 @@ mod tests {
 
     #[test]
     fn reasons_and_message_keys_are_pinned() {
-        assert_eq!(GridReadOnlyReason::SessionReadOnly.as_str(), "sessionReadOnly");
+        assert_eq!(
+            GridReadOnlyReason::SessionReadOnly.as_str(),
+            "sessionReadOnly"
+        );
         assert_eq!(GridReadOnlyReason::KeyValueNull.as_str(), "keyValueNull");
-        assert_eq!(GridReadOnlyReason::DuplicateIdentity.as_str(), "duplicateIdentity");
+        assert_eq!(
+            GridReadOnlyReason::DuplicateIdentity.as_str(),
+            "duplicateIdentity"
+        );
         assert_eq!(GridReadOnlyReason::RowNotFound.as_str(), "rowNotFound");
-        assert_eq!(grid_read_only_message_key(GridReadOnlyReason::KeyValueNull), "query.gridReadOnly.keyValueNull");
+        assert_eq!(
+            grid_read_only_message_key(GridReadOnlyReason::KeyValueNull),
+            "query.gridReadOnly.keyValueNull"
+        );
         assert!(!RESULT_ORIGIN_WRITE_BACK_ENABLED);
     }
 
@@ -276,35 +296,63 @@ mod tests {
     fn out_of_range_and_missing_identity_column_are_row_not_found() {
         let cols = columns(&["id", "name"]);
         let rows = vec![vec![Some(json!(1)), Some(json!("a"))]];
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, -1), Some(GridReadOnlyReason::RowNotFound));
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, 1), Some(GridReadOnlyReason::RowNotFound));
-        assert_eq!(resolve_row_addressability(&[identity("missing")], &rows, &cols, 0), Some(GridReadOnlyReason::RowNotFound));
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, -1),
+            Some(GridReadOnlyReason::RowNotFound)
+        );
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, 1),
+            Some(GridReadOnlyReason::RowNotFound)
+        );
+        assert_eq!(
+            resolve_row_addressability(&[identity("missing")], &rows, &cols, 0),
+            Some(GridReadOnlyReason::RowNotFound)
+        );
     }
 
     #[test]
     fn no_known_identity_columns_is_not_a_refusal() {
         let rows = vec![vec![Some(json!(1))]];
-        assert_eq!(resolve_row_addressability(&[], &rows, &columns(&["id"]), 0), None);
+        assert_eq!(
+            resolve_row_addressability(&[], &rows, &columns(&["id"]), 0),
+            None
+        );
     }
 
     #[test]
     fn null_key_values_are_unaddressable() {
         let cols = columns(&["id"]);
-        let rows = vec![
-            vec![Some(Value::Null)],
-            vec![None],
-        ];
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, 0), Some(GridReadOnlyReason::KeyValueNull));
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, 1), Some(GridReadOnlyReason::KeyValueNull));
+        let rows = vec![vec![Some(Value::Null)], vec![None]];
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, 0),
+            Some(GridReadOnlyReason::KeyValueNull)
+        );
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, 1),
+            Some(GridReadOnlyReason::KeyValueNull)
+        );
     }
 
     #[test]
     fn duplicate_identity_refuses_both_rows() {
         let cols = columns(&["id"]);
-        let rows = vec![vec![Some(json!(1))], vec![Some(json!(1))], vec![Some(json!(2))]];
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, 0), Some(GridReadOnlyReason::DuplicateIdentity));
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, 1), Some(GridReadOnlyReason::DuplicateIdentity));
-        assert_eq!(resolve_row_addressability(&[identity("id")], &rows, &cols, 2), None);
+        let rows = vec![
+            vec![Some(json!(1))],
+            vec![Some(json!(1))],
+            vec![Some(json!(2))],
+        ];
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, 0),
+            Some(GridReadOnlyReason::DuplicateIdentity)
+        );
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, 1),
+            Some(GridReadOnlyReason::DuplicateIdentity)
+        );
+        assert_eq!(
+            resolve_row_addressability(&[identity("id")], &rows, &cols, 2),
+            None
+        );
     }
 
     #[test]
@@ -320,7 +368,10 @@ mod tests {
             vec![Some(json!(1)), Some(json!("x"))],
             vec![Some(json!(1)), Some(json!("x"))],
         ];
-        assert_eq!(resolve_row_addressability(&keys, &rows, &cols, 0), Some(GridReadOnlyReason::DuplicateIdentity));
+        assert_eq!(
+            resolve_row_addressability(&keys, &rows, &cols, 0),
+            Some(GridReadOnlyReason::DuplicateIdentity)
+        );
     }
 
     #[test]
@@ -329,11 +380,21 @@ mod tests {
         refused.reason = Some(GridReadOnlyReason::View);
         let rows = vec![vec![Some(json!(1))]];
         let verdict = resolve_grid_editability(&refused, &rows, &columns(&["id"]), 0);
-        assert_eq!(verdict, GridEditability::ReadOnly { reason: GridReadOnlyReason::View });
+        assert_eq!(
+            verdict,
+            GridEditability::ReadOnly {
+                reason: GridReadOnlyReason::View
+            }
+        );
 
         refused.reason = None;
         let verdict = resolve_grid_editability(&refused, &rows, &columns(&["id"]), 0);
-        assert_eq!(verdict, GridEditability::ReadOnly { reason: GridReadOnlyReason::UnknownOrigin });
+        assert_eq!(
+            verdict,
+            GridEditability::ReadOnly {
+                reason: GridReadOnlyReason::UnknownOrigin
+            }
+        );
     }
 
     #[test]
@@ -341,15 +402,23 @@ mod tests {
         let writable = server(true, &["id"], &["name"]);
         let rows = vec![vec![Some(Value::Null), Some(json!("a"))]];
         let verdict = resolve_grid_editability(&writable, &rows, &columns(&["id", "name"]), 0);
-        assert_eq!(verdict, GridEditability::ReadOnly { reason: GridReadOnlyReason::KeyValueNull });
+        assert_eq!(
+            verdict,
+            GridEditability::ReadOnly {
+                reason: GridReadOnlyReason::KeyValueNull
+            }
+        );
 
         let rows = vec![vec![Some(json!(1)), Some(json!("a"))]];
         let verdict = resolve_grid_editability(&writable, &rows, &columns(&["id", "name"]), 0);
-        assert_eq!(verdict, GridEditability::Writable {
-            identity_columns: vec![identity("id")],
-            editable_columns: vec![identity("name")],
-            table: None,
-        });
+        assert_eq!(
+            verdict,
+            GridEditability::Writable {
+                identity_columns: vec![identity("id")],
+                editable_columns: vec![identity("name")],
+                table: None,
+            }
+        );
     }
 
     #[test]
@@ -358,11 +427,17 @@ mod tests {
         read_only_conn.reason = Some(GridReadOnlyReason::SessionReadOnly);
         assert!(!resolve_result_write_back(true, &read_only_conn));
         assert!(!resolve_result_write_back(false, &read_only_conn));
-        assert!(!origin_channel_writable(&read_only_conn), "the origin channel is closed");
+        assert!(
+            !origin_channel_writable(&read_only_conn),
+            "the origin channel is closed"
+        );
 
         let writable = server(true, &[], &[]);
         assert!(resolve_result_write_back(true, &writable));
-        assert!(!resolve_result_write_back(false, &writable), "legacy false cannot be granted while the channel is closed");
+        assert!(
+            !resolve_result_write_back(false, &writable),
+            "legacy false cannot be granted while the channel is closed"
+        );
     }
 
     #[test]
@@ -371,11 +446,21 @@ mod tests {
         refused.reason = Some(GridReadOnlyReason::View);
         let rows = vec![vec![Some(Value::Null)]];
         let verdict = resolve_result_editability(false, &refused, &rows, &columns(&["id"]), 0);
-        assert_eq!(verdict, GridEditability::ReadOnly { reason: GridReadOnlyReason::View });
+        assert_eq!(
+            verdict,
+            GridEditability::ReadOnly {
+                reason: GridReadOnlyReason::View
+            }
+        );
 
         let writable = server(true, &["id"], &["name"]);
         let verdict = resolve_result_editability(true, &writable, &rows, &columns(&["id"]), 0);
-        assert_eq!(verdict, GridEditability::ReadOnly { reason: GridReadOnlyReason::KeyValueNull });
+        assert_eq!(
+            verdict,
+            GridEditability::ReadOnly {
+                reason: GridReadOnlyReason::KeyValueNull
+            }
+        );
 
         let rows = vec![vec![Some(json!(7))]];
         let verdict = resolve_result_editability(true, &writable, &rows, &columns(&["id"]), 0);

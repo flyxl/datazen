@@ -503,6 +503,28 @@ describe('schemaStore.setCurrentDatabase', () => {
     useSchemaStore.getState().setCurrentDatabase('ghost_db', 'test-conn');
     expect(schemaSnapshot(useSchemaStore, 'test-conn').currentDatabase).toBe('channeling_dock_db');
   });
+
+  it('removes a dropped database and selects the fallback before catalog refresh', () => {
+    seedSchema(useSchemaStore, 'test-conn', {
+      databases: ['removed_db', 'postgres'],
+      currentDatabase: 'removed_db',
+      tables: [{ name: 'stale', tableType: 'table', schema: 'public', rowCount: null }],
+      tableCatalogs: { removed_db: [] },
+      selectedId: 'db:removed_db',
+      schemaEpoch: 4,
+    });
+
+    useSchemaStore.getState().removeDatabase('removed_db', 'test-conn', 'postgres');
+
+    expect(schemaSnapshot(useSchemaStore, 'test-conn')).toMatchObject({
+      databases: ['postgres'],
+      currentDatabase: 'postgres',
+      tables: [],
+      tableCatalogs: {},
+      selectedId: 'db:postgres',
+      schemaEpoch: 5,
+    });
+  });
 });
 
 describe('schemaStore.ensureDatabaseColumns', () => {

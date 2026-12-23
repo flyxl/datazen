@@ -8,21 +8,29 @@ use super::model::{
 /// React `handleClosePanel`: remove one id.
 #[allow(dead_code)] // pure rule; remove with the host wiring.
 pub fn close_panel(panel_id: &str) -> PanelEffect {
-    PanelEffect::Close { panel_ids: vec![panel_id.to_owned()] }
+    PanelEffect::Close {
+        panel_ids: vec![panel_id.to_owned()],
+    }
 }
 
 /// React `closeOtherPanels`: keep exactly `keep_id`.
 #[allow(dead_code)] // pure rule; remove with the host wiring.
 pub fn close_other_panels(panels: &[PanelVm], keep_id: &str) -> PanelEffect {
     PanelEffect::Close {
-        panel_ids: panels.iter().filter(|panel| panel.id != keep_id).map(|panel| panel.id.clone()).collect(),
+        panel_ids: panels
+            .iter()
+            .filter(|panel| panel.id != keep_id)
+            .map(|panel| panel.id.clone())
+            .collect(),
     }
 }
 
 /// React `closeAllPanels`: remove every id.
 #[allow(dead_code)] // pure rule; remove with the host wiring.
 pub fn close_all_panels(panels: &[PanelVm]) -> PanelEffect {
-    PanelEffect::Close { panel_ids: panels.iter().map(|panel| panel.id.clone()).collect() }
+    PanelEffect::Close {
+        panel_ids: panels.iter().map(|panel| panel.id.clone()).collect(),
+    }
 }
 
 /// React `closePanelsToTheRight` / `closePanelsToTheLeft`: strip by position in
@@ -79,7 +87,10 @@ pub fn set_sub_tab(panel: Option<&PanelVm>, sub_tab: SubTab) -> PanelEffect {
         },
         Some(PanelKind::View) => PanelEffect::Patch {
             panel_id: panel.id.clone(),
-            patch: PanelPatch { sub_tab: Some(sub_tab), ..PanelPatch::default() },
+            patch: PanelPatch {
+                sub_tab: Some(sub_tab),
+                ..PanelPatch::default()
+            },
         },
         _ => PanelEffect::None,
     }
@@ -89,10 +100,7 @@ pub fn set_sub_tab(panel: Option<&PanelVm>, sub_tab: SubTab) -> PanelEffect {
 /// database it reloads just that database's tables, otherwise the whole
 /// connection.
 #[allow(dead_code)] // pure rule; remove with the host wiring.
-pub fn refresh(
-    ctx: Option<&ConnectionContextVm>,
-    current_database: Option<&str>,
-) -> PanelEffect {
+pub fn refresh(ctx: Option<&ConnectionContextVm>, current_database: Option<&str>) -> PanelEffect {
     let Some(ctx) = ctx else {
         return PanelEffect::None;
     };
@@ -101,7 +109,9 @@ pub fn refresh(
     }
     PanelEffect::Refresh {
         db_session_id: ctx.db_session_id.clone(),
-        database: current_database.filter(|db| !db.is_empty()).map(str::to_owned),
+        database: current_database
+            .filter(|db| !db.is_empty())
+            .map(str::to_owned),
         database_type: ctx.database_type.clone(),
     }
 }

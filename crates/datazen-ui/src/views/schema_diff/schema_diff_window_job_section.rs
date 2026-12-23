@@ -111,11 +111,7 @@ mod tests {
     /// branches so the audit can pin them without a render.
     #[test]
     fn the_panel_and_the_strip_have_independent_presence() {
-        fn section_shape(
-            tracked: bool,
-            latest_apply: bool,
-            error: bool,
-        ) -> (bool, bool) {
+        fn section_shape(tracked: bool, latest_apply: bool, error: bool) -> (bool, bool) {
             let panel = tracked || latest_apply;
             (panel, error)
         }

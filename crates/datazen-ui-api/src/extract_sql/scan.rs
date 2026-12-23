@@ -7,22 +7,68 @@ pub const SQL_KEYWORDS: [&str; 21] = [
 pub const FENCE_TAGS: [&str; 5] = ["sql", "mysql", "postgresql", "postgres", "sqlite"];
 
 pub const CONTINUATION_KEYWORDS: [&str; 49] = [
-    "FROM", "WHERE", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "ON", "AND", "OR", "NOT",
-    "IN", "EXISTS", "BETWEEN", "LIKE", "ILIKE", "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET",
-    "UNION", "INTERSECT", "EXCEPT", "AS", "CASE", "WHEN", "THEN", "ELSE", "END", "INTO", "VALUES",
-    "SET", "RETURNING", "FETCH", "FOR", "WINDOW", "PARTITION", "OVER", "ROWS", "RANGE", "LATERAL",
-    "NATURAL", "USING", "FILTER", "WITHIN", "RECURSIVE", "MATERIALIZED",
+    "FROM",
+    "WHERE",
+    "JOIN",
+    "LEFT",
+    "RIGHT",
+    "INNER",
+    "OUTER",
+    "CROSS",
+    "ON",
+    "AND",
+    "OR",
+    "NOT",
+    "IN",
+    "EXISTS",
+    "BETWEEN",
+    "LIKE",
+    "ILIKE",
+    "ORDER",
+    "GROUP",
+    "HAVING",
+    "LIMIT",
+    "OFFSET",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "AS",
+    "CASE",
+    "WHEN",
+    "THEN",
+    "ELSE",
+    "END",
+    "INTO",
+    "VALUES",
+    "SET",
+    "RETURNING",
+    "FETCH",
+    "FOR",
+    "WINDOW",
+    "PARTITION",
+    "OVER",
+    "ROWS",
+    "RANGE",
+    "LATERAL",
+    "NATURAL",
+    "USING",
+    "FILTER",
+    "WITHIN",
+    "RECURSIVE",
+    "MATERIALIZED",
 ];
 
 pub fn starts_sql_statement(line: &str) -> bool {
     let upper = line.trim().to_ascii_uppercase();
-    SQL_KEYWORDS.iter().any(|keyword| match upper.strip_prefix(keyword) {
-        Some(rest) => match rest.as_bytes().first() {
-            None => true,
-            Some(next) => !(next.is_ascii_alphanumeric() || *next == b'_'),
-        },
-        None => false,
-    })
+    SQL_KEYWORDS
+        .iter()
+        .any(|keyword| match upper.strip_prefix(keyword) {
+            Some(rest) => match rest.as_bytes().first() {
+                None => true,
+                Some(next) => !(next.is_ascii_alphanumeric() || *next == b'_'),
+            },
+            None => false,
+        })
 }
 
 pub fn looks_like_sql(text: &str) -> bool {
@@ -116,13 +162,20 @@ pub fn is_sql_continuation(line: &str) -> bool {
     {
         return true;
     }
-    let leading = line.chars().take_while(|character| character.is_whitespace()).count();
+    let leading = line
+        .chars()
+        .take_while(|character| character.is_whitespace())
+        .count();
     let leading_bytes = line
         .char_indices()
         .find(|(_, character)| !character.is_whitespace())
         .map(|(index, _)| index)
         .unwrap_or(line.len());
-    if leading >= 2 && line[leading_bytes..].chars().next().is_some_and(|character| !character.is_whitespace())
+    if leading >= 2
+        && line[leading_bytes..]
+            .chars()
+            .next()
+            .is_some_and(|character| !character.is_whitespace())
     {
         let label = trimmed
             .chars()
@@ -191,10 +244,22 @@ mod tests {
 
     #[test]
     fn closed_and_unclosed_fences_are_both_supported() {
-        assert_eq!(find_fence("```sql\nSELECT 1\n```", true, true).as_deref(), Some("SELECT 1\n"));
-        assert_eq!(find_fence("```sql\nSELECT 1", true, false).as_deref(), Some("SELECT 1"));
-        assert_eq!(find_fence("```\nSELECT 2\n```", false, true).as_deref(), Some("SELECT 2\n"));
-        assert_eq!(find_fence("```\nSELECT 2", false, false).as_deref(), Some("SELECT 2"));
+        assert_eq!(
+            find_fence("```sql\nSELECT 1\n```", true, true).as_deref(),
+            Some("SELECT 1\n")
+        );
+        assert_eq!(
+            find_fence("```sql\nSELECT 1", true, false).as_deref(),
+            Some("SELECT 1")
+        );
+        assert_eq!(
+            find_fence("```\nSELECT 2\n```", false, true).as_deref(),
+            Some("SELECT 2\n")
+        );
+        assert_eq!(
+            find_fence("```\nSELECT 2", false, false).as_deref(),
+            Some("SELECT 2")
+        );
     }
 
     #[test]

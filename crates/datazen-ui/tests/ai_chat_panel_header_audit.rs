@@ -533,13 +533,13 @@ fn audit_rendered_strings_match_the_react_zh_locale_verbatim() {
 }
 
 #[test]
-fn audit_agent_hint_switches_to_the_agent_text_verbatim() {
+fn audit_agent_hint_describes_the_native_review_tool_scope() {
     let mut rt = runtime(rich_audit_probe(), 960.0, 640.0);
     click(&mut rt, "ai-agent-mode-agent");
     assert_eq!(
         element_text(&rt, "ai-agent-mode-hint"),
-        "可调用数据库和 MCP 工具查证后回答。",
-        "zh-CN ai.ts: 'chat.mode.agentHint'"
+        "在模型配置允许时准备写入提案。",
+        "Native Agent is limited to an explicitly gated write proposal; it does not grant MCP or database-query tools."
     );
 }
 

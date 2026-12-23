@@ -66,10 +66,16 @@ pub fn yaml_palette(dark: bool, foreground: Color) -> YamlPalette {
     let code = code_palette(dark);
     let (atom, punctuation) = if dark {
         // kit 无对应 token: yaml atom literal (React --cm-operator)
-        (rune::oklch(0.74, 0.11, 70.0), rune::oklch(0.66, 0.02, 250.0))
+        (
+            rune::oklch(0.74, 0.11, 70.0),
+            rune::oklch(0.66, 0.02, 250.0),
+        )
     } else {
         // kit 无对应 token: yaml atom literal (React --cm-operator)
-        (rune::oklch(0.50, 0.13, 70.0), rune::oklch(0.45, 0.03, 250.0))
+        (
+            rune::oklch(0.50, 0.13, 70.0),
+            rune::oklch(0.45, 0.03, 250.0),
+        )
     };
     YamlPalette {
         comment: code.comment,
@@ -107,7 +113,13 @@ pub(crate) fn sqlite_table_number_ink(dark: bool) -> Color {
 
 /// Chromium's stock muted/active ink for the SQLite Table Data sort glyph.
 pub(crate) fn sqlite_header_sort_ink(dark: bool, active: bool) -> Color {
-    let hex = if active { "#4fc3f7" } else if dark { "#5f6879" } else { "#8498af" };
+    let hex = if active {
+        "#4fc3f7"
+    } else if dark {
+        "#5f6879"
+    } else {
+        "#8498af"
+    };
     rune::color::hex(hex).expect("literal header sort color")
 }
 
@@ -424,7 +436,6 @@ pub fn ai_shield_custom(_dark: bool) -> Color {
     rune::color::hex("#c084fc").unwrap_or(Color::WHITE)
 }
 
-
 /// ER diagram box background.
 pub fn er_box_fill(dark: bool) -> Color {
     if dark {
@@ -441,7 +452,10 @@ pub fn er_box_fill(dark: bool) -> Color {
 /// regardless of the app theme), as `(top, bottom)`.
 pub fn brand_sidebar_gradient() -> (Color, Color) {
     // kit 无对应 token: brand sidebar anchor #0e131c / #0a0e15
-    (rune::oklch(0.186, 0.020, 262.0), rune::oklch(0.163, 0.016, 262.0))
+    (
+        rune::oklch(0.186, 0.020, 262.0),
+        rune::oklch(0.163, 0.016, 262.0),
+    )
 }
 
 /// The brand sidebar's radial accent tint (React
@@ -483,6 +497,8 @@ pub fn welcome_card_hover(dark: bool) -> Color {
         rune::color::hex("#141a26").unwrap_or(Color::BLACK)
     } else {
         // kit 无对应 token: bg-accent-dim = #4fc3f7 @ 12%
-        rune::color::hex("#4fc3f7").unwrap_or(Color::WHITE).alpha(0.12)
+        rune::color::hex("#4fc3f7")
+            .unwrap_or(Color::WHITE)
+            .alpha(0.12)
     }
 }

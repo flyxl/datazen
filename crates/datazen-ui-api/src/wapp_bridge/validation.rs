@@ -94,7 +94,7 @@ pub fn parse_storage(kind: &str, payload: Option<&Value>) -> Result<StorageInput
         None => {
             return Err(BridgeApiError::bad_request(format!(
                 "{kind} requires a non-empty string key"
-            )))
+            )));
         }
     };
     let value = object

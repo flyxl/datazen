@@ -84,7 +84,10 @@ fn reread_after_one_shot_save_samples_only_the_dedicated_consent() {
     let mut port = fixture.port();
 
     let read_offer = enable_offer(&port);
-    assert!(!fixture.consent().exists(), "read must never provision consent");
+    assert!(
+        !fixture.consent().exists(),
+        "read must never provision consent"
+    );
     assert!(matches!(port.save(&read_offer, true), WriteOutcome::Saved));
     assert!(matches!(port.save(&read_offer, true), WriteOutcome::Stale));
     assert_eq!(
@@ -143,7 +146,10 @@ fn an_actual_concurrent_change_is_stale_and_the_next_read_is_fresh() {
     let old = enable_offer(&first);
     let concurrent = enable_offer(&second);
 
-    assert!(matches!(second.save(&concurrent, true), WriteOutcome::Saved));
+    assert!(matches!(
+        second.save(&concurrent, true),
+        WriteOutcome::Saved
+    ));
     assert!(matches!(first.save(&old, true), WriteOutcome::Stale));
     let bytes = fs::read(fixture.consent()).unwrap();
     assert_eq!(bytes, b"{\"version\":1,\"enabled\":true}\n");
@@ -177,7 +183,10 @@ fn a_normal_connections_save_can_renew_but_a_replaced_root_cannot_be_adopted() {
     fs::rename(&fixture.profile, &moved).unwrap();
     create_profile(&fixture.profile);
 
-    assert!(matches!(port.save(&disable, false), WriteOutcome::Unavailable));
+    assert!(matches!(
+        port.save(&disable, false),
+        WriteOutcome::Unavailable
+    ));
     assert!(matches!(port.read(), Status::Unavailable));
     assert!(!fixture.consent().exists());
     assert_eq!(

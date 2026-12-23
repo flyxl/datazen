@@ -36,6 +36,25 @@ impl StoredConnection {
         self.raw.get(FORMAT_FIELD)
     }
 
+    pub(super) fn inline_tunnel_format(&self) -> Option<&Value> {
+        self.raw.get(super::inline_tunnel_credentials::FORMAT_FIELD)
+    }
+
+    pub(super) fn set_inline_tunnel_format(&mut self, sealed: bool) {
+        use super::inline_tunnel_credentials::{FORMAT, FORMAT_FIELD};
+        if sealed {
+            self.raw[FORMAT_FIELD] = FORMAT.into();
+        } else if let Some(raw) = self.raw.as_object_mut() {
+            raw.remove(FORMAT_FIELD);
+        }
+    }
+
+    pub(super) fn clear_password_format(&mut self) {
+        if let Some(raw) = self.raw.as_object_mut() {
+            raw.remove(FORMAT_FIELD);
+        }
+    }
+
     pub(super) fn set_sealed_password(&mut self, sealed: String) {
         self.raw["password"] = Value::String(sealed.clone());
         self.raw[FORMAT_FIELD] = PASSWORD_FORMAT.into();
@@ -76,15 +95,25 @@ impl StoredConnection {
     /// Caller checked the current raw shape and revision under the sidecar;
     /// replace exactly one leaf without passing through the credential path.
     #[cfg(unix)]
-    pub(super) fn set_saved_object_filter(&mut self, filter: serde_json::Map<String, Value>) -> Option<()> {
-        let options = self.raw.as_object_mut()?.entry("options").or_insert(Value::Null);
+    pub(super) fn set_saved_object_filter(
+        &mut self,
+        filter: serde_json::Map<String, Value>,
+    ) -> Option<()> {
+        let options = self
+            .raw
+            .as_object_mut()?
+            .entry("options")
+            .or_insert(Value::Null);
         if options.is_null() {
             *options = Value::Object(Default::default());
         }
         let options = options.as_object_mut()?;
         let filter = Value::Object(filter);
         options.insert("objectFilter".into(), filter.clone());
-        self.config.options.get_or_insert_with(Default::default).insert("objectFilter".into(), filter);
+        self.config
+            .options
+            .get_or_insert_with(Default::default)
+            .insert("objectFilter".into(), filter);
         Some(())
     }
 
@@ -116,17 +145,30 @@ impl StoredConnection {
         &mut self,
         config: ConnectionConfig,
     ) -> Result<(), ConnectionRepositoryError> {
+        self.replace_config_fields(config)?;
+        if self
+            .config
+            .password
+            .as_deref()
+            .is_some_and(|s| !s.is_empty())
+        {
+            self.raw[FORMAT_FIELD] = PASSWORD_FORMAT.into();
+        } else if let Some(raw) = self.raw.as_object_mut() {
+            raw.remove(FORMAT_FIELD);
+        }
+        Ok(())
+    }
+
+    pub(super) fn replace_config_fields(
+        &mut self,
+        config: ConnectionConfig,
+    ) -> Result<(), ConnectionRepositoryError> {
         let before = config_json(&self.config)?;
         let after = config_json(&config)?;
         apply_changes(&mut self.raw, &before, &after);
         // Whole-profile saves and shared import overwrite do not prove continuity.
         // Dedicated repository rename/reorder operations do not enter this path.
         self.invalidate_redis_recent();
-        if config.password.as_deref().is_some_and(|s| !s.is_empty()) {
-            self.raw[FORMAT_FIELD] = PASSWORD_FORMAT.into();
-        } else if let Some(raw) = self.raw.as_object_mut() {
-            raw.remove(FORMAT_FIELD);
-        }
         self.config = config;
         Ok(())
     }

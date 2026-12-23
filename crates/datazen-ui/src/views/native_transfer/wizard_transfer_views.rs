@@ -2,7 +2,7 @@ mod output;
 pub(super) use output::{preview, result};
 
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
-use rune::{El, TextEdit, TextStyle, Tx, col, row, text, tok::Family};
+use rune::{col, row, text, tok::Family, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
@@ -137,16 +137,16 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                 "UNMAPPED_TARGET"
             };
             let choice = TransferChoice {
-                connection_id: source.choice.connection_id.clone(),
                 table: Some(table.clone()),
+                ..source.choice.clone()
             };
             let next_target = if active || file {
                 None
             } else {
                 target.zip(target_table).and_then(|(catalog, name)| {
                     (catalog.choice.table.as_deref() != Some(name)).then(|| TransferChoice {
-                        connection_id: catalog.choice.connection_id.clone(),
                         table: Some(name.to_owned()),
+                        ..catalog.choice.clone()
                     })
                 })
             };
@@ -285,16 +285,14 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                 })
                 .collect::<Vec<_>>()
         } else {
-            vec![
-                col()
-                    .key(format!("data-transfer-mapping-table-item-{source_table}"))
-                    .w_full()
-                    .px(12.0)
-                    .py(9.0)
-                    .fill(c.surface_alt)
-                    .child(mono(source_table, dark).color(c.accent).truncate())
-                    .child(muted(format!("→ {target_table}"), dark).truncate()),
-            ]
+            vec![col()
+                .key(format!("data-transfer-mapping-table-item-{source_table}"))
+                .w_full()
+                .px(12.0)
+                .py(9.0)
+                .fill(c.surface_alt)
+                .child(mono(source_table, dark).color(c.accent).truncate())
+                .child(muted(format!("→ {target_table}"), dark).truncate())]
         });
     let editor = col()
         .w(0.0)
@@ -377,8 +375,8 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
             if let Some(catalog) = state.native_transfer.target.catalog.as_ref() {
                 if catalog.choice.table.as_deref() != Some(name) {
                     let choice = TransferChoice {
-                        connection_id: catalog.choice.connection_id.clone(),
                         table: Some(name.to_owned()),
+                        ..catalog.choice.clone()
                     };
                     state.choose_transfer(TransferSide::Target, choice);
                     state.native_transfer.transfer_mapping_focus = Some(tx.by_keys());
@@ -394,13 +392,15 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
         .child(target_picker)
         .child(
             col()
-                .h(80.0 + 49.0 * editor.rows.len().min(10) as f32)
+                .h(86.0 + 49.0 * editor.rows.len().min(10) as f32)
                 .child(
                     ColumnMappingEditor::new(editor)
                         .existing_table_only()
                         .editor_mut(|s: &mut AppState| &mut s.native_transfer.mapping.editor)
                         .on_change(|s, patch| s.native_transfer.change_editor_mappings(patch))
-                        .build(dark, layer),
+                        .build(dark, layer)
+                        .grow(1.0)
+                        .min_h(0.0),
                 ),
         )
         .children(

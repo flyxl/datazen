@@ -158,8 +158,14 @@ pub fn position_submenu_with_pad(
 mod tests {
     use super::*;
 
-    const MENU: Size = Size { width: 180.0, height: 240.0 };
-    const VIEWPORT: Viewport = Viewport { width: 800.0, height: 600.0 };
+    const MENU: Size = Size {
+        width: 180.0,
+        height: 240.0,
+    };
+    const VIEWPORT: Viewport = Viewport {
+        width: 800.0,
+        height: 600.0,
+    };
 
     #[test]
     fn the_pad_constant_is_the_react_default() {
@@ -192,7 +198,10 @@ mod tests {
         // both clamps answer `min` (the pad) rather than tightening.
         let pos = position_root_menu(
             Point { x: 10.0, y: 10.0 },
-            Size { width: 900.0, height: 700.0 },
+            Size {
+                width: 900.0,
+                height: 700.0,
+            },
             VIEWPORT,
         );
         assert_eq!(pos.left, 8.0);
@@ -218,8 +227,16 @@ mod tests {
     #[test]
     fn opens_to_the_right_when_there_is_room() {
         let pos = position_submenu(
-            Rect { left: 100.0, top: 80.0, width: 180.0, height: 28.0 },
-            Size { width: 160.0, height: 200.0 },
+            Rect {
+                left: 100.0,
+                top: 80.0,
+                width: 180.0,
+                height: 28.0,
+            },
+            Size {
+                width: 160.0,
+                height: 200.0,
+            },
             VIEWPORT,
         );
         assert_eq!(pos.side, SubmenuSide::Right);
@@ -230,8 +247,16 @@ mod tests {
     #[test]
     fn flips_to_the_left_when_the_right_side_would_clip() {
         let pos = position_submenu(
-            Rect { left: 640.0, top: 80.0, width: 180.0, height: 28.0 },
-            Size { width: 160.0, height: 200.0 },
+            Rect {
+                left: 640.0,
+                top: 80.0,
+                width: 180.0,
+                height: 28.0,
+            },
+            Size {
+                width: 160.0,
+                height: 200.0,
+            },
             VIEWPORT,
         );
         assert_eq!(pos.side, SubmenuSide::Left);
@@ -243,8 +268,16 @@ mod tests {
     #[test]
     fn shifts_up_when_the_submenu_would_clip_the_bottom() {
         let pos = position_submenu(
-            Rect { left: 100.0, top: 500.0, width: 180.0, height: 28.0 },
-            Size { width: 160.0, height: 200.0 },
+            Rect {
+                left: 100.0,
+                top: 500.0,
+                width: 180.0,
+                height: 28.0,
+            },
+            Size {
+                width: 160.0,
+                height: 200.0,
+            },
             VIEWPORT,
         );
         // 500 + 200 > 592 shifts to 592 - 200; the clamp keeps it there.
@@ -257,8 +290,16 @@ mod tests {
     fn an_exact_bottom_fit_stays_aligned_to_the_item() {
         // 392 + 200 == 600 - 8: strictly `>`, no shift, and the clamp agrees.
         let pos = position_submenu(
-            Rect { left: 100.0, top: 392.0, width: 180.0, height: 28.0 },
-            Size { width: 160.0, height: 200.0 },
+            Rect {
+                left: 100.0,
+                top: 392.0,
+                width: 180.0,
+                height: 28.0,
+            },
+            Size {
+                width: 160.0,
+                height: 200.0,
+            },
             VIEWPORT,
         );
         assert_eq!(pos.top, 392.0);
@@ -267,9 +308,20 @@ mod tests {
     #[test]
     fn keeps_a_tall_submenu_inside_a_short_window() {
         let pos = position_submenu(
-            Rect { left: 100.0, top: 80.0, width: 180.0, height: 28.0 },
-            Size { width: 160.0, height: 700.0 },
-            Viewport { width: 400.0, height: 300.0 },
+            Rect {
+                left: 100.0,
+                top: 80.0,
+                width: 180.0,
+                height: 28.0,
+            },
+            Size {
+                width: 160.0,
+                height: 700.0,
+            },
+            Viewport {
+                width: 400.0,
+                height: 300.0,
+            },
         );
         assert_eq!(pos.top, 8.0);
         // Left side: space right (112) cannot fit 160 but does beat space left
@@ -283,8 +335,16 @@ mod tests {
         // space right == space left == 388, both under the 400-wide submenu:
         // the tie branch keeps the right side, then the clamp fits what it can.
         let pos = position_submenu(
-            Rect { left: 396.0, top: 80.0, width: 8.0, height: 28.0 },
-            Size { width: 400.0, height: 200.0 },
+            Rect {
+                left: 396.0,
+                top: 80.0,
+                width: 8.0,
+                height: 28.0,
+            },
+            Size {
+                width: 400.0,
+                height: 200.0,
+            },
             VIEWPORT,
         );
         assert_eq!(pos.side, SubmenuSide::Right);
@@ -294,8 +354,16 @@ mod tests {
     #[test]
     fn an_exact_width_fit_opens_right_and_lands_on_the_pad_edge() {
         let pos = position_submenu(
-            Rect { left: 100.0, top: 80.0, width: 180.0, height: 28.0 },
-            Size { width: 512.0, height: 200.0 },
+            Rect {
+                left: 100.0,
+                top: 80.0,
+                width: 180.0,
+                height: 28.0,
+            },
+            Size {
+                width: 512.0,
+                height: 200.0,
+            },
             VIEWPORT,
         );
         assert_eq!(pos.side, SubmenuSide::Right);

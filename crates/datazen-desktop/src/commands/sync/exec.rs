@@ -290,7 +290,7 @@ async fn validate_plan_context_sessions(
             "sync plan source schema fingerprint changed"
         );
         return Err(CommandError::Validation(
-            "source schema/key changed since comparison; return to comparison".into(),
+            "PlanStale: source schema/key changed since comparison; return to comparison".into(),
         ));
     }
     if target_fingerprint != plan.target_schema_fingerprint {
@@ -300,7 +300,7 @@ async fn validate_plan_context_sessions(
             "sync plan target schema fingerprint changed"
         );
         return Err(CommandError::Validation(
-            "target schema/key changed since comparison; return to comparison".into(),
+            "PlanStale: target schema/key changed since comparison; return to comparison".into(),
         ));
     }
     // The connection is dropped with this scope: the Job re-resolves it, and a

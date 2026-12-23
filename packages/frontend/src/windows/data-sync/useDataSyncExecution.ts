@@ -48,8 +48,14 @@ export function useDataSyncExecution({
   const { setErrorMsg, setErrorOpen, setStatusMsg, setExecuteProgress } = feedback;
   const { setLastExecutionResult, setWriteOutcomeUncertain, writeOutcomeUncertain } = run;
   const { syncOptions, mappingResults, setMappingResults, setStep, setSyncState } = wizard;
-  const { selectedRows, setSelectedRows, tableSelections, setTableSelections, setPageIndex, setPageCursors } =
-    selection;
+  const {
+    selectedRows,
+    setSelectedRows,
+    tableSelections,
+    setTableSelections,
+    setPageIndex,
+    setPageCursors,
+  } = selection;
   const {
     sourceId,
     targetId,
@@ -135,7 +141,7 @@ export function useDataSyncExecution({
         selectedRows,
         tableSelections,
       );
-      refreshDataSyncJobs();
+      await refreshDataSyncJobs();
       writeStarted = false;
       executionResolved = true;
       writeInFlightRef.current = false;
@@ -195,7 +201,7 @@ export function useDataSyncExecution({
             targetSchema || undefined,
             syncOptions,
           );
-      refreshDataSyncJobs();
+      await refreshDataSyncJobs();
       const recompared = Array.isArray(recomparedResponse)
         ? recomparedResponse
         : recomparedResponse.tables;
@@ -315,7 +321,9 @@ export function useDataSyncExecution({
     handleExecute,
     executeConfirmOpen,
     setExecuteConfirmOpen,
-    canExecute: !writeOutcomeUncertain && mappingResults.some((r) => r.status === 'MATCHED' && tableHasRowDiffs(r)),
+    canExecute:
+      !writeOutcomeUncertain &&
+      mappingResults.some((r) => r.status === 'MATCHED' && tableHasRowDiffs(r)),
   };
 }
 

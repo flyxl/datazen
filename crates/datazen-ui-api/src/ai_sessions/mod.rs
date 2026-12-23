@@ -90,8 +90,8 @@ mod store;
 mod test_support;
 
 pub use local::{
-    MAX_MESSAGES_PER_SESSION, MAX_MESSAGE_BYTES, MAX_SESSIONS, MIGRATION_MARKER_KEY, STORAGE_KEY,
-    SessionLocalStorage, SessionMap, StoredSession,
+    SessionLocalStorage, SessionMap, StoredSession, MAX_MESSAGES_PER_SESSION, MAX_MESSAGE_BYTES,
+    MAX_SESSIONS, MIGRATION_MARKER_KEY, STORAGE_KEY,
 };
 pub use mapping::{
     chat_session_from_detail, chat_session_from_stored, chat_session_to_upsert_input,
@@ -99,9 +99,9 @@ pub use mapping::{
     message_status, new_chat_session, title_for,
 };
 pub use model::{
-    ExportFormat, MigrationOutcome, SessionDeleteResult, SessionExport, SessionKey,
-    SessionPersistResult, SessionRestoreResult, SessionScope, compute_session_key,
-    iso_from_epoch_ms, normalize_loaded_skills, split_legacy_key, truncate_bytes,
+    compute_session_key, iso_from_epoch_ms, normalize_loaded_skills, split_legacy_key,
+    truncate_bytes, ExportFormat, MigrationOutcome, SessionDeleteResult, SessionExport, SessionKey,
+    SessionPersistResult, SessionRestoreResult, SessionScope,
 };
 pub use store::{
     ActiveConnectionEntry, ActiveConnections, AiSessionBackend, AiSessionStore, NewId,

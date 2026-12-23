@@ -41,7 +41,10 @@ pub fn column_layout_storage_key(context: &LayoutTableContext) -> Option<String>
         context.schema.as_deref().unwrap_or(""),
         context.table,
     ]);
-    Some(format!("{COLUMN_LAYOUT_STORAGE_PREFIX}:{}", identity.to_string()))
+    Some(format!(
+        "{COLUMN_LAYOUT_STORAGE_PREFIX}:{}",
+        identity.to_string()
+    ))
 }
 
 fn is_plain_object(value: &Value) -> bool {
@@ -50,9 +53,10 @@ fn is_plain_object(value: &Value) -> bool {
 
 pub fn valid_order(value: &Value) -> Option<Vec<String>> {
     let names: Vec<String> = match value {
-        Value::Array(items) => {
-            items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect()
-        }
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect(),
         _ => return None,
     };
     if names.is_empty() {

@@ -136,9 +136,7 @@ impl QueryPanelSessionRoot {
 
     /// `queryPanelSessionClient()` — fail loud when unbound.
     pub fn query_panel_session_client(&self) -> Result<BackendClientStub, RootError> {
-        self.client
-            .clone()
-            .ok_or(RootError::BackendUnbound)
+        self.client.clone().ok_or(RootError::BackendUnbound)
     }
 
     /// `getQueryPanelSessionRegistry()` — one registry per root, created on
@@ -151,12 +149,11 @@ impl QueryPanelSessionRoot {
             // happens only when a session opens. Binding is required here so a
             // never-bound app cannot silently hold a registry it cannot use.
             let client = self.query_panel_session_client()?;
-            self.registry = Some(Rc::new(RefCell::new(QueryPanelSessionRegistry::new(&client))));
+            self.registry = Some(Rc::new(RefCell::new(QueryPanelSessionRegistry::new(
+                &client,
+            ))));
         }
-        Ok(self
-            .registry
-            .clone()
-            .ok_or(RootError::BackendUnbound)?)
+        Ok(self.registry.clone().ok_or(RootError::BackendUnbound)?)
     }
 
     /// `queryPanelClientInstanceId()` — the identity result is cached once,

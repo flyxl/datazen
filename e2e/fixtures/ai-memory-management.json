@@ -1,0 +1,50 @@
+[
+  {
+    "id": "fixture-candidate-confirm",
+    "scopeType": "user",
+    "scopeId": "datazen-native",
+    "kind": "preference",
+    "subject": "Fixture candidate confirm",
+    "content": "Synthetic content for confirming a local memory candidate.",
+    "source": "explicit",
+    "confidence": 0.8,
+    "sensitivity": "normal",
+    "status": "candidate"
+  },
+  {
+    "id": "fixture-candidate-reject",
+    "scopeType": "user",
+    "scopeId": "datazen-native",
+    "kind": "glossary",
+    "subject": "Fixture candidate reject",
+    "content": "Synthetic content for rejecting a local memory candidate.",
+    "source": "explicit",
+    "confidence": 0.7,
+    "sensitivity": "normal",
+    "status": "candidate"
+  },
+  {
+    "id": "fixture-active-edit",
+    "scopeType": "user",
+    "scopeId": "datazen-native",
+    "kind": "pattern",
+    "subject": "Fixture active edit",
+    "content": "Synthetic content for editing a local active memory.",
+    "source": "explicit",
+    "confidence": 0.9,
+    "sensitivity": "normal",
+    "status": "active"
+  },
+  {
+    "id": "fixture-active-delete",
+    "scopeType": "user",
+    "scopeId": "datazen-native",
+    "kind": "environment",
+    "subject": "Fixture active delete",
+    "content": "Synthetic content for deleting a local active memory.",
+    "source": "explicit",
+    "confidence": 0.6,
+    "sensitivity": "normal",
+    "status": "active"
+  }
+]

@@ -29,10 +29,12 @@
 use std::rc::Rc;
 
 use rune::{el, icon, row, text, Color, El, Key, KeyEvent, Tx};
-use rune_kit::{IconButton, IconButtonVariant, ControlSize};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::i18n::t;
-use crate::icons::{ICON_CONNECTIONS,ICON_LAYOUT, ICON_REFRESH, ICON_SETTINGS, ICON_TABLE, ICON_TERMINAL, ICON_X};
+use crate::icons::{
+    ICON_CONNECTIONS, ICON_LAYOUT, ICON_REFRESH, ICON_SETTINGS, ICON_TABLE, ICON_TERMINAL, ICON_X,
+};
 use crate::ui::kit::kit;
 
 const ROOT: &str = "panel-tab-bar";
@@ -141,7 +143,10 @@ pub enum PanelTabAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, PanelTabAction) + 'static>;
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: PanelTabAction) -> impl Fn(&mut S) + Clone {
+fn emit<S: 'static>(
+    on_action: &Option<ActionFn<S>>,
+    action: PanelTabAction,
+) -> impl Fn(&mut S) + Clone {
     let callback = on_action.clone();
     move |s: &mut S| {
         if let Some(callback) = &callback {
@@ -179,7 +184,14 @@ pub fn build<S: 'static>(
         .scroll_x()
         .items_stretch();
     for (index, panel) in panels.iter().enumerate() {
-        list = list.child(build_tab(panel, index, active_panel_id, &ids, &on_action, dark));
+        list = list.child(build_tab(
+            panel,
+            index,
+            active_panel_id,
+            &ids,
+            &on_action,
+            dark,
+        ));
     }
     Some(
         row()
@@ -244,7 +256,11 @@ fn build_tab<S: 'static>(
         .child(
             text(label.clone())
                 .max_w(200.0)
-                .color(if active { k.c.text_base } else { k.c.text_muted })
+                .color(if active {
+                    k.c.text_base
+                } else {
+                    k.c.text_muted
+                })
                 .truncate(),
         );
 
@@ -265,7 +281,11 @@ fn build_tab<S: 'static>(
         .gap(6.0)
         .px(12.0)
         .center_y()
-        .fill(if active { k.c.layer_02 } else { Color::TRANSPARENT })
+        .fill(if active {
+            k.c.layer_02
+        } else {
+            Color::TRANSPARENT
+        })
         .hover(if active { k.c.layer_02 } else { k.c.hover })
         .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
         .on_secondary_press({

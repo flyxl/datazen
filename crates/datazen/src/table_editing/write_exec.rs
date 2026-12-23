@@ -319,6 +319,7 @@ pub async fn execute_plan(
                     "execute",
                     serde_json::json!({
                         "sql": statement.sql, "boundParameters": statement.parameters,
+                        "requiresBoundBinary": statement.parameters.iter().any(|value| matches!(value, datazen_driver_api::Value::Bytes(_))),
                     }),
                 )
                 .await?
@@ -492,6 +493,7 @@ pub async fn commit_result_cell_changes(
                     "execute",
                     serde_json::json!({
                         "sql": statement.sql, "boundParameters": statement.parameters,
+                        "requiresBoundBinary": statement.parameters.iter().any(|value| matches!(value, datazen_driver_api::Value::Bytes(_))),
                     }),
                 )
                 .await?

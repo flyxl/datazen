@@ -113,7 +113,10 @@ pub fn flatten_shared(shared: &Value) -> Value {
     // `sqlSyntaxTheme: shared.preferences.sqlSyntaxTheme ?? undefined`
     // — the preferences' own value (already spread above when set; a
     // null stays null, matching the explicit re-read).
-    if let Some(theme) = shared.get("preferences").and_then(|p| p.get("sqlSyntaxTheme")) {
+    if let Some(theme) = shared
+        .get("preferences")
+        .and_then(|p| p.get("sqlSyntaxTheme"))
+    {
         flat.insert("sqlSyntaxTheme".to_owned(), theme.clone());
     }
     // `valuePresentation: shared.valuePresentation ?? DEFAULT` — the
@@ -131,8 +134,14 @@ pub fn flatten_shared(shared: &Value) -> Value {
 /// field it owns).
 pub fn get_settings_request() -> [SettingsRequest; 2] {
     [
-        SettingsRequest { method: SettingsMethod::KernelGet, value: json!({}) },
-        SettingsRequest { method: SettingsMethod::ReadHostExtras, value: json!({}) },
+        SettingsRequest {
+            method: SettingsMethod::KernelGet,
+            value: json!({}),
+        },
+        SettingsRequest {
+            method: SettingsMethod::ReadHostExtras,
+            value: json!({}),
+        },
     ]
 }
 
@@ -171,38 +180,59 @@ pub fn save_settings_request(settings: &Value) -> [SettingsRequest; 2] {
 
 /// `syncLanguageMenu(language)`.
 pub fn sync_language_menu_request(language: &str) -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::RebuildMenu, value: json!({ "language": language }) }
+    SettingsRequest {
+        method: SettingsMethod::RebuildMenu,
+        value: json!({ "language": language }),
+    }
 }
 
 /// `getLogPath` (the host port read).
 pub fn get_log_path_request() -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::GetLogPath, value: json!({}) }
+    SettingsRequest {
+        method: SettingsMethod::GetLogPath,
+        value: json!({}),
+    }
 }
 
 /// `getAppExecutablePath`.
 pub fn get_app_executable_path_request() -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::GetAppExecutablePath, value: json!({}) }
+    SettingsRequest {
+        method: SettingsMethod::GetAppExecutablePath,
+        value: json!({}),
+    }
 }
 
 /// `openPath(path)` — deprecated, E2E-only; prefer the open_known_dir
 /// trio below (one IPC).
 pub fn open_path_request(path: &str) -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::OpenPath, value: json!({ "path": path }) }
+    SettingsRequest {
+        method: SettingsMethod::OpenPath,
+        value: json!({ "path": path }),
+    }
 }
 
 /// `openLogDir`.
 pub fn open_log_dir_request() -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::OpenLogDir, value: json!({}) }
+    SettingsRequest {
+        method: SettingsMethod::OpenLogDir,
+        value: json!({}),
+    }
 }
 
 /// `openWorkflowsDir`.
 pub fn open_workflows_dir_request() -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::OpenWorkflowsDir, value: json!({}) }
+    SettingsRequest {
+        method: SettingsMethod::OpenWorkflowsDir,
+        value: json!({}),
+    }
 }
 
 /// `openContextDir`.
 pub fn open_context_dir_request() -> SettingsRequest {
-    SettingsRequest { method: SettingsMethod::OpenContextDir, value: json!({}) }
+    SettingsRequest {
+        method: SettingsMethod::OpenContextDir,
+        value: json!({}),
+    }
 }
 
 #[cfg(test)]
@@ -234,11 +264,22 @@ mod tests {
         assert_eq!(flat["autoCommit"], true);
         assert_eq!(flat["editorFontSize"], 16, "execution's spread wins");
         assert_eq!(flat["monitor"]["refreshPaused"], false);
-        assert_eq!(flat["onboarding"], Value::Null, "null rides (undefined stays dropped)");
+        assert_eq!(
+            flat["onboarding"],
+            Value::Null,
+            "null rides (undefined stays dropped)"
+        );
         assert_eq!(flat["rowCountMode"], "exact");
-        assert_eq!(flat["sqlSyntaxTheme"], Value::Null, "the preferences' own value re-read");
+        assert_eq!(
+            flat["sqlSyntaxTheme"],
+            Value::Null,
+            "the preferences' own value re-read"
+        );
         // valuePresentation absent → the issue-32 default.
-        assert_eq!(flat["valuePresentation"], json!({ "version": 1, "renderers": {} }));
+        assert_eq!(
+            flat["valuePresentation"],
+            json!({ "version": 1, "renderers": {} })
+        );
 
         // A present object rides verbatim; a non-object falls to the
         // default (the belt-and-braces).
@@ -257,7 +298,10 @@ mod tests {
         let shared = json!({ "preferences": { "theme": "dark" } });
         let merged = merge_settings(&extras, &shared);
         assert_eq!(merged["nativeConfig"]["x"], 1, "the host extras survive");
-        assert_eq!(merged["theme"], "dark", "the kernel field wins the collision");
+        assert_eq!(
+            merged["theme"], "dark",
+            "the kernel field wins the collision"
+        );
     }
 
     #[test]
@@ -267,16 +311,32 @@ mod tests {
         assert_eq!(extras.method.wire_name(), "readHostExtras");
 
         let [host, kernel] = save_settings_request(&json!({ "theme": "dark" }));
-        assert_eq!(host.method.wire_name(), "writeHostSettings", "the host write first");
+        assert_eq!(
+            host.method.wire_name(),
+            "writeHostSettings",
+            "the host write first"
+        );
         assert_eq!(kernel.method.wire_name(), "saveSettings");
         assert_eq!(kernel.value["settings"]["theme"], "dark");
 
-        assert_eq!(sync_language_menu_request("zh-CN").value["language"], "zh-CN");
+        assert_eq!(
+            sync_language_menu_request("zh-CN").value["language"],
+            "zh-CN"
+        );
         assert_eq!(get_log_path_request().method.wire_name(), "getLogPath");
-        assert_eq!(get_app_executable_path_request().method.wire_name(), "getAppExecutablePath");
+        assert_eq!(
+            get_app_executable_path_request().method.wire_name(),
+            "getAppExecutablePath"
+        );
         assert_eq!(open_path_request("/tmp").value["path"], "/tmp");
         assert_eq!(open_log_dir_request().method.wire_name(), "openLogDir");
-        assert_eq!(open_workflows_dir_request().method.wire_name(), "openWorkflowsDir");
-        assert_eq!(open_context_dir_request().method.wire_name(), "openContextDir");
+        assert_eq!(
+            open_workflows_dir_request().method.wire_name(),
+            "openWorkflowsDir"
+        );
+        assert_eq!(
+            open_context_dir_request().method.wire_name(),
+            "openContextDir"
+        );
     }
 }

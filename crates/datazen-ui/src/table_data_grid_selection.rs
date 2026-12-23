@@ -86,11 +86,10 @@ fn coord_equals(a: &CellCoord, b: &CellCoord) -> bool {
 
 /// Column name → index in render order; `None` when the column is not
 /// displayed (React's `-1`).
-pub fn column_index_from_coord(
-    coord: &CellCoord,
-    column_order: &[&str],
-) -> Option<usize> {
-    column_order.iter().position(|name| *name == coord.column_name.as_str())
+pub fn column_index_from_coord(coord: &CellCoord, column_order: &[&str]) -> Option<usize> {
+    column_order
+        .iter()
+        .position(|name| *name == coord.column_name.as_str())
 }
 
 /// `cellCoordEquals`: both-null equality, then coordinate equality.
@@ -104,11 +103,7 @@ pub fn cell_coord_equals(a: Option<&CellCoord>, b: Option<&CellCoord>) -> bool {
 
 /// Row/cell coordinate → coordinate, or `None` when either index falls
 /// outside the grid.
-pub fn coord_at(
-    row_index: usize,
-    column_index: usize,
-    column_order: &[&str],
-) -> Option<CellCoord> {
+pub fn coord_at(row_index: usize, column_index: usize, column_order: &[&str]) -> Option<CellCoord> {
     let column_name = *column_order.get(column_index)?;
     Some(CellCoord {
         row_index,
@@ -140,10 +135,7 @@ pub fn clamp_cell_coord(
 /// order — never lexicographic, because `id` sorts before `name` while
 /// the grid may show the opposite. An unknown column has no position to
 /// compare, so the range is "not found".
-pub fn normalize_cell_range(
-    range: &CellRange,
-    column_order: &[&str],
-) -> Option<CellRange> {
+pub fn normalize_cell_range(range: &CellRange, column_order: &[&str]) -> Option<CellRange> {
     let start_column = column_index_from_coord(&range.start, column_order)?;
     let end_column = column_index_from_coord(&range.end, column_order)?;
     let top_row = range.start.row_index.min(range.end.row_index);
@@ -184,10 +176,7 @@ pub fn normalize_selection_range(
 
 /// Every region the selection covers, the main region first, then the
 /// extra ranges (all normalized).
-pub fn selection_ranges(
-    selection: &GridSelection,
-    column_order: &[&str],
-) -> Vec<CellRange> {
+pub fn selection_ranges(selection: &GridSelection, column_order: &[&str]) -> Vec<CellRange> {
     if selection.mode != GridSelectionMode::Cell {
         return Vec::new();
     }
@@ -204,11 +193,7 @@ pub fn selection_ranges(
 }
 
 /// Whether a normalized rectangle covers one coordinate.
-pub fn cell_range_contains(
-    range: &CellRange,
-    coord: &CellCoord,
-    column_order: &[&str],
-) -> bool {
+pub fn cell_range_contains(range: &CellRange, coord: &CellCoord, column_order: &[&str]) -> bool {
     let Some(normalized) = normalize_cell_range(range, column_order) else {
         return false;
     };
@@ -218,8 +203,8 @@ pub fn cell_range_contains(
     // Both corners resolve: normalize_cell_range succeeded on them.
     let start_column = column_index_from_coord(&normalized.start, column_order)
         .expect("normalized corner resolves");
-    let end_column = column_index_from_coord(&normalized.end, column_order)
-        .expect("normalized corner resolves");
+    let end_column =
+        column_index_from_coord(&normalized.end, column_order).expect("normalized corner resolves");
     coord.row_index >= normalized.start.row_index
         && coord.row_index <= normalized.end.row_index
         && column >= start_column
@@ -239,10 +224,7 @@ pub fn grid_selection_contains(
 
 /// Total cell area of every region, overlapping regions counted twice
 /// (the render/summary metric).
-pub fn grid_selection_cell_count(
-    selection: &GridSelection,
-    column_order: &[&str],
-) -> usize {
+pub fn grid_selection_cell_count(selection: &GridSelection, column_order: &[&str]) -> usize {
     let mut total = 0;
     for range in selection_ranges(selection, column_order) {
         // Both corners are normalized, so both resolve.
@@ -260,10 +242,7 @@ pub fn grid_selection_cell_count(
 
 /// Distinct displayed columns covered by the selection (the "M" of
 /// "N rows × M columns").
-pub fn columns_covered_by_selection(
-    selection: &GridSelection,
-    column_order: &[&str],
-) -> usize {
+pub fn columns_covered_by_selection(selection: &GridSelection, column_order: &[&str]) -> usize {
     let mut covered: HashSet<usize> = HashSet::new();
     for range in selection_ranges(selection, column_order) {
         if let (Some(start), Some(end)) = (
@@ -290,15 +269,20 @@ pub fn rows_covered_by_selection(state: &GridSelectionState<'_>) -> HashSet<usiz
     if state.selection.mode != GridSelectionMode::Cell {
         return HashSet::new();
     }
-    let (Some(anchor), Some(focus)) = (state.selection.anchor.as_ref(), state.selection.focus.as_ref())
-    else {
+    let (Some(anchor), Some(focus)) = (
+        state.selection.anchor.as_ref(),
+        state.selection.focus.as_ref(),
+    ) else {
         return HashSet::new();
     };
     // Row coverage never depends on column order: the rectangles are
     // rebuilt directly from the corners.
     let mut rows = HashSet::new();
     let mut add_range_rows = |start: &CellCoord, end: &CellCoord| {
-        let (top, bottom) = (start.row_index.min(end.row_index), start.row_index.max(end.row_index));
+        let (top, bottom) = (
+            start.row_index.min(end.row_index),
+            start.row_index.max(end.row_index),
+        );
         rows.extend(top..=bottom);
     };
     add_range_rows(anchor, focus);
@@ -310,10 +294,7 @@ pub fn rows_covered_by_selection(state: &GridSelectionState<'_>) -> HashSet<usiz
 
 /// Every coordinate of a normalized rectangle, row-major — the **one**
 /// place a region is expanded into coordinates (00-contracts §4.1).
-pub fn cell_coords_in_range(
-    range: &CellRange,
-    column_order: &[&str],
-) -> Vec<CellCoord> {
+pub fn cell_coords_in_range(range: &CellRange, column_order: &[&str]) -> Vec<CellCoord> {
     let Some(normalized) = normalize_cell_range(range, column_order) else {
         return Vec::new();
     };
@@ -342,11 +323,7 @@ fn same_range(a: &CellRange, b: &CellRange) -> bool {
 }
 
 /// Structural equality; extra ranges are compared as an unordered set.
-pub fn grid_selection_equals(
-    a: &GridSelection,
-    b: &GridSelection,
-    column_order: &[&str],
-) -> bool {
+pub fn grid_selection_equals(a: &GridSelection, b: &GridSelection, column_order: &[&str]) -> bool {
     if a.mode != b.mode {
         return false;
     }
@@ -386,10 +363,8 @@ pub fn move_cell_focus(
         return None;
     }
     let from_column = column_index_from_coord(focus, column_order)? as i64;
-    let next_row = (focus.row_index as i64 + delta_row)
-        .clamp(0, row_count as i64 - 1) as usize;
-    let next_column = (from_column + delta_column)
-        .clamp(0, column_order.len() as i64 - 1) as usize;
+    let next_row = (focus.row_index as i64 + delta_row).clamp(0, row_count as i64 - 1) as usize;
+    let next_column = (from_column + delta_column).clamp(0, column_order.len() as i64 - 1) as usize;
     if next_row == focus.row_index && next_column == from_column as usize {
         return None;
     }
@@ -451,14 +426,10 @@ pub fn toggle_extra_range(
             mode: GridSelectionMode::Cell,
         };
     }
-    if let Some(existing) = selection
-        .extra_ranges
-        .iter()
-        .position(|range| {
-            normalize_cell_range(range, column_order)
-                .is_some_and(|normalized| same_range(&normalized, &extra))
-        })
-    {
+    if let Some(existing) = selection.extra_ranges.iter().position(|range| {
+        normalize_cell_range(range, column_order)
+            .is_some_and(|normalized| same_range(&normalized, &extra))
+    }) {
         let mut next = selection.clone();
         next.extra_ranges.remove(existing);
         return next;

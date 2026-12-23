@@ -18,6 +18,7 @@
 import { invoke, Channel } from '@tauri-apps/api/core';
 import {
   createBackendClient,
+  ApiError,
   setBackendClient,
   type BackendClient,
   type EventEnvelope,
@@ -68,6 +69,7 @@ const COMMAND_ALIASES: Partial<Record<keyof MethodMap, string>> = {
   listQueryFavorites: 'get_favorite_queries',
   createQueryFavorite: 'add_favorite_query',
   deleteQueryFavorite: 'delete_favorite_query',
+  listSchemaDiffProfiles: 'get_schema_diff_profiles',
   listWorkflows: 'workflow_list',
   getWorkflow: 'workflow_get',
   getWorkflowYaml: 'workflow_get_yaml',
@@ -285,6 +287,13 @@ export function createDesktopBackendTransport(): BackendTransport {
           args as Record<string, unknown>,
         )) as MethodMap[K]['response'];
       } catch (error) {
+        if (
+          (method === 'startDataSyncApplyJob' || method === 'executeDataSync') &&
+          typeof error === 'string' &&
+          error.startsWith('PlanStale: ')
+        ) {
+          throw new ApiError('PlanStale', error.slice('PlanStale: '.length));
+        }
         throw typeof error === 'string' ? new Error(error) : error;
       }
       if (method === 'readArtifact' && response && typeof response === 'object') {

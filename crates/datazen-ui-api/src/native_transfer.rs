@@ -18,6 +18,8 @@ impl TransferSide {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferChoice {
+    /// Explicit namespace selected by the user or restored from a migration profile.
+    pub requested_scope: Option<NativeSqlScope>,
     pub connection_id: String,
     pub table: Option<String>,
 }
@@ -38,6 +40,9 @@ pub struct NativeSqlScope {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferCatalog {
+    /// Switchable namespaces for this SQL endpoint, when supported.
+    pub scope_databases: Vec<String>,
+    pub scope_schemas: Vec<String>,
     pub choice: TransferChoice,
     pub tables: Vec<String>,
     pub columns: Vec<String>,
@@ -58,6 +63,8 @@ pub struct TransferColumnType {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferEndpoint {
+    /// The SQL scope was chosen explicitly instead of using the saved connection defaults.
+    pub explicit_scope: bool,
     pub connection_id: String,
     pub table: String,
     pub identity: String,
@@ -280,6 +287,7 @@ pub struct NativeMigrationHistoryRow {
     pub conflict_count: u64,
     pub rollback_outcome: String,
     pub error_summary: Option<String>,
+    pub confirmed_data_rows: Vec<Option<u64>>,
     /// Opaque revision of the selected unknown run, including its redacted endpoints.
     pub recovery_revision: Option<[u8; 32]>,
 }

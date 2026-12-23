@@ -607,7 +607,7 @@ export function SchemaDiffWindow() {
         </Button>
       )}
       <Select
-        className="min-w-36"
+        className="w-36 shrink-0"
         triggerDataAttrs={{ 'data-testid': 'schema-diff-profile-select' }}
         value={savedSetups.selectedProfileId}
         title={t('schemaDiff.profileSelect')}
@@ -710,6 +710,7 @@ export function SchemaDiffWindow() {
           className={cn(
             'mx-auto flex min-h-0 w-full flex-1 flex-col px-6 py-6',
             SCHEMA_DIFF_NARROW_STEPS.includes(step) ? 'max-w-2xl overflow-auto' : 'max-w-6xl',
+            step === 'deploy' && 'scrollbar-hide',
           )}
         >
           {(step === 'endpoints' || step === 'objects') && (

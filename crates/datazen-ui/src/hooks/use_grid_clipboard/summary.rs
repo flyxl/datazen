@@ -120,10 +120,16 @@ pub fn describe_paste_problem(problem: &PasteProblem) -> String {
             .replace("{count}", problem.detail.as_deref().unwrap_or("0")),
         paste_code::NO_WRITABLE_CELL => t("dataTable.pasteNoWritableColumn").to_owned(),
         paste_code::NOT_NULL_EMPTY => t("dataTable.pasteNotAllowedEmpty")
-            .replace("{row}", &(problem.row.map(|row| row + 1).unwrap_or(0)).to_string())
+            .replace(
+                "{row}",
+                &(problem.row.map(|row| row + 1).unwrap_or(0)).to_string(),
+            )
             .replace("{column}", problem.column.as_deref().unwrap_or("")),
         paste_code::IDENTITY_CHANGED => t("dataTable.pasteIdentityChanged")
-            .replace("{row}", &(problem.row.map(|row| row + 1).unwrap_or(0)).to_string())
+            .replace(
+                "{row}",
+                &(problem.row.map(|row| row + 1).unwrap_or(0)).to_string(),
+            )
             .replace("{column}", problem.column.as_deref().unwrap_or("")),
         paste_code::COLUMN_MISMATCH => t("dataTable.pasteDroppedColumns")
             .replace(
@@ -162,6 +168,9 @@ pub fn describe_paste_problem(problem: &PasteProblem) -> String {
         paste_code::PASTE_ROWS_NO_WRITABLE_COLUMN => {
             t("dataTable.pasteRowsNoWritableColumn").to_owned()
         }
-        _ => problem.detail.clone().unwrap_or_else(|| problem.code.to_owned()),
+        _ => problem
+            .detail
+            .clone()
+            .unwrap_or_else(|| problem.code.to_owned()),
     }
 }

@@ -48,7 +48,11 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
                     .color(k.c.text_base)
                     .truncate(),
             )
-            .child(el().key(format!("{OVERLAY_KEY}-spacer")).grow(1.0).min_w(0.0))
+            .child(
+                el().key(format!("{OVERLAY_KEY}-spacer"))
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
             .child(self.collapse_button(k));
 
         let mut body_row = row()

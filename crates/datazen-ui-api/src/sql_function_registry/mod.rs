@@ -2,7 +2,7 @@ mod common;
 #[cfg(test)]
 mod tests;
 
-pub use common::{COMMON_FUNCTION_NAMES, common_functions};
+pub use common::{common_functions, COMMON_FUNCTION_NAMES};
 
 use std::collections::BTreeSet;
 
@@ -66,7 +66,11 @@ pub fn get_driver_functions(
             let mut seen = BTreeSet::new();
             for (_, meta) in registry {
                 for function in &meta.sql_functions {
-                    let key = format!("{}::{}", function.name.to_uppercase(), function.params.len());
+                    let key = format!(
+                        "{}::{}",
+                        function.name.to_uppercase(),
+                        function.params.len()
+                    );
                     if seen.insert(key) {
                         functions.push(function.clone());
                     }

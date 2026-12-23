@@ -110,7 +110,10 @@ mod tests {
 
     #[test]
     fn a_payload_is_read_only_from_an_object_envelope() {
-        assert_eq!(payload_of(&json!({"event": "x", "payload": 3})), Some(&json!(3)));
+        assert_eq!(
+            payload_of(&json!({"event": "x", "payload": 3})),
+            Some(&json!(3))
+        );
         assert_eq!(
             payload_of(&json!({"event": "x", "payload": null})),
             Some(&Value::Null)

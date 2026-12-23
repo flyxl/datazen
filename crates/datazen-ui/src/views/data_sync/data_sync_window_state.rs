@@ -75,8 +75,7 @@ use std::collections::HashMap;
 use rune::TextEdit;
 
 use super::data_sync_compare_step::{
-    CompareSummaryStats, DataSyncPageCursor, DataSyncTableResult, DataSyncTableSelection,
-    SyncState,
+    CompareSummaryStats, DataSyncPageCursor, DataSyncTableResult, DataSyncTableSelection, SyncState,
 };
 use super::data_sync_job_status_panel::DataSyncJobStatusPanelVm;
 use super::data_sync_preview_step::DataSyncSelectedRow;
@@ -84,7 +83,7 @@ use super::data_sync_result_step::DataSyncExecutionResult;
 use super::sql_preview::SqlPreviewVm;
 use super::use_data_sync_feedback::DataSyncFeedback;
 use super::use_data_sync_wizard_state::{
-    DataSyncWizardState, NARROW_WIZARD_STEPS, WIZARD_STEPS, WizardStep,
+    DataSyncWizardState, WizardStep, NARROW_WIZARD_STEPS, WIZARD_STEPS,
 };
 use crate::i18n::t;
 

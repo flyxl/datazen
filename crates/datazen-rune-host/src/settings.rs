@@ -8,16 +8,14 @@
 //! document that does not exist.
 
 use async_trait::async_trait;
-use datazen::settings::domain::{
-    SettingsRepository, SettingsRepositoryError, SharedSettings,
-};
+use datazen::settings::domain::{SettingsRepository, SettingsRepositoryError, SharedSettings};
 use datazen_ui_api::types::LogLevel;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
-pub(crate) mod skill_inventory;
 #[cfg(unix)]
 pub(crate) mod mcp_stdio_edit;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod skill_inventory;
 
 #[path = "settings/time_display.rs"]
 pub(crate) mod time_display;
@@ -26,11 +24,17 @@ pub(crate) fn settings_path(data_dir: &Path) -> PathBuf {
     data_dir.join("settings.json")
 }
 
-fn limitations_key(tool: datazen_ui_api::native_transfer::MigrationOperation) -> Option<&'static str> {
+fn limitations_key(
+    tool: datazen_ui_api::native_transfer::MigrationOperation,
+) -> Option<&'static str> {
     use datazen_ui_api::native_transfer::MigrationOperation;
     match tool {
-        MigrationOperation::DataTransfer => Some(datazen_ui_api::TRANSFER_LIMITATIONS_DISMISSED_KEY),
-        MigrationOperation::SchemaDiff => Some(datazen_ui_api::SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY),
+        MigrationOperation::DataTransfer => {
+            Some(datazen_ui_api::TRANSFER_LIMITATIONS_DISMISSED_KEY)
+        }
+        MigrationOperation::SchemaDiff => {
+            Some(datazen_ui_api::SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY)
+        }
         MigrationOperation::DataSync => None,
     }
 }
@@ -39,22 +43,32 @@ pub(crate) fn migration_limitations_dismissed(
     data_dir: &Path,
     tool: datazen_ui_api::native_transfer::MigrationOperation,
 ) -> bool {
-    let Some(key) = limitations_key(tool) else { return false; };
-    FileSettingsRepository::open(&settings_path(data_dir)).strict_document().is_ok_and(
-        |document| document.get(key).and_then(serde_json::Value::as_str) == Some("1"),
-    )
+    let Some(key) = limitations_key(tool) else {
+        return false;
+    };
+    FileSettingsRepository::open(&settings_path(data_dir))
+        .strict_document()
+        .is_ok_and(|document| document.get(key).and_then(serde_json::Value::as_str) == Some("1"))
 }
 
 pub(crate) fn dismiss_migration_limitations(
     data_dir: &Path,
     tool: datazen_ui_api::native_transfer::MigrationOperation,
 ) {
-    let Some(key) = limitations_key(tool) else { return; };
-    if FileSettingsRepository::open(&settings_path(data_dir)).update_strict(|document| {
-        document.insert(key.into(), serde_json::Value::String("1".into()));
-        Ok(())
-    }).is_err() {
-        tracing::warn!(tool = tool.as_str(), "Could not remember migration limitations dismissal");
+    let Some(key) = limitations_key(tool) else {
+        return;
+    };
+    if FileSettingsRepository::open(&settings_path(data_dir))
+        .update_strict(|document| {
+            document.insert(key.into(), serde_json::Value::String("1".into()));
+            Ok(())
+        })
+        .is_err()
+    {
+        tracing::warn!(
+            tool = tool.as_str(),
+            "Could not remember migration limitations dismissal"
+        );
     }
 }
 
@@ -69,13 +83,27 @@ pub(crate) fn read_log_document(data_dir: &Path) -> Result<serde_json::Value, ()
         Err(_) => return Err(()),
     };
     let document: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-    if document.is_object() { Ok(document) } else { Err(()) }
+    if document.is_object() {
+        Ok(document)
+    } else {
+        Err(())
+    }
 }
 
 /// Same spelling/default for the startup subscriber and the editable selector.
 pub(crate) fn log_level(document: &serde_json::Value) -> LogLevel {
-    document.get("logLevel").and_then(|v| v.as_str())
-        .and_then(LogLevel::from_wire).unwrap_or(LogLevel::Info)
+    document
+        .get("logLevel")
+        .and_then(|v| v.as_str())
+        .and_then(LogLevel::from_wire)
+        .unwrap_or(LogLevel::Info)
+}
+
+pub(crate) fn log_path(document: &serde_json::Value) -> &str {
+    document
+        .get("logPath")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
 }
 
 // Serialize Native settings writers in this process, including separately
@@ -92,8 +120,12 @@ fn decode_confirm_dangerous_execution(document: &str) -> Option<bool> {
 
     // Serde structs may also accept sequences; the saved app document must
     // be an object. Known duplicate fields and non-booleans fail parsing.
-    if !document.trim_start().starts_with('{') { return None; }
-    serde_json::from_str::<ConfirmPreference>(document).ok()?.confirm_dangerous_execution
+    if !document.trim_start().starts_with('{') {
+        return None;
+    }
+    serde_json::from_str::<ConfirmPreference>(document)
+        .ok()?
+        .confirm_dangerous_execution
 }
 
 pub struct FileSettingsRepository {
@@ -102,7 +134,9 @@ pub struct FileSettingsRepository {
 
 impl FileSettingsRepository {
     pub fn open(path: &Path) -> Self {
-        Self { path: path.to_owned() }
+        Self {
+            path: path.to_owned(),
+        }
     }
 
     fn io_error(error: std::io::Error) -> SettingsRepositoryError {
@@ -128,11 +162,12 @@ impl FileSettingsRepository {
         self.read_document(false)
     }
 
-    fn read_document(&self, allow_blank: bool) -> Result<serde_json::Value, SettingsRepositoryError> {
+    fn read_document(
+        &self,
+        allow_blank: bool,
+    ) -> Result<serde_json::Value, SettingsRepositoryError> {
         match std::fs::read_to_string(&self.path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(serde_json::json!({}))
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
             Err(error) => Err(Self::io_error(error)),
             Ok(text) if allow_blank && text.trim().is_empty() => Ok(serde_json::json!({})),
             Ok(text) => serde_json::from_str(&text).map_err(|error| {
@@ -170,7 +205,9 @@ impl FileSettingsRepository {
         let object = next.as_object_mut().ok_or_else(|| {
             SettingsRepositoryError::BackendUnavailable("The settings file is not an object".into())
         })?;
-        if edit(object).map_err(|message| SettingsRepositoryError::BackendUnavailable(message.into()))? {
+        if edit(object)
+            .map_err(|message| SettingsRepositoryError::BackendUnavailable(message.into()))?
+        {
             self.persist(&next)?;
         }
         Ok(next)
@@ -230,6 +267,30 @@ mod tests {
     use datazen::settings::application::SettingsService;
 
     #[test]
+    fn native_log_path_uses_empty_for_default_and_reads_the_saved_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let path = settings_path(root.path());
+        assert_eq!(log_path(&serde_json::json!({})), "");
+        std::fs::write(
+            &path,
+            br#"{"logLevel":"warn","logPath":"/tmp/private-log-test","other":true}"#,
+        )
+        .unwrap();
+        let document = read_log_document(root.path()).unwrap();
+        assert_eq!(log_path(&document), "/tmp/private-log-test");
+        FileSettingsRepository::open(&path)
+            .update_strict(|object| {
+                object.insert("logPath".to_owned(), serde_json::json!("/tmp/selected"));
+                Ok(())
+            })
+            .unwrap();
+        let saved = read_log_document(root.path()).unwrap();
+        assert_eq!(log_path(&saved), "/tmp/selected");
+        assert_eq!(saved["logLevel"], "warn");
+        assert_eq!(saved["other"], true);
+    }
+
+    #[test]
     fn conditional_locale_edit_serializes_the_read_edit_write_with_an_independent_writer() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("settings.json");
@@ -278,11 +339,23 @@ mod tests {
 
     #[test]
     fn confirm_preference_requires_an_explicit_top_level_boolean() {
-        assert_eq!(decode_confirm_dangerous_execution(r#"{"confirmDangerousExecution":false}"#), Some(false));
-        assert_eq!(decode_confirm_dangerous_execution(r#"{"confirmDangerousExecution":true,"ui":{}}"#), Some(true));
+        assert_eq!(
+            decode_confirm_dangerous_execution(r#"{"confirmDangerousExecution":false}"#),
+            Some(false)
+        );
+        assert_eq!(
+            decode_confirm_dangerous_execution(r#"{"confirmDangerousExecution":true,"ui":{}}"#),
+            Some(true)
+        );
         for invalid in [
-            "", "{", "{}", "[false]", "null", r#"{"ui":{"confirmDangerousExecution":false}}"#,
-            r#"{"confirmDangerousExecution":null}"#, r#"{"confirmDangerousExecution":"false"}"#,
+            "",
+            "{",
+            "{}",
+            "[false]",
+            "null",
+            r#"{"ui":{"confirmDangerousExecution":false}}"#,
+            r#"{"confirmDangerousExecution":null}"#,
+            r#"{"confirmDangerousExecution":"false"}"#,
             r#"{"confirmDangerousExecution":0}"#,
             r#"{"confirmDangerousExecution":true,"confirmDangerousExecution":false}"#,
         ] {
@@ -293,8 +366,10 @@ mod tests {
     use std::sync::Arc;
 
     fn temp_path(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("datazen-rune-settings-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "datazen-rune-settings-{tag}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("settings.json")
@@ -305,13 +380,14 @@ mod tests {
         let path = temp_path("fresh");
         let service = SettingsService::new(Arc::new(FileSettingsRepository::open(&path)));
         let document = futures_executor::block_on(service.read_app_settings()).unwrap();
-        assert!(document.get("ui").is_none(), "a fresh install has no ui settings");
+        assert!(
+            document.get("ui").is_none(),
+            "a fresh install has no ui settings"
+        );
 
-        futures_executor::block_on(
-            service.save_app_settings(serde_json::json!({
+        futures_executor::block_on(service.save_app_settings(serde_json::json!({
                 "ui": { "theme": "dark", "tablePageSize": 50 }
-            })),
-        )
+        })))
         .unwrap();
         assert!(path.exists(), "the write landed on disk");
 
@@ -333,15 +409,21 @@ mod tests {
                 let ready = &ready;
                 scope.spawn(move || {
                     ready.wait();
-                    FileSettingsRepository::open(path).update_strict(|root| {
-                        root.insert(key.into(), serde_json::json!(value));
-                        Ok(())
-                    }).unwrap();
+                    FileSettingsRepository::open(path)
+                        .update_strict(|root| {
+                            root.insert(key.into(), serde_json::json!(value));
+                            Ok(())
+                        })
+                        .unwrap();
                 });
             }
         });
-        assert_eq!(FileSettingsRepository::open(&path).strict_document().unwrap(),
-            serde_json::json!({"unrelated":{"keep":true},"editorFontSize":14,"logLevelFixture":1}));
+        assert_eq!(
+            FileSettingsRepository::open(&path)
+                .strict_document()
+                .unwrap(),
+            serde_json::json!({"unrelated":{"keep":true},"editorFontSize":14,"logLevelFixture":1})
+        );
     }
 
     #[test]
@@ -354,10 +436,12 @@ mod tests {
             // fails before replacing the authoritative file.
             let blocker = path.with_extension("json.tmp");
             std::fs::create_dir(&blocker).unwrap();
-            assert!(repository.update_strict(|root| {
-                root.insert("editorFontSize".into(), serde_json::json!(14));
-                Ok(())
-            }).is_err());
+            assert!(repository
+                .update_strict(|root| {
+                    root.insert("editorFontSize".into(), serde_json::json!(14));
+                    Ok(())
+                })
+                .is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), input);
             std::fs::remove_dir(blocker).unwrap();
         }
@@ -369,7 +453,10 @@ mod tests {
         std::fs::write(&path, "{ not json").unwrap();
         let service = SettingsService::new(Arc::new(FileSettingsRepository::open(&path)));
         let error = futures_executor::block_on(service.read_app_settings()).unwrap_err();
-        assert!(!error.to_string().is_empty(), "the failure carries a sentence");
+        assert!(
+            !error.to_string().is_empty(),
+            "the failure carries a sentence"
+        );
     }
 }
 
@@ -377,7 +464,8 @@ mod tests {
 /// or reads from the startup fallback when the actual document is unreadable.
 pub(crate) fn read_mcp_client_inventory(
     data_dir: &Path,
-) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError> {
+) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>
+{
     use datazen_ui_api::NativeMcpClientInventoryError as Error;
     let bytes = match std::fs::read(settings_path(data_dir)) {
         Ok(bytes) => bytes,
@@ -386,7 +474,8 @@ pub(crate) fn read_mcp_client_inventory(
     };
     // Validate the syntax separately from the inventory shape. Decoding the
     // inventory via a Map would discard duplicates before validation.
-    let shape: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| Error::UnreadableSettings)?;
+    let shape: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| Error::UnreadableSettings)?;
     if !shape.is_object() {
         return Err(Error::InvalidInventory);
     }
@@ -404,29 +493,196 @@ pub(crate) fn read_mcp_client_inventory(
         mcp_client_servers: Vec<Server>,
     }
 
-    use datazen_ui_api::{NativeMcpClientInventory, NativeMcpRuntimeSupport, SavedMcpClientSummary};
-    if shape.get("mcpClientServers").and_then(|value| value.as_array())
+    use datazen_ui_api::{
+        NativeMcpClientInventory, NativeMcpRuntimeSupport, SavedMcpClientSummary,
+    };
+    if shape
+        .get("mcpClientServers")
+        .and_then(|value| value.as_array())
         .is_some_and(|rows| rows.iter().any(|row| !row.is_object()))
     {
         return Err(Error::InvalidInventory);
     }
-    let inventory = serde_json::from_slice::<SettingsInventory>(&bytes)
-        .map_err(|_| Error::InvalidInventory)?;
-    if inventory.mcp_client_servers.len() > 1024 { return Err(Error::InvalidInventory); }
+    let inventory =
+        serde_json::from_slice::<SettingsInventory>(&bytes).map_err(|_| Error::InvalidInventory)?;
+    if inventory.mcp_client_servers.len() > 1024 {
+        return Err(Error::InvalidInventory);
+    }
     let mut saved = Vec::new();
     let mut ids = std::collections::HashSet::new();
     for Server { id, name } in inventory.mcp_client_servers {
-        if id.is_empty() || id.len() > 128
-            || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            || name.trim().is_empty() || name.len() > 512
-            || name.contains("://") || name.chars().any(char::is_control)
+        if id.is_empty()
+            || id.len() > 128
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || name.trim().is_empty()
+            || name.len() > 512
+            || name.contains("://")
+            || name.chars().any(char::is_control)
             || !ids.insert(id.clone())
         {
             return Err(Error::InvalidInventory);
         }
-        saved.push(SavedMcpClientSummary { id, display_name: name });
+        saved.push(SavedMcpClientSummary {
+            id,
+            display_name: name,
+        });
     }
-    Ok(NativeMcpClientInventory { saved, runtime: NativeMcpRuntimeSupport::Unsupported })
+    Ok(NativeMcpClientInventory {
+        saved,
+        runtime: NativeMcpRuntimeSupport::Unsupported,
+    })
+}
+
+pub(crate) fn read_native_mcp_client_configs(
+    data_dir: &Path,
+) -> Result<Vec<datazen_ui_api::McpServerConfig>, datazen_ui_api::NativeMcpClientInventoryError> {
+    use datazen_ui_api::NativeMcpClientInventoryError as Error;
+    let document = FileSettingsRepository::open(&settings_path(data_dir))
+        .strict_document()
+        .map_err(|_| Error::UnreadableSettings)?;
+    if !document.is_object() {
+        return Err(Error::InvalidInventory);
+    }
+    let configs: Vec<datazen_ui_api::McpServerConfig> = match document.get("mcpClientServers") {
+        Some(value) => {
+            serde_json::from_value(value.clone()).map_err(|_| Error::InvalidInventory)?
+        }
+        None => Vec::new(),
+    };
+    validate_native_mcp_client_configs(&configs)?;
+    Ok(configs)
+}
+
+pub(crate) fn save_native_mcp_client_configs(
+    data_dir: &Path,
+    configs: Vec<datazen_ui_api::McpServerConfig>,
+) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
+    use datazen_ui_api::NativeMcpClientInventoryError as Error;
+    validate_native_mcp_client_configs(&configs)?;
+    FileSettingsRepository::open(&settings_path(data_dir))
+        .update_strict(|document| {
+            let value = serde_json::to_value(configs).map_err(|_| "Invalid MCP client settings")?;
+            document.insert("mcpClientServers".into(), value);
+            Ok(())
+        })
+        .map(|_| ())
+        .map_err(|_| Error::UnreadableSettings)
+}
+
+pub(crate) fn read_native_mcp_client_config(
+    data_dir: &Path,
+    id: &str,
+) -> Result<datazen_ui_api::McpServerConfig, String> {
+    read_native_mcp_client_configs(data_dir)
+        .map_err(|_| "Could not read saved MCP client settings.".to_owned())?
+        .into_iter()
+        .find(|config| config.id == id)
+        .ok_or_else(|| "The saved MCP server no longer exists.".to_owned())
+}
+
+fn validate_native_mcp_client_configs(
+    configs: &[datazen_ui_api::McpServerConfig],
+) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
+    use datazen::mcp::domain::client_config::{is_valid_mcp_server_id, validate_mcp_spawn_command};
+    use datazen_ui_api::{McpServerTransport, NativeMcpClientInventoryError as Error};
+    let valid_name = |name: &str| {
+        !name.trim().is_empty()
+            && name.len() <= 512
+            && !name.contains("://")
+            && !name.chars().any(char::is_control)
+    };
+    if configs.len() > 1024 {
+        return Err(Error::InvalidInventory);
+    }
+    let mut ids = std::collections::HashSet::new();
+    for config in configs {
+        let command = config.command.as_deref().ok_or(Error::InvalidInventory)?;
+        if !is_valid_mcp_server_id(&config.id)
+            || config.id.len() > 128
+            || !ids.insert(config.id.as_str())
+            || !valid_name(&config.name)
+            || config.transport != McpServerTransport::Stdio
+            || command.is_empty()
+            || command.len() > 4096
+            || command.chars().any(char::is_control)
+            || validate_mcp_spawn_command(command).is_err()
+            || config.args.as_ref().is_some_and(|args| {
+                args.len() > 256
+                    || args
+                        .iter()
+                        .any(|arg| arg.len() > 8192 || arg.contains('\0'))
+            })
+            || config.env.as_ref().is_some_and(|env| {
+                env.len() > 256
+                    || env.iter().any(|(key, value)| {
+                        key.is_empty()
+                            || key.contains('=')
+                            || key.chars().any(char::is_control)
+                            || key.len() > 256
+                            || value.len() > 8192
+                            || value.contains('\0')
+                    })
+            })
+        {
+            return Err(Error::InvalidInventory);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod native_mcp_client_settings_tests {
+    use super::*;
+    use datazen_ui_api::{McpServerConfig, McpServerTransport, NativeMcpClientInventoryError};
+
+    fn config(id: &str) -> McpServerConfig {
+        McpServerConfig {
+            id: id.into(),
+            name: "Isolated test server".into(),
+            transport: McpServerTransport::Stdio,
+            command: Some("/usr/bin/python3".into()),
+            args: Some(vec!["-u".into()]),
+            env: Some(Default::default()),
+            enabled: false,
+            enabled_for_ai: Some(true),
+        }
+    }
+
+    #[test]
+    fn mcp_client_configs_save_atomically_and_read_back_after_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let path = settings_path(root.path());
+        std::fs::write(&path, r#"{"unrelated":{"keep":true}}"#).unwrap();
+
+        save_native_mcp_client_configs(root.path(), vec![config("fixture")]).unwrap();
+        let reopened = FileSettingsRepository::open(&path)
+            .strict_document()
+            .unwrap();
+        assert_eq!(reopened["unrelated"]["keep"], true);
+        let saved = read_native_mcp_client_configs(root.path()).unwrap();
+        assert_eq!(saved, vec![config("fixture")]);
+    }
+
+    #[test]
+    fn mcp_client_config_save_rejects_duplicate_ids_and_unapproved_commands() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(
+            save_native_mcp_client_configs(
+                root.path(),
+                vec![config("duplicate"), config("duplicate")],
+            ),
+            Err(NativeMcpClientInventoryError::InvalidInventory)
+        );
+        let mut invalid = config("fixture");
+        invalid.command = Some("/tmp/unapproved-mcp-client".into());
+        assert_eq!(
+            save_native_mcp_client_configs(root.path(), vec![invalid]),
+            Err(NativeMcpClientInventoryError::InvalidInventory)
+        );
+        assert!(!settings_path(root.path()).exists());
+    }
 }
 
 #[cfg(test)]
@@ -468,7 +724,10 @@ mod mcp_inventory_tests {
             br#"{"mcpClientServers":[["x","Name"]]}"#.as_slice(),
         ] {
             std::fs::write(&path, bytes).unwrap();
-            assert_eq!(read_mcp_client_inventory(root.path()), Err(Error::InvalidInventory));
+            assert_eq!(
+                read_mcp_client_inventory(root.path()),
+                Err(Error::InvalidInventory)
+            );
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
         }
     }
@@ -477,13 +736,22 @@ mod mcp_inventory_tests {
     fn distinguishes_fresh_missing_key_unreadable_and_invalid_inventory() {
         let root = tempfile::tempdir().unwrap();
         let path = settings_path(root.path());
-        assert!(read_mcp_client_inventory(root.path()).unwrap().saved.is_empty());
+        assert!(read_mcp_client_inventory(root.path())
+            .unwrap()
+            .saved
+            .is_empty());
         assert!(!path.exists());
         std::fs::write(&path, br#"{"other":1}"#).unwrap();
-        assert!(read_mcp_client_inventory(root.path()).unwrap().saved.is_empty());
+        assert!(read_mcp_client_inventory(root.path())
+            .unwrap()
+            .saved
+            .is_empty());
         for bytes in [b"".as_slice(), b"invalid".as_slice()] {
             std::fs::write(&path, bytes).unwrap();
-            assert_eq!(read_mcp_client_inventory(root.path()), Err(Error::UnreadableSettings));
+            assert_eq!(
+                read_mcp_client_inventory(root.path()),
+                Err(Error::UnreadableSettings)
+            );
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
         }
         for bad in [
@@ -497,7 +765,10 @@ mod mcp_inventory_tests {
         ] {
             let bytes = serde_json::to_vec(&bad).unwrap();
             std::fs::write(&path, &bytes).unwrap();
-            assert_eq!(read_mcp_client_inventory(root.path()), Err(Error::InvalidInventory));
+            assert_eq!(
+                read_mcp_client_inventory(root.path()),
+                Err(Error::InvalidInventory)
+            );
             assert_eq!(std::fs::read(&path).unwrap(), bytes);
         }
     }

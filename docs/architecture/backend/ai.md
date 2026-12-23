@@ -255,6 +255,7 @@ groups:
 实现要点（Tauri 适配在 `crates/datazen-desktop/src/commands/ai/chat.rs`，共享工具定义与循环在 `crates/datazen/src/ai/`）：
 
 - MCP 工具面已端口化：共享消费者端口 `McpToolBroker` 定义在 `crates/datazen/src/ai/application/ports.rs`，`mcp_tools.rs` 负责 qualified 命名、`ToolDefinition` 映射、策略过滤与 `String` 执行契约；桌面实现位于 `crates/datazen-desktop/src/services/feature_ports.rs`，stdio 子进程发现与生命周期仍在 `McpClientManager`。web 形态可用 HTTP/SSE 实现同一端口（见[边界方案 §8 M3](../../archive/development/host-boundary-followups.md#8-跨形态一致性收敛m-系列)）。
+- Native Rune Agent 也实现同一 `McpToolBroker` 端口（`crates/datazen-rune-host/src/native_ai_mcp_broker.rs`），复用 Native Settings 中已连接的 `NativeMcpClientManager`；每次发现工具和派发调用都会重读配置，要求 server `enabled` 且 `enabledForAi`（缺省为 `true`），设置不可读时关闭工具面。`mcpToolPolicy` 沿用共享过滤器，`require_confirm` 通过现有 Native MCP approval bridge 显示单次工具授权并沿用参数脱敏。Native Skills、插件和 Workflow 桥接尚未接入同一 Agent 工具循环。
 - `ai/chat_request.rs` 组装通用 Chat 请求与工具定义；`ai/tool_loop.rs` 识别 `mcp/` 前缀并经 `AiToolLoopHost` 调用 MCP，DB tool 与 MCP tool 可在同一轮对话中交替执行。
 - Agent 未连接 MCP Server 时只暴露 DB tools；Ask 始终只有 `ask_questions`，不会因为配置了 MCP 或启用了插件而获得工具。
 

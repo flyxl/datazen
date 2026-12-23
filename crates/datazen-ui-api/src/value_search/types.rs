@@ -96,6 +96,7 @@ pub struct SearchTableValuesResponse {
 }
 
 pub type SchemaReader = Box<dyn Fn(&ValueSearchTarget) -> Result<Vec<ColumnSchema>, String>>;
-pub type TableValueSearcher = Box<dyn Fn(&SearchTableValuesRequest) -> Result<SearchTableValuesResponse, String>>;
+pub type TableValueSearcher =
+    Box<dyn Fn(&SearchTableValuesRequest) -> Result<SearchTableValuesResponse, String>>;
 pub type Clock = Box<dyn Fn() -> i64>;
 pub type DriverExtraTypes = Box<dyn Fn(&str) -> Vec<crate::ValueSearchTypeGroup>>;

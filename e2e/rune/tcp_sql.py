@@ -117,7 +117,7 @@ class TcpSqlJourneys:
         original = f"SELECT id, label FROM {table} ORDER BY id;"
         expected = database.query(original).splitlines()
         self.assertEqual(expected, ["1\tkeep first", "2\tkeep second"])
-        server = database.query("EXPLAIN " + updated).split("\t")
+        server = database.query("EXPLAIN FORMAT=TRADITIONAL " + updated).split("\t")
         table_index = server.index(table)
         # In the classic MySQL plan, partitions and access type follow table.
         access_type = server[table_index + 2]
@@ -181,7 +181,7 @@ class TcpSqlJourneys:
         def execute(sql):
             actions = [
                 tap(.5, "conn-open-e2e-tcp-sql"),
-                tap(3.6, "conn-toolbar-new-query"),
+                tap(3.6, "home-quick-new-query"),
                 tap(4.5, "sql-editor-scroll"),
                 {"t": 4.8, "type": "key", "name": "a", "cmd": True},
                 {"t": 5.2, "type": "paste", "text": sql},
@@ -317,7 +317,7 @@ class TcpSqlJourneys:
         def execute(sql):
             actions = [
                 tap(.5, "conn-open-e2e-tcp-sql"),
-                tap(3.4, "conn-toolbar-new-query"),
+                tap(3.4, "home-quick-new-query"),
                 tap(4.5, "sql-editor-scroll"),
                 {"t": 4.8, "type": "key", "name": "a", "cmd": True},
                 {"t": 5.2, "type": "paste", "text": sql},
@@ -414,9 +414,12 @@ class TcpSqlJourneys:
         editor = query_steps(sql, "e2e-tcp-sql")[:-1]
         editor[-1] = {"t": 5, "type": "paste", "text": sql}
         invoke = key(12, "Enter", cmd=True) if shortcut else tap(12, "sql-run")
+        find = [
+            tap(8.0, "sql-find-open"), tap(8.5, "sql-find-input"),
+            key(8.75, "a", cmd=True), {"t": 9.0, "type": "paste", "text": fragment},
+        ]
         tree = self.replay([
-            *editor, tap(8.0, "sql-find-open"), *fill(8.5, "sql-find-input", fragment),
-            tap(10.8, "sql-find-next"), key(11.3, "Escape"), invoke,
+            *editor, *find, tap(10.8, "sql-find-next"), key(11.3, "Escape"), invoke,
         ], until=15)
         self.expect_rendered(tree, text="picked_only", within="result-data-grid-header")
         self.expect_rendered(tree, text=expected, within="result-cell-0-0")
@@ -552,6 +555,51 @@ class TcpSqlJourneys:
         self.expect_rendered(final, text="after_stop", within="result-data-grid-header")
         self.expect_rendered(final, text=database.query(follow_up), within="result-cell-0-0")
 
+    def run_postgres_partial_result_export(self, config, *, cancel):
+        database = DisposableSql("postgresql", config)
+        database.write_profile(self, read_only=True)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"dark"}}', encoding="utf-8",
+        )
+        tag = f"rune_partial_{uuid.uuid4().hex}"
+        # The large prefix is flushed over the wire in several complete batches
+        # before PostgreSQL reaches the sleeping or failing row.
+        terminal = "pg_sleep(CASE WHEN n = 1024 THEN 60 ELSE 0 END)" if cancel else "1 / (1024 - n)"
+        sql = (f"SELECT n AS prefix_ordinal, repeat('x', 1024) AS padding, {terminal} "
+               f"FROM generate_series(1, 2048) AS n /* {tag} */;")
+        if cancel:
+            self.addCleanup(
+                database.query,
+                "SELECT pg_cancel_backend(pid) FROM pg_stat_activity "
+                f"WHERE pid <> pg_backend_pid() AND query LIKE '%/* {tag} */%';",
+            )
+        steps = query_steps(sql, "e2e-tcp-sql")
+        steps[-2] = {"t": 5, "type": "paste", "text": sql}
+        if cancel:
+            steps.append(tap(12.0, "sql-cancel"))
+        destination = self.root / "partial.jsonl"
+        button = "query-artifact-export-button-0"
+        tree = self.replay([
+            *steps,
+            tap(16.0, button), tap(17.0, "confirm-dialog-cancel"),
+            tap(18.0, button), tap(19.0, "confirm-dialog-ok"),
+            {"t": 20.0, "type": "file-dialog", "path": str(destination)},
+        ], until=22.0, size="960x640")
+        self.expect_rendered(tree, key="query-artifact-export-partial")
+        self.expect_rendered(tree, key="query-artifact-export-saved")
+        self.assertFalse(visible(tree, key="query-loading"))
+        self.assertEqual(visible(tree, key="query-error-message"), not cancel)
+        output = destination.read_text(encoding="utf-8").splitlines()
+        marker = json.loads(output[0])
+        self.assertEqual(marker["artifactCompleteness"], "truncated")
+        self.assertEqual(marker["truncationReason"], "cancelled" if cancel else "executionFailed")
+        chunks = [json.loads(line) for line in output[1:]]
+        rows = [row for chunk in chunks for row in (chunk.get("output") or {}).get("rows", [])]
+        self.assertGreaterEqual(len(rows), 256, "export contains the original published row batches")
+        self.assertEqual(rows[0][0], 1)
+        self.assertLess(rows[-1][0], 1024, "the interrupted row was never published")
+        self.assertIn("prefix_ordinal", "\n".join(output[1:]))
+
     def run_postgres_collision(self, config):
         database = DisposableSql("postgresql", config)
         tag = uuid.uuid4().hex[:12]
@@ -651,10 +699,15 @@ class TcpSqlJourneys:
         self.assertEqual(markers(restored), (True, True))
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), persisted)
 
-    def run_legacy_close_running_query(self, config, *, confirm):
+    def run_legacy_close_running_query(self, config, *, confirm, theme="light"):
         """Real server observation for unified-tab-bar.ts UTB-007 and UTB-008."""
         database = DisposableSql("postgresql", config)
         database.write_profile(self)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": theme}}),
+            encoding="utf-8",
+        )
+        size = "960x640" if theme == "light" else "1440x900"
         tag = f"rune_tab_close_{uuid.uuid4().hex}"
         # Observe the identified statement independently of the Rune host.
         from concurrent.futures import ThreadPoolExecutor
@@ -678,17 +731,35 @@ class TcpSqlJourneys:
                 WHERE pid <> pg_backend_pid() AND state = 'active'
                   AND datname = current_database() AND query LIKE '%/* {preview_tag} */%';
             """)
-            prompt = self.replay(opening(preview_tag), until=13.0)
+            screenshot = self.artifacts / f"running-close-native-{theme}.png" if self.artifacts else None
+            prompt = self.replay(opening(preview_tag), until=13.0, size=size, theme=theme,
+                                 snap=screenshot)
             self.expect_rendered(prompt, key="tab-1")
             self.expect_rendered(prompt, key="sql-cancel")
             self.expect_rendered(prompt, key="query-loading")
             self.expect_rendered(prompt, key="running-close-dialog")
             self.expect_rendered(prompt, key="confirm-dialog-ok")
-        actions = [*opening(tag),
-                   tap(14.4, "confirm-dialog-ok" if confirm else "confirm-dialog-cancel")]
+            rects = {node.get("key"): node["rect"] for node in prompt["elements"]
+                     if not node.get("exiting")}
+            x, y, width, height = rects["running-close-dialog"]
+            viewport_width, viewport_height = prompt["viewport"]
+            self.assertAlmostEqual(x + width / 2, viewport_width / 2, delta=2)
+            self.assertAlmostEqual(y + height / 2, viewport_height / 2, delta=2)
+            self.assertGreaterEqual(x, 12)
+            self.assertGreaterEqual(y, 12)
+            self.assertLess(rects["running-close-dialog-message"][1],
+                            rects["running-close-dialog-code-pre"][1])
+            self.assertLess(rects["confirm-dialog-cancel"][0], rects["confirm-dialog-ok"][0])
+        if theme == "dark" and confirm:
+            response = [{"t": 14, "focus_key": "confirm-dialog-ok"}, key(14.4, "Enter")]
+        elif theme == "dark":
+            response = [key(14.4, "Escape")]
+        else:
+            response = [tap(14.4, "confirm-dialog-ok" if confirm else "confirm-dialog-cancel")]
+        actions = [*opening(tag), *response]
         observations = []
         with ThreadPoolExecutor(max_workers=1) as pool:
-            replay = pool.submit(self.replay, actions, until=17.5)
+            replay = pool.submit(self.replay, actions, until=17.5, size=size, theme=theme)
             deadline = monotonic() + 65
             while not replay.done() and monotonic() < deadline:
                 seen = database.query(f"SELECT pid FROM pg_stat_activity WHERE {predicate};")
@@ -703,12 +774,12 @@ class TcpSqlJourneys:
         if confirm:
             self.assertFalse(visible(tree, key="tab-1"))
             self.assertFalse(visible(tree, key="sql-cancel"))
-            self.expect_rendered(tree, key="workspace-empty")
+            self.expect_rendered(tree, key="connection-workspace-home")
             self.assertTrue(any(
-                node.get("key") == "conn-toolbar-new-query"
+                node.get("key") == "home-quick-new-query"
                 and node.get("focused") and not node.get("exiting")
                 for node in tree["elements"]
-            ), "a confirmed close returns focus to New Query when the last tab is removed")
+            ), "a confirmed close returns focus to New Query on the connected home")
             stopped = [at for at, pid in observations if not pid and at > active[-1][0]]
             self.assertTrue(stopped, "the server statement did not stop while the native window was alive")
             self.assertLess(stopped[0] - active[0][0], 50, "natural sleep expiry must not count as a stop")
@@ -762,6 +833,15 @@ def with_tcp_journeys(suite, configs):
             setattr(suite, "test_postgresql_confirm_tab_close_stops_exact_running_query", confirm_close)
             setattr(suite, "test_postgresql_decline_tab_close_keeps_exact_running_query", decline_close)
 
+            def confirm_close_dark(self, config=config):
+                return self.run_legacy_close_running_query(config, confirm=True, theme="dark")
+
+            def decline_close_dark(self, config=config):
+                return self.run_legacy_close_running_query(config, confirm=False, theme="dark")
+
+            setattr(suite, "test_postgresql_keyboard_confirm_tab_close_dark", confirm_close_dark)
+            setattr(suite, "test_postgresql_keyboard_decline_tab_close_dark", decline_close_dark)
+
             def history_scope(self, config=config):
                 return self.run_legacy_history_scope_and_search(config)
 
@@ -805,6 +885,15 @@ def with_tcp_journeys(suite, configs):
                 return self.run_legacy_postgres_stop_query(config)
 
             setattr(suite, "test_postgresql_legacy_stop_query_keeps_editor_open", stop_query)
+
+            def partial_after_stop(self, config=config):
+                return self.run_postgres_partial_result_export(config, cancel=True)
+
+            def partial_after_error(self, config=config):
+                return self.run_postgres_partial_result_export(config, cancel=False)
+
+            setattr(suite, "test_postgresql_export_published_prefix_after_stop", partial_after_stop)
+            setattr(suite, "test_postgresql_export_published_prefix_after_error", partial_after_error)
 
             register_pg_editor_context_cases(suite, config, DisposableSql)
 

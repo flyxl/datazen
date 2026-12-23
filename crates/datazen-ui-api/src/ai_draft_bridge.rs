@@ -170,7 +170,8 @@ pub struct TableSqlActionSpec {
 }
 
 pub struct ContentViewCallbacks<'a> {
-    pub open_relation: &'a dyn Fn(&str, Option<&str>, &str, Option<OpenRelationSubTab>, Option<&str>),
+    pub open_relation:
+        &'a dyn Fn(&str, Option<&str>, &str, Option<OpenRelationSubTab>, Option<&str>),
     pub open_ai_chat_draft: &'a dyn Fn(&AiChatDraftRequest),
     pub open_sql_editor_for_table: Option<&'a dyn Fn(&TableContextInput, &TableSqlActionSpec)>,
 }

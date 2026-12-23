@@ -1,5 +1,5 @@
 //! Draw a received plan above a bounded output viewport without discarding retained results.
-use super::{toolbar_button, AppState};
+use super::{query_toolbar::toolbar_button, AppState};
 use crate::components::query::explain_plan_tree::{
     toggle_node, ExpandOverrides, ExplainPlanNode, ExplainPlanTree,
 };
@@ -17,7 +17,10 @@ pub(super) struct PlanOwner {
 impl PlanOwner {
     fn is_selected(self, state: &AppState) -> bool {
         state.active == Section::Workspace
-            && state.tabs.selected().is_some_and(|tab| tab.id == self.tab_id)
+            && state
+                .tabs
+                .selected()
+                .is_some_and(|tab| tab.id == self.tab_id)
             && state.query_plan.as_ref().is_some_and(|plan| {
                 (plan.tab_id, plan.generation) == (self.tab_id, self.generation)
             })
@@ -34,7 +37,10 @@ impl PlanOwner {
 
 pub(super) fn selected_owner(state: &AppState) -> Option<PlanOwner> {
     let plan = state.query_plan.as_ref()?;
-    let owner = PlanOwner { tab_id: plan.tab_id, generation: plan.generation };
+    let owner = PlanOwner {
+        tab_id: plan.tab_id,
+        generation: plan.generation,
+    };
     owner.is_selected(state).then_some(owner)
 }
 
@@ -52,7 +58,9 @@ fn view_node(node: &datazen_ui_api::ExplainPlanNode) -> ExplainPlanNode {
         label: node.label.clone(),
         cost: node.cost,
         rows: node.rows,
-        details: node.details.iter()
+        details: node
+            .details
+            .iter()
             .map(|detail| (detail.key.clone(), detail.value.clone()))
             .collect(),
         children: node.children.iter().map(view_node).collect(),
@@ -95,8 +103,12 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
                 .key("query-explain-plan")
                 .w_full()
                 .min_w(0.0)
-                .child(text(t("explain.rawOutput"))
-                    .key("query-explain-raw-title").font(type_::LABEL).color(theme.text_secondary))
+                .child(
+                    text(t("explain.rawOutput"))
+                        .key("query-explain-raw-title")
+                        .font(type_::LABEL)
+                        .color(theme.text_secondary),
+                )
                 .children(result.plan_text.lines().enumerate().map(|(i, line)| {
                     text(line.to_owned())
                         .key(format!("query-explain-plan-line-{i}"))
@@ -137,8 +149,18 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
             .min_h(96.0)
             .gap(4.0)
             .child(bar)
-            .child(col().key("query-explain-output-scroll").w_full().min_w(0.0)
-                .grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body)),
+            .child(
+                col()
+                    .key("query-explain-output-scroll")
+                    .w_full()
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(body),
+            ),
     )
 }
 
@@ -149,7 +171,10 @@ mod tests {
     use datazen_ui_api::{AdapterDelivery, ExplainResult, WorkspaceApi};
     use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
-    fn node(id: &str, children: Vec<datazen_ui_api::ExplainPlanNode>) -> datazen_ui_api::ExplainPlanNode {
+    fn node(
+        id: &str,
+        children: Vec<datazen_ui_api::ExplainPlanNode>,
+    ) -> datazen_ui_api::ExplainPlanNode {
         datazen_ui_api::ExplainPlanNode {
             id: id.into(),
             label: format!("{id} fixture node"),
@@ -160,7 +185,9 @@ mod tests {
         }
     }
 
-    fn fixture(plan_tree: Option<datazen_ui_api::ExplainPlanNode>) -> (Runtime<AppState>, u32, u32) {
+    fn fixture(
+        plan_tree: Option<datazen_ui_api::ExplainPlanNode>,
+    ) -> (Runtime<AppState>, u32, u32) {
         fixture_at(plan_tree, "Raw plan fixture".into(), (1440.0, 900.0), false)
     }
 
@@ -171,16 +198,24 @@ mod tests {
         compact_retained: bool,
     ) -> (Runtime<AppState>, u32, u32) {
         let mut state = AppState::default();
-        state.workspace.connect("local").expect("in-memory workspace");
+        state
+            .workspace
+            .connect("local")
+            .expect("in-memory workspace");
         state.active = Section::Workspace;
         let first = state.open_query_tab("Plan owner").expect("first editor");
-        let second = state.open_query_tab("Unrelated editor").expect("second editor");
+        let second = state
+            .open_query_tab("Unrelated editor")
+            .expect("second editor");
         assert!(state.select_tab(first));
         if compact_retained {
-            state.set_layout_size(crate::constants::QUERY_EDITOR_HEIGHT_KEY, 900)
+            state
+                .set_layout_size(crate::constants::QUERY_EDITOR_HEIGHT_KEY, 900)
                 .expect("in-memory splitter preference");
             let result_generation = state.next_query_generation();
-            let page = state.workspace.open_result(vec!["label".into()], vec![vec!["retained".into()]]);
+            let page = state
+                .workspace
+                .open_result(vec!["label".into()], vec![vec!["retained".into()]]);
             state.deliver_query_result(result_generation, page);
         }
         let generation = 19;
@@ -207,7 +242,10 @@ mod tests {
             state,
             crate::app::view,
             size,
-            Env { system_dark: false, scale: 1.0 },
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
         );
         rt.frame(0.0);
         rt.settle_all();
@@ -228,7 +266,12 @@ mod tests {
         let root = "query-explain-tree-node-root";
         let child = "query-explain-tree-node-child-label";
         let raw = "query-explain-plan-line-0";
-        for key in [raw, child, "query-explain-tree-node-root-cost", "query-explain-tree-node-root-rows"] {
+        for key in [
+            raw,
+            child,
+            "query-explain-tree-node-root-cost",
+            "query-explain-tree-node-root-rows",
+        ] {
             assert!(rt.find(key).is_some(), "{key} is mounted");
         }
         click(&mut rt, &format!("{root}-row"));
@@ -239,10 +282,16 @@ mod tests {
         click(&mut rt, &format!("tab-{second}"));
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(second));
         assert!(rt.find(raw).is_none());
-        assert!(rt.state.query_plan.is_some(), "switching tabs preserves the owner's plan");
+        assert!(
+            rt.state.query_plan.is_some(),
+            "switching tabs preserves the owner's plan"
+        );
         click(&mut rt, &format!("tab-{first}"));
         assert!(rt.find(raw).is_some());
-        assert!(rt.find(child).is_none(), "the owner's collapse state was preserved");
+        assert!(
+            rt.find(child).is_none(),
+            "the owner's collapse state was preserved"
+        );
         click(&mut rt, &format!("{root}-row"));
         assert!(rt.find(child).is_some());
         click(&mut rt, "query-explain-close");
@@ -258,23 +307,35 @@ mod tests {
     }
 
     fn element(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
-        rt.elements().into_iter().find(|el| !el.exiting && el.key.as_deref() == Some(key))
+        rt.elements()
+            .into_iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("{key} is mounted"))
     }
 
     #[test]
     fn mounted_workspace_explain_compact_scroll_reaches_late_branch_and_preserves_result() {
         let mut branches = (0..35)
-            .map(|index| node(&format!("branch-{index}"), vec![node(&format!("leaf-{index}"), vec![])]))
+            .map(|index| {
+                node(
+                    &format!("branch-{index}"),
+                    vec![node(&format!("leaf-{index}"), vec![])],
+                )
+            })
             .collect::<Vec<_>>();
         branches.push(node("late", vec![node("late-child", vec![])]));
-        let raw = (0..40).map(|index| format!("raw plan row {index}")).collect::<Vec<_>>().join("\n");
-        let (mut rt, first, _) = fixture_at(
-            Some(node("root", branches)), raw, (960.0, 640.0), true,
-        );
+        let raw = (0..40)
+            .map(|index| format!("raw plan row {index}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (mut rt, first, _) =
+            fixture_at(Some(node("root", branches)), raw, (960.0, 640.0), true);
 
         let result = rt.state.selected_query_result.expect("retained result tab");
-        assert!(rt.find("result-cell-0-0").is_none(), "only Explain is the visible output");
+        assert!(
+            rt.find("result-cell-0-0").is_none(),
+            "only Explain is the visible output"
+        );
         let viewport_key = "query-explain-output-scroll";
         let viewport = element(&rt, viewport_key);
         let close = element(&rt, "query-explain-close");
@@ -282,13 +343,18 @@ mod tests {
         assert!(viewport.visible[3] >= 60.0);
         assert!(close.visible[3] >= 20.0 && close.rect[1] < viewport.rect[1]);
         assert!(viewport.rect[1] + viewport.rect[3] <= status.rect[1] + 1.0);
-        assert!(rt.find("query-explain-tree-scroll").is_none(), "no nested scroll trap");
+        assert!(
+            rt.find("query-explain-tree-scroll").is_none(),
+            "no nested scroll trap"
+        );
 
         let last_raw = element(&rt, "query-explain-plan-line-39");
         let x = viewport.visible[0] + 12.0;
         let y = viewport.visible[1] + 12.0;
-        let distance = (last_raw.rect[1] + last_raw.rect[3]
-            - viewport.visible[1] - viewport.visible[3] + 12.0).max(0.0);
+        let distance =
+            (last_raw.rect[1] + last_raw.rect[3] - viewport.visible[1] - viewport.visible[3]
+                + 12.0)
+                .max(0.0);
         assert!(distance > 0.0);
         rt.wheel(x, y, -distance);
         rt.frame(1.0 / 60.0);
@@ -303,7 +369,9 @@ mod tests {
         assert!(late.scrolled[1] > distance && late.visible[3] >= late.rect[3] - 1.0);
         assert!(element(&rt, "query-explain-tree-node-late-child-label").visible[3] > 0.0);
         click(&mut rt, late_key);
-        assert!(rt.find("query-explain-tree-node-late-child-label").is_none());
+        assert!(rt
+            .find("query-explain-tree-node-late-child-label")
+            .is_none());
         assert_eq!(element(&rt, late_key).expanded, Some(false));
 
         // Close is outside the scroll; keyboard dismissal returns to the
@@ -312,15 +380,24 @@ mod tests {
         rt.update(|_, tx| tx.focus("query-explain-close", true));
         rt.frame(0.0);
         assert!(element(&rt, "query-explain-close").focused);
-        rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods::default(),
+        });
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         assert!(rt.find("query-explain-panel").is_none());
         assert!(element(&rt, "sql-explain").focused);
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(first));
         assert_eq!(rt.state.selected_query_result, Some(result));
-        assert_eq!(rt.state.result_grid.as_ref().expect("retained grid").cell(0, 0), "retained");
+        assert_eq!(
+            rt.state
+                .result_grid
+                .as_ref()
+                .expect("retained grid")
+                .cell(0, 0),
+            "retained"
+        );
         assert!(rt.find("result-cell-0-0").is_some());
     }
-
 }

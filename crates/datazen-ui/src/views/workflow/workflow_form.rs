@@ -83,7 +83,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rune::{TextEdit, Tx, col, icon, row, text, El, TextStyle};
+use rune::{col, icon, row, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextArea};
 use serde_json::{Map, Value};
 
@@ -120,7 +120,10 @@ fn label_style(k: &Kit) -> TextStyle {
 
 /// React's `text-[11px]` hint lines.
 fn hint_style(k: &Kit) -> TextStyle {
-    TextStyle { size: 11.0, ..k.ty.ui }
+    TextStyle {
+        size: 11.0,
+        ..k.ty.ui
+    }
 }
 
 // ── the draft model (React's own exports) ─────────────────────────────────
@@ -183,7 +186,9 @@ impl WorkflowVariableDraft {
 pub struct WorkflowEditLease(std::rc::Rc<()>);
 
 impl PartialEq for WorkflowEditLease {
-    fn eq(&self, _: &Self) -> bool { true }
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl WorkflowEditLease {
@@ -311,9 +316,7 @@ impl WorkflowDraft {
 
 /// React's compact footer's `disabled` prop.
 pub fn compact_save_disabled(draft: &WorkflowDraft) -> bool {
-    draft.id_trimmed().is_empty()
-        || draft.name_trimmed().is_empty()
-        || draft.steps.is_empty()
+    draft.id_trimmed().is_empty() || draft.name_trimmed().is_empty() || draft.steps.is_empty()
 }
 
 // ── the form's inputs ─────────────────────────────────────────────────────
@@ -413,7 +416,10 @@ pub fn multi_db_connections(
         push(conn);
     }
     for step in &draft.steps {
-        if matches!(step.kind, WorkflowStepKind::Query | WorkflowStepKind::Command) {
+        if matches!(
+            step.kind,
+            WorkflowStepKind::Query | WorkflowStepKind::Command
+        ) {
             push(&effective_connection(draft, step));
         }
     }
@@ -441,13 +447,13 @@ pub fn auto_fill_single_databases(
         }
     }
     for step in &mut draft.steps {
-        if !matches!(step.kind, WorkflowStepKind::Query | WorkflowStepKind::Command) {
+        if !matches!(
+            step.kind,
+            WorkflowStepKind::Query | WorkflowStepKind::Command
+        ) {
             continue;
         }
-        let conn = step
-            .connection
-            .clone()
-            .or_else(|| draft.connection.clone());
+        let conn = step.connection.clone().or_else(|| draft.connection.clone());
         let Some(conn) = conn else { continue };
         if let Some(dbs) = databases.get(&conn) {
             if dbs.len() == 1 && step.database.as_deref() != Some(dbs[0].as_str()) {
@@ -485,9 +491,7 @@ pub struct CommandSchemaField {
 /// React's `schemaProperties`: the input schema's `properties` entries with
 /// their required flags. `serde_json`'s map iterates sorted; React keeps the
 /// JSON's insertion order — a documented ordering seam.
-pub fn schema_properties(
-    def: Option<&WorkflowCommandDefinition>,
-) -> Vec<CommandSchemaField> {
+pub fn schema_properties(def: Option<&WorkflowCommandDefinition>) -> Vec<CommandSchemaField> {
     let Some(def) = def else { return Vec::new() };
     let Some(schema) = def.input_schema.as_object() else {
         return Vec::new();
@@ -540,8 +544,7 @@ pub fn workflow_definitions<'a>(
 ) -> Vec<&'a WorkflowCommandDefinition> {
     defs.iter()
         .filter(|d| {
-            d.metadata.workflow
-                && (!d.metadata.deprecated || Some(d.id.as_str()) == chosen)
+            d.metadata.workflow && (!d.metadata.deprecated || Some(d.id.as_str()) == chosen)
         })
         .collect()
 }
@@ -628,7 +631,7 @@ pub struct WorkflowForm<'a, S: 'static> {
     removable_saved_variables: &'a [usize],
     original_variable_count: Option<usize>,
     allow_saved_variable_append: bool,
-    saved_steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep],
+    saved_steps: &'a [datazen_ui_api::native_workflow_edit::Step],
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant,
     show_action_bar: bool,
@@ -641,10 +644,7 @@ pub struct WorkflowForm<'a, S: 'static> {
 impl<'a, S: 'static> WorkflowForm<'a, S> {
     /// The form over `connections` (React's `connections` prop; the draft
     /// itself is `S`-side via the slots).
-    pub fn new(
-        connections: &'a [WorkflowConnectionOption],
-        slots: WorkflowFormSlots<S>,
-    ) -> Self {
+    pub fn new(connections: &'a [WorkflowConnectionOption], slots: WorkflowFormSlots<S>) -> Self {
         Self {
             editing_id: None,
             native_create: false,
@@ -676,7 +676,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         self
     }
 
-    pub(super) fn lock_saved_step_ids(mut self, steps: &'a [datazen_ui_api::native_workflow_edit::QueryStep]) -> Self {
+    pub(super) fn lock_saved_step_ids(
+        mut self,
+        steps: &'a [datazen_ui_api::native_workflow_edit::Step],
+    ) -> Self {
         self.saved_steps = steps;
         self
     }
@@ -686,7 +689,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         self
     }
 
-    pub(super) fn removable_saved_variables(mut self, rows: &'a [usize], count: Option<usize>) -> Self {
+    pub(super) fn removable_saved_variables(
+        mut self,
+        rows: &'a [usize],
+        count: Option<usize>,
+    ) -> Self {
         self.removable_saved_variables = rows;
         self.original_variable_count = count;
         self
@@ -837,30 +844,34 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
         // ── description ──
         root = root.child(
-            col().gap(4.0).child(muted_label(
-                k,
-                if compact {
-                    t("workflows.form.description")
-                } else {
-                    t("workflows.description")
-                },
-            ))
-            .child(
-                TextField::new("workflow-form-description", &draft.description)
-                    .height(INPUT_H)
-                    .placeholder(if compact {
-                        t("workflows.form.descriptionPlaceholder")
+            col()
+                .gap(4.0)
+                .child(muted_label(
+                    k,
+                    if compact {
+                        t("workflows.form.description")
                     } else {
-                        ""
-                    })
-                    .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).description)
-                    .build(dark),
-            ),
+                        t("workflows.description")
+                    },
+                ))
+                .child(
+                    TextField::new("workflow-form-description", &draft.description)
+                        .height(INPUT_H)
+                        .placeholder(if compact {
+                            t("workflows.form.descriptionPlaceholder")
+                        } else {
+                            ""
+                        })
+                        .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).description)
+                        .build(dark),
+                ),
         );
 
         if !compact {
             root = root.child(self.page_connection_section(s, k, dark, layer));
-            if !self.native_create { root = root.child(self.schedule_box(s, k, dark)); }
+            if !self.native_create {
+                root = root.child(self.schedule_box(s, k, dark));
+            }
         }
 
         root = root.child(self.variables_section(s, k, dark, layer));
@@ -905,7 +916,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             }
         }
         section = section.child(
-            col().gap(4.0)
+            col()
+                .gap(4.0)
                 .child(muted_label(k, "Workflow Connection"))
                 .child(
                     Select::new("workflow-form-connection", &labels)
@@ -939,22 +951,34 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
         // The workflow-level database picker (multi-db connections only).
         if self.native_create {
-            section = section.child(col().gap(4.0)
-                .child(muted_label(k, t("workflows.form.database")))
-                .child(TextField::new("workflow-create-default-db", &draft.create_database_text)
-                    .height(INPUT_H)
-                    .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).create_database_text)
-                    .on_change(move |s: &mut S, _| {
-                        let draft = (slots.draft_mut)(s);
-                        draft.database = (!draft.create_database_text.text.is_empty()).then(|| draft.create_database_text.text.clone());
-                    }).build(dark)));
+            section = section.child(
+                col()
+                    .gap(4.0)
+                    .child(muted_label(k, t("workflows.form.database")))
+                    .child(
+                        TextField::new("workflow-create-default-db", &draft.create_database_text)
+                            .height(INPUT_H)
+                            .on_edit(move |s: &mut S| {
+                                &mut (slots.draft_mut)(s).create_database_text
+                            })
+                            .on_change(move |s: &mut S, _| {
+                                let draft = (slots.draft_mut)(s);
+                                draft.database = (!draft.create_database_text.text.is_empty())
+                                    .then(|| draft.create_database_text.text.clone());
+                            })
+                            .build(dark),
+                    ),
+            );
         } else if connection_allows_multi_db(
             self.connections
                 .iter()
                 .find(|c| Some(c.id.as_str()) == draft.connection.as_deref()),
         ) {
             let conn_id = draft.connection.clone().unwrap_or_default();
-            let databases = (slots.databases)(s).get(&conn_id).cloned().unwrap_or_default();
+            let databases = (slots.databases)(s)
+                .get(&conn_id)
+                .cloned()
+                .unwrap_or_default();
             let loading = (slots.databases_loading)(s).contains(&conn_id);
             let mut db_labels = vec![t("workflows.form.databaseRequired").to_owned()];
             let mut db_values = vec![String::new()];
@@ -966,7 +990,9 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     db_current = Some(db.clone());
                 }
             }
-            let mut db_col = col().gap(4.0).child(muted_label(k, t("workflows.form.database")));
+            let mut db_col = col()
+                .gap(4.0)
+                .child(muted_label(k, t("workflows.form.database")));
             if !databases.is_empty() {
                 db_col = db_col.child(
                     Select::new("workflow-form-database", &db_labels)
@@ -1036,23 +1062,25 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         if draft.schedule_enabled || protected {
             schedule = schedule.child(
-                col().gap(4.0)
+                col()
+                    .gap(4.0)
                     .child(muted_label(k, t("workflows.schedule.interval")))
                     .child(
                         TextField::new("workflow-form-schedule-interval", &draft.schedule_interval)
                             .disabled(protected)
                             .height(INPUT_H)
-                            .on_edit(move |s: &mut S| {
-                                &mut (slots.draft_mut)(s).schedule_interval
-                            })
+                            .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).schedule_interval)
                             .build(dark),
                     )
                     .child(
-                        text(if protected { "Saved schedule is read-only".to_owned() }
-                            else { t("workflows.schedule.hint").to_owned() })
-                            .key("workflow-form-schedule-hint")
-                            .font(hint_style(k))
-                            .color(k.c.text_muted),
+                        text(if protected {
+                            "Saved schedule is read-only".to_owned()
+                        } else {
+                            t("workflows.schedule.hint").to_owned()
+                        })
+                        .key("workflow-form-schedule-hint")
+                        .font(hint_style(k))
+                        .color(k.c.text_muted),
                     ),
             );
         }
@@ -1065,8 +1093,12 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
         let protected = !self.saved_steps.is_empty();
-        let staged_removal = self.original_variable_count.is_some_and(|count| draft.variables.len() < count);
-        let staged_append = self.original_variable_count.is_some_and(|count| draft.variables.len() > count);
+        let staged_removal = self
+            .original_variable_count
+            .is_some_and(|count| draft.variables.len() < count);
+        let staged_append = self
+            .original_variable_count
+            .is_some_and(|count| draft.variables.len() > count);
         // Header: `flex items-center justify-between mb-2` with the accent
         // `+ 添加变量` text button.
         let mut header = row()
@@ -1083,13 +1115,31 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         if protected {
             header = header.child(
-                text(if staged_append { "One variable will be added on Save; use Cancel to discard" } else if staged_removal { "One variable will be removed on Save; use Cancel to discard" } else if !self.removable_saved_variables.is_empty() { "Change the type or remove one unused variable without a default, then Save" } else if !self.renamable_saved_variables.is_empty() { "Rename one unused variable per save; types are read-only" } else if self.editable_saved_variable_metadata { "Saved variable names and types are read-only" } else { "Saved variables are read-only" }.to_owned())
-                    .key("workflow-form-variables-read-only")
-                    .font(hint_style(k))
-                    .color(k.c.text_muted),
+                text(
+                    if staged_append {
+                        "One variable will be added on Save; use Cancel to discard"
+                    } else if staged_removal {
+                        "One variable will be removed on Save; use Cancel to discard"
+                    } else if !self.removable_saved_variables.is_empty() {
+                        "Change the type or remove one unused variable without a default, then Save"
+                    } else if !self.renamable_saved_variables.is_empty() {
+                        "Rename one unused variable per save; types are read-only"
+                    } else if self.editable_saved_variable_metadata {
+                        "Saved variable names and types are read-only"
+                    } else {
+                        "Saved variables are read-only"
+                    }
+                    .to_owned(),
+                )
+                .key("workflow-form-variables-read-only")
+                .font(hint_style(k))
+                .color(k.c.text_muted),
             );
         }
-        if !protected || (self.allow_saved_variable_append && self.original_variable_count == Some(draft.variables.len())) {
+        if !protected
+            || (self.allow_saved_variable_append
+                && self.original_variable_count == Some(draft.variables.len()))
+        {
             let max_count = protected.then_some(draft.variables.len());
             header = header.child(accent_text_button(
                 k,
@@ -1108,12 +1158,30 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             let new_row = staged_append && self.original_variable_count == Some(i);
             let locked = protected && !new_row;
             section = section.child(variable_row(
-                self.slots, s, k, dark, i, var, locked,
-                locked && (staged_append || staged_removal || !self.renamable_saved_variables.contains(&i)),
-                locked && (staged_append || staged_removal || !self.removable_saved_variables.contains(&i)),
-                locked && (staged_append || staged_removal || !self.editable_saved_variable_metadata),
-                (!locked || (!staged_append && !staged_removal && self.removable_saved_variables.contains(&i))).then_some(draft.variables.len()),
-                self.native_create || new_row, layer,
+                self.slots,
+                s,
+                k,
+                dark,
+                i,
+                var,
+                locked,
+                locked
+                    && (staged_append
+                        || staged_removal
+                        || !self.renamable_saved_variables.contains(&i)),
+                locked
+                    && (staged_append
+                        || staged_removal
+                        || !self.removable_saved_variables.contains(&i)),
+                locked
+                    && (staged_append || staged_removal || !self.editable_saved_variable_metadata),
+                (!locked
+                    || (!staged_append
+                        && !staged_removal
+                        && self.removable_saved_variables.contains(&i)))
+                .then_some(draft.variables.len()),
+                self.native_create || new_row,
+                layer,
             ));
         }
         section
@@ -1125,7 +1193,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
         let protected = self.native_create || !self.saved_steps.is_empty();
-        let original_ids: Vec<String> = self.saved_steps.iter().map(|saved| saved.id.clone()).collect();
+        let original_ids: Vec<String> = self
+            .saved_steps
+            .iter()
+            .map(|saved| saved.id.clone())
+            .collect();
         let header = row()
             .key("workflow-form-steps-head")
             .w_full()
@@ -1145,7 +1217,9 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 move |s: &mut S| {
                     let draft = (slots.draft_mut)(s);
                     if protected {
-                        draft.steps.push(new_protected_query_step(&draft.steps, &original_ids));
+                        draft
+                            .steps
+                            .push(new_protected_query_step(&draft.steps, &original_ids));
                     } else {
                         // React's unrestricted editor adds a Command step.
                         let id = format!("step{}", draft.steps.len() + 1);
@@ -1239,8 +1313,10 @@ fn accent_text_button<S: 'static>(
         .on_key(move |s: &mut S, event, tx| {
             // Preserve stock Space/pointer behavior; React buttons also
             // activate on plain Return when the button itself has focus.
-            if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
-                || !tx.by_keys() || tx.focused() != Some(key)
+            if event.key != rune::Key::Enter
+                || event.mods != rune::Mods::default()
+                || !tx.by_keys()
+                || tx.focused() != Some(key)
             {
                 return false;
             }
@@ -1258,7 +1334,10 @@ fn accent_text_button<S: 'static>(
 
 /// Keep a new Query editable even when a removed/original row occupied a
 /// positional default such as step3.
-fn new_protected_query_step(steps: &[WorkflowStepDraft], original_ids: &[String]) -> WorkflowStepDraft {
+fn new_protected_query_step(
+    steps: &[WorkflowStepDraft],
+    original_ids: &[String],
+) -> WorkflowStepDraft {
     let mut index = steps.len() + 1;
     loop {
         let id = format!("step{index}");
@@ -1287,12 +1366,7 @@ fn variable_row<S: 'static>(
     layer: &mut Vec<El>,
 ) -> El {
     let key = format!("workflow-form-variable-{i}");
-    let mut var_row = row()
-        .key(key.clone())
-        .w_full()
-        .shrink()
-        .gap(8.0)
-        .center_y();
+    let mut var_row = row().key(key.clone()).w_full().shrink().gap(8.0).center_y();
 
     // name input, w-[25%] → a 5/16 grow share of the row.
     var_row = var_row.child(
@@ -1300,12 +1374,12 @@ fn variable_row<S: 'static>(
             .disabled(name_locked)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varName"))
-            .on_edit(move |s: &mut S| {
-                match (slots.draft_mut)(s).variables.get_mut(i) {
+            .on_edit(
+                move |s: &mut S| match (slots.draft_mut)(s).variables.get_mut(i) {
                     Some(var) => &mut var.name,
                     None => panic!("variable row {i} edits a draft that rebuilt"),
-                }
-            })
+                },
+            )
             .build(dark)
             .grow(5.0),
     );
@@ -1362,12 +1436,12 @@ fn variable_row<S: 'static>(
             .disabled(metadata_locked)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varDesc"))
-            .on_edit(move |s: &mut S| {
-                match (slots.draft_mut)(s).variables.get_mut(i) {
+            .on_edit(
+                move |s: &mut S| match (slots.draft_mut)(s).variables.get_mut(i) {
                     Some(var) => &mut var.description,
                     None => panic!("variable row {i} edits a draft that rebuilt"),
-                }
-            })
+                },
+            )
             .build(dark)
             .grow(7.0),
     );
@@ -1378,7 +1452,9 @@ fn variable_row<S: 'static>(
             .disabled(metadata_locked)
             .label(t("workflows.form.varRequired").to_owned())
             .on_toggle(move |s: &mut S| {
-                if metadata_locked { return; }
+                if metadata_locked {
+                    return;
+                }
                 let draft = (slots.draft_mut)(s);
                 if let Some(var) = draft.variables.get_mut(i) {
                     var.required = !var.required;
@@ -1396,10 +1472,14 @@ fn variable_row<S: 'static>(
             move |s: &mut S| {
                 let variables = &mut (slots.draft_mut)(s).variables;
                 if variables.len() == expected_count
-                    && variables.get(i).is_some_and(|row| row.name.text == expected_name)
+                    && variables
+                        .get(i)
+                        .is_some_and(|row| row.name.text == expected_name)
                 {
                     variables.remove(i);
-                    if native_create && matches!((slots.open)(s), Some(WorkflowFormSelect::VariableType(_))) {
+                    if native_create
+                        && matches!((slots.open)(s), Some(WorkflowFormSelect::VariableType(_)))
+                    {
                         (slots.set_open)(s, None);
                     }
                 }
@@ -1445,16 +1525,20 @@ fn step_card<S: 'static>(
     // step id input, `h-7 w-28`.
     head = head.child(
         TextField::new(format!("{key}-id"), &step.id)
-            .disabled(form.saved_steps.iter().any(|saved| saved.id == step.id.text))
+            .disabled(
+                form.saved_steps
+                    .iter()
+                    .any(|saved| saved.id == step.id.text),
+            )
             .height(28.0)
             .width(112.0)
             .placeholder("step_id")
-            .on_edit(move |s: &mut S| {
-                match (slots.draft_mut)(s).steps.get_mut(i) {
+            .on_edit(
+                move |s: &mut S| match (slots.draft_mut)(s).steps.get_mut(i) {
                     Some(step) => &mut step.id,
                     None => panic!("step row {i} edits a draft that rebuilt"),
-                }
-            })
+                },
+            )
             .build(dark),
     );
 
@@ -1469,14 +1553,12 @@ fn step_card<S: 'static>(
         WorkflowStepKind::Command.as_str(),
         WorkflowStepKind::Ai.as_str(),
     ];
-    let protected_kind = form.native_create || !form.saved_steps.is_empty();
     head = head.child(
         Select::new(format!("{key}-type"), &type_labels)
-            .disabled(protected_kind)
             .values(&type_values)
             .current(Some(step.kind.label()))
             .label("Type")
-            .open(!protected_kind && (slots.open)(s) == Some(WorkflowFormSelect::StepType(i)))
+            .open((slots.open)(s) == Some(WorkflowFormSelect::StepType(i)))
             .on_toggle(move |s: &mut S| {
                 let next = toggle(s, slots, WorkflowFormSelect::StepType(i));
                 (slots.set_open)(s, next)
@@ -1512,20 +1594,28 @@ fn step_card<S: 'static>(
     );
 
     // connection + database selects (query/command steps with connections).
-    if matches!(step.kind, WorkflowStepKind::Query | WorkflowStepKind::Command)
-        && (!connections.is_empty() || form.native_create)
+    if matches!(
+        step.kind,
+        WorkflowStepKind::Query | WorkflowStepKind::Command
+    ) && (!connections.is_empty() || form.native_create)
     {
         let conn_id = effective_connection(draft, step);
         let needs_database =
             connection_allows_multi_db(connections.iter().find(|c| c.id == conn_id));
-        let databases = (slots.databases)(s).get(&conn_id).cloned().unwrap_or_default();
+        let databases = (slots.databases)(s)
+            .get(&conn_id)
+            .cloned()
+            .unwrap_or_default();
         let loading_db = (slots.databases_loading)(s).contains(&conn_id);
 
         // connection select, `flex-1`.
         let inherited = draft.connection.is_some();
-        let mut labels = vec![
-            if inherited { "Inherited" } else { "Select connection" }.to_owned(),
-        ];
+        let mut labels = vec![if inherited {
+            "Inherited"
+        } else {
+            "Select connection"
+        }
+        .to_owned()];
         let mut values = vec![String::new()];
         let mut current = step.connection.clone().filter(|_| form.native_create);
         for conn in connections {
@@ -1618,33 +1708,40 @@ fn step_card<S: 'static>(
 
     // remove button (only with more than one step).
     if draft.steps.len() > 1 {
-        head = head.child(
-            trash_button(
-                k,
-                format!("{key}-remove"),
-                t("workflows.form.removeStep"),
-                move |s: &mut S| {
-                    let draft = (slots.draft_mut)(s);
-                    if i < draft.steps.len() {
-                        draft.steps.remove(i);
-                    }
-                },
-            ),
-        );
+        head = head.child(trash_button(
+            k,
+            format!("{key}-remove"),
+            t("workflows.form.removeStep"),
+            move |s: &mut S| {
+                let draft = (slots.draft_mut)(s);
+                if i < draft.steps.len() {
+                    draft.steps.remove(i);
+                }
+            },
+        ));
     }
     card = card.child(head);
     if form.native_create {
-        card = card.child(col().gap(4.0)
-            .child(muted_label(k, t("workflows.form.database")))
-            .child(TextField::new(format!("{key}-create-db"), &step.create_database_text)
-                .height(INPUT_H)
-                .placeholder(t("workflows.form.databaseInherit"))
-                .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).steps[i].create_database_text)
-                .on_change(move |s: &mut S, _| {
-                    if let Some(step) = (slots.draft_mut)(s).steps.get_mut(i) {
-                        step.database = (!step.create_database_text.text.is_empty()).then(|| step.create_database_text.text.clone());
-                    }
-                }).build(dark)));
+        card = card.child(
+            col()
+                .gap(4.0)
+                .child(muted_label(k, t("workflows.form.database")))
+                .child(
+                    TextField::new(format!("{key}-create-db"), &step.create_database_text)
+                        .height(INPUT_H)
+                        .placeholder(t("workflows.form.databaseInherit"))
+                        .on_edit(move |s: &mut S| {
+                            &mut (slots.draft_mut)(s).steps[i].create_database_text
+                        })
+                        .on_change(move |s: &mut S, _| {
+                            if let Some(step) = (slots.draft_mut)(s).steps.get_mut(i) {
+                                step.database = (!step.create_database_text.text.is_empty())
+                                    .then(|| step.create_database_text.text.clone());
+                            }
+                        })
+                        .build(dark),
+                ),
+        );
     }
 
     // ── the command body ──
@@ -1660,7 +1757,10 @@ fn step_card<S: 'static>(
             .placeholder("SELECT ...")
             .rows(6)
             .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).steps[i].sql);
-        if let Some(owner) = form.query_key_owner.filter(|_| form.variant == WorkflowFormVariant::Page) {
+        if let Some(owner) = form
+            .query_key_owner
+            .filter(|_| form.variant == WorkflowFormVariant::Page)
+        {
             let mount = draft.visual_mount.clone();
             let lease = step.edit_lease.clone();
             if let Some(changed) = form.query_field_changed {
@@ -1669,7 +1769,10 @@ fn step_card<S: 'static>(
                 field = field.on_change(move |s: &mut S, _| {
                     let draft = (slots.draft)(s);
                     if edit_mount.same_opening(&draft.visual_mount)
-                        && draft.steps.get(i).is_some_and(|step| edit_lease.same_opening(&step.edit_lease))
+                        && draft
+                            .steps
+                            .get(i)
+                            .is_some_and(|step| edit_lease.same_opening(&step.edit_lease))
                     {
                         changed(s, i);
                     }
@@ -1678,7 +1781,9 @@ fn step_card<S: 'static>(
             let format = form.query_format_key;
             field = field.on_key(move |s: &mut S, ev, tx| {
                 use rune::{Chord, ChordKey, ChordMod};
-                if !owner(s) { return false; }
+                if !owner(s) {
+                    return false;
+                }
                 let draft = (slots.draft)(s);
                 if !mount.same_opening(&draft.visual_mount)
                     || !draft.steps.get(i).is_some_and(|step| {
@@ -1690,7 +1795,10 @@ fn step_card<S: 'static>(
                 if format.is_some_and(|format| format(s, i, ev, tx)) {
                     return true;
                 }
-                if !Chord::new(ChordKey::Char('/')).with(ChordMod::Primary).matches_tx(ev, tx) {
+                if !Chord::new(ChordKey::Char('/'))
+                    .with(ChordMod::Primary)
+                    .matches_tx(ev, tx)
+                {
                     return false;
                 }
                 let draft = (slots.draft_mut)(s);
@@ -1712,7 +1820,12 @@ fn step_card<S: 'static>(
                 .w_full()
                 .h(SQL_FRAME_H)
                 .min_h(SQL_FRAME_H)
-                .child(field.build(k).key(format!("{key}-sql-input")).h(SQL_FRAME_H)),
+                .child(
+                    field
+                        .build(k)
+                        .key(format!("{key}-sql-input"))
+                        .h(SQL_FRAME_H),
+                ),
         );
     }
 
@@ -1722,12 +1835,12 @@ fn step_card<S: 'static>(
             TextArea::new(&step.prompt)
                 .placeholder("AI prompt...")
                 .rows(4)
-                .on_edit(move |s: &mut S| {
-                    match (slots.draft_mut)(s).steps.get_mut(i) {
+                .on_edit(
+                    move |s: &mut S| match (slots.draft_mut)(s).steps.get_mut(i) {
                         Some(step) => &mut step.prompt,
                         None => panic!("step row {i} edits a draft that rebuilt"),
-                    }
-                })
+                    },
+                )
                 .build(k)
                 .key(format!("{key}-prompt")),
         );
@@ -1751,7 +1864,10 @@ fn command_select<S: 'static>(
     let key = format!("workflow-form-step-{i}-command");
     let conn_id = effective_connection(draft, step);
     let loading = (slots.commands_loading)(s).contains(&conn_id);
-    let all_defs = (slots.commands)(s).get(&conn_id).cloned().unwrap_or_default();
+    let all_defs = (slots.commands)(s)
+        .get(&conn_id)
+        .cloned()
+        .unwrap_or_default();
     let definitions = workflow_definitions(&all_defs, step.command.as_deref());
     let definition = definitions
         .iter()
@@ -1796,10 +1912,7 @@ fn command_select<S: 'static>(
                         None => String::new(),
                     };
                     let chosen = draft.steps.get(i).and_then(|st| st.command.clone());
-                    let all = (slots.commands)(s)
-                        .get(&conn)
-                        .cloned()
-                        .unwrap_or_default();
+                    let all = (slots.commands)(s).get(&conn).cloned().unwrap_or_default();
                     workflow_definitions(&all, chosen.as_deref())
                         .into_iter()
                         .find(|d| d.id == value)
@@ -1808,7 +1921,10 @@ fn command_select<S: 'static>(
                 let draft = (slots.draft_mut)(s);
                 if let Some(step) = draft.steps.get_mut(i) {
                     step.command = (!value.is_empty()).then(|| value.to_owned());
-                    step.input = next.as_ref().map(|d| default_input(Some(d))).unwrap_or_default();
+                    step.input = next
+                        .as_ref()
+                        .map(|d| default_input(Some(d)))
+                        .unwrap_or_default();
                 }
                 clear_step_input_edits(s, slots, i);
                 (slots.set_open)(s, None);
@@ -1854,7 +1970,10 @@ fn command_input_editor<S: 'static>(
     };
     let key = format!("workflow-form-step-{i}-input");
     let conn_id = effective_connection(draft, step);
-    let all_defs = (slots.commands)(s).get(&conn_id).cloned().unwrap_or_default();
+    let all_defs = (slots.commands)(s)
+        .get(&conn_id)
+        .cloned()
+        .unwrap_or_default();
     let definition = workflow_definitions(&all_defs, step.command.as_deref())
         .into_iter()
         .find(|d| Some(d.id.as_str()) == step.command.as_deref());
@@ -1887,7 +2006,10 @@ fn command_input_editor<S: 'static>(
             editor = editor.child(
                 Checkbox::new(
                     fkey,
-                    step.input.get(&field_name).and_then(Value::as_bool).unwrap_or(false),
+                    step.input
+                        .get(&field_name)
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                 )
                 .label(format!("{label}{required_mark}"))
                 .on_toggle(move |s: &mut S| {
@@ -1907,18 +2029,15 @@ fn command_input_editor<S: 'static>(
         }
 
         if field_name == "sql" && (field_type == Some("string") || field_type.is_none()) {
-            let sql = step
-                .input
-                .get(&field_name)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            editor = editor.child(
-                col().gap(4.0)
-                    .child(muted_label(k, &format!("{label}{required_mark}")))
-                    // React's `command-sql-editor` testid names this frame.
-                    .child(sql_frame(k, format!("{fkey}-editor"), &sql, "SELECT ...")),
-            );
+            editor = editor.child(crate::views::command_sql_input::build(
+                slots,
+                s,
+                k,
+                i,
+                field_name.clone(),
+                format!("{label}{required_mark}"),
+                format!("{fkey}-editor"),
+            ));
             continue;
         }
 
@@ -1934,13 +2053,12 @@ fn command_input_editor<S: 'static>(
                 .unwrap_or_else(|| TextEdit::new(seed));
             let edit_key = entry_key.clone();
             editor = editor.child(
-                col().gap(4.0)
+                col()
+                    .gap(4.0)
                     .child(muted_label(k, &format!("{label}{required_mark}")))
                     .child(
                         TextArea::new(&entry)
-                            .on_edit(move |s: &mut S| {
-                                input_edit_at(s, slots, &edit_key)
-                            })
+                            .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key))
                             .on_change(move |s: &mut S, _tx| {
                                 let text = (slots.input_edits_read)(s)
                                     .get(&entry_key)
@@ -2012,7 +2130,8 @@ fn command_input_editor<S: 'static>(
             });
         }
         editor = editor.child(
-            col().gap(4.0)
+            col()
+                .gap(4.0)
                 .child(muted_label(k, &format!("{label}{required_mark}")))
                 .child(field_editor.build(dark)),
         );
@@ -2021,8 +2140,8 @@ fn command_input_editor<S: 'static>(
     if fields.is_empty() {
         // The raw JSON fallback over the whole input object.
         let entry_key = format!("step{i}.raw");
-        let seed = serde_json::to_string_pretty(&Value::Object(step.input.clone()))
-            .unwrap_or_default();
+        let seed =
+            serde_json::to_string_pretty(&Value::Object(step.input.clone())).unwrap_or_default();
         let entry = (slots.input_edits_read)(s)
             .get(&entry_key)
             .cloned()
@@ -2071,7 +2190,7 @@ fn coerce_number(text: &str) -> Value {
 
 /// The command-input text area at `key`, created empty on first edit (the
 /// build seeds the model from the draft's serialization instead).
-fn input_edit_at<'a, S: 'static>(
+pub(super) fn input_edit_at<'a, S: 'static>(
     s: &'a mut S,
     slots: WorkflowFormSlots<S>,
     key: &str,
@@ -2099,36 +2218,6 @@ fn clear_step_input_edits<S: 'static>(s: &mut S, slots: WorkflowFormSlots<S>, i:
     for key in keys {
         (slots.input_edits)(s).remove(&key);
     }
-}
-
-/// The `h-36` SQL frame: React's bordered box around the SQL editor
-/// (testids `workflow-sql-editor` / `command-sql-editor`). The editable
-/// engine lands with the SqlEditor port (T243); this renders the frame with
-/// the draft's SQL as mono text plus the placeholder line when empty.
-fn sql_frame(k: &Kit, key: String, sql: &str, placeholder: &str) -> El {
-    let mut frame = col()
-        .key(key)
-        .w_full()
-        .h(SQL_FRAME_H)
-        .radius(k.radius.sm)
-        .border(1.0, k.c.border_base)
-        .padding(8.0);
-    if sql.trim().is_empty() {
-        frame = frame.child(
-            text(placeholder.to_owned())
-                .font(k.ty.mono)
-                .color(k.c.text_faint),
-        );
-    } else {
-        for line in sql.lines() {
-            frame = frame.child(
-                text(line.to_owned())
-                    .font(k.ty.mono)
-                    .color(k.c.text_base),
-            );
-        }
-    }
-    frame
 }
 
 /// The lucide Trash2 remove button (`h-3.5 w-3.5` = 14pt icon): a small
@@ -2182,10 +2271,17 @@ impl WorkflowQueryStepOwner {
     }
 
     pub(crate) fn owns(&self, draft: &WorkflowDraft) -> bool {
-        if !self.mount.same_opening(&draft.visual_mount) { return false; }
-        let mut matching = draft.steps.iter().enumerate()
+        if !self.mount.same_opening(&draft.visual_mount) {
+            return false;
+        }
+        let mut matching = draft
+            .steps
+            .iter()
+            .enumerate()
             .filter(|(_, step)| self.step.same_opening(&step.edit_lease));
-        let Some((row, step)) = matching.next() else { return false; };
+        let Some((row, step)) = matching.next() else {
+            return false;
+        };
         matching.next().is_none()
             && row == self.row
             && step.kind == WorkflowStepKind::Query
@@ -2229,26 +2325,33 @@ mod query_step_owner_tests {
         draft.steps[0].sql.set_selection(len, 0);
         let target = WorkflowQueryStepOwner::capture(&draft, 0).unwrap();
         draft.steps[0].sql.set_selection(0, len);
-        assert!(!target.owns(&draft), "selection direction identifies the snapshot");
+        assert!(
+            !target.owns(&draft),
+            "selection direction identifies the snapshot"
+        );
         draft.steps[0].sql.set_selection(len, 0);
         draft.steps[0].sql.text.push(' ');
         assert!(!target.owns(&draft));
         draft.steps[0].sql.text.pop();
         assert!(target.owns(&draft));
         draft.retire_visual_mount();
-        assert!(!target.owns(&draft), "returning to an identical body is still a fresh mount");
+        assert!(
+            !target.owns(&draft),
+            "returning to an identical body is still a fresh mount"
+        );
     }
 
     #[test]
     fn ime_preedit_refuses_existing_and_new_step_requests() {
         let mut draft = WorkflowDraft::empty();
         let old = WorkflowQueryStepOwner::capture(&draft, 0).unwrap();
-        let _ = draft.steps[0].sql.ime(&rune::Ime::Preedit("候補".into(), None, Vec::new()));
+        let _ = draft.steps[0]
+            .sql
+            .ime(&rune::Ime::Preedit("候補".into(), None, Vec::new()));
         assert!(draft.steps[0].sql.is_composing());
         assert!(!old.owns(&draft));
         assert!(WorkflowQueryStepOwner::capture(&draft, 0).is_none());
     }
-
 }
 
 #[cfg(test)]

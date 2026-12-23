@@ -52,6 +52,22 @@ class Mysql:
                         env={**self.env, "MYSQL_PWD": self.password}, capture_output=True,
                         timeout=5, check=True).stdout.strip()
 
+    def genuine_mysql_server(self, version):
+        binary = self.binaries / "mysqld"
+        binary_version = subprocess.run(
+            [str(binary), "--version"], capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        identity = f"{version}\n{binary_version}".casefold()
+        if "mariadb" in identity:
+            return False
+        if "mysql" in identity:
+            return True
+        resolved = binary.resolve()
+        return (
+            "homebrew" in identity
+            and "/cellar/mysql/" in resolved.as_posix().casefold()
+        )
+
     def start(self):
         args = [self.binaries / "mysqld", "--no-defaults",
                 f"--basedir={self.binaries.parent}", f"--datadir={self.data}"]
@@ -91,7 +107,7 @@ class Mysql:
                 if time.monotonic() >= deadline:
                     raise RuntimeError("Local MySQL fixture did not become ready") from None
                 time.sleep(0.2)
-        if "MySQL" not in version or "MariaDB" in version:
+        if not self.genuine_mysql_server(version):
             raise RuntimeError("The fixture is not genuine MySQL")
         if marker != self.marker:
             raise RuntimeError("MySQL fixture initialization marker does not match")

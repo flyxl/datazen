@@ -150,6 +150,7 @@ export function CreateUserDialog({ open, onClose, dbSessionId, onCreated }: Crea
       title={step === 'create' ? t('common.createUser') : t('common.grantPrivileges')}
       onClose={handleClose}
       className="max-w-md"
+      bodyClassName="px-[19px] py-3"
       footer={
         step === 'create' ? (
           <>
@@ -183,10 +184,13 @@ export function CreateUserDialog({ open, onClose, dbSessionId, onCreated }: Crea
       }
     >
       {step === 'create' ? (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div>
-            <label className="block text-xs text-fg-muted mb-1">{t('createUser.username')}</label>
+            <label className="mb-3 block text-xs leading-[18px] text-fg-muted">
+              {t('createUser.username')}
+            </label>
             <Input
+              className="h-9"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               onKeyDown={(e) => {
@@ -197,8 +201,11 @@ export function CreateUserDialog({ open, onClose, dbSessionId, onCreated }: Crea
             />
           </div>
           <div>
-            <label className="block text-xs text-fg-muted mb-1">{t('createUser.password')}</label>
+            <label className="mb-3 block text-xs leading-[18px] text-fg-muted">
+              {t('createUser.password')}
+            </label>
             <Input
+              className="h-9"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

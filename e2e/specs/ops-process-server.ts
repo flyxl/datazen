@@ -10,6 +10,8 @@
  *
  * 合并了原 ops-server-status-processes.ts 的轻量 UI 渲染断言。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, browser, $ } from '@wdio/globals';
 import { t } from '../i18n.js';
 import {
@@ -27,6 +29,42 @@ const STAMP = Date.now().toString(36);
 const PROC_CONN_ID = `e2e_proc_${STAMP}`;
 const PROC_CONN_NAME = `E2E-Procs-${STAMP}`;
 const SEEDED_CONN_ID = 'conn_e2e_pg';
+const THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'light' ? 'light' : 'dark';
+
+async function captureAdminPanelScreen(
+  testId: string,
+  name: string,
+  measureParent = false,
+): Promise<void> {
+  const geometry = await browser.execute(
+    (id: string, useParent: boolean) => {
+      const target = document.querySelector(`[data-testid="${id}"]`);
+      const panel = target && useParent ? target.parentElement : target;
+      const bounds = panel?.getBoundingClientRect();
+      return {
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        darkTheme: document.documentElement.classList.contains('dark'),
+        panel: bounds
+          ? [bounds.x, bounds.y, bounds.width, bounds.height].map(
+              (value) => Math.round(value * 10) / 10,
+            )
+          : null,
+      };
+    },
+    testId,
+    measureParent,
+  );
+  expect(geometry.panel).not.toBeNull();
+  expect(geometry.darkTheme).toBe(THEME_MODE === 'dark');
+  const artifactDir = process.env.DATAZEN_DB_ADMIN_SCREENSHOT_DIR;
+  if (!artifactDir) return;
+  fs.mkdirSync(artifactDir, { recursive: true });
+  await browser.saveScreenshot(path.join(artifactDir, `react-${name}-${THEME_MODE}.png`));
+  fs.writeFileSync(
+    path.join(artifactDir, `react-${name}-${THEME_MODE}.json`),
+    `${JSON.stringify({ ...geometry, themeMode: THEME_MODE }, null, 2)}\n`,
+  );
+}
 
 /**
  * 清掉上一个 spec 残留的 seeded 连接后端会话。
@@ -171,6 +209,13 @@ async function bodyContains(text: string): Promise<boolean> {
   return (await $('body').getText()).includes(text);
 }
 
+async function saveParityScreenshot(name: string) {
+  const dir = process.env.DATAZEN_DB_ADMIN_SCREENSHOT_DIR;
+  if (!dir) return;
+  fs.mkdirSync(dir, { recursive: true });
+  await browser.saveScreenshot(`${dir}/${name}.png`);
+}
+
 /** 进程列表面板或服务器状态面板是否出现数据行（轮询等待，行是异步加载的）。 */
 async function anyTableRows(timeout = 10000): Promise<boolean> {
   const deadline = Date.now() + timeout;
@@ -215,6 +260,22 @@ describe('运维: 进程列表与服务器状态', () => {
   before(async () => {
     mainWindow = await browser.getWindowHandle();
     await closeExtraWindows(mainWindow);
+
+    // Match the Native Rune theme without opening Settings or changing the
+    // user's appearance: this spec owns an isolated E2E app-data directory.
+    const hostSettings = await invokeBackend<Record<string, unknown>>('get_host_settings');
+    const theme =
+      typeof hostSettings.theme === 'object' && hostSettings.theme !== null
+        ? (hostSettings.theme as Record<string, unknown>)
+        : {};
+    await invokeBackend('save_host_settings', {
+      settings: { ...hostSettings, theme: { ...theme, mode: THEME_MODE, packId: null } },
+    });
+    await browser.refresh();
+    await browser.waitUntil(
+      async () => (await $('[data-testid="new-connection-button"]')).isExisting(),
+      { timeout: 10000, timeoutMsg: `${THEME_MODE} theme reload did not restore the main window` },
+    );
 
     // 独立空闲连接，作为可 KIl 的确定目标
     await invokeBackend('save_connection', {
@@ -297,6 +358,7 @@ describe('运维: 进程列表与服务器状态', () => {
       { timeout: 8000, timeoutMsg: '进程列表面板未打开' },
     );
     expect(await anyTableRows()).toBe(true);
+    await saveParityScreenshot(`react-process-list-${THEME_MODE}-960x640`);
   });
 
   it('服务器仪表盘子标签（仪表盘 ⇄ 状态变量 ⇄ 服务器详情）展示关键内容与连接标识', async () => {
@@ -318,6 +380,13 @@ describe('运维: 进程列表与服务器状态', () => {
     await expect(dashTab).toBeDisplayed();
     expect(await bodyContains(t('serverStatus.dashboardTitle'))).toBe(true);
     expect(await bodyContains(t('serverStatus.chartTitle'))).toBe(true);
+    const overviewTitleHeight = await browser.execute(() => {
+      const title = document.querySelector('[data-testid="server-status-overview-title"]');
+      return title instanceof HTMLElement ? title.getBoundingClientRect().height : -1;
+    });
+    expect(overviewTitleHeight).toBeGreaterThan(0);
+    expect(overviewTitleHeight).toBeLessThanOrEqual(22);
+    await saveParityScreenshot(`react-server-dashboard-${THEME_MODE}-960x640`);
 
     // 「状态变量」：PG 返回 pg_settings，出现状态变量表（Host 数据驱动渲染）
     const varsTab = await $('[data-testid="server-view-tab-variables"]');
@@ -326,6 +395,7 @@ describe('运维: 进程列表与服务器状态', () => {
     await browser.pause(800);
     expect(await bodyContains(t('serverStatus.statusVarsTitle'))).toBe(true);
     expect(await anyTableRows()).toBe(true);
+    await saveParityScreenshot(`react-server-variables-${THEME_MODE}-960x640`);
 
     // 「服务器详情」：明细表
     const detTab = await $('[data-testid="server-view-tab-details"]');
@@ -334,6 +404,7 @@ describe('运维: 进程列表与服务器状态', () => {
     await browser.pause(800);
     expect(await bodyContains(t('serverStatus.detailTitle'))).toBe(true);
     expect(await anyTableRows()).toBe(true);
+    await saveParityScreenshot(`react-server-details-${THEME_MODE}-960x640`);
   });
 
   it('Kill 独立连接并断言 pid 从进程列表消失', async () => {
@@ -441,6 +512,7 @@ describe('运维: 进程列表与服务器状态', () => {
     await browser.pause(800);
     const body = await $('body').getText();
     expect(body).toContain(t('serverStatus.dashboardTitle'));
+    await captureAdminPanelScreen('server-status-overview-header', 'server-status', true);
   });
 
   it('process list table headers render specific columns', async () => {
@@ -468,6 +540,18 @@ describe('运维: 进程列表与服务器状态', () => {
     expect(body).toContain(t('processList.colPid'));
     expect(body).toContain(t('processList.colUser'));
     expect(body).toContain(t('processList.colState'));
+    const hasRowNumberGutter = await browser.execute(
+      () => document.querySelector('[data-testid="process-list-view"] [role="rowheader"]') !== null,
+    );
+    expect(hasRowNumberGutter).toBe(false);
+    const hasDataTypeSubtitles = await browser.execute(
+      () =>
+        document.querySelector(
+          '[data-testid="process-list-view"] [data-col-header] [data-col-label] .font-mono',
+        ) !== null,
+    );
+    expect(hasDataTypeSubtitles).toBe(false);
+    await captureAdminPanelScreen('process-list-view', 'process-list');
   });
 
   it('kill shows confirm then cancel (non-destructive)', async () => {

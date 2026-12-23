@@ -207,28 +207,30 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .body_max_height(232.0)
         .description(UseI18n::new().t_with_params(description, &[("label", &pending.pack.label)]))
         .child(
-            SettingHint::new(
-                "language-pack-remove-hint",
-                title,
-                hint,
-            )
-            .open(hint_open)
-            .build_with_trigger(k, &mut hint_layer, |mark| {
-                let mark = mark.focusable(true)
-                    .role("button")
-                    .label(title)
-                    .description(hint)
-                    .on_key(|state: &mut AppState, event, tx| {
-                        if event.key == rune::Key::Escape && tx.focused() == Some(HINT_MARK)
-                            && state.language_pack_preview.removal.focused_hint == Some(true)
-                        {
-                            state.language_pack_preview.removal.focused_hint = Some(false);
-                            return true;
-                        }
-                        false
-                    });
-                if hint_open { mark } else { mark.help(hint).help_above() }
-            }),
+            SettingHint::new("language-pack-remove-hint", title, hint)
+                .open(hint_open)
+                .build_with_trigger(k, &mut hint_layer, |mark| {
+                    let mark = mark
+                        .focusable(true)
+                        .role("button")
+                        .label(title)
+                        .description(hint)
+                        .on_key(|state: &mut AppState, event, tx| {
+                            if event.key == rune::Key::Escape
+                                && tx.focused() == Some(HINT_MARK)
+                                && state.language_pack_preview.removal.focused_hint == Some(true)
+                            {
+                                state.language_pack_preview.removal.focused_hint = Some(false);
+                                return true;
+                            }
+                            false
+                        });
+                    if hint_open {
+                        mark
+                    } else {
+                        mark.help(hint).help_above()
+                    }
+                }),
         )
         .footer(focused_enter(
             Button::new(t("common.cancel"))

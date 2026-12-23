@@ -1,7 +1,10 @@
 //! Native Linux authority for the dedicated, app-owned startup diagnostics
 //! consent record. Ordinary settings are not a source of consent.
 use rustix::{
-    fs::{fchmod, flock, linkat, open, openat, renameat, unlinkat, AtFlags, FlockOperation, Mode, OFlags, CWD},
+    fs::{
+        fchmod, flock, linkat, open, openat, renameat, unlinkat, AtFlags, FlockOperation, Mode,
+        OFlags, CWD,
+    },
     io::Errno,
 };
 use serde::de::{self, Deserialize, Deserializer, MapAccess, Visitor};
@@ -48,13 +51,17 @@ impl DefaultProfile<'_> {
         if self.override_present {
             return None;
         }
-        let base = self.xdg_data_home.map(PathBuf::from).or_else(||
-            self.home.map(|home| PathBuf::from(home).join(".local/share"))
-        )?;
+        let base = self.xdg_data_home.map(PathBuf::from).or_else(|| {
+            self.home
+                .map(|home| PathBuf::from(home).join(".local/share"))
+        })?;
         let expected = base.join("datazen-native");
-        (base.is_absolute() && self.connections == expected.join("connections.json")
-            && expected.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_))))
-            .then_some(expected)
+        (base.is_absolute()
+            && self.connections == expected.join("connections.json")
+            && expected
+                .components()
+                .all(|c| matches!(c, Component::RootDir | Component::Normal(_))))
+        .then_some(expected)
     }
 }
 
@@ -93,19 +100,24 @@ fn fd_path(file: &File) -> PathBuf {
 }
 
 fn owned_profile_dir(file: &File) -> bool {
-    file.metadata().ok().is_some_and(|m|
-        m.is_dir() && m.uid() == rustix::process::geteuid().as_raw()
+    file.metadata().ok().is_some_and(|m| {
+        m.is_dir()
+            && m.uid() == rustix::process::geteuid().as_raw()
             && matches!(m.mode() & 0o7777, 0o700 | 0o755)
-    )
+    })
 }
 
 fn private_regular(file: &File) -> bool {
-    file.metadata().ok().is_some_and(|m| private_regular_metadata(&m))
+    file.metadata()
+        .ok()
+        .is_some_and(|m| private_regular_metadata(&m))
 }
 
 fn private_regular_metadata(m: &Metadata) -> bool {
-    m.is_file() && m.uid() == rustix::process::geteuid().as_raw()
-        && m.mode() & 0o7777 == 0o600 && m.nlink() == 1
+    m.is_file()
+        && m.uid() == rustix::process::geteuid().as_raw()
+        && m.mode() & 0o7777 == 0o600
+        && m.nlink() == 1
 }
 
 // A different local uid must not be able to rename any component we traverse.
@@ -115,10 +127,11 @@ fn private_regular_metadata(m: &Metadata) -> bool {
 // security boundary; the publication uses retained descriptors, never a
 // reopened destination path.
 fn trusted_ancestor(dir: &File, euid: u32) -> bool {
-    dir.metadata().ok().is_some_and(|meta|
-        meta.is_dir() && (meta.uid() == 0 || meta.uid() == euid)
+    dir.metadata().ok().is_some_and(|meta| {
+        meta.is_dir()
+            && (meta.uid() == 0 || meta.uid() == euid)
             && (meta.mode() & 0o022 == 0 || meta.mode() & 0o1000 != 0)
-    )
+    })
 }
 
 fn profile_dir(profile: DefaultProfile<'_>) -> Option<(PathBuf, File)> {
@@ -159,8 +172,13 @@ struct FileSnapshot {
 
 impl FileSnapshot {
     fn snapshot(m: Metadata) -> Self {
-        Self { object: (m.dev(), m.ino()), mode: m.mode(), len: m.len(),
-            modified: (m.mtime(), m.mtime_nsec()), changed: (m.ctime(), m.ctime_nsec()) }
+        Self {
+            object: (m.dev(), m.ino()),
+            mode: m.mode(),
+            len: m.len(),
+            modified: (m.mtime(), m.mtime_nsec()),
+            changed: (m.ctime(), m.ctime_nsec()),
+        }
     }
 }
 
@@ -198,10 +216,15 @@ impl ProfileAnchor {
 
     /// Bind saved projection receipts to the exact private connection-store
     /// revision without reading or serializing credentials.
-    #[cfg(any(feature = "native-workflow-widget-run", feature = "native-legacy-dashboard-report"))]
+    #[cfg(any(
+        feature = "native-workflow-widget-run",
+        feature = "native-legacy-dashboard-report"
+    ))]
     pub(crate) fn workflow_projection_store_revision(&self) -> Option<[u8; 32]> {
         use sha2::{Digest, Sha256};
-        if !self.is_current() { return None; }
+        if !self.is_current() {
+            return None;
+        }
         let s = &self.store_identity;
         let mut hash = Sha256::new();
         hash.update(b"datazen-workflow-projection-connection-store-v1");
@@ -243,12 +266,19 @@ impl ProfileAnchor {
         // Inspect connection-store metadata only, not its credential bytes.
         let store = Self::store(&root)?;
         let store_identity = Self::store_identity(&store)?;
-        let proof = Self { path, root, store, store_identity };
+        let proof = Self {
+            path,
+            root,
+            store,
+            store_identity,
+        };
         proof.is_current().then_some(proof)
     }
 
     fn store(root: &File) -> Option<File> {
-        Some(File::from(openat(root, "connections.json", NOFOLLOW_PATH, Mode::empty()).ok()?))
+        Some(File::from(
+            openat(root, "connections.json", NOFOLLOW_PATH, Mode::empty()).ok()?,
+        ))
     }
 
     fn store_identity(file: &File) -> Option<FileSnapshot> {
@@ -257,9 +287,12 @@ impl ProfileAnchor {
     }
 
     pub fn is_current(&self) -> bool {
-        owned_profile_dir(&self.root) && verified_path(&self.root, &self.path)
+        owned_profile_dir(&self.root)
+            && verified_path(&self.root, &self.path)
             && Self::store_identity(&self.store).as_ref() == Some(&self.store_identity)
-            && Self::store(&self.root).and_then(|file| Self::store_identity(&file)).as_ref()
+            && Self::store(&self.root)
+                .and_then(|file| Self::store_identity(&file))
+                .as_ref()
                 == Some(&self.store_identity)
     }
 
@@ -269,8 +302,10 @@ impl ProfileAnchor {
         }
         // openat(".") gives an independent open-file description. Reusing
         // or dup'ing the root could convert our own shared lock to exclusive.
-        let fd = File::from(openat(&self.root, ".", DIR_FLAGS, Mode::empty())
-            .map_err(|_| LockFailure::Unavailable)?);
+        let fd = File::from(
+            openat(&self.root, ".", DIR_FLAGS, Mode::empty())
+                .map_err(|_| LockFailure::Unavailable)?,
+        );
         let operation = if exclusive {
             FlockOperation::NonBlockingLockExclusive
         } else {
@@ -326,7 +361,12 @@ impl ProfileAnchor {
         self.write_consent(&entry, enabled, || {})
     }
 
-    fn write_consent(&self, entry: &ConsentEntry, enabled: bool, before_commit: impl FnOnce()) -> ConsentPersistence {
+    fn write_consent(
+        &self,
+        entry: &ConsentEntry,
+        enabled: bool,
+        before_commit: impl FnOnce(),
+    ) -> ConsentPersistence {
         let bytes = if enabled { YES } else { NO };
         let Some(stage) = stage_bytes(&self.root, bytes) else {
             return ConsentPersistence::Unavailable;
@@ -340,7 +380,13 @@ impl ProfileAnchor {
                 if !entry.is_current(&self.root) {
                     return ConsentPersistence::Stale;
                 }
-                match linkat(CWD, fd_path(&stage), &self.root, CONSENT_FILE, AtFlags::SYMLINK_FOLLOW) {
+                match linkat(
+                    CWD,
+                    fd_path(&stage),
+                    &self.root,
+                    CONSENT_FILE,
+                    AtFlags::SYMLINK_FOLLOW,
+                ) {
                     Ok(()) => (),
                     Err(Errno::EXIST) => return ConsentPersistence::Stale,
                     Err(_) => return ConsentPersistence::Unavailable,
@@ -350,10 +396,21 @@ impl ProfileAnchor {
                 // An unnamed inode cannot be renamed. Claim a fixed staging
                 // entry without clobbering anything and never adopt a stale
                 // namesake. Cooperation here is serialized by the root flock.
-                if linkat(CWD, fd_path(&stage), &self.root, CONSENT_STAGE, AtFlags::SYMLINK_FOLLOW).is_err() {
+                if linkat(
+                    CWD,
+                    fd_path(&stage),
+                    &self.root,
+                    CONSENT_STAGE,
+                    AtFlags::SYMLINK_FOLLOW,
+                )
+                .is_err()
+                {
                     return ConsentPersistence::Unavailable;
                 }
-                let linked = LinkedStage { root: &self.root, stage: &stage };
+                let linked = LinkedStage {
+                    root: &self.root,
+                    stage: &stage,
+                };
                 before_commit();
                 if !self.is_current() {
                     return ConsentPersistence::Unavailable;
@@ -361,7 +418,9 @@ impl ProfileAnchor {
                 if !entry.is_current(&self.root) {
                     return ConsentPersistence::Stale;
                 }
-                if !linked.has_exact_bytes(bytes) || renameat(&self.root, CONSENT_STAGE, &self.root, CONSENT_FILE).is_err() {
+                if !linked.has_exact_bytes(bytes)
+                    || renameat(&self.root, CONSENT_STAGE, &self.root, CONSENT_FILE).is_err()
+                {
                     return ConsentPersistence::Unavailable;
                 }
             }
@@ -394,23 +453,40 @@ fn open_entry(root: &File, name: &str) -> Result<Option<File>, ()> {
     }
 }
 
-fn checked_metadata(file: &File, max: usize, permitted: &impl Fn(&Metadata) -> bool) -> Option<FileSnapshot> {
+fn checked_metadata(
+    file: &File,
+    max: usize,
+    permitted: &impl Fn(&Metadata) -> bool,
+) -> Option<FileSnapshot> {
     let m = file.metadata().ok()?;
     (permitted(&m) && (1..=max as u64).contains(&m.len())).then(|| FileSnapshot::snapshot(m))
 }
 
 fn read_regular(
-    pinned: &File, cap: usize, permitted: impl Fn(&Metadata) -> bool,
+    pinned: &File,
+    cap: usize,
+    permitted: impl Fn(&Metadata) -> bool,
 ) -> Option<(FileSnapshot, Vec<u8>)> {
     let identity = checked_metadata(pinned, cap, &permitted)?;
-    let mut readable = File::from(open(fd_path(pinned),
-        OFlags::RDONLY | OFlags::NOATIME | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).ok()?);
+    let mut readable = File::from(
+        open(
+            fd_path(pinned),
+            OFlags::RDONLY | OFlags::NOATIME | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .ok()?,
+    );
     if checked_metadata(&readable, cap, &permitted)? != identity {
         return None;
     }
     let mut bytes = Vec::with_capacity(identity.len as usize);
-    (&mut readable).take(cap as u64 + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 != identity.len || checked_metadata(&readable, cap, &permitted)? != identity {
+    (&mut readable)
+        .take(cap as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 != identity.len
+        || checked_metadata(&readable, cap, &permitted)? != identity
+    {
         return None;
     }
     Some((identity, bytes))
@@ -435,9 +511,13 @@ impl<'de> Deserialize<'de> for ConsentV1 {
                     }
                 }
                 if version != Some(1) {
-                    return Err(de::Error::custom("invalid startup diagnostic consent version"));
+                    return Err(de::Error::custom(
+                        "invalid startup diagnostic consent version",
+                    ));
                 }
-                enabled.map(ConsentV1).ok_or_else(|| de::Error::missing_field("enabled"))
+                enabled
+                    .map(ConsentV1)
+                    .ok_or_else(|| de::Error::missing_field("enabled"))
             }
         }
         d.deserialize_map(ExactMap)
@@ -456,11 +536,16 @@ impl SavedConsent {
         // Advisory locking only serializes cooperating callers. Revalidate
         // through the retained descriptors at the point of publication.
         inode(root) == Some(self.root_identity)
-            && checked_metadata(&self.pinned, MAX_CONSENT_BYTES, &private_regular_metadata)
-                .as_ref() == Some(&self.identity)
-            && open_entry(root, CONSENT_FILE).ok().flatten().and_then(|file|
-                checked_metadata(&file, MAX_CONSENT_BYTES, &private_regular_metadata))
-                .as_ref() == Some(&self.identity)
+            && checked_metadata(&self.pinned, MAX_CONSENT_BYTES, &private_regular_metadata).as_ref()
+                == Some(&self.identity)
+            && open_entry(root, CONSENT_FILE)
+                .ok()
+                .flatten()
+                .and_then(|file| {
+                    checked_metadata(&file, MAX_CONSENT_BYTES, &private_regular_metadata)
+                })
+                .as_ref()
+                == Some(&self.identity)
     }
 }
 
@@ -471,12 +556,23 @@ enum ConsentEntry {
 
 impl ConsentEntry {
     fn read(root: &File) -> Result<Self, ()> {
-        let Some(pinned) = open_entry(root, CONSENT_FILE)? else { return Ok(Self::Absent); };
+        let Some(pinned) = open_entry(root, CONSENT_FILE)? else {
+            return Ok(Self::Absent);
+        };
         let root_identity = inode(root).ok_or(())?;
-        let (identity, bytes) = read_regular(&pinned, MAX_CONSENT_BYTES, private_regular_metadata).ok_or(())?;
+        let (identity, bytes) =
+            read_regular(&pinned, MAX_CONSENT_BYTES, private_regular_metadata).ok_or(())?;
         let ConsentV1(enabled) = serde_json::from_slice(&bytes).map_err(|_| ())?;
-        let consent = SavedConsent { pinned, identity, root_identity, enabled };
-        consent.is_current(root).then_some(Self::Present(consent)).ok_or(())
+        let consent = SavedConsent {
+            pinned,
+            identity,
+            root_identity,
+            enabled,
+        };
+        consent
+            .is_current(root)
+            .then_some(Self::Present(consent))
+            .ok_or(())
     }
 
     fn enabled(&self) -> bool {
@@ -501,8 +597,15 @@ impl ConsentEntry {
 
 fn stage_bytes(root: &File, bytes: &[u8]) -> Option<File> {
     // No named fallback. Sync file before any directory entry is published.
-    let mut stage = File::from(openat(root, ".",
-        OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC, MODE_FILE).ok()?);
+    let mut stage = File::from(
+        openat(
+            root,
+            ".",
+            OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
+            MODE_FILE,
+        )
+        .ok()?,
+    );
     fchmod(&stage, MODE_FILE).ok()?;
     stage.write_all(bytes).ok()?;
     stage.sync_all().ok()?;
@@ -516,15 +619,31 @@ struct LinkedStage<'a> {
 
 impl LinkedStage<'_> {
     fn has_exact_bytes(&self, bytes: &[u8]) -> bool {
-        let Some((snapshot, data)) = read_regular(self.stage, MAX_CONSENT_BYTES, private_regular_metadata)
-            else { return false; };
-        data == bytes && open_entry(self.root, CONSENT_STAGE).ok().flatten().and_then(|file|
-            checked_metadata(&file, MAX_CONSENT_BYTES, &private_regular_metadata)).as_ref() == Some(&snapshot)
+        let Some((snapshot, data)) =
+            read_regular(self.stage, MAX_CONSENT_BYTES, private_regular_metadata)
+        else {
+            return false;
+        };
+        data == bytes
+            && open_entry(self.root, CONSENT_STAGE)
+                .ok()
+                .flatten()
+                .and_then(|file| {
+                    checked_metadata(&file, MAX_CONSENT_BYTES, &private_regular_metadata)
+                })
+                .as_ref()
+                == Some(&snapshot)
     }
 
     fn still_names_staged_inode(&self) -> bool {
-        let Some(identity) = inode(self.stage) else { return false; };
-        open_entry(self.root, CONSENT_STAGE).ok().flatten().and_then(|file| inode(&file)) == Some(identity)
+        let Some(identity) = inode(self.stage) else {
+            return false;
+        };
+        open_entry(self.root, CONSENT_STAGE)
+            .ok()
+            .flatten()
+            .and_then(|file| inode(&file))
+            == Some(identity)
     }
 }
 
@@ -541,7 +660,10 @@ impl Drop for LinkedStage<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::{symlink, PermissionsExt}};
+    use std::{
+        fs,
+        os::unix::fs::{symlink, PermissionsExt},
+    };
 
     struct Lab {
         scratch: tempfile::TempDir,
@@ -553,18 +675,31 @@ mod tests {
     impl Lab {
         fn new() -> Self {
             let scratch = tempfile::tempdir().unwrap();
-            let root = scratch.path().canonicalize().unwrap().join("datazen-native");
+            let root = scratch
+                .path()
+                .canonicalize()
+                .unwrap()
+                .join("datazen-native");
             fs::create_dir(&root).unwrap();
             fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
             let store = root.join("connections.json");
             Self::write_private(&store, br#"{"connections":[]}"#);
             let consent = root.join(CONSENT_FILE);
-            Self { scratch, root, store, consent }
+            Self {
+                scratch,
+                root,
+                store,
+                consent,
+            }
         }
 
         fn anchor(&self) -> ProfileAnchor {
-            let profile = DefaultProfile { connections: &self.store, override_present: false,
-                xdg_data_home: self.root.parent().map(Path::as_os_str), home: None };
+            let profile = DefaultProfile {
+                connections: &self.store,
+                override_present: false,
+                xdg_data_home: self.root.parent().map(Path::as_os_str),
+                home: None,
+            };
             assert!(profile.app_root_matches(&self.root));
             let anchor = ProfileAnchor::capture(profile).unwrap();
             assert!(anchor.app_root_matches(&self.root));
@@ -587,7 +722,9 @@ mod tests {
 
     fn revision(state: ConsentState) -> ConsentRevision {
         match state {
-            ConsentState::NotConfigured(r) | ConsentState::Enabled(r) | ConsentState::Disabled(r) => r,
+            ConsentState::NotConfigured(r)
+            | ConsentState::Enabled(r)
+            | ConsentState::Disabled(r) => r,
             _ => panic!("expected a usable synthetic revision"),
         }
     }
@@ -603,8 +740,13 @@ mod tests {
         let old = br#"{"nativeStartupFileLogging":{"version":1,"enabled":false},"nativeStartupFileLogging":{"version":1,"enabled":true},"logLevel":"trace"}"#;
         fs::write(&settings, old).unwrap();
         let anchor = f.anchor();
-        let ConsentState::NotConfigured(displayed) = anchor.read_consent() else { panic!("missing consent"); };
-        assert_eq!(anchor.persist_consent(&displayed, false), ConsentPersistence::Unchanged);
+        let ConsentState::NotConfigured(displayed) = anchor.read_consent() else {
+            panic!("missing consent");
+        };
+        assert_eq!(
+            anchor.persist_consent(&displayed, false),
+            ConsentPersistence::Unchanged
+        );
         assert_eq!(publish(f.anchor()), Publication::NotEnabled);
         assert!(!f.consent.exists());
         assert!(!f.diagnostics().exists());
@@ -620,19 +762,39 @@ mod tests {
         let f = Lab::new();
         let anchor = f.anchor();
         let before = revision(anchor.read_consent());
-        assert_eq!(anchor.persist_consent(&before, true), ConsentPersistence::Saved);
+        assert_eq!(
+            anchor.persist_consent(&before, true),
+            ConsentPersistence::Saved
+        );
         assert_eq!(fs::read(&f.consent).unwrap(), YES);
         let enabled_inode = fs::symlink_metadata(&f.consent).unwrap();
         assert!(enabled_inode.is_file());
-        assert_eq!((enabled_inode.mode() & 0o7777, enabled_inode.nlink()), (0o600, 1));
-        assert!(!f.diagnostics().exists(), "the consent writer itself never emits a log");
-        let ConsentState::Enabled(enabled) = anchor.read_consent() else { panic!("expected enabled"); };
-        assert_eq!(anchor.persist_consent(&before, false), ConsentPersistence::Stale);
-        assert_eq!(anchor.persist_consent(&enabled, true), ConsentPersistence::Unchanged);
+        assert_eq!(
+            (enabled_inode.mode() & 0o7777, enabled_inode.nlink()),
+            (0o600, 1)
+        );
+        assert!(
+            !f.diagnostics().exists(),
+            "the consent writer itself never emits a log"
+        );
+        let ConsentState::Enabled(enabled) = anchor.read_consent() else {
+            panic!("expected enabled");
+        };
+        assert_eq!(
+            anchor.persist_consent(&before, false),
+            ConsentPersistence::Stale
+        );
+        assert_eq!(
+            anchor.persist_consent(&enabled, true),
+            ConsentPersistence::Unchanged
+        );
         assert_eq!(publish(f.anchor()), Publication::Published);
         let first = fs::read(f.diagnostics().join("startup-00.jsonl")).unwrap();
 
-        assert_eq!(anchor.persist_consent(&enabled, false), ConsentPersistence::Saved);
+        assert_eq!(
+            anchor.persist_consent(&enabled, false),
+            ConsentPersistence::Saved
+        );
         let disabled = fs::symlink_metadata(&f.consent).unwrap();
         assert_ne!(enabled_inode.ino(), disabled.ino());
         assert_eq!((disabled.mode() & 0o7777, disabled.nlink()), (0o600, 1));
@@ -641,7 +803,10 @@ mod tests {
         assert!(!f.root.join(CONSENT_STAGE).exists());
         assert_eq!(publish(f.anchor()), Publication::NotEnabled);
         assert_eq!(fs::read_dir(f.diagnostics()).unwrap().count(), 1);
-        assert_eq!(fs::read(f.diagnostics().join("startup-00.jsonl")).unwrap(), first);
+        assert_eq!(
+            fs::read(f.diagnostics().join("startup-00.jsonl")).unwrap(),
+            first
+        );
     }
 
     #[test]
@@ -652,11 +817,17 @@ mod tests {
         g.private(YES);
         let anchor = f.anchor();
         let expected = revision(anchor.read_consent());
-        assert_eq!(g.anchor().persist_consent(&expected, false), ConsentPersistence::Stale);
+        assert_eq!(
+            g.anchor().persist_consent(&expected, false),
+            ConsentPersistence::Stale
+        );
         let replacement = f.root.join("synthetic-other-record");
         Lab::write_private(&replacement, YES);
         fs::rename(&replacement, &f.consent).unwrap();
-        assert_eq!(anchor.persist_consent(&expected, false), ConsentPersistence::Stale);
+        assert_eq!(
+            anchor.persist_consent(&expected, false),
+            ConsentPersistence::Stale
+        );
         assert_eq!(fs::read(&f.consent).unwrap(), YES);
         assert!(!f.root.join(CONSENT_STAGE).exists());
     }
@@ -672,7 +843,10 @@ mod tests {
         assert!(!original.is_current());
         assert!(matches!(original.read_consent(), ConsentState::Unavailable));
         let fresh = original.renew_existing().unwrap();
-        assert_eq!(fresh.persist_consent(&absent, true), ConsentPersistence::Saved);
+        assert_eq!(
+            fresh.persist_consent(&absent, true),
+            ConsentPersistence::Saved
+        );
         let old = f.scratch.path().join("old-profile");
         fs::rename(&f.root, &old).unwrap();
         fs::create_dir(&f.root).unwrap();
@@ -691,8 +865,14 @@ mod tests {
         let replacement = f.root.join("synthetic-replacement-store");
         Lab::write_private(&replacement, br#"{"connections":[]}"#);
         fs::rename(&replacement, &f.store).unwrap();
-        assert!(original.renew_existing().is_some(), "Settings may deliberately re-pin later");
-        assert!(original.try_clone_current().is_none(), "initial attach cannot approve that replacement");
+        assert!(
+            original.renew_existing().is_some(),
+            "Settings may deliberately re-pin later"
+        );
+        assert!(
+            original.try_clone_current().is_none(),
+            "initial attach cannot approve that replacement"
+        );
         assert!(!approved.is_current());
         assert_eq!(publish(approved), Publication::UnverifiedProfile);
         assert!(!f.diagnostics().exists());
@@ -707,17 +887,26 @@ mod tests {
         let enabled = revision(first.read_consent());
         let exclusive = first.lock(true).ok().unwrap();
         assert!(matches!(other.read_consent(), ConsentState::Busy));
-        assert_eq!(other.persist_consent(&enabled, false), ConsentPersistence::Busy);
+        assert_eq!(
+            other.persist_consent(&enabled, false),
+            ConsentPersistence::Busy
+        );
         assert_eq!(publish(f.anchor()), Publication::ConsentBusy);
         assert!(!f.diagnostics().exists());
         drop(exclusive);
 
         let shared = first.lock(false).ok().unwrap();
         assert!(matches!(other.read_consent(), ConsentState::Enabled(_)));
-        assert_eq!(other.persist_consent(&enabled, false), ConsentPersistence::Busy);
+        assert_eq!(
+            other.persist_consent(&enabled, false),
+            ConsentPersistence::Busy
+        );
         assert_eq!(publish(f.anchor()), Publication::Published);
         drop(shared);
-        assert_eq!(other.persist_consent(&enabled, false), ConsentPersistence::Saved);
+        assert_eq!(
+            other.persist_consent(&enabled, false),
+            ConsentPersistence::Saved
+        );
     }
 
     #[test]
@@ -727,14 +916,25 @@ mod tests {
         let absent = revision(anchor.read_consent());
         let mut huge = YES.to_vec();
         huge.resize(MAX_CONSENT_BYTES + 1, b' ');
-        for bad in [b"{" as &[u8], b"{}", b"[1,true]", b"true",
-            br#"{"version":1.0,"enabled":true}"#, br#"{"version":2,"enabled":true}"#,
-            br#"{"version":1,"enabled":"true"}"#, br#"{"version":1,"enabled":true,"extra":null}"#,
+        for bad in [
+            b"{" as &[u8],
+            b"{}",
+            b"[1,true]",
+            b"true",
+            br#"{"version":1.0,"enabled":true}"#,
+            br#"{"version":2,"enabled":true}"#,
+            br#"{"version":1,"enabled":"true"}"#,
+            br#"{"version":1,"enabled":true,"extra":null}"#,
             br#"{"version":1,"enabled":false,"enabled":true}"#,
-            br#"{"version":1,"version":1,"enabled":true}"#, &huge] {
+            br#"{"version":1,"version":1,"enabled":true}"#,
+            &huge,
+        ] {
             f.private(bad);
             assert!(matches!(anchor.read_consent(), ConsentState::Unavailable));
-            assert_eq!(anchor.persist_consent(&absent, true), ConsentPersistence::Unavailable);
+            assert_eq!(
+                anchor.persist_consent(&absent, true),
+                ConsentPersistence::Unavailable
+            );
             assert_eq!(publish(f.anchor()), Publication::NotEnabled);
             assert_eq!(fs::read(&f.consent).unwrap(), bad);
             assert!(!f.diagnostics().exists());
@@ -742,7 +942,10 @@ mod tests {
         f.private(YES);
         fs::set_permissions(&f.consent, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(matches!(anchor.read_consent(), ConsentState::Unavailable));
-        assert_eq!(anchor.persist_consent(&absent, true), ConsentPersistence::Unavailable);
+        assert_eq!(
+            anchor.persist_consent(&absent, true),
+            ConsentPersistence::Unavailable
+        );
         assert_eq!(fs::metadata(&f.consent).unwrap().mode() & 0o7777, 0o644);
 
         let alternate = f.root.join("synthetic-target");
@@ -750,15 +953,24 @@ mod tests {
         Lab::write_private(&alternate, YES);
         symlink(&alternate, &f.consent).unwrap();
         assert!(matches!(anchor.read_consent(), ConsentState::Unavailable));
-        assert_eq!(anchor.persist_consent(&absent, true), ConsentPersistence::Unavailable);
+        assert_eq!(
+            anchor.persist_consent(&absent, true),
+            ConsentPersistence::Unavailable
+        );
         fs::remove_file(&f.consent).unwrap();
         fs::hard_link(&alternate, &f.consent).unwrap();
         assert!(matches!(anchor.read_consent(), ConsentState::Unavailable));
-        assert_eq!(anchor.persist_consent(&absent, true), ConsentPersistence::Unavailable);
+        assert_eq!(
+            anchor.persist_consent(&absent, true),
+            ConsentPersistence::Unavailable
+        );
         fs::remove_file(&f.consent).unwrap();
         rustix::fs::mkfifoat(&anchor.root, CONSENT_FILE, MODE_FILE).unwrap();
         assert!(matches!(anchor.read_consent(), ConsentState::Unavailable));
-        assert_eq!(anchor.persist_consent(&absent, true), ConsentPersistence::Unavailable);
+        assert_eq!(
+            anchor.persist_consent(&absent, true),
+            ConsentPersistence::Unavailable
+        );
         assert_eq!(fs::read(&alternate).unwrap(), YES);
         assert!(!f.diagnostics().exists());
     }
@@ -770,27 +982,39 @@ mod tests {
         let lock = anchor.lock(true).ok().unwrap();
         let absent = ConsentEntry::read(&anchor.root).ok().unwrap();
         // Intentionally bypass the advisory lock, like an ordinary owner edit.
-        assert_eq!(anchor.write_consent(&absent, true, || f.private(NO)), ConsentPersistence::Stale);
+        assert_eq!(
+            anchor.write_consent(&absent, true, || f.private(NO)),
+            ConsentPersistence::Stale
+        );
         assert_eq!(fs::read(&f.consent).unwrap(), NO);
 
         let present = ConsentEntry::read(&anchor.root).ok().unwrap();
         let concurrent = f.root.join("synthetic-replacement");
         Lab::write_private(&concurrent, NO);
-        assert_eq!(anchor.write_consent(&present, true, || fs::rename(&concurrent, &f.consent).unwrap()),
-            ConsentPersistence::Stale);
+        assert_eq!(
+            anchor.write_consent(&present, true, || fs::rename(&concurrent, &f.consent)
+                .unwrap()),
+            ConsentPersistence::Stale
+        );
         assert_eq!(fs::read(&f.consent).unwrap(), NO);
         assert!(!f.root.join(CONSENT_STAGE).exists());
 
         let present = ConsentEntry::read(&anchor.root).ok().unwrap();
         let stage = f.root.join(CONSENT_STAGE);
-        assert_eq!(anchor.write_consent(&present, true, || fs::write(&stage, NO).unwrap()),
-            ConsentPersistence::Unavailable);
+        assert_eq!(
+            anchor.write_consent(&present, true, || fs::write(&stage, NO).unwrap()),
+            ConsentPersistence::Unavailable
+        );
         assert_eq!(fs::read(&f.consent).unwrap(), NO);
         assert!(!stage.exists());
 
         Lab::write_private(&stage, b"foreign staging sentinel");
-        assert_eq!(anchor.write_consent(&present, true, || panic!("an occupied stage must fail earlier")),
-            ConsentPersistence::Unavailable);
+        assert_eq!(
+            anchor.write_consent(&present, true, || panic!(
+                "an occupied stage must fail earlier"
+            )),
+            ConsentPersistence::Unavailable
+        );
         assert_eq!(fs::read(&stage).unwrap(), b"foreign staging sentinel");
         assert_eq!(fs::read(&f.consent).unwrap(), NO);
         drop(lock);

@@ -212,6 +212,7 @@ pub(crate) async fn execute_driver_command_stream_impl(
                 record_sql_command_outcome(
                     state,
                     Some(db_session_id),
+                    target_database.as_deref(),
                     &sql,
                     true,
                     telemetry.total_time_ms(),
@@ -230,6 +231,7 @@ pub(crate) async fn execute_driver_command_stream_impl(
                 record_sql_command_outcome(
                     state,
                     Some(db_session_id),
+                    target_database.as_deref(),
                     &sql,
                     false,
                     0,

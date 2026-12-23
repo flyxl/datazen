@@ -75,12 +75,12 @@ use crate::ui::toggle::Checkbox;
 // alone sees them unused.
 #[allow(unused_imports)]
 pub use crate::commands::schema_diff::wire::{
-    DeployStatusVm, PlanRequirementKindVm, PlanRequirementVm, PlanStatementVm, RollbackCompletenessVm,
-    SchemaDiffDeployResultVm, SchemaDiffPlanVm, StatementRiskVm,
+    DeployStatusVm, PlanRequirementKindVm, PlanRequirementVm, PlanStatementVm,
+    RollbackCompletenessVm, SchemaDiffDeployResultVm, SchemaDiffPlanVm, StatementRiskVm,
 };
 #[allow(unused_imports)]
 pub use crate::commands::schema_diff::{
-    DESTRUCTIVE_CONFIRM_TOKEN, dialect_supports_transactional_ddl, plan_has_destructive,
+    dialect_supports_transactional_ddl, plan_has_destructive, DESTRUCTIVE_CONFIRM_TOKEN,
 };
 
 // ---- the wire projections' single source: commands/schema_diff (T377) ----
@@ -151,8 +151,10 @@ pub fn deploy_readiness(
     let transaction_enabled = transaction_required || (use_transaction && tx_supported);
     // Same rule as the wizard footer: `Backfill` is a post-deploy follow-up,
     // only `Unsupported` makes the plan deployless.
-    let has_unsupported_requirement =
-        plan.requirements.iter().any(|r| r.kind == PlanRequirementKindVm::Unsupported);
+    let has_unsupported_requirement = plan
+        .requirements
+        .iter()
+        .any(|r| r.kind == PlanRequirementKindVm::Unsupported);
     let can_run = !result_present
         && !has_unsupported_requirement
         && (!transaction_required || (tx_supported && transaction_enabled))
@@ -351,7 +353,11 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
                 row()
                     .key(format!("{}-summary-target", self.key))
                     .gap(4.0)
-                    .child(text(format!("{}:", t("schemaDiff.reviewTarget"))).font(type_xs()).color(k.c.text_muted))
+                    .child(
+                        text(format!("{}:", t("schemaDiff.reviewTarget")))
+                            .font(type_xs())
+                            .color(k.c.text_muted),
+                    )
                     .child(
                         text(self.target_label.to_owned())
                             .key(format!("{}-summary-target-value", self.key))
@@ -363,7 +369,11 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
                 row()
                     .key(format!("{}-summary-tables", self.key))
                     .gap(4.0)
-                    .child(text(format!("{}:", t("schemaDiff.reviewTables"))).font(type_xs()).color(k.c.text_muted))
+                    .child(
+                        text(format!("{}:", t("schemaDiff.reviewTables")))
+                            .font(type_xs())
+                            .color(k.c.text_muted),
+                    )
                     .child(
                         text(self.plan.tables.join(", "))
                             .key(format!("{}-summary-tables-value", self.key))
@@ -376,10 +386,14 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
                     .key(format!("{}-summary-statements", self.key))
                     .gap(4.0)
                     .child(
-                        text(format!("{}: {}", t("schemaDiff.statements"), self.plan.statements.len()))
-                            .key(format!("{}-summary-statements-value", self.key))
-                            .font(type_xs())
-                            .color(k.c.text_muted),
+                        text(format!(
+                            "{}: {}",
+                            t("schemaDiff.statements"),
+                            self.plan.statements.len()
+                        ))
+                        .key(format!("{}-summary-statements-value", self.key))
+                        .font(type_xs())
+                        .color(k.c.text_muted),
                     ),
             )
     }
@@ -388,8 +402,11 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
     /// statement requires a transaction; disabled with a hint when the
     /// dialect has no transactional DDL.
     fn transaction_row(&self, k: &Kit, readiness: DeployReadiness) -> El {
-        let mut checkbox = Checkbox::new(format!("{}-transaction", self.key), readiness.transaction_enabled)
-            .disabled(!readiness.tx_supported || readiness.transaction_required);
+        let mut checkbox = Checkbox::new(
+            format!("{}-transaction", self.key),
+            readiness.transaction_enabled,
+        )
+        .disabled(!readiness.tx_supported || readiness.transaction_required);
         if let Some(on_tx) = &self.on_use_transaction {
             let on_tx = Rc::clone(on_tx);
             checkbox = checkbox.on_toggle(move |s: &mut S| on_tx(s));
@@ -399,7 +416,11 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             .gap(8.0)
             .center_y()
             .child(checkbox.build(k))
-            .child(text(t("schemaDiff.useTransaction").to_owned()).font(type_sm()).color(k.c.text_base));
+            .child(
+                text(t("schemaDiff.useTransaction").to_owned())
+                    .font(type_sm())
+                    .color(k.c.text_base),
+            );
         if readiness.transaction_required {
             row = row.child(
                 text(format!("({})", t("schemaDiff.transactionRequired")))
@@ -431,7 +452,11 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             .gap(8.0)
             .center_y()
             .child(checkbox.build(k))
-            .child(text(t("schemaDiff.requireRollback").to_owned()).font(type_sm()).color(k.c.text_base))
+            .child(
+                text(t("schemaDiff.requireRollback").to_owned())
+                    .font(type_sm())
+                    .color(k.c.text_base),
+            )
     }
 
     /// The destructive plan's confirm label + DEPLOY input.
@@ -471,10 +496,14 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             .fill(k.c.layer_01)
             .font(type_xs())
             .child(
-                text(format!("{}: {}", t("schemaDiff.deployStatus"), result.status.wire_str()))
-                    .key("schema-diff-deploy-status")
-                    .font(TextStyle::new(9.0, 500.0))
-                    .color(k.c.text_base),
+                text(format!(
+                    "{}: {}",
+                    t("schemaDiff.deployStatus"),
+                    result.status.wire_str()
+                ))
+                .key("schema-diff-deploy-status")
+                .font(TextStyle::new(9.0, 500.0))
+                .color(k.c.text_base),
             )
             .child(
                 text(format!(

@@ -31,8 +31,15 @@ fn multi_database_needs_the_capability_and_more_than_one_database() {
 
 #[test]
 fn preferred_database_skips_system_databases() {
-    let databases = vec!["information_schema".to_owned(), "shop".to_owned(), "mysql".to_owned()];
-    assert_eq!(resolve_preferred_database(&databases, None).as_deref(), Some("shop"));
+    let databases = vec![
+        "information_schema".to_owned(),
+        "shop".to_owned(),
+        "mysql".to_owned(),
+    ];
+    assert_eq!(
+        resolve_preferred_database(&databases, None).as_deref(),
+        Some("shop")
+    );
     assert_eq!(
         resolve_preferred_database(&databases, Some("mysql")).as_deref(),
         Some("mysql"),
@@ -40,7 +47,10 @@ fn preferred_database_skips_system_databases() {
     );
     assert_eq!(resolve_preferred_database(&[], None), None);
     let only_system = vec!["postgres".to_owned()];
-    assert_eq!(resolve_preferred_database(&only_system, None).as_deref(), Some("postgres"));
+    assert_eq!(
+        resolve_preferred_database(&only_system, None).as_deref(),
+        Some("postgres")
+    );
     assert!(is_system_database_name("Information_Schema"));
     assert!(!is_system_database_name("shop"));
 }
@@ -63,15 +73,24 @@ fn visible_databases_lock_to_a_configured_member() {
 fn path_hierarchy_entries_strip_their_backend_suffix() {
     assert_eq!(
         parse_path_hierarchy_database_entry("id1:customers (mysql)"),
-        PathDatabaseEntry { id: "id1".to_owned(), name: "customers".to_owned() }
+        PathDatabaseEntry {
+            id: "id1".to_owned(),
+            name: "customers".to_owned()
+        }
     );
     assert_eq!(
         parse_path_hierarchy_database_entry("id1:customers"),
-        PathDatabaseEntry { id: "id1".to_owned(), name: "customers".to_owned() }
+        PathDatabaseEntry {
+            id: "id1".to_owned(),
+            name: "customers".to_owned()
+        }
     );
     assert_eq!(
         parse_path_hierarchy_database_entry("plain"),
-        PathDatabaseEntry { id: "plain".to_owned(), name: "plain".to_owned() }
+        PathDatabaseEntry {
+            id: "plain".to_owned(),
+            name: "plain".to_owned()
+        }
     );
 }
 
@@ -85,7 +104,10 @@ fn schema_grouping_excludes_the_two_catalog_pseudo_schemas() {
 
 #[test]
 fn namespace_paths_merge_replace_and_omit_leaves() {
-    assert_eq!(path_key(&["db".to_owned(), "public".to_owned()]), "db/public");
+    assert_eq!(
+        path_key(&["db".to_owned(), "public".to_owned()]),
+        "db/public"
+    );
     let empty = SqlNamespace::Leaf;
     let merged = merge_namespace_path(
         &empty,
@@ -94,7 +116,10 @@ fn namespace_paths_merge_replace_and_omit_leaves() {
         &["users".to_owned(), "orders".to_owned()],
         false,
     );
-    assert_eq!(collect_table_leaf_names(&merged), BTreeSet::from(["users".to_owned(), "orders".to_owned()]));
+    assert_eq!(
+        collect_table_leaf_names(&merged),
+        BTreeSet::from(["users".to_owned(), "orders".to_owned()])
+    );
 
     let replaced = merge_namespace_path(
         &merged,
@@ -103,7 +128,10 @@ fn namespace_paths_merge_replace_and_omit_leaves() {
         &["fresh".to_owned()],
         true,
     );
-    assert_eq!(collect_table_leaf_names(&replaced), BTreeSet::from(["fresh".to_owned()]));
+    assert_eq!(
+        collect_table_leaf_names(&replaced),
+        BTreeSet::from(["fresh".to_owned()])
+    );
 
     let branch = merge_namespace_path(
         &empty,
@@ -114,7 +142,10 @@ fn namespace_paths_merge_replace_and_omit_leaves() {
     );
     assert!(matches!(branch, SqlNamespace::Branch(_)));
     let without = omit_table_leaf(&merged, "users");
-    assert_eq!(collect_table_leaf_names(&without), BTreeSet::from(["orders".to_owned()]));
+    assert_eq!(
+        collect_table_leaf_names(&without),
+        BTreeSet::from(["orders".to_owned()])
+    );
 }
 
 #[test]
@@ -129,23 +160,36 @@ fn empty_state_patch_and_commit_follow_the_id_rules() {
     let patched = patch_connection_schema(
         &schemas,
         "s1",
-        SchemaPatch { loading: Some(true), current_database: Some(Some("db".to_owned())), ..Default::default() },
+        SchemaPatch {
+            loading: Some(true),
+            current_database: Some(Some("db".to_owned())),
+            ..Default::default()
+        },
     );
     assert!(patched["s1"].loading);
     assert_eq!(patched["s1"].current_database.as_deref(), Some("db"));
     assert!(patched["s1"].selected_id.is_none());
 
-    let store = SchemaStoreSnapshot { schemas, active_db_session_id: Some("s0".to_owned()) };
+    let store = SchemaStoreSnapshot {
+        schemas,
+        active_db_session_id: Some("s0".to_owned()),
+    };
     let committed = commit_connection_patch(
         &store,
         "s1",
-        SchemaPatch { loading: Some(true), ..Default::default() },
+        SchemaPatch {
+            loading: Some(true),
+            ..Default::default()
+        },
         false,
     );
     assert_eq!(committed.active_db_session_id.as_deref(), Some("s0"));
     let activated = commit_connection_patch(&store, "s1", SchemaPatch::default(), true);
     assert_eq!(activated.active_db_session_id.as_deref(), Some("s1"));
-    assert_eq!(commit_connection_patch(&store, " ", SchemaPatch::default(), true), store);
+    assert_eq!(
+        commit_connection_patch(&store, " ", SchemaPatch::default(), true),
+        store
+    );
 }
 
 #[test]

@@ -40,7 +40,7 @@
 
 use crate::components::sql_editor::snippets::builtin::builtin_sql_snippets;
 use crate::components::sql_editor::snippets::completion_context_helpers::{
-    SqlCompletionKind, infer_sql_completion_kind,
+    infer_sql_completion_kind, SqlCompletionKind,
 };
 use crate::components::sql_editor::snippets::types::SqlSnippetItem;
 
@@ -62,7 +62,10 @@ pub struct SnippetCompletionOptions<'a> {
 
 impl Default for SnippetCompletionOptions<'_> {
     fn default() -> Self {
-        Self { snippets: None, translate: None }
+        Self {
+            snippets: None,
+            translate: None,
+        }
     }
 }
 
@@ -100,9 +103,7 @@ pub struct SnippetSourceResult {
 }
 
 /// Build the `Completion[]` projection of a snippet library.
-pub fn build_snippet_completions(
-    options: &SnippetCompletionOptions<'_>,
-) -> Vec<SnippetBuildPair> {
+pub fn build_snippet_completions(options: &SnippetCompletionOptions<'_>) -> Vec<SnippetBuildPair> {
     let snippets = options.snippets.unwrap_or(builtin_sql_snippets());
     let echo = |key: &str| key.to_owned();
     let translate = options.translate.unwrap_or(&echo);
@@ -127,7 +128,9 @@ pub fn snippet_completion_valid_for(word: &str) -> bool {
         Some(&c) if c.is_ascii_alphabetic() || c == b'_' => {}
         _ => return false,
     }
-    b[1..].iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'*')
+    b[1..]
+        .iter()
+        .all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'*')
 }
 
 /// `matchBefore(SNIPPET_PREFIX)` — the leftmost `[A-Za-z_]` start
@@ -199,14 +202,20 @@ pub fn snippet_completion_source(
     }
 
     let kind = infer_sql_completion_kind(text_before);
-    let boost =
-        if kind == SqlCompletionKind::Any { BOOST_STATEMENT_CONTEXT } else { BOOST_IDENTIFIER_CONTEXT };
+    let boost = if kind == SqlCompletionKind::Any {
+        BOOST_STATEMENT_CONTEXT
+    } else {
+        BOOST_IDENTIFIER_CONTEXT
+    };
 
     Some(SnippetSourceResult {
         from: matched.map(|(from, _)| from).unwrap_or(text_before.len()),
         options: build_snippet_completions(options)
             .into_iter()
-            .map(|pair| SnippetSourceOption { completion: pair.completion, boost })
+            .map(|pair| SnippetSourceOption {
+                completion: pair.completion,
+                boost,
+            })
             .collect(),
     })
 }
@@ -216,7 +225,11 @@ mod tests {
     use super::*;
 
     fn labels(result: &SnippetSourceResult) -> Vec<&str> {
-        result.options.iter().map(|o| o.completion.label.as_str()).collect()
+        result
+            .options
+            .iter()
+            .map(|o| o.completion.label.as_str())
+            .collect()
     }
 
     fn first_boost(result: &SnippetSourceResult) -> i32 {
@@ -303,7 +316,10 @@ mod tests {
     fn build_projects_the_library_with_label_detail_and_type() {
         let built = build_snippet_completions(&SnippetCompletionOptions::default());
         assert_eq!(built.len(), builtin_sql_snippets().len());
-        let sel = built.iter().find(|p| p.item.prefix == "sel*").expect("sel* builtin");
+        let sel = built
+            .iter()
+            .find(|p| p.item.prefix == "sel*")
+            .expect("sel* builtin");
         assert_eq!(sel.completion.label, "sel*");
         assert_eq!(sel.completion.detail, "query.editor.snippet.selectAll");
         assert_eq!(sel.completion.completion_type, "text");
@@ -319,9 +335,14 @@ mod tests {
         assert_eq!(echo[0].completion.detail, echo[0].item.description_key);
 
         let shout = |key: &str| format!("[{key}]");
-        let translated =
-            build_snippet_completions(&SnippetCompletionOptions { translate: Some(&shout), ..Default::default() });
-        assert_eq!(translated[0].completion.detail, format!("[{}]", echo[0].item.description_key));
+        let translated = build_snippet_completions(&SnippetCompletionOptions {
+            translate: Some(&shout),
+            ..Default::default()
+        });
+        assert_eq!(
+            translated[0].completion.detail,
+            format!("[{}]", echo[0].item.description_key)
+        );
     }
 
     mod user_custom_snippets {
@@ -353,7 +374,10 @@ mod tests {
             let library = custom_library();
             let doc = "custom_foo";
             let result = snippet_completion_source(
-                &SnippetCompletionOptions { snippets: Some(&library), ..Default::default() },
+                &SnippetCompletionOptions {
+                    snippets: Some(&library),
+                    ..Default::default()
+                },
                 doc,
                 false,
             )
@@ -372,7 +396,10 @@ mod tests {
                 template: "INSERT INTO audit_log (${1:action}, ${2:actor})\nVALUES (${3:val1}, ${4:val2});${5}".to_owned(),
             });
             let result = snippet_completion_source(
-                &SnippetCompletionOptions { snippets: Some(&library), ..Default::default() },
+                &SnippetCompletionOptions {
+                    snippets: Some(&library),
+                    ..Default::default()
+                },
                 "ins",
                 false,
             )

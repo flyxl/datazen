@@ -37,15 +37,13 @@ impl<S: 'static> TableSelection<'_, S> {
             .role("button")
             .focusable(!vm.tables.is_empty() && !vm.all_selected())
             .center_y()
-            .child(
-                text(t("common.selectAll"))
-                    .font(k.ty.text_xsmall)
-                    .color(if vm.tables.is_empty() || vm.all_selected() {
-                        k.alpha(k.c.text_accent, 0.45)
-                    } else {
-                        k.c.text_accent
-                    }),
-            )
+            .child(text(t("common.selectAll")).font(k.ty.text_xsmall).color(
+                if vm.tables.is_empty() || vm.all_selected() {
+                    k.alpha(k.c.text_accent, 0.45)
+                } else {
+                    k.c.text_accent
+                },
+            ))
             .disabled(vm.tables.is_empty() || vm.all_selected());
         if let Some(cb) = self.select_all {
             select_all = select_all.on_press(move |s: &mut S| cb(s));
@@ -59,7 +57,11 @@ impl<S: 'static> TableSelection<'_, S> {
             .child(
                 text(t("batchExport.clearAll"))
                     .font(k.ty.text_xsmall)
-                    .color(if vm.selected.is_empty() { k.alpha(k.c.text_accent, 0.45) } else { k.c.text_accent }),
+                    .color(if vm.selected.is_empty() {
+                        k.alpha(k.c.text_accent, 0.45)
+                    } else {
+                        k.c.text_accent
+                    }),
             )
             .disabled(vm.selected.is_empty());
         if let Some(cb) = self.clear_all {
@@ -87,7 +89,9 @@ impl<S: 'static> TableSelection<'_, S> {
             .w_full()
             .min_w(0.0)
             .max_h(160.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .radius(k.radius.md)
             .border(1.0, k.c.border_base)
             .fill(k.c.surface_base)
@@ -140,7 +144,8 @@ impl<S: 'static> ModeOptions<'_, S> {
             BatchExportMode::DataAndStructure,
         ];
         let mut group = RadioGroup::new(format!("{key}-mode-group"))
-            .label(t("batchExport.mode")).spacing(6.0, 7.0);
+            .label(t("batchExport.mode"))
+            .spacing(6.0, 7.0);
         for mode in modes {
             let mut item = RadioItem::new(t(mode.label_key()), mode == self.vm.mode);
             if let Some(cb) = self.mode.clone() {
@@ -248,10 +253,15 @@ pub struct OutputOptions<'a, S: 'static> {
 impl<S: 'static> OutputOptions<'_, S> {
     pub fn build(self, k: &Kit) -> El {
         let key = self.key;
-        let mut single =
-            RadioItem::new(t("batchExport.outputSingle"), self.vm.output_mode == OutputMode::Single);
-        let mut zip = RadioItem::new(t("batchExport.outputZip"), self.vm.output_mode == OutputMode::Zip)
-            .disabled(!self.vm.is_desktop);
+        let mut single = RadioItem::new(
+            t("batchExport.outputSingle"),
+            self.vm.output_mode == OutputMode::Single,
+        );
+        let mut zip = RadioItem::new(
+            t("batchExport.outputZip"),
+            self.vm.output_mode == OutputMode::Zip,
+        )
+        .disabled(!self.vm.is_desktop);
         if let Some(cb) = self.output.clone() {
             let single_cb = cb.clone();
             single = single.on_select(move |s: &mut S| single_cb(s, OutputMode::Single));

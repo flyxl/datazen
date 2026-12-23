@@ -38,7 +38,9 @@ impl Framing {
             // Additional garbage is not silently discarded as a first-member prefix.
             let mut reader = MultiGzDecoder::new(stored);
             loop {
-                let n = reader.read(&mut out[written..]).map_err(|_| self.invalid())?;
+                let n = reader
+                    .read(&mut out[written..])
+                    .map_err(|_| self.invalid())?;
                 if n == 0 {
                     break;
                 }
@@ -56,7 +58,8 @@ impl Framing {
                 } else {
                     FlushDecompress::None
                 };
-                let status = inflate.decompress(&stored[consumed..], &mut out[written..], flush)
+                let status = inflate
+                    .decompress(&stored[consumed..], &mut out[written..], flush)
                     .map_err(|_| self.invalid())?;
                 let input_end = inflate.total_in() as usize;
                 let output_end = inflate.total_out() as usize;
@@ -86,7 +89,10 @@ impl Framing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flate2::{write::{DeflateEncoder, GzEncoder, ZlibEncoder}, Compression};
+    use flate2::{
+        write::{DeflateEncoder, GzEncoder, ZlibEncoder},
+        Compression,
+    };
     use std::io::Write;
 
     fn encode(framing: Framing, data: &[u8]) -> Vec<u8> {
@@ -124,7 +130,10 @@ mod tests {
             assert!(framing.decode(&trailing).is_err());
             for other in FRAMINGS {
                 if framing != other {
-                    assert!(other.decode(&encoded).is_err(), "{other:?} accepted {framing:?}");
+                    assert!(
+                        other.decode(&encoded).is_err(),
+                        "{other:?} accepted {framing:?}"
+                    );
                 }
             }
             assert_eq!(framing.decode(&encode(framing, b"")).unwrap(), b"");
@@ -144,8 +153,14 @@ mod tests {
             assert_eq!(framing.decode(&encode(framing, &at_cap)).unwrap(), at_cap);
             let over = encode(framing, &vec![b'x'; MAX_OUTPUT + 1]);
             assert!(over.len() <= MAX_INPUT);
-            assert_eq!(framing.decode(&over), Err("Decoded output exceeds the 4096-byte preview limit."));
-            assert_eq!(framing.decode(&[0; MAX_INPUT + 1]), Err("Decode requires at most 256 complete stored bytes."));
+            assert_eq!(
+                framing.decode(&over),
+                Err("Decoded output exceeds the 4096-byte preview limit.")
+            );
+            assert_eq!(
+                framing.decode(&[0; MAX_INPUT + 1]),
+                Err("Decode requires at most 256 complete stored bytes.")
+            );
         }
     }
 }

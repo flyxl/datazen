@@ -35,7 +35,11 @@ fn charge(nodes: &mut usize) -> Result<(), &'static str> {
 
 fn to_json(value: ValueRef<'_>, depth: usize, nodes: &mut usize) -> Result<Value, &'static str> {
     charge(nodes)?;
-    let number = |value: f64| Number::from_f64(value).map(Value::Number).ok_or(UNSUPPORTED);
+    let number = |value: f64| {
+        Number::from_f64(value)
+            .map(Value::Number)
+            .ok_or(UNSUPPORTED)
+    };
     Ok(match value {
         ValueRef::Nil => Value::Null,
         ValueRef::Boolean(value) => Value::Bool(value),
@@ -47,14 +51,18 @@ fn to_json(value: ValueRef<'_>, depth: usize, nodes: &mut usize) -> Result<Value
         ValueRef::F64(value) => return number(value),
         ValueRef::String(value) => Value::String(value.as_str().ok_or(UNSUPPORTED)?.to_owned()),
         ValueRef::Array(values) if depth < MAX_CONTAINER_DEPTH => Value::Array(
-            values.into_iter().map(|value| to_json(value, depth + 1, nodes))
+            values
+                .into_iter()
+                .map(|value| to_json(value, depth + 1, nodes))
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         ValueRef::Map(entries) if depth < MAX_CONTAINER_DEPTH => {
             let mut object = Map::new();
             for (key, value) in entries {
                 charge(nodes)?;
-                let ValueRef::String(key) = key else { return Err(UNSUPPORTED); };
+                let ValueRef::String(key) = key else {
+                    return Err(UNSUPPORTED);
+                };
                 let key = key.as_str().ok_or(UNSUPPORTED)?;
                 if object.contains_key(key) {
                     return Err("MessagePack has a duplicate JSON object key.");
@@ -83,13 +91,20 @@ impl Write for BoundedJson {
         self.bytes.extend_from_slice(incoming);
         Ok(incoming.len())
     }
-    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 pub(super) fn pretty_bounded(
-    value: &Value, overflow: &'static str, invalid: &'static str,
+    value: &Value,
+    overflow: &'static str,
+    invalid: &'static str,
 ) -> Result<String, &'static str> {
-    let mut out = BoundedJson { bytes: Vec::with_capacity(MAX_OUTPUT), overflow: false };
+    let mut out = BoundedJson {
+        bytes: Vec::with_capacity(MAX_OUTPUT),
+        overflow: false,
+    };
     if serde_json::to_writer_pretty(&mut out, value).is_err() {
         return Err(if out.overflow { overflow } else { invalid });
     }
@@ -110,25 +125,34 @@ mod tests {
     #[test]
     fn strict_tiny_messagepack_unicode_map() {
         let wire = encoded(Mp::Map(vec![
-            (Mp::from("雪"), Mp::Array(vec![Mp::from(1), Mp::Boolean(true), Mp::Nil])),
+            (
+                Mp::from("雪"),
+                Mp::Array(vec![Mp::from(1), Mp::Boolean(true), Mp::Nil]),
+            ),
             (Mp::from("z"), Mp::from(u64::MAX)),
         ]));
         let json = serde_json::from_str::<Value>(&preview(&wire).unwrap()).unwrap();
-        assert_eq!(json, serde_json::json!({"雪": [1, true, null], "z": u64::MAX}));
+        assert_eq!(
+            json,
+            serde_json::json!({"雪": [1, true, null], "z": u64::MAX})
+        );
         assert_eq!(preview(&encoded(Mp::Nil)), Ok("null".into()));
     }
 
     #[test]
     fn refused_invalid_lossy_ambiguous_and_unsupported_values() {
         for wire in [
-            vec![0x91],                   // missing sole array member
-            vec![0xc0, 0x00],             // a second value, not padding
-            vec![0xa1, 0xff],             // invalid UTF-8
-            vec![0x81, 0xa1, 0xff, 0xc0], // invalid UTF-8 map key
+            vec![0x91],                         // missing sole array member
+            vec![0xc0, 0x00],                   // a second value, not padding
+            vec![0xa1, 0xff],                   // invalid UTF-8
+            vec![0x81, 0xa1, 0xff, 0xc0],       // invalid UTF-8 map key
             vec![0xdb, 0xff, 0xff, 0xff, 0xff], // impossible string length
             vec![0xdd, 0xff, 0xff, 0xff, 0xff], // impossible array length
             encoded(Mp::Map(vec![(Mp::from(1), Mp::Nil)])),
-            encoded(Mp::Map(vec![(Mp::from("x"), Mp::Nil), (Mp::from("x"), Mp::Nil)])),
+            encoded(Mp::Map(vec![
+                (Mp::from("x"), Mp::Nil),
+                (Mp::from("x"), Mp::Nil),
+            ])),
             encoded(Mp::Binary(vec![0])),
             encoded(Mp::Ext(3, vec![0])),
             encoded(Mp::F64(f64::INFINITY)),
@@ -152,7 +176,23 @@ mod tests {
         }
         assert!(expanded.len() <= MAX_INPUT);
         assert_eq!(preview(&expanded), Err(OVERFLOW));
-        assert_eq!(pretty_bounded(&Value::String("a".repeat(MAX_OUTPUT - 2)), OVERFLOW, UNSUPPORTED).unwrap().len(), MAX_OUTPUT);
-        assert_eq!(pretty_bounded(&Value::String("a".repeat(MAX_OUTPUT - 1)), OVERFLOW, UNSUPPORTED), Err(OVERFLOW));
+        assert_eq!(
+            pretty_bounded(
+                &Value::String("a".repeat(MAX_OUTPUT - 2)),
+                OVERFLOW,
+                UNSUPPORTED
+            )
+            .unwrap()
+            .len(),
+            MAX_OUTPUT
+        );
+        assert_eq!(
+            pretty_bounded(
+                &Value::String("a".repeat(MAX_OUTPUT - 1)),
+                OVERFLOW,
+                UNSUPPORTED
+            ),
+            Err(OVERFLOW)
+        );
     }
 }

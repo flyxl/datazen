@@ -228,7 +228,15 @@ pub trait ConnectionViewActions {
         target_name: Option<&str>,
         database: Option<&str>,
     ) {
-        let _ = (kind, name, schema, signature, target_schema, target_name, database);
+        let _ = (
+            kind,
+            name,
+            schema,
+            signature,
+            target_schema,
+            target_name,
+            database,
+        );
     }
 
     /// Open the query history. Optional in React.
@@ -275,7 +283,8 @@ mod tests {
         }
 
         fn open_er_diagram(&mut self, focus_table: Option<&str>, database: Option<&str>) {
-            self.log.push(format!("openErDiagram({:?}, {:?})", focus_table, database));
+            self.log
+                .push(format!("openErDiagram({:?}, {:?})", focus_table, database));
         }
 
         fn refresh(&mut self) {
@@ -285,8 +294,14 @@ mod tests {
 
     #[test]
     fn the_required_actions_reach_the_host() {
-        let mut host = MinimalHost { log: Vec::new(), opens: true };
-        let ctx = NewQueryContext { database: "shop".into(), schema: None };
+        let mut host = MinimalHost {
+            log: Vec::new(),
+            opens: true,
+        };
+        let ctx = NewQueryContext {
+            database: "shop".into(),
+            schema: None,
+        };
         assert!(
             host.new_query(Some("select 1"), Some(&ctx), Some("scratch")),
             "the host's own answer comes back"
@@ -296,7 +311,8 @@ mod tests {
         assert_eq!(
             host.log,
             vec![
-                "newQuery(Some(\"select 1\"), db=Some(\"shop\"), title=Some(\"scratch\"))".to_owned(),
+                "newQuery(Some(\"select 1\"), db=Some(\"shop\"), title=Some(\"scratch\"))"
+                    .to_owned(),
                 "openErDiagram(Some(\"orders\"), Some(\"shop\"))".to_owned(),
                 "refresh".to_owned(),
             ]

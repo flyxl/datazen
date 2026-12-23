@@ -177,13 +177,35 @@ describe('表数据视图 (TD-001~TD-008)', () => {
   };
 
   const openSortMenuForColumn = async (column: string) => {
-    const header = await $('[data-col-header="' + column + '"]');
-    const sortButton = await header.$('[data-sort-menu]');
-    await sortButton.click();
-    return header;
+    const opened = await browser.execute((name: string) => {
+      const header = Array.from(document.querySelectorAll<HTMLElement>('[data-col-header]')).find(
+        (element) =>
+          element.getAttribute('data-col-header') === name && element.offsetParent !== null,
+      );
+      const sortButton = header?.querySelector<HTMLButtonElement>('[data-sort-menu]');
+      sortButton?.click();
+      return sortButton !== undefined;
+    }, column);
+    expect(opened).toBe(true);
   };
 
+  const visibleSortState = async (column: string): Promise<string | null> =>
+    browser.execute((name: string) => {
+      const header = Array.from(document.querySelectorAll<HTMLElement>('[data-col-header]')).find(
+        (element) =>
+          element.getAttribute('data-col-header') === name && element.offsetParent !== null,
+      );
+      return header?.querySelector('[data-sort-menu]')?.getAttribute('data-sort-state') ?? null;
+    }, column);
+
   it('列头排序菜单应真实排序、取消排序且显示完整列名 (TD-003)', async () => {
+    await clickTableInSidebar(TEST_TABLE);
+    await switchSubTab('data');
+    await browser.waitUntil(async () => (await readColumnValues('score', 1)).length === 1, {
+      timeout: 15000,
+      timeoutMsg: 'Timed out waiting for the table-data header to mount',
+    });
+
     const filterButtonCount = await browser.execute(
       () => document.querySelectorAll('[data-col-header] button[aria-label="Filter"]').length,
     );
@@ -204,18 +226,19 @@ describe('表数据视图 (TD-001~TD-008)', () => {
     });
     expect(labelLayout).toEqual({ headerFound: true, nameFits: true, typeFits: true });
 
-    const header = await openSortMenuForColumn('score');
+    await openSortMenuForColumn('score');
     const ascendingItem = await $('[data-testid="web-context-item-sort-ascending"]');
     await ascendingItem.waitForDisplayed({ timeout: 5000 });
-    await expect(header.$('[data-sort-indicator]')).not.toBeExisting();
+    expect(await visibleSortState('score')).toBe('none');
     await ascendingItem.click();
 
     await browser.waitUntil(
       async () => {
         const [first, second] = (await readColumnValues('score', 2)).map(Number);
         const [firstName] = await readColumnValues('name', 1);
-        const arrow = await $('[data-col-header="score"] [data-sort-indicator] .lucide-arrow-up');
-        return first < second && firstName === 'user_43' && (await arrow.isExisting());
+        return (
+          first < second && firstName === 'user_43' && (await visibleSortState('score')) === 'asc'
+        );
       },
       { timeout: 15000, timeoutMsg: 'Ascending sort did not reorder the table rows' },
     );
@@ -229,8 +252,9 @@ describe('表数据视图 (TD-001~TD-008)', () => {
       async () => {
         const [first, second] = (await readColumnValues('score', 2)).map(Number);
         const [firstName] = await readColumnValues('name', 1);
-        const arrow = await $('[data-col-header="score"] [data-sort-indicator] .lucide-arrow-down');
-        return first > second && firstName === 'user_57' && (await arrow.isExisting());
+        return (
+          first > second && firstName === 'user_57' && (await visibleSortState('score')) === 'desc'
+        );
       },
       { timeout: 15000, timeoutMsg: 'Descending sort did not reorder the table rows' },
     );
@@ -244,8 +268,7 @@ describe('表数据视图 (TD-001~TD-008)', () => {
     await browser.waitUntil(
       async () => {
         const [firstName] = await readColumnValues('name', 1);
-        const indicator = await $('[data-col-header="score"] [data-sort-indicator]');
-        return firstName === 'user_1' && !(await indicator.isExisting());
+        return firstName === 'user_1' && (await visibleSortState('score')) === 'none';
       },
       { timeout: 15000, timeoutMsg: 'Removing the sort did not restore the default row order' },
     );

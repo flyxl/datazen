@@ -72,8 +72,9 @@ impl serde::Serialize for SchemaDiffObjectKindVm {
 impl<'de> serde::Deserialize<'de> for SchemaDiffObjectKindVm {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::from_wire_str(&value)
-            .ok_or_else(|| serde::de::Error::custom(format!("unknown schema-diff object kind: {value}")))
+        Self::from_wire_str(&value).ok_or_else(|| {
+            serde::de::Error::custom(format!("unknown schema-diff object kind: {value}"))
+        })
     }
 }
 
@@ -148,7 +149,7 @@ pub fn schema_diff_object_identity_key(object: &SchemaDiffObjectIdentityVm) -> S
     .unwrap_or_default()
 }
 
-#[doc(hidden)]  // exposed for integration tests
+#[doc(hidden)] // exposed for integration tests
 pub mod tests {
     use super::*;
 
@@ -311,14 +312,16 @@ pub mod tests {
         let mut keys = std::collections::HashSet::new();
         for (kind, wire) in kinds {
             assert_eq!(kind.wire_str(), wire);
-            keys.insert(schema_diff_object_identity_key(&SchemaDiffObjectIdentityVm {
-                kind,
-                schema: None,
-                name: "thing".to_owned(),
-                signature: None,
-                target_schema: None,
-                target_name: None,
-            }));
+            keys.insert(schema_diff_object_identity_key(
+                &SchemaDiffObjectIdentityVm {
+                    kind,
+                    schema: None,
+                    name: "thing".to_owned(),
+                    signature: None,
+                    target_schema: None,
+                    target_name: None,
+                },
+            ));
         }
         assert_eq!(keys.len(), 6);
     }
@@ -331,10 +334,22 @@ pub mod tests {
     #[test]
     fn json_escaping_matches_json_stringify() {
         let key_of = |name: &str| schema_diff_object_identity_key(&view(name));
-        assert_eq!(key_of("a\"b\\c"), r#"["view",null,"a\"b\\c",null,null,null]"#);
-        assert_eq!(key_of("row\t1\n"), r#"["view",null,"row\t1\n",null,null,null]"#);
-        assert_eq!(key_of("a\u{1}b"), r#"["view",null,"a\u0001b",null,null,null]"#);
-        assert_eq!(key_of("订单视图"), r#"["view",null,"订单视图",null,null,null]"#);
+        assert_eq!(
+            key_of("a\"b\\c"),
+            r#"["view",null,"a\"b\\c",null,null,null]"#
+        );
+        assert_eq!(
+            key_of("row\t1\n"),
+            r#"["view",null,"row\t1\n",null,null,null]"#
+        );
+        assert_eq!(
+            key_of("a\u{1}b"),
+            r#"["view",null,"a\u0001b",null,null,null]"#
+        );
+        assert_eq!(
+            key_of("订单视图"),
+            r#"["view",null,"订单视图",null,null,null]"#
+        );
         assert_ne!(key_of("weird\"name"), key_of("weird\\name"));
         assert_ne!(key_of("weird\"name"), key_of("weird\\\"name"));
     }

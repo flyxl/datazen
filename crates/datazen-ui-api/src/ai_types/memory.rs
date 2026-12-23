@@ -424,8 +424,7 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     #[test]
@@ -444,7 +443,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: AiMemoryScopeKind = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -464,7 +466,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: AiMemoryKind = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -481,7 +486,10 @@ mod tests {
             assert_eq!(value.as_str(), literal);
             let parsed: AiMemoryStatus = decode(serde_json::json!(literal));
             assert_eq!(parsed, value);
-            assert_eq!(serde_json::to_value(parsed).ok(), Some(serde_json::json!(literal)));
+            assert_eq!(
+                serde_json::to_value(parsed).ok(),
+                Some(serde_json::json!(literal))
+            );
         }
     }
 
@@ -526,7 +534,10 @@ mod tests {
             assert_eq!(parsed, value);
         }
         // defaultAiMemorySettings pins cloudPolicy: 'normal_only'.
-        assert_eq!(AiMemoryCloudPolicy::default(), AiMemoryCloudPolicy::NormalOnly);
+        assert_eq!(
+            AiMemoryCloudPolicy::default(),
+            AiMemoryCloudPolicy::NormalOnly
+        );
         assert_eq!(DEFAULT_AI_MEMORY_SETTINGS.enabled, false);
         assert_eq!(DEFAULT_AI_MEMORY_SETTINGS.auto_learn, false);
         assert_eq!(DEFAULT_AI_MEMORY_SETTINGS.privacy_acknowledged, false);
@@ -608,7 +619,8 @@ mod tests {
         assert_eq!(entry.connection_id, None);
         let back = serde_json::to_value(&entry).ok();
         assert_eq!(
-            back.as_ref().and_then(|wire| wire.get("connectionId").cloned()),
+            back.as_ref()
+                .and_then(|wire| wire.get("connectionId").cloned()),
             Some(serde_json::Value::Null)
         );
     }

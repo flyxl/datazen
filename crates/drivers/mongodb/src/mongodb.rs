@@ -18,8 +18,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
+#[path = "document_commands.rs"]
+mod document_commands;
+
+struct MongoClientPool {
+    client: Client,
+    database: Option<String>,
+    read_only: bool,
+}
+
 pub struct MongodbDriver {
-    clients: RwLock<HashMap<String, (Client, Option<String>)>>,
+    clients: RwLock<HashMap<String, MongoClientPool>>,
 }
 
 const TEST_CONNECTION_TIMEOUT_GRACE: Duration = Duration::from_secs(5);
@@ -32,9 +41,9 @@ impl MongodbDriver {
     }
 
     fn get<'a>(
-        map: &'a HashMap<String, (Client, Option<String>)>,
+        map: &'a HashMap<String, MongoClientPool>,
         handle: &ConnectionHandle,
-    ) -> Result<&'a (Client, Option<String>), DriverError> {
+    ) -> Result<&'a MongoClientPool, DriverError> {
         map.get(&handle.pool_id)
             .ok_or_else(|| DriverError::ConnectionFailed("Connection pool not found".into()))
     }
@@ -282,10 +291,14 @@ impl DatabaseDriver for MongodbDriver {
     async fn connect(&self, config: &ConnectionConfig) -> Result<ConnectionHandle, DriverError> {
         let client = Self::client(config).await?;
         let pool_id = format!("mongodb_{}", uuid::Uuid::new_v4());
-        self.clients
-            .write()
-            .await
-            .insert(pool_id.clone(), (client, config.database.clone()));
+        self.clients.write().await.insert(
+            pool_id.clone(),
+            MongoClientPool {
+                client,
+                database: config.database.clone(),
+                read_only: config.read_only,
+            },
+        );
         Ok(ConnectionHandle {
             id: pool_id.clone(),
             pool_id,
@@ -299,7 +312,7 @@ impl DatabaseDriver for MongodbDriver {
 
     async fn get_databases(&self, handle: &ConnectionHandle) -> Result<Vec<String>, DriverError> {
         let map = self.clients.read().await;
-        let (client, _) = Self::get(&map, handle)?;
+        let MongoClientPool { client, .. } = Self::get(&map, handle)?;
         client
             .list_database_names()
             .await
@@ -315,7 +328,7 @@ impl DatabaseDriver for MongodbDriver {
         // MongoDB has no schema level: the database *is* the namespace.
         validate_schema_target(self, database, schema, SchemaScope::AnySchema)?;
         let map = self.clients.read().await;
-        let (client, _) = Self::get(&map, handle)?;
+        let MongoClientPool { client, .. } = Self::get(&map, handle)?;
         let names = client
             .database(database)
             .list_collection_names()
@@ -346,7 +359,11 @@ impl DatabaseDriver for MongodbDriver {
         // is consulted (or written) to reach it.
         let collection = {
             let map = self.clients.read().await;
-            let (client, remembered) = Self::get(&map, handle)?;
+            let MongoClientPool {
+                client,
+                database: remembered,
+                ..
+            } = Self::get(&map, handle)?;
             Self::target_collection(client, table, database, remembered.as_deref())
         };
         let mut columns = Vec::new();
@@ -397,7 +414,9 @@ impl DatabaseDriver for MongodbDriver {
     ) -> Result<QueryResult, DriverError> {
         let (collection, cmd) = Self::parse_command(sql)?;
         let map = self.clients.read().await;
-        let (client, database) = Self::get(&map, handle)?;
+        let MongoClientPool {
+            client, database, ..
+        } = Self::get(&map, handle)?;
         let db = cmd
             .get("database")
             .and_then(|d| d.as_str())
@@ -502,7 +521,9 @@ impl DatabaseDriver for MongodbDriver {
     ) -> Result<(), DriverError> {
         let (collection, cmd) = Self::parse_command(sql)?;
         let map = self.clients.read().await;
-        let (client, database) = Self::get(&map, handle)?;
+        let MongoClientPool {
+            client, database, ..
+        } = Self::get(&map, handle)?;
         let client = client.clone();
         let database = database.clone();
         drop(map);
@@ -561,7 +582,9 @@ impl DatabaseDriver for MongodbDriver {
     async fn execute(&self, handle: &ConnectionHandle, sql: &str) -> Result<u64, DriverError> {
         let (collection, cmd) = Self::parse_command(sql)?;
         let map = self.clients.read().await;
-        let (client, database) = Self::get(&map, handle)?;
+        let MongoClientPool {
+            client, database, ..
+        } = Self::get(&map, handle)?;
         let db = cmd
             .get("database")
             .and_then(|d| d.as_str())
@@ -634,6 +657,7 @@ impl DatabaseDriver for MongodbDriver {
             "Run a MongoDB JSON write command (insert/update/delete)",
             "JSON command",
         );
+        cmds.extend(document_commands::definitions());
         cmds.push(query_stream_command_definition());
         cmds.extend(schema_catalog_command_definitions());
         cmds
@@ -646,6 +670,8 @@ impl DatabaseDriver for MongodbDriver {
         input: serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
         match command {
+            "find_documents" => self.find_documents(handle, &input).await,
+            "mutate_document" => self.mutate_document(handle, &input).await,
             "query_stream" => Err(DriverError::NotSupported(
                 "query_stream is dispatched through the streaming IPC path, not execute_command"
                     .into(),
@@ -939,6 +965,13 @@ mod tests {
                     assert!(
                         !matches!(result, Err(DriverError::Unsupported(_))),
                         "command '{}' is defined but execute_command returns Unsupported (no dispatch branch)",
+                        def.id
+                    );
+                }
+                "find_documents" | "mutate_document" => {
+                    assert!(
+                        matches!(result, Err(DriverError::InvalidConfig(_))),
+                        "document command '{}' must reject missing fields, got: {result:?}",
                         def.id
                     );
                 }

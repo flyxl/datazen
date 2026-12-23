@@ -24,15 +24,22 @@ impl AppState {
     pub fn outbound_fk_of_focus(&self) -> Option<(datazen_ui_api::ForeignKeySpec, usize)> {
         let table = self.grid.table_label().to_owned();
         let column = self.grid.column_name(self.grid.focus().1)?.to_owned();
-        let keys = self
-            .structures
-            .get(&table)
-            .and_then(|entry| entry.data.as_ref())
-            .map(|data| data.foreign_keys.clone())
-            .unwrap_or_default();
-        keys.into_iter().find_map(|key| {
+        let structure = if let Some(target) = self.selected_bound_table() {
+            self.desktop_connections.as_ref()?.iter().find(|profile| {
+                profile.id == target.connection
+                    && matches!(profile.engine.as_str(), "postgresql" | "mysql")
+            })?;
+            let (_, owner, result) = self.bound_structure.as_ref()?;
+            if owner != target || !self.bound_structure_is_current(target) {
+                return None;
+            }
+            result.as_ref()?.as_ref().ok()?
+        } else {
+            self.structures.get(&table)?.data.as_ref()?
+        };
+        structure.foreign_keys.iter().find_map(|key| {
             let index = key.columns.iter().position(|name| *name == column)?;
-            Some((key, index))
+            Some((key.clone(), index))
         })
     }
 
@@ -40,18 +47,22 @@ impl AppState {
     /// A4: pushes an FK breadcrumb so the origin can be restored.
     pub fn go_to_referenced_row(&mut self) {
         let table = self.grid.table_label().to_owned();
-        let not_ready = match self.structures.get(&table) {
-            None | Some(StructureState { loading: true, .. }) => {
-                Some("the table's structure is still loading — try again once it lands".to_owned())
+        let not_ready = if self.selected_bound_table().is_some() {
+            None
+        } else {
+            match self.structures.get(&table) {
+                None | Some(StructureState { loading: true, .. }) => Some(
+                    "the table's structure is still loading — try again once it lands".to_owned(),
+                ),
+                Some(StructureState {
+                    error: Some(error), ..
+                }) => Some(error.clone()),
+                Some(StructureState { data: None, .. }) => Some(
+                    "the table's structure is not loaded — switch the view or reopen the table"
+                        .to_owned(),
+                ),
+                Some(StructureState { data: Some(_), .. }) => None,
             }
-            Some(StructureState {
-                error: Some(error), ..
-            }) => Some(error.clone()),
-            Some(StructureState { data: None, .. }) => Some(
-                "the table's structure is not loaded — switch the view or reopen the table"
-                    .to_owned(),
-            ),
-            Some(StructureState { data: Some(_), .. }) => None,
         };
         if let Some(sentence) = not_ready {
             self.fk_error = Some(sentence);
@@ -61,6 +72,31 @@ impl AppState {
         let Some((key, index)) = self.outbound_fk_of_focus() else {
             return;
         };
+        if let Some(filters) = self.native_foreign_key_filters(&key) {
+            let (target, scoped, filters) = match filters {
+                Ok(jump) => jump,
+                Err(error) => {
+                    self.fk_error = Some(error.into());
+                    return;
+                }
+            };
+            self.push_fk_breadcrumb(format!("{table} → {}", key.target_table));
+            let opened = if scoped {
+                self.open_bound_table_tab(target)
+            } else {
+                self.open_table_tab(&target.table)
+            };
+            if opened.is_none() {
+                self.fk_breadcrumbs.pop();
+                return;
+            }
+            self.structured_filter = filters;
+            self.reload_table_page();
+            return;
+        }
+        if self.selected_bound_table().is_some() {
+            return;
+        }
         let Some(target_column) = key.target_columns.get(index).cloned() else {
             return;
         };
@@ -153,6 +189,10 @@ impl AppState {
             page: self.grid.page(),
             sort: self.manual_sort_for_table(self.grid.table_label()).cloned(),
             filter: self.filter.clone(),
+            structured_filter: self.structured_filter.clone(),
+            structured_logic: self.structured_logic,
+            bound: self.selected_bound_table().cloned(),
+            bound_filter: self.selected_bound_value_filter().cloned(),
         };
         self.fk_breadcrumbs.push(crumb);
     }
@@ -165,10 +205,17 @@ impl AppState {
         let crumb = self.fk_breadcrumbs[index].clone();
         self.fk_breadcrumbs.truncate(index);
         self.active = Section::Workspace;
-        if self.open_table_tab(&crumb.table).is_none() {
+        let opened = if let Some(target) = crumb.bound {
+            self.open_bound_table_tab_with_value_filter(target, crumb.bound_filter)
+        } else {
+            self.open_table_tab(&crumb.table)
+        };
+        if opened.is_none() {
             return;
         }
         self.filter = crumb.filter;
+        self.structured_filter = crumb.structured_filter;
+        self.structured_logic = crumb.structured_logic;
         self.set_selected_table_manual_sort(crumb.sort);
         self.table_page = crumb.page;
         self.reload_table_page();

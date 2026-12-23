@@ -33,17 +33,24 @@ fn selected_line_groups(doc: &str, ranges: &[Sel]) -> Vec<Range<usize>> {
 }
 
 fn line_cuts(doc: &str, ranges: &[Sel]) -> Vec<Range<usize>> {
-    selected_line_groups(doc, ranges).into_iter().filter_map(|lines| {
-        let mut cut = lines.clone();
-        if lines.start > 0 {
-            // The logical separator is one LF or an entire CRLF.
-            let lf = lines.start - 1;
-            cut.start = if lf > 0 && doc.as_bytes()[lf - 1] == b'\r' { lf - 1 } else { lf };
-        } else if let Some(next) = following_line(doc, &lines, true) {
-            cut.end = next.start;
-        }
-        (!cut.is_empty()).then_some(cut)
-    }).collect()
+    selected_line_groups(doc, ranges)
+        .into_iter()
+        .filter_map(|lines| {
+            let mut cut = lines.clone();
+            if lines.start > 0 {
+                // The logical separator is one LF or an entire CRLF.
+                let lf = lines.start - 1;
+                cut.start = if lf > 0 && doc.as_bytes()[lf - 1] == b'\r' {
+                    lf - 1
+                } else {
+                    lf
+                };
+            } else if let Some(next) = following_line(doc, &lines, true) {
+                cut.end = next.start;
+            }
+            (!cut.is_empty()).then_some(cut)
+        })
+        .collect()
 }
 
 fn map_after_cuts(at: usize, cuts: &[Range<usize>]) -> usize {
@@ -72,18 +79,31 @@ impl SqlEditor {
         }
         // CodeMirror plans one vertical movement per original selection,
         // then maps those caret destinations through the complete deletion.
-        let mut carets: Vec<(usize, bool)> = self.selection.ranges().iter()
-            .enumerate().map(|(i, sel)| {
+        let mut carets: Vec<(usize, bool)> = self
+            .selection
+            .ranges()
+            .iter()
+            .enumerate()
+            .map(|(i, sel)| {
                 let head = grapheme_edge(doc, sel.head, false);
                 let line = line_bounds(doc, head);
-                let column = self.preferred_columns.get(i).copied()
+                let column = self
+                    .preferred_columns
+                    .get(i)
+                    .copied()
                     .unwrap_or_else(|| doc[line.start..head].graphemes(true).count());
                 let down = following_line(doc, &line, true).map_or(doc.len(), |next| {
-                    doc[next.clone()].grapheme_indices(true).nth(column)
+                    doc[next.clone()]
+                        .grapheme_indices(true)
+                        .nth(column)
                         .map_or(next.end, |(offset, _)| next.start + offset)
                 });
-                (map_after_cuts(down, &cuts), i == self.selection.main_index())
-            }).collect();
+                (
+                    map_after_cuts(down, &cuts),
+                    i == self.selection.main_index(),
+                )
+            })
+            .collect();
         carets.sort_by_key(|(byte, _)| *byte);
         let mut unique: Vec<(usize, bool)> = Vec::with_capacity(carets.len());
         for (byte, main) in carets {
@@ -99,7 +119,10 @@ impl SqlEditor {
             self.splice_doc(cut.start, cut.end, "");
         }
         self.selection = Selection {
-            ranges: unique.into_iter().map(|(byte, _)| Sel::caret(byte)).collect(),
+            ranges: unique
+                .into_iter()
+                .map(|(byte, _)| Sel::caret(byte))
+                .collect(),
             main,
         };
         self.preferred_columns.clear();

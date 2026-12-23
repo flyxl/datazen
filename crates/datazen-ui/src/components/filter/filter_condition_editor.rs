@@ -78,13 +78,13 @@ use crate::ui::select::Select;
 
 use super::filter_between_input::FilterBetweenInput;
 use super::filter_condition_chip::{FilterCondition, FilterValue};
-use super::filter_token_input::FilterTokenInput;
-use super::filter_value_input::FilterValueInput;
 use super::filter_operators::{
     convert_filter_value, normalize_operator_for_column, operators_for_column, static_operator,
     value_input_for, FilterValueInputKind,
 };
+use super::filter_token_input::FilterTokenInput;
 use super::filter_types::FilterColumn;
+use super::filter_value_input::FilterValueInput;
 use super::filter_values::{to_pair, to_tokens};
 
 /// Which of the editor's two select listboxes is open.
@@ -358,21 +358,13 @@ impl<'a, S: 'static> FilterConditionEditor<'a, S> {
     }
 
     /// The single-value draft (React `FilterValueInput`, owned by T166).
-    pub fn single_draft(
-        mut self,
-        edit: &'a TextEdit,
-        bind: fn(&mut S) -> &mut TextEdit,
-    ) -> Self {
+    pub fn single_draft(mut self, edit: &'a TextEdit, bind: fn(&mut S) -> &mut TextEdit) -> Self {
         self.single = Some(ValueDraft { edit, bind });
         self
     }
 
     /// The pending-token draft (React `FilterTokenInput`, owned by T166).
-    pub fn token_draft(
-        mut self,
-        edit: &'a TextEdit,
-        bind: fn(&mut S) -> &mut TextEdit,
-    ) -> Self {
+    pub fn token_draft(mut self, edit: &'a TextEdit, bind: fn(&mut S) -> &mut TextEdit) -> Self {
         self.tokens = Some(ValueDraft { edit, bind });
         self
     }
@@ -542,20 +534,20 @@ impl<'a, S: 'static> FilterConditionEditor<'a, S> {
                         let committing = rules.clone();
                         let collapsing = rules.clone();
                         FilterValueInput::<S>::new(self.key.clone(), draft.edit, bind)
-                        .placeholder(t("filter.value"))
-                        .disabled(self.disabled)
-                        // T056's editor contract commits on every Enter; keep it
-                        // until its tests follow React's unchanged-value skip.
-                        .commit_unchanged(true)
-                        .on_commit(move |s: &mut S, value: String| {
-                            committing.commit_value(s, FilterValue::Single(value));
-                        })
-                        .on_enter_complete(move |s: &mut S| {
-                            if is_complete_filter(&collapsing.live(s)) {
-                                collapsing.collapse(s);
-                            }
-                        })
-                        .build(dark)
+                            .placeholder(t("filter.value"))
+                            .disabled(self.disabled)
+                            // T056's editor contract commits on every Enter; keep it
+                            // until its tests follow React's unchanged-value skip.
+                            .commit_unchanged(true)
+                            .on_commit(move |s: &mut S, value: String| {
+                                committing.commit_value(s, FilterValue::Single(value));
+                            })
+                            .on_enter_complete(move |s: &mut S| {
+                                if is_complete_filter(&collapsing.live(s)) {
+                                    collapsing.collapse(s);
+                                }
+                            })
+                            .build(dark)
                     }
                     None => self.read_only_single(&k),
                 });
@@ -581,24 +573,19 @@ impl<'a, S: 'static> FilterConditionEditor<'a, S> {
                         let bind = draft.bind;
                         let committing = rules.clone();
                         let collapsing = rules.clone();
-                        FilterTokenInput::<S>::new(
-                            self.key.clone(),
-                            tokens,
-                            draft.edit,
-                            bind,
-                        )
-                        .placeholder(t("filter.tokensPlaceholder"))
-                        .disabled(self.disabled)
-                        .remove_label(t("filter.tokenRemove"))
-                        .on_commit(move |s: &mut S, next: Vec<String>| {
-                            committing.commit_value(s, FilterValue::Tokens(next));
-                        })
-                        .on_enter_complete(move |s: &mut S| {
-                            if is_complete_filter(&collapsing.live(s)) {
-                                collapsing.collapse(s);
-                            }
-                        })
-                        .build(dark)
+                        FilterTokenInput::<S>::new(self.key.clone(), tokens, draft.edit, bind)
+                            .placeholder(t("filter.tokensPlaceholder"))
+                            .disabled(self.disabled)
+                            .remove_label(t("filter.tokenRemove"))
+                            .on_commit(move |s: &mut S, next: Vec<String>| {
+                                committing.commit_value(s, FilterValue::Tokens(next));
+                            })
+                            .on_enter_complete(move |s: &mut S| {
+                                if is_complete_filter(&collapsing.live(s)) {
+                                    collapsing.collapse(s);
+                                }
+                            })
+                            .build(dark)
                     }
                     None => self.read_only_tokens(&k),
                 });
@@ -621,9 +608,7 @@ impl<'a, S: 'static> FilterConditionEditor<'a, S> {
             let index = self.index;
             remove = remove.on_press(move |s: &mut S| on_remove(s, index));
         }
-        let mut remove = remove
-            .build(k)
-            .key(format!("{}-remove", self.key));
+        let mut remove = remove.build(k).key(format!("{}-remove", self.key));
         // React's native button also fires on Enter; Rune presses a focused
         // button with Space only, so the row carries an explicit Enter handler
         // to keep the two activations at parity.

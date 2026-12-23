@@ -1,6 +1,6 @@
 use crate::html_sanitizer::parse::{parse_html, serialize_html};
 use crate::html_sanitizer::types::{
-    HtmlNode, STRIP_TAGS, is_event_attr, is_javascript_href, is_strip_tag, set_attr,
+    is_event_attr, is_javascript_href, is_strip_tag, set_attr, HtmlNode, STRIP_TAGS,
 };
 
 fn sanitize_nodes(nodes: Vec<HtmlNode>) -> Vec<HtmlNode> {
@@ -8,14 +8,23 @@ fn sanitize_nodes(nodes: Vec<HtmlNode>) -> Vec<HtmlNode> {
         .into_iter()
         .filter_map(|node| match node {
             HtmlNode::Text(_) | HtmlNode::Comment(_) => Some(node),
-            HtmlNode::Element { tag, attrs, children } => {
+            HtmlNode::Element {
+                tag,
+                attrs,
+                children,
+            } => {
                 if is_strip_tag(&tag) {
                     return None;
                 }
-                let mut attrs: Vec<(String, String)> =
-                    attrs.into_iter().filter(|(name, _)| !is_event_attr(name)).collect();
+                let mut attrs: Vec<(String, String)> = attrs
+                    .into_iter()
+                    .filter(|(name, _)| !is_event_attr(name))
+                    .collect();
                 if tag.eq_ignore_ascii_case("a") {
-                    if let Some((_, href)) = attrs.iter_mut().find(|(name, _)| name.eq_ignore_ascii_case("href")) {
+                    if let Some((_, href)) = attrs
+                        .iter_mut()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("href"))
+                    {
                         if is_javascript_href(href) {
                             *href = "#".to_owned();
                         }
@@ -23,7 +32,11 @@ fn sanitize_nodes(nodes: Vec<HtmlNode>) -> Vec<HtmlNode> {
                     set_attr(&mut attrs, "target", "_blank");
                     set_attr(&mut attrs, "rel", "noopener noreferrer");
                 }
-                Some(HtmlNode::Element { tag, attrs, children: sanitize_nodes(children) })
+                Some(HtmlNode::Element {
+                    tag,
+                    attrs,
+                    children: sanitize_nodes(children),
+                })
             }
         })
         .collect()
@@ -52,10 +65,14 @@ fn tag_open_at(input: &str, index: usize, tag: &str) -> bool {
         return false;
     }
     let after = index + 1;
-    if after + tag.len() > input.len() || !input[after..after + tag.len()].eq_ignore_ascii_case(tag) {
+    if after + tag.len() > input.len() || !input[after..after + tag.len()].eq_ignore_ascii_case(tag)
+    {
         return false;
     }
-    matches!(input.as_bytes().get(after + tag.len()), Some(b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'/' | b'>'))
+    matches!(
+        input.as_bytes().get(after + tag.len()),
+        Some(b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b'/' | b'>')
+    )
 }
 
 fn tag_end(input: &str, open: usize) -> Option<usize> {
@@ -131,7 +148,9 @@ fn remove_event_attributes(input: &str) -> String {
             && bytes.get(index + 3).is_some_and(u8::is_ascii_lowercase)
         {
             let mut cursor = index + 3;
-            while cursor < bytes.len() && (bytes[cursor].is_ascii_alphabetic() || bytes[cursor] == b'-') {
+            while cursor < bytes.len()
+                && (bytes[cursor].is_ascii_alphabetic() || bytes[cursor] == b'-')
+            {
                 cursor += 1;
             }
             while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
@@ -185,7 +204,9 @@ fn href_match_end(input: &str, href: usize) -> Option<usize> {
         }
     }
     let scheme = "javascript:";
-    if index + scheme.len() > bytes.len() || !input[index..index + scheme.len()].eq_ignore_ascii_case(scheme) {
+    if index + scheme.len() > bytes.len()
+        || !input[index..index + scheme.len()].eq_ignore_ascii_case(scheme)
+    {
         return None;
     }
     let mut end = index + scheme.len();
@@ -251,8 +272,14 @@ mod tests {
 
     #[test]
     fn strip_tags_remove_self_closing_forms() {
-        assert_eq!(sanitize_html("<div>a<input value=\"x\">b</div>"), "<div>ab</div>");
-        assert_eq!(sanitize_html("x<img src=\"a\" onerror=\"alert(1)\">y"), "x<img src=\"a\">y");
+        assert_eq!(
+            sanitize_html("<div>a<input value=\"x\">b</div>"),
+            "<div>ab</div>"
+        );
+        assert_eq!(
+            sanitize_html("x<img src=\"a\" onerror=\"alert(1)\">y"),
+            "x<img src=\"a\">y"
+        );
     }
 
     #[test]
@@ -301,19 +328,34 @@ mod tests {
 
     #[test]
     fn comments_are_preserved() {
-        assert_eq!(sanitize_html("<!-- keep --><p>x</p>"), "<!-- keep --><p>x</p>");
+        assert_eq!(
+            sanitize_html("<!-- keep --><p>x</p>"),
+            "<!-- keep --><p>x</p>"
+        );
     }
 
     #[test]
     fn regex_fallback_removes_pairs_events_and_javascript_hrefs() {
-        assert_eq!(regex_sanitize("<div>a<script>alert(1)</script>b</div>"), "<div>ab</div>");
-        assert_eq!(regex_sanitize("<p onclick=\"x\" data-keep=\"1\">t</p>"), "<p data-keep=\"1\">t</p>");
-        assert_eq!(regex_sanitize("<a href=\"javascript:alert(1)\">x</a>"), "<a href=\"#\">x</a>");
+        assert_eq!(
+            regex_sanitize("<div>a<script>alert(1)</script>b</div>"),
+            "<div>ab</div>"
+        );
+        assert_eq!(
+            regex_sanitize("<p onclick=\"x\" data-keep=\"1\">t</p>"),
+            "<p data-keep=\"1\">t</p>"
+        );
+        assert_eq!(
+            regex_sanitize("<a href=\"javascript:alert(1)\">x</a>"),
+            "<a href=\"#\">x</a>"
+        );
     }
 
     #[test]
     fn regex_fallback_handles_case_and_single_quotes() {
         assert_eq!(regex_sanitize("<IFRAME SRC='x'>bad</IFRAME>ok"), "ok");
-        assert_eq!(regex_sanitize("<a HREF='javascript:alert(1)'>x</a>"), "<a href=\"#\">x</a>");
+        assert_eq!(
+            regex_sanitize("<a HREF='javascript:alert(1)'>x</a>"),
+            "<a href=\"#\">x</a>"
+        );
     }
 }

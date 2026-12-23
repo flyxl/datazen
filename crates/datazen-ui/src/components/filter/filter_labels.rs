@@ -33,7 +33,12 @@ pub fn condition_summary(filter: &FilterCondition) -> String {
             format!("{} {} {}, {}", filter.column, op, lower, upper)
         }
         FilterValueInputKind::Tokens => {
-            format!("{} {} {}", filter.column, op, to_tokens(&filter.value).join(", "))
+            format!(
+                "{} {} {}",
+                filter.column,
+                op,
+                to_tokens(&filter.value).join(", ")
+            )
         }
         FilterValueInputKind::Single => {
             // React elides only a null / undefined / empty value. The typed
@@ -45,7 +50,9 @@ pub fn condition_summary(filter: &FilterCondition) -> String {
                 FilterValue::Single(value) if value.is_empty() => "…".to_owned(),
                 // `formatCell` on a string returns the string unchanged; route
                 // through the real formatter so the contract stays in one place.
-                FilterValue::Single(value) => format_cell(&serde_json::Value::String(value.clone())),
+                FilterValue::Single(value) => {
+                    format_cell(&serde_json::Value::String(value.clone()))
+                }
                 // A legacy draft can carry an array/Pair under a single-value
                 // operator. React passes the raw value to `formatCell`, which
                 // JSON-stringifies arrays; do not flatten it into a joined string.

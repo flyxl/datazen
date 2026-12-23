@@ -110,7 +110,9 @@ impl SchemaRequestTracker {
             .get(&barrier.db_session_id)
             .is_some_and(|(generation, slots)| {
                 *generation == barrier.generation
-                    && slots.get(&barrier.slot).is_some_and(|token| *token == barrier.request_token)
+                    && slots
+                        .get(&barrier.slot)
+                        .is_some_and(|token| *token == barrier.request_token)
             })
     }
 

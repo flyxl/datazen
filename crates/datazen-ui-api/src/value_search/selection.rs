@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
+use crate::types::ColumnSchema;
 use crate::{
     resolve_cell_type, CellType, TableInfo, TableType, ValueSearchTypeGroup, ValueSearchTypeScope,
 };
-use crate::types::ColumnSchema;
 
-use super::types::{ValueSearchTarget, ValueSearchTableResult};
+use super::types::{ValueSearchTableResult, ValueSearchTarget};
 
 pub type ExtraTypesProvider = dyn Fn(&str) -> Vec<ValueSearchTypeGroup>;
 
@@ -40,7 +40,9 @@ pub fn type_scopes_for_driver(
 }
 
 pub fn base_cell_types() -> BTreeSet<CellType> {
-    [CellType::Text, CellType::Enum, CellType::Unknown].into_iter().collect()
+    [CellType::Text, CellType::Enum, CellType::Unknown]
+        .into_iter()
+        .collect()
 }
 
 pub fn cell_types_for(scope: ValueSearchTypeScope) -> BTreeSet<CellType> {
@@ -60,7 +62,10 @@ pub fn cell_types_for(scope: ValueSearchTypeScope) -> BTreeSet<CellType> {
     types
 }
 
-pub fn searchable_columns(columns: &[ColumnSchema], cell_types: &BTreeSet<CellType>) -> Vec<String> {
+pub fn searchable_columns(
+    columns: &[ColumnSchema],
+    cell_types: &BTreeSet<CellType>,
+) -> Vec<String> {
     columns
         .iter()
         .filter(|column| cell_types.contains(&resolve_cell_type(Some(&column.data_type), None)))
@@ -86,7 +91,10 @@ pub fn value_search_targets(tables: &[TableInfo]) -> Vec<ValueSearchTarget> {
         .collect()
 }
 
-pub fn rank_tables(results: &[ValueSearchTableResult], limit: usize) -> Vec<ValueSearchTableResult> {
+pub fn rank_tables(
+    results: &[ValueSearchTableResult],
+    limit: usize,
+) -> Vec<ValueSearchTableResult> {
     let mut ranked: Vec<ValueSearchTableResult> = results
         .iter()
         .filter(|result| result.matches.unwrap_or(0) > 0)

@@ -323,8 +323,12 @@ fn epoch_ms_from_utc_parts(
     second: u32,
     millisecond: u32,
 ) -> Option<i64> {
-    let naive = chrono::NaiveDate::from_ymd_opt(year, month, day)?
-        .and_hms_milli_opt(hour, minute, second, millisecond)?;
+    let naive = chrono::NaiveDate::from_ymd_opt(year, month, day)?.and_hms_milli_opt(
+        hour,
+        minute,
+        second,
+        millisecond,
+    )?;
     Some(naive.and_utc().timestamp_millis())
 }
 
@@ -485,7 +489,13 @@ fn parse_time_field(bytes: &[u8], i: &mut usize) -> Option<TimeField> {
             nanos = n;
         }
     }
-    Some(TimeField { hour, minute, second, fraction_digits, nanos })
+    Some(TimeField {
+        hour,
+        minute,
+        second,
+        fraction_digits,
+        nanos,
+    })
 }
 
 /// The parsed shape of a zoned timestamp, before component validation.
@@ -653,24 +663,24 @@ pub fn parse_unix_value(value: UnixValue, unit: UnixUnit) -> InstantParseResult 
             // Syntax is pre-validated, so a parse failure can only be an
             // i128 overflow — far beyond the support bounds either way
             // (React's BigInt path reports the same out-of-range).
-            let parsed: i128 = text
-                .parse()
-                .map_err(|_| TemporalParseError::OutOfRange)?;
+            let parsed: i128 = text.parse().map_err(|_| TemporalParseError::OutOfRange)?;
             parsed
                 .checked_mul(multiplier)
                 .ok_or(TemporalParseError::OutOfRange)?
         }
     };
-    if ms_big < i128::from(MIN_SUPPORTED_EPOCH_MS)
-        || ms_big > i128::from(MAX_SUPPORTED_EPOCH_MS)
-    {
+    if ms_big < i128::from(MIN_SUPPORTED_EPOCH_MS) || ms_big > i128::from(MAX_SUPPORTED_EPOCH_MS) {
         return Err(TemporalParseError::OutOfRange);
     }
     let epoch_ms = ms_big as i64;
     // BUG-003: a nonzero millisecond remainder must report 3 fraction
     // digits or the iso/iso-tz output silently drops it; negative epochs
     // take the positive-modulo path (−1 ms → civil 999 ms → 3 digits).
-    let fraction_digits = if positive_mod(epoch_ms, 1000) == 0 { 0 } else { 3 };
+    let fraction_digits = if positive_mod(epoch_ms, 1000) == 0 {
+        0
+    } else {
+        3
+    };
     Ok(InstantParts {
         epoch_ms,
         sub_second_nanos: 0,
@@ -701,7 +711,10 @@ pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
                             if let Some(time) = parse_time_field(bytes, &mut i) {
                                 if i == bytes.len() {
                                     return wall_components_or_err(
-                                        year_field.year, month, day, time,
+                                        year_field.year,
+                                        month,
+                                        day,
+                                        time,
                                     );
                                 }
                             }
@@ -723,9 +736,7 @@ pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
                     if let Some(day) = digits(bytes, &mut i, 2) {
                         if i == bytes.len() {
                             if !(1..=12).contains(&month) {
-                                return WallClockTextParse::Err(
-                                    TemporalParseError::InvalidMonth,
-                                );
+                                return WallClockTextParse::Err(TemporalParseError::InvalidMonth);
                             }
                             if day < 1 || day > days_in_month(year_field.year, month) {
                                 return WallClockTextParse::Err(TemporalParseError::InvalidDay);
@@ -772,12 +783,7 @@ pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
 }
 
 /// datetime shape → validated components (React's `buildWallComponents`).
-fn wall_components_or_err(
-    year: i32,
-    month: u32,
-    day: u32,
-    time: TimeField,
-) -> WallClockTextParse {
+fn wall_components_or_err(year: i32, month: u32, day: u32, time: TimeField) -> WallClockTextParse {
     if !(1..=12).contains(&month) {
         return WallClockTextParse::Err(TemporalParseError::InvalidMonth);
     }
@@ -842,10 +848,7 @@ fn check_wall_components(wall: &WallComponents) -> Option<WallToInstantError> {
 /// Precision passthrough: `wall.nanos`' millisecond digits join `epoch_ms`,
 /// the remainder becomes `sub_second_nanos`, and `fraction_digits` passes
 /// through untouched (`None` stays `None` — no invented zeros).
-pub fn wall_clock_to_instant(
-    wall: &WallComponents,
-    time_zone: &str,
-) -> WallToInstantResult {
+pub fn wall_clock_to_instant(wall: &WallComponents, time_zone: &str) -> WallToInstantResult {
     if let Some(error) = check_wall_components(wall) {
         return Err(error);
     }
@@ -922,9 +925,7 @@ pub fn wall_clock_to_instant(
 /// Runtime guard over [`InstantParts`] (React `validateInstantParts`):
 /// `None` = valid. The JS non-object / non-integer guards are type-level
 /// here (`i64`/`u32`/`Option<u8>` cannot carry them).
-pub fn validate_instant_parts(
-    instant: &InstantParts,
-) -> Option<InstantValidationError> {
+pub fn validate_instant_parts(instant: &InstantParts) -> Option<InstantValidationError> {
     if instant.sub_second_nanos > 999_999 {
         return Some(InstantValidationError::InvalidInstant);
     }
@@ -942,10 +943,7 @@ pub fn validate_instant_parts(
 /// Instant → wall components in a zone + the zone's actual offset.
 /// `sub_second_nanos` is carried into `wall.nanos` (civil milliseconds × 10⁶
 /// + remainder — never a borrow); `fraction_digits` passes through.
-pub fn instant_to_wall_parts(
-    instant: &InstantParts,
-    time_zone: &str,
-) -> InstantToWallResult {
+pub fn instant_to_wall_parts(instant: &InstantParts, time_zone: &str) -> InstantToWallResult {
     match validate_instant_parts(instant) {
         Some(InstantValidationError::InvalidInstant) => {
             return Err(InstantToWallError::InvalidInstant);

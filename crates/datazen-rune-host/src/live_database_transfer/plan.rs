@@ -1,13 +1,16 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::migration::data_transfer::{
-    DdlPreviewKind, TransferPreviewAdapters, build_database_structure_plan, build_preview,
-    capture_target_fk_dependencies, enforce_transfer_pairing, inspect_tables, is_same_family,
+    build_database_structure_plan, build_preview, capture_target_fk_dependencies,
+    enforce_transfer_pairing, inspect_tables, is_same_family,
     metadata::load_target_character_metadata,
     model::{
         ColumnMapping, Endpoint, TableInspectResult, TableMapping, TransferJob, TransferMode,
@@ -15,8 +18,10 @@ use datazen::migration::data_transfer::{
     },
     order_selected_tables,
     plan_store::fingerprint_schemas,
+    recordset::{build_source_scope_for_driver, count_scoped_rows_sql, parse_scoped_row_count},
     reorder_inspected_tables, reorder_preview_write_plans, structure,
     transfer::adapter_registry::SyncAdapterRegistry,
+    DdlPreviewKind, TransferPreviewAdapters,
 };
 use datazen_driver_api::{
     ConnectionConfig, ConnectionHandle, DatabaseDriver, SyncSourceAdapter, SyncTargetAdapter,
@@ -24,7 +29,7 @@ use datazen_driver_api::{
 };
 use datazen_ui_api::{
     native_database_transfer::{PlanRequest, Reviewed, Statement, StatementKind, WritePreview},
-    native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferEndpoint},
+    native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferEndpoint, TransferSide},
 };
 
 use super::super::{live_sql_transfer, live_transfer, live_transfer_scope};
@@ -42,10 +47,11 @@ impl Side {
         service: &ConnectionService,
         registry: &DriverRegistry,
         endpoint: &TransferEndpoint,
+        side: TransferSide,
     ) -> Result<Self, String> {
         if endpoint.sql_scope.is_some() {
             return Ok(Self::Server(
-                live_sql_transfer::Side::load(service, registry, endpoint).await?,
+                live_sql_transfer::Side::load(service, registry, endpoint, side).await?,
             ));
         }
         Ok(Self::SQLite {
@@ -58,6 +64,20 @@ impl Side {
         match self {
             Self::SQLite { driver, .. } => driver.as_ref(),
             Self::Server(side) => side.driver.as_ref(),
+        }
+    }
+
+    fn driver_arc(&self) -> Arc<dyn DatabaseDriver> {
+        match self {
+            Self::SQLite { driver, .. } => Arc::clone(driver),
+            Self::Server(side) => Arc::clone(&side.driver),
+        }
+    }
+
+    fn config(&self) -> &ConnectionConfig {
+        match self {
+            Self::SQLite { config, .. } => config,
+            Self::Server(side) => &side.config,
         }
     }
 
@@ -161,12 +181,12 @@ impl Sides {
         {
             return Err("Choose different source and target database scopes.".into());
         }
-        let target = Side::load(service, registry, &request.target).await?;
+        let target = Side::load(service, registry, &request.target, TransferSide::Target).await?;
         if target.read_only() {
             return Err("The target is read-only.".into());
         }
         Ok(Self {
-            source: Side::load(service, registry, &request.source).await?,
+            source: Side::load(service, registry, &request.source, TransferSide::Source).await?,
             target,
         })
     }
@@ -193,6 +213,36 @@ impl Sides {
     pub(super) fn target_driver(&self) -> &dyn DatabaseDriver {
         self.target.driver()
     }
+
+    pub(super) fn source_driver_arc(&self) -> Arc<dyn DatabaseDriver> {
+        self.source.driver_arc()
+    }
+
+    pub(super) fn target_driver_arc(&self) -> Arc<dyn DatabaseDriver> {
+        self.target.driver_arc()
+    }
+
+    pub(super) fn endpoint_identities(
+        &self,
+    ) -> Result<
+        (
+            datazen::services::migration_endpoint::EndpointIdentity,
+            datazen::services::migration_endpoint::EndpointIdentity,
+        ),
+        String,
+    > {
+        use datazen::services::migration_endpoint::checked_identify;
+
+        let source = checked_identify(self.source.config(), self.source_driver())
+            .map_err(|_| "Could not verify the source service identity.")?;
+        let target = checked_identify(self.target.config(), self.target_driver())
+            .map_err(|_| "Could not verify the target service identity.")?;
+        Ok((source, target))
+    }
+
+    pub(super) fn target_endpoint(&self, handle: &ConnectionHandle) -> Endpoint {
+        self.target.endpoint(handle)
+    }
 }
 
 impl Handles {
@@ -206,15 +256,64 @@ pub(super) struct Prepared {
     pub job: TransferJob,
     pub inspected: Vec<TableInspectResult>,
     pub schemas: HashMap<String, TableSchema>,
+    pub target_schemas: HashMap<String, TableSchema>,
     pub source_adapter: Arc<dyn SyncSourceAdapter>,
     pub target_adapter: Arc<dyn SyncTargetAdapter>,
     pub preview: TransferPreview,
     pub fingerprint: String,
     pub generated_scope: String,
     pub direct: bool,
+    pub local_transactional_targets: bool,
 }
 
 impl Prepared {
+    pub(super) async fn estimate_preview_rows(
+        &mut self,
+        sides: &Sides,
+        handle: &ConnectionHandle,
+        cancelled: &AtomicBool,
+    ) {
+        let driver = sides.source_driver();
+        for entry in &mut self.preview.write_plans {
+            if cancelled.load(Ordering::Acquire) {
+                break;
+            }
+            let (Some(schema), Some(mapping)) = (
+                self.schemas.get(&entry.source_table),
+                self.job
+                    .tables
+                    .iter()
+                    .find(|table| table.source_table == entry.source_table),
+            ) else {
+                continue;
+            };
+            let Ok(scope) = build_source_scope_for_driver(
+                schema,
+                mapping.source_filter.as_ref(),
+                mapping.recordset.as_ref(),
+                driver,
+            ) else {
+                continue;
+            };
+            let sql = count_scoped_rows_sql(driver, &self.job.source, &entry.source_table, &scope);
+            if let Ok(result) = driver
+                .query_with_params(handle, &sql, &scope.count_params)
+                .await
+            {
+                let value = result
+                    .rows
+                    .first()
+                    .and_then(|row| row.first())
+                    .and_then(Option::as_ref);
+                let limit = mapping
+                    .recordset
+                    .as_ref()
+                    .and_then(|recordset| recordset.limit);
+                entry.estimated_rows = parse_scoped_row_count(value, limit).ok();
+            }
+        }
+    }
+
     pub(super) fn review(&self, token: String, destructive: bool) -> Reviewed {
         let write_plans = &self.preview.write_plans;
         let statements = self
@@ -601,9 +700,9 @@ pub(super) async fn prepare(
                 &preview.ddl,
             )
             .await
-            .map_err(
-                |_| "Could not verify that the selected target tables can be safely replaced.",
-            )?;
+            .map_err(|_| {
+                "Could not verify that the selected target tables can be safely replaced."
+            })?;
             for plan in &mut preview.write_plans {
                 plan.preamble.clear();
             }
@@ -640,11 +739,8 @@ pub(super) async fn prepare(
                 item.kind == DdlPreviewKind::Table && item.source_table == selected.source_table
             })
             .ok_or("DDL edits require creating the selected target table.")?;
-        let relation = structure::target_relation_ref(
-            &job,
-            &statement.target_table,
-            target_adapter.as_ref(),
-        );
+        let relation =
+            structure::target_relation_ref(&job, &statement.target_table, target_adapter.as_ref());
         statement.ddl = datazen_driver_api::transfer_create_ddl::reviewed_transfer_create_ddl(
             &tgt.sync_family(),
             &relation,
@@ -661,15 +757,22 @@ pub(super) async fn prepare(
         &preview,
     ))?;
     let direct = is_same_family(&pairing);
+    let local_transactional_targets = job.tables.iter().all(|mapping| {
+        targets
+            .get(&mapping.target_table)
+            .is_some_and(|schema| schema.table_options.supports_consistent_snapshot == Some(true))
+    });
     Ok(Prepared {
         job,
         inspected,
         schemas,
+        target_schemas: targets,
         source_adapter,
         target_adapter,
         preview,
         fingerprint,
         generated_scope,
         direct,
+        local_transactional_targets,
     })
 }

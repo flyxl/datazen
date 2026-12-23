@@ -235,7 +235,7 @@ impl RetryActionDescriptor {
                             "Query action context is empty.",
                         )
                     }),
-                })
+                });
             }
         };
         if current.context_fingerprint.as_deref() != Some(request.context_fingerprint.as_str()) {

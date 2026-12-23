@@ -156,15 +156,13 @@ mod state;
 // the lib target alone reaches only some of them.
 #[allow(unused_imports)]
 pub use refresh::{
-    IntervalUnit, RefreshPreset, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC, clamp_refresh_sec,
-    normalize_refresh_policy, refresh_policy_to_preset, sec_to_unit_and_value,
-    should_warn_refresh_sec,
+    clamp_refresh_sec, normalize_refresh_policy, refresh_policy_to_preset, sec_to_unit_and_value,
+    should_warn_refresh_sec, IntervalUnit, RefreshPreset, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC,
 };
 #[allow(unused_imports)]
 pub use state::{
-    AlertMetricVm, AlertOperatorVm, AlertRuleVm, ConnectionOptionVm, WidgetDraftVm,
-    WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm, default_alert,
-    default_hidden_sql, empty_draft,
+    default_alert, default_hidden_sql, empty_draft, AlertMetricVm, AlertOperatorVm, AlertRuleVm,
+    ConnectionOptionVm, WidgetDraftVm, WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm,
 };
 
 use std::rc::Rc;
@@ -240,30 +238,74 @@ pub struct WidgetEditorDrawer<'a, S: 'static> {
 #[allow(dead_code)] // reusable port; wired by the dashboard host track
 /// Geometry only. Callers supply their actual fields and admitted actions.
 pub(super) fn mount_drawer_shell(layer: &mut Vec<El>, panel: El) {
-    layer.push(col().key(format!("{ROOT_KEY}-scrim")).absolute(0.0, 0.0)
-        .w_full().h_full().fill(Color::BLACK.alpha(SCRIM_ALPHA)).a11y_hidden());
-    layer.push(row().key(ROOT_KEY).absolute(0.0, 0.0).w_full().h_full()
-        .justify_end().child(panel));
+    layer.push(
+        col()
+            .key(format!("{ROOT_KEY}-scrim"))
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(Color::BLACK.alpha(SCRIM_ALPHA))
+            .a11y_hidden(),
+    );
+    layer.push(
+        row()
+            .key(ROOT_KEY)
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .justify_end()
+            .child(panel),
+    );
 }
 
 pub(super) fn drawer_panel(k: &Kit, header: El, body: El, footer: El) -> El {
-    let aside = col().key(format!("{ROOT_KEY}-panel")).h_full().w_full()
-        .max_w(DRAWER_MAX_W).border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
-        .fill(k.c.bg_base).child(header).child(body).child(footer);
+    let aside = col()
+        .key(format!("{ROOT_KEY}-panel"))
+        .h_full()
+        .w_full()
+        .max_w(DRAWER_MAX_W)
+        .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
+        .fill(k.c.bg_base)
+        .child(header)
+        .child(body)
+        .child(footer);
     k.elevate(aside, &k.elevation.overlay)
 }
 
 pub(super) fn drawer_header(k: &Kit, title: &str, close: El) -> El {
-    row().key(format!("{ROOT_KEY}-header")).w_full().min_h(53.0).shrink().items_center().justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base).px(HEADER_PX).py(HEADER_PY)
-        .child(text(title).key(format!("{ROOT_KEY}-title")).font(TextStyle::new(14.0, 600.0))
-            .color(k.c.text_base)).child(close)
+    row()
+        .key(format!("{ROOT_KEY}-header"))
+        .w_full()
+        .min_h(53.0)
+        .shrink()
+        .items_center()
+        .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .px(HEADER_PX)
+        .py(HEADER_PY)
+        .child(
+            text(title)
+                .key(format!("{ROOT_KEY}-title"))
+                .font(TextStyle::new(14.0, 600.0))
+                .color(k.c.text_base),
+        )
+        .child(close)
 }
 
 pub(super) fn drawer_footer(k: &Kit, cancel: El, save: El) -> El {
-    row().key(format!("{ROOT_KEY}-footer")).w_full().min_h(57.0).shrink().items_center().justify_end().gap(FOOTER_GAP)
-        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base).px(HEADER_PX).py(HEADER_PY)
-        .child(cancel).child(save)
+    row()
+        .key(format!("{ROOT_KEY}-footer"))
+        .w_full()
+        .min_h(57.0)
+        .shrink()
+        .items_center()
+        .justify_end()
+        .gap(FOOTER_GAP)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
+        .px(HEADER_PX)
+        .py(HEADER_PY)
+        .child(cancel)
+        .child(save)
 }
 
 impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
@@ -350,7 +392,10 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         self.on_save_tx(move |state, payload, _| f(state, payload))
     }
 
-    pub(super) fn on_save_tx(mut self, f: impl Fn(&mut S, WidgetSaveVm, &mut rune::Tx) + 'static) -> Self {
+    pub(super) fn on_save_tx(
+        mut self,
+        f: impl Fn(&mut S, WidgetSaveVm, &mut rune::Tx) + 'static,
+    ) -> Self {
         self.on_save = Some(Rc::new(f));
         self
     }
@@ -401,7 +446,10 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         match (&self.on_close, self.edit_modal) {
             (Some(close), true) => {
                 let close = Rc::clone(close);
-                panel.key("dashboard-widget-title-panel").role("dialog").label(t("dashboard.editWidget"))
+                panel
+                    .key("dashboard-widget-title-panel")
+                    .role("dialog")
+                    .label(t("dashboard.editWidget"))
                     .modal_tx(false, move |state: &mut S, tx| close(state, tx))
             }
             _ => panel,
@@ -426,11 +474,24 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             format!("{ROOT_KEY}-close")
         });
 
-        let header = drawer_header(k, t(if self.state.is_new { "dashboard.newWidget" } else { "dashboard.editWidget" }), close);
+        let header = drawer_header(
+            k,
+            t(if self.state.is_new {
+                "dashboard.newWidget"
+            } else {
+                "dashboard.editWidget"
+            }),
+            close,
+        );
         if let Some(error) = self.save_error {
             col().w_full().shrink().child(header).child(
-                text(t(error)).key("dashboard-widget-edit-error").color(k.c.danger.fg)
-                    .role("alert").wrap().px(16.0).py(8.0),
+                text(t(error))
+                    .key("dashboard-widget-edit-error")
+                    .color(k.c.danger.fg)
+                    .role("alert")
+                    .wrap()
+                    .px(16.0)
+                    .py(8.0),
             )
         } else {
             header
@@ -452,7 +513,11 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             let on_close = Rc::clone(on_close);
             cancel = cancel.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
         }
-        let key = if self.edit_modal { "dashboard-widget-title-cancel" } else { "widget-editor-cancel" };
+        let key = if self.edit_modal {
+            "dashboard-widget-title-cancel"
+        } else {
+            "widget-editor-cancel"
+        };
         let cancel = cancel.build(k).h(32.0).key(key);
         if let (true, Some(close)) = (self.edit_modal, &self.on_close) {
             let close = Rc::clone(close);
@@ -471,7 +536,11 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         let mut save = Button::new(t("common.save"))
             .variant(ButtonVariant::Contrast) // React primary (the T018 mapping)
             .control_size(ControlSize::Large); // React h-8 px-3 text-xs
-        let key = if self.edit_modal { "dashboard-widget-title-save" } else { SAVE_KEY };
+        let key = if self.edit_modal {
+            "dashboard-widget-title-save"
+        } else {
+            SAVE_KEY
+        };
         if !self.stock_save_ready {
             return save.disabled(true).build(k).h(32.0).key(key);
         }
@@ -480,7 +549,11 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             let submit = move |s: &mut S, tx: &mut rune::Tx| on_save(s, payload.clone(), tx);
             save = save.on_press_tx(submit.clone());
             if self.edit_modal {
-                return crate::ui::dialog::focused_enter(save.build(k).h(32.0).key(key), key.into(), submit);
+                return crate::ui::dialog::focused_enter(
+                    save.build(k).h(32.0).key(key),
+                    key.into(),
+                    submit,
+                );
             }
         }
         save.build(k).h(32.0).key(key)

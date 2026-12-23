@@ -115,7 +115,10 @@ fn ssh_config_from_draft(draft: &SshDraft) -> SshTunnelConfig {
             Some(Box::new(SshTunnelConfig {
                 enabled: true,
                 host: draft.jump.host.trim().to_owned(),
-                port: positive_port(&draft.jump.port, DEFAULT_SSH_PORT.parse::<u16>().unwrap_or(22)),
+                port: positive_port(
+                    &draft.jump.port,
+                    DEFAULT_SSH_PORT.parse::<u16>().unwrap_or(22),
+                ),
                 username: draft.jump.username.trim().to_owned(),
                 auth_method: draft.jump.auth_method,
                 password: if draft.jump.auth_method == SshAuthMethod::Password {
@@ -141,11 +144,16 @@ fn ssh_config_from_draft(draft: &SshDraft) -> SshTunnelConfig {
     }
 }
 
-fn http_proxy_config_from_draft(draft: &crate::tunnel_draft::HttpProxyDraft) -> HttpProxyTunnelConfig {
+fn http_proxy_config_from_draft(
+    draft: &crate::tunnel_draft::HttpProxyDraft,
+) -> HttpProxyTunnelConfig {
     HttpProxyTunnelConfig {
         enabled: true,
         host: draft.host.trim().to_owned(),
-        port: positive_port(&draft.port, DEFAULT_HTTP_PROXY_PORT.parse::<u16>().unwrap_or(8080)),
+        port: positive_port(
+            &draft.port,
+            DEFAULT_HTTP_PROXY_PORT.parse::<u16>().unwrap_or(8080),
+        ),
         scheme: draft.scheme,
         username: credential(&draft.username),
         password: credential(&draft.password),
@@ -154,7 +162,9 @@ fn http_proxy_config_from_draft(draft: &crate::tunnel_draft::HttpProxyDraft) -> 
     }
 }
 
-fn websocket_config_from_draft(draft: &crate::tunnel_draft::WebSocketDraft) -> WebSocketTunnelConfig {
+fn websocket_config_from_draft(
+    draft: &crate::tunnel_draft::WebSocketDraft,
+) -> WebSocketTunnelConfig {
     WebSocketTunnelConfig {
         enabled: true,
         url: draft.url.trim().to_owned(),
@@ -177,8 +187,12 @@ pub fn draft_to_saved_tunnel(draft: &TunnelDraft, id: &str) -> SavedTunnel {
     };
     match draft.kind {
         SavedTunnelKind::Ssh => saved.ssh = Some(ssh_config_from_draft(&draft.ssh)),
-        SavedTunnelKind::HttpProxy => saved.http_proxy = Some(http_proxy_config_from_draft(&draft.http_proxy)),
-        SavedTunnelKind::WebSocket => saved.websocket = Some(websocket_config_from_draft(&draft.websocket)),
+        SavedTunnelKind::HttpProxy => {
+            saved.http_proxy = Some(http_proxy_config_from_draft(&draft.http_proxy))
+        }
+        SavedTunnelKind::WebSocket => {
+            saved.websocket = Some(websocket_config_from_draft(&draft.websocket))
+        }
     }
     saved
 }

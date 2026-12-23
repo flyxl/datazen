@@ -68,7 +68,11 @@ pub fn select_table(
     let Some(ctx) = ctx else {
         return PanelEffect::None;
     };
-    let normalized = if path_hierarchy { None } else { schema.map(str::to_owned) };
+    let normalized = if path_hierarchy {
+        None
+    } else {
+        schema.map(str::to_owned)
+    };
     let is_view = schema_views.iter().any(|view| {
         view.kind == Some(PanelKind::View)
             && view.view_name == table
@@ -87,9 +91,14 @@ pub fn select_table(
                 patch.sub_tab = Some(sub_tab);
             }
             return if patch.sub_tab.is_some() {
-                PanelEffect::ActivatePatch { panel_id: existing.id.clone(), patch }
+                PanelEffect::ActivatePatch {
+                    panel_id: existing.id.clone(),
+                    patch,
+                }
             } else {
-                PanelEffect::Activate { panel_id: existing.id.clone() }
+                PanelEffect::Activate {
+                    panel_id: existing.id.clone(),
+                }
             };
         }
         let mut panel = base_panel(ctx, PanelKind::View, "view");
@@ -112,9 +121,14 @@ pub fn select_table(
             patch.target_column = Some(target_column.map(str::to_owned));
         }
         return if patch.sub_tab.is_some() {
-            PanelEffect::ActivatePatch { panel_id: existing.id.clone(), patch }
+            PanelEffect::ActivatePatch {
+                panel_id: existing.id.clone(),
+                patch,
+            }
         } else {
-            PanelEffect::Activate { panel_id: existing.id.clone() }
+            PanelEffect::Activate {
+                panel_id: existing.id.clone(),
+            }
         };
     }
     let mut panel = base_panel(ctx, PanelKind::Table, "tbl");
@@ -153,9 +167,13 @@ pub fn open_by_kind(
         return PanelEffect::None;
     };
     if let Some(existing) = panels.iter().find(|panel| panel.kind == Some(kind)) {
-        return PanelEffect::Activate { panel_id: existing.id.clone() };
+        return PanelEffect::Activate {
+            panel_id: existing.id.clone(),
+        };
     }
-    PanelEffect::Add { panel: base_panel(ctx, kind, id_prefix) }
+    PanelEffect::Add {
+        panel: base_panel(ctx, kind, id_prefix),
+    }
 }
 
 /// React `handleEditTableStructure`: reuse the table panel and force
@@ -170,9 +188,10 @@ pub fn edit_table_structure(
     let Some(ctx) = ctx else {
         return PanelEffect::None;
     };
-    if let Some(existing) = panels.iter().find(|panel| {
-        panel.kind == Some(PanelKind::Table) && panel.table_name == name
-    }) {
+    if let Some(existing) = panels
+        .iter()
+        .find(|panel| panel.kind == Some(PanelKind::Table) && panel.table_name == name)
+    {
         return PanelEffect::ActivatePatch {
             panel_id: existing.id.clone(),
             patch: PanelPatch {
@@ -208,12 +227,16 @@ pub fn open_structure(
     let Some(ctx) = ctx else {
         return PanelEffect::None;
     };
-    if let Some(existing) = panels.iter().find(|panel| {
-        panel.kind == Some(PanelKind::Table) && panel.table_name == name
-    }) {
+    if let Some(existing) = panels
+        .iter()
+        .find(|panel| panel.kind == Some(PanelKind::Table) && panel.table_name == name)
+    {
         return PanelEffect::ActivatePatch {
             panel_id: existing.id.clone(),
-            patch: PanelPatch { sub_tab: Some(SubTab::Structure), ..PanelPatch::default() },
+            patch: PanelPatch {
+                sub_tab: Some(SubTab::Structure),
+                ..PanelPatch::default()
+            },
         };
     }
     let mut panel = base_panel(ctx, PanelKind::Table, "tbl");
@@ -261,7 +284,10 @@ pub fn open_er_diagram(
     });
     let schema = focused_schema.or(active_schema);
 
-    let mut patch = PanelPatch { schema: Some(schema.clone()), ..PanelPatch::default() };
+    let mut patch = PanelPatch {
+        schema: Some(schema.clone()),
+        ..PanelPatch::default()
+    };
     if let Some(focus) = focus {
         patch.focus_table = Some(Some(focus.to_owned()));
     }
@@ -269,8 +295,14 @@ pub fn open_er_diagram(
     if rebind {
         patch.database = Some(er_database.clone());
     }
-    if let Some(existing) = panels.iter().find(|panel| panel.kind == Some(PanelKind::ErDiagram)) {
-        return PanelEffect::ActivatePatch { panel_id: existing.id.clone(), patch };
+    if let Some(existing) = panels
+        .iter()
+        .find(|panel| panel.kind == Some(PanelKind::ErDiagram))
+    {
+        return PanelEffect::ActivatePatch {
+            panel_id: existing.id.clone(),
+            patch,
+        };
     }
     let mut panel = base_panel(ctx, PanelKind::ErDiagram, "er");
     panel.database = er_database;
@@ -299,7 +331,10 @@ pub fn open_db_object(
     let Some(ctx) = ctx else {
         return PanelEffect::None;
     };
-    let target_database = database.or(current_database).or(initial_database).unwrap_or("");
+    let target_database = database
+        .or(current_database)
+        .or(initial_database)
+        .unwrap_or("");
     if let Some(existing) = panels.iter().find(|panel| {
         panel.kind == Some(PanelKind::DbObject)
             && panel.object_name == name
@@ -310,7 +345,9 @@ pub fn open_db_object(
             && panel.object_target_name.as_deref() == target_name
             && panel.object_database.as_deref() == Some(target_database)
     }) {
-        return PanelEffect::Activate { panel_id: existing.id.clone() };
+        return PanelEffect::Activate {
+            panel_id: existing.id.clone(),
+        };
     }
     let mut panel = base_panel(ctx, PanelKind::DbObject, "dbobj");
     panel.object_kind = kind.to_owned();
@@ -335,12 +372,17 @@ pub fn open_connection_panel(
     let Some(ctx) = ctx else {
         return PanelEffect::None;
     };
-    if let Some(existing) = all_panels.iter().find(|panel| {
-        panel.kind == Some(kind) && panel.connection_id == ctx.connection_id
-    }) {
-        return PanelEffect::Activate { panel_id: existing.id.clone() };
+    if let Some(existing) = all_panels
+        .iter()
+        .find(|panel| panel.kind == Some(kind) && panel.connection_id == ctx.connection_id)
+    {
+        return PanelEffect::Activate {
+            panel_id: existing.id.clone(),
+        };
     }
-    PanelEffect::Add { panel: base_panel(ctx, kind, id_prefix) }
+    PanelEffect::Add {
+        panel: base_panel(ctx, kind, id_prefix),
+    }
 }
 
 /// React `handleNewQuery` (database binding at creation time). The explicit
@@ -365,7 +407,9 @@ pub fn new_query(
     };
     let trimmed_target = target_database.map(str::trim).filter(|s| !s.is_empty());
     let trimmed_current = current_database.map(str::trim).filter(|s| !s.is_empty());
-    let trimmed_session = session_current_database.map(str::trim).filter(|s| !s.is_empty());
+    let trimmed_session = session_current_database
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let raw = trimmed_target.or(trimmed_current).or(trimmed_session);
 
     let (bound, namespace_path) = if namespace == NamespaceEnsure::PathHierarchy && raw.is_some() {
@@ -389,13 +433,23 @@ pub fn new_query(
         format!("{}@{}", ctx.connection_name, db_for_title)
     };
     let mut panel = base_panel(ctx, PanelKind::Query, "qry");
-    panel.title = title.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&derived_title).to_owned();
+    panel.title = title
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&derived_title)
+        .to_owned();
     panel.database = Some(bound.unwrap_or_default());
-    panel.schema = target_schema.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    panel.schema = target_schema
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     panel.namespace_path = namespace_path;
 
     match initial_sql {
-        Some(sql) => PanelEffect::AddSql { panel, sql: sql.to_owned() },
+        Some(sql) => PanelEffect::AddSql {
+            panel,
+            sql: sql.to_owned(),
+        },
         None => PanelEffect::Add { panel },
     }
 }
@@ -428,7 +482,10 @@ pub fn table_action_route(
 /// React's pending-intent guards: a pending request is consumed only when its
 /// connection id matches the live sidebar context.
 #[allow(dead_code)] // pure guard; remove with the host wiring.
-pub fn pending_matches(ctx: Option<&ConnectionContextVm>, pending_connection_id: Option<&str>) -> bool {
+pub fn pending_matches(
+    ctx: Option<&ConnectionContextVm>,
+    pending_connection_id: Option<&str>,
+) -> bool {
     match (ctx, pending_connection_id) {
         (Some(ctx), Some(pending)) => !pending.is_empty() && ctx.connection_id == pending,
         _ => false,

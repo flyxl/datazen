@@ -115,11 +115,7 @@ pub fn delete_tunnel_request(id: &str) -> (TunnelMethod, Value) {
 /// `testTunnel(id, targetHost, targetPort)` — the round-trip probe
 /// through a saved tunnel; the answer is elapsed milliseconds (the
 /// host's decode).
-pub fn test_tunnel_request(
-    id: &str,
-    target_host: &str,
-    target_port: u16,
-) -> (TunnelMethod, Value) {
+pub fn test_tunnel_request(id: &str, target_host: &str, target_port: u16) -> (TunnelMethod, Value) {
     (
         TunnelMethod::TestTunnel,
         json!({ "id": id, "targetHost": target_host, "targetPort": target_port }),
@@ -133,7 +129,10 @@ mod tests {
     #[test]
     fn the_wire_names_are_the_react_invokes() {
         assert_eq!(TunnelMethod::GetTunnels.wire_name(), "get_tunnels");
-        assert_eq!(TunnelMethod::GetTunnelSummaries.wire_name(), "get_tunnel_summaries");
+        assert_eq!(
+            TunnelMethod::GetTunnelSummaries.wire_name(),
+            "get_tunnel_summaries"
+        );
         assert_eq!(TunnelMethod::GetTunnel.wire_name(), "get_tunnel");
         assert_eq!(TunnelMethod::GetTunnelUsage.wire_name(), "get_tunnel_usage");
         assert_eq!(TunnelMethod::SaveTunnel.wire_name(), "save_tunnel");
@@ -197,7 +196,10 @@ mod tests {
     fn the_probe_spells_the_triple() {
         let (method, payload) = test_tunnel_request("t-1", "db.internal", 5432);
         assert_eq!(method, TunnelMethod::TestTunnel);
-        assert_eq!(payload, json!({ "id": "t-1", "targetHost": "db.internal", "targetPort": 5432 }));
+        assert_eq!(
+            payload,
+            json!({ "id": "t-1", "targetHost": "db.internal", "targetPort": 5432 })
+        );
     }
 
     #[test]
@@ -208,7 +210,10 @@ mod tests {
             kind: datazen_ui_api::SavedTunnelKind::HttpProxy,
         };
         let wire = serde_json::to_value(&summary).unwrap();
-        assert_eq!(wire, json!({ "id": "t-1", "name": "Prod Bastion", "kind": "httpProxy" }));
+        assert_eq!(
+            wire,
+            json!({ "id": "t-1", "name": "Prod Bastion", "kind": "httpProxy" })
+        );
         for key in [
             "password",
             "passphrase",

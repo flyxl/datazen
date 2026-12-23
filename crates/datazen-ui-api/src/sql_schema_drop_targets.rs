@@ -86,7 +86,9 @@ fn is_word(ch: char) -> bool {
 /// these all-ASCII keywords.
 fn eq_ci(chars: &[char], at: usize, word: &str) -> bool {
     word.chars().enumerate().all(|(k, letter)| {
-        chars.get(at + k).is_some_and(|ch| ch.eq_ignore_ascii_case(&letter))
+        chars
+            .get(at + k)
+            .is_some_and(|ch| ch.eq_ignore_ascii_case(&letter))
     })
 }
 
@@ -413,8 +415,7 @@ fn try_alter_at(chars: &[char], p: usize) -> Option<(usize, usize, usize, usize)
                 _ => continue,
             };
             for extra_parts in (0..=2).rev() {
-                let Some(qual_end) = match_qualified_at_most(chars, after_only, extra_parts)
-                else {
+                let Some(qual_end) = match_qualified_at_most(chars, after_only, extra_parts) else {
                     // The first identifier failed — fewer parts cannot help.
                     break;
                 };
@@ -442,12 +443,7 @@ fn try_alter_at(chars: &[char], p: usize) -> Option<(usize, usize, usize, usize)
                             _ => continue,
                         };
                         if let Some(column_end) = match_identifier(chars, after_trailing) {
-                            return Some((
-                                after_only,
-                                qual_end,
-                                after_trailing,
-                                column_end,
-                            ));
+                            return Some((after_only, qual_end, after_trailing, column_end));
                         }
                     }
                 }
@@ -535,7 +531,11 @@ fn target_for_qualified(qualified: &str) -> SqlSchemaDropTarget {
         .collect();
     let table = parts.pop();
     let schema = parts.pop();
-    SqlSchemaDropTarget { schema, table, column: None }
+    SqlSchemaDropTarget {
+        schema,
+        table,
+        column: None,
+    }
 }
 
 /// React's `push` closure: skip targetless rows, dedupe on the lowercased
@@ -585,7 +585,9 @@ fn trailing_cascade_cut(chars: &[char]) -> usize {
             let end = i + word.len();
             if has_word_boundary(chars, i)
                 && eq_ci(chars, i, word)
-                && chars.get(end..).is_some_and(|tail| tail.iter().all(|ch| is_js_space(*ch)))
+                && chars
+                    .get(end..)
+                    .is_some_and(|tail| tail.iter().all(|ch| is_js_space(*ch)))
             {
                 return i;
             }
@@ -667,7 +669,10 @@ pub fn parse_schema_drop_targets(sql: &str) -> Vec<SqlSchemaDropTarget> {
             push_target(
                 &mut targets,
                 &mut seen,
-                SqlSchemaDropTarget { column: Some(column), ..table },
+                SqlSchemaDropTarget {
+                    column: Some(column),
+                    ..table
+                },
             );
         }
     }
@@ -696,7 +701,9 @@ mod tests {
     #[test]
     fn finds_dropped_tables_including_qualified_and_multiple_targets() {
         assert_eq!(
-            parse_schema_drop_targets("DROP TABLE IF EXISTS \"sales\".\"orders\", customers CASCADE;"),
+            parse_schema_drop_targets(
+                "DROP TABLE IF EXISTS \"sales\".\"orders\", customers CASCADE;"
+            ),
             vec![
                 target(Some("sales"), "orders", None),
                 target(None, "customers", None),
@@ -714,7 +721,10 @@ mod tests {
 
     #[test]
     fn ignores_statements_that_do_not_delete_schema_objects() {
-        assert_eq!(parse_schema_drop_targets("SELECT * FROM orders"), Vec::new());
+        assert_eq!(
+            parse_schema_drop_targets("SELECT * FROM orders"),
+            Vec::new()
+        );
         assert_eq!(
             parse_schema_drop_targets("ALTER TABLE orders ADD COLUMN note TEXT"),
             Vec::new()
@@ -723,7 +733,10 @@ mod tests {
             parse_schema_drop_targets("SELECT 'DROP TABLE orders' AS note"),
             Vec::new()
         );
-        assert_eq!(parse_schema_drop_targets("-- DROP TABLE orders\nSELECT 1"), Vec::new());
+        assert_eq!(
+            parse_schema_drop_targets("-- DROP TABLE orders\nSELECT 1"),
+            Vec::new()
+        );
     }
 
     // [tester] The identifier quoting forms and the whitespace-tolerant
@@ -761,7 +774,10 @@ mod tests {
                 "DROP TABLE a.x; DROP TABLE a.x; ALTER TABLE a.y DROP COLUMN c; \
                  ALTER TABLE a.y DROP COLUMN c"
             ),
-            vec![target(Some("a"), "x", None), target(Some("a"), "y", Some("c"))]
+            vec![
+                target(Some("a"), "x", None),
+                target(Some("a"), "y", Some("c"))
+            ]
         );
     }
 
@@ -781,7 +797,10 @@ mod tests {
         );
         // Two spaces: the capture starts inside the run (k = n-1), the
         // body trims to nothing, and no target is invented.
-        assert_eq!(parse_schema_drop_targets("DROP TABLE IF EXISTS  ;"), Vec::new());
+        assert_eq!(
+            parse_schema_drop_targets("DROP TABLE IF EXISTS  ;"),
+            Vec::new()
+        );
         // `IF EXISTS` at the end of the text: the group matches, the
         // capture is the two keywords, leftmost QUALIFIED `IF`.
         assert_eq!(
@@ -794,7 +813,10 @@ mod tests {
 
     #[test]
     fn strips_block_comments_and_escaped_string_literals() {
-        assert_eq!(parse_schema_drop_targets("/* DROP TABLE ghost */ SELECT 1"), Vec::new());
+        assert_eq!(
+            parse_schema_drop_targets("/* DROP TABLE ghost */ SELECT 1"),
+            Vec::new()
+        );
         assert_eq!(
             parse_schema_drop_targets("SELECT 'DROP TABLE ''orders''' AS x"),
             Vec::new()
@@ -806,9 +828,7 @@ mod tests {
     #[test]
     fn pins_alter_only_and_the_three_part_cap() {
         assert_eq!(
-            parse_schema_drop_targets(
-                "ALTER TABLE ONLY sales.orders DROP COLUMN IF EXISTS note"
-            ),
+            parse_schema_drop_targets("ALTER TABLE ONLY sales.orders DROP COLUMN IF EXISTS note"),
             vec![target(Some("sales"), "orders", Some("note"))]
         );
         // A four-part name never matches: QUALIFIED caps at three parts
@@ -867,8 +887,14 @@ mod tests {
 
     #[test]
     fn pins_the_noise_pass_order() {
-        assert_eq!(parse_schema_drop_targets("SELECT 'x--y'; DROP TABLE b"), Vec::new());
-        assert_eq!(parse_schema_drop_targets("/* -- */ DROP TABLE x"), Vec::new());
+        assert_eq!(
+            parse_schema_drop_targets("SELECT 'x--y'; DROP TABLE b"),
+            Vec::new()
+        );
+        assert_eq!(
+            parse_schema_drop_targets("/* -- */ DROP TABLE x"),
+            Vec::new()
+        );
     }
 
     // [tester] Audit round — `matchAll` resumes at each match's END. The

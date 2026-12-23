@@ -87,7 +87,11 @@ pub(crate) fn read_archive_key(data_dir: &Path, ai: bool) -> Result<[u8; 32], St
     if resolve_key_backend() == KeyBackend::File {
         return load_from_file(data_dir, false);
     }
-    let account = if ai { "ai-profile-encryption-key" } else { KEYRING_ACCOUNT };
+    let account = if ai {
+        "ai-profile-encryption-key"
+    } else {
+        KEYRING_ACCOUNT
+    };
     match keyring::v1::Entry::new(KEYRING_SERVICE, account).and_then(|entry| entry.get_password()) {
         Ok(key) => decode_key_b64(&key),
         Err(_) => legacy_key_or_fail(data_dir),

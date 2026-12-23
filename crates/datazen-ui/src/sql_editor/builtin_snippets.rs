@@ -17,7 +17,10 @@ fn append(out: &mut String, s: &str, indent: &str) {
     }
 }
 
-fn resolve_authored_template(mut source: &str, indent: &str) -> Option<(String, Vec<Range<usize>>)> {
+fn resolve_authored_template(
+    mut source: &str,
+    indent: &str,
+) -> Option<(String, Vec<Range<usize>>)> {
     let mut text = String::new();
     let mut fields = Vec::new();
     let mut last = 0;
@@ -26,7 +29,9 @@ fn resolve_authored_template(mut source: &str, indent: &str) -> Option<(String, 
         let (field, rest) = marked.split_once('}')?;
         let Some((number, default)) = field.split_once(':') else {
             let terminal = field.parse::<u32>().ok()?;
-            if fields.is_empty() || !rest.is_empty() || terminal <= last { return None; }
+            if fields.is_empty() || !rest.is_empty() || terminal <= last {
+                return None;
+            }
             fields.sort_by_key(|(number, _)| *number);
             fields.push((terminal, text.len()..text.len()));
             return Some((text, fields.into_iter().map(|(_, range)| range).collect()));
@@ -46,7 +51,9 @@ fn resolve_authored_template(mut source: &str, indent: &str) -> Option<(String, 
 
 fn select_all() -> &'static crate::components::sql_editor::snippets::types::SqlSnippetItem {
     crate::components::sql_editor::snippets::builtin_sql_snippets()
-        .iter().find(|item| item.id == "select-all").expect("authored SELECT snippet")
+        .iter()
+        .find(|item| item.id == "select-all")
+        .expect("authored SELECT snippet")
 }
 
 #[derive(Debug)]
@@ -82,20 +89,31 @@ pub(super) fn expand_select_all(draft: &mut SqlEditor) -> bool {
     if draft.selection().len() != 1 || sel.anchor != sel.head {
         return false;
     }
-    let Some(prefix) = draft.doc().get(..sel.head) else { return false; };
+    let Some(prefix) = draft.doc().get(..sel.head) else {
+        return false;
+    };
     // Scope this slice to a standalone SELECT snippet trigger on its own line:
     // no suffix rewrite inside an identifier, SQL string, or page of SQL.
-    if !prefix.strip_suffix(&item.prefix).is_some_and(|leading|
-        leading.chars().all(|ch| matches!(ch, ' ' | '\t')))
-        || !draft.doc()[sel.head..].chars().all(|ch| matches!(ch, ' ' | '\t'))
+    if !prefix
+        .strip_suffix(&item.prefix)
+        .is_some_and(|leading| leading.chars().all(|ch| matches!(ch, ' ' | '\t')))
+        || !draft.doc()[sel.head..]
+            .chars()
+            .all(|ch| matches!(ch, ' ' | '\t'))
     {
         return false;
     }
-    insert_at(draft, &item.template, sel.head - item.prefix.len()..sel.head)
+    insert_at(
+        draft,
+        &item.template,
+        sel.head - item.prefix.len()..sel.head,
+    )
 }
 
 pub(super) fn step(draft: &mut SqlEditor, backward: bool) -> bool {
-    let Some(mut session) = draft.snippet_session.take() else { return false; };
+    let Some(mut session) = draft.snippet_session.take() else {
+        return false;
+    };
     if !session.owns(draft) || draft.composition().is_some() {
         return false;
     }
@@ -103,7 +121,11 @@ pub(super) fn step(draft: &mut SqlEditor, backward: bool) -> bool {
         draft.snippet_session = Some(session);
         return false;
     }
-    session.active = if backward { session.active - 1 } else { session.active + 1 };
+    session.active = if backward {
+        session.active - 1
+    } else {
+        session.active + 1
+    };
     let next = &session.fields[session.active];
     draft.set_main_selection(next.start, next.end);
     if session.active + 1 < session.fields.len() {
@@ -124,10 +146,21 @@ fn insert_at(draft: &mut SqlEditor, template: &str, replaced: Range<usize>) -> b
     let from = replaced.start;
     let prefix = &draft.doc()[..from];
     let line_start = prefix.rfind('\n').map_or(0, |i| i + 1);
-    let line = draft.doc()[line_start..].split('\n').next().unwrap_or_default();
-    let indent: String = line.chars().take_while(|ch| matches!(ch, ' ' | '\t')).collect();
-    let Some((text, fields)) = resolve_authored_template(template, &indent) else { return false; };
-    let fields: Vec<_> = fields.into_iter().map(|r| from + r.start..from + r.end).collect();
+    let line = draft.doc()[line_start..]
+        .split('\n')
+        .next()
+        .unwrap_or_default();
+    let indent: String = line
+        .chars()
+        .take_while(|ch| matches!(ch, ' ' | '\t'))
+        .collect();
+    let Some((text, fields)) = resolve_authored_template(template, &indent) else {
+        return false;
+    };
+    let fields: Vec<_> = fields
+        .into_iter()
+        .map(|r| from + r.start..from + r.end)
+        .collect();
 
     draft.snippet_session = None;
     draft.push_history();
@@ -147,19 +180,50 @@ mod tests {
     #[test]
     fn builtin_defaults_and_initial_ranges_are_the_exact_authored_templates() {
         let expected = [
-            ("select-all","SELECT *\nFROM table_name\nWHERE condition;","table_name"),
-            ("select-columns","SELECT columns\nFROM table_name;","table_name"),
-            ("insert","INSERT INTO table_name (columns)\nVALUES (values);","table_name"),
-            ("update","UPDATE table_name\nSET column = value\nWHERE condition;","table_name"),
-            ("delete","DELETE FROM table_name\nWHERE condition;","table_name"),
-            ("join","JOIN table_name ON table_name.id = other_table.fk_id","table_name"),
-            ("count","SELECT COUNT(1) AS total\nFROM table_name;","table_name"),
+            (
+                "select-all",
+                "SELECT *\nFROM table_name\nWHERE condition;",
+                "table_name",
+            ),
+            (
+                "select-columns",
+                "SELECT columns\nFROM table_name;",
+                "table_name",
+            ),
+            (
+                "insert",
+                "INSERT INTO table_name (columns)\nVALUES (values);",
+                "table_name",
+            ),
+            (
+                "update",
+                "UPDATE table_name\nSET column = value\nWHERE condition;",
+                "table_name",
+            ),
+            (
+                "delete",
+                "DELETE FROM table_name\nWHERE condition;",
+                "table_name",
+            ),
+            (
+                "join",
+                "JOIN table_name ON table_name.id = other_table.fk_id",
+                "table_name",
+            ),
+            (
+                "count",
+                "SELECT COUNT(1) AS total\nFROM table_name;",
+                "table_name",
+            ),
         ];
         let authored = builtin_sql_snippets();
         assert_eq!(authored.len(), expected.len());
-        for (item,(id,sql,field)) in authored.iter().zip(expected) {
+        for (item, (id, sql, field)) in authored.iter().zip(expected) {
             let (got, first) = resolve_authored_template(&item.template, "").expect(id);
-            assert_eq!((item.id.as_str(),got.as_str(),&got[first[0].clone()]), (id,sql,field));
+            assert_eq!(
+                (item.id.as_str(), got.as_str(), &got[first[0].clone()]),
+                (id, sql, field)
+            );
         }
         let (indented, first) = resolve_authored_template(&authored[1].template, "  ").unwrap();
         assert_eq!(indented, "SELECT columns\n  FROM table_name;");

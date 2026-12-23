@@ -1,18 +1,18 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use datazen_ui_api::{
-    AdapterJob,
     native_schema_config::catalog_table,
     native_schema_deploy::SchemaEndpoints,
     native_transfer::{NativeSchemaDiff, TransferCatalog},
+    AdapterJob,
 };
 
 use crate::{
     native_transfer_state::{MigrationStep, NativeTool, NativeTransferState},
     state_def::AppState,
     views::schema_diff::schema_diff_table_names::{
-        SchemaDiffTablePickVm, TableInfoVm, TablePickOriginVm, TableTypeVm,
-        merge_schema_diff_table_picks,
+        merge_schema_diff_table_picks, SchemaDiffTablePickVm, TableInfoVm, TablePickOriginVm,
+        TableTypeVm,
     },
 };
 

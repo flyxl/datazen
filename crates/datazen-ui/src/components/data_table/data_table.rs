@@ -90,17 +90,15 @@ use crate::components::data_table::data_table_selection_bar::{
 };
 use crate::components::data_table::data_table_vm::{self, DataTableShellState};
 use crate::components::data_table::grid_keyboard_hints::GridKeyboardHints;
-use crate::components::data_table::pagination::{PagingHint, Pagination, TotalRowsKind};
+use crate::components::data_table::pagination::{Pagination, PagingHint, TotalRowsKind};
 use crate::components::data_table::table_header::{Column, SortCondition, TableHeader};
 use crate::components::filter::{FilterCondition, FilterConnector};
+use crate::components::filter_bar::FilterBar;
 use crate::components::filter_editor::{
     FilterColumn, FilterEditor, FilterEditorState, FilterPanelMode,
 };
-use crate::components::filter_bar::FilterBar;
 use crate::i18n::t;
-use crate::table_data_grid_selection::{
-    CellCoord, GridSelection, GridSelectionMode,
-};
+use crate::table_data_grid_selection::{CellCoord, GridSelection, GridSelectionMode};
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
@@ -218,7 +216,9 @@ pub struct DataTable<'a, S: 'static> {
     // The column-presentation dialog (issue-32 T09's mount).
     presentation_state: Option<&'a ColumnPresentationDialogState>,
     presentation_snapshot: Option<&'a ValuePresentationSnapshot>,
-    presentation_registry: Option<&'a crate::components::data_table::column_presentation_rules::ValuePresentationRegistry>,
+    presentation_registry: Option<
+        &'a crate::components::data_table::column_presentation_rules::ValuePresentationRegistry,
+    >,
     presentation_host: Option<HostFn<S, ColumnPresentationDialogState>>,
 
     // Paging.
@@ -473,10 +473,7 @@ impl<'a, S: 'static> DataTable<'a, S> {
         self
     }
 
-    pub fn on_filter_logic_change(
-        mut self,
-        f: impl Fn(&mut S, FilterConnector) + 'static,
-    ) -> Self {
+    pub fn on_filter_logic_change(mut self, f: impl Fn(&mut S, FilterConnector) + 'static) -> Self {
         self.on_filter_logic_change = Some(Rc::new(f));
         self
     }
@@ -486,10 +483,7 @@ impl<'a, S: 'static> DataTable<'a, S> {
         self
     }
 
-    pub fn on_filter_panel_open_change(
-        mut self,
-        f: impl Fn(&mut S, bool) + 'static,
-    ) -> Self {
+    pub fn on_filter_panel_open_change(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_filter_panel_open_change = Some(Rc::new(f));
         self
     }
@@ -527,28 +521,18 @@ impl<'a, S: 'static> DataTable<'a, S> {
         self
     }
 
-    pub fn raw_where(
-        mut self,
-        applied: Option<&'a str>,
-        context: Option<&'a str>,
-    ) -> Self {
+    pub fn raw_where(mut self, applied: Option<&'a str>, context: Option<&'a str>) -> Self {
         self.applied_raw_where = applied;
         self.raw_where_context = context;
         self
     }
 
-    pub fn on_filter_mode_change(
-        mut self,
-        f: impl Fn(&mut S, FilterPanelMode) + 'static,
-    ) -> Self {
+    pub fn on_filter_mode_change(mut self, f: impl Fn(&mut S, FilterPanelMode) + 'static) -> Self {
         self.on_filter_mode_change = Some(Rc::new(f));
         self
     }
 
-    pub fn on_any_column_value_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_any_column_value_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_any_column_value_change = Some(Rc::new(f));
         self
     }
@@ -558,10 +542,7 @@ impl<'a, S: 'static> DataTable<'a, S> {
         self
     }
 
-    pub fn on_raw_where_value_change(
-        mut self,
-        f: impl Fn(&mut S, String) + 'static,
-    ) -> Self {
+    pub fn on_raw_where_value_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_raw_where_value_change = Some(Rc::new(f));
         self
     }
@@ -686,16 +667,18 @@ impl<'a, S: 'static> DataTable<'a, S> {
             .clone()
             .unwrap_or_else(GridSelection::empty);
         let has_selection = self.on_select_all.is_some() && self.on_row_select.is_some();
-        let covered = data_table_vm::covered_rows(has_cell_selection, &selection, &self.selected_rows);
-        let covered_columns = data_table_vm::covered_columns(has_cell_selection, &selection, &column_names);
-        let covered_cells = data_table_vm::covered_cells(has_cell_selection, &selection, &column_names);
-        let delete_row_indices = data_table_vm::delete_row_indices(covered.as_ref(), &self.selected_rows);
-        let delete_row_count = data_table_vm::delete_row_count(covered.as_ref(), self.selected_rows.len());
-        let export_enabled = data_table_vm::export_enabled(
-            self.export_table_name,
-            row_count,
-            self.capability,
-        );
+        let covered =
+            data_table_vm::covered_rows(has_cell_selection, &selection, &self.selected_rows);
+        let covered_columns =
+            data_table_vm::covered_columns(has_cell_selection, &selection, &column_names);
+        let covered_cells =
+            data_table_vm::covered_cells(has_cell_selection, &selection, &column_names);
+        let delete_row_indices =
+            data_table_vm::delete_row_indices(covered.as_ref(), &self.selected_rows);
+        let delete_row_count =
+            data_table_vm::delete_row_count(covered.as_ref(), self.selected_rows.len());
+        let export_enabled =
+            data_table_vm::export_enabled(self.export_table_name, row_count, self.capability);
         let has_pagination = data_table_vm::has_pagination(
             self.paging.map(|p| p.page),
             self.paging.map(|p| p.page_size),
@@ -776,7 +759,8 @@ impl<'a, S: 'static> DataTable<'a, S> {
             }
             if let Some(f) = &self.on_update_filter {
                 let f = Rc::clone(f);
-                editor = editor.on_change(move |s: &mut S, index, condition| f(s, index, condition));
+                editor =
+                    editor.on_change(move |s: &mut S, index, condition| f(s, index, condition));
             }
             if let Some(f) = &self.on_add_filter {
                 let f = Rc::clone(f);
@@ -827,7 +811,8 @@ impl<'a, S: 'static> DataTable<'a, S> {
             }
         } else if has_filters {
             let filters = self.filters.unwrap_or(&[]);
-            let mut bar = FilterBar::<S>::new("data-table-filter-bar", filters).loading(self.loading);
+            let mut bar =
+                FilterBar::<S>::new("data-table-filter-bar", filters).loading(self.loading);
             if let Some(f) = &self.on_remove_filter {
                 let f = Rc::clone(f);
                 bar = bar.on_remove(move |s: &mut S, index| f(s, index));
@@ -897,7 +882,8 @@ impl<'a, S: 'static> DataTable<'a, S> {
         // ── The keyboard hints (only while the full keyboard contract is on) ──
         let hints_mounted = self.keyboard_navigation && has_cell_selection;
         if hints_mounted {
-            root = root.child(GridKeyboardHints::new(format!("{}-shortcuts", self.key)).build(dark));
+            root =
+                root.child(GridKeyboardHints::new(format!("{}-shortcuts", self.key)).build(dark));
         }
 
         // ── The scroll surface ──
@@ -922,8 +908,7 @@ impl<'a, S: 'static> DataTable<'a, S> {
         // as key-encoded zero-size probes (module docs).
         surface = surface
             .child(
-                el()
-                    .key(format!("{}-surface-rowcount-{grid_row_count}", self.key))
+                el().key(format!("{}-surface-rowcount-{grid_row_count}", self.key))
                     .a11y_hidden(),
             )
             .child(
@@ -935,13 +920,12 @@ impl<'a, S: 'static> DataTable<'a, S> {
                 .a11y_hidden(),
             )
             .child(
-                el()
-                    .key(format!(
-                        "{}-surface-busy-{}",
-                        self.key,
-                        usize::from(self.loading)
-                    ))
-                    .a11y_hidden(),
+                el().key(format!(
+                    "{}-surface-busy-{}",
+                    self.key,
+                    usize::from(self.loading)
+                ))
+                .a11y_hidden(),
             );
         if has_placeholder {
             if let Some(placeholder) = self.empty_placeholder.clone() {
@@ -959,7 +943,8 @@ impl<'a, S: 'static> DataTable<'a, S> {
             }
             if let Some(f) = &self.on_sort {
                 let f = Rc::clone(f);
-                header = header.on_sort(move |s: &mut S, column, descending| f(s, column, descending));
+                header =
+                    header.on_sort(move |s: &mut S, column, descending| f(s, column, descending));
             }
             if let Some(f) = &self.on_remove_sort {
                 let f = Rc::clone(f);
@@ -992,15 +977,16 @@ impl<'a, S: 'static> DataTable<'a, S> {
         // ── The pagination ──
         if has_pagination {
             let inputs = self.paging.unwrap_or_default();
-            let mut pager = Pagination::<S>::new(inputs.page, inputs.page_size, inputs.total_rows as usize)
-                .total_rows_kind(inputs.kind)
-                .row_count(Some(row_count))
-                .has_more(Some(row_count == inputs.page_size))
-                .loading(self.loading)
-                .counting(inputs.counting)
-                .unstable_paging(inputs.unstable_paging)
-                .estimate_unavailable(inputs.estimate_unavailable)
-                .paging_hint(inputs.hint);
+            let mut pager =
+                Pagination::<S>::new(inputs.page, inputs.page_size, inputs.total_rows as usize)
+                    .total_rows_kind(inputs.kind)
+                    .row_count(Some(row_count))
+                    .has_more(Some(row_count == inputs.page_size))
+                    .loading(self.loading)
+                    .counting(inputs.counting)
+                    .unstable_paging(inputs.unstable_paging)
+                    .estimate_unavailable(inputs.estimate_unavailable)
+                    .paging_hint(inputs.hint);
             if let Some(f) = &self.on_page_change {
                 let f = Rc::clone(f);
                 pager = pager.on_page_change(move |s: &mut S, page| f(s, page));
@@ -1097,8 +1083,7 @@ impl<'a, S: 'static> DataTable<'a, S> {
             self.presentation_snapshot,
             self.presentation_host.clone(),
         ) {
-            let mut dialog =
-                ColumnPresentationDialog::<S>::new(state).snapshot(snapshot);
+            let mut dialog = ColumnPresentationDialog::<S>::new(state).snapshot(snapshot);
             if let Some(registry) = self.presentation_registry {
                 dialog = dialog.registry(registry);
             }
@@ -1132,8 +1117,7 @@ fn grid_row(content: El, has_cell_selection: bool, prefix: &str, index: usize) -
         .key(format!("{prefix}-statusrow-{index}-cell"))
         .role("gridcell")
         .child(content);
-    el()
-        .key(format!("{prefix}-statusrow-{index}"))
+    el().key(format!("{prefix}-statusrow-{index}"))
         .role("row")
         .child(cell)
 }
@@ -1152,7 +1136,11 @@ fn loading_overlay(dark: bool) -> El {
         .items_center()
         .justify_center()
         .gap(8.0)
-        .child(Spinner::new("data-table-loading-spinner").size(SpinnerSize::Lg).build(dark))
+        .child(
+            Spinner::new("data-table-loading-spinner")
+                .size(SpinnerSize::Lg)
+                .build(dark),
+        )
         .child(
             text(t("dataTable.loading"))
                 .key("data-table-loading-text")

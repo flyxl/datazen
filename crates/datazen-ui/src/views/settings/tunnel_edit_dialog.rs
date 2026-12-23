@@ -69,11 +69,11 @@ use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
 use crate::ui::select::Select;
-use crate::views::settings::tunnel_draft::{
-    SAVED_TUNNEL_KINDS, TunnelDraft, TunnelDraftProblem, empty_tunnel_draft, tunnel_draft_problem,
-    tunnel_kind_label_key,
-};
 use crate::views::settings::tunnel_delete_dialog::DialogError;
+use crate::views::settings::tunnel_draft::{
+    empty_tunnel_draft, tunnel_draft_problem, tunnel_kind_label_key, TunnelDraft,
+    TunnelDraftProblem, SAVED_TUNNEL_KINDS,
+};
 
 /// `text-xs` — the loading line.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
@@ -168,7 +168,10 @@ impl TunnelEditDialogState {
         if !self.open || self.tunnel_id.is_none() {
             return false;
         }
-        self.error = Some(DialogError::classify(error, "settings.tunnels.editor.loadFailed"));
+        self.error = Some(DialogError::classify(
+            error,
+            "settings.tunnels.editor.loadFailed",
+        ));
         self.loading = false;
         true
     }
@@ -273,7 +276,10 @@ impl TunnelEditDialogState {
 
     /// The save's failure.
     pub fn note_save_error(&mut self, error: &str) {
-        self.error = Some(DialogError::classify(error, "settings.tunnels.editor.saveFailed"));
+        self.error = Some(DialogError::classify(
+            error,
+            "settings.tunnels.editor.saveFailed",
+        ));
         self.saving = false;
     }
 }
@@ -494,10 +500,9 @@ impl<'a, S: 'static> TunnelEditDialog<'a, S> {
             );
         } else {
             let (fields, marker) = match state.draft.kind {
-                SavedTunnelKind::Ssh => (
-                    self.ssh_fields.clone(),
-                    "tunnel-edit-ssh-fields-boundary",
-                ),
+                SavedTunnelKind::Ssh => {
+                    (self.ssh_fields.clone(), "tunnel-edit-ssh-fields-boundary")
+                }
                 SavedTunnelKind::HttpProxy => (
                     self.http_proxy_fields.clone(),
                     "tunnel-edit-http-proxy-fields-boundary",
@@ -507,9 +512,7 @@ impl<'a, S: 'static> TunnelEditDialog<'a, S> {
                     "tunnel-edit-websocket-fields-boundary",
                 ),
             };
-            body = body.child(fields.unwrap_or_else(|| {
-                col().key(marker).w_full()
-            }));
+            body = body.child(fields.unwrap_or_else(|| col().key(marker).w_full()));
         }
 
         // The hint (the problem's message, only once dirty).
@@ -586,7 +589,7 @@ fn kind_wire(kind: SavedTunnelKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::settings::tunnel_draft::{saved_tunnel_to_draft, draft_to_saved_tunnel};
+    use crate::views::settings::tunnel_draft::{draft_to_saved_tunnel, saved_tunnel_to_draft};
     use datazen_ui_api::SavedTunnelKind;
 
     fn valid_draft() -> TunnelDraft {
@@ -613,7 +616,10 @@ mod tests {
         state.patch_ssh(TunnelSshPatch::Host("stale-host".to_owned()));
         assert!(state.open_changed(true, Some("t-1")));
         assert!(state.loading);
-        assert_eq!(state.draft.name, "Stale Form", "the previous form stays while loading");
+        assert_eq!(
+            state.draft.name, "Stale Form",
+            "the previous form stays while loading"
+        );
         assert_eq!(state.draft.ssh.host, "stale-host");
         // The entity lands and replaces it.
         let mut entity_draft = valid_draft();
@@ -665,7 +671,10 @@ mod tests {
 
         state.open_changed(true, Some("t-1"));
         assert!(state.note_entity_error("ipc exploded"));
-        assert_eq!(state.error, Some(DialogError::Message("ipc exploded".to_owned())));
+        assert_eq!(
+            state.error,
+            Some(DialogError::Message("ipc exploded".to_owned()))
+        );
         assert!(!state.loading);
         // The fallback key for an empty message.
         state.open_changed(true, Some("t-1"));
@@ -752,7 +761,10 @@ mod tests {
         state.begin_save();
         state.note_save_error("write refused");
         assert!(state.open);
-        assert_eq!(state.error, Some(DialogError::Message("write refused".to_owned())));
+        assert_eq!(
+            state.error,
+            Some(DialogError::Message("write refused".to_owned()))
+        );
         assert!(!state.saving);
         state.begin_save();
         state.note_save_error("");

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Badge, Button, Dialog, Input, Label, Select, Slider, Tabs } from '../index';
@@ -121,6 +122,78 @@ describe('@datazen/ui Dialog', () => {
     );
     expect(screen.getByText('Confirm')).toBeInTheDocument();
     expect(screen.getByText('Body')).toBeInTheDocument();
+  });
+
+  it('preserves an explicitly auto-focused child instead of moving focus to the close button', () => {
+    render(
+      <Dialog open title="Create User" onClose={() => {}}>
+        <Input autoFocus placeholder="Username" />
+      </Dialog>,
+    );
+    expect(screen.getByPlaceholderText('Username')).toHaveFocus();
+  });
+
+  it('returns focus to the external element that was focused before opening', () => {
+    const onClose = vi.fn();
+    const renderDialog = (open: boolean) => (
+      <>
+        <button data-testid="dialog-trigger">Open dialog</button>
+        <Dialog open={open} title="Create User" onClose={onClose}>
+          <Input autoFocus placeholder="Username" />
+        </Dialog>
+      </>
+    );
+    const { rerender } = render(renderDialog(false));
+    const trigger = screen.getByTestId('dialog-trigger');
+    trigger.focus();
+    rerender(renderDialog(true));
+
+    const input = screen.getByPlaceholderText('Username');
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
+
+    rerender(renderDialog(false));
+    expect(trigger).toHaveFocus();
+  });
+
+  it('keeps Escape and Tab inside the top nested dialog', () => {
+    const onOuterClose = vi.fn();
+    function NestedDialogs() {
+      const [nestedOpen, setNestedOpen] = useState(false);
+      return (
+        <Dialog open title="Profile editor" onClose={onOuterClose}>
+          <button type="button" onClick={() => setNestedOpen(true)}>
+            Show risk confirmation
+          </button>
+          {nestedOpen && (
+            <Dialog open title="Risk confirmation" onClose={() => setNestedOpen(false)}>
+              <button type="button">Cancel risk</button>
+              <button type="button">Confirm risk</button>
+            </Dialog>
+          )}
+        </Dialog>
+      );
+    }
+
+    render(<NestedDialogs />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show risk confirmation' }));
+
+    const nestedDialog = screen.getByRole('dialog', { name: 'Risk confirmation' });
+    const nestedButtons = Array.from(nestedDialog.querySelectorAll('button'));
+    const close = nestedButtons[0];
+    const confirm = nestedButtons[2];
+    expect(close).toHaveFocus();
+
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(confirm).toHaveFocus();
+    fireEvent.keyDown(confirm, { key: 'Tab' });
+    expect(close).toHaveFocus();
+
+    fireEvent.keyDown(close, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Risk confirmation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Profile editor' })).toBeInTheDocument();
+    expect(onOuterClose).not.toHaveBeenCalled();
   });
 
   it('does not render when closed', () => {

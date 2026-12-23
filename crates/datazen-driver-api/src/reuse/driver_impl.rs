@@ -259,6 +259,10 @@ impl DatabaseDriver for ReuseDriver {
         self.inner.supports_bound_writes()
     }
 
+    fn supports_binary_resource_writes(&self) -> bool {
+        self.inner.supports_binary_resource_writes()
+    }
+
     fn try_format_sql_literal(&self, value: &Option<Value>) -> Result<String, DriverError> {
         self.inner.try_format_sql_literal(value)
     }
@@ -341,18 +345,26 @@ impl DatabaseDriver for ReuseDriver {
         self.inner.connect(config).await
     }
 
-    fn supports_retained_report(&self) -> bool { self.inner.supports_retained_report() }
+    fn supports_retained_report(&self) -> bool {
+        self.inner.supports_retained_report()
+    }
 
     async fn retain_report_source(
-        &self, handle: &ConnectionHandle, namespace: &str,
+        &self,
+        handle: &ConnectionHandle,
+        namespace: &str,
     ) -> Result<Box<dyn crate::retained_report::RetainedReportSource>, DriverError> {
         self.inner.retain_report_source(handle, namespace).await
     }
 
     async fn open_retained_report(
-        &self, handle: &ConnectionHandle, observed_namespace: &str,
+        &self,
+        handle: &ConnectionHandle,
+        observed_namespace: &str,
     ) -> Result<Box<dyn crate::retained_report::RetainedReportRead>, DriverError> {
-        self.inner.open_retained_report(handle, observed_namespace).await
+        self.inner
+            .open_retained_report(handle, observed_namespace)
+            .await
     }
 
     async fn connect_fixed_session(
@@ -444,7 +456,9 @@ impl DatabaseDriver for ReuseDriver {
         _schema: Option<&str>,
         _tables: &[String],
     ) -> Result<Vec<ErTableMetadata>, DriverError> {
-        Err(DriverError::Unsupported("ER catalog snapshot is unsupported".into()))
+        Err(DriverError::Unsupported(
+            "ER catalog snapshot is unsupported".into(),
+        ))
     }
 
     async fn get_columns(

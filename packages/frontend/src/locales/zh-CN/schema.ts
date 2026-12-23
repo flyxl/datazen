@@ -94,6 +94,7 @@ const pack = {
   'erDiagram.declaredRelationCount': '{count} 个已声明外键',
   'erDiagram.declaredAndShown': '{declared} 个已声明外键 · 显示 {drawn} 个',
   'erDiagram.relationCountUnavailable': '外键元数据不完整',
+  'erDiagram.ambiguousHintsHidden': '{count} 条关系 · 图中已隐藏 {hidden} 条歧义提示',
   'erDiagram.layoutUnavailable': '无法排列此 ER 图。',
   'erDiagram.legendTitle': '关系连线',
   'erDiagram.legendDeclared': '数据库声明的外键',
@@ -151,6 +152,10 @@ const pack = {
   'privileges.userPlaceholder': '输入或选择用户...',
   'privileges.dbPlaceholder': '留空则使用当前数据库',
   'privileges.selectPrivileges': '权限',
+  'privileges.nativeDropRoleScope':
+    '目标角色在当前数据库中拥有的对象，以及数据库、表空间等共享对象，将转交给当前角色。目标角色及其权限将被移除，此操作无法撤销。',
+  'privileges.nativeGrantTableScope': '表权限作用于 public 架构中的所有表。',
+  'privileges.nativeCurrentDatabaseOnly': '请选择当前连接的数据库。',
   'privileges.grant': '授权',
   'privileges.revokeAll': '全部撤销',
   'privileges.allPrivileges': '所有权限',

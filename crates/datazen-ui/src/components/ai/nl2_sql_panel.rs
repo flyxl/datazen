@@ -62,17 +62,16 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, TextStyle};
+use rune::{col, row, text, Color, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::components::ai::ai_egress_notice::{AiEgressNotice, ContextItem, ContextKind};
 use crate::components::ai::ai_input::{AiInput, AiInputState};
 use crate::components::ai::chat_bubble::AiMemoryReference;
+use crate::components::ai::context_picker::{ContextPicker, ContextPickerState, PickerPosition};
 use crate::components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState};
 use crate::i18n::t;
-use crate::icons::{
-    ICON_BOOK_OPEN, ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_SQUARE, ICON_TRASH,
-};
+use crate::icons::{ICON_BOOK_OPEN, ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_SQUARE, ICON_TRASH};
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
@@ -186,10 +185,20 @@ pub struct Nl2SqlPanel<'a, S: 'static> {
     on_generate: Option<Rc<dyn Fn(&mut S)>>,
     on_stop: Option<Rc<dyn Fn(&mut S)>>,
     on_copy: Option<Rc<dyn Fn(&mut S)>>,
+    on_copy_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_clear: Option<Rc<dyn Fn(&mut S)>>,
     on_open_ai_settings: Option<Rc<dyn Fn(&mut S)>>,
     on_toggle_memory: Option<Rc<dyn Fn(&mut S)>>,
     on_focus_memory: Option<Rc<dyn Fn(&mut S, String)>>,
+    input_state_access: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut AiInputState>>,
+    on_items_change: Option<Rc<dyn Fn(&mut S, Vec<ContextItem>)>>,
+    picker_state: Option<&'a ContextPickerState>,
+    picker_query: Option<String>,
+    picker_has_tables: bool,
+    picker_state_access: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ContextPickerState>>,
+    picker_on_select: Option<Rc<dyn Fn(&mut S, ContextItem, &mut Tx)>>,
+    picker_on_close: Option<Rc<dyn Fn(&mut S)>>,
+    on_picker_key: Option<Rc<dyn Fn(&mut S, &rune::KeyEvent) -> bool>>,
 }
 
 impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
@@ -204,10 +213,20 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             on_generate: None,
             on_stop: None,
             on_copy: None,
+            on_copy_tx: None,
             on_clear: None,
             on_open_ai_settings: None,
             on_toggle_memory: None,
             on_focus_memory: None,
+            input_state_access: None,
+            on_items_change: None,
+            picker_state: None,
+            picker_query: None,
+            picker_has_tables: false,
+            picker_state_access: None,
+            picker_on_select: None,
+            picker_on_close: None,
+            on_picker_key: None,
         }
     }
 
@@ -234,6 +253,49 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
     /// and the clipboard).
     pub fn on_copy(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
+        self
+    }
+
+    /// Copy callback with the event transaction, for host clipboard writes.
+    pub fn on_copy_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.on_copy_tx = Some(Rc::new(f));
+        self
+    }
+
+    /// Bind the shared [`AiInputState`] to the host, so the migrated field is editable.
+    pub fn input_state_access(
+        mut self,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut AiInputState + Clone + 'static,
+    ) -> Self {
+        self.input_state_access = Some(Rc::new(access));
+        self
+    }
+
+    /// Publish context-chip changes to the host state.
+    pub fn on_items_change(mut self, f: impl Fn(&mut S, Vec<ContextItem>) + 'static) -> Self {
+        self.on_items_change = Some(Rc::new(f));
+        self
+    }
+
+    /// Mount the migrated ContextPicker below the input and bind its state,
+    /// selection, close, and input-key forwarding behavior to the host.
+    pub fn context_picker(
+        mut self,
+        picker: &'a ContextPickerState,
+        query: impl Into<String>,
+        has_tables: bool,
+        state_access: impl for<'b> Fn(&'b mut S) -> &'b mut ContextPickerState + 'static,
+        on_select: impl Fn(&mut S, ContextItem, &mut Tx) + 'static,
+        on_close: impl Fn(&mut S) + 'static,
+        on_key: impl Fn(&mut S, &rune::KeyEvent) -> bool + 'static,
+    ) -> Self {
+        self.picker_state = Some(picker);
+        self.picker_query = Some(query.into());
+        self.picker_has_tables = has_tables;
+        self.picker_state_access = Some(Rc::new(state_access));
+        self.picker_on_select = Some(Rc::new(on_select));
+        self.picker_on_close = Some(Rc::new(on_close));
+        self.on_picker_key = Some(Rc::new(on_key));
         self
     }
 
@@ -280,6 +342,26 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             .fill(k.c.layer_01) // bg-surface-alt (the T141 ruling)
             .child(self.egress_row(k))
             .child(self.input_row(k));
+        if let (Some(picker), Some(query), Some(state_access)) = (
+            self.picker_state,
+            self.picker_query.as_ref(),
+            self.picker_state_access.clone(),
+        ) {
+            let mut context_picker = ContextPicker::<S>::new(picker)
+                .query(query.clone())
+                .position(PickerPosition::Below)
+                .show_tables(self.picker_has_tables)
+                .state_access(move |state| state_access(state));
+            if let Some(on_select) = self.picker_on_select.clone() {
+                context_picker = context_picker.on_select_tx(move |state, item, tx| {
+                    on_select(state, item, tx);
+                });
+            }
+            if let Some(on_close) = self.picker_on_close.clone() {
+                context_picker = context_picker.on_close(move |state| on_close(state));
+            }
+            panel = panel.child(context_picker.build(self.dark));
+        }
         if let Some(sql) = preview_sql(self.vm) {
             panel = panel.child(self.preview_card(k, dialect, sql));
         }
@@ -311,7 +393,11 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             .py(8.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .fill(k.c.layer_01)
-            .child(rune::icon(&ICON_SPARKLES, 14.0).key("nl2sql-panel-not-configured-icon").color(k.c.text_muted))
+            .child(
+                rune::icon(&ICON_SPARKLES, 14.0)
+                    .key("nl2sql-panel-not-configured-icon")
+                    .color(k.c.text_muted),
+            )
             .child(
                 text(t("common.aiNotConfigured"))
                     .key("nl2sql-panel-not-configured-text")
@@ -328,7 +414,8 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
     /// items — the notice mounts only when it has something to say
     /// (its own `Option<El>` contract).
     fn egress_row(&self, k: &Kit) -> El {
-        let notice = AiEgressNotice::new(self.input.items(), None, Some(&self.database)).build(self.dark);
+        let notice =
+            AiEgressNotice::new(self.input.items(), None, Some(&self.database)).build(self.dark);
         let mut row = col()
             .key("nl2sql-panel-egress-row")
             .w_full()
@@ -373,7 +460,10 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                     .control_size(ControlSize::Regular)
                     .icon(if vm.copied { &ICON_CHECK } else { &ICON_COPY })
                     .help(t("common.copy"));
-                if let Some(on_copy) = &self.on_copy {
+                if let Some(on_copy_tx) = &self.on_copy_tx {
+                    let action = Rc::clone(on_copy_tx);
+                    copy = copy.on_press_tx(move |s: &mut S, tx: &mut Tx| action(s, tx));
+                } else if let Some(on_copy) = &self.on_copy {
                     let action = Rc::clone(on_copy);
                     copy = copy.on_press(move |s: &mut S| action(s));
                 }
@@ -400,6 +490,18 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             .disabled(self.database.is_empty() || self.vm.is_generating)
             .loading(self.vm.is_generating)
             .hide_submit(true);
+        if let Some(access) = &self.input_state_access {
+            let access = Rc::clone(access);
+            input = input.state_access(move |s: &mut S| access(s));
+        }
+        if let Some(on_items_change) = &self.on_items_change {
+            let on_items_change = Rc::clone(on_items_change);
+            input = input.on_items_change(move |s: &mut S, items| on_items_change(s, items));
+        }
+        if let Some(on_picker_key) = &self.on_picker_key {
+            let on_picker_key = Rc::clone(on_picker_key);
+            input = input.on_picker_key(move |s: &mut S, event| on_picker_key(s, event));
+        }
         if let Some(on_generate) = &self.on_generate {
             let action = Rc::clone(on_generate);
             input = input.on_submit(move |s: &mut S| action(s));
@@ -443,7 +545,10 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                     t("nl2sql.result")
                 })
                 .key("nl2sql-preview-label")
-                .font(TextStyle { size: 10.0, ..k.ty.small })
+                .font(TextStyle {
+                    size: 10.0,
+                    ..k.ty.small
+                })
                 .color(k.c.text_muted),
             );
         if vm.is_generating {
@@ -544,13 +649,19 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                         .child(
                             text(reference)
                                 .key(format!("ai-memory-item-{}-reference", memory.reference))
-                                .font(TextStyle { size: 10.0, ..k.ty.mono })
+                                .font(TextStyle {
+                                    size: 10.0,
+                                    ..k.ty.mono
+                                })
                                 .color(k.c.text_muted),
                         )
                         .child(
                             text(memory.subject.clone())
                                 .key(format!("ai-memory-item-{}-subject", memory.reference))
-                                .font(TextStyle { size: 10.0, ..k.ty.small })
+                                .font(TextStyle {
+                                    size: 10.0,
+                                    ..k.ty.small
+                                })
                                 .color(k.c.text_base)
                                 .wrap()
                                 .min_w(0.0)
@@ -559,7 +670,10 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                         .child(
                             text(detail)
                                 .key(format!("ai-memory-item-{}-detail", memory.reference))
-                                .font(TextStyle { size: 10.0, ..k.ty.small })
+                                .font(TextStyle {
+                                    size: 10.0,
+                                    ..k.ty.small
+                                })
                                 .color(k.c.text_faint),
                         ),
                 );

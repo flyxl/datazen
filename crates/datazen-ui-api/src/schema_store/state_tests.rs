@@ -62,7 +62,11 @@ fn patching_a_missing_session_starts_from_the_empty_entry() {
     let patched = patch_connection_schema(
         &schemas,
         "s1",
-        SchemaPatch { loading: Some(true), current_database: Some(Some("db".to_owned())), ..Default::default() },
+        SchemaPatch {
+            loading: Some(true),
+            current_database: Some(Some("db".to_owned())),
+            ..Default::default()
+        },
     );
     assert!(schemas.is_empty(), "the input map is not mutated");
     assert!(patched["s1"].loading);
@@ -89,7 +93,10 @@ fn patching_an_existing_session_keeps_every_unmentioned_field() {
     let patched = patch_connection_schema(
         &with_connection,
         "s1",
-        SchemaPatch { error: Some(Some("boom".to_owned())), ..Default::default() },
+        SchemaPatch {
+            error: Some(Some("boom".to_owned())),
+            ..Default::default()
+        },
     );
     let entry = &patched["s1"];
     assert_eq!(entry.connection_id, "conn");
@@ -97,7 +104,10 @@ fn patching_an_existing_session_keeps_every_unmentioned_field() {
     assert_eq!(entry.schema_epoch, 4);
     assert_eq!(entry.error.as_deref(), Some("boom"));
     assert_eq!(entry.namespace_tree, EMPTY_NAMESPACE);
-    assert_eq!(with_connection["s1"].error, None, "the previous snapshot is untouched");
+    assert_eq!(
+        with_connection["s1"].error, None,
+        "the previous snapshot is untouched"
+    );
 }
 
 #[test]
@@ -110,7 +120,10 @@ fn nullable_patch_fields_clear_and_leave_independently() {
     let cleared = patch_connection_schema(
         &schemas,
         "s1",
-        SchemaPatch { current_database: Some(None), ..Default::default() },
+        SchemaPatch {
+            current_database: Some(None),
+            ..Default::default()
+        },
     );
     assert_eq!(cleared["s1"].current_database, None);
     assert_eq!(cleared["s1"].selected_id.as_deref(), Some("table:t"));

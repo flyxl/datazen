@@ -20,31 +20,81 @@ pub fn create_empty_connection_schema() -> SchemaSessionState {
 }
 
 pub fn apply_patch(state: &mut SchemaSessionState, patch: SchemaPatch) {
-    if let Some(value) = patch.connection_id { state.connection_id = value; }
-    if let Some(value) = patch.metadata_revision { state.metadata_revision = value; }
-    if let Some(value) = patch.metadata_scope_key { state.metadata_scope_key = value; }
-    if let Some(value) = patch.current_database { state.current_database = value; }
-    if let Some(value) = patch.current_schema { state.current_schema = value; }
-    if let Some(value) = patch.databases { state.databases = value; }
-    if let Some(value) = patch.database_type { state.database_type = value; }
-    if let Some(value) = patch.is_multi_database { state.is_multi_database = value; }
-    if let Some(value) = patch.tables { state.tables = value; }
-    if let Some(value) = patch.table_catalogs { state.table_catalogs = value; }
-    if let Some(value) = patch.views { state.views = value; }
-    if let Some(value) = patch.schema_names { state.schema_names = value; }
-    if let Some(value) = patch.relation_columns { state.relation_columns = value; }
-    if let Some(value) = patch.namespace_tree { state.namespace_tree = value; }
-    if let Some(value) = patch.loaded_paths { state.loaded_paths = value; }
-    if let Some(value) = patch.path_items { state.path_items = value; }
-    if let Some(value) = patch.path_aliases { state.path_aliases = value; }
-    if let Some(value) = patch.namespace_owned_by_plugin { state.namespace_owned_by_plugin = value; }
-    if let Some(value) = patch.schema_epoch { state.schema_epoch = value; }
-    if let Some(value) = patch.expanded { state.expanded = value; }
-    if let Some(value) = patch.selected_id { state.selected_id = value; }
-    if let Some(value) = patch.loading { state.loading = value; }
-    if let Some(value) = patch.ensuring_count { state.ensuring_count = value; }
-    if let Some(value) = patch.error { state.error = value; }
-    if let Some(value) = patch.column_inflight { state.column_inflight = value; }
+    if let Some(value) = patch.connection_id {
+        state.connection_id = value;
+    }
+    if let Some(value) = patch.metadata_revision {
+        state.metadata_revision = value;
+    }
+    if let Some(value) = patch.metadata_scope_key {
+        state.metadata_scope_key = value;
+    }
+    if let Some(value) = patch.current_database {
+        state.current_database = value;
+    }
+    if let Some(value) = patch.current_schema {
+        state.current_schema = value;
+    }
+    if let Some(value) = patch.databases {
+        state.databases = value;
+    }
+    if let Some(value) = patch.database_type {
+        state.database_type = value;
+    }
+    if let Some(value) = patch.is_multi_database {
+        state.is_multi_database = value;
+    }
+    if let Some(value) = patch.tables {
+        state.tables = value;
+    }
+    if let Some(value) = patch.table_catalogs {
+        state.table_catalogs = value;
+    }
+    if let Some(value) = patch.views {
+        state.views = value;
+    }
+    if let Some(value) = patch.schema_names {
+        state.schema_names = value;
+    }
+    if let Some(value) = patch.relation_columns {
+        state.relation_columns = value;
+    }
+    if let Some(value) = patch.namespace_tree {
+        state.namespace_tree = value;
+    }
+    if let Some(value) = patch.loaded_paths {
+        state.loaded_paths = value;
+    }
+    if let Some(value) = patch.path_items {
+        state.path_items = value;
+    }
+    if let Some(value) = patch.path_aliases {
+        state.path_aliases = value;
+    }
+    if let Some(value) = patch.namespace_owned_by_plugin {
+        state.namespace_owned_by_plugin = value;
+    }
+    if let Some(value) = patch.schema_epoch {
+        state.schema_epoch = value;
+    }
+    if let Some(value) = patch.expanded {
+        state.expanded = value;
+    }
+    if let Some(value) = patch.selected_id {
+        state.selected_id = value;
+    }
+    if let Some(value) = patch.loading {
+        state.loading = value;
+    }
+    if let Some(value) = patch.ensuring_count {
+        state.ensuring_count = value;
+    }
+    if let Some(value) = patch.error {
+        state.error = value;
+    }
+    if let Some(value) = patch.column_inflight {
+        state.column_inflight = value;
+    }
 }
 
 pub fn patch_connection_schema(

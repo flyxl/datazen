@@ -68,8 +68,8 @@
 // this crate's tests are the only callers.
 #![allow(dead_code)]
 
-use rune::El;
 use datazen_ui_api::{AiModelProfile, ProviderListItem};
+use rune::El;
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
@@ -162,7 +162,10 @@ pub struct ModelProfileDialog<S: ModelProfileDialogHost + 'static> {
 
 impl<S: ModelProfileDialogHost + 'static> ModelProfileDialog<S> {
     pub fn new(slots: ModelProfileDialogSlots<S>) -> Self {
-        Self { slots, on_catalog_draft_edit: None }
+        Self {
+            slots,
+            on_catalog_draft_edit: None,
+        }
     }
 
     pub(crate) fn catalog_connection_test(mut self, on_draft_edit: fn(&mut S)) -> Self {

@@ -17,7 +17,7 @@
 //! a counter. React's unmount test (the iframe leaves with the shell) has no
 //! Rune counterpart to pin: the state the host drops *is* the instance.
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use rune::{col, el, Cx, El, Env, Runtime, Tx};
 
@@ -79,28 +79,24 @@ fn scene(tab: WorkspaceTabVm) -> Scene {
         manifest_calls: 0,
         active: false,
         dark: true,
-        surface: Rc::new(|_| None),
+        surface: Rc::new(|_, _, _, _| None),
     }
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    col()
-        .key("probe")
-        .w_full()
-        .h_full()
-        .child(
-            WappPageShell::new(&s.tab, &s.shell, s.active)
-                .surface(Rc::clone(&s.surface))
-                .shell(Rc::new(|s: &mut Scene| &mut s.shell))
-                .build(s.dark),
-        )
+    col().key("probe").w_full().h_full().child(
+        WappPageShell::new(&s.tab, &s.shell, s.active)
+            .surface(Rc::clone(&s.surface))
+            .shell(Rc::new(|s: &mut Scene| &mut s.shell))
+            .build(s.dark),
+    )
 }
 
 /// The host's surface wire answering one exact src with a keyed marker
 /// element — finding the marker proves the src bytes the iframe asked for.
 fn surface_wire(src: &str) -> WappPageSurface {
     let owned = src.to_owned();
-    Rc::new(move |asked: &str| {
+    Rc::new(move |_tab, asked: &str, _active, _reload_nonce| {
         (asked == owned).then(|| el().key("surface-marker").w_full().h_full())
     })
 }
@@ -308,19 +304,9 @@ fn the_resolve_gate_is_the_react_effect_guard() {
     );
     // The answer resolves once: a second landing changes nothing (the
     // promise chain's once-ness).
-    shell.resolve_answer(
-        &tab,
-        Some(("1.0.0", "index.html")),
-        &mut cache,
-        &mut tx,
-    );
+    shell.resolve_answer(&tab, Some(("1.0.0", "index.html")), &mut cache, &mut tx);
     let phase = shell.phase().clone();
-    shell.resolve_answer(
-        &tab,
-        Some(("9.9.9", "other.html")),
-        &mut cache,
-        &mut tx,
-    );
+    shell.resolve_answer(&tab, Some(("9.9.9", "other.html")), &mut cache, &mut tx);
     assert_eq!(shell.phase(), &phase);
     // The cache carries the manifest's version, the src the tab's.
     assert_eq!(
@@ -436,7 +422,10 @@ fn load_and_error_disarm_the_watchdog_and_reload_re_arms() {
     shell2.resolve_answer(&tab, Some(("1.0.0", "index.html")), &mut cache2, &mut tx);
     shell2.on_error();
     assert!(shell2.failed());
-    assert!(!shell.tick(20.0), "an errored frame has nothing to time out");
+    assert!(
+        !shell.tick(20.0),
+        "an errored frame has nothing to time out"
+    );
 }
 
 #[test]
@@ -501,9 +490,15 @@ fn an_inactive_tab_lazily_stays_idle_but_mounted() {
         has(&rt, "wapp-page-shell-acme.bill-audit:quota-check-loading"),
         "the resolving phase shows the loading branch"
     );
-    assert!(!has(&rt, "wapp-page-shell-acme.bill-audit:quota-check-iframe"));
+    assert!(!has(
+        &rt,
+        "wapp-page-shell-acme.bill-audit:quota-check-iframe"
+    ));
     assert!(begin(&mut rt));
-    assert!(has(&rt, "wapp-page-shell-acme.bill-audit:quota-check-loading"));
+    assert!(has(
+        &rt,
+        "wapp-page-shell-acme.bill-audit:quota-check-loading"
+    ));
     answer(&mut rt);
     assert!(
         has(&rt, "wapp-page-shell-acme.bill-audit:quota-check-iframe"),
@@ -526,7 +521,10 @@ fn the_ready_iframe_pins_the_entry_url_and_caches_the_manifest_entry() {
     // title={tab.title} is the iframe's accessible name.
     assert_eq!(iframe.label.as_deref(), Some("Quota Check"));
     // The wire answers only the pinned bytes, so the marker proves the src.
-    assert!(has(&rt, "surface-marker"), "the src asked for is the entry URL");
+    assert!(
+        has(&rt, "surface-marker"),
+        "the src asked for is the entry URL"
+    );
     assert_eq!(rt.state.manifest_calls, 1);
 
     // Geometry: the iframe fills the body under the 36pt header.
@@ -543,7 +541,10 @@ fn the_ready_iframe_pins_the_entry_url_and_caches_the_manifest_entry() {
     assert!(!begin(&mut rt), "the cache answered, no fetch");
     assert!(has(&rt, "wapp-page-shell-acme.bill-audit:other-iframe"));
     assert!(has(&rt, "surface-marker"));
-    assert_eq!(rt.state.manifest_calls, 1, "still exactly one manifest fetch");
+    assert_eq!(
+        rt.state.manifest_calls, 1,
+        "still exactly one manifest fetch"
+    );
 
     // A version change invalidates the cache.
     rt.update(|s, tx| {
@@ -555,7 +556,45 @@ fn the_ready_iframe_pins_the_entry_url_and_caches_the_manifest_entry() {
     assert!(begin(&mut rt), "the version change re-fetches");
     assert_eq!(rt.state.manifest_calls, 2);
     answer(&mut rt);
-    assert!(has(&rt, "surface-marker"), "the src now carries the new version");
+    assert!(
+        has(&rt, "surface-marker"),
+        "the src now carries the new version"
+    );
+}
+
+#[test]
+fn the_page_surface_wire_receives_tab_activation_and_reload_identity() {
+    let mut rt = ready_rt();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = Rc::clone(&calls);
+    rt.update(|scene, _tx| {
+        scene.surface = Rc::new(move |tab, src, active, reload_nonce| {
+            observed
+                .borrow_mut()
+                .push((tab.key.clone(), src.to_owned(), active, reload_nonce));
+            Some(el().key("surface-observation").w_full().h_full())
+        });
+    });
+    rt.frame(0.0);
+
+    assert_eq!(
+        calls.borrow().last(),
+        Some(&(
+            "acme.bill-audit:quota-check".to_owned(),
+            "datazen://acme.bill-audit/index.html?v=1.0.0".to_owned(),
+            true,
+            0,
+        )),
+        "the active tab and first mount identity reach the page host"
+    );
+
+    rt.update(|scene, tx| scene.shell.reload(tx));
+    rt.frame(0.0);
+    assert_eq!(calls.borrow().last().map(|call| call.3), Some(1));
+
+    rt.update(|scene, _tx| scene.active = false);
+    rt.frame(0.0);
+    assert_eq!(calls.borrow().last().map(|call| call.2), Some(false));
 }
 
 #[test]
@@ -574,7 +613,10 @@ fn an_inline_summary_entry_wins_without_a_manifest_round_trip() {
     activate(&mut rt);
     assert!(!begin(&mut rt), "the inline entry needs no manifest");
     assert_eq!(rt.state.manifest_calls, 0);
-    assert!(has(&rt, "wapp-page-shell-acme.bill-audit:quota-check-iframe"));
+    assert!(has(
+        &rt,
+        "wapp-page-shell-acme.bill-audit:quota-check-iframe"
+    ));
     assert!(
         has(&rt, "surface-marker"),
         "the src is the inline entry's, not the manifest's"
@@ -593,9 +635,16 @@ fn an_inactive_shell_stays_mounted_but_hidden() {
     let shell = element(&rt, root);
     // The hide fade eases out asymptotically: 0.4s in it sits under 1% —
     // visually gone, aria-hidden via inert.
-    assert!(shell.opacity < 0.01, "the hidden shell fades to {}", shell.opacity);
+    assert!(
+        shell.opacity < 0.01,
+        "the hidden shell fades to {}",
+        shell.opacity
+    );
     assert!(shell.inert);
-    assert!(has(&rt, &format!("{root}-iframe")), "the iframe is still mounted");
+    assert!(
+        has(&rt, &format!("{root}-iframe")),
+        "the iframe is still mounted"
+    );
 }
 
 #[test]
@@ -628,10 +677,19 @@ fn the_load_watchdog_fails_after_ten_seconds_and_reloads_remount() {
     click(&mut rt, &format!("{root}-reload"));
     // The remount: the nonce suffix keys a fresh iframe, the old one exits.
     assert_eq!(rt.state.shell.reload_nonce(), 1, "the reload press ran");
-    assert!(has(&rt, &format!("{root}-iframe#1")), "the reload remounts the iframe");
-    assert!(!has(&rt, &format!("{root}-iframe")), "the old frame is gone");
+    assert!(
+        has(&rt, &format!("{root}-iframe#1")),
+        "the reload remounts the iframe"
+    );
+    assert!(
+        !has(&rt, &format!("{root}-iframe")),
+        "the old frame is gone"
+    );
     assert!(!has(&rt, &format!("{root}-reload")));
-    assert!(has(&rt, "surface-marker"), "the src is unchanged — no re-resolve");
+    assert!(
+        has(&rt, "surface-marker"),
+        "the src is unchanged — no re-resolve"
+    );
 
     // The watchdog re-arms for the fresh frame. The reload press's own
     // 0.4s settle already spent part of the 10s budget, so the windows are
@@ -643,7 +701,10 @@ fn the_load_watchdog_fails_after_ten_seconds_and_reloads_remount() {
         "the fresh frame's budget has not run out"
     );
     advance(&mut rt, 1.0);
-    assert!(has(&rt, &format!("{root}-reload")), "the re-armed budget runs out");
+    assert!(
+        has(&rt, &format!("{root}-reload")),
+        "the re-armed budget runs out"
+    );
 }
 
 #[test]
@@ -659,7 +720,10 @@ fn a_manifest_without_an_entry_lands_missing_and_retries_on_demand() {
     assert_eq!(rt.state.manifest_calls, 1);
     answer(&mut rt);
     let root = "wapp-page-shell-acme.bill-audit:quota-check";
-    assert!(!has(&rt, &format!("{root}-iframe")), "no iframe without an entry");
+    assert!(
+        !has(&rt, &format!("{root}-iframe")),
+        "no iframe without an entry"
+    );
     let note = element(&rt, &format!("{root}-missing-failed"));
     assert_eq!(
         note.text.as_deref(),
@@ -670,7 +734,10 @@ fn a_manifest_without_an_entry_lands_missing_and_retries_on_demand() {
     // The missing block is centered under the header.
     let missing = element(&rt, &format!("{root}-missing")).rect;
     let centre = missing[0] + missing[2] / 2.0;
-    assert!((centre - W / 2.0).abs() < 0.5, "the missing block is centered ({centre})");
+    assert!(
+        (centre - W / 2.0).abs() < 0.5,
+        "the missing block is centered ({centre})"
+    );
 
     click(&mut rt, &format!("{root}-retry"));
     assert!(begin(&mut rt), "the retry re-runs the resolve");
@@ -718,7 +785,10 @@ fn the_mount_tree_geometry_and_fill_hold_at_both_themes() {
 
         // The header: h-9, at the top, full width.
         let header = element(&rt, &format!("{root}-header"));
-        assert_eq!((header.rect[0], header.rect[1], header.rect[3]), (0.0, 0.0, 36.0));
+        assert_eq!(
+            (header.rect[0], header.rect[1], header.rect[3]),
+            (0.0, 0.0, 36.0)
+        );
         assert!((header.rect[2] - w).abs() < 0.5, "full width at {w}pt");
 
         // The identity row's order: icon, then title, then the version chip.
@@ -726,18 +796,27 @@ fn the_mount_tree_geometry_and_fill_hold_at_both_themes() {
         let title = element(&rt, &format!("{root}-title"));
         let version = element(&rt, &format!("{root}-version"));
         assert!(icon.rect[0] < title.rect[0], "the icon leads the title");
-        assert!(title.rect[0] < version.rect[0], "the chip follows the title");
+        assert!(
+            title.rect[0] < version.rect[0],
+            "the chip follows the title"
+        );
         assert_eq!((icon.rect[2], icon.rect[3]), (14.0, 14.0), "h-3.5 w-3.5");
         assert_eq!(title.text.as_deref(), Some("Quota Check"));
         assert_eq!(
-            element(&rt, &format!("{root}-version-text")).text.as_deref(),
+            element(&rt, &format!("{root}-version-text"))
+                .text
+                .as_deref(),
             Some("v1.0.0")
         );
 
         // The iframe fills the body under the header.
         let iframe = element(&rt, &format!("{root}-iframe"));
         let [x, y, iw, ih] = iframe.rect;
-        assert_eq!((x, y, iw, ih), (0.0, 36.0, w, h - 36.0), "at {w}x{h} (dark={dark})");
+        assert_eq!(
+            (x, y, iw, ih),
+            (0.0, 36.0, w, h - 36.0),
+            "at {w}x{h} (dark={dark})"
+        );
 
         // Nothing escapes the window.
         for e in rt.elements() {

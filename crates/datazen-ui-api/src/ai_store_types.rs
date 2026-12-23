@@ -845,10 +845,7 @@ pub trait AiStoreActions {
     /// `cancelChat(requestId?)` — cancel the in-flight chat run; resolves
     /// with the host receipt (or `null`). The shared receipt shape comes
     /// from `ai_streaming` (T088's lean mirror of `ai/targetClaim`).
-    fn cancel_chat(
-        &mut self,
-        request_id: Option<&str>,
-    ) -> Result<Option<CancelReceipt>, String>;
+    fn cancel_chat(&mut self, request_id: Option<&str>) -> Result<Option<CancelReceipt>, String>;
     /// `handleCancelTimeout(requestId)` — called by the session
     /// canceller's 8s fallback.
     fn handle_cancel_timeout(&mut self, request_id: &str);
@@ -917,15 +914,12 @@ mod tests {
     use super::*;
 
     use crate::ai_streaming::Nl2sqlStreamingSlice;
-    use crate::ai_types::{
-        AiMessageRole, AiProviderType, DEFAULT_AI_MEMORY_SETTINGS,
-    };
+    use crate::ai_types::{AiMessageRole, AiProviderType, DEFAULT_AI_MEMORY_SETTINGS};
 
     /// Test decode helper: fails the test with the serde error instead of
     /// silently defaulting (the wire round-trips must be exact).
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     fn sample_provider_config() -> AiProviderConfig {
@@ -1286,7 +1280,10 @@ mod tests {
     fn memory_scope_rejects_the_widen_near_misses() {
         for near_miss in ["org", "db", "global", "workspace"] {
             let err = serde_json::from_value::<AiMemoryScope>(serde_json::json!(near_miss));
-            assert!(err.is_err(), "AiMemoryScope decoded near-miss {near_miss:?}");
+            assert!(
+                err.is_err(),
+                "AiMemoryScope decoded near-miss {near_miss:?}"
+            );
         }
         // The mode union's literals must not leak into the scope union.
         let err = serde_json::from_value::<AiMemoryScope>(serde_json::json!("ask"));
@@ -1329,9 +1326,9 @@ mod tests {
     #[test]
     fn step_status_rejects_the_widen_near_misses() {
         for near_miss in [
-            "timeout",     // the un-snaked spelling
-            "timedout",    // the joined spelling
-            "succeeded",   // the rename drift of `Success`
+            "timeout",   // the un-snaked spelling
+            "timedout",  // the joined spelling
+            "succeeded", // the rename drift of `Success`
             "running",
             "cancelled",
         ] {
@@ -1347,9 +1344,11 @@ mod tests {
     #[test]
     fn mcp_server_transport_rejects_the_widen_near_misses() {
         for near_miss in ["sse", "http", "Stdio", "STDIO"] {
-            let err =
-                serde_json::from_value::<McpServerTransport>(serde_json::json!(near_miss));
-            assert!(err.is_err(), "McpServerTransport decoded near-miss {near_miss:?}");
+            let err = serde_json::from_value::<McpServerTransport>(serde_json::json!(near_miss));
+            assert!(
+                err.is_err(),
+                "McpServerTransport decoded near-miss {near_miss:?}"
+            );
         }
     }
 
@@ -1376,12 +1375,15 @@ mod tests {
         // Null folds to None, and None skips — the explicit-null wire
         // round-trips to the missing-key spelling.
         let round = serde_json::to_value(&solution).unwrap();
-        assert_eq!(round, serde_json::json!({
-            "diagnosis": "refused",
-            "possibleCauses": [],
-            "solutions": [ { "description": "Start it." } ],
-            "category": "connect_refused"
-        }));
+        assert_eq!(
+            round,
+            serde_json::json!({
+                "diagnosis": "refused",
+                "possibleCauses": [],
+                "solutions": [ { "description": "Start it." } ],
+                "category": "connect_refused"
+            })
+        );
         assert_ne!(round, with_key);
 
         // The same fold for `McpServerConfig.enabledForAi?`
@@ -1760,17 +1762,11 @@ mod tests {
             Ok(())
         }
         fn clear_workflow_result(&mut self) {}
-        fn generate_schema_doc(
-            &mut self,
-            _params: GenerateSchemaDocParams,
-        ) -> Result<(), String> {
+        fn generate_schema_doc(&mut self, _params: GenerateSchemaDocParams) -> Result<(), String> {
             Ok(())
         }
         fn clear_schema_doc(&mut self) {}
-        fn diagnose_connection(
-            &mut self,
-            _params: DiagnoseConnectionParams,
-        ) -> Result<(), String> {
+        fn diagnose_connection(&mut self, _params: DiagnoseConnectionParams) -> Result<(), String> {
             Ok(())
         }
         fn clear_connection_diagnosis(&mut self) {}
@@ -1852,7 +1848,11 @@ mod tests {
         assert_eq!(config.transport.as_str(), "stdio");
         assert_eq!(config.enabled_for_ai, None);
         assert_eq!(
-            config.env.as_ref().and_then(|env| env.get("NO_COLOR")).map(String::as_str),
+            config
+                .env
+                .as_ref()
+                .and_then(|env| env.get("NO_COLOR"))
+                .map(String::as_str),
             Some("1")
         );
         assert_eq!(serde_json::to_value(&config).ok(), Some(wire));
@@ -1942,7 +1942,10 @@ mod tests {
         assert_eq!(result.steps[0].status.as_str(), "timed_out");
         assert_eq!(result.steps[1].status, StepStatus::Failed);
         assert_eq!(result.steps[1].connection_name.as_deref(), Some("prod"));
-        assert_eq!(result.steps[1].sql_executed.as_deref(), Some("delete from t"));
+        assert_eq!(
+            result.steps[1].sql_executed.as_deref(),
+            Some("delete from t")
+        );
         assert_eq!(serde_json::to_value(&result).ok(), Some(wire));
     }
 
@@ -2027,11 +2030,14 @@ mod tests {
             memory_mode: Some(AiMemoryMode::Auto),
             memory_scope: Some(AiMemoryScope::Connection),
         };
-        assert_eq!(send.target_claim, Some(AiTargetClaim::EditorGrant {
-            grant_id: "g-1".to_owned(),
-            claimed_client_instance_id: "ci-1".to_owned(),
-            editor_session_id: "es-1".to_owned(),
-        }));
+        assert_eq!(
+            send.target_claim,
+            Some(AiTargetClaim::EditorGrant {
+                grant_id: "g-1".to_owned(),
+                claimed_client_instance_id: "ci-1".to_owned(),
+                editor_session_id: "es-1".to_owned(),
+            })
+        );
 
         let workflow_message = SendWorkflowChatMessageParams {
             db_session_id: Some("dbs-1".to_owned()),
@@ -2211,10 +2217,7 @@ mod tests {
             Ok(())
         }
         fn clear_schema_doc(&mut self) {}
-        fn diagnose_connection(
-            &mut self,
-            _params: DiagnoseConnectionParams,
-        ) -> Result<(), String> {
+        fn diagnose_connection(&mut self, _params: DiagnoseConnectionParams) -> Result<(), String> {
             Ok(())
         }
         fn clear_connection_diagnosis(&mut self) {}
@@ -2264,10 +2267,7 @@ mod tests {
             }),
             Ok(())
         );
-        assert_eq!(
-            store.init_chat_session(Some("dbs-1"), None, None),
-            Ok(())
-        );
+        assert_eq!(store.init_chat_session(Some("dbs-1"), None, None), Ok(()));
         assert_eq!(
             store.send_chat_message(SendChatMessageParams {
                 content: "hi".to_owned(),
@@ -2311,15 +2311,17 @@ mod tests {
             }),
             Ok("tool output".to_owned())
         );
-        assert_eq!(
-            store.export_chat_session(ExportFormat::Json),
-            Ok(())
-        );
+        assert_eq!(store.export_chat_session(ExportFormat::Json), Ok(()));
         store.clear_mcp_server_error("srv-1");
 
         assert_eq!(
             fake.calls,
-            vec!["load_config", "clear_error", "generate_sql", "send_chat_message"]
+            vec![
+                "load_config",
+                "clear_error",
+                "generate_sql",
+                "send_chat_message"
+            ]
         );
     }
 }

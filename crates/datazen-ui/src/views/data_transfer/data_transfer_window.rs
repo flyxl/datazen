@@ -49,11 +49,10 @@
 //! naming T267 — the mapping editor itself (T023-S2's
 //! `ColumnMappingEditor`) is reached through the seam's task, not
 //! re-implemented here.
-//! * **The result panel is a T246 seam**: `TransferJobResultPanel` is
-//! pending in this segment; the window renders a
-//! `data-transfer-result-seam` element naming it while the run machine's
-//! own fail-closed notices stay on the preview step, exactly as React
-//! keeps them (React 1744-1755).
+//! * **The result panel reuses the migrated component**:
+//! [`TransferJobResultPanel`] owns the in-flight, refusal and settled
+//! verdict surfaces, including the durable recovery fields supplied by
+//! [`TransferJobRunVm`].
 //! * **`LimitationsDialog` is a seam** (`components/ui/LimitationsDialog.tsx`
 //! is not yet ported by any segment): the window renders a
 //! `data-transfer-limitations` placeholder row while it is open. The
@@ -84,7 +83,7 @@ use rune::{col, el, icon, row, text, El, ScrollSpec, TextEdit, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::components::migration::migration_endpoints_bar::{
-    EndpointsBarVm, EndpointsLayout, EndpointOption, EndpointVm, MigrationEndpointsBar,
+    EndpointOption, EndpointVm, EndpointsBarVm, EndpointsLayout, MigrationEndpointsBar,
     MigrationI18nPrefix, SelectSlot,
 };
 use crate::i18n::t;
@@ -97,14 +96,17 @@ use crate::ui::kit::kit;
 use crate::ui::select::Select;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
-use crate::views::data_transfer::data_transfer_attached_jobs::{AttachedJob, DataTransferAttachedJobs};
+use crate::views::data_transfer::data_transfer_attached_jobs::{
+    AttachedJob, DataTransferAttachedJobs,
+};
 use crate::views::data_transfer::data_transfer_terminal_results::{
     DataTransferTerminalResults, TerminalJobView,
 };
 use crate::views::data_transfer::data_transfer_window_state::{
-    ConnectionOption, DataTransferWindowVm, DdlKind, NARROW_STEPS, STEPS, TransferDestinationMode,
-    TransferMode, WizardStep, WriteMode,
+    ConnectionOption, DataTransferWindowVm, DdlKind, TransferDestinationMode, TransferMode,
+    WizardStep, WriteMode, NARROW_STEPS, STEPS,
 };
+use crate::views::data_transfer::transfer_job_result_panel::TransferJobResultPanel;
 
 // ---------------------------------------------------------------------------
 // The text edits (the Backup window's `BackupWindowEdits` precedent).
@@ -148,8 +150,10 @@ impl DataTransferWindowEdits {
     pub fn reset_from_vm(&mut self, vm: &DataTransferWindowVm) {
         self.profile_name.replace_text(vm.profile_name.clone());
         self.batch_size.replace_text(vm.batch_size_edit.clone());
-        self.sql_file_database.replace_text(vm.sql_file_database.clone());
-        self.sql_file_schema.replace_text(vm.sql_file_schema.clone());
+        self.sql_file_database
+            .replace_text(vm.sql_file_database.clone());
+        self.sql_file_schema
+            .replace_text(vm.sql_file_schema.clone());
     }
 }
 
@@ -412,7 +416,11 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         let k = kit(dark);
         let vm = self.view_vm();
         let mut layer: Vec<El> = Vec::new();
-        let mut root = col().key("data-transfer-window").w_full().h_full().min_h(0.0);
+        let mut root = col()
+            .key("data-transfer-window")
+            .w_full()
+            .h_full()
+            .min_h(0.0);
         root = root.child(self.chrome(&k));
         root = root.child(self.hydration_hints(&vm, &k));
         root = root.child(self.job_strips(s, &vm));
@@ -469,11 +477,7 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             ));
         }
         if let Some(error) = &self.hydration.hydration_error {
-            rows = rows.child(self.amber_hint(
-                "data-transfer-hydration-error",
-                error.clone(),
-                k,
-            ));
+            rows = rows.child(self.amber_hint("data-transfer-hydration-error", error.clone(), k));
         }
         let _ = vm;
         rows
@@ -603,7 +607,9 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(row().key("data-transfer-step-pad-top").h(32.0));
         let card = match vm.step {
             WizardStep::Endpoints => self.endpoints_step(vm, k, layer),
@@ -614,8 +620,7 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             WizardStep::Result => self.result_step(vm, k),
         };
         body = body.child(
-            el()
-                .key("data-transfer-step-column")
+            el().key("data-transfer-step-column")
                 .w(if narrow { 672.0 } else { 1152.0 })
                 .child(card),
         );
@@ -634,8 +639,12 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             let edit = edit.clone();
             name = name.on_edit(move |s: &mut S| edit(s));
         }
-        let mut profile_options: Vec<String> =
-            self.vm.transfer_profiles.iter().map(|p| p.name.clone()).collect();
+        let mut profile_options: Vec<String> = self
+            .vm
+            .transfer_profiles
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
         profile_options.push(t("transfer.profile.select").to_owned());
         let selected_profile_name = if vm.selected_profile_id.is_empty() {
             None
@@ -691,8 +700,14 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
 
     /// React 1193-1210: the destination buttons.
     fn destination_row(&self, vm: &DataTransferWindowVm, k: &Kit) -> El {
-        let database = self.on_destination_database.clone().unwrap_or_else(no_op_unit::<S>);
-        let sql_file = self.on_choose_sql_file.clone().unwrap_or_else(no_op_unit::<S>);
+        let database = self
+            .on_destination_database
+            .clone()
+            .unwrap_or_else(no_op_unit::<S>);
+        let sql_file = self
+            .on_choose_sql_file
+            .clone()
+            .unwrap_or_else(no_op_unit::<S>);
         let sql_label = if vm.sql_file_target.is_some() {
             t("transfer.destination.sqlFileSelected")
         } else {
@@ -708,11 +723,13 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             .border(1.0, k.c.border_base)
             .child(
                 Button::new(t("transfer.destination.database"))
-                    .variant(if vm.destination_mode == TransferDestinationMode::Database {
-                        ButtonVariant::Submit
-                    } else {
-                        ButtonVariant::Neutral
-                    })
+                    .variant(
+                        if vm.destination_mode == TransferDestinationMode::Database {
+                            ButtonVariant::Submit
+                        } else {
+                            ButtonVariant::Neutral
+                        },
+                    )
                     .on_press(move |s: &mut S| database(s))
                     .build(k)
                     .key("data-transfer-destination-database"),
@@ -774,7 +791,10 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                 return pairing.reason.clone();
             }
         } else if let (Some(source), Some(target)) = (vm.source_conn(), vm.target_conn()) {
-            if !crate::views::is_verified_migration_pair(&source.database_type, &target.database_type) {
+            if !crate::views::is_verified_migration_pair(
+                &source.database_type,
+                &target.database_type,
+            ) {
                 // React 1239-1247: the experimental pair hint.
                 return Some(t("common.experimentalPairHint").to_owned());
             }
@@ -793,7 +813,12 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
 
     /// React 1250-1397: the sql-file destination card.
     fn sql_file_card(&self, vm: &DataTransferWindowVm, k: &Kit, layer: &mut Vec<El>) -> El {
-        let conn_labels: Vec<String> = self.vm.conn_options().iter().map(|o| o.label.clone()).collect();
+        let conn_labels: Vec<String> = self
+            .vm
+            .conn_options()
+            .iter()
+            .map(|o| o.label.clone())
+            .collect();
         let dialect_label = if vm.sql_file_dialect == "source" {
             t("transfer.destination.sourceDialect").to_owned()
         } else {
@@ -816,14 +841,11 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                 .build(k, layer),
         );
         card = card.child(
-            Select::new(
-                "data-transfer-source-database",
-                &vm.source_databases,
-            )
-            .placeholder(t("transfer.selectDatabase").to_owned())
-            .on_toggle(|_s: &mut S| {})
-            .on_close(|_s: &mut S| {})
-            .build(k, layer),
+            Select::new("data-transfer-source-database", &vm.source_databases)
+                .placeholder(t("transfer.selectDatabase").to_owned())
+                .on_toggle(|_s: &mut S| {})
+                .on_close(|_s: &mut S| {})
+                .build(k, layer),
         );
         // React 1269-1299: the dialect select with the source-dialect
         // option first (React 1274-1287).
@@ -918,10 +940,7 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
 
     /// React 1149-1400: the whole endpoints step.
     fn endpoints_step(&self, vm: &DataTransferWindowVm, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut step = col()
-            .key("data-transfer-endpoints-step")
-            .w_full()
-            .gap(16.0);
+        let mut step = col().key("data-transfer-endpoints-step").w_full().gap(16.0);
         step = step.child(self.profile_row(vm, k, layer));
         step = step.child(self.destination_row(vm, k));
         if vm.destination_mode == TransferDestinationMode::Database {
@@ -960,11 +979,10 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         // / `-structure` / `-both`) are the group's items; the kit radio
         // item carries no per-item key, so the group's key is the one the
         // tree observes (a documented deviation).
-        let mut group = RadioGroup::new("data-transfer-mode").label(t("transfer.setup.modeSection").to_owned());
+        let mut group =
+            RadioGroup::new("data-transfer-mode").label(t("transfer.setup.modeSection").to_owned());
         for (mode, _key, label, hint) in modes {
-            group = group.item(
-                RadioItem::new(label, vm.mode == mode).description(hint),
-            );
+            group = group.item(RadioItem::new(label, vm.mode == mode).description(hint));
         }
         group.build(k)
     }
@@ -982,13 +1000,17 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         step = step.child(self.mode_cards(vm, k));
         // React 1433-1450: the collation checkbox (structure mode or the
         // drop-create write mode).
-        let show_collation = vm.mode != TransferMode::Data || vm.write_mode == WriteMode::DropCreateInsert;
+        let show_collation =
+            vm.mode != TransferMode::Data || vm.write_mode == WriteMode::DropCreateInsert;
         if show_collation {
             step = step.child(
-                Checkbox::new("data-transfer-use-target-default-collation", vm.use_target_default_collation)
-                    .label(t("transfer.mapping.targetDefaultCollation"))
-                    .description(t("transfer.mapping.targetDefaultCollationHint"))
-                    .build(k),
+                Checkbox::new(
+                    "data-transfer-use-target-default-collation",
+                    vm.use_target_default_collation,
+                )
+                .label(t("transfer.mapping.targetDefaultCollation"))
+                .description(t("transfer.mapping.targetDefaultCollationHint"))
+                .build(k),
             );
         }
         // React 1451-1464: the write mode select.
@@ -1008,14 +1030,17 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         // React 1465-1474: the destructive confirm.
         if vm.write_mode != crate::views::WriteMode::Insert {
             step = step.child(
-                Checkbox::new("data-transfer-destructive-confirm", vm.confirmed_destructive)
-                    .label(t("transfer.destructiveConfirm"))
-                    .build(k),
+                Checkbox::new(
+                    "data-transfer-destructive-confirm",
+                    vm.confirmed_destructive,
+                )
+                .label(t("transfer.destructiveConfirm"))
+                .build(k),
             );
         }
         // React 1475-1493: the batch size + the error banner.
-        let mut batch = TextField::new("data-transfer-batch-size", &self.edits.batch_size)
-            .height(28.0);
+        let mut batch =
+            TextField::new("data-transfer-batch-size", &self.edits.batch_size).height(28.0);
         if let Some(edit) = &self.on_batch_size_edit {
             let edit = edit.clone();
             batch = batch.on_edit(move |s: &mut S| edit(s));
@@ -1127,7 +1152,10 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                     .gap(8.0)
                     .px(12.0)
                     .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
-                    .child(Checkbox::new(format!("data-transfer-table-check-{source}"), enabled).build(k))
+                    .child(
+                        Checkbox::new(format!("data-transfer-table-check-{source}"), enabled)
+                            .build(k),
+                    )
                     .child(
                         text(source.clone())
                             .key(format!("data-transfer-table-name-{source}"))
@@ -1156,10 +1184,7 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
     // -- the mapping step (React 1557-1567) ----------------------------------
 
     fn mapping_step(&self, vm: &DataTransferWindowVm, k: &Kit) -> El {
-        let mut step = col()
-            .key("data-transfer-mapping-step")
-            .w_full()
-            .gap(8.0);
+        let mut step = col().key("data-transfer-mapping-step").w_full().gap(8.0);
         // The T267 seam: the mapping editor's table shell is that task's
         // (this segment's); the window only renders the gate notice and
         // the seam row. React 1557-1566.
@@ -1223,7 +1248,10 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         }
         let Some(preview) = &vm.preview else {
             // React 1575-1605: the error card.
-            let retry = self.on_retry_preview.clone().unwrap_or_else(no_op_unit::<S>);
+            let retry = self
+                .on_retry_preview
+                .clone()
+                .unwrap_or_else(no_op_unit::<S>);
             let back = self.on_back.clone().unwrap_or_else(no_op_unit::<S>);
             let message = if vm.preview_error.is_empty() {
                 t("transfer.preview.failedHint").to_owned()
@@ -1246,7 +1274,8 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                         .color(k.c.text_base),
                 )
                 .child(
-                    CopyableError::new("data-transfer-preview-error-message", &message).build::<S>(k),
+                    CopyableError::new("data-transfer-preview-error-message", &message)
+                        .build::<S>(k),
                 )
                 .child(
                     row()
@@ -1271,10 +1300,7 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                 );
         };
         // React 1613-1719: the preview body.
-        let mut body = col()
-            .key("data-transfer-preview")
-            .w_full()
-            .gap(12.0);
+        let mut body = col().key("data-transfer-preview").w_full().gap(12.0);
         if vm.executing {
             // React 1615-1623: the executing overlay strip.
             body = body.child(
@@ -1337,7 +1363,9 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                             .child(
                                 text(format!(
                                     "{} → {} ({})",
-                                    plan.source_table, plan.target_table, plan.write_mode.as_str()
+                                    plan.source_table,
+                                    plan.target_table,
+                                    plan.write_mode.as_str()
                                 ))
                                 .font(k.ty.small)
                                 .color(k.c.text_base),
@@ -1393,7 +1421,10 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             DdlKind::DropTable => Some(t("transfer.ddlKind.dropTable")),
         };
         let head = if let Some(kind_label) = kind_label {
-            format!("{} → {} ({})", item.source_table, item.target_table, kind_label)
+            format!(
+                "{} → {} ({})",
+                item.source_table, item.target_table, kind_label
+            )
         } else {
             format!("{} → {}", item.source_table, item.target_table)
         };
@@ -1410,13 +1441,17 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         } else {
             table_override.unwrap_or_else(|| item.ddl.clone())
         };
-        let copy = self.on_copy_ddl.clone().unwrap_or_else(|| {
-            Rc::new(|_: &mut S, _: String| {})
-        });
+        let copy = self
+            .on_copy_ddl
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_: &mut S, _: String| {}));
         let ddl_for_copy = ddl_value.clone();
         let kind_key = kind.as_key();
         let mut card = col()
-            .key(format!("data-transfer-ddl-card-{}-{kind_key}-{index}", item.source_table))
+            .key(format!(
+                "data-transfer-ddl-card-{}-{kind_key}-{index}",
+                item.source_table
+            ))
             .w_full()
             .radius(8.0)
             .border(1.0, k.c.border_base)
@@ -1481,13 +1516,19 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
                     .center()
                     .child(
                         text(t("transfer.ddlOverrideHint").to_owned())
-                            .key(format!("data-transfer-ddl-override-hint-{}", item.source_table))
+                            .key(format!(
+                                "data-transfer-ddl-override-hint-{}",
+                                item.source_table
+                            ))
                             .font(k.ty.text_xsmall)
                             .color(k.c.text_faint),
                     )
                     .child(
                         text("T219".to_owned())
-                            .key(format!("data-transfer-ddl-editor-seam-{}", item.source_table))
+                            .key(format!(
+                                "data-transfer-ddl-editor-seam-{}",
+                                item.source_table
+                            ))
                             .font(k.ty.text_xsmall)
                             .color(k.c.text_faint),
                     ),
@@ -1498,30 +1539,12 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
 
     // -- the result step (React 1722-1728) -----------------------------------
 
-    fn result_step(&self, vm: &DataTransferWindowVm, k: &Kit) -> El {
-        // The T246 seam: the result panel is that task's. The window
-        // renders the seam row while the run machine's slots stay
-        // readable through the Vm.
-        let settled = vm.job_run.apply_view.is_some();
-        row()
-            .key("data-transfer-result-seam")
-            .w_full()
-            .h(if settled { 96.0 } else { 0.0 })
-            .center_y()
-            .px(12.0)
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
-            .child(
-                text(t("migration.verdict.rereview").to_owned())
-                    .font(k.ty.small)
-                    .color(k.c.text_faint)
-                    .grow(1.0),
-            )
-            .child(
-                text("T246".to_owned())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
-            )
+    fn result_step(&self, vm: &DataTransferWindowVm, _k: &Kit) -> El {
+        let on_re_review = self.on_re_review.clone().unwrap_or_else(no_op_unit::<S>);
+        TransferJobResultPanel::<S>::new(&vm.job_run)
+            .on_re_review(move |state| on_re_review(state))
+            .test_id_prefix("data-transfer-job")
+            .build(self.dark)
     }
 
     // -- the footer (React 1759-1859) -----------------------------------------
@@ -1662,15 +1685,16 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
         if !vm.error_open {
             return;
         }
-        let dismiss = self.on_dismiss_error.clone().unwrap_or_else(no_op_unit::<S>);
+        let dismiss = self
+            .on_dismiss_error
+            .clone()
+            .unwrap_or_else(no_op_unit::<S>);
         let dismiss_close = dismiss.clone();
         Dialog::new("data-transfer-error-dialog", t("transfer.error").to_owned())
             .open(true)
             .fit()
             .width(480.0)
-            .child(
-                CopyableError::new("data-transfer-error", &vm.error_msg).build::<S>(k),
-            )
+            .child(CopyableError::new("data-transfer-error", &vm.error_msg).build::<S>(k))
             .footer(
                 Button::new(t("common.ok"))
                     .variant(ButtonVariant::Submit)
@@ -1695,38 +1719,41 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             .clone()
             .unwrap_or_else(no_op_unit::<S>);
         let dismiss_close = dismiss.clone();
-        Dialog::new("data-transfer-limitations-dialog", t("transfer.limitations.title").to_owned())
-                .open(true)
-                .fit()
-                .width(480.0)
+        Dialog::new(
+            "data-transfer-limitations-dialog",
+            t("transfer.limitations.title").to_owned(),
+        )
+        .open(true)
+        .fit()
+        .width(480.0)
+        .child(
+            row()
+                .key("data-transfer-limitations")
+                .w_full()
+                .py(16.0)
+                .center_y()
                 .child(
-                    row()
-                        .key("data-transfer-limitations")
-                        .w_full()
-                        .py(16.0)
-                        .center_y()
-                        .child(
-                            text(t("transfer.limitations.dontShowAgain").to_owned())
-                                .font(k.ty.small)
-                                .color(k.c.text_base)
-                                .grow(1.0),
-                        )
-                        .child(
-                            text("LimitationsDialog".to_owned())
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_faint),
-                        ),
+                    text(t("transfer.limitations.dontShowAgain").to_owned())
+                        .font(k.ty.small)
+                        .color(k.c.text_base)
+                        .grow(1.0),
                 )
-                .footer(
-                    Button::new(t("common.ok"))
-                        .variant(ButtonVariant::Submit)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut S| dismiss(s))
-                        .build(k)
-                        .key("data-transfer-limitations-ok"),
-                )
-                .on_close(move |s: &mut S| dismiss_close(s))
-                .build(k, layer);
+                .child(
+                    text("LimitationsDialog".to_owned())
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_faint),
+                ),
+        )
+        .footer(
+            Button::new(t("common.ok"))
+                .variant(ButtonVariant::Submit)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut S| dismiss(s))
+                .build(k)
+                .key("data-transfer-limitations-ok"),
+        )
+        .on_close(move |s: &mut S| dismiss_close(s))
+        .build(k, layer);
     }
 
     /// The execute confirm seam (T225): React 1873-1879 mounts
@@ -1745,36 +1772,36 @@ impl<'a, S: 'static> DataTransferWindow<'a, S> {
             "data-transfer-execute-confirm",
             t("transfer.executeConfirm.title").to_owned(),
         )
-                .open(true)
-                .fit()
-                .width(480.0)
+        .open(true)
+        .fit()
+        .width(480.0)
+        .child(
+            row()
+                .key("data-transfer-execute-confirm-seam")
+                .w_full()
+                .py(16.0)
+                .center_y()
                 .child(
-                    row()
-                        .key("data-transfer-execute-confirm-seam")
-                        .w_full()
-                        .py(16.0)
-                        .center_y()
-                        .child(
-                            text(t("transfer.destructiveConfirm").to_owned())
-                                .font(k.ty.small)
-                                .color(k.c.text_base)
-                                .grow(1.0),
-                        )
-                        .child(
-                            text("T225".to_owned())
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_faint),
-                        ),
+                    text(t("transfer.destructiveConfirm").to_owned())
+                        .font(k.ty.small)
+                        .color(k.c.text_base)
+                        .grow(1.0),
                 )
-                .footer(
-                    Button::new(t("common.ok"))
-                        .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut S| dismiss(s))
-                        .build(k)
-                        .key("data-transfer-execute-confirm-ok"),
-                )
-                .on_close(move |s: &mut S| dismiss_close(s))
-                .build(k, layer);
+                .child(
+                    text("T225".to_owned())
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_faint),
+                ),
+        )
+        .footer(
+            Button::new(t("common.ok"))
+                .variant(ButtonVariant::Danger)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut S| dismiss(s))
+                .build(k)
+                .key("data-transfer-execute-confirm-ok"),
+        )
+        .on_close(move |s: &mut S| dismiss_close(s))
+        .build(k, layer);
     }
 }

@@ -21,6 +21,11 @@ describe('processListResult normalization', () => {
     expect(cols.find((c) => c.id === 'client')?.name).toBe('客户端');
   });
 
+  it('can omit generic data-type subtitles for the native-aligned process panel', () => {
+    const cols = commandResultColumns(undefined, undefined, false);
+    expect(cols.every((column) => column.type === undefined)).toBe(true);
+  });
+
   it('maps a `processes` record preserving the client value', () => {
     const result = commandResultRows({
       processes: [

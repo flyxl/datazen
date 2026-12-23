@@ -2,31 +2,32 @@
 //! host must supply exact per-cell storage and physical origin; stock has
 //! no such producer. The grid never changes a raw read or saved value.
 
-use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use std::num::NonZeroU64;
 
+#[cfg(test)]
+use datazen_ui_api::native_navigator_objects::Attachment;
 use datazen_ui_api::{
     native_table_time_display::{Delivery, Owner, TemporalDeclaration},
     NativeCellCopyKind, NativeTablePage, NativeTableRowCount,
 };
-#[cfg(test)]
-use datazen_ui_api::native_navigator_objects::Attachment;
 
-use crate::{
-    support::value_presentation::{
-        temporal_math::parse_zoned_timestamp,
-        timestamp_format::{
-            TimeZoneSpec, TimestampFormatOptions, TimestampOutputFormat, format_timestamp_output,
-        },
+use crate::support::value_presentation::{
+    temporal_math::parse_zoned_timestamp,
+    timestamp_format::{
+        format_timestamp_output, TimeZoneSpec, TimestampFormatOptions, TimestampOutputFormat,
     },
 };
 
 use super::DataGrid;
 #[cfg(test)]
-use {crate::AppState, super::{freeze, view::GridSlot}};
+use {
+    super::{freeze, view::GridSlot},
+    crate::AppState,
+};
 
 const MAX_ROWS: u32 = 500;
 const MAX_COLUMNS: u32 = 128;
@@ -61,7 +62,8 @@ impl TemporalTextIndex {
         }
         let mut cells = BTreeMap::new();
         for ((row, ordinal), evidence) in markers {
-            if row >= rows || ordinal >= cols
+            if row >= rows
+                || ordinal >= cols
                 || !known_id(&evidence.raw_name)
                 || !(20..=35).contains(&evidence.raw_text.len())
             {
@@ -70,7 +72,9 @@ impl TemporalTextIndex {
             // Identical duplicate data is still an ambiguous receipt. Never
             // take the first or last marker, even when decoders agree.
             match cells.entry((row, ordinal)) {
-                Entry::Vacant(slot) => { slot.insert(evidence); }
+                Entry::Vacant(slot) => {
+                    slot.insert(evidence);
+                }
                 Entry::Occupied(_) => return None,
             }
         }
@@ -110,7 +114,10 @@ struct CommittedPreference {
 #[cfg(test)]
 impl Default for CommittedPreference {
     fn default() -> Self {
-        Self { revision: Some(0), state: PreferenceState::Off }
+        Self {
+            revision: Some(0),
+            state: PreferenceState::Off,
+        }
     }
 }
 
@@ -167,7 +174,8 @@ pub(super) fn current_receipt<'a>(
     let owner = freeze::Owner::current(state)?;
     if proof.preference_epoch != enabled_epoch
         || proof.tab != owner.tab
-        || state.table_page_size_control_owner() != Some((owner.tab, owner.session, state.read_generation))
+        || state.table_page_size_control_owner()
+            != Some((owner.tab, owner.session, state.read_generation))
         || proof.read_generation != state.read_generation
         || proof.raw_table != owner.table
         || proof.attachment.generation != owner.session
@@ -185,15 +193,28 @@ pub(super) fn current_receipt<'a>(
     {
         return None;
     }
-    let db = state.desktop_catalog.as_ref()?.databases.iter().find(|db| {
-        db.schemas.iter().any(|schema| schema.tables.iter().any(|table| table == owner.table))
-    })?;
+    let db = state
+        .desktop_catalog
+        .as_ref()?
+        .databases
+        .iter()
+        .find(|db| {
+            db.schemas
+                .iter()
+                .any(|schema| schema.tables.iter().any(|table| table == owner.table))
+        })?;
     (db.name == proof.catalog_database).then_some(proof)
 }
 
 #[cfg(test)]
 impl QualifiedReceipt {
-    pub(super) fn utc_label(&self, grid: &DataGrid, row: u32, raw_col: u32, raw_label: &str) -> Option<String> {
+    pub(super) fn utc_label(
+        &self,
+        grid: &DataGrid,
+        row: u32,
+        raw_col: u32,
+        raw_label: &str,
+    ) -> Option<String> {
         let evidence = self.temporal_text.0.get(&(row, raw_col))?;
         let source = grid.temporal_paint_source_text(row, raw_col)?;
         if grid.column_name(raw_col) != Some(evidence.raw_name.as_str())
@@ -216,14 +237,20 @@ impl AcceptedPaint {
     pub(crate) fn validate(page: &NativeTablePage, proof: &Delivery) -> Option<Self> {
         let rows = u32::try_from(page.page.rows.len()).ok()?;
         let cols = u32::try_from(page.page.columns.len()).ok()?;
-        if rows > MAX_ROWS || cols == 0 || cols > MAX_COLUMNS
+        if rows > MAX_ROWS
+            || cols == 0
+            || cols > MAX_COLUMNS
             || proof.cells.len() > rows as usize * cols as usize
             || page.cell_copy_kinds.len() != rows as usize
             || page.column_types.len() != cols as usize
-            || (rows == 0 && (page.row_count != NativeTableRowCount::Exact(0)
-                || page.page.total_rows != 0))
-            || page.page.rows.iter().zip(&page.cell_copy_kinds).any(|(raw, kinds)|
-                raw.len() != cols as usize || kinds.len() != cols as usize)
+            || (rows == 0
+                && (page.row_count != NativeTableRowCount::Exact(0) || page.page.total_rows != 0))
+            || page
+                .page
+                .rows
+                .iter()
+                .zip(&page.cell_copy_kinds)
+                .any(|(raw, kinds)| raw.len() != cols as usize || kinds.len() != cols as usize)
         {
             return None;
         }
@@ -234,10 +261,14 @@ impl AcceptedPaint {
         for evidence in &proof.cells {
             let row = evidence.row as usize;
             let ordinal = evidence.ordinal as usize;
-            if !known_id(&evidence.raw_name) || evidence.raw_text.len() > MAX_MARKER_TEXT_BYTES
+            if !known_id(&evidence.raw_name)
+                || evidence.raw_text.len() > MAX_MARKER_TEXT_BYTES
                 || page.page.columns.get(ordinal)?.as_str() != evidence.raw_name
                 || !agrees_with(evidence.declaration, page.column_types.get(ordinal)?)
-                || !matches!(page.cell_copy_kinds.get(row)?.get(ordinal)?, NativeCellCopyKind::Text)
+                || !matches!(
+                    page.cell_copy_kinds.get(row)?.get(ordinal)?,
+                    NativeCellCopyKind::Text
+                )
                 || page.page.rows.get(row)?.get(ordinal)? != &evidence.raw_text
                 || !seen.insert((evidence.row, evidence.ordinal))
             {
@@ -247,22 +278,42 @@ impl AcceptedPaint {
         // Authentic but unprojectable values stay raw. An authenticated
         // offer may also have no paintable cells; the exact worker ACK still
         // governs publication of its raw page.
-        let temporal_text = TemporalTextIndex(proof.cells.iter()
-            .filter(|e| strict_utc_iso(&e.raw_text).is_some())
-            .map(|e| {
-                ((e.row, e.ordinal), TemporalTextEvidence {
-                    raw_name: e.raw_name.clone(), declaration: e.declaration, raw_text: e.raw_text.clone(),
+        let temporal_text = TemporalTextIndex(
+            proof
+                .cells
+                .iter()
+                .filter(|e| strict_utc_iso(&e.raw_text).is_some())
+                .map(|e| {
+                    (
+                        (e.row, e.ordinal),
+                        TemporalTextEvidence {
+                            raw_name: e.raw_name.clone(),
+                            declaration: e.declaration,
+                            raw_text: e.raw_text.clone(),
+                        },
+                    )
                 })
-            }).collect());
-        Some(Self { owner: proof.owner.clone(), temporal_text })
+                .collect(),
+        );
+        Some(Self {
+            owner: proof.owner.clone(),
+            temporal_text,
+        })
     }
 
-    pub(super) fn utc_label(&self, grid: &DataGrid, row: u32, raw_col: u32, raw_label: &str) -> Option<String> {
+    pub(super) fn utc_label(
+        &self,
+        grid: &DataGrid,
+        row: u32,
+        raw_col: u32,
+        raw_label: &str,
+    ) -> Option<String> {
         let evidence = self.temporal_text.0.get(&(row, raw_col))?;
         let source = grid.temporal_paint_source_text(row, raw_col)?;
         if grid.column_name(raw_col) != Some(evidence.raw_name.as_str())
             || !agrees_with(evidence.declaration, grid.column_type(raw_col)?)
-            || source != evidence.raw_text || source != raw_label
+            || source != evidence.raw_text
+            || source != raw_label
         {
             return None;
         }
@@ -308,7 +359,8 @@ fn strict_utc_iso(source: &str) -> Option<String> {
             display_time_zone: &TimeZoneSpec::Utc,
             locale: "en-US",
         },
-    ).ok()?;
+    )
+    .ok()?;
     // Do not turn a strict input at the year boundary into a signed
     // extended-year label outside the same admitted ISO shape.
     (iso.as_bytes().get(4) == Some(&b'-')).then_some(iso)
@@ -335,7 +387,12 @@ mod tests {
             Ok(vec![])
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             panic!("fixture uses an ordinary queued read only")
         }
@@ -343,7 +400,10 @@ mod tests {
             panic!("paint must not write")
         }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(matches!(job, AdapterJob::ReadTable { .. }), "fixture only expects reads");
+            assert!(
+                matches!(job, AdapterJob::ReadTable { .. }),
+                "fixture only expects reads"
+            );
             true
         }
         fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
@@ -365,13 +425,21 @@ mod tests {
                 page: 0,
                 page_size,
                 total_rows: 3,
-                sort: Some(ColumnSort { column: "instant".into(), descending: true }),
+                sort: Some(ColumnSort {
+                    column: "instant".into(),
+                    descending: true,
+                }),
                 filter: None,
                 primary_key: vec!["id".into()],
                 read_only: None,
             },
             row_count: NativeTableRowCount::Exact(3),
-            column_types: vec!["INTEGER".into(), "timestamp".into(), "TEXT".into(), "DATE".into()],
+            column_types: vec![
+                "INTEGER".into(),
+                "timestamp".into(),
+                "TEXT".into(),
+                "DATE".into(),
+            ],
             bounded_offset: false,
             applied_plan: None,
             // Even a TIMESTAMP declaration does not prove the raw storage
@@ -410,13 +478,22 @@ mod tests {
             server_status: false,
             process_list: false,
             terminate_process: false,
+            privileges: false,
+            grant_options: Vec::new(),
+            revoke_table_privilege: false,
+            drop_privilege_role: false,
+            document_reads: false,
+            document_writes: false,
         };
         state.desktop = Box::new(OrdinaryAdapter(attachment.clone()));
         state.active = Section::Workspace;
         state.table_view = TableView::Data;
         state.desktop_connection = Some("fixture".into());
         state.desktop_connections = Some(vec![ConnectionProfile {
-            id: "fixture".into(), name: "Fixture".into(), engine: "sqlite".into(), host: None,
+            id: "fixture".into(),
+            name: "Fixture".into(),
+            engine: "sqlite".into(),
+            host: None,
         }]);
         state.navigator_value_search_session_generation = Some(18);
         state.desktop_catalog = Some(Catalog {
@@ -429,14 +506,20 @@ mod tests {
                 }],
             }],
         });
-        let tab = state.tabs.open(TabKind::Table, "events").expect("ordinary tab");
+        let tab = state
+            .tabs
+            .open(TabKind::Table, "events")
+            .expect("ordinary tab");
         let mut committed = CommittedPreference::default();
         committed.transition(PreferenceState::CanonicalNativeIsoEnabled);
         let preference_epoch = committed.enabled_epoch().unwrap();
         assert!(state.show_table("events"));
         let generation = state.read_generation;
         let page = page(state.effective_table_page_size("events"));
-        state.deliver_host_job(AdapterDelivery::NativeTablePage { generation, page: Ok(page) });
+        state.deliver_host_job(AdapterDelivery::NativeTablePage {
+            generation,
+            page: Ok(page),
+        });
         state.grid.temporal_paint_fixture = Some(Fixture {
             committed_preference: committed,
             receipt: Some(QualifiedReceipt {
@@ -448,19 +531,30 @@ mod tests {
                 physical_database: "main".into(),
                 physical_namespace: None,
                 raw_table: "events".into(),
-                temporal_text: TemporalTextIndex::from_markers(state.grid.rows, state.grid.cols, [
-                    ((0, 1), instant_text()),
-                    ((1, 1), instant_text()), // Generic page's real storage gate still rejects Scalar.
-                ]).expect("unique in-bounds per-cell evidence"),
+                temporal_text: TemporalTextIndex::from_markers(
+                    state.grid.rows,
+                    state.grid.cols,
+                    [
+                        ((0, 1), instant_text()),
+                        ((1, 1), instant_text()), // Generic page's real storage gate still rejects Scalar.
+                    ],
+                )
+                .expect("unique in-bounds per-cell evidence"),
             }),
         });
         state
     }
 
     fn render_fixture(state: AppState) -> Runtime<AppState> {
-        let mut rt = Runtime::new(state, crate::view, (1440.0, 900.0), Env {
-            system_dark: false, scale: 1.0,
-        });
+        let mut rt = Runtime::new(
+            state,
+            crate::view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(0.0);
@@ -469,32 +563,57 @@ mod tests {
 
     fn assert_cell(rt: &Runtime<AppState>, key: &str, label: &str, help: Option<&str>) {
         let elements = rt.elements();
-        let cell = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        let cell = elements
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("missing mounted cell {key}"));
         assert_eq!(cell.help.as_deref(), help);
-        assert!(elements.iter().any(|e| !e.exiting && e.path.starts_with(&format!("{}/", cell.path))
-            && e.text.as_deref() == Some(label)), "{key} should paint {label}");
+        assert!(
+            elements.iter().any(|e| !e.exiting
+                && e.path.starts_with(&format!("{}/", cell.path))
+                && e.text.as_deref() == Some(label)),
+            "{key} should paint {label}"
+        );
     }
 
     #[test]
     fn strict_native_utc_iso_keeps_full_fraction_and_sign_aware_day_boundaries() {
         for (raw, expected) in [
             (RAW, UTC),
-            ("2026-12-05T01:02:03.000000001+05:30", "2026-12-04T19:32:03.000000001Z"),
+            (
+                "2026-12-05T01:02:03.000000001+05:30",
+                "2026-12-04T19:32:03.000000001Z",
+            ),
             ("2024-02-29T12:00:00+00:00", "2024-02-29T12:00:00Z"),
-            ("1969-12-31T23:59:59.123400000Z", "1969-12-31T23:59:59.123400000Z"),
+            (
+                "1969-12-31T23:59:59.123400000Z",
+                "1969-12-31T23:59:59.123400000Z",
+            ),
         ] {
             assert_eq!(strict_utc_iso(raw).as_deref(), Some(expected), "{raw}");
         }
         for raw in [
-            "", "2030-01-01", "2030-01-01T02:03:04", "2030-01-01T02:03Z",
-            "2030-01-01 02:03:04Z", "2030-01-01t02:03:04z", "2030-01-01T02:03:04-00:00",
-            "2030-01-01T02:03:04+0000", "2030-01-01T02:03:04+02",
-            "2030-01-01T02:03:04+24:00", "2030-01-01T02:03:04+05:60",
-            "2030-01-01T02:03:04.1234567890Z", "2030-01-01T02:03:04.Z",
-            "2030-02-29T02:03:04Z", "2032-01-01T02:03:60Z", "2030-01-01T24:00:00Z",
-            "02030-01-01T02:03:04Z", "2030-01-01T02:03:04Z ", "2030-01-01T02:03:04Z\0",
-            "0000-01-01T00:00:00+00:01", "9999-12-31T23:59:59-00:01",
+            "",
+            "2030-01-01",
+            "2030-01-01T02:03:04",
+            "2030-01-01T02:03Z",
+            "2030-01-01 02:03:04Z",
+            "2030-01-01t02:03:04z",
+            "2030-01-01T02:03:04-00:00",
+            "2030-01-01T02:03:04+0000",
+            "2030-01-01T02:03:04+02",
+            "2030-01-01T02:03:04+24:00",
+            "2030-01-01T02:03:04+05:60",
+            "2030-01-01T02:03:04.1234567890Z",
+            "2030-01-01T02:03:04.Z",
+            "2030-02-29T02:03:04Z",
+            "2032-01-01T02:03:60Z",
+            "2030-01-01T24:00:00Z",
+            "02030-01-01T02:03:04Z",
+            "2030-01-01T02:03:04Z ",
+            "2030-01-01T02:03:04Z\0",
+            "0000-01-01T00:00:00+00:01",
+            "9999-12-31T23:59:59-00:01",
         ] {
             assert_eq!(strict_utc_iso(raw), None, "{raw:?}");
         }
@@ -520,8 +639,14 @@ mod tests {
         rt.invalidate();
         rt.frame(0.0);
         assert!(rt.find("grid-editor").is_some());
-        assert_eq!(rt.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some("cell-0-1"))
-            .expect("active editor cell").help, None);
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("cell-0-1"))
+                .expect("active editor cell")
+                .help,
+            None
+        );
 
         // Once staged, even a lexically eligible replacement remains the
         // original edit text and never masquerades as fresh host data.
@@ -533,26 +658,48 @@ mod tests {
         rt.settle_all();
         rt.frame(0.0);
         assert_cell(&rt, "cell-0-1", DRAFT, None);
-        let batch = rt.state.grid.commit_batch().expect("the original edit is intact");
-        assert_eq!(batch.rows[0].changes[0], ("instant".into(), RAW.into(), DRAFT.into()));
+        let batch = rt
+            .state
+            .grid
+            .commit_batch()
+            .expect("the original edit is intact");
+        assert_eq!(
+            batch.rows[0].changes[0],
+            ("instant".into(), Some(RAW.into()), Some(DRAFT.into()))
+        );
     }
 
     #[test]
     fn native_sqlite_time_display_uses_the_raw_ordinal_after_column_projection() {
         let mut state = fixture();
-        let proof = state.grid.temporal_paint_fixture.as_mut().unwrap().receipt.as_mut().unwrap();
+        let proof = state
+            .grid
+            .temporal_paint_fixture
+            .as_mut()
+            .unwrap()
+            .receipt
+            .as_mut()
+            .unwrap();
         // These deliberately invalid side entries simulate a broken future
         // decoder. Exact type/name still protect the underlying columns.
-        proof.temporal_text.0.insert((0, 2), TemporalTextEvidence {
-            raw_name: "note".into(),
-            ..instant_text()
-        });
-        proof.temporal_text.0.insert((0, 3), TemporalTextEvidence {
-            raw_name: "date".into(),
-            declaration: TemporalDeclaration::DateTime,
-            ..instant_text()
-        });
-        state.grid.set_displayed_columns(Some(&["instant".into(), "note".into(), "date".into()]));
+        proof.temporal_text.0.insert(
+            (0, 2),
+            TemporalTextEvidence {
+                raw_name: "note".into(),
+                ..instant_text()
+            },
+        );
+        proof.temporal_text.0.insert(
+            (0, 3),
+            TemporalTextEvidence {
+                raw_name: "date".into(),
+                declaration: TemporalDeclaration::DateTime,
+                ..instant_text()
+            },
+        );
+        state
+            .grid
+            .set_displayed_columns(Some(&["instant".into(), "note".into(), "date".into()]));
         let rt = render_fixture(state);
         assert!(rt.find("cell-0-0").is_none());
         assert_cell(&rt, "cell-0-1", UTC, Some(&format!("UTC: {UTC}")));
@@ -562,15 +709,28 @@ mod tests {
 
     #[test]
     fn proof_index_and_preference_epoch_never_guess_duplicates_or_recycle() {
-        assert!(TemporalTextIndex::from_markers(3, 4, [
-            ((0, 1), instant_text()), ((0, 1), instant_text()),
-        ]).is_none(), "even byte-identical duplicate marker poisons the receipt");
-        assert!(TemporalTextIndex::from_markers(3, 4, [
-            ((0, 1), instant_text()), ((3, 1), instant_text()),
-        ]).is_none(), "out-of-bounds row does not alias another cell");
-        assert!(TemporalTextIndex::from_markers(3, 4, [
-            ((0, 4), instant_text()),
-        ]).is_none(), "out-of-bounds ordinal does not alias another cell");
+        assert!(
+            TemporalTextIndex::from_markers(
+                3,
+                4,
+                [((0, 1), instant_text()), ((0, 1), instant_text()),]
+            )
+            .is_none(),
+            "even byte-identical duplicate marker poisons the receipt"
+        );
+        assert!(
+            TemporalTextIndex::from_markers(
+                3,
+                4,
+                [((0, 1), instant_text()), ((3, 1), instant_text()),]
+            )
+            .is_none(),
+            "out-of-bounds row does not alias another cell"
+        );
+        assert!(
+            TemporalTextIndex::from_markers(3, 4, [((0, 4), instant_text()),]).is_none(),
+            "out-of-bounds ordinal does not alias another cell"
+        );
 
         let mut pref = CommittedPreference::default();
         assert!(pref.enabled_epoch().is_none());
@@ -585,7 +745,10 @@ mod tests {
         pref.revision = Some(u64::MAX);
         pref.transition(PreferenceState::Off);
         pref.transition(PreferenceState::CanonicalNativeIsoEnabled);
-        assert!(pref.enabled_epoch().is_none(), "exhausted epoch can never be reused");
+        assert!(
+            pref.enabled_epoch().is_none(),
+            "exhausted epoch can never be reused"
+        );
     }
 
     #[test]
@@ -602,10 +765,15 @@ mod tests {
             // Same final committed configuration but a different opt-in
             // epoch while the genuine ordinary read remains in flight.
             staged.committed_preference.transition(disabled);
-            staged.committed_preference.transition(PreferenceState::CanonicalNativeIsoEnabled);
+            staged
+                .committed_preference
+                .transition(PreferenceState::CanonicalNativeIsoEnabled);
             assert_ne!(staged.committed_preference.enabled_epoch(), before);
             let delivery = page(state.effective_table_page_size("events"));
-            state.deliver_host_job(AdapterDelivery::NativeTablePage { generation, page: Ok(delivery) });
+            state.deliver_host_job(AdapterDelivery::NativeTablePage {
+                generation,
+                page: Ok(delivery),
+            });
             state.grid.temporal_paint_fixture = Some(staged);
             let rt = render_fixture(state);
             assert_cell(&rt, "cell-0-1", RAW, None);
@@ -623,7 +791,10 @@ mod tests {
         assert!(state.show_table("events"));
         let generation = state.read_generation;
         let delivery = page(state.effective_table_page_size("events"));
-        state.deliver_host_job(AdapterDelivery::NativeTablePage { generation, page: Ok(delivery) });
+        state.deliver_host_job(AdapterDelivery::NativeTablePage {
+            generation,
+            page: Ok(delivery),
+        });
         // Even if a decoder reports the newest generation for the same
         // table, the old tab's proof cannot be applied to the new tab.
         staged.receipt.as_mut().unwrap().read_generation = generation;
@@ -632,8 +803,13 @@ mod tests {
         assert_cell(&rt, "cell-0-1", RAW, None);
     }
 
-    use datazen_ui_api::native_table_time_display::{Ack, Candidate, CellEvidence, Context, PreferenceEpoch, Ticket};
-    use std::{cell::{Cell, RefCell}, rc::Rc};
+    use datazen_ui_api::native_table_time_display::{
+        Ack, Candidate, CellEvidence, Context, PreferenceEpoch, Ticket,
+    };
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     #[derive(Clone)]
     enum BridgeCall {
@@ -656,7 +832,12 @@ mod tests {
             Ok(vec![])
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             panic!("only queued reads are expected")
         }
@@ -679,14 +860,18 @@ mod tests {
             Some(self.context.borrow().attachment.clone())
         }
         fn native_table_time_display_context(&self) -> Option<Context> {
-            self.context_ready.get().then(|| self.context.borrow().clone())
+            self.context_ready
+                .get()
+                .then(|| self.context.borrow().clone())
         }
         fn begin_native_table_time_display(&mut self, candidate: Candidate) -> bool {
             self.calls.borrow_mut().push(BridgeCall::Scoped(candidate));
             true
         }
         fn retire_native_table_time_display(&mut self, candidate: &Candidate) {
-            self.calls.borrow_mut().push(BridgeCall::Retire(candidate.clone()));
+            self.calls
+                .borrow_mut()
+                .push(BridgeCall::Retire(candidate.clone()));
         }
         fn accept_native_table_time_display(&mut self, ack: Ack) -> bool {
             if self.accept.get() {
@@ -728,22 +913,35 @@ mod tests {
         let accept = Rc::new(Cell::new(true));
         let context_ready = Rc::new(Cell::new(true));
         state.desktop = Box::new(BridgePort {
-            context: context.clone(), context_ready: context_ready.clone(),
-            calls: calls.clone(), accept: accept.clone(),
+            context: context.clone(),
+            context_ready: context_ready.clone(),
+            calls: calls.clone(),
+            accept: accept.clone(),
         });
         assert!(state.show_table("events"));
         assert!(!state.can_request_table_time_display());
         let generation = state.read_generation;
         let page = accepted_read_only_page(state.effective_table_page_size("events"));
-        state.deliver_host_job(AdapterDelivery::NativeTablePage { generation, page: Ok(page) });
+        state.deliver_host_job(AdapterDelivery::NativeTablePage {
+            generation,
+            page: Ok(page),
+        });
         let rt = render_fixture(state);
         assert_cell(&rt, "cell-0-1", RAW, None);
         assert!(matches!(calls.borrow().as_slice(), [BridgeCall::Stock]));
-        BridgeFixture { rt, context, context_ready, calls, accept }
+        BridgeFixture {
+            rt,
+            context,
+            context_ready,
+            calls,
+            accept,
+        }
     }
 
     fn click(rt: &mut Runtime<AppState>, key: &str) {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing control {key}"));
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("missing control {key}"));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.invalidate();
@@ -795,14 +993,27 @@ mod tests {
             } else {
                 NativeCellCopyKind::Null
             };
-            page.page.rows.push(vec![(row + 1).to_string(), stamp.unwrap_or_default().into(),
-                String::new(), String::new()]);
-            page.cell_copy_kinds.push(vec![NativeCellCopyKind::Scalar, kind,
-                NativeCellCopyKind::Text, NativeCellCopyKind::Text]);
+            page.page.rows.push(vec![
+                (row + 1).to_string(),
+                stamp.unwrap_or_default().into(),
+                String::new(),
+                String::new(),
+            ]);
+            page.cell_copy_kinds.push(vec![
+                NativeCellCopyKind::Scalar,
+                kind,
+                NativeCellCopyKind::Text,
+                NativeCellCopyKind::Text,
+            ]);
         }
-        (page, Delivery {
-            owner: candidate.owner.clone(), ticket: Ticket::new(nonzero(42)), cells,
-        })
+        (
+            page,
+            Delivery {
+                owner: candidate.owner.clone(),
+                ticket: Ticket::new(nonzero(42)),
+                cells,
+            },
+        )
     }
 
     fn scoped_delivery(candidate: &Candidate, invalid_marker: bool) -> AdapterDelivery {
@@ -815,19 +1026,28 @@ mod tests {
             declaration: TemporalDeclaration::Timestamp,
             raw_text: FRESH_RAW.into(),
         };
-        let cells = if invalid_marker { vec![marker.clone(), marker] } else { vec![marker] };
+        let cells = if invalid_marker {
+            vec![marker.clone(), marker]
+        } else {
+            vec![marker]
+        };
         AdapterDelivery::NativeTableTimeDisplay {
             generation: candidate.owner.read_generation,
             page: Ok(page),
             proof: Some(Delivery {
-                owner: candidate.owner.clone(), ticket: Ticket::new(nonzero(42)), cells,
+                owner: candidate.owner.clone(),
+                ticket: Ticket::new(nonzero(42)),
+                cells,
             }),
         }
     }
 
     fn scoped_commit(candidate: &Candidate, ticket: u64, committed: bool) -> AdapterDelivery {
         AdapterDelivery::NativeTableTimeDisplayCommitted {
-            ack: Ack { owner: candidate.owner.clone(), ticket: Ticket::new(nonzero(ticket)) },
+            ack: Ack {
+                owner: candidate.owner.clone(),
+                ticket: Ticket::new(nonzero(ticket)),
+            },
             committed,
         }
     }
@@ -861,18 +1081,40 @@ mod tests {
             page_size: 25,
         };
         let marker = CellEvidence {
-            row: 0, ordinal: 1, raw_name: "instant".into(),
-            declaration: TemporalDeclaration::Timestamp, raw_text: RAW.into(),
+            row: 0,
+            ordinal: 1,
+            raw_name: "instant".into(),
+            declaration: TemporalDeclaration::Timestamp,
+            raw_text: RAW.into(),
         };
-        let mut proof = Delivery { owner, ticket: Ticket::new(nonzero(42)), cells: vec![marker.clone()] };
+        let mut proof = Delivery {
+            owner,
+            ticket: Ticket::new(nonzero(42)),
+            cells: vec![marker.clone()],
+        };
         assert!(AcceptedPaint::validate(&raw, &proof).is_some());
         for cells in [
             vec![marker.clone(), marker.clone()],
-            vec![CellEvidence { row: 1, ..marker.clone() }],
-            vec![CellEvidence { ordinal: 4, ..marker.clone() }],
-            vec![CellEvidence { declaration: TemporalDeclaration::DateTime, ..marker.clone() }],
-            vec![CellEvidence { raw_name: "Instant".into(), ..marker.clone() }],
-            vec![CellEvidence { raw_text: UTC.into(), ..marker.clone() }],
+            vec![CellEvidence {
+                row: 1,
+                ..marker.clone()
+            }],
+            vec![CellEvidence {
+                ordinal: 4,
+                ..marker.clone()
+            }],
+            vec![CellEvidence {
+                declaration: TemporalDeclaration::DateTime,
+                ..marker.clone()
+            }],
+            vec![CellEvidence {
+                raw_name: "Instant".into(),
+                ..marker.clone()
+            }],
+            vec![CellEvidence {
+                raw_text: UTC.into(),
+                ..marker.clone()
+            }],
         ] {
             proof.cells = cells;
             assert!(AcceptedPaint::validate(&raw, &proof).is_none());
@@ -884,10 +1126,21 @@ mod tests {
         let BridgeFixture { mut rt, calls, .. } = bridge_fixture();
         click(&mut rt, "table-time-display-refresh");
         let candidate = last_candidate(&calls);
-        let (page, proof) = temporal_page(&candidate,
-            &[Some(FRESH_RAW), Some(NAIVE), Some(""), Some(NEAR_INVALID), None]);
+        let (page, proof) = temporal_page(
+            &candidate,
+            &[
+                Some(FRESH_RAW),
+                Some(NAIVE),
+                Some(""),
+                Some(NEAR_INVALID),
+                None,
+            ],
+        );
         let paint = AcceptedPaint::validate(&page, &proof).expect("all markers are authentic");
-        assert_eq!(paint.temporal_text.0.keys().copied().collect::<Vec<_>>(), [(0, 1)]);
+        assert_eq!(
+            paint.temporal_text.0.keys().copied().collect::<Vec<_>>(),
+            [(0, 1)]
+        );
         assert_eq!(paint.temporal_text.0[&(0, 1)].raw_text, FRESH_RAW);
 
         let naive = &proof.cells[1];
@@ -895,17 +1148,32 @@ mod tests {
         for extra in [
             naive.clone(),
             empty.clone(),
-            CellEvidence { row: 4, ..empty.clone() }, // NULL, not empty TEXT
-            CellEvidence { row: 5, ..empty.clone() }, // out of bounds
+            CellEvidence {
+                row: 4,
+                ..empty.clone()
+            }, // NULL, not empty TEXT
+            CellEvidence {
+                row: 5,
+                ..empty.clone()
+            }, // out of bounds
         ] {
             let mut forged = proof.clone();
             forged.cells.push(extra);
             assert!(AcceptedPaint::validate(&page, &forged).is_none());
         }
         for replacement in [
-            CellEvidence { raw_text: "2030-08-01T02:03:05".into(), ..naive.clone() },
-            CellEvidence { raw_name: "Instant".into(), ..naive.clone() },
-            CellEvidence { declaration: TemporalDeclaration::DateTime, ..naive.clone() },
+            CellEvidence {
+                raw_text: "2030-08-01T02:03:05".into(),
+                ..naive.clone()
+            },
+            CellEvidence {
+                raw_name: "Instant".into(),
+                ..naive.clone()
+            },
+            CellEvidence {
+                declaration: TemporalDeclaration::DateTime,
+                ..naive.clone()
+            },
         ] {
             let mut forged = proof.clone();
             forged.cells[1] = replacement;
@@ -917,10 +1185,18 @@ mod tests {
 
         let (null_only, proof) = temporal_page(&candidate, &[None]);
         assert!(proof.cells.is_empty());
-        assert!(AcceptedPaint::validate(&null_only, &proof).unwrap().temporal_text.0.is_empty());
+        assert!(AcceptedPaint::validate(&null_only, &proof)
+            .unwrap()
+            .temporal_text
+            .0
+            .is_empty());
         let (mut empty_page, proof) = temporal_page(&candidate, &[]);
         assert!(proof.cells.is_empty());
-        assert!(AcceptedPaint::validate(&empty_page, &proof).unwrap().temporal_text.0.is_empty());
+        assert!(AcceptedPaint::validate(&empty_page, &proof)
+            .unwrap()
+            .temporal_text
+            .0
+            .is_empty());
         empty_page.row_count = NativeTableRowCount::Exact(1);
         assert!(AcceptedPaint::validate(&empty_page, &proof).is_none());
     }
@@ -928,15 +1204,26 @@ mod tests {
     #[test]
     fn mixed_raw_and_empty_pages_replace_old_paint_only_after_exact_worker_commit() {
         let BridgeFixture { mut rt, calls, .. } = bridge_fixture();
-        let mixed = [Some(FRESH_RAW), Some(NAIVE), Some(""), Some(NEAR_INVALID), None];
+        let mixed = [
+            Some(FRESH_RAW),
+            Some(NAIVE),
+            Some(""),
+            Some(NEAR_INVALID),
+            None,
+        ];
         let raw_only = [Some(NAIVE), Some(""), Some(NEAR_INVALID), None];
         let prior_generation = rt.state.read_generation;
         click(&mut rt, "table-time-display-refresh");
         let unproven = last_candidate(&calls);
         let (empty_page, _) = temporal_page(&unproven, &[]);
-        apply_delivery(&mut rt, AdapterDelivery::NativeTableTimeDisplay {
-            generation: unproven.owner.read_generation, page: Ok(empty_page), proof: None,
-        });
+        apply_delivery(
+            &mut rt,
+            AdapterDelivery::NativeTableTimeDisplay {
+                generation: unproven.owner.read_generation,
+                page: Ok(empty_page),
+                proof: None,
+            },
+        );
         assert_eq!(rt.state.read_generation, prior_generation);
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
         assert!(matches!(calls.borrow().as_slice(),
@@ -952,9 +1239,14 @@ mod tests {
             click(&mut rt, "table-time-display-refresh");
             let candidate = last_candidate(&calls);
             let (page, proof) = temporal_page(&candidate, stamps);
-            apply_delivery(&mut rt, AdapterDelivery::NativeTableTimeDisplay {
-                generation: candidate.owner.read_generation, page: Ok(page), proof: Some(proof),
-            });
+            apply_delivery(
+                &mut rt,
+                AdapterDelivery::NativeTableTimeDisplay {
+                    generation: candidate.owner.read_generation,
+                    page: Ok(page),
+                    proof: Some(proof),
+                },
+            );
             assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(old_first));
             assert_eq!(rt.state.read_generation, prior_generation);
             assert!(matches!(calls.borrow().last(), Some(BridgeCall::Ack(ack))
@@ -966,7 +1258,12 @@ mod tests {
             assert!(rt.state.table_loading.is_none());
             match new_first {
                 Some(FRESH_RAW) => {
-                    assert_cell(&rt, "cell-0-1", FRESH_UTC, Some(&format!("UTC: {FRESH_UTC}")));
+                    assert_cell(
+                        &rt,
+                        "cell-0-1",
+                        FRESH_UTC,
+                        Some(&format!("UTC: {FRESH_UTC}")),
+                    );
                     assert_cell(&rt, "cell-1-1", NAIVE, None);
                     assert_cell(&rt, "cell-3-1", NEAR_INVALID, None);
                     assert_eq!(rt.state.grid.copy_source_cell(2, 1), Some(""));
@@ -981,12 +1278,26 @@ mod tests {
 
     #[test]
     fn native_sqlite_time_display_explicit_control_acks_once_and_ordinary_refresh_stays_raw() {
-        let BridgeFixture { mut rt, context, calls, .. } = bridge_fixture();
+        let BridgeFixture {
+            mut rt,
+            context,
+            calls,
+            ..
+        } = bridge_fixture();
         click(&mut rt, "table-data-refresh");
-        assert!(matches!(calls.borrow().as_slice(), [BridgeCall::Stock, BridgeCall::Stock]));
+        assert!(matches!(
+            calls.borrow().as_slice(),
+            [BridgeCall::Stock, BridgeCall::Stock]
+        ));
         let generation = rt.state.read_generation;
         let page = accepted_read_only_page(rt.state.effective_table_page_size("events"));
-        apply_delivery(&mut rt, AdapterDelivery::NativeTablePage { generation, page: Ok(page) });
+        apply_delivery(
+            &mut rt,
+            AdapterDelivery::NativeTablePage {
+                generation,
+                page: Ok(page),
+            },
+        );
         click(&mut rt, "table-time-display-refresh");
         let candidate = last_candidate(&calls);
         assert_eq!(candidate.prior_read_generation, generation);
@@ -994,9 +1305,10 @@ mod tests {
         assert_eq!(candidate.owner.physical_database, "main");
         assert!(candidate.owner.physical_namespace.is_none());
         assert_eq!(candidate.primary_key, "id");
-        assert!(matches!(calls.borrow().as_slice(), [
-            BridgeCall::Stock, BridgeCall::Stock, BridgeCall::Scoped(_)
-        ]));
+        assert!(matches!(
+            calls.borrow().as_slice(),
+            [BridgeCall::Stock, BridgeCall::Stock, BridgeCall::Scoped(_)]
+        ));
         assert_cell(&rt, "cell-0-1", RAW, None);
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         assert_cell(&rt, "cell-0-1", RAW, None);
@@ -1004,10 +1316,18 @@ mod tests {
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
         apply_delivery(&mut rt, scoped_commit(&candidate, 43, true));
         assert_cell(&rt, "cell-0-1", RAW, None);
-        assert_eq!(rt.state.table_loading, Some(candidate.owner.read_generation));
+        assert_eq!(
+            rt.state.table_loading,
+            Some(candidate.owner.read_generation)
+        );
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
-        assert_cell(&rt, "cell-0-1", FRESH_UTC, Some(&format!("UTC: {FRESH_UTC}")));
+        assert_cell(
+            &rt,
+            "cell-0-1",
+            FRESH_UTC,
+            Some(&format!("UTC: {FRESH_UTC}")),
+        );
         assert_eq!(rt.state.read_generation, candidate.owner.read_generation);
         assert_eq!(rt.state.grid.original(0, 1), FRESH_RAW);
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
@@ -1015,7 +1335,14 @@ mod tests {
             if ack.owner == candidate.owner && ack.ticket == Ticket::new(nonzero(42))));
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
-        assert_eq!(calls.borrow().iter().filter(|e| matches!(e, BridgeCall::Ack(_))).count(), 1);
+        assert_eq!(
+            calls
+                .borrow()
+                .iter()
+                .filter(|e| matches!(e, BridgeCall::Ack(_)))
+                .count(),
+            1
+        );
         context.borrow_mut().preference_epoch = PreferenceEpoch::new(nonzero(3));
         rt.invalidate();
         rt.frame(0.0);
@@ -1028,9 +1355,17 @@ mod tests {
     #[test]
     fn native_sqlite_time_display_bridge_refuses_stale_duplicate_and_unacknowledged_deliveries() {
         for (stale_epoch, duplicate_marker, ack_enqueue_failure) in [
-            (true, false, false), (false, true, false), (false, false, true),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
         ] {
-            let BridgeFixture { mut rt, context, calls, accept, .. } = bridge_fixture();
+            let BridgeFixture {
+                mut rt,
+                context,
+                calls,
+                accept,
+                ..
+            } = bridge_fixture();
             click(&mut rt, "table-time-display-refresh");
             let candidate = last_candidate(&calls);
             if stale_epoch {
@@ -1062,7 +1397,8 @@ mod tests {
         assert!(rt.state.table_loading.is_none());
         assert_eq!(rt.state.read_generation, stock_generation);
         assert!(rt.state.table_page_size_control_owner().is_some());
-        rt.state.request_table_time_display(old_control.0, &old_control.1);
+        rt.state
+            .request_table_time_display(old_control.0, &old_control.1);
         apply_delivery(&mut rt, scoped_delivery(&first, false));
         assert_cell(&rt, "cell-0-1", RAW, None);
         {
@@ -1084,7 +1420,12 @@ mod tests {
         assert_eq!(rt.state.table_loading, Some(second.owner.read_generation));
         apply_delivery(&mut rt, scoped_delivery(&second, false));
         apply_delivery(&mut rt, scoped_commit(&second, 42, true));
-        assert_cell(&rt, "cell-0-1", FRESH_UTC, Some(&format!("UTC: {FRESH_UTC}")));
+        assert_cell(
+            &rt,
+            "cell-0-1",
+            FRESH_UTC,
+            Some(&format!("UTC: {FRESH_UTC}")),
+        );
         assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
         assert!(matches!(calls.borrow().as_slice(),
             [BridgeCall::Stock, BridgeCall::Scoped(_), BridgeCall::Retire(_),
@@ -1095,8 +1436,18 @@ mod tests {
 
     #[test]
     fn native_sqlite_time_display_worker_refusal_timeout_or_route_race_preserves_raw_owner() {
-        for outcome in ["worker-refusal", "timeout", "late-after-route", "late-after-epoch"] {
-            let BridgeFixture { mut rt, context, calls, .. } = bridge_fixture();
+        for outcome in [
+            "worker-refusal",
+            "timeout",
+            "late-after-route",
+            "late-after-epoch",
+        ] {
+            let BridgeFixture {
+                mut rt,
+                context,
+                calls,
+                ..
+            } = bridge_fixture();
             let published = rt.state.read_generation;
             click(&mut rt, "table-time-display-refresh");
             let candidate = last_candidate(&calls);
@@ -1127,12 +1478,15 @@ mod tests {
             assert_eq!(rt.state.read_generation, published, "{outcome}");
             assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
             assert!(rt.state.table_loading.is_none());
-            assert_eq!(rt.state.table_page_size_control_owner().unwrap().2, published);
+            assert_eq!(
+                rt.state.table_page_size_control_owner().unwrap().2,
+                published
+            );
             assert_cell(&rt, "cell-0-1", RAW, None);
             {
                 let calls = calls.borrow();
-                let [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Ack(_),
-                    BridgeCall::Retire(retired), structure @ ..] = calls.as_slice()
+                let [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Ack(_), BridgeCall::Retire(retired), structure @ ..] =
+                    calls.as_slice()
                 else {
                     panic!("expected exact stock, scoped, ACK and retirement sequence: {outcome}");
                 };
@@ -1153,14 +1507,22 @@ mod tests {
     #[test]
     fn native_sqlite_time_display_transient_verification_waits_but_never_publishes_unverified() {
         for finish_verified in [true, false] {
-            let BridgeFixture { mut rt, context_ready, calls, .. } = bridge_fixture();
+            let BridgeFixture {
+                mut rt,
+                context_ready,
+                calls,
+                ..
+            } = bridge_fixture();
             let published = rt.state.read_generation;
             click(&mut rt, "table-time-display-refresh");
             let candidate = last_candidate(&calls);
             let mut tx = rune::Tx::default();
             context_ready.set(false);
             assert!(!rt.state.poll_table_time_display(0.0, &mut tx));
-            assert_eq!(rt.state.table_loading, Some(candidate.owner.read_generation));
+            assert_eq!(
+                rt.state.table_loading,
+                Some(candidate.owner.read_generation)
+            );
             context_ready.set(true);
             apply_delivery(&mut rt, scoped_delivery(&candidate, false));
             context_ready.set(false);
@@ -1170,9 +1532,18 @@ mod tests {
 
             context_ready.set(finish_verified);
             apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
-            assert_eq!(rt.state.read_generation,
-                if finish_verified { candidate.owner.read_generation } else { published });
-            assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(if finish_verified { FRESH_RAW } else { RAW }));
+            assert_eq!(
+                rt.state.read_generation,
+                if finish_verified {
+                    candidate.owner.read_generation
+                } else {
+                    published
+                }
+            );
+            assert_eq!(
+                rt.state.grid.copy_source_cell(0, 1),
+                Some(if finish_verified { FRESH_RAW } else { RAW })
+            );
             assert!(rt.state.table_loading.is_none());
         }
     }
@@ -1180,23 +1551,66 @@ mod tests {
     #[test]
     fn native_sqlite_time_display_stays_raw_off_pending_stale_and_mismatched() {
         fn proof(state: &mut AppState) -> &mut QualifiedReceipt {
-            state.grid.temporal_paint_fixture.as_mut().unwrap().receipt.as_mut().unwrap()
+            state
+                .grid
+                .temporal_paint_fixture
+                .as_mut()
+                .unwrap()
+                .receipt
+                .as_mut()
+                .unwrap()
         }
         let variants: [fn(&mut AppState); 14] = [
             |s| s.grid.temporal_paint_fixture = None,
-            |s| s.grid.temporal_paint_fixture.as_mut().unwrap().committed_preference.transition(PreferenceState::Off),
-            |s| { s.reload_table_page(); },
-            |s| { proof(s).read_generation += 1; },
-            |s| { proof(s).tab += 1; },
-            |s| { proof(s).attachment.attachment_token.push('x'); },
-            |s| { proof(s).catalog_database.push('x'); },
-            |s| { proof(s).physical_database = "temp".into(); },
-            |s| { proof(s).physical_namespace = Some(String::new()); },
-            |s| { proof(s).raw_table = "Events".into(); },
-            |s| { proof(s).temporal_text.0.get_mut(&(0, 1)).unwrap().raw_name = "Instant".into(); },
-            |s| { proof(s).temporal_text.0.get_mut(&(0, 1)).unwrap().declaration = TemporalDeclaration::DateTime; },
-            |s| { proof(s).temporal_text.0.get_mut(&(0, 1)).unwrap().raw_text = UTC.into(); },
-            |s| { proof(s).temporal_text.0.remove(&(0, 1)); },
+            |s| {
+                s.grid
+                    .temporal_paint_fixture
+                    .as_mut()
+                    .unwrap()
+                    .committed_preference
+                    .transition(PreferenceState::Off)
+            },
+            |s| {
+                s.reload_table_page();
+            },
+            |s| {
+                proof(s).read_generation += 1;
+            },
+            |s| {
+                proof(s).tab += 1;
+            },
+            |s| {
+                proof(s).attachment.attachment_token.push('x');
+            },
+            |s| {
+                proof(s).catalog_database.push('x');
+            },
+            |s| {
+                proof(s).physical_database = "temp".into();
+            },
+            |s| {
+                proof(s).physical_namespace = Some(String::new());
+            },
+            |s| {
+                proof(s).raw_table = "Events".into();
+            },
+            |s| {
+                proof(s).temporal_text.0.get_mut(&(0, 1)).unwrap().raw_name = "Instant".into();
+            },
+            |s| {
+                proof(s)
+                    .temporal_text
+                    .0
+                    .get_mut(&(0, 1))
+                    .unwrap()
+                    .declaration = TemporalDeclaration::DateTime;
+            },
+            |s| {
+                proof(s).temporal_text.0.get_mut(&(0, 1)).unwrap().raw_text = UTC.into();
+            },
+            |s| {
+                proof(s).temporal_text.0.remove(&(0, 1));
+            },
         ];
         for variant in variants {
             let mut state = fixture();

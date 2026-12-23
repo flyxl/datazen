@@ -6,8 +6,8 @@ use crate::{
 
 use super::filters::apply_filters_decision;
 use super::order::upsert_sort;
-use super::patch::{patch_panel, patch_panel_for_reload};
 use super::order::TableContextData;
+use super::patch::{patch_panel, patch_panel_for_reload};
 use super::types::{AnyColumnExpansion, PendingStatus, ReloadRequest, TableDataStoreSnapshot};
 
 fn invalidate_keyset(state: &mut TableState) {
@@ -59,7 +59,11 @@ pub fn begin_load(
     Some(next)
 }
 
-pub fn load_failed(current: &TableState, request_revision: u64, message: &str) -> Option<TableState> {
+pub fn load_failed(
+    current: &TableState,
+    request_revision: u64,
+    message: &str,
+) -> Option<TableState> {
     if current.request_revision != request_revision
         || current.loading_revision != Some(request_revision)
     {
@@ -79,7 +83,12 @@ pub fn set_page(
     page: u64,
 ) -> (TableDataStoreSnapshot, Option<ReloadRequest>) {
     let next = patch_panel_for_reload(store, panel_id, |state| state.page = page);
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn set_page_size(
@@ -92,7 +101,12 @@ pub fn set_page_size(
         state.page = 0;
         invalidate_keyset(state);
     });
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn add_filter(
@@ -293,7 +307,12 @@ pub fn set_sort(
         state.page = 0;
         invalidate_keyset(state);
     });
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn add_sort(
@@ -306,7 +325,12 @@ pub fn add_sort(
         state.page = 0;
         invalidate_keyset(state);
     });
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn remove_sort(
@@ -319,7 +343,12 @@ pub fn remove_sort(
         state.page = 0;
         invalidate_keyset(state);
     });
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn clear_sorts(
@@ -331,7 +360,12 @@ pub fn clear_sorts(
         state.page = 0;
         invalidate_keyset(state);
     });
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn set_column_order(
@@ -361,7 +395,12 @@ pub fn set_default_order_override(
         state.page = 0;
         invalidate_keyset(state);
     });
-    (next, Some(ReloadRequest { skip_count: Some(true) }))
+    (
+        next,
+        Some(ReloadRequest {
+            skip_count: Some(true),
+        }),
+    )
 }
 
 pub fn set_detail_row(

@@ -56,8 +56,8 @@ use std::rc::Rc;
 use rune::{el, icon, row, text, El};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
-use crate::icons::{ICON_DOWNLOAD, ICON_TRASH};
 use crate::i18n::t;
+use crate::icons::{ICON_DOWNLOAD, ICON_TRASH};
 use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
@@ -208,10 +208,7 @@ impl<S: 'static> DataTableSelectionBar<S> {
     }
 
     /// React `primaryKeyColumns`; only its `length` gates the delete button.
-    pub fn primary_key_columns(
-        mut self,
-        columns: Vec<String>,
-    ) -> DataTableSelectionBar<S> {
+    pub fn primary_key_columns(mut self, columns: Vec<String>) -> DataTableSelectionBar<S> {
         self.primary_key_columns = columns;
         self
     }
@@ -295,25 +292,22 @@ impl<S: 'static> DataTableSelectionBar<S> {
                     // React's three `data-dt-selection-*` attributes, encoded
                     // as invisible, zero-size key probes (see module docs).
                     .child(
-                        el()
-                            .key(format!("data-table-selection-summary-rows-{covered}"))
+                        el().key(format!("data-table-selection-summary-rows-{covered}"))
                             .a11y_hidden(),
                     )
                     .child(
-                        el()
-                            .key(format!(
-                                "data-table-selection-summary-cols-{}",
-                                self.covered_columns
-                            ))
-                            .a11y_hidden(),
+                        el().key(format!(
+                            "data-table-selection-summary-cols-{}",
+                            self.covered_columns
+                        ))
+                        .a11y_hidden(),
                     )
                     .child(
-                        el()
-                            .key(format!(
-                                "data-table-selection-summary-cells-{}",
-                                self.covered_cells
-                            ))
-                            .a11y_hidden(),
+                        el().key(format!(
+                            "data-table-selection-summary-cells-{}",
+                            self.covered_cells
+                        ))
+                        .a11y_hidden(),
                     ),
             );
         }

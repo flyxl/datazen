@@ -27,7 +27,12 @@ export function SchemaDiffWindowNavigation({
 
   return (
     <div className="flex shrink-0 items-center justify-between border-t border-edge px-6 py-3">
-      <Button variant="ghost" disabled={stepIndex === 0 || loading} onClick={onBack}>
+      <Button
+        variant="ghost"
+        data-testid="schema-diff-back"
+        disabled={stepIndex === 0 || loading}
+        onClick={onBack}
+      >
         <ChevronLeft className="h-4 w-4" /> {t('schemaDiff.back')}
       </Button>
       <div className="flex items-center gap-2">

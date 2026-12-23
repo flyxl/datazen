@@ -256,7 +256,7 @@ fn assemble(
         _ => {
             return Err(backend(
                 "default settings are not a JSON object".to_string(),
-            ))
+            ));
         }
     };
     for (section, value) in sections {

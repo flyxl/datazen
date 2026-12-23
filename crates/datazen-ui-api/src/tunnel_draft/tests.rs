@@ -152,9 +152,20 @@ fn ssh_credentials_are_gated_by_auth_method() {
     draft.ssh.jump.password = "ignored".to_owned();
     draft.ssh.jump.key_path = "ignored".to_owned();
     let ssh = draft_to_saved_tunnel(&draft, "id").ssh.expect("ssh");
-    assert_eq!(ssh.password, None, "password is dropped for private_key auth");
-    assert_eq!(ssh.private_key_path.as_deref(), Some(" /keys/id "), "keyPath is not trimmed");
-    assert_eq!(ssh.passphrase.as_deref(), Some(" phrase "), "passphrase is not trimmed");
+    assert_eq!(
+        ssh.password, None,
+        "password is dropped for private_key auth"
+    );
+    assert_eq!(
+        ssh.private_key_path.as_deref(),
+        Some(" /keys/id "),
+        "keyPath is not trimmed"
+    );
+    assert_eq!(
+        ssh.passphrase.as_deref(),
+        Some(" phrase "),
+        "passphrase is not trimmed"
+    );
     let jump = ssh.jump.expect("jump");
     assert_eq!(jump.password, None);
     assert_eq!(jump.private_key_path, None);
@@ -203,41 +214,71 @@ fn port_and_timeout_parsing_follows_the_rules() {
 
 #[test]
 fn validation_reports_the_first_unmet_requirement() {
-    assert_eq!(tunnel_draft_problem(&empty_tunnel_draft()), Some(TunnelDraftProblem::Name));
+    assert_eq!(
+        tunnel_draft_problem(&empty_tunnel_draft()),
+        Some(TunnelDraftProblem::Name)
+    );
     let mut draft = valid_ssh_draft();
     assert_eq!(tunnel_draft_problem(&draft), None);
     assert!(is_tunnel_draft_valid(&draft));
 
     draft.ssh.host.clear();
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshHost));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::SshHost)
+    );
     draft.ssh.host = "h".to_owned();
     draft.ssh.port = "bad".to_owned();
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshPort));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::SshPort)
+    );
     draft.ssh.port = "22".to_owned();
     draft.ssh.username = " ".to_owned();
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshUsername));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::SshUsername)
+    );
     draft.ssh.username = "u".to_owned();
     draft.ssh.jump.enabled = true;
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshJumpHost));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::SshJumpHost)
+    );
     draft.ssh.jump.host = "inner".to_owned();
     draft.ssh.jump.port = "0".to_owned();
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshJumpPort));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::SshJumpPort)
+    );
     draft.ssh.jump.port = "22".to_owned();
     draft.ssh.jump.username = "".to_owned();
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::SshJumpUsername));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::SshJumpUsername)
+    );
 }
 
 #[test]
 fn http_and_websocket_validation_and_message_keys() {
     let mut draft = valid_ssh_draft();
     draft.kind = SavedTunnelKind::HttpProxy;
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::HttpProxyHost));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::HttpProxyHost)
+    );
     draft.http_proxy.host = "proxy".to_owned();
     draft.http_proxy.port = "bad".to_owned();
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::HttpProxyPort));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::HttpProxyPort)
+    );
 
     draft.kind = SavedTunnelKind::WebSocket;
-    assert_eq!(tunnel_draft_problem(&draft), Some(TunnelDraftProblem::WsUrl));
+    assert_eq!(
+        tunnel_draft_problem(&draft),
+        Some(TunnelDraftProblem::WsUrl)
+    );
     draft.websocket.url = "wss://relay".to_owned();
     assert_eq!(tunnel_draft_problem(&draft), None);
     assert_eq!(

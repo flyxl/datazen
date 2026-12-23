@@ -34,11 +34,11 @@ pub mod expanded_cache_refresh;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::views::navigator::utils::should_use_multi_database_tree;
 use crate::views::navigator::build_flat_rows::inputs::{
     ActiveEntrySnapshot, ConnectionSnapshot, DatabaseObject, DriverMeta, SchemaStateSnapshot,
     TableInfo,
 };
+use crate::views::navigator::utils::should_use_multi_database_tree;
 use expanded_cache_refresh::cache_refresh_pass;
 
 /// React `LoadForConnectionOptions`, the read set the navigator passes.
@@ -71,9 +71,15 @@ pub enum DbEffect {
         db_name: String,
     },
     /// `loadForConnection(dbSessionId, opts)` — the schema-store loader.
-    LoadForConnection { db_session_id: String, opts: LoadForConnectionOpts },
+    LoadForConnection {
+        db_session_id: String,
+        opts: LoadForConnectionOpts,
+    },
     /// `ensureNamespacePath(segments, dbSessionId)` — path-hierarchy drivers.
-    EnsureNamespacePath { segments: Vec<String>, db_session_id: String },
+    EnsureNamespacePath {
+        segments: Vec<String>,
+        db_session_id: String,
+    },
     /// `useSchemaStore.setLoadedTables(dbName, tables, dbSessionId, opts)`.
     SetLoadedTables {
         db_name: String,
@@ -86,9 +92,15 @@ pub enum DbEffect {
     /// `useSchemaStore.setCurrentDatabase(dbName, dbSessionId)` — the
     /// pointer move. Validates known databases (namespace leaves pass fetch
     /// PATHs; the store drops those).
-    SetCurrentDatabase { db_name: String, db_session_id: String },
+    SetCurrentDatabase {
+        db_name: String,
+        db_session_id: String,
+    },
     /// `useSchemaStore.recordSessionError(dbSessionId, message)`.
-    RecordSessionError { db_session_id: String, message: String },
+    RecordSessionError {
+        db_session_id: String,
+        message: String,
+    },
 }
 
 /// The snapshot the refresh ladder reads.
@@ -177,7 +189,8 @@ impl NavigatorDbState {
     /// The raw setter the table menu's refresh-after-mutation uses
     /// (React exposes `setDbTablesMap`).
     pub fn set_tables(&mut self, db_session_id: &str, db_name: &str, tables: Vec<TableInfo>) {
-        self.db_tables_map.insert(table_key(db_session_id, db_name), tables);
+        self.db_tables_map
+            .insert(table_key(db_session_id, db_name), tables);
     }
 
     /// Drop one relation's row from the cached table list (the menu's
@@ -206,16 +219,14 @@ impl NavigatorDbState {
     /// React `refreshOpenDatabases` — reading a database is what opens its
     /// pool, so the marker is refreshed after reads, not only on demand.
     pub fn refresh_open_databases(&self, db_session_id: &str) -> Vec<DbEffect> {
-        vec![DbEffect::GetOpenDatabases { db_session_id: db_session_id.to_owned() }]
+        vec![DbEffect::GetOpenDatabases {
+            db_session_id: db_session_id.to_owned(),
+        }]
     }
 
     /// Apply the marker read: a session gone (or not connected) drops its
     /// entry, so a stale marker cannot outlive the pool it described.
-    pub fn apply_open_databases(
-        &mut self,
-        db_session_id: &str,
-        open: Result<Vec<String>, String>,
-    ) {
+    pub fn apply_open_databases(&mut self, db_session_id: &str, open: Result<Vec<String>, String>) {
         match open {
             Ok(names) => {
                 self.open_dbs
@@ -268,7 +279,9 @@ impl NavigatorDbState {
                 db_session_id: db_session_id.to_owned(),
                 pin_current_database: false,
             },
-            DbEffect::GetOpenDatabases { db_session_id: db_session_id.to_owned() },
+            DbEffect::GetOpenDatabases {
+                db_session_id: db_session_id.to_owned(),
+            },
         ]
     }
 
@@ -292,7 +305,9 @@ impl NavigatorDbState {
                 db_session_id: db_session_id.to_owned(),
                 message,
             },
-            DbEffect::GetOpenDatabases { db_session_id: db_session_id.to_owned() },
+            DbEffect::GetOpenDatabases {
+                db_session_id: db_session_id.to_owned(),
+            },
         ]
     }
 
@@ -304,11 +319,7 @@ impl NavigatorDbState {
     /// one. Cache hit: publish the cached catalog (pinned). Miss: the
     /// pointer still has to move, but only for a database the session
     /// actually knows — `setCurrentDatabase` validates.
-    pub fn activate_database(
-        &self,
-        db_session_id: &str,
-        db_name: &str,
-    ) -> Vec<DbEffect> {
+    pub fn activate_database(&self, db_session_id: &str, db_name: &str) -> Vec<DbEffect> {
         match self.db_tables_map.get(&table_key(db_session_id, db_name)) {
             Some(cached) => vec![DbEffect::SetLoadedTables {
                 db_name: db_name.to_owned(),
@@ -351,11 +362,7 @@ impl NavigatorDbState {
     /// every table entry of the session, and — when the connection id is
     /// known — every object entry of the connection (the two caches key by
     /// different owners).
-    pub fn clear_session_caches(
-        &mut self,
-        db_session_id: &str,
-        connection_id: Option<&str>,
-    ) {
+    pub fn clear_session_caches(&mut self, db_session_id: &str, connection_id: Option<&str>) {
         let prefix = format!("{db_session_id}::");
         self.db_tables_map.retain(|k, _| !k.starts_with(&prefix));
         self.db_errors.retain(|k, _| !k.starts_with(&prefix));
@@ -451,7 +458,12 @@ impl NavigatorDbState {
             ) else {
                 continue;
             };
-            effects.extend(self.reload_db_object_category(db_session_id, cat_key, cat_id, &db_name));
+            effects.extend(self.reload_db_object_category(
+                db_session_id,
+                cat_key,
+                cat_id,
+                &db_name,
+            ));
         }
         effects
     }
@@ -502,7 +514,9 @@ impl NavigatorDbState {
                     activate: false,
                 },
             },
-            DbEffect::GetOpenDatabases { db_session_id: db_session_id.clone() },
+            DbEffect::GetOpenDatabases {
+                db_session_id: db_session_id.clone(),
+            },
         ];
 
         if is_path_hierarchy {
@@ -523,15 +537,15 @@ impl NavigatorDbState {
                 .collect();
             db_names.sort_unstable();
             for db_name in db_names {
-                effects.extend(
-                    self.reload_db_tables(&db_session_id, db_name, Some(connection_id)),
-                );
+                effects.extend(self.reload_db_tables(&db_session_id, db_name, Some(connection_id)));
             }
         }
 
-        effects.extend(
-            self.reload_expanded_object_categories(inputs, connection_id, &db_session_id),
-        );
+        effects.extend(self.reload_expanded_object_categories(
+            inputs,
+            connection_id,
+            &db_session_id,
+        ));
         effects
     }
 
@@ -589,7 +603,9 @@ impl NavigatorDbState {
                         activate: false,
                     },
                 },
-                DbEffect::GetOpenDatabases { db_session_id: db_session_id.clone() },
+                DbEffect::GetOpenDatabases {
+                    db_session_id: db_session_id.clone(),
+                },
             ]
         };
 
@@ -602,7 +618,12 @@ impl NavigatorDbState {
             if cat_id.is_empty() || cat_id == "tables" || cat_id == "views" {
                 continue;
             }
-            effects.extend(self.reload_db_object_category(&db_session_id, cat_key, cat_id, db_name));
+            effects.extend(self.reload_db_object_category(
+                &db_session_id,
+                cat_key,
+                cat_id,
+                db_name,
+            ));
         }
         effects
     }
@@ -634,7 +655,12 @@ impl NavigatorDbState {
             if cat_id.is_empty() || cat_id == "tables" || cat_id == "views" {
                 continue;
             }
-            effects.extend(self.reload_db_object_category(&db_session_id, cat_key, cat_id, db_name));
+            effects.extend(self.reload_db_object_category(
+                &db_session_id,
+                cat_key,
+                cat_id,
+                db_name,
+            ));
         }
         effects
     }
@@ -648,11 +674,7 @@ impl NavigatorDbState {
     /// even on cache hits, in-flight fetches, and before the IPC resolves.
     /// A cache hit publishes the cached catalog into the session; a miss
     /// marks the load and reads.
-    pub fn toggle_db(
-        &mut self,
-        db_session_id: &str,
-        db_name: &str,
-    ) -> Vec<DbEffect> {
+    pub fn toggle_db(&mut self, db_session_id: &str, db_name: &str) -> Vec<DbEffect> {
         let key = table_key(db_session_id, db_name);
         let mut effects = vec![DbEffect::SetCurrentDatabase {
             db_name: db_name.to_owned(),
@@ -683,20 +705,14 @@ impl NavigatorDbState {
     /// The cache-refresh watch's fingerprint swap: store `next`, return
     /// what was there (React's `prev = prevFpRef.current;
     /// prevFpRef.current = nextFp`).
-    pub fn take_fingerprints(
-        &mut self,
-        next: HashMap<String, String>,
-    ) -> HashMap<String, String> {
+    pub fn take_fingerprints(&mut self, next: HashMap<String, String>) -> HashMap<String, String> {
         std::mem::replace(&mut self.fingerprints, next)
     }
 
     /// The `useExpandedDbCacheRefresh` watch, mounted: one synchronous
     /// invalidate-then-schedule pass over the schema store's fingerprints
     /// (see [`expanded_cache_refresh`] for the semantics).
-    pub fn cache_refresh_pass(
-        &mut self,
-        inputs: &DbStateInputs<'_>,
-    ) -> Vec<DbEffect> {
+    pub fn cache_refresh_pass(&mut self, inputs: &DbStateInputs<'_>) -> Vec<DbEffect> {
         cache_refresh_pass(self, inputs)
     }
 }

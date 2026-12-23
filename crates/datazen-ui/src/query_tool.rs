@@ -8,7 +8,7 @@ pub use datazen_ui_api::native_query_tool_metadata::{
 };
 use datazen_ui_api::native_query_tool_metadata::{ReadReceiver, ReadRequest};
 use datazen_ui_api::{BuiltinLanguage, NativeQueryDatabase, TabKind};
-use rune::{El, TextEdit, tok::Theme};
+use rune::{tok::Theme, El, TextEdit};
 use std::{any::Any, collections::BTreeMap, rc::Rc, sync::mpsc::TryRecvError};
 
 /// The stable panel target until the host replaces its connection or database.

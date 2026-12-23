@@ -23,7 +23,10 @@ fn surface_gap_and_literals_are_pinned() {
         assert_eq!(mode.as_str(), literal);
     }
     assert_eq!(NavButtonId::Update.as_str(), "workspace-nav-update");
-    assert_eq!(NavButtonId::SidebarToggle.as_str(), "workspace-sidebar-toggle");
+    assert_eq!(
+        NavButtonId::SidebarToggle.as_str(),
+        "workspace-sidebar-toggle"
+    );
 }
 
 #[test]
@@ -43,7 +46,10 @@ fn the_five_nav_buttons_keep_their_order_icon_and_action() {
         assert_eq!(button.active, active);
         assert_eq!(button.test_id, id.as_str());
         assert_eq!(button.expanded, false);
-        assert_eq!(button.action, dispatch_nav_action(id).unwrap_or(NavAction::ToggleSidebar));
+        assert_eq!(
+            button.action,
+            dispatch_nav_action(id).unwrap_or(NavAction::ToggleSidebar)
+        );
     }
 }
 
@@ -133,7 +139,10 @@ fn progress_labels_cover_download_install_and_idle() {
         total: Some(4),
         ..Default::default()
     });
-    assert_eq!(progress_label(&update, &t), "T:settings.updater.downloading");
+    assert_eq!(
+        progress_label(&update, &t),
+        "T:settings.updater.downloading"
+    );
     update.progress = Some(UpdateProgress {
         phase: UpdateProgressPhase::Downloading,
         downloaded: 3,
@@ -149,7 +158,10 @@ fn progress_labels_cover_download_install_and_idle() {
         ..Default::default()
     });
     assert_eq!(progress_label(&update, &t), "T:settings.updater.installing");
-    assert_eq!(progress_label(&state(), &t), "T:settings.updater.sidebarInstalling");
+    assert_eq!(
+        progress_label(&state(), &t),
+        "T:settings.updater.sidebarInstalling"
+    );
 }
 
 #[test]
@@ -184,7 +196,10 @@ fn an_installing_button_disables_clicks_and_shows_the_ring() {
     let indeterminate = progress_ring(Some(&UpdateProgress::default()));
     assert_eq!(indeterminate.percent, None);
     assert!(indeterminate.spin);
-    assert_eq!(indeterminate.dash_offset, indeterminate.circumference * 0.75);
+    assert_eq!(
+        indeterminate.dash_offset,
+        indeterminate.circumference * 0.75
+    );
 }
 
 #[test]
@@ -200,7 +215,10 @@ fn a_restart_prompt_is_raised_once_per_version() {
     assert_eq!(prompt.cancel_label, "T:settings.updater.restartLater");
     assert_eq!(prompt.kind, "info");
     assert_eq!(resolve_restart_prompt(&update, Some("4.0.0"), &t), None);
-    assert_eq!(resolve_confirm_result(&prompt, true), Some(UpdateAction::Restart));
+    assert_eq!(
+        resolve_confirm_result(&prompt, true),
+        Some(UpdateAction::Restart)
+    );
     assert_eq!(resolve_confirm_result(&prompt, false), None);
     assert_eq!(resolve_restart_prompt(&state(), None, &t), None);
 }
@@ -212,5 +230,8 @@ fn crate_root_reexports_the_sidebar_surface() {
     resolves::<crate::NavButton>();
     resolves::<crate::WorkspaceMode>();
     assert_eq!(crate::WORKSPACE_MODE_SIDEBAR_SURFACE.len(), 8);
-    assert_eq!(crate::NavButtonId::Settings.as_str(), "workspace-nav-settings");
+    assert_eq!(
+        crate::NavButtonId::Settings.as_str(),
+        "workspace-nav-settings"
+    );
 }

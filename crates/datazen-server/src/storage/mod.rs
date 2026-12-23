@@ -75,6 +75,8 @@ mod org_memory_tests;
 #[cfg(test)]
 mod profiles_tests;
 #[cfg(test)]
+mod query_assets_tests;
+#[cfg(test)]
 mod schema_diff_storage_tests;
 #[cfg(test)]
 mod sync_assets_tests;

@@ -11,8 +11,8 @@
 
 use serde_json::json;
 
-use datazen_ui::test_support::runtime;
 use datazen_ui::i18n::t;
+use datazen_ui::test_support::runtime;
 use datazen_ui::views::workflow_page::{
     WorkflowListItem, WorkflowPanel, WorkflowRunPanel, WorkflowVariableItem,
 };
@@ -70,7 +70,10 @@ fn the_page_mounts_its_sections_and_the_list_survives_the_swap() {
     assert!(rt.find("workflow-audit").is_some());
     assert!(rt.find("workflow-nightly-backup").is_some());
     assert!(rt.find("workflow-weekly-report").is_some());
-    assert!(rt.find("workflow-list-empty").is_none(), "the list is loaded");
+    assert!(
+        rt.find("workflow-list-empty").is_none(),
+        "the list is loaded"
+    );
 
     // The row's affordances (React's hover reveal, kept visible — the
     // history-section ruling) and the main column's empty state.
@@ -117,7 +120,10 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
         rt.find("workflow-editor-action-bar").is_some(),
         "the shared action bar mounts"
     );
-    assert!(rt.find("workflow-yaml-save").is_some(), "the page's saveTestId");
+    assert!(
+        rt.find("workflow-yaml-save").is_some(),
+        "the page's saveTestId"
+    );
     assert!(rt.find("workflow-editor-cancel").is_some());
 
     // The panel's tab joins the tab bar; the tab's glyph and label read.
@@ -127,7 +133,10 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
     // The create flow's empty draft gates the shared Save (React's disabled
     // rule: id/name/steps).
     click(&mut rt, "workflow-create");
-    assert!(rt.find("workflow-tab-edit-2").is_some(), "a second edit panel");
+    assert!(
+        rt.find("workflow-tab-edit-2").is_some(),
+        "a second edit panel"
+    );
     let save = rt
         .elements()
         .into_iter()
@@ -161,7 +170,10 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     // Visual first: no yaml surface.
     assert!(rt.find("workflow-yaml-editor").is_none());
     click(&mut rt, "workflow-mode-yaml");
-    assert!(rt.find("workflow-yaml-editor").is_some(), "the lite document mounts");
+    assert!(
+        rt.find("workflow-yaml-editor").is_some(),
+        "the lite document mounts"
+    );
     assert!(rt.find("workflow-form-root").is_none(), "the form unmounts");
 
     // The document is the writer's shape over the loaded draft.
@@ -183,7 +195,10 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
         2,
         "the parse read the steps"
     );
-    assert_eq!(rt.state.workflow_draft.steps[0].sql.text, "compare structures");
+    assert_eq!(
+        rt.state.workflow_draft.steps[0].sql.text,
+        "compare structures"
+    );
 
     // The parse-error branch: a document the lean parse refuses keeps the
     // mode and names the error (React's `editorMode` stays `p`).
@@ -213,7 +228,10 @@ fn the_history_side_tab_mounts_the_family_list() {
     enter_workflows(&mut rt);
     click(&mut rt, "workflow-side-tab-history");
 
-    assert!(rt.find("workflow-history-list").is_some(), "the list mounts");
+    assert!(
+        rt.find("workflow-history-list").is_some(),
+        "the list mounts"
+    );
     // React's own `items.length > 0` gate hides the clear affordance while
     // the list is empty — it mounts once the wiring's transition fills it.
     assert!(
@@ -228,14 +246,15 @@ fn the_history_side_tab_mounts_the_family_list() {
     // The wiring transition (the list use case is the seam; tests pin it —
     // the wapps `wapps_loaded` pattern).
     rt.settle_all();
-    rt.state.workflow_history_loaded(vec![datazen_ui::views::HistoryListItem {
-        id: "run-7".to_owned(),
-        workflow_id: "audit".to_owned(),
-        workflow_name: "audit".to_owned(),
-        success: false,
-        total_time_ms: 9,
-        created_at: "2026-11-05T09:04:00+08:00".to_owned(),
-    }]);
+    rt.state
+        .workflow_history_loaded(vec![datazen_ui::views::HistoryListItem {
+            id: "run-7".to_owned(),
+            workflow_id: "audit".to_owned(),
+            workflow_name: "audit".to_owned(),
+            success: false,
+            total_time_ms: 9,
+            created_at: "2026-11-05T09:04:00+08:00".to_owned(),
+        }]);
     rt.frame(0.0);
     rt.frame(0.0);
     assert!(
@@ -250,7 +269,10 @@ fn the_history_side_tab_mounts_the_family_list() {
 
     // The row's press opens the history detail panel.
     click(&mut rt, "workflow-history-list-item-run-7");
-    assert!(rt.find("workflow-tab-hist-1").is_some(), "the history panel");
+    assert!(
+        rt.find("workflow-tab-hist-1").is_some(),
+        "the history panel"
+    );
     // The lean entry carries no steps, so the run status reads the entry's
     // own failure and the steps bar stays empty.
     assert!(rt.find("workflow-run-status").is_some());
@@ -286,7 +308,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     enter_workflows(&mut rt);
 
     click(&mut rt, "workflow-audit");
-    assert!(rt.find("workflow-tab-wf-1").is_some(), "the run panel's tab");
+    assert!(
+        rt.find("workflow-tab-wf-1").is_some(),
+        "the run panel's tab"
+    );
     assert!(rt.find("workflow-variables").is_some(), "the execute row");
     assert!(rt.find("workflow-execute-button").is_some());
     assert!(
@@ -298,7 +323,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     assert!(rt.find("workflow-variables-fields").is_none());
 
     click(&mut rt, "workflow-execute-button");
-    assert!(rt.state.workflow_execution.is_some(), "the run filled the VM");
+    assert!(
+        rt.state.workflow_execution.is_some(),
+        "the run filled the VM"
+    );
     // The panel's own copy of the answer + the executing mark cleared.
     let panel = rt.state.workflow_panels.first().cloned();
     let (is_executing, has_result) = match panel {
@@ -331,7 +359,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     // A step tab press switches the detail (React's setActiveStepIndex).
     click(&mut rt, "workflow-step-compare structures");
     assert_eq!(rt.state.workflow_active_step, Some(0));
-    assert!(rt.find("workflow-step-error").is_none(), "the ok step has no error block");
+    assert!(
+        rt.find("workflow-step-error").is_none(),
+        "the ok step has no error block"
+    );
 
     // The step-result order toggle flips the bars' order (the settings
     // persistence is the seam).
@@ -356,7 +387,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     // A successful run (weekly-report's steps carry no `apply`) mounts the
     // add-to-dashboard press.
     click(&mut rt, "workflow-weekly-report");
-    assert!(rt.find("workflow-tab-wf-2").is_some(), "the second run panel");
+    assert!(
+        rt.find("workflow-tab-wf-2").is_some(),
+        "the second run panel"
+    );
     click(&mut rt, "workflow-execute-button");
     assert!(rt.find("workflow-add-to-dashboard").is_some());
 }
@@ -424,8 +458,12 @@ fn the_step_detail_table_and_chart_view_wiring() {
     assert!(rt.find("workflow-step-table-col-0").is_some());
     assert!(rt.find("workflow-step-table-cell-0-0").is_some());
     let nodes = rt.elements();
-    let text = |key| nodes.iter().find(|node| node.key.as_deref() == Some(key))
-        .and_then(|node| node.text.as_deref());
+    let text = |key| {
+        nodes
+            .iter()
+            .find(|node| node.key.as_deref() == Some(key))
+            .and_then(|node| node.text.as_deref())
+    };
     assert_eq!(text("workflow-step-table-col-type-0"), Some("text"));
     assert_eq!(text("workflow-step-table-col-type-1"), Some("int8"));
     assert_eq!(text("workflow-step-table-row-index-1"), Some("2"));
@@ -434,7 +472,7 @@ fn the_step_detail_table_and_chart_view_wiring() {
     assert!(rt.find("workflow-view-table").is_some());
     assert!(rt.find("workflow-view-chart").is_some());
 
-    // The chart mode mounts the ChartView container over the lean pipeline.
+    // The chart mode mounts the shared controls and recommendation.
     click(&mut rt, "workflow-view-chart");
     assert!(rt.find("chart-view").is_some(), "the T102 container mounts");
     assert!(rt.find("chart-view-body").is_some());
@@ -442,7 +480,16 @@ fn the_step_detail_table_and_chart_view_wiring() {
         rt.find("workflow-step-table").is_none(),
         "the table branch unmounted (React's conditional render)"
     );
-    assert!(rt.find("bar-chart-series-n").is_some(), "the numeric series is drawn");
+    assert!(rt.find("chart-axis-configurator").is_some());
+    assert!(
+        rt.find("pie-chart-legend").is_some(),
+        "the categorical result recommends a pie chart"
+    );
+    click(&mut rt, "chart-type-bar");
+    assert!(
+        rt.find("bar-chart-series-n").is_some(),
+        "the numeric series is drawn"
+    );
     let nodes = rt.elements();
     assert!(nodes.iter().any(|node| node.text.as_deref() == Some("one")));
     assert!(nodes.iter().any(|node| node.text.as_deref() == Some("two")));
@@ -464,12 +511,10 @@ fn the_variables_row_renders_the_declared_inputs() {
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    let mut workflow = WorkflowListItem::from_workflow(
-        &datazen_ui_api::Workflow {
-            name: "sized-report".to_owned(),
-            steps: vec!["SELECT 1".to_owned()],
-        },
-    );
+    let mut workflow = WorkflowListItem::from_workflow(&datazen_ui_api::Workflow {
+        name: "sized-report".to_owned(),
+        steps: vec!["SELECT 1".to_owned()],
+    });
     workflow.variables = vec![
         WorkflowVariableItem {
             name: "city".to_owned(),
@@ -509,10 +554,7 @@ fn the_variables_row_renders_the_declared_inputs() {
 
     // The variable's commit writes the run's map (React's `setVariables`).
     rt.state.set_workflow_variable("city", "上海".to_owned());
-    assert_eq!(
-        rt.state.workflow_variable("city"),
-        Some("上海")
-    );
+    assert_eq!(rt.state.workflow_variable("city"), Some("上海"));
 }
 
 /// The confirm dialog's pending/resolve transitions — the delete ask and the
@@ -551,7 +593,10 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
 
     // Cancel resolves the ask without running the delete.
     click(&mut rt, "workflow-confirm-dialog-cancel");
-    assert!(rt.find("workflow-confirm-dialog").is_none(), "the dialog unmounted");
+    assert!(
+        rt.find("workflow-confirm-dialog").is_none(),
+        "the dialog unmounted"
+    );
     assert!(rt.state.workflow_confirm_request.is_none());
     assert!(
         rt.state.workflow_operation_error.is_none(),
@@ -577,7 +622,10 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     // The strip banner renders the error with its dismiss control.
     assert!(rt.find("workflow-operation-error").is_some());
     click(&mut rt, "workflow-operation-error-dismiss");
-    assert!(rt.state.workflow_operation_error.is_none(), "the dismiss cleared it");
+    assert!(
+        rt.state.workflow_operation_error.is_none(),
+        "the dismiss cleared it"
+    );
 
     // The history-clear ask resolves the same way into its own seam sentence.
     click(&mut rt, "workflow-side-tab-history");
@@ -589,7 +637,10 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
         .into_iter()
         .find(|e| e.key.as_deref() == Some("workflow-confirm-dialog-message"))
         .expect("the clear ask's message");
-    assert_eq!(message.text.as_deref(), Some(t("workflows.history.clearConfirm")));
+    assert_eq!(
+        message.text.as_deref(),
+        Some(t("workflows.history.clearConfirm"))
+    );
     click(&mut rt, "workflow-confirm-dialog-confirm");
     assert!(
         rt.state
@@ -602,14 +653,18 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     // The delete answer's success transition (the wiring's call) drops the
     // workflow's run panels and reloads the list — the wapps remove pattern.
     click(&mut rt, "workflow-side-tab-workflows");
-    rt.state.select_workflow_list_item(&rt.state.workflow_list[0].clone());
+    rt.state
+        .select_workflow_list_item(&rt.state.workflow_list[0].clone());
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("workflow-tab-wf-1").is_some());
     rt.state.workflow_deleted("audit");
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.find("workflow-tab-wf-1").is_none(), "the run panel closed");
+    assert!(
+        rt.find("workflow-tab-wf-1").is_none(),
+        "the run panel closed"
+    );
     assert!(
         rt.find("workflow-audit").is_some(),
         "the list refetched (the memory port still lists it)"
@@ -637,12 +692,19 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     rt.secondary_up(x, y);
     rt.settle_all();
     rt.frame(0.0);
-    let request = rt.state.workflow_context_menu.as_ref().expect("actual anchored menu");
+    let request = rt
+        .state
+        .workflow_context_menu
+        .as_ref()
+        .expect("actual anchored menu");
     assert_eq!(request.workflow_id, "audit");
     assert_eq!(request.point, (x, y));
     assert!(rt.find("workflow-context-audit-menu").is_some());
     click(&mut rt, "workflow-context-audit-item2");
-    assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("audit"));
+    assert_eq!(
+        clipboard.text().as_deref().map(String::as_str),
+        Some("audit")
+    );
     assert!(rt.state.workflow_context_menu.is_none());
     assert!(rt.find("workflow-tab-wf-1").is_none());
 
@@ -657,8 +719,15 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     rt.secondary_up(x, y);
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.find("workflow-context-audit-menu").is_some(), "real menu reopens");
-    let request = rt.state.workflow_context_menu.as_mut().expect("reopened menu request");
+    assert!(
+        rt.find("workflow-context-audit-menu").is_some(),
+        "real menu reopens"
+    );
+    let request = rt
+        .state
+        .workflow_context_menu
+        .as_mut()
+        .expect("reopened menu request");
     assert_eq!(request.workflow_id, "audit");
     assert_eq!(request.point, (x, y));
     assert!(request.saved_id.is_none(), "the demo has no saved ID");
@@ -667,12 +736,17 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     request.saved_id = Some("stale".into());
     rt.settle_all();
     rt.frame(0.0);
-    let delete = rt.elements().into_iter()
+    let delete = rt
+        .elements()
+        .into_iter()
         .find(|element| element.key.as_deref() == Some("workflow-context-audit-item1"))
         .expect("delete item");
     assert!(delete.focusable, "exercise the actionable stale-ID handler");
     click(&mut rt, "workflow-context-audit-item1");
-    assert!(rt.state.workflow_context_menu.is_none(), "the click consumed the menu");
+    assert!(
+        rt.state.workflow_context_menu.is_none(),
+        "the click consumed the menu"
+    );
     assert!(rt.state.workflow_confirm_request.is_none());
     assert!(rt.find("workflow-audit").is_some());
 }
@@ -694,7 +768,12 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
             Ok(Vec::new())
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
@@ -705,7 +784,9 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
             Ok(vec![self.row.borrow().clone()])
         }
         fn delete_visible_workflow(&mut self, title: &str) -> Result<(), String> {
-            self.delete_attempts.borrow_mut().push(format!("title:{title}"));
+            self.delete_attempts
+                .borrow_mut()
+                .push(format!("title:{title}"));
             Err("unexpected name-based delete".into())
         }
         fn delete_visible_workflow_by_id(&mut self, id: &str) -> Result<(), String> {
@@ -715,28 +796,49 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
     }
 
     let row = Rc::new(RefCell::new(SavedRow {
-        id: "original-saved-id".into(), name: "display-title".into(), description: String::new(),
-        variables: Vec::new(), scheduled: None,
+        id: "original-saved-id".into(),
+        name: "display-title".into(),
+        description: String::new(),
+        variables: Vec::new(),
+        scheduled: None,
     }));
     let delete_attempts = Rc::new(RefCell::new(Vec::new()));
     let state = datazen_ui::start_shared_app_state(Some(Box::new(ReplacingRegistry {
         row: row.clone(),
         delete_attempts: delete_attempts.clone(),
     })));
-    let mut rt = rune::Runtime::new(state, datazen_ui::view, (1440.0, 900.0), rune::Env {
-        system_dark: false, scale: 1.0,
-    });
+    let mut rt = rune::Runtime::new(
+        state,
+        datazen_ui::view,
+        (1440.0, 900.0),
+        rune::Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     enter_workflows(&mut rt);
-    click(&mut rt, "saved-workflow-6f726967696e616c2d73617665642d6964-delete");
+    click(
+        &mut rt,
+        "saved-workflow-6f726967696e616c2d73617665642d6964-delete",
+    );
     assert!(rt.find("workflow-confirm-dialog-confirm").is_some());
-    assert!(delete_attempts.borrow().is_empty(), "opening the confirmation cannot delete");
+    assert!(
+        delete_attempts.borrow().is_empty(),
+        "opening the confirmation cannot delete"
+    );
     // Replace the authoritative answer between the two mounted UI presses.
     row.borrow_mut().id = "replacement-saved-id".into();
     click(&mut rt, "workflow-confirm-dialog-confirm");
-    assert!(rt.state.workflow_confirm_request.is_none(), "consumed genuine confirmation");
+    assert!(
+        rt.state.workflow_confirm_request.is_none(),
+        "consumed genuine confirmation"
+    );
     assert!(rt.state.workflow_operation_error.is_some());
-    assert!(delete_attempts.borrow().is_empty(), "neither name nor ID deletion may be attempted");
+    assert!(
+        delete_attempts.borrow().is_empty(),
+        "neither name nor ID deletion may be attempted"
+    );
     assert_eq!(row.borrow().id, "replacement-saved-id");
 }
 
@@ -766,17 +868,24 @@ fn the_mount_effect_fills_the_list_and_the_connections() {
     // Headless Rune records the external request without launching a browser.
     use datazen_ui_api::{BuiltinLanguage, Setting};
     for (locale, guide) in [
-        (BuiltinLanguage::English, "https://flyxl.github.io/datazen/manual.html#workflow"),
-        (BuiltinLanguage::SimplifiedChinese, "https://flyxl.github.io/datazen/zh/manual.html#workflow"),
+        (
+            BuiltinLanguage::English,
+            "https://flyxl.github.io/datazen/manual.html#workflow",
+        ),
+        (
+            BuiltinLanguage::SimplifiedChinese,
+            "https://flyxl.github.io/datazen/zh/manual.html#workflow",
+        ),
     ] {
-        rt.state.write_ui_setting(Setting::BuiltinLanguage { locale }).unwrap();
+        rt.state
+            .write_ui_setting(Setting::BuiltinLanguage { locale })
+            .unwrap();
         rt.frame(1.0);
         assert!(rt.take_url_requests().is_empty());
         click(&mut rt, "workflow-open-docs");
         assert_eq!(rt.take_url_requests(), [guide]);
     }
 }
-
 
 // ── the T145 audit round's pins ─────────────────────────────────────────────
 //
@@ -806,7 +915,10 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
 
     // React 531-540: the ai-create press opens the panel (once).
     click(&mut rt, "workflow-ai-create-button");
-    assert!(rt.find("workflow-tab-ai-1").is_some(), "the ai-create panel's tab");
+    assert!(
+        rt.find("workflow-tab-ai-1").is_some(),
+        "the ai-create panel's tab"
+    );
     assert!(
         rt.find("workflow-ai-create-panel").is_some(),
         "the pane mounts (React's testid)"
@@ -828,29 +940,41 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
     );
     click(&mut rt, "workflow-open-dir");
     assert!(
-        rt.state.workflow_feedback.contains("needs the desktop host"),
+        rt.state
+            .workflow_feedback
+            .contains("needs the desktop host"),
         "the open-dir seam said itself: {}",
         rt.state.workflow_feedback
     );
     rt.state.workflow_dir = None;
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.find("workflow-open-dir").is_none(), "the conditional hides it again");
+    assert!(
+        rt.find("workflow-open-dir").is_none(),
+        "the conditional hides it again"
+    );
 
     // React 737: the workflows tab keeps its literal label; 731/748: the
     // presses swap the sidebar's list.
     assert_eq!(
-        element(&rt, "workflow-side-tab-workflows-text").text.as_deref(),
+        element(&rt, "workflow-side-tab-workflows-text")
+            .text
+            .as_deref(),
         Some("Workflows"),
         "React's literal tab label"
     );
     assert_eq!(
-        element(&rt, "workflow-side-tab-history-text").text.as_deref(),
+        element(&rt, "workflow-side-tab-history-text")
+            .text
+            .as_deref(),
         Some(t("workflows.history.title"))
     );
     click(&mut rt, "workflow-side-tab-history");
     assert!(rt.find("workflow-history-list").is_some());
-    assert!(rt.find("workflow-list").is_none(), "the flows list unmounted");
+    assert!(
+        rt.find("workflow-list").is_none(),
+        "the flows list unmounted"
+    );
     click(&mut rt, "workflow-side-tab-workflows");
     assert!(rt.find("workflow-list").is_some(), "the flows list is back");
     assert!(rt.find("workflow-history-list").is_none());
@@ -896,12 +1020,18 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
     rt.state.workflow_list_loading = true;
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.find("workflow-list-loading").is_some(), "the loading arm");
+    assert!(
+        rt.find("workflow-list-loading").is_some(),
+        "the loading arm"
+    );
     assert_eq!(
         element(&rt, "workflow-list-loading-text").text.as_deref(),
         Some(t("workflows.loading"))
     );
-    assert!(rt.find("workflow-list").is_none(), "the list itself unmounted");
+    assert!(
+        rt.find("workflow-list").is_none(),
+        "the list itself unmounted"
+    );
 
     // React 1386-1388: the empty list renders its sentence.
     rt.state.workflow_list_loading = false;
@@ -929,7 +1059,9 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
         "the scheduled row carries its clock"
     );
     assert_eq!(
-        element(&rt, "workflow-nightly-etl-description").text.as_deref(),
+        element(&rt, "workflow-nightly-etl-description")
+            .text
+            .as_deref(),
         Some("nightly at 3am")
     );
 }
@@ -951,14 +1083,20 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
     click(&mut rt, "workflow-execute-button");
     let failed = element(&rt, "workflow-tab-wf-1-status");
     assert_eq!(failed.text.as_deref(), Some("✗"));
-    assert_eq!(failed.text_color, Some(datazen_ui::ui::kit::kit(true).c.danger.fg));
+    assert_eq!(
+        failed.text_color,
+        Some(datazen_ui::ui::kit::kit(true).c.danger.fg)
+    );
 
     // A successful run's tab: ✓ in the success ink.
     click(&mut rt, "workflow-weekly-report");
     click(&mut rt, "workflow-execute-button");
     let ok = element(&rt, "workflow-tab-wf-2-status");
     assert_eq!(ok.text.as_deref(), Some("✓"));
-    assert_eq!(ok.text_color, Some(datazen_ui::ui::kit::kit(true).c.success.fg));
+    assert_eq!(
+        ok.text_color,
+        Some(datazen_ui::ui::kit::kit(true).c.success.fg)
+    );
 
     // The edit tab's label reads the draft's name (the guards' rule); the
     // create flow's tab keeps the create label.
@@ -1019,7 +1157,10 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
         Some(t("workflows.executing")),
         "the button reads the executing label (React 952)"
     );
-    assert!(!execute.focusable, "React 949: the executing run disables it");
+    assert!(
+        !execute.focusable,
+        "React 949: the executing run disables it"
+    );
 }
 
 /// The panel-tab press switches the active panel and re-seeds the step view at
@@ -1137,7 +1278,10 @@ fn closing_the_active_panel_follows_the_neighbour() {
     // Closing the only panel: no neighbour, the empty hint returns.
     click(&mut rt, "workflow-tab-wf-1-close");
     assert_eq!(rt.state.workflow_active_panel, None);
-    assert!(rt.find("workflow-empty-hint").is_some(), "React 1122-1128's hint");
+    assert!(
+        rt.find("workflow-empty-hint").is_some(),
+        "React 1122-1128's hint"
+    );
 }
 
 /// The reuse rules: a run panel for the same workflow is reactivated, never
@@ -1155,7 +1299,11 @@ fn the_run_and_edit_panels_reuse_their_dedupe_slots() {
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-weekly-report");
     click(&mut rt, "workflow-audit");
-    assert_eq!(rt.state.workflow_panels.len(), 2, "the audit reactivated wf-1");
+    assert_eq!(
+        rt.state.workflow_panels.len(),
+        2,
+        "the audit reactivated wf-1"
+    );
     assert!(rt.find("workflow-tab-wf-3").is_none());
     assert_eq!(rt.state.workflow_active_panel.as_deref(), Some("wf-1"));
 
@@ -1270,7 +1418,10 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
     click(&mut rt, "workflow-mode-yaml");
     rt.state.save_workflow_edit_panel();
     assert_eq!(rt.state.workflow_feedback, t("workflows.saved"));
-    assert!(rt.state.workflow_panels.is_empty(), "the yaml save closed it");
+    assert!(
+        rt.state.workflow_panels.is_empty(),
+        "the yaml save closed it"
+    );
 
     click(&mut rt, "workflow-audit-edit");
     click(&mut rt, "workflow-mode-yaml");
@@ -1382,7 +1533,9 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
 
     // The header's reads (React 1178-1187).
     assert_eq!(
-        element(&rt, "workflow-step-detail-connection").text.as_deref(),
+        element(&rt, "workflow-step-detail-connection")
+            .text
+            .as_deref(),
         Some("warehouse"),
         "React 1181: the step's connection"
     );
@@ -1496,8 +1649,14 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
         "React 1247: 1001 rows mount the sampling warning"
     );
     assert_eq!(
-        element(&rt, "workflow-step-sampled-warning-text").text.as_deref(),
-        Some(t("workflows.sampledWarning").replace("{limit}", "1000").as_str())
+        element(&rt, "workflow-step-sampled-warning-text")
+            .text
+            .as_deref(),
+        Some(
+            t("workflows.sampledWarning")
+                .replace("{limit}", "1000")
+                .as_str()
+        )
     );
 
     // The boundary's inside: the thousandth row itself stays quiet.
@@ -1533,7 +1692,9 @@ fn the_miss_feedback_arms_and_the_asc_order_reseeds() {
     // React 522-524: the edit flow's catch writes the feedback line.
     rt.state.edit_workflow_from_list("nope");
     assert!(
-        rt.state.workflow_feedback.contains("workflow not found: nope"),
+        rt.state
+            .workflow_feedback
+            .contains("workflow not found: nope"),
         "the lookup's miss fed back: {}",
         rt.state.workflow_feedback
     );
@@ -1553,16 +1714,23 @@ fn the_miss_feedback_arms_and_the_asc_order_reseeds() {
     rt.state.workflow_feedback = String::new();
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-execute-button");
-    assert_eq!(rt.state.workflow_active_step, Some(1), "desc seeds the last");
+    assert_eq!(
+        rt.state.workflow_active_step,
+        Some(1),
+        "desc seeds the last"
+    );
     click(&mut rt, "workflow-step-order-toggle");
     assert_eq!(
-        element(&rt, "workflow-step-order-toggle-label").text.as_deref(),
+        element(&rt, "workflow-step-order-toggle-label")
+            .text
+            .as_deref(),
         Some(t("workflows.stepOrder.asc")),
         "React 989-991: the toggled label reads the asc text"
     );
     click(&mut rt, "workflow-execute-button");
     assert_eq!(
-        rt.state.workflow_active_step, Some(0),
+        rt.state.workflow_active_step,
+        Some(0),
         "the asc order re-seeds at the first step"
     );
 }
@@ -1614,7 +1782,10 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
     // (React 924-929 — the options are `value: c.id`; the port's listbox
     // counts an empty first row, so `option1` is the first connection).
     click(&mut rt, "workflow-variable-warehouse-trigger");
-    assert!(rt.find("option1").is_some(), "the connection listbox opened");
+    assert!(
+        rt.find("option1").is_some(),
+        "the connection listbox opened"
+    );
     click(&mut rt, "option1");
     assert_eq!(
         rt.state.workflow_variable("warehouse"),
@@ -1705,9 +1876,9 @@ fn the_save_gate_reads_each_steps_own_needs() {
 
     // The baseline: a query step over the draft's multi-db connection with
     // no database anywhere needs one (React 121-126).
-    rt.state.workflow_draft = draft(vec![datazen_ui::views::workflow_form::WorkflowStepDraft::query(
-        "step1",
-    )]);
+    rt.state.workflow_draft = draft(vec![
+        datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1"),
+    ]);
     assert!(
         !save_enabled(&mut rt),
         "a query step over a multi-db connection still needs its database"
@@ -1863,9 +2034,16 @@ fn the_create_press_reuses_and_the_row_reuse_keeps_the_step_view() {
     // returns before the reset, so the step view STAYS cleared (266-269).
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-execute-button");
-    assert_eq!(rt.state.workflow_active_step, Some(1), "the run seeded a step");
+    assert_eq!(
+        rt.state.workflow_active_step,
+        Some(1),
+        "the run seeded a step"
+    );
     click(&mut rt, "workflow-nightly-backup");
-    assert_eq!(rt.state.workflow_active_step, None, "the fresh panel reset it");
+    assert_eq!(
+        rt.state.workflow_active_step, None,
+        "the fresh panel reset it"
+    );
     click(&mut rt, "workflow-audit");
     assert_eq!(
         rt.state.workflow_active_panel.as_deref(),
@@ -2272,14 +2450,15 @@ fn the_history_panel_reads_the_entrys_own_fields() {
     enter_workflows(&mut rt);
     click(&mut rt, "workflow-side-tab-history");
 
-    rt.state.workflow_history_loaded(vec![datazen_ui::views::HistoryListItem {
-        id: "run-7".to_owned(),
-        workflow_id: "audit".to_owned(),
-        workflow_name: "audit".to_owned(),
-        success: true,
-        total_time_ms: 9,
-        created_at: "2026-11-05T09:04:00+08:00".to_owned(),
-    }]);
+    rt.state
+        .workflow_history_loaded(vec![datazen_ui::views::HistoryListItem {
+            id: "run-7".to_owned(),
+            workflow_id: "audit".to_owned(),
+            workflow_name: "audit".to_owned(),
+            success: true,
+            total_time_ms: 9,
+            created_at: "2026-11-05T09:04:00+08:00".to_owned(),
+        }]);
     rt.settle_all();
     rt.frame(0.0);
     rt.frame(0.0);
@@ -2324,19 +2503,27 @@ fn assert_sidebar_tab_geometry(rt: &rune::Runtime<datazen_ui::AppState>) {
     let [tx, ty, tw, th] = element(rt, "workflow-side-tabs").rect;
     let [dx, dy, dw, dh] = element(rt, "splitter:workflow.sidebar").rect;
     let [mx, my, _, mh] = element(rt, "workflow-main").rect;
-    assert!(close(tx, sx) && close(ty, sy) && close(tw, sw - 1.0) && close(th, 33.0),
-            "tab header is two genuine 32px hits + 1px bottom border");
-    assert!(close(dx, sx + sw) && close(dy, sy) && close(dw, 4.0) && close(dh, sh),
-            "the only space between the sidebar and main is the real 4px handle");
+    assert!(
+        close(tx, sx) && close(ty, sy) && close(tw, sw - 1.0) && close(th, 33.0),
+        "tab header is two genuine 32px hits + 1px bottom border"
+    );
+    assert!(
+        close(dx, sx + sw) && close(dy, sy) && close(dw, 4.0) && close(dh, sh),
+        "the only space between the sidebar and main is the real 4px handle"
+    );
     assert!(close(mx, dx + dw) && close(my, sy) && close(mh, sh));
     let mut next_x = tx;
     for key in ["workflow-side-tab-workflows", "workflow-side-tab-history"] {
         let [x, y, w, h] = element(rt, key).rect;
         let [ux, uy, uw, uh] = element(rt, &format!("{key}-underline")).rect;
-        assert!(close(x, next_x) && close(y, ty) && close(w, tw / 2.0)
-                && close(h, 32.0), "each real hit owns half of the inner sidebar");
-        assert!(close(ux, x) && close(uw, w) && close(uh, 2.0)
-                && close(uy + uh, y + h), "underline stays inside the real hit");
+        assert!(
+            close(x, next_x) && close(y, ty) && close(w, tw / 2.0) && close(h, 32.0),
+            "each real hit owns half of the inner sidebar"
+        );
+        assert!(
+            close(ux, x) && close(uw, w) && close(uh, 2.0) && close(uy + uh, y + h),
+            "underline stays inside the real hit"
+        );
         next_x += w;
     }
     assert!(close(next_x, tx + tw), "no unused trailing click region");
@@ -2365,7 +2552,9 @@ fn workflow_side_tabs_switch_from_their_full_content_width_before_and_after_resi
     assert!(rt.find("workflow-list").is_none());
     assert!(indicator_visible(&rt, history) && !indicator_visible(&rt, workflows));
 
-    let (x, y) = rt.find("splitter:workflow.sidebar").expect("real splitter handle");
+    let (x, y) = rt
+        .find("splitter:workflow.sidebar")
+        .expect("real splitter handle");
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(x + 100.0, y);
@@ -2392,29 +2581,33 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     const WIDTH_KEY: &str = "workflow-sidebar-width";
     let mut rt = runtime();
     rt.set_full_keyboard_access(true);
-    rt.state.set_layout_size(datazen_ui::SIDEBAR_RAIL_WIDTH_KEY, 40).unwrap();
+    rt.state
+        .set_layout_size(datazen_ui::SIDEBAR_RAIL_WIDTH_KEY, 40)
+        .unwrap();
     rt.frame(0.0);
     enter_workflows(&mut rt);
     assert_sidebar_tab_geometry(&rt);
     let main_x = |rt: &rune::Runtime<datazen_ui::AppState>| element(rt, "workflow-main").rect[0];
-    let assert_settled_main_x = |rt: &mut rune::Runtime<datazen_ui::AppState>,
-                                 expected: f32,
-                                 action: &str| {
-        // Releasing the live drag releases its no-motion preview. Escape and
-        // keyboard adjustments can then ease toward the newly laid-out rect.
-        // Assert the exact drawn end point, not an arbitrary in-flight frame.
-        let before = element(rt, "workflow-main");
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        let after = element(rt, "workflow-main");
-        assert_eq!(
-            after.rect[0],
-            expected,
-            "{action}: before drawn x {}, target x {}, moving {}; after target x {}, moving {}",
-            before.rect[0], before.target[0], before.moving, after.target[0], after.moving
-        );
-    };
-    assert_eq!(main_x(&rt), 300.0, "collapsed rail (40) + sidebar (256) + handle (4)");
+    let assert_settled_main_x =
+        |rt: &mut rune::Runtime<datazen_ui::AppState>, expected: f32, action: &str| {
+            // Releasing the live drag releases its no-motion preview. Escape and
+            // keyboard adjustments can then ease toward the newly laid-out rect.
+            // Assert the exact drawn end point, not an arbitrary in-flight frame.
+            let before = element(rt, "workflow-main");
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let after = element(rt, "workflow-main");
+            assert_eq!(
+                after.rect[0], expected,
+                "{action}: before drawn x {}, target x {}, moving {}; after target x {}, moving {}",
+                before.rect[0], before.target[0], before.moving, after.target[0], after.moving
+            );
+        };
+    assert_eq!(
+        main_x(&rt),
+        300.0,
+        "collapsed rail (40) + sidebar (256) + handle (4)"
+    );
     assert_eq!(
         rt.elements()
             .iter()
@@ -2428,7 +2621,11 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     let (x, y) = (left + w - 0.5, top + h / 2.0);
     rt.pointer_move(x, y);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.cursor(), Cursor::ResizeColumn, "resize at the rightmost edge");
+    assert_eq!(
+        rt.cursor(),
+        Cursor::ResizeColumn,
+        "resize at the rightmost edge"
+    );
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(x + 24.0, y);
@@ -2440,14 +2637,21 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     assert_eq!(main_x(&rt), 324.0);
 
     let press = |rt: &mut rune::Runtime<datazen_ui::AppState>, key| {
-        rt.key(KeyEvent { key, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
         rt.frame(1.0 / 60.0);
     };
     let [left, top, _, h] = element(&rt, HANDLE).rect;
     let (x, y) = (left + 0.5, top + h / 2.0);
     rt.pointer_move(x, y);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.cursor(), Cursor::ResizeColumn, "resize at the leftmost edge");
+    assert_eq!(
+        rt.cursor(),
+        Cursor::ResizeColumn,
+        "resize at the leftmost edge"
+    );
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(x + 40.0, y);
@@ -2457,7 +2661,11 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     rt.pointer_up(x + 40.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.splitter_preview, None);
-    assert_eq!(rt.state.layout_size(WIDTH_KEY), Some(280), "cancellation does not commit");
+    assert_eq!(
+        rt.state.layout_size(WIDTH_KEY),
+        Some(280),
+        "cancellation does not commit"
+    );
     assert_settled_main_x(&mut rt, 324.0, "Escape returns to the committed layout");
 
     for _ in 0..120 {
@@ -2466,9 +2674,16 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
         }
         press(&mut rt, Key::Tab);
     }
-    assert!(element(&rt, HANDLE).focused, "stable handle still reachable by Tab");
+    assert!(
+        element(&rt, HANDLE).focused,
+        "stable handle still reachable by Tab"
+    );
     press(&mut rt, Key::Right);
-    assert_eq!(rt.state.layout_size(WIDTH_KEY), Some(281), "the shared keyboard step still works");
+    assert_eq!(
+        rt.state.layout_size(WIDTH_KEY),
+        Some(281),
+        "the shared keyboard step still works"
+    );
     assert_settled_main_x(&mut rt, 325.0, "Right settles one point farther");
     assert_eq!(rt.state.active, datazen_ui::Section::Workflows);
     assert!(rt.find("datazen-navigator").is_none());
@@ -2504,7 +2719,9 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
 
     // The drag's live preview: 256 + 100 travels to 356 (React 210-216's
     // real drag, inside the bounds) and the sidebar's own width follows.
-    let (x, y) = rt.find("splitter:workflow.sidebar").expect("the sidebar's splitter");
+    let (x, y) = rt
+        .find("splitter:workflow.sidebar")
+        .expect("the sidebar's splitter");
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
@@ -2519,7 +2736,11 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
         Some((WIDTH_KEY.to_owned(), 356)),
         "the move previews 256 + 100"
     );
-    assert_eq!(sidebar(&rt), 356.0, "the sidebar's width follows the preview");
+    assert_eq!(
+        sidebar(&rt),
+        356.0,
+        "the sidebar's width follows the preview"
+    );
 
     // The min bound clamps the preview live (React 213's 180).
     rt.pointer_move(x - 600.0, y);
@@ -2541,21 +2762,36 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     );
     assert_eq!(sidebar(&rt), 420.0);
 
-    assert_eq!(rt.state.layout_size(WIDTH_KEY), None, "preview does not write settings");
+    assert_eq!(
+        rt.state.layout_size(WIDTH_KEY),
+        None,
+        "preview does not write settings"
+    );
     // Release commits the actual clamped width and clears the preview.
     rt.pointer_up(x + 2000.0, y);
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.splitter_preview, None, "the release clears the preview");
+    assert_eq!(
+        rt.state.splitter_preview, None,
+        "the release clears the preview"
+    );
     assert_eq!(
         rt.state.layout_size(WIDTH_KEY),
         Some(420),
         "the native layout setting records the completed drag"
     );
-    assert_eq!(rt.state.layout_size("workflow.sidebar"), None, "no dotted key is written");
-    assert_eq!(sidebar(&rt), 420.0, "released pane stays at the committed width");
+    assert_eq!(
+        rt.state.layout_size("workflow.sidebar"),
+        None,
+        "no dotted key is written"
+    );
+    assert_eq!(
+        sidebar(&rt),
+        420.0,
+        "released pane stays at the committed width"
+    );
     assert_sidebar_tab_geometry(&rt);
 }
 
@@ -2596,10 +2832,7 @@ fn the_confirm_dialogs_escape_resolves_the_ask_cancel() {
         rt.state.workflow_operation_error.is_none(),
         "Escape ran no delete"
     );
-    assert!(
-        rt.find("workflow-audit").is_some(),
-        "the workflow stays"
-    );
+    assert!(rt.find("workflow-audit").is_some(), "the workflow stays");
 }
 
 #[test]
@@ -2621,16 +2854,26 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
             Ok(Vec::new())
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
-        fn supports_workflow_csv(&self) -> bool { true }
+        fn supports_workflow_csv(&self) -> bool {
+            true
+        }
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(matches!(&job, AdapterJob::SaveWorkflowCsv { .. }), "no SQL or Query export");
+            assert!(
+                matches!(&job, AdapterJob::SaveWorkflowCsv { .. }),
+                "no SQL or Query export"
+            );
             self.0.borrow_mut().jobs.push(job);
             true
         }
@@ -2658,11 +2901,18 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         sql_executed: None,
     };
     rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-export".into(), workflow_id: "fixture".into(), workflow_name: "Fixture".into(),
-        started_at: String::new(), is_executing: false, variables: Vec::new(),
+        id: "wf-export".into(),
+        workflow_id: "fixture".into(),
+        workflow_name: "Fixture".into(),
+        started_at: String::new(),
+        is_executing: false,
+        variables: Vec::new(),
         result: Some(WorkflowExecutionResult {
-            success:true, final_output:String::new(), total_time_ms:8, error:None,
-            steps:vec![step("one", "测,试"), step("another", "not the original")],
+            success: true,
+            final_output: String::new(),
+            total_time_ms: 8,
+            error: None,
+            steps: vec![step("one", "测,试"), step("another", "not the original")],
         }),
     })];
     rt.state.workflow_active_panel = Some("wf-export".into());
@@ -2672,14 +2922,19 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     assert!(rt.find("workflow-step-table").is_some());
     let pick = |rt: &mut rune::Runtime<datazen_ui::AppState>| {
         click(rt, "workflow-result-export-csv");
-        let (kind, options) = rt.file_dialog().expect("actual mounted native picker request");
+        let (kind, options) = rt
+            .file_dialog()
+            .expect("actual mounted native picker request");
         assert_eq!(kind, rune::FileDialogKind::Save);
         assert_eq!(options.file_name.as_deref(), Some("workflow_result.csv"));
     };
     pick(&mut rt);
     rt.resolve_file_dialog(None).unwrap();
     rt.frame(1.0);
-    assert!(captured.borrow().jobs.is_empty(), "cancel never reaches writer");
+    assert!(
+        captured.borrow().jobs.is_empty(),
+        "cancel never reaches writer"
+    );
 
     let target = std::env::temp_dir().join("workflow-result-recorded-only.csv");
     pick(&mut rt);
@@ -2687,27 +2942,55 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     click(&mut rt, "workflow-step-one");
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
-    assert!(captured.borrow().jobs.is_empty(), "step roundtrip cannot revive old picker");
+    assert!(
+        captured.borrow().jobs.is_empty(),
+        "step roundtrip cannot revive old picker"
+    );
 
     pick(&mut rt);
-    let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() else { panic!("fixture") };
+    let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() else {
+        panic!("fixture")
+    };
     run.result.as_mut().unwrap().steps[0] = step("one", "changed same ID");
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
-    assert!(captured.borrow().jobs.is_empty(), "same owner IDs cannot export changed payload");
+    assert!(
+        captured.borrow().jobs.is_empty(),
+        "same owner IDs cannot export changed payload"
+    );
 
     pick(&mut rt);
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
-    let job = captured.borrow_mut().jobs.pop().expect("one approved writer request");
-    let AdapterJob::SaveWorkflowCsv { export_id, table, destination } = job else { unreachable!() };
+    let job = captured
+        .borrow_mut()
+        .jobs
+        .pop()
+        .expect("one approved writer request");
+    let AdapterJob::SaveWorkflowCsv {
+        export_id,
+        table,
+        destination,
+    } = job
+    else {
+        unreachable!()
+    };
     assert_eq!(destination, target);
     assert_eq!(table.columns, ["label", "n", "empty"]);
-    assert_eq!(table.rows, vec![
-        vec![json!("changed same ID"), json!(null), json!("")],
-        vec![json!("second"), json!(2), json!(null)],
-    ]);
-    captured.borrow_mut().answers.push(AdapterDelivery::WorkflowCsvSaved { export_id, result: Ok(()) });
+    assert_eq!(
+        table.rows,
+        vec![
+            vec![json!("changed same ID"), json!(null), json!("")],
+            vec![json!("second"), json!(2), json!(null)],
+        ]
+    );
+    captured
+        .borrow_mut()
+        .answers
+        .push(AdapterDelivery::WorkflowCsvSaved {
+            export_id,
+            result: Ok(()),
+        });
     rt.frame(1.0);
     assert!(rt.find("workflow-result-export-csv-status").is_some());
     assert!(captured.borrow().jobs.is_empty());
@@ -2730,10 +3013,20 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
     rt.update(|state, _| state.workflow_list = vec![first, second]);
     rt.frame(0.0);
 
-    for expected in ["saved-workflow-context-41-trigger", "saved-workflow-context-42-trigger"] {
-        assert!(rt.find(expected).is_some(), "missing {expected}; mounted workflow keys: {:?}",
-            rt.elements().into_iter().filter(|node| !node.exiting).filter_map(|node| node.key)
-                .filter(|key| key.contains("workflow")).collect::<Vec<_>>());
+    for expected in [
+        "saved-workflow-context-41-trigger",
+        "saved-workflow-context-42-trigger",
+    ] {
+        assert!(
+            rt.find(expected).is_some(),
+            "missing {expected}; mounted workflow keys: {:?}",
+            rt.elements()
+                .into_iter()
+                .filter(|node| !node.exiting)
+                .filter_map(|node| node.key)
+                .filter(|key| key.contains("workflow"))
+                .collect::<Vec<_>>()
+        );
     }
     let a = "saved-workflow-41-delete";
     let b = "saved-workflow-42-delete";
@@ -2744,7 +3037,10 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
         if element(&rt, a).focused {
             break;
         }
-        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
         rt.frame(1.0 / 60.0);
     }
     assert!(element(&rt, a).focused);

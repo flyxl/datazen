@@ -9,13 +9,14 @@ use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::query::query_transaction_modals::{
-    build, can_save_favorite, QueryTransactionHostPort, QueryTransactionModalAction as Action,
-    QueryTransactionModalsVm, FavoriteNameDialogVm, ABORTED_KEY, BODY_KEY, CANCEL_KEY,
-    CONFIRM_KEY, DETAIL_KEY, FAVORITE_CANCEL_KEY, FAVORITE_KEY, ROLLBACK_KEY, SAVE_KEY, SKIP_KEY,
-    SQL_KEY, TITLE_INPUT_KEY, UNCLOSED_KEY,
+    build, can_save_favorite, FavoriteNameDialogVm, QueryTransactionHostPort,
+    QueryTransactionModalAction as Action, QueryTransactionModalsVm, ABORTED_KEY, BODY_KEY,
+    CANCEL_KEY, CONFIRM_KEY, DETAIL_KEY, FAVORITE_CANCEL_KEY, FAVORITE_KEY, ROLLBACK_KEY, SAVE_KEY,
+    SKIP_KEY, SQL_KEY, TITLE_INPUT_KEY, UNCLOSED_KEY,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
+const NARROW: (f32, f32) = (640.0, 480.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 #[derive(Clone)]
@@ -43,7 +44,11 @@ fn favorite() -> FavoriteNameDialogVm {
     }
 }
 
-fn scene(vm: QueryTransactionModalsVm, favorite: Option<FavoriteNameDialogVm>, dark: bool) -> Scene {
+fn scene(
+    vm: QueryTransactionModalsVm,
+    favorite: Option<FavoriteNameDialogVm>,
+    dark: bool,
+) -> Scene {
     Scene {
         vm,
         favorite,
@@ -56,7 +61,9 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     let actions = s.actions.clone();
     let host = QueryTransactionHostPort {
-        on_action: Some(Rc::new(move |_s: &mut Scene, action| actions.borrow_mut().push(action))),
+        on_action: Some(Rc::new(move |_s: &mut Scene, action| {
+            actions.borrow_mut().push(action)
+        })),
         favorite_name_edit: Some(Rc::new(|s: &mut Scene| {
             &mut s.favorite.as_mut().unwrap().favorite_name
         })),
@@ -73,14 +80,24 @@ fn settle(rt: &mut Runtime<Scene>) {
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     settle(&mut rt);
     rt
 }
 
 fn has_key(rt: &Runtime<Scene>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
@@ -116,9 +133,16 @@ fn dialog_copy_is_the_exact_react_text() {
     assert_eq!(label_of(&rt, UNCLOSED_KEY), t("query.txUnclosedTitle"));
     assert_eq!(label_of(&rt, ABORTED_KEY), t("query.txAbortedTitle"));
     assert_eq!(label_of(&rt, FAVORITE_KEY), t("common.addToFavorites"));
-    let rendered: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let rendered: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect();
     for key in ["query.txUnclosedBody", "query.txAbortedBody"] {
-        assert!(rendered.iter().any(|text| text == t(key)), "{key}: exact description copy");
+        assert!(
+            rendered.iter().any(|text| text == t(key)),
+            "{key}: exact description copy"
+        );
     }
     assert_eq!(text_of(&rt, BODY_KEY), t("query.inTransaction"));
     assert_eq!(text_of(&rt, DETAIL_KEY), "transaction aborted");
@@ -160,11 +184,17 @@ fn each_modal_option_routes_through_the_host() {
     assert_eq!(*rt.state.actions.borrow(), [Action::AbortedSkip]);
 
     // Favorite: save and cancel.
-    let mut rt = runtime(scene(QueryTransactionModalsVm::default(), Some(favorite()), true), DESIGN);
+    let mut rt = runtime(
+        scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
+        DESIGN,
+    );
     click(&mut rt, SAVE_KEY);
     assert_eq!(*rt.state.actions.borrow(), [Action::FavoriteSave]);
 
-    let mut rt = runtime(scene(QueryTransactionModalsVm::default(), Some(favorite()), true), DESIGN);
+    let mut rt = runtime(
+        scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
+        DESIGN,
+    );
     click(&mut rt, FAVORITE_CANCEL_KEY);
     assert_eq!(*rt.state.actions.borrow(), [Action::FavoriteCancel]);
 }
@@ -179,28 +209,44 @@ fn busy_abort_actions_and_blank_favorite_are_gated() {
     assert!(has_key(&rt, ROLLBACK_KEY));
     click(&mut rt, ROLLBACK_KEY);
     click(&mut rt, SKIP_KEY);
-    assert!(rt.state.actions.borrow().is_empty(), "txBusy disables the abort actions");
+    assert!(
+        rt.state.actions.borrow().is_empty(),
+        "txBusy disables the abort actions"
+    );
 
     let mut plan = vm();
     plan.tx_unclosed_open = false;
     plan.tx_aborted_detail = None;
     let rt = runtime(scene(plan, None, true), MIN);
-    assert!(!has_key(&rt, DETAIL_KEY), "a null detail renders no pre block");
+    assert!(
+        !has_key(&rt, DETAIL_KEY),
+        "a null detail renders no pre block"
+    );
 
     assert!(can_save_favorite("My query"));
     assert!(!can_save_favorite("   "), "blank names cannot be saved");
     let mut blank = favorite();
     blank.favorite_name = rune::TextEdit::new("   ".to_owned());
-    let mut rt = runtime(scene(QueryTransactionModalsVm::default(), Some(blank), true), MIN);
+    let mut rt = runtime(
+        scene(QueryTransactionModalsVm::default(), Some(blank), true),
+        MIN,
+    );
     assert!(has_key(&rt, TITLE_INPUT_KEY));
     click(&mut rt, SAVE_KEY);
-    assert!(rt.state.actions.borrow().is_empty(), "Save is disabled for a blank title");
+    assert!(
+        rt.state.actions.borrow().is_empty(),
+        "Save is disabled for a blank title"
+    );
 }
 
 #[test]
 fn closed_dialogs_mount_nothing() {
     let rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(FavoriteNameDialogVm::default()), true),
+        scene(
+            QueryTransactionModalsVm::default(),
+            Some(FavoriteNameDialogVm::default()),
+            true,
+        ),
         MIN,
     );
     for key in [UNCLOSED_KEY, ABORTED_KEY, FAVORITE_KEY, DETAIL_KEY] {
@@ -210,7 +256,7 @@ fn closed_dialogs_mount_nothing() {
 
 #[test]
 fn geometry_stays_inside_both_windows_in_both_themes() {
-    for (width, height) in [MIN, DESIGN] {
+    for (width, height) in [NARROW, MIN, DESIGN] {
         for dark in [true, false] {
             let mut plan = vm();
             plan.tx_aborted_detail = Some("x".repeat(400));
@@ -234,6 +280,25 @@ fn geometry_stays_inside_both_windows_in_both_themes() {
     }
 }
 
+#[test]
+fn transaction_dialog_widths_match_react_max_w_xl() {
+    for size in [NARROW, MIN, DESIGN] {
+        let rt = runtime(scene(vm(), None, false), size);
+        for key in [UNCLOSED_KEY, ABORTED_KEY] {
+            let width = rt
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
+                .unwrap_or_else(|| panic!("{key} is laid out at {size:?}"))
+                .rect[2];
+            assert!(
+                (width - 576.0).abs() < 0.5,
+                "{key} at {size:?} must match React max-w-xl 576px; got {width}"
+            );
+        }
+    }
+}
+
 // ── T510 independent audit (appended; reuses this module's Scene) ────────
 
 use rune::{Key, KeyEvent, Mods};
@@ -248,10 +313,15 @@ fn audit_enter_in_favorite_title_saves() {
         scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
         DESIGN,
     );
-    let (x, y) = rt.find(TITLE_INPUT_KEY).unwrap_or_else(|| panic!("title input laid out"));
+    let (x, y) = rt
+        .find(TITLE_INPUT_KEY)
+        .unwrap_or_else(|| panic!("title input laid out"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
     assert_eq!(
         *rt.state.actions.borrow(),
@@ -270,10 +340,15 @@ fn audit_enter_in_blank_favorite_title_does_not_save() {
         scene(QueryTransactionModalsVm::default(), Some(blank), true),
         DESIGN,
     );
-    let (x, y) = rt.find(TITLE_INPUT_KEY).unwrap_or_else(|| panic!("title input laid out"));
+    let (x, y) = rt
+        .find(TITLE_INPUT_KEY)
+        .unwrap_or_else(|| panic!("title input laid out"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
     assert!(
         rt.state.actions.borrow().is_empty(),
@@ -290,7 +365,10 @@ fn audit_empty_aborted_detail_renders_no_pre() {
     plan.tx_unclosed_open = false;
     plan.tx_aborted_detail = Some(String::new());
     let rt = runtime(scene(plan, None, true), MIN);
-    assert!(!has_key(&rt, DETAIL_KEY), "an empty detail must not mount the pre block");
+    assert!(
+        !has_key(&rt, DETAIL_KEY),
+        "an empty detail must not mount the pre block"
+    );
 }
 
 /// React wires each Dialog's `onClose` to the cancel/skip callback

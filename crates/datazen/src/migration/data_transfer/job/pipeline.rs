@@ -22,6 +22,7 @@ use crate::migration::data_transfer::error::TransferError;
 use crate::migration::data_transfer::execute::ValueFormatter;
 use crate::migration::data_transfer::model::{
     ColumnMapping, TableExecutionOutcome, TableExecutionResult, TableInspectResult, TransferJob,
+    WriteMode,
 };
 use crate::migration::data_transfer::recordset::SourceScope;
 use crate::migration::data_transfer::resume::{ChunkedTableResult, TransferResumeCheckpoint};
@@ -30,9 +31,11 @@ use crate::migration::data_transfer::job::checkpoint::commit_boundary;
 
 mod budget;
 mod page;
+mod write_mode;
 
 pub use budget::{row_bytes, value_bytes, PipelineBudget, PIPELINE_INITIAL_BYTES};
 pub(crate) use page::{read_page_within_budget, PageSource};
+use write_mode::{apply_empty_table_truncate, truncate_statement, EmptyTruncateOutcome};
 
 /// 有界管道执行上下文（与 ChunkedTransferContext 对齐，但带字节账与逐批边界）。
 pub struct BoundedPipelineContext<'a> {
@@ -65,8 +68,11 @@ pub struct BoundedTableOutcome {
     pub max_buffer_bytes: usize,
 }
 
-fn payload_digest(params: &[Value]) -> String {
+fn payload_digest(params: &[Value], truncates_target: bool) -> String {
     let mut hasher = Sha256::new();
+    if truncates_target {
+        hasher.update(b"truncate-before-insert");
+    }
     for value in params {
         match value {
             Value::Null => hasher.update(b"null"),
@@ -191,6 +197,11 @@ pub async fn execute_bounded_table(
 
     let mut budget = PipelineBudget::new();
     let mut progress = JobProgress::default();
+    let truncate_sql = if context.job.write_mode == WriteMode::TruncateInsert {
+        Some(truncate_statement(context)?)
+    } else {
+        None
+    };
 
     // 显式写入的 identity / 自增值不会推进目标序列：导入 (41, 42) 后下一次
     // 自增插入会拿到 1，与已提交的 id 撞车。列清单与目标 schema 在这里算一次，
@@ -322,6 +333,8 @@ pub async fn execute_bounded_table(
     let mut terminal_error: Option<String> = None;
     let mut was_cancelled = false;
     let mut target_transaction_attempted = false;
+    let mut target_effect_committed = false;
+    let mut truncate_applied = false;
     let mut boundaries: Vec<CommitBoundary> = Vec::new();
     let mut batch_index = 0u64;
 
@@ -375,7 +388,57 @@ pub async fn execute_bounded_table(
         .await
         {
             Ok(Some(page)) => page,
-            Ok(None) => break,
+            Ok(None) => {
+                if let Some(statement) = truncate_sql.as_deref().filter(|_| !truncate_applied) {
+                    match apply_empty_table_truncate(context, statement, &source_fingerprint).await
+                    {
+                        EmptyTruncateOutcome::Committed(boundary) => {
+                            target_effect_committed = true;
+                            boundaries.push(boundary);
+                        }
+                        EmptyTruncateOutcome::Cancelled {
+                            transaction_started,
+                        } => {
+                            target_transaction_attempted |= transaction_started;
+                            was_cancelled = true;
+                        }
+                        EmptyTruncateOutcome::Failed {
+                            transaction_started,
+                            reason,
+                        } => {
+                            target_transaction_attempted |= transaction_started;
+                            terminal_error = Some(reason);
+                        }
+                        EmptyTruncateOutcome::Unknown(reason) => {
+                            context.checkpoint.invalidate();
+                            progress.unknown =
+                                Counter::new(progress.unknown.get().saturating_add(1));
+                            let source_close =
+                                rollback_source_snapshot(context.source_driver, snapshot).await;
+                            return Ok(BoundedTableOutcome {
+                                result: ChunkedTableResult {
+                                    result: TableExecutionResult::database(
+                                        &context.table.source_table,
+                                        &context.table.target_table,
+                                        None,
+                                        TableExecutionOutcome::Unknown,
+                                        Some(format!("{reason}{source_close}")),
+                                    ),
+                                    cancelled: false,
+                                    confirmed_rows: rows_inserted,
+                                    stop_later_tables_reason: Some(
+                                        "not started because the target truncate outcome is unknown",
+                                    ),
+                                },
+                                boundaries,
+                                progress,
+                                max_buffer_bytes: budget.max_used(),
+                            });
+                        }
+                    }
+                }
+                break;
+            }
             Err(error) => {
                 terminal_error = Some(error.to_string());
                 break;
@@ -486,11 +549,29 @@ pub async fn execute_bounded_table(
         if let Some(write_started) = context.write_started {
             write_started.store(true, Ordering::SeqCst);
         }
-        match context
-            .target_driver
-            .execute_with_params(context.target_handle, &sql, &params)
-            .await
-        {
+        let truncate_this_batch = truncate_sql.is_some() && !truncate_applied;
+        let write_result =
+            if let Some(statement) = truncate_sql.as_ref().filter(|_| truncate_this_batch) {
+                match context
+                    .target_driver
+                    .execute(context.target_handle, statement)
+                    .await
+                {
+                    Ok(_) => {
+                        context
+                            .target_driver
+                            .execute_with_params(context.target_handle, &sql, &params)
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
+            } else {
+                context
+                    .target_driver
+                    .execute_with_params(context.target_handle, &sql, &params)
+                    .await
+            };
+        match write_result {
             Err(error) => {
                 terminal_error = Some(format!("target chunk write failed: {error}"));
                 if let Err(rollback_error) = context.target_driver.rollback(tx).await {
@@ -651,13 +732,17 @@ pub async fn execute_bounded_table(
                     });
                 }
                 rows_inserted = rows_inserted.saturating_add(affected);
+                if truncate_this_batch {
+                    truncate_applied = true;
+                    target_effect_committed = true;
+                }
                 progress.committed =
                     Counter::new(progress.committed.get().saturating_add(affected));
                 boundaries.push(commit_boundary(
                     context.clock,
                     "data",
                     &format!("{}#b{}", context.table.source_table, batch_index),
-                    &payload_digest(&params),
+                    &payload_digest(&params, truncate_this_batch),
                     affected,
                     "target-commit-ack",
                     &format!("sha256:{source_fingerprint}"),
@@ -682,7 +767,7 @@ pub async fn execute_bounded_table(
     };
     if let Err(error) = source_snapshot_result {
         context.checkpoint.invalidate();
-        let has_committed_chunks = saved.rows_seen > 0;
+        let has_committed_chunks = saved.rows_seen > 0 || target_effect_committed;
         let outcome = if has_committed_chunks {
             if terminal_error.is_some() || was_cancelled {
                 TableExecutionOutcome::PartiallyApplied
@@ -721,7 +806,7 @@ pub async fn execute_bounded_table(
         // Offsets are scoped to this snapshot, never a cross-run resume cursor.
         context.checkpoint.invalidate();
     }
-    let has_committed_chunks = saved.rows_seen > 0;
+    let has_committed_chunks = saved.rows_seen > 0 || target_effect_committed;
     let outcome = if terminal_error.is_some() || was_cancelled {
         if has_committed_chunks {
             TableExecutionOutcome::PartiallyApplied

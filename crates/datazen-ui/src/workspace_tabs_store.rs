@@ -74,7 +74,11 @@ impl WorkspaceTabsStore {
     /// `key` — a key conflict refreshes the metadata **in place** (order
     /// kept) and re-activates; a new key appends and activates.
     pub fn open(&mut self, tab: WorkspaceTab) {
-        match self.tabs.iter().position(|existing| existing.key == tab.key) {
+        match self
+            .tabs
+            .iter()
+            .position(|existing| existing.key == tab.key)
+        {
             Some(index) => {
                 self.tabs[index] = tab.clone();
                 self.active_key = Some(tab.key);
@@ -138,7 +142,13 @@ impl WorkspaceTabsStore {
     fn neighbor_after_close(&self, index: usize) -> Option<String> {
         self.tabs
             .get(index)
-            .or_else(|| if index > 0 { self.tabs.get(index - 1) } else { None })
+            .or_else(|| {
+                if index > 0 {
+                    self.tabs.get(index - 1)
+                } else {
+                    None
+                }
+            })
             .map(|tab| tab.key.clone())
     }
 }

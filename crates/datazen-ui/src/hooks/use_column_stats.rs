@@ -73,7 +73,11 @@ fn to_count(value: Option<&serde_json::Value>) -> Option<i64> {
                 return None;
             }
             trimmed.parse::<i64>().ok().or_else(|| {
-                trimmed.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n as i64)
+                trimmed
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .map(|n| n as i64)
             })
         }
         _ => None,
@@ -98,10 +102,7 @@ fn to_stats_value(value: Option<&serde_json::Value>) -> StatsValue {
 /// `parseColumnStatsRow`: parse the single aggregate row by the position
 /// [`build_column_stats_sql`] projected it in. A missing row part reads
 /// as `None` — the dialog renders an honest "—", never a wrong number.
-pub fn parse_column_stats_row(
-    row: Option<&[serde_json::Value]>,
-    include_avg: bool,
-) -> ColumnStats {
+pub fn parse_column_stats_row(row: Option<&[serde_json::Value]>, include_avg: bool) -> ColumnStats {
     let cells = row.unwrap_or_default();
     let row_count = to_count(cells.first());
     let non_null_count = to_count(cells.get(1));
@@ -207,7 +208,9 @@ impl ColumnStatsHook {
         }
     }
 
-    pub(crate) fn revision(&self) -> u64 { self.revision }
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
 
     pub(crate) fn begin(&mut self, column: &str) -> u64 {
         self.revision = self.revision.wrapping_add(1);

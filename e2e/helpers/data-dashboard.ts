@@ -30,6 +30,13 @@ export async function invokeBackend<T>(
   return result as T;
 }
 
+export async function assertDashboardDarkTheme() {
+  const darkRendered = await browser.execute(() =>
+    document.documentElement.classList.contains('dark'),
+  );
+  if (!darkRendered) throw new Error('Dashboard E2E expected the rendered app to use Dark theme');
+}
+
 /** Invoke backend and expect failure; returns error message. */
 export async function invokeBackendExpectError(
   cmd: string,

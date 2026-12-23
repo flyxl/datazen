@@ -8,6 +8,7 @@
 //! any component's self-report.
 
 use datazen_ui::test_support::*;
+use rune::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode};
 
 /// Invariants for the connections landing composition. Other routes still
 /// share the window shell, but mount the database navigator conditionally.
@@ -505,6 +506,74 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
     settle_route(rt);
 }
 
+fn press_space(rt: &mut Runtime<AppState>) {
+    let mods = Mods::default();
+    let logical = KeyEvent {
+        key: Key::Text(" ".to_owned()),
+        mods,
+    };
+    rt.physical_key_input(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::Space,
+            mods,
+            pressed: true,
+            repeat: false,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        logical.clone(),
+        Some(' '),
+    );
+    rt.frame(1.0 / 60.0);
+    rt.physical_key_input(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::Space,
+            mods,
+            pressed: false,
+            repeat: false,
+            text: None,
+            consumed_mods: Default::default(),
+        },
+        logical,
+        Some(' '),
+    );
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn query_space_detail_keeps_the_footer_at_full_content_width() {
+    let rect = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing visible content geometry {key}"))
+            .rect
+    };
+    let mut rt = runtime();
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.active = datazen_ui::types::Section::Workspace;
+    rt.state.open_query_tab("Query").unwrap();
+    settle_route(&mut rt);
+
+    let footer = rect(&rt, "content-status-bar");
+    rt.update(|_, tx| tx.focus("splitter:navigator-width", true));
+    rt.frame(1.0 / 60.0);
+    assert!(rt
+        .elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some("splitter:navigator-width") && e.focused));
+
+    press_space(&mut rt);
+    settle_route(&mut rt);
+    assert!(key_set(&rt).contains("detail-panel-no-selection"));
+    assert_eq!(rect(&rt, "content-status-bar"), footer);
+
+    press_space(&mut rt);
+    settle_route(&mut rt);
+    assert!(!key_set(&rt).contains("detail-panel-no-selection"));
+    assert_eq!(rect(&rt, "content-status-bar"), footer);
+}
+
 #[test]
 fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
     use datazen_ui::constants::{NAVIGATOR_WIDTH_KEY, SIDEBAR_RAIL_WIDTH_KEY};
@@ -588,7 +657,11 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
         rt.state.ai_chat_open,
         "the real drawer button still opens the drawer"
     );
-    assert_eq!(rect(&rt, "content-view"), view, "the outer lane stays flush");
+    assert_eq!(
+        rect(&rt, "content-view"),
+        view,
+        "the outer lane stays flush"
+    );
     let query_with_drawer = rect(&rt, "query-tab");
     let drawer = rect(&rt, "ai-chat-aside");
     assert!(

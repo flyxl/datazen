@@ -5,8 +5,8 @@ pub use crate::DataSyncOperation as Operation;
 use std::collections::BTreeMap;
 
 use crate::{
-    DataSyncRowChange, native_migration_profiles::SyncOptions, native_transfer::TransferEndpoint,
-    native_transfer_scope::SourceSelection,
+    native_migration_profiles::SyncOptions, native_transfer::TransferEndpoint,
+    native_transfer_scope::SourceSelection, DataSyncRowChange,
 };
 
 pub const PAGE_SIZE: usize = 500;
@@ -18,7 +18,21 @@ pub struct TablePair {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MappingInspection {
+    pub table: TablePair,
+    pub incompatible_reason: Option<String>,
+    pub columns: Vec<String>,
+    pub column_types: Vec<String>,
+    pub primary_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
+    InspectMappings {
+        source: TransferEndpoint,
+        target: TransferEndpoint,
+        tables: Vec<TablePair>,
+    },
     InspectTable {
         source: TransferEndpoint,
         target: TransferEndpoint,
@@ -51,6 +65,7 @@ pub enum Request {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Response {
+    InspectedMappings(Vec<MappingInspection>),
     Inspected(TableEditorMetadata),
     Compared(Comparison),
     Page(Page),
@@ -70,6 +85,7 @@ pub struct TableEditorMetadata {
 pub struct Comparison {
     pub plan: String,
     pub tables: Vec<TableSummary>,
+    pub incompatible: Vec<TablePair>,
     pub default_rows: Vec<usize>,
     pub apply_unavailable: Option<String>,
 }
@@ -116,4 +132,15 @@ pub struct ApplyResult {
     pub inserted: u64,
     pub updated: u64,
     pub deleted: u64,
+    pub job: Option<ApplyJobReceipt>,
+    pub remaining: Option<Comparison>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApplyJobReceipt {
+    pub id: String,
+    pub kind: String,
+    pub state: crate::migration_job_hydration::JobState,
+    pub committed: u64,
+    pub cancel_requested: bool,
 }

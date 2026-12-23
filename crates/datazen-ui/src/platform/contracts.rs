@@ -91,10 +91,7 @@ pub enum UpdateProgress {
     /// `{ phase: 'checking' }`.
     Checking,
     /// `{ phase: 'downloading'; downloaded; total | null }`.
-    Downloading {
-        downloaded: u64,
-        total: Option<u64>,
-    },
+    Downloading { downloaded: u64, total: Option<u64> },
     /// `{ phase: 'installing' }`.
     Installing,
     /// `{ phase: 'done'; version }`.
@@ -222,7 +219,10 @@ pub struct TablesExportProgressEvent {
 pub trait TablesExporterPort {
     /// `exportTables(request)` — `Promise<ExportTablesResult | null>` in
     /// React; the host drives the duration, the seam stays.
-    fn export_tables(&mut self, request: &TablesExportRequest) -> Result<ExportTablesOutcome, String>;
+    fn export_tables(
+        &mut self,
+        request: &TablesExportRequest,
+    ) -> Result<ExportTablesOutcome, String>;
 
     /// `cancelExportTables?(token)` — optional; `Ok(false)` ("nothing to
     /// cancel on this form") unless the binding offers cancellation.
@@ -316,7 +316,8 @@ pub fn require_tables_exporter() -> Result<Rc<RefCell<dyn TablesExporterPort>>, 
 }
 
 /// The unbound-exporter error text, verbatim from React.
-pub const NO_TABLES_EXPORTER: &str = "No tables exporter has been bound; check that the app assembly root ran configurePlatform().";
+pub const NO_TABLES_EXPORTER: &str =
+    "No tables exporter has been bound; check that the app assembly root ran configurePlatform().";
 
 /// React `requireCapabilities` (`contracts.ts:439-450`): the capability
 /// table, or the §7.4 failure while it is missing. Callers that must

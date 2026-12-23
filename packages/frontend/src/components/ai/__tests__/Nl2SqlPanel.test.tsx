@@ -87,9 +87,14 @@ beforeEach(() => {
 describe('Nl2SqlPanel', () => {
   it('shows not configured state', () => {
     aiState.isConfigured = false;
-    const { getByText } = render(
+    const { getByText, getByTestId } = render(
       <Nl2SqlPanel dbSessionId="c1" database="mydb" onSqlChange={vi.fn()} />,
     );
+    expect(getByTestId('nl2sql-panel-not-configured')).toBeInTheDocument();
+    expect(getByTestId('nl2sql-panel-not-configured-text')).toHaveTextContent(
+      'common.aiNotConfigured',
+    );
+    expect(getByTestId('nl2sql-panel-open-settings')).toBeInTheDocument();
     expect(getByText('common.aiNotConfigured')).toBeInTheDocument();
     fireEvent.click(getByText('settings.ai.goToConfigure'));
     expect(openSettingsWindow).toHaveBeenCalledWith('ai');

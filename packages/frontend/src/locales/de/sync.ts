@@ -44,7 +44,7 @@ const pack = {
   'migration.progress.counts': 'Gelesen / konvertiert / versucht / übernommen / unbekannt',
   'migration.cancel.none': 'Es wurde kein Abbruch angefordert.',
   'migration.cancel.notStarted':
-    'Der Abbruch wurde angefordert, bevor der Lauf begann; es wurde nichts geschrieben.',
+    'Der Abbruch wurde erfasst, aber es ist keine bestätigte Commit-Grenze vorhanden.',
   'migration.cancel.requestedInFlight':
     'Der Abbruch wurde während des Laufs angefordert. Der Stopppunkt ist noch nicht bekannt – prüfen Sie das Ergebnis unten.',
   'migration.cancel.settledPartially':

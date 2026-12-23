@@ -162,10 +162,7 @@ impl<'a, S: 'static> SchemaDiffRightPanel<'a, S> {
     }
 
     /// The host-mirrored override edit slots (the plan panel's contract).
-    pub fn override_edits(
-        mut self,
-        edits: Option<&'a HashMap<String, TextEdit>>,
-    ) -> Self {
+    pub fn override_edits(mut self, edits: Option<&'a HashMap<String, TextEdit>>) -> Self {
         self.override_edits = edits;
         self
     }
@@ -180,10 +177,7 @@ impl<'a, S: 'static> SchemaDiffRightPanel<'a, S> {
     }
 
     /// React's `onTabChange`.
-    pub fn on_tab_change(
-        mut self,
-        f: impl Fn(&mut S, SchemaDiffRightPanelTab) + 'static,
-    ) -> Self {
+    pub fn on_tab_change(mut self, f: impl Fn(&mut S, SchemaDiffRightPanelTab) + 'static) -> Self {
         self.on_tab_change = Some(Rc::new(f));
         self
     }
@@ -289,8 +283,11 @@ impl<'a, S: 'static> SchemaDiffRightPanel<'a, S> {
             .min_h(0.0)
             .grow(1.0) // React flex-1
             .w_full()
-            .padding(12.0) // React p-4
-            .scroll(ScrollSpec { stick_bottom: false });
+            .px(17.0)
+            .py(18.0) // Measured React p-4 inset, including the hidden-tab border line.
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
 
         match self.active_tab {
             SchemaDiffRightPanelTab::Plan => {
@@ -317,13 +314,10 @@ impl<'a, S: 'static> SchemaDiffRightPanel<'a, S> {
 
     /// The plan tab's panel (the T178 builder with the threaded props).
     fn plan_panel(&self, plan: &SchemaDiffPlanVm, dark: bool) -> El {
-        let mut panel = SchemaDiffPlanPanel::<S>::new(
-            plan,
-            self.allow_destructive,
-            self.include_indexes,
-        )
-        .regenerating(self.regenerating)
-        .type_overrides(self.type_overrides);
+        let mut panel =
+            SchemaDiffPlanPanel::<S>::new(plan, self.allow_destructive, self.include_indexes)
+                .regenerating(self.regenerating)
+                .type_overrides(self.type_overrides);
         if let Some(edits) = self.override_edits {
             panel = panel.override_edits(Some(edits));
         }

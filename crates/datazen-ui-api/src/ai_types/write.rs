@@ -146,8 +146,7 @@ mod tests {
     use super::*;
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
-        serde_json::from_value(wire)
-            .unwrap_or_else(|error| panic!("wire decode failed: {error}"))
+        serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
     }
 
     /// The full proposal round-trips: statements, impact, the optional
@@ -222,7 +221,10 @@ mod tests {
         });
         let receipt: AiWriteApplyReceipt = decode(wire.clone());
         assert_eq!(receipt.row_count, None);
-        assert_eq!(receipt.result.get("rowsAffected"), Some(&serde_json::json!(3)));
+        assert_eq!(
+            receipt.result.get("rowsAffected"),
+            Some(&serde_json::json!(3))
+        );
         assert_eq!(serde_json::to_value(&receipt).ok(), Some(wire));
 
         let counted: AiWriteApplyReceipt = decode(serde_json::json!({
@@ -298,10 +300,17 @@ mod tests {
         assert_eq!(denied.reason, None);
         assert_eq!(denied.row_count, None);
         let denied_wire = serde_json::to_value(&denied).ok();
-        assert_eq!(denied_wire.as_ref().and_then(|wire| wire.get("reason").cloned()), None);
+        assert_eq!(
+            denied_wire
+                .as_ref()
+                .and_then(|wire| wire.get("reason").cloned()),
+            None
+        );
         // The required-but-nullable keys stay present as nulls.
         assert_eq!(
-            denied_wire.as_ref().and_then(|wire| wire.get("proposalId").cloned()),
+            denied_wire
+                .as_ref()
+                .and_then(|wire| wire.get("proposalId").cloned()),
             Some(serde_json::Value::Null)
         );
     }

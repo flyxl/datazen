@@ -48,6 +48,10 @@ function loadDotEnv(filePath) {
 loadDotEnv(path.join(__dirname, '.env'));
 
 function runEnvSetup() {
+  if (process.env.E2E_SKIP_SETUP === '1') {
+    log('Skipping shared E2E database setup (E2E_SKIP_SETUP=1)');
+    return;
+  }
   const script = path.join(__dirname, 'setup-e2e-env.sh');
   if (!fs.existsSync(script)) return;
   log('Preparing E2E databases (e2e/setup-e2e-env.sh)...');

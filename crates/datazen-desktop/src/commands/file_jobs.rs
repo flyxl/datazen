@@ -156,9 +156,11 @@ async fn file_job_identity(
         .await
         .ok_or_else(|| CommandError::Validation("File job driver unavailable".into()))?;
     if let Some(database) = database {
-        config.database = normalized(Some(database))
-            .or_else(|| normalized(config.database.as_deref()))
-            .map(str::to_owned);
+        if !driver.database_names_location() {
+            config.database = normalized(Some(database))
+                .or_else(|| normalized(config.database.as_deref()))
+                .map(str::to_owned);
+        }
         config.schema = datazen::services::schema_scope::metadata_schema(
             driver.as_ref(),
             None,

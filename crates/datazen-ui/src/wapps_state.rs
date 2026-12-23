@@ -6,9 +6,12 @@ use crate::state_def::*;
 use crate::types::Section;
 use crate::views::{
     InstallWappStep, WappFilter, WappPackageKind, WappPackagePreview, WappPageSummaryVm,
-    WappRemoveRequest, WappSummaryVm,
+    WappRemoveRequest, WappSummaryVm, WappThemeSummaryVm,
 };
-use datazen_ui_api::{WappListDelivery, WappListError};
+use datazen_ui_api::{
+    NativeWappAction, NativeWappActionDelivery, NativeWappActionError, NativeWappActionOutcome,
+    WappListDelivery, WappListError,
+};
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 
 impl AppState {
@@ -30,6 +33,13 @@ impl AppState {
     /// its local state resets with it; the same reset keeps a reopen at the
     /// select step with no stale pick data or error.
     pub fn close_install_wapp_dialog(&mut self) {
+        if self.install_wapp_installing {
+            return;
+        }
+        self.desktop.cancel_wapp_review(self.install_wapp_epoch);
+        if let Some(preview) = &self.install_wapp_preview {
+            self.desktop.discard_wapp_review(&preview.pick_token);
+        }
         self.install_wapp_open = false;
         self.reset_install_wapp_flow();
     }
@@ -37,6 +47,10 @@ impl AppState {
     /// React's `backToSelect`: one step back, the pick data and the error
     /// gone (`InstallWappDialog.tsx:38-44`).
     pub fn back_to_install_wapp_select(&mut self) {
+        self.desktop.cancel_wapp_review(self.install_wapp_epoch);
+        if let Some(preview) = &self.install_wapp_preview {
+            self.desktop.discard_wapp_review(&preview.pick_token);
+        }
         self.install_wapp_step = InstallWappStep::Select;
         self.install_wapp_preview = None;
         self.install_wapp_error = None;
@@ -53,7 +67,7 @@ impl AppState {
         if self.install_wapp_inspecting
             || self.install_wapp_installing
             || (self.desktop.wapp_listing_is_read_only()
-                && (kind != WappPackageKind::Zip || !self.desktop.supports_wapp_zip_review()))
+                && !self.desktop.supports_wapp_zip_review())
         {
             // React: `if (inspecting || installing) return;`
             return;
@@ -127,17 +141,21 @@ impl AppState {
     pub(crate) fn deliver_wapp_review(
         &mut self,
         answer: datazen_ui_api::WappReviewDelivery,
+        tx: &mut Tx,
     ) -> bool {
         if !self.install_wapp_open
             || !self.install_wapp_inspecting
             || self.install_wapp_epoch != answer.epoch
         {
+            if let Some(preview) = answer.preview {
+                self.desktop.discard_wapp_review(&preview.pick_token);
+            }
             return false;
         }
         self.install_wapp_inspecting = false;
         match answer.preview {
             Some(p) => self.install_wapp_inspected(WappPackagePreview {
-                pick_token: String::new(), // review never grants installation
+                pick_token: p.pick_token,
                 package_label: p.label,
                 manifest: crate::views::WappManifestVm {
                     name: p.name,
@@ -150,6 +168,11 @@ impl AppState {
             None => {
                 self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned())
             }
+        }
+        if self.install_wapp_step == InstallWappStep::Review {
+            tx.focus("extension-install-back", true);
+        } else if self.install_wapp_error.is_some() {
+            tx.focus("extension-install-browse-zip", true);
         }
         true
     }
@@ -171,43 +194,37 @@ impl AppState {
     }
 
     /// React's `handleInstall` (`InstallWappDialog.tsx:71-87`): the
-    /// confirmed install. The install use case (`install_wapp`) and the
-    /// wapp store's refresh are host concerns the Rune adapter does not
-    /// carry yet (the same wiring seam), so the press cannot reach a real
-    /// install and runs React's failure branch honestly: back to the
-    /// select step with the error showing there (`backToSelect()` then
-    /// `setError(...)` in the catch).
+    /// confirmed install. Its private review token is consumed by the Native
+    /// host worker; the delivered result closes the dialog and refreshes the
+    /// installed registry on success.
     pub fn confirm_install_wapp(&mut self) {
-        if self
+        let Some(pick_token) = self
             .install_wapp_preview
             .as_ref()
-            .is_none_or(|p| p.pick_token.is_empty())
-            || self.install_wapp_installing
-        {
+            .map(|preview| preview.pick_token.clone())
+            .filter(|token| !token.is_empty())
+        else {
+            return;
+        };
+        if self.install_wapp_installing || self.wapp_action_pending.is_some() {
             // React: `if (!pickToken || !manifest || installing) return;`
             return;
         }
         self.install_wapp_installing = true;
         self.install_wapp_error = None;
-        // The install seam: no adapter method exists, so the answer is the
-        // failure branch, never a silent success.
-        self.install_wapp_installing = false;
-        self.back_to_install_wapp_select();
-        self.install_wapp_error = Some(
-            "wapp install needs the live host; the wapps install use case is not wired into this Rune build yet"
-                .into(),
-        );
+        if !self.begin_wapp_action(NativeWappAction::Install { pick_token }) {
+            self.install_wapp_installing = false;
+            self.back_to_install_wapp_select();
+            self.install_wapp_error = Some(t("extensions.native.actionFailed").to_owned());
+        }
     }
 
     /// The install answer's success transition — React's try branch:
     /// `backToSelect()`, `onClose()`, `onInstalled()`. The dialog itself
     /// refreshes the store after a successful install
     /// (`InstallWappDialog.tsx:77`: `await useWappStore.getState().fetch()`),
-    /// so the transition runs the same refresh here (the store's fetch seam
-    /// below); the `onInstalled` callback is the page's own seam, and no
-    /// production caller reaches this transition until the host wiring
-    /// lands — tests pin it.
-    #[allow(dead_code)] // the wapps host wiring is the production caller
+    /// so the transition runs the same refresh here after the host worker
+    /// confirms installation.
     pub fn install_wapp_succeeded(&mut self) {
         self.install_wapp_installing = false;
         self.close_install_wapp_dialog();
@@ -222,12 +239,10 @@ impl AppState {
     /// Read the installed list independently of any active database or picker.
     /// Never overwrite the last valid list with an error.
     pub fn fetch_wapps(&mut self) {
-        if !self.desktop.wapp_listing_is_read_only() {
+        if !self.desktop.supports_wapp_list() {
             self.wapps_loaded = true;
-            self.wapps_error = Some(
-                "wapp list needs the live host; the wapps list use case is not wired into this Rune build yet"
-                    .into(),
-            );
+            self.wapps_error =
+                Some("The installed Wapp registry is unavailable on this host.".into());
             return;
         }
         if self.wapps_pending.is_some() {
@@ -276,12 +291,21 @@ impl AppState {
                                 icon: page.icon,
                             })
                             .collect(),
-                        themes: wapp.themes.into_iter().map(|theme| theme.id).collect(),
+                        themes: wapp
+                            .themes
+                            .into_iter()
+                            .map(|theme| WappThemeSummaryVm {
+                                id: theme.id,
+                                name: theme.name,
+                                modes: theme.modes,
+                            })
+                            .collect(),
                     })
                     .collect(),
             ),
             Err(problem) => self.wapps_list_problem = Some(problem),
         }
+        self.sync_native_theme_pack();
         true
     }
 
@@ -312,29 +336,31 @@ impl AppState {
     }
 
     /// React's store `setEnabled` (`wappStore.ts:32-47`): the optimistic flip
-    /// and the store's error slot cleared, then the host command. The enable
-    /// use case (`set_wapp_enabled`) has no adapter method, so the flow runs
-    /// the catch branch exactly — the refetch (`fetch_wapps`'s own failure
-    /// branch lands first), then the command's error over the store's slot,
-    /// then the `throw` the caller reads as its action error. The optimistic
-    /// flip survives the failed refetch, as React's does (a failed fetch
-    /// writes only the error).
+    /// and the store's error slot cleared, then persist the state through the
+    /// host worker. The installed registry is refreshed after the reply.
     pub fn set_wapp_enabled(&mut self, wapp_id: &str, enabled: bool) -> Result<(), String> {
-        if self.desktop.wapp_listing_is_read_only() {
+        if !self.desktop.supports_wapp_management() {
             return Err(t("extensions.page.nativeReadOnly").to_owned());
         }
-        for wapp in &mut self.wapps {
-            if wapp.id == wapp_id {
-                wapp.enabled = enabled;
-            }
+        let Some(wapp) = self.wapps.iter_mut().find(|wapp| wapp.id == wapp_id) else {
+            return Err(t("extensions.native.actionFailed").to_owned());
+        };
+        if self.wapp_action_pending.is_some() {
+            return Err(t("extensions.native.actionFailed").to_owned());
         }
+        wapp.enabled = enabled;
         self.wapps_error = None;
-        self.fetch_wapps();
-        let error =
-            "wapp enable/disable needs the live host; the wapps enable use case is not wired into this Rune build yet"
-                .to_owned();
-        self.wapps_error = Some(error.clone());
-        Err(error)
+        if self.begin_wapp_action(NativeWappAction::SetEnabled {
+            id: wapp_id.to_owned(),
+            enabled,
+        }) {
+            Ok(())
+        } else {
+            self.fetch_wapps();
+            let error = t("extensions.native.actionFailed").to_owned();
+            self.wapps_error = Some(error.clone());
+            Err(error)
+        }
     }
 
     /// React's `handleRemove` press half (`WappManagementPage.tsx:188-203`):
@@ -343,7 +369,7 @@ impl AppState {
     /// options object the promise carries). A new ask is a fresh mount
     /// (`wapp_remove_epoch`), so the dialog's body starts at the top.
     pub fn ask_remove_wapp(&mut self, wapp_id: &str) {
-        if self.desktop.wapp_listing_is_read_only() {
+        if !self.desktop.supports_wapp_management() || self.wapp_action_pending.is_some() {
             return;
         }
         let Some(wapp) = self.wapps.iter().find(|wapp| wapp.id == wapp_id) else {
@@ -377,28 +403,45 @@ impl AppState {
         }
     }
 
+    /// Answer the host's explicit database-session approval for one page
+    /// generation. Closing the dialog, Escape, or cancel all deny the request.
+    pub fn answer_wapp_session_approval(&mut self, approved: bool) {
+        let Some(request) = self.wapp_session_approval.take() else {
+            return;
+        };
+        if let Some(host) = self.wapp_page_surface_host.as_ref() {
+            let _ = host.respond_session_approval(
+                &request.request_id,
+                &request.tab_key,
+                &request.wapp_id,
+                request.reload_nonce,
+                approved,
+            );
+        }
+    }
+
     /// React's store `remove` (`wappStore.ts:49-57`): the uninstall command.
-    /// The remove use case (`remove_wapp`) has no adapter method, so the
-    /// flow is the catch branch — the store's error slot, and the `throw`
-    /// the page's catch turns into its action error. React's success path
-    /// (`closeByWapp` after the remove) is the same workspace-tabs seam
-    /// `toggle_wapp` documents.
+    /// Start the confirmed remove use case. The worker owns package deletion;
+    /// the delivered success refreshes the list and closes affected tabs when
+    /// the workspace page host is available.
     pub fn remove_wapp(&mut self, _wapp_id: &str) -> Result<(), String> {
-        if self.desktop.wapp_listing_is_read_only() {
+        if !self.desktop.supports_wapp_management() {
             return Err(t("extensions.page.nativeReadOnly").to_owned());
         }
-        let error =
-            "wapp uninstall needs the live host; the wapps uninstall use case is not wired into this Rune build yet"
-                .to_owned();
-        self.wapps_error = Some(error.clone());
-        Err(error)
+        if self.begin_wapp_action(NativeWappAction::Remove {
+            id: _wapp_id.to_owned(),
+        }) {
+            Ok(())
+        } else {
+            let error = t("extensions.native.actionFailed").to_owned();
+            self.wapps_error = Some(error.clone());
+            Err(error)
+        }
     }
 
     /// The remove answer's success transition — the wiring's call once the
     /// adapter uninstalls: the row leaves the list, the store's slot clears,
     /// and the same refresh React's success path runs (`await get().fetch()`).
-    /// No production caller exists yet; tests pin the transition.
-    #[allow(dead_code)] // the wapps host wiring is the production caller
     pub fn wapp_removed(&mut self, wapp_id: &str) {
         self.wapps.retain(|wapp| wapp.id != wapp_id);
         self.wapps_error = None;
@@ -409,21 +452,91 @@ impl AppState {
     /// `openWappPage` (`windows/workspace/workspacePages.ts:76-83`): resolve
     /// the wapp (enabled, with pages — the first page the tab would carry),
     /// then the host switch the caller makes of the answer
-    /// (`onOpenInWorkspace()` → the workspace mode). The native host's
-    /// extension listing is read-only, so only a host that offers the
-    /// action can navigate here from an enabled extension.
+    /// (`onOpenInWorkspace()` → the workspace mode). Native page opening stays
+    /// gated on the adapter's page capability and a platform-provided
+    /// isolated Wapp page surface.
     pub fn open_wapp_page(&mut self, wapp_id: &str) -> bool {
-        if self.desktop.wapp_listing_is_read_only() {
+        self.open_wapp_page_at(wapp_id, None)
+    }
+
+    pub(crate) fn can_open_wapp_pages(&self) -> bool {
+        self.desktop.supports_wapp_list()
+            && self.desktop.supports_wapp_pages()
+            && self.wapp_page_surface_host.is_some()
+    }
+
+    pub(crate) fn open_wapp_page_at(&mut self, wapp_id: &str, page_id: Option<&str>) -> bool {
+        if !self.can_open_wapp_pages() {
             return false;
         }
-        let Some(wapp) = self.wapps.iter().find(|wapp| wapp.id == wapp_id) else {
-            return false;
-        };
-        if !wapp.enabled || wapp.pages.is_empty() {
+        let wapps = self.wapps.clone();
+        let open_slot: crate::views::workspace_pages::OpenWorkspaceTabSlot<Self> =
+            std::rc::Rc::new(|state, tab| {
+                state
+                    .workspace_tabs
+                    .open(crate::workspace_tabs_store::WorkspaceTab {
+                        key: tab.key,
+                        wapp_id: tab.wapp_id,
+                        page_id: tab.page_id,
+                        title: tab.title,
+                        icon: tab.icon,
+                        version: tab.version,
+                    });
+            });
+        let opened = crate::views::workspace_pages::open_wapp_page(
+            &wapps, wapp_id, page_id, &open_slot, self,
+        );
+        if !opened {
             return false;
         }
         self.select(Section::WorkspacePages);
         true
+    }
+
+    pub(crate) fn deliver_wapp_action(&mut self, delivery: NativeWappActionDelivery) -> bool {
+        if self.wapp_action_pending != Some(delivery.generation) {
+            return false;
+        }
+        self.wapp_action_pending = None;
+        match delivery.result {
+            Ok(NativeWappActionOutcome::Installed) => self.install_wapp_succeeded(),
+            Ok(NativeWappActionOutcome::Enabled { id, enabled }) => {
+                if let Some(wapp) = self.wapps.iter_mut().find(|wapp| wapp.id == id) {
+                    wapp.enabled = enabled;
+                }
+                self.wapp_action_error = None;
+                self.wapps_error = None;
+                self.fetch_wapps();
+            }
+            Ok(NativeWappActionOutcome::Removed { id }) => self.wapp_removed(&id),
+            Err(NativeWappActionError::Unavailable | NativeWappActionError::Failed) => {
+                let error = t("extensions.native.actionFailed").to_owned();
+                if self.install_wapp_installing {
+                    self.install_wapp_installing = false;
+                    self.back_to_install_wapp_select();
+                    self.install_wapp_error = Some(error);
+                } else {
+                    self.wapps_error = Some(error.clone());
+                    self.wapp_action_error = Some(error);
+                    self.fetch_wapps();
+                }
+            }
+        }
+        true
+    }
+
+    fn begin_wapp_action(&mut self, action: NativeWappAction) -> bool {
+        if self.wapp_action_pending.is_some() {
+            return false;
+        }
+        self.wapp_action_generation = self.wapp_action_generation.wrapping_add(1);
+        let generation = self.wapp_action_generation;
+        if self.desktop.begin_wapp_action(generation, action) {
+            self.wapp_action_pending = Some(generation);
+            true
+        } else {
+            false
+        }
     }
 
     /// The dialog's full reset — React unmounts the component on close, so

@@ -24,9 +24,7 @@ pub use helpers::{
     known_table_names, latest_identity, parse_path_hierarchy_database_entry,
     resolve_preferred_database, resolve_visible_databases, SCHEMA_STORE_HELPERS_SURFACE,
 };
-pub use namespace::{
-    collect_table_leaf_names, merge_namespace_path, omit_table_leaf, path_key,
-};
+pub use namespace::{collect_table_leaf_names, merge_namespace_path, omit_table_leaf, path_key};
 pub use state::{
     apply_patch, commit_connection_patch, connection_field, create_empty_connection_schema,
     patch_connection_schema, EMPTY_NAMESPACE, SCHEMA_STORE_STATE_SURFACE,

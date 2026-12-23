@@ -53,10 +53,20 @@ pub enum DrawerAction {
     CloseDetail,
     CloseAi,
     /// React `updateQuerySql(activePanel.id, sql)` from `onInsertSql`.
-    InsertSql { panel_id: String, sql: String },
-    RunCode { code: String, language: String },
-    NewQuery { code: String },
-    DraftConsumed { request_id: String },
+    InsertSql {
+        panel_id: String,
+        sql: String,
+    },
+    RunCode {
+        code: String,
+        language: String,
+    },
+    NewQuery {
+        code: String,
+    },
+    DraftConsumed {
+        request_id: String,
+    },
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, DrawerAction) + 'static>;
@@ -171,7 +181,12 @@ impl DrawerState {
             true
         };
         let detail_row = self.detail_row(result, row_index);
-        DrawerFacts { auto_context, read_only_reason, editable, detail_row }
+        DrawerFacts {
+            auto_context,
+            read_only_reason,
+            editable,
+            detail_row,
+        }
     }
 
     fn detail_row(
@@ -221,7 +236,7 @@ pub fn build<S: 'static>(
     let facts = state.facts();
     let mut root = col()
         .key(ROOT)
-        .w(280.0)
+        .w(288.0)
         .min_w(0.0)
         .h_full()
         .gap(8.0)
@@ -230,10 +245,12 @@ pub fn build<S: 'static>(
     if show_kv_slot {
         root = root.child(key_props_sidebar(state, &on_action));
     } else if state.show_detail() {
-        root = root.child(detail_drawer(state, &facts, &on_action));
+        root = root.child(detail_drawer(state, &facts, &on_action, dark));
     }
     if state.show_ai() {
-        root = root.child(ai_handle()).child(ai_drawer(state, &facts, &on_action));
+        root = root
+            .child(ai_handle())
+            .child(ai_drawer(state, &facts, &on_action));
     }
     layer.push(root);
 }
@@ -247,7 +264,11 @@ fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: DrawerAction) -> im
     }
 }
 
-fn close_button<S: 'static>(key: &str, action: DrawerAction, on_action: &Option<ActionFn<S>>) -> El {
+fn close_button<S: 'static>(
+    key: &str,
+    action: DrawerAction,
+    on_action: &Option<ActionFn<S>>,
+) -> El {
     row()
         .key(key)
         .role("button")
@@ -284,7 +305,12 @@ fn detail_drawer<S: 'static>(
     state: &DrawerState,
     facts: &DrawerFacts,
     on_action: &Option<ActionFn<S>>,
+    dark: bool,
 ) -> El {
+    if state.panel_kind == PanelKind::Query && facts.detail_row.is_empty() {
+        return empty_query_detail_drawer(dark);
+    }
+
     let mut panel = col()
         .key(DETAIL)
         .label(t("detail.title"))
@@ -323,7 +349,11 @@ fn detail_drawer<S: 'static>(
                 .key(format!("conn-detail-row-{index}"))
                 .label(name.clone())
                 .w_full()
-                .child(text(shown).key(format!("conn-detail-row-{index}-value")).wrap()),
+                .child(
+                    text(shown)
+                        .key(format!("conn-detail-row-{index}-value"))
+                        .wrap(),
+                ),
         );
     }
     // React's `data-editable` is observable through the element label here.
@@ -333,7 +363,24 @@ fn detail_drawer<S: 'static>(
             .label(if facts.editable { "true" } else { "false" })
             .a11y_hidden(),
     );
-    panel.child(close_button(DETAIL_CLOSE, DrawerAction::CloseDetail, on_action))
+    panel.child(close_button(
+        DETAIL_CLOSE,
+        DrawerAction::CloseDetail,
+        on_action,
+    ))
+}
+
+fn empty_query_detail_drawer(dark: bool) -> El {
+    let detail_state = crate::components::data_table::detail_panel::DetailPanelState::default();
+    let Some(detail) =
+        crate::components::data_table::detail_panel::DetailPanel::<()>::new(&detail_state)
+            .open(true)
+            .row(None)
+            .build(dark, &mut Vec::new())
+    else {
+        return col().key(DETAIL).w(288.0).h_full();
+    };
+    col().key(DETAIL).w(288.0).min_w(0.0).h_full().child(detail)
 }
 
 fn ai_handle() -> El {
@@ -346,13 +393,7 @@ fn ai_drawer<S: 'static>(
     on_action: &Option<ActionFn<S>>,
 ) -> El {
     let width = clamp_sidebar_width(state.sidebar_width);
-    let mut aside = col()
-        .key(AI)
-        .w(width)
-        .shrink()
-        .min_w(0.0)
-        .h_full()
-        .gap(8.0);
+    let mut aside = col().key(AI).w(width).shrink().min_w(0.0).h_full().gap(8.0);
     if let Some(context) = &facts.auto_context {
         aside = aside.child(render_auto_context(context));
     } else if let Some(key) = &state.kv_selected_key {
@@ -373,7 +414,11 @@ fn render_auto_context(context: &AutoContext) -> El {
         root = root.child(text(error.clone()).key("conn-ai-auto-error").wrap());
     }
     if let Some(preview) = &context.result_preview {
-        root = root.child(text(preview.row_count.to_string()).key("conn-ai-auto-row-count").wrap());
+        root = root.child(
+            text(preview.row_count.to_string())
+                .key("conn-ai-auto-row-count")
+                .wrap(),
+        );
         if let Some(elapsed) = preview.elapsed_ms {
             root = root.child(text(elapsed.to_string()).key("conn-ai-auto-elapsed").wrap());
         }

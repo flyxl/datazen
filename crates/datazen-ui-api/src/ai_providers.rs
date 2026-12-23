@@ -247,8 +247,10 @@ fn merge_provider(provider: &ProviderListItem, preset: &ProviderListItem) -> Pro
         display_name: string_or(&provider.display_name, &preset.display_name).to_owned(),
         supports_streaming: provider.supports_streaming,
         supports_tools: provider.supports_tools,
-        default_endpoint: string_or(&provider.default_endpoint, &preset.default_endpoint).to_owned(),
-        default_protocol: string_or(&provider.default_protocol, &preset.default_protocol).to_owned(),
+        default_endpoint: string_or(&provider.default_endpoint, &preset.default_endpoint)
+            .to_owned(),
+        default_protocol: string_or(&provider.default_protocol, &preset.default_protocol)
+            .to_owned(),
         default_model: match &provider.default_model {
             // JS `provider.defaultModel || preset.defaultModel`: `None` and
             // `Some("")` are both falsy.
@@ -317,23 +319,159 @@ mod tests {
         Option<&'static str>,
     )> {
         vec![
-            (AiProviderType::Anthropic, "Anthropic (Claude)", true, true, "https://api.anthropic.com", "anthropic_compatible", Some("claude-sonnet-4-20250514")),
-            (AiProviderType::OpenAi, "OpenAI", true, true, "https://api.openai.com/v1", "open_ai_compatible", Some("gpt-4o")),
-            (AiProviderType::Gemini, "Google Gemini", true, true, "https://generativelanguage.googleapis.com/v1beta/openai/", "open_ai_compatible", Some("gemini-2.5-pro")),
-            (AiProviderType::DeepSeek, "DeepSeek", true, true, "https://api.deepseek.com", "open_ai_responses", Some("deepseek-chat")),
-            (AiProviderType::Qwen, "Qwen", true, true, "https://dashscope.aliyuncs.com/compatible-mode/v1", "open_ai_compatible", Some("qwen-plus")),
-            (AiProviderType::MiniMax, "MiniMax", true, true, "https://api.minimax.io/v1", "open_ai_compatible", Some("MiniMax-M3.1-Flash")),
-            (AiProviderType::Ollama, "Ollama", true, true, "http://127.0.0.1:11434/v1", "open_ai_compatible", Some("llama3.2")),
-            (AiProviderType::OpenAiCompatible, "OpenAI Compatible", true, true, "", "open_ai_compatible", None),
-            (AiProviderType::AnthropicCompatible, "Anthropic Compatible", true, true, "", "anthropic_compatible", None),
-            (AiProviderType::Custom, "Custom", true, true, "", "open_ai_compatible", None),
-            (AiProviderType::ClaudeCode, "Claude Code", true, false, "", "local_cli", None),
-            (AiProviderType::Codex, "Codex", true, false, "", "local_cli", None),
-            (AiProviderType::Cursor, "Cursor", true, false, "", "local_cli", None),
-            (AiProviderType::OpenCode, "OpenCode", true, false, "", "local_cli", None),
-            (AiProviderType::Grok, "Grok", true, false, "", "local_cli", None),
-            (AiProviderType::Qoder, "Qoder", true, false, "", "local_cli", None),
-            (AiProviderType::CodeBuddy, "CodeBuddy", true, false, "", "local_cli", None),
+            (
+                AiProviderType::Anthropic,
+                "Anthropic (Claude)",
+                true,
+                true,
+                "https://api.anthropic.com",
+                "anthropic_compatible",
+                Some("claude-sonnet-4-20250514"),
+            ),
+            (
+                AiProviderType::OpenAi,
+                "OpenAI",
+                true,
+                true,
+                "https://api.openai.com/v1",
+                "open_ai_compatible",
+                Some("gpt-4o"),
+            ),
+            (
+                AiProviderType::Gemini,
+                "Google Gemini",
+                true,
+                true,
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "open_ai_compatible",
+                Some("gemini-2.5-pro"),
+            ),
+            (
+                AiProviderType::DeepSeek,
+                "DeepSeek",
+                true,
+                true,
+                "https://api.deepseek.com",
+                "open_ai_responses",
+                Some("deepseek-chat"),
+            ),
+            (
+                AiProviderType::Qwen,
+                "Qwen",
+                true,
+                true,
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "open_ai_compatible",
+                Some("qwen-plus"),
+            ),
+            (
+                AiProviderType::MiniMax,
+                "MiniMax",
+                true,
+                true,
+                "https://api.minimax.io/v1",
+                "open_ai_compatible",
+                Some("MiniMax-M3.1-Flash"),
+            ),
+            (
+                AiProviderType::Ollama,
+                "Ollama",
+                true,
+                true,
+                "http://127.0.0.1:11434/v1",
+                "open_ai_compatible",
+                Some("llama3.2"),
+            ),
+            (
+                AiProviderType::OpenAiCompatible,
+                "OpenAI Compatible",
+                true,
+                true,
+                "",
+                "open_ai_compatible",
+                None,
+            ),
+            (
+                AiProviderType::AnthropicCompatible,
+                "Anthropic Compatible",
+                true,
+                true,
+                "",
+                "anthropic_compatible",
+                None,
+            ),
+            (
+                AiProviderType::Custom,
+                "Custom",
+                true,
+                true,
+                "",
+                "open_ai_compatible",
+                None,
+            ),
+            (
+                AiProviderType::ClaudeCode,
+                "Claude Code",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
+            (
+                AiProviderType::Codex,
+                "Codex",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
+            (
+                AiProviderType::Cursor,
+                "Cursor",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
+            (
+                AiProviderType::OpenCode,
+                "OpenCode",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
+            (
+                AiProviderType::Grok,
+                "Grok",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
+            (
+                AiProviderType::Qoder,
+                "Qoder",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
+            (
+                AiProviderType::CodeBuddy,
+                "CodeBuddy",
+                true,
+                false,
+                "",
+                "local_cli",
+                None,
+            ),
             (AiProviderType::Pi, "Pi", true, false, "", "local_cli", None),
         ]
     }
@@ -421,10 +559,8 @@ mod tests {
             "codebuddy",
             "pi",
         ];
-        let expected: Vec<AiProviderType> = expected_presets()
-            .into_iter()
-            .map(|row| row.0)
-            .collect();
+        let expected: Vec<AiProviderType> =
+            expected_presets().into_iter().map(|row| row.0).collect();
         assert_eq!(PROVIDER_ORDER.to_vec(), expected);
         for (kind, literal) in PROVIDER_ORDER.iter().zip(literals) {
             assert_eq!(kind.as_str(), literal);
@@ -445,12 +581,7 @@ mod tests {
             assert_eq!(preset.supports_tools, tools, "{}", kind.as_str());
             assert_eq!(preset.default_endpoint, endpoint, "{}", kind.as_str());
             assert_eq!(preset.default_protocol, protocol, "{}", kind.as_str());
-            assert_eq!(
-                preset.default_model.as_deref(),
-                model,
-                "{}",
-                kind.as_str()
-            );
+            assert_eq!(preset.default_model.as_deref(), model, "{}", kind.as_str());
         }
     }
 
@@ -506,9 +637,15 @@ mod tests {
     // The two exported aliases must equal the full preset rows.
     #[test]
     fn deep_seek_and_ollama_aliases_are_their_presets() {
-        assert_eq!(*DEEP_SEEK_PROVIDER, provider_preset(AiProviderType::DeepSeek));
+        assert_eq!(
+            *DEEP_SEEK_PROVIDER,
+            provider_preset(AiProviderType::DeepSeek)
+        );
         assert_eq!(*OLLAMA_PROVIDER, provider_preset(AiProviderType::Ollama));
-        assert_eq!(DEEP_SEEK_PROVIDER.default_model.as_deref(), Some("deepseek-chat"));
+        assert_eq!(
+            DEEP_SEEK_PROVIDER.default_model.as_deref(),
+            Some("deepseek-chat")
+        );
         assert_eq!(OLLAMA_PROVIDER.default_model.as_deref(), Some("llama3.2"));
     }
 
@@ -517,8 +654,10 @@ mod tests {
     #[test]
     fn an_empty_backend_list_fills_every_preset_in_order() {
         let result = normalize_ai_providers(&[]);
-        let expected: Vec<ProviderListItem> =
-            PROVIDER_ORDER.iter().map(|&kind| provider_preset(kind)).collect();
+        let expected: Vec<ProviderListItem> = PROVIDER_ORDER
+            .iter()
+            .map(|&kind| provider_preset(kind))
+            .collect();
         assert_eq!(result, expected);
     }
 
@@ -563,12 +702,18 @@ mod tests {
             .iter()
             .find(|p| p.provider_type == AiProviderType::Anthropic)
             .cloned();
-        assert_eq!(found.map(|p| p.display_name).as_deref(), Some("Anthropic (Claude)"));
+        assert_eq!(
+            found.map(|p| p.display_name).as_deref(),
+            Some("Anthropic (Claude)")
+        );
         let gemini = result
             .iter()
             .find(|p| p.provider_type == AiProviderType::Gemini)
             .cloned();
-        assert_eq!(gemini.and_then(|p| p.default_model).as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(
+            gemini.and_then(|p| p.default_model).as_deref(),
+            Some("gemini-2.5-pro")
+        );
     }
 
     // React test: "applies frontend DeepSeek/Ollama defaults over old
@@ -615,15 +760,7 @@ mod tests {
     // yield to the preset; backend capability flags ride through verbatim.
     #[test]
     fn merge_falls_back_on_empty_strings_but_keeps_backend_capability_flags() {
-        let sparse = item(
-            AiProviderType::OpenAi,
-            "",
-            false,
-            false,
-            "",
-            "",
-            Some(""),
-        );
+        let sparse = item(AiProviderType::OpenAi, "", false, false, "", "", Some(""));
         let result = normalize_ai_providers(&[sparse]);
         let open_ai = result
             .iter()
@@ -653,15 +790,18 @@ mod tests {
             .iter()
             .find(|p| p.provider_type == AiProviderType::Custom)
             .cloned();
-        assert_eq!(custom, Some(item(
-            AiProviderType::Custom,
-            "My GPT",
-            false,
-            true,
-            "https://llm.local/v1",
-            "open_ai_responses",
-            Some("my-model"),
-        )));
+        assert_eq!(
+            custom,
+            Some(item(
+                AiProviderType::Custom,
+                "My GPT",
+                false,
+                true,
+                "https://llm.local/v1",
+                "open_ai_responses",
+                Some("my-model"),
+            ))
+        );
     }
 
     // A single backend entry never loses the other 17 presets: each input
@@ -736,9 +876,8 @@ mod tests {
     #[test]
     fn the_react_surface_is_reexported_at_the_crate_root() {
         use crate::{
+            is_known_provider_type, is_local_cli_provider, normalize_ai_providers, provider_preset,
             DEEP_SEEK_PROVIDER, LOCAL_CLI_PROVIDER_TYPES, OLLAMA_PROVIDER, PROVIDER_ORDER,
-            is_known_provider_type, is_local_cli_provider, normalize_ai_providers,
-            provider_preset,
         };
         assert_eq!(PROVIDER_ORDER.len(), 18);
         assert_eq!(LOCAL_CLI_PROVIDER_TYPES.len(), 8);

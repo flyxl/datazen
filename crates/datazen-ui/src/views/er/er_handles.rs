@@ -75,12 +75,13 @@ pub fn with_handle_columns(nodes: Vec<ErNode>, edges: &[ErEdge]) -> Vec<ErNode> 
 /// inference carries no label at all: a clique of identical labels is
 /// precisely what made this diagram unreadable.
 pub fn with_handles(mut edges: Vec<ErEdge>, nodes: &[ErNode]) -> Vec<ErEdge> {
-    let by_id: HashMap<&str, &ErNode> =
-        nodes.iter().map(|node| (node.id.as_str(), node)).collect();
+    let by_id: HashMap<&str, &ErNode> = nodes.iter().map(|node| (node.id.as_str(), node)).collect();
 
     for edge in &mut edges {
-        let (Some(source), Some(target)) = (by_id.get(edge.source.as_str()), by_id.get(edge.target.as_str()))
-        else {
+        let (Some(source), Some(target)) = (
+            by_id.get(edge.source.as_str()),
+            by_id.get(edge.target.as_str()),
+        ) else {
             continue;
         };
 

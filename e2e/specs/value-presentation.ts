@@ -1,4 +1,7 @@
 import { expect, browser, $, $$ } from '@wdio/globals';
+import { t } from '../i18n.js';
+import { assertDetailPresentationCancelWithoutWrites } from '../helpers/valuePresentationDetail.js';
+import { assertColumnPresentationDialogFitsViewport } from '../helpers/valuePresentationGeometry.js';
 import { closeWorkspacePanels } from '../lib/testDataLifecycle.js';
 import {
   backFromSettingsInMainWindow,
@@ -648,10 +651,28 @@ describe('时间显示 / Value presentation (VP-001~VP-007)', () => {
     await browser.pause(2000);
     await switchSubTab('data');
     await waitForFirstCell('ts', '等待时间列渲染超时');
+    await browser.setWindowSize(960, 640);
+    await browser.pause(250);
 
     // Dialog shows "not enabled" hint and can enable time display explicitly.
     await openColumnPresentationDialog('ts');
     await expect(await $('[data-testid="column-presentation-not-enabled"]')).toBeDisplayed();
+    const beforeCancel = await invokeBackend<Record<string, unknown>>('get_host_settings');
+    await browser.keys(['Escape']);
+    await browser.waitUntil(
+      async () =>
+        !(await $('[data-testid="column-presentation-dialog"]')
+          .isDisplayed()
+          .catch(() => false)),
+      { timeout: 5000, timeoutMsg: 'Escape did not dismiss the column presentation dialog' },
+    );
+    const afterCancel = await invokeBackend<Record<string, unknown>>('get_host_settings');
+    expect(afterCancel.valuePresentation).toEqual(beforeCancel.valuePresentation);
+
+    await openColumnPresentationDialog('ts');
+    await expect(await $('[data-testid="column-presentation-not-enabled"]')).toBeDisplayed();
+    await assertColumnPresentationDialogFitsViewport();
+
     const enableBtn = await $('[data-testid="column-presentation-enable"]');
     await enableBtn.click();
     await browser.waitUntil(
@@ -682,6 +703,8 @@ describe('时间显示 / Value presentation (VP-001~VP-007)', () => {
     await waitForFirstCell('ts', '等待继承模式下时间列渲染超时');
     const inheritCell = await readFirstVisibleCellText('ts');
     expect(inheritCell.length).toBeGreaterThan(0);
+
+    await assertDetailPresentationCancelWithoutWrites('ts');
   });
 
   it('VP-007: 设置支持 ISO(含时区偏移)/本地与 IANA 时区并校验无效 IANA', async () => {

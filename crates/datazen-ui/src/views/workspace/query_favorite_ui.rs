@@ -2,7 +2,8 @@
 use std::rc::Rc;
 
 use datazen_ui_api::{
-    AdapterJob, FavoriteSpec, ToolbarFavoritesError, ToolbarFavoritesOwner, ToolbarFavoritesSnapshot,
+    AdapterJob, FavoriteSpec, ToolbarFavoritesError, ToolbarFavoritesOwner,
+    ToolbarFavoritesSnapshot,
 };
 use rune::{El, PointerPress, Tx};
 
@@ -11,7 +12,10 @@ use crate::{
     query_editor_tabs::QueryEditorViewport,
     state_def::AppState,
     types::QuerySidebarPanel,
-    ui::{kit::kit, menu::{context_menu, Item}},
+    ui::{
+        kit::kit,
+        menu::{context_menu, Item},
+    },
 };
 
 const TRIGGER: &str = "query-library-favorites-toggle";
@@ -20,7 +24,12 @@ const MENU: &str = "query-favorites-row-menu";
 #[derive(Clone)]
 pub(super) enum FavoriteRow {
     Legacy(FavoriteSpec),
-    Scoped { generation: u64, root: [u8; 32], artifact: [u8; 32], version: [u8; 32] },
+    Scoped {
+        generation: u64,
+        root: [u8; 32],
+        artifact: [u8; 32],
+        version: [u8; 32],
+    },
 }
 
 struct Lease {
@@ -30,10 +39,15 @@ struct Lease {
 
 impl Lease {
     fn live(state: &AppState) -> Option<Self> {
-        let editor = state.query_editor_viewport().filter(|v| v.owns_current_query(state))?;
-        let owner = state.desktop.native_toolbar_favorites_owner().filter(|owner| {
-            state.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
-        })?;
+        let editor = state
+            .query_editor_viewport()
+            .filter(|v| v.owns_current_query(state))?;
+        let owner = state
+            .desktop
+            .native_toolbar_favorites_owner()
+            .filter(|owner| {
+                state.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
+            })?;
         Some(Self { editor, owner })
     }
 }
@@ -51,13 +65,20 @@ pub(super) enum Rows {
     Legacy(Vec<FavoriteSpec>),
     Pending,
     Unavailable,
-    Scoped { generation: u64, root: [u8; 32], rows: Vec<(String, [u8; 32], [u8; 32])> },
+    Scoped {
+        generation: u64,
+        root: [u8; 32],
+        rows: Vec<(FavoriteSpec, [u8; 32], [u8; 32])>,
+    },
 }
 
 pub(crate) fn retire_dock(state: &mut AppState) {
     state.query_favorite_menu.clear();
     let generation = state.toolbar_favorites_read.generation.wrapping_add(1);
-    state.toolbar_favorites_read = ScopedRead { generation, ..ScopedRead::default() };
+    state.toolbar_favorites_read = ScopedRead {
+        generation,
+        ..ScopedRead::default()
+    };
 }
 
 pub(super) fn scoped(state: &AppState) -> bool {
@@ -87,7 +108,11 @@ pub(super) fn rows(state: &AppState) -> Rows {
         return Rows::Scoped {
             generation: state.toolbar_favorites_read.generation,
             root: snapshot.root_instance,
-            rows: snapshot.rows.iter().map(|r| (r.favorite.title.clone(), r.artifact, r.version)).collect(),
+            rows: snapshot
+                .rows
+                .iter()
+                .map(|r| (r.favorite.clone(), r.artifact, r.version))
+                .collect(),
         };
     }
     let read = &state.toolbar_favorites_read;
@@ -113,7 +138,9 @@ pub(crate) fn refresh(state: &mut AppState) {
         return;
     }
     retire_dock(state);
-    let Some(lease) = Lease::live(state) else { return };
+    let Some(lease) = Lease::live(state) else {
+        return;
+    };
     let generation = state.toolbar_favorites_read.generation;
     let pending = state.desktop.begin_job(AdapterJob::ReadToolbarFavorites {
         generation,
@@ -128,7 +155,8 @@ pub(crate) fn refresh(state: &mut AppState) {
 }
 
 pub(crate) fn deliver(
-    state: &mut AppState, generation: u64,
+    state: &mut AppState,
+    generation: u64,
     result: Result<ToolbarFavoritesSnapshot, ToolbarFavoritesError>,
 ) {
     let read = &state.toolbar_favorites_read;
@@ -136,9 +164,14 @@ pub(crate) fn deliver(
         return;
     }
     let live = Lease::live(state);
-    let valid = showing(state) && read.lease.as_ref().zip(live.as_ref()).is_some_and(|(saved, now)| {
-        saved.editor.owns_current_query(state) && saved.owner == now.owner
-    });
+    let valid = showing(state)
+        && read
+            .lease
+            .as_ref()
+            .zip(live.as_ref())
+            .is_some_and(|(saved, now)| {
+                saved.editor.owns_current_query(state) && saved.owner == now.owner
+            });
     if !valid {
         retire_dock(state);
         return;
@@ -155,13 +188,23 @@ pub(crate) fn deliver(
 impl FavoriteRow {
     fn saved(&self, state: &AppState) -> Option<FavoriteSpec> {
         match self {
-            Self::Legacy(shown) if !scoped(state) => state.host_favorites().into_iter()
-                .find(|favorite| favorite.id == shown.id).filter(|favorite| favorite == shown),
-            Self::Scoped { generation, root, artifact, version }
-                if scoped(state) && *generation == state.toolbar_favorites_read.generation =>
-            {
-                let snapshot = snapshot(state).filter(|snapshot| &snapshot.root_instance == root)?;
-                snapshot.rows.iter().find(|row| &row.artifact == artifact && &row.version == version)
+            Self::Legacy(shown) if !scoped(state) => state
+                .host_favorites()
+                .into_iter()
+                .find(|favorite| favorite.id == shown.id)
+                .filter(|favorite| favorite == shown),
+            Self::Scoped {
+                generation,
+                root,
+                artifact,
+                version,
+            } if scoped(state) && *generation == state.toolbar_favorites_read.generation => {
+                let snapshot =
+                    snapshot(state).filter(|snapshot| &snapshot.root_instance == root)?;
+                snapshot
+                    .rows
+                    .iter()
+                    .find(|row| &row.artifact == artifact && &row.version == version)
                     .map(|row| row.favorite.clone())
             }
             _ => None,
@@ -171,6 +214,22 @@ impl FavoriteRow {
     pub(super) fn open(&self, state: &mut AppState, tx: &mut Tx) {
         if let Some(saved) = self.saved(state) {
             super::open_toolbar_favorite(state, tx, saved);
+        }
+    }
+
+    pub(super) fn delete(&self, state: &mut AppState) {
+        let Some(saved) = self.saved(state) else {
+            return;
+        };
+        let refresh_scoped = scoped(state);
+        match state.desktop.delete_favorite(&saved.id) {
+            Ok(()) => {
+                state.favorite_error = None;
+                if refresh_scoped {
+                    refresh(state);
+                }
+            }
+            Err(_) => state.favorite_error = Some(t("common.error").to_owned()),
         }
     }
 }
@@ -211,16 +270,25 @@ impl Slot {
     }
 
     fn matches(&self, request: &Rc<Request>) -> bool {
-        self.current.as_ref().is_some_and(|live| Rc::ptr_eq(live, request))
+        self.current
+            .as_ref()
+            .is_some_and(|live| Rc::ptr_eq(live, request))
     }
 }
 
 pub(super) fn open_menu(
-    state: &mut AppState, owner: &QueryEditorViewport, connection: &str,
-    favorite: &FavoriteRow, point: PointerPress,
+    state: &mut AppState,
+    owner: &QueryEditorViewport,
+    connection: &str,
+    favorite: &FavoriteRow,
+    point: PointerPress,
 ) {
-    let request = Request { owner: owner.clone(), connection: connection.to_owned(),
-        favorite: favorite.clone(), point };
+    let request = Request {
+        owner: owner.clone(),
+        connection: connection.to_owned(),
+        favorite: favorite.clone(),
+        point,
+    };
     if request.saved(state).is_none() {
         return;
     }
@@ -230,14 +298,24 @@ pub(super) fn open_menu(
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.query_favorite_menu.current.as_ref().is_some_and(|request| request.owns(state))
+    state
+        .query_favorite_menu
+        .current
+        .as_ref()
+        .is_some_and(|request| request.owns(state))
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let read = &state.toolbar_favorites_read;
-    let live = if scoped(state) && showing(state) { Lease::live(state) } else { None };
+    let live = if scoped(state) && showing(state) {
+        Lease::live(state)
+    } else {
+        None
+    };
     let changed = match (read.lease.as_ref(), live.as_ref()) {
-        (Some(saved), Some(now)) => !saved.editor.owns_current_query(state) || saved.owner != now.owner,
+        (Some(saved), Some(now)) => {
+            !saved.editor.owns_current_query(state) || saved.owner != now.owner
+        }
         (None, None) => false,
         _ => true,
     };
@@ -276,7 +354,11 @@ fn dismiss(state: &mut AppState, request: &Rc<Request>) {
 }
 
 #[derive(Clone, Copy)]
-enum Action { Open, Apply, Copy }
+enum Action {
+    Open,
+    Apply,
+    Copy,
+}
 
 fn can_apply(state: &AppState) -> bool {
     state.session_open()
@@ -325,20 +407,37 @@ fn select(state: &mut AppState, tx: &mut Tx, request: &Rc<Request>, action: Acti
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(request) = state.query_favorite_menu.current.as_ref().filter(|r| r.owns(state))
-    else { return };
+    let Some(request) = state
+        .query_favorite_menu
+        .current
+        .as_ref()
+        .filter(|r| r.owns(state))
+    else {
+        return;
+    };
     let open = Rc::clone(request);
     let apply = Rc::clone(request);
     let copy = Rc::clone(request);
     let close = Rc::clone(request);
     let _ = context_menu::<AppState>(
-        MENU, rune::el().size(0.0, 0.0).a11y_hidden(), Some(request.point),
+        MENU,
+        rune::el().size(0.0, 0.0).a11y_hidden(),
+        Some(request.point),
     )
     .min_width(180.0)
-    .item(Item::new(t("query.openInNewTab")).on_select_tx(move |s, tx| select(s, tx, &open, Action::Open)))
-    .item(Item::new(t("query.applySql")).disabled(!can_apply(state))
-        .on_select_tx(move |s, tx| select(s, tx, &apply, Action::Apply)))
-    .item(Item::new(t("common.copySql")).on_select_tx(move |s, tx| select(s, tx, &copy, Action::Copy)))
+    .item(
+        Item::new(t("query.openInNewTab"))
+            .on_select_tx(move |s, tx| select(s, tx, &open, Action::Open)),
+    )
+    .item(
+        Item::new(t("query.applySql"))
+            .disabled(!can_apply(state))
+            .on_select_tx(move |s, tx| select(s, tx, &apply, Action::Apply)),
+    )
+    .item(
+        Item::new(t("common.copySql"))
+            .on_select_tx(move |s, tx| select(s, tx, &copy, Action::Copy)),
+    )
     .on_close(move |s| dismiss(s, &close))
     .build(kit(dark), layer);
 }
@@ -355,13 +454,19 @@ mod tests {
         state.desktop_connection = Some("fixture".into());
         state.open_query_tab("Query").unwrap();
         state.select_query_sidebar(QuerySidebarPanel::Favorites);
-        let make = || Rc::new(Request {
-            owner: state.query_editor_viewport().unwrap(),
-            connection: "fixture".into(),
-            favorite: FavoriteRow::Legacy(FavoriteSpec { id: "one".into(), title: "Saved".into(),
-                connection: "fixture".into(), sql: "SELECT 1".into() }),
-            point: PointerPress { x: 10.0, y: 20.0 },
-        });
+        let make = || {
+            Rc::new(Request {
+                owner: state.query_editor_viewport().unwrap(),
+                connection: "fixture".into(),
+                favorite: FavoriteRow::Legacy(FavoriteSpec {
+                    id: "one".into(),
+                    title: "Saved".into(),
+                    connection: "fixture".into(),
+                    sql: "SELECT 1".into(),
+                }),
+                point: PointerPress { x: 10.0, y: 20.0 },
+            })
+        };
         let first = make();
         let second = make();
         state.query_favorite_menu.current = Some(second.clone());
@@ -386,7 +491,12 @@ mod tests {
         }
 
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             panic!("favorites probe unexpectedly read a table")
         }
@@ -395,7 +505,9 @@ mod tests {
             panic!("favorites probe unexpectedly committed cells")
         }
 
-        fn supports_native_toolbar_favorites(&self) -> bool { true }
+        fn supports_native_toolbar_favorites(&self) -> bool {
+            true
+        }
 
         fn native_toolbar_favorites_owner(&self) -> Option<ToolbarFavoritesOwner> {
             self.owner.borrow().clone()
@@ -429,7 +541,10 @@ mod tests {
         };
         let holder = Rc::new(std::cell::RefCell::new(Some(owner.clone())));
         let jobs = Rc::new(std::cell::RefCell::new(Vec::new()));
-        state.desktop = Box::new(Probe { owner: holder.clone(), jobs: jobs.clone() });
+        state.desktop = Box::new(Probe {
+            owner: holder.clone(),
+            jobs: jobs.clone(),
+        });
         use crate::query_history_state::QueryLibraryDock::*;
         state.open_query_library_dock(Favorites);
         let mut tx = Tx::default();
@@ -439,19 +554,33 @@ mod tests {
         assert_eq!(jobs.borrow().len(), 1);
         let first = jobs.borrow()[0];
         let response = ToolbarFavoritesSnapshot {
-            owner, root_instance: [7; 32],
+            owner,
+            root_instance: [7; 32],
             rows: vec![datazen_ui_api::ToolbarFavoriteRow {
-                favorite: FavoriteSpec { id: "one".into(), title: "Saved".into(),
-                    connection: "fixture".into(), sql: "SELECT 1".into() },
-                artifact: [8; 32], version: [9; 32],
+                favorite: FavoriteSpec {
+                    id: "one".into(),
+                    title: "Saved".into(),
+                    connection: "fixture".into(),
+                    sql: "SELECT 1".into(),
+                },
+                artifact: [8; 32],
+                version: [9; 32],
             }],
         };
         deliver(&mut state, first, Ok(response.clone()));
-        let row = FavoriteRow::Scoped { generation: first, root: [7; 32], artifact: [8; 32], version: [9; 32] };
+        let row = FavoriteRow::Scoped {
+            generation: first,
+            root: [7; 32],
+            artifact: [8; 32],
+            version: [9; 32],
+        };
         assert!(row.saved(&state).is_some());
 
         state.open_query_library_dock(History);
-        assert!(row.saved(&state).is_some(), "independent History must not rebase Favorites");
+        assert!(
+            row.saved(&state).is_some(),
+            "independent History must not rebase Favorites"
+        );
         manual_refresh(&mut state);
         assert!(state.query_library_dock_is_open(History));
         assert!(row.saved(&state).is_none());

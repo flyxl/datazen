@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, PanelLeftOpen } from 'lucide-react';
 import { WindowChromeSlot } from '@datazen/extension-points';
 import { MenuBar } from '../../components/MenuBar';
@@ -14,7 +14,6 @@ import { connectionCommands } from '../../commands/connection';
 import { aiCommands } from '../../commands/ai';
 import { backupCommands } from '../../commands/backup';
 import { emitCrossWindow, listenCrossWindow } from '../../lib/crossWindowBus';
-import { getPlatformOrNull } from '../../platform/contracts';
 import { DB_REGISTRY, getDbLabel } from '../../lib/databaseTypes';
 import { openConnectionShareDialog } from '../../lib/connectionShare';
 import { hideNativeContextMenu } from '../../lib/nativeContextMenu';
@@ -39,6 +38,7 @@ import {
   type WorkspaceMode,
 } from './connectionPageUtils';
 import { useConnectionTabs } from './useConnectionTabs';
+import { useConnectionWindowClose } from './useConnectionWindowClose';
 import {
   openNewConnectionDialog,
   PENDING_CONNECTION_KEY,
@@ -83,6 +83,8 @@ export function ConnectionPage() {
   const [settingsSection, setSettingsSection] = useState<string | undefined>(undefined);
   /** Preserved for the sidebar Settings entry — restore workspace mode on back. */
   const settingsReturnModeRef = useRef<WorkspaceMode>('connections');
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreSettingsFocus = useRef(false);
   const [embeddedDashboardId, setEmbeddedDashboardId] = useState<string | undefined>(undefined);
   const [dashboardTitle, setDashboardTitle] = useState('');
 
@@ -97,7 +99,7 @@ export function ConnectionPage() {
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const selectTableRef = useRef<
-    ((table: string, schema: string | null, database: string) => void) | undefined
+    ((table: string, schema: string | null, database: string, kind?: 'view') => void) | undefined
   >();
   const nodeContextMenuRef = useRef<
     | ((payload: { kind: string; name: string; x: number; y: number; schema?: string }) => void)
@@ -166,6 +168,10 @@ export function ConnectionPage() {
       void aiCleanupPromise.then((fn) => fn());
     };
   }, [loadSettings, loadAiConfig, setupAiListeners, fetchConnections, fetchGroups]);
+
+  useEffect(() => {
+    if (activeTab?.status === 'connected') void fetchConnections();
+  }, [activeTab?.connectionId, activeTab?.status, fetchConnections]);
 
   // Refresh connections when other windows update them
   useEffect(() => {
@@ -270,50 +276,7 @@ export function ConnectionPage() {
     return () => cleanup?.();
   }, []);
 
-  // ── Window close → release all connections (minimize when sub-windows stay open) ──
-
-  useEffect(() => {
-    // Window lifecycle is a platform port (WindowRouter.windowChrome), not a
-    // runtime probe: the platform is configured by the assembly root before
-    // first render, and the desktop implementation no-ops in browser dev.
-    const windows = getPlatformOrNull()?.windows;
-    if (!windows) return;
-    let unlisten: (() => void) | undefined;
-    let isClosing = false;
-
-    void (async () => {
-      const { hasOpenChildWindows } = await import('../../lib/windowManager');
-      unlisten = await windows.windowChrome.onCloseRequested(async (event) => {
-        if (isClosing) return;
-
-        if (await hasOpenChildWindows()) {
-          event.preventDefault();
-          await windows.windowChrome.minimizeCurrent();
-          return;
-        }
-
-        isClosing = true;
-        event.preventDefault();
-        for (const tab of tabs) {
-          if (tab.dbSessionId) {
-            try {
-              const wasDisconnected = await connectionCommands.releaseConnection(tab.dbSessionId);
-              if (wasDisconnected) {
-                await emitCrossWindow('datazen:connection-closed', {
-                  dbSessionId: tab.dbSessionId,
-                });
-              }
-            } catch {
-              // best effort
-            }
-          }
-        }
-        await windows.windowChrome.closeCurrent();
-      });
-    })();
-
-    return () => unlisten?.();
-  }, [tabs]);
+  useConnectionWindowClose(tabs);
 
   // ── Close all tabs for a connection (and cleanup store data) ──
 
@@ -490,6 +453,7 @@ export function ConnectionPage() {
   );
 
   const pendingSelectTableRef = useRef<{
+    kind?: 'view';
     table: string;
     schema: string | null;
     database: string;
@@ -505,15 +469,15 @@ export function ConnectionPage() {
     const p = pendingSelectTableRef.current;
     if (!p || !selectTableRef.current) return;
     pendingSelectTableRef.current = null;
-    selectTableRef.current(p.table, p.schema, p.database);
+    selectTableRef.current(p.table, p.schema, p.database, p.kind);
   }, []);
 
   const handleSelectTable = useCallback(
-    (tableName: string, schema: string | null, database: string) => {
+    (tableName: string, schema: string | null, database: string, kind?: 'view') => {
       // Clicking a table always opens its data view — including while the
       // visual builder is open. Tables enter the builder only by dragging a
       // navigator row onto its canvas, so this path has no builder branch.
-      pendingSelectTableRef.current = { table: tableName, schema, database };
+      pendingSelectTableRef.current = { table: tableName, schema, database, kind };
       // Bump state to guarantee a re-render → useEffect fires → flush.
       // Also schedule rAF as a fast path for the common case where ContentView
       // is already mounted and selectTableRef.current is ready.
@@ -709,6 +673,12 @@ export function ConnectionPage() {
     setWorkspaceMode(settingsReturnModeRef.current);
   }, []);
 
+  useLayoutEffect(() => {
+    if (mainView !== 'workspace' || !restoreSettingsFocus.current) return;
+    restoreSettingsFocus.current = false;
+    settingsButtonRef.current?.focus({ preventScroll: true });
+  }, [mainView]);
+
   useEffect(() => {
     const cleanups: Array<() => void> = [];
 
@@ -805,7 +775,7 @@ export function ConnectionPage() {
                     openTableAction: (context, action) =>
                       actionsRef.current?.openTableAction?.(context, action),
                     openSqlFile: () => actionsRef.current?.openSqlFile?.(),
-                    createTable: () => actionsRef.current?.createTable?.(),
+                    createTable: (target) => actionsRef.current?.createTable?.(target),
                     openCreateDatabase: () => actionsRef.current?.openCreateDatabase?.(),
                     openCreateSchema: () => actionsRef.current?.openCreateSchema?.(),
                     openCreateUser: () => actionsRef.current?.openCreateUser?.(),
@@ -925,7 +895,11 @@ export function ConnectionPage() {
             onSetWorkspaceMode={setWorkspaceMode}
             onOpenWorkflow={handleOpenWorkflow}
             onOpenDashboard={handleSwitchToDashboard}
-            onOpenSettings={() => openSettingsInShell()}
+            settingsButtonRef={settingsButtonRef}
+            onOpenSettings={() => {
+              restoreSettingsFocus.current = true;
+              openSettingsInShell();
+            }}
             onToggleSidebarMode={toggleWorkspaceSidebarMode}
           />
 

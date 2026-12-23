@@ -4,8 +4,8 @@
 //! browse presses open, the honest host seams, React's disabled gates, the
 //! close/reset path, and the geometry at both window sizes.
 
-use datazen_ui::test_support::*;
 use datazen_ui::i18n::t;
+use datazen_ui::test_support::*;
 use datazen_ui::views::{InstallWappStep, WappManifestVm, WappPackagePreview};
 use rune::{Key, KeyEvent, Mods};
 
@@ -82,6 +82,28 @@ fn preview(
     }
 }
 
+/// The same package manifest used by `e2e/fixtures/sample-wapp`.
+fn sample_preview() -> WappPackagePreview {
+    WappPackagePreview {
+        pick_token: "sample-wapp-fixture".into(),
+        package_label: "sample-wapp".into(),
+        manifest: WappManifestVm {
+            name: "Sample Hello".into(),
+            version: "1.0.0".into(),
+            author: Some("DataZen E2E".into()),
+            description: Some(
+                "Static fixture wapp for Host E2E (F9): bridge round-trip demo page plus one theme contribution."
+                    .into(),
+            ),
+            permissions: vec![
+                "context:connections".into(),
+                "command:invoke".into(),
+                "storage:local".into(),
+            ],
+        },
+    }
+}
+
 /// Advance to the review step through the inspect seam's transition (the
 /// call the future host wiring makes once the adapter answers).
 fn reviewed(rt: &mut Runtime<AppState>) {
@@ -90,6 +112,12 @@ fn reviewed(rt: &mut Runtime<AppState>) {
         Some("DataZen Labs"),
         Some("A demo package."),
     ));
+    rt.settle_all();
+    rt.frame(0.0);
+}
+
+fn reviewed_sample(rt: &mut Runtime<AppState>) {
+    rt.state.install_wapp_inspected(sample_preview());
     rt.settle_all();
     rt.frame(0.0);
 }
@@ -140,7 +168,10 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
         Some(t("extensions.install.browseFolder")),
         "the folder pick reads the zh-CN table"
     );
-    assert!(zip.rect[0] < folder.rect[0], "zip precedes folder, as in React");
+    assert!(
+        zip.rect[0] < folder.rect[0],
+        "zip precedes folder, as in React"
+    );
     // React's md buttons (h-9) sit gap-2 (8pt) apart.
     assert!(
         (zip.rect[3] - 36.0).abs() < 0.5 && (folder.rect[3] - 36.0).abs() < 0.5,
@@ -169,6 +200,97 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
     assert!(!has_key(&rt, "extension-install-error"));
     assert!(!has_key(&rt, "extension-install-back"));
     assert!(!has_key(&rt, "extension-install-confirm"));
+}
+
+#[test]
+fn select_and_review_dialogs_stay_centered_with_ordered_actions_in_narrow_windows() {
+    for size in [(960.0, 640.0), (760.0, 640.0)] {
+        let (width, height) = size;
+        let mut state = AppState::default();
+        state.open_install_wapp_dialog();
+        let mut rt = dialog_runtime(state, size, false);
+        let panel = element(&rt, "install-wapp-dialog");
+        let center = panel.rect[0] + panel.rect[2] / 2.0;
+        assert!(
+            panel.rect[0] >= -0.5 && panel.rect[0] + panel.rect[2] <= width + 0.5,
+            "select panel stays inside {width}x{height}: {:?}",
+            panel.rect
+        );
+        assert!(panel.rect[1] >= -0.5 && panel.rect[1] + panel.rect[3] <= height + 0.5);
+        assert!(
+            (center - width / 2.0).abs() < 0.5,
+            "panel center: {:?}",
+            panel.rect
+        );
+        assert!(panel.rect[2] <= 576.5, "React max-w-xl: {:?}", panel.rect);
+
+        let zip = element(&rt, "extension-install-browse-zip");
+        let folder = element(&rt, "extension-install-browse-folder");
+        let cancel = element(&rt, "extension-install-cancel");
+        assert!(
+            zip.rect[0] < folder.rect[0],
+            "ZIP precedes folder: {:?} {:?}",
+            zip.rect,
+            folder.rect
+        );
+        assert!(
+            (zip.rect[1] - folder.rect[1]).abs() < 0.5,
+            "browse buttons share a row"
+        );
+        assert!(
+            cancel.rect[1] > zip.rect[1],
+            "Cancel is below the browse actions"
+        );
+        for action in [&zip, &folder, &cancel] {
+            assert!(
+                action.rect[0] >= panel.rect[0] - 0.5
+                    && action.rect[0] + action.rect[2] <= panel.rect[0] + panel.rect[2] + 0.5,
+                "action remains inside the select panel: {:?} / {:?}",
+                action.rect,
+                panel.rect
+            );
+        }
+        println!(
+            "WAPP_LAYOUT task=R74 phase=select theme=light fixture=datazen.sample@1.0.0 viewport={width}x{height} panel={:?} zip={:?} folder={:?} cancel={:?}",
+            panel.rect, zip.rect, folder.rect, cancel.rect
+        );
+
+        reviewed_sample(&mut rt);
+        let panel = element(&rt, "install-wapp-dialog");
+        let back = element(&rt, "extension-install-back");
+        let confirm = element(&rt, "extension-install-confirm");
+        assert!(panel.rect[0] >= -0.5 && panel.rect[0] + panel.rect[2] <= width + 0.5);
+        assert!(panel.rect[1] >= -0.5 && panel.rect[1] + panel.rect[3] <= height + 0.5);
+        assert!(((panel.rect[0] + panel.rect[2] / 2.0) - width / 2.0).abs() < 0.5);
+        assert!(
+            back.rect[0] < confirm.rect[0],
+            "Back precedes Confirm: {:?} {:?}",
+            back.rect,
+            confirm.rect
+        );
+        assert!(
+            (back.rect[1] - confirm.rect[1]).abs() < 0.5,
+            "review actions share a row"
+        );
+        for action in [&back, &confirm] {
+            assert!(
+                action.rect[0] >= panel.rect[0] - 0.5
+                    && action.rect[0] + action.rect[2] <= panel.rect[0] + panel.rect[2] + 0.5,
+                "action remains inside the review panel: {:?} / {:?}",
+                action.rect,
+                panel.rect
+            );
+        }
+        assert_eq!(
+            element(&rt, "extension-install-name").text.as_deref(),
+            Some("Sample Hello"),
+            "review uses the sample-wapp fixture"
+        );
+        println!(
+            "WAPP_LAYOUT task=R74 phase=review theme=light fixture=datazen.sample@1.0.0 viewport={width}x{height} panel={:?} back={:?} confirm={:?}",
+            panel.rect, back.rect, confirm.rect
+        );
+    }
 }
 
 #[test]
@@ -227,11 +349,16 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
         !sentence.contains("/packages/datazen.demo.zip"),
         "the picked path is not echoed into the error"
     );
-    assert!(!rt.state.install_wapp_inspecting, "the finally cleared the mark");
+    assert!(
+        !rt.state.install_wapp_inspecting,
+        "the finally cleared the mark"
+    );
     assert!(rt.state.install_wapp_preview.is_none());
     // The picks come back enabled with their own labels.
     assert_eq!(
-        element(&rt, "extension-install-browse-zip").label.as_deref(),
+        element(&rt, "extension-install-browse-zip")
+            .label
+            .as_deref(),
         Some(t("extensions.install.browseZip"))
     );
 
@@ -338,7 +465,9 @@ fn the_review_step_renders_the_inspected_manifest() {
     );
 
     assert_eq!(
-        element(&rt, "extension-install-package-label").text.as_deref(),
+        element(&rt, "extension-install-package-label")
+            .text
+            .as_deref(),
         Some("datazen.demo.zip"),
         "the package label from the preview"
     );
@@ -352,11 +481,15 @@ fn the_review_step_renders_the_inspected_manifest() {
         "React's v{{version}} · {{author}} line"
     );
     assert_eq!(
-        element(&rt, "extension-install-description").text.as_deref(),
+        element(&rt, "extension-install-description")
+            .text
+            .as_deref(),
         Some("A demo package.")
     );
     assert_eq!(
-        element(&rt, "extension-install-permissions-label").text.as_deref(),
+        element(&rt, "extension-install-permissions-label")
+            .text
+            .as_deref(),
         Some(t("extensions.install.permissions"))
     );
     // One neutral badge per requested permission.
@@ -403,8 +536,7 @@ fn the_review_step_renders_the_inspected_manifest() {
 #[test]
 fn the_review_step_without_author_description_or_permissions() {
     let mut rt = opened((960.0, 640.0));
-    rt.state
-        .install_wapp_inspected(preview(&[], None, None));
+    rt.state.install_wapp_inspected(preview(&[], None, None));
     rt.settle_all();
     rt.frame(0.0);
     assert_eq!(
@@ -418,7 +550,9 @@ fn the_review_step_without_author_description_or_permissions() {
     );
     // React's empty branch: the sentence, not a badge row.
     assert_eq!(
-        element(&rt, "extension-install-no-permissions").text.as_deref(),
+        element(&rt, "extension-install-no-permissions")
+            .text
+            .as_deref(),
         Some(t("extensions.install.noPermissions"))
     );
     let badges = rt
@@ -446,7 +580,10 @@ fn the_back_press_returns_to_select_and_clears_the_pick() {
         InstallWappStep::Select,
         "back returns to the select step"
     );
-    assert!(rt.state.install_wapp_preview.is_none(), "the pick data left");
+    assert!(
+        rt.state.install_wapp_preview.is_none(),
+        "the pick data left"
+    );
     assert!(rt.state.install_wapp_error.is_none());
     assert!(has_key(&rt, "extension-install-picks"));
     assert!(has_key(&rt, "extension-install-cancel"));
@@ -456,7 +593,7 @@ fn the_back_press_returns_to_select_and_clears_the_pick() {
 }
 
 #[test]
-fn the_confirm_press_runs_reacts_failure_branch_back_to_select() {
+fn the_confirm_press_runs_the_unavailable_action_failure_branch_back_to_select() {
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
     click(&mut rt, "extension-install-confirm");
@@ -467,17 +604,17 @@ fn the_confirm_press_runs_reacts_failure_branch_back_to_select() {
     assert!(!rt.state.install_wapp_installing);
     assert!(!has_key(&rt, "extension-install-review"));
     assert!(has_key(&rt, "extension-install-error"));
-    assert!(has_key(&rt, "extension-install-cancel"), "the select footer");
+    assert!(
+        has_key(&rt, "extension-install-cancel"),
+        "the select footer"
+    );
     let error = element(&rt, "extension-install-error");
     assert_eq!(error.role, "alert");
     let sentence = element(&rt, "extension-install-error-text")
         .text
         .clone()
         .unwrap_or_default();
-    assert!(
-        sentence.contains("wapp install needs the live host"),
-        "the seam names the missing install use case: {sentence}"
-    );
+    assert_eq!(sentence, t("extensions.native.actionFailed"));
 }
 
 #[test]
@@ -493,7 +630,10 @@ fn the_installing_marks_swap_the_confirm_label_and_disable_both_actions() {
         Some(t("extensions.install.installing")),
         "the confirm swaps to the installing label"
     );
-    assert!(!confirm.focusable, "React disables the confirm while installing");
+    assert!(
+        !confirm.focusable,
+        "React disables the confirm while installing"
+    );
     // React: `disabled={installing}` on the back button too.
     assert!(
         !element(&rt, "extension-install-back").focusable,
@@ -532,9 +672,7 @@ fn escape_closes_the_dialog_and_resets_the_flow() {
         "install-wapp-dialog-footer",
     ] {
         assert!(
-            !rt.elements()
-                .iter()
-                .any(|e| e.key.as_deref() == Some(key)),
+            !rt.elements().iter().any(|e| e.key.as_deref() == Some(key)),
             "{key} unmounted"
         );
     }
@@ -612,8 +750,7 @@ fn no_i18n_key_echoes_into_the_rendered_tree() {
         for observed in [e.text.as_deref(), e.label.as_deref()] {
             if let Some(observed) = observed {
                 assert!(
-                    !observed.starts_with("extensions.")
-                        && !observed.starts_with("common."),
+                    !observed.starts_with("extensions.") && !observed.starts_with("common."),
                     "a dotted key rendered: {observed}"
                 );
             }

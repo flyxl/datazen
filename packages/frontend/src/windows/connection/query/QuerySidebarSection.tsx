@@ -11,6 +11,7 @@ import { usePanelStore } from '../../../stores/panelStore';
 import { nextPanelId, type QueryPanel } from '../../../stores/panelTypes';
 import { useSchemaStore } from '../../../stores/schemaStore';
 import { useI18n } from '../../../hooks/useI18n';
+import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import { showNativeContextMenu } from '../../../lib/nativeContextMenu';
 import {
   buildFavoriteSidebarContextMenuItems,
@@ -231,6 +232,28 @@ export function QuerySidebarSection({
   const deleteFavorite = usePanelStore((s) => s.deleteFavorite);
   const [historySearch, setHistorySearch] = useState('');
   const [historyScopeMode, setHistoryScopeMode] = useState<'current' | 'all'>('current');
+  const [confirmClearHistory, clearHistoryDialog] = useConfirmDialog();
+
+  const handleClearHistory = useCallback(
+    (trigger?: HTMLElement) => {
+      trigger?.focus({ preventScroll: true });
+      void (async () => {
+        const confirmed = await confirmClearHistory({
+          title: t('query.historyClearTitle'),
+          message: t('query.historyClearConfirm'),
+          confirmLabel: t('query.historyConfirm'),
+          cancelLabel: t('query.historyCancel'),
+          kind: 'warning',
+        });
+        if (!confirmed) return;
+        const databaseScope =
+          historyScopeMode === 'current' ? (selectedDatabase ?? undefined) : undefined;
+        await queryCommands.clearQueryHistory(connectionId, databaseScope);
+        await loadHistory(connectionId);
+      })();
+    },
+    [confirmClearHistory, connectionId, historyScopeMode, loadHistory, selectedDatabase, t],
+  );
 
   // A favorite is a file the user can put in a synced folder, so
   // the listing can change without this app writing anything. Two moments can
@@ -329,26 +352,14 @@ export function QuerySidebarSection({
         buildHistorySidebarHeaderContextMenuItems({
           labels: { clearHistory: t('query.clearHistory') },
           handlers: {
-            onClearHistory: () => {
-              void (async () => {
-                await queryCommands.clearQueryHistory();
-                await loadHistory(connectionId);
-              })();
-            },
+            onClearHistory: handleClearHistory,
           },
         }),
         { x: e.clientX, y: e.clientY },
       );
     },
-    [t, connectionId, loadHistory],
+    [t, handleClearHistory],
   );
-
-  const handleClearHistory = useCallback(() => {
-    void (async () => {
-      await queryCommands.clearQueryHistory();
-      await loadHistory(connectionId);
-    })();
-  }, [connectionId, loadHistory]);
 
   const historyGroups = useMemo(
     () => groupQueryHistory(history, t('query.historyUnknownDb')),
@@ -459,7 +470,7 @@ export function QuerySidebarSection({
                 className="p-1 text-fg-muted hover:text-red-400"
                 title={t('query.clearHistory')}
                 aria-label={t('query.clearHistory')}
-                onClick={handleClearHistory}
+                onClick={(event) => handleClearHistory(event.currentTarget)}
               >
                 <Trash2 className="h-3 w-3" />
               </button>
@@ -563,6 +574,7 @@ export function QuerySidebarSection({
           )}
         </aside>
       )}
+      {clearHistoryDialog}
     </>
   );
 }

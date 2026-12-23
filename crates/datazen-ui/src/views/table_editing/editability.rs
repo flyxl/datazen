@@ -216,9 +216,7 @@ pub fn build_panel_column_editor_info(
 /// React `resolvePanelReadOnlyReason`. The empty-panel exception is deliberate:
 /// no columns means "not loaded yet", which is not a refusal.
 #[allow(dead_code)] // pure gate; drop when the host owns the panel context.
-pub fn resolve_panel_read_only_reason(
-    context: &EditingContextVm,
-) -> Option<EditingReadOnlyReason> {
+pub fn resolve_panel_read_only_reason(context: &EditingContextVm) -> Option<EditingReadOnlyReason> {
     if let Some(reason) = context.mount_reason {
         return Some(reason);
     }
@@ -358,7 +356,9 @@ pub fn resolve_panel_cell_editability(
         .columns
         .iter()
         .find(|entry| entry.name == column_name);
-    let info = build_panel_column_editor_info(context).get(column_name).copied();
+    let info = build_panel_column_editor_info(context)
+        .get(column_name)
+        .copied();
     let data_type = column.and_then(|column| column.data_type.as_deref());
     let input = CellEditabilityInputVm {
         mount_reason: context.mount_reason,
