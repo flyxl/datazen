@@ -6,6 +6,7 @@ mod code_editor_scroll;
 pub(crate) use code_editor_scroll::{reveal_query_byte, QUERY_EDITOR};
 pub(crate) mod alias_columns;
 pub(crate) mod builtin_snippets;
+mod compact_gutter;
 mod delete_lines;
 pub(crate) mod find_dock;
 mod find_paint;

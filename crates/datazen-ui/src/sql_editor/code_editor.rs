@@ -1,6 +1,6 @@
 //! Bind Rune's native query field to the SQL command model. Each tab owns its
 //! TextEdit and SQL undo stack, including changes delivered by the input method.
-use rune::{col, Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx};
+use rune::{col, row, Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx};
 use rune_kit::CodeEditor;
 
 use super::{Sel, Selection, SqlEditor};
@@ -176,6 +176,11 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             None,
         )
     };
+    let rows = query_editor_rows(editor.doc(), style, wrap);
+    let gutter_width = super::compact_gutter::width(editor.doc(), style);
+    let field_width = rune::memo::window_layout_with("sql-editor-scroll", |rect| rect[2])
+        .filter(|width| width.is_finite() && *width > gutter_width)
+        .map(|width| width - gutter_width);
     let mut field = CodeEditor::new(&display)
         .label("SQL")
         .language("sql")
@@ -183,8 +188,10 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .style(style)
         .highlight_spans(move |sql| super::highlight_with_palette(sql, palette))
         .highlight_key((theme.id(), dark))
+        .line_numbers(false)
         .wrap(wrap)
-        .rows(query_editor_rows(editor.doc(), style, wrap))
+        .rows(rows)
+        .width(field_width)
         .auto_indent(false)
         .indent_with_tab(false)
         .reveal_caret_on_focus(true)
@@ -239,10 +246,28 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     let mut kit = crate::ui::kit::kit(dark).clone();
     kit.c.text_base = palette.foreground.unwrap_or(ink);
     let field = field.build(&kit).key(super::QUERY_EDITOR);
+    let gutter = super::compact_gutter::build(
+        editor.doc(),
+        editor.main_head(),
+        style,
+        wrap,
+        QUERY_EDITOR_MIN_ROWS,
+        &kit,
+    );
+    let field = row()
+        .key("query-code-editor-layout")
+        .w_full()
+        .items_start()
+        .child(gutter)
+        .child(field);
     if !wrap {
         if let Some(v) = &viewport {
             let left = |key| rune::memo::window_layout_in_with(&v.anchor, key, |r| r[0]);
-            if let (Some(frame), Some(content)) = (left("scroll-x"), left("code-pane")) {
+            let editor_path = format!("query-code-editor-layout/{}/body/", super::QUERY_EDITOR);
+            if let (Some(frame), Some(content)) = (
+                left(&format!("{editor_path}scroll-x")),
+                left(&format!("{editor_path}code-pane")),
+            ) {
                 v.offset
                     .set([(frame - content).max(0.0), v.offset.get()[1]]);
             }
@@ -323,7 +348,7 @@ fn query_editor_rows(doc: &str, style: TextStyle, wrap: bool) -> usize {
     };
     let natural_height = rows.max(QUERY_EDITOR_MIN_ROWS) as f32 * style.line_px() + 16.0;
     if natural_height <= viewport_height {
-        ((viewport_height - 16.0).max(0.0) / style.line_px()).floor() as usize
+        ((viewport_height - 16.0).max(0.0) / style.line_px()).ceil() as usize
     } else {
         QUERY_EDITOR_MIN_ROWS
     }
