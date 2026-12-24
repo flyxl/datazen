@@ -84,16 +84,22 @@ describe('R68/R69 Settings AI profile Light parity (React/Tauri headless)', () =
     const wide = await captureDialogLayout();
     assertLayout(wide, [960, 640]);
     expect(wide.focusedTestId).toBeNull();
-    expect(await isInitialCloseFocused()).toBe(true);
+    await browser.waitUntil(async () => isProfileNameFocused(), {
+      timeout: 5000,
+      timeoutMsg: 'The Add profile dialog did not focus its first form field',
+    });
     metrics.viewports.push(wide);
     const wideScrolled = await scrollDialogToBottom();
     assertActionsVisible(wideScrolled);
     metrics.scrolledViewports.push(wideScrolled);
 
-    await dispatchKey('Tab', true);
-    expect(await activeTestId()).toBe('ai-profile-save');
+    await browser.execute(() => {
+      document.querySelector<HTMLElement>('[data-testid="ai-profile-save"]')?.focus();
+    });
     await dispatchKey('Tab');
     expect(await isInitialCloseFocused()).toBe(true);
+    await dispatchKey('Tab', true);
+    expect(await activeTestId()).toBe('ai-profile-save');
     expect(await dispatchKey('Escape')).toBe(true);
     await waitForDialogCount(0, 'Escape closes the Add dialog');
     expect(await $('[data-testid="add-ai-model-button"]').isFocused()).toBe(true);
@@ -548,6 +554,11 @@ async function isInitialCloseFocused(): Promise<boolean> {
         dialog.querySelector('button') === document.activeElement,
     );
   });
+}
+
+async function isProfileNameFocused(): Promise<boolean> {
+  const name = await profileField('name');
+  return name.isFocused();
 }
 
 async function isTopDialogFocused(): Promise<boolean> {
