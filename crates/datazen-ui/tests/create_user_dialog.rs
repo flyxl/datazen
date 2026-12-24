@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime, TextEdit, Tx};
 
 use datazen_ui::i18n::t;
+use datazen_ui::ui::kit::kit;
 use datazen_ui::views::create_user_dialog::{
     build, CreateUserAction, CreateUserState, CreateUserStep,
 };
@@ -149,6 +150,34 @@ fn create_step_pins_username_password_and_footer_keys() {
         !has_key(&rt, &format!("{ROOT}-skip")),
         "skip belongs to the grant step"
     );
+}
+
+#[test]
+fn create_fields_and_primary_button_match_react_chrome_in_both_palettes() {
+    for dark in [false, true] {
+        let rt = runtime(Scene::new("", "", dark), DESIGN);
+        for suffix in ["-username", "-password"] {
+            let field = element(&rt, &format!("{ROOT}{suffix}"));
+            assert_eq!(field.rect[3], 36.0, "{suffix}: React h-9 field height");
+            assert_eq!(field.radius, 9.0, "{suffix}: React rounded-[9px]");
+            assert_eq!(
+                field.fill,
+                kit(dark).c.surface_raised_base,
+                "{suffix}: inset fill"
+            );
+            assert!(
+                field.border_color.is_some(),
+                "{suffix}: React input border is visible"
+            );
+            assert!(field.inset[0] >= 12.0, "{suffix}: React horizontal padding");
+        }
+        let confirm = element(&rt, &format!("{ROOT}-confirm"));
+        assert_ne!(
+            confirm.fill,
+            kit(dark).c.bg_contrast,
+            "React primary uses the accent fill, not the contrast fill",
+        );
+    }
 }
 
 #[test]

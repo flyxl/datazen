@@ -1,6 +1,7 @@
 """Headless Native Data Sync workflows against an isolated PostgreSQL pair."""
 import argparse
 import json
+import os
 from pathlib import Path
 import unittest
 import uuid
@@ -8,6 +9,11 @@ import uuid
 import run as native
 from scenarios import desktop_backdrop, open_tool_steps, tap
 from tcp_sql import DisposableSql
+
+
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME not in {"light", "dark"}:
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
 
 
 class PostgresDataSyncJourneys(native.NativeJourneys):
@@ -62,7 +68,7 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
             },
         ])
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
         )
         return source, target, table
 
@@ -87,7 +93,12 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
         if execute_at is not None:
             actions.append(tap(execute_at, "data-sync-execute"))
         if cancel_at is not None:
-            actions.append(tap(cancel_at, "data-sync-cancel-execution"))
+            actions.append({
+                "t": cancel_at,
+                "type": "tap",
+                "key": "data-sync-cancel-execution",
+                "wait_s": 20.0,
+            })
         final_time = until if until is not None else (
             cancel_at + 20 if cancel_at is not None else
             execute_at + 12 if execute_at is not None else 22
@@ -99,7 +110,7 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
             size="1000x700",
             desktop=desktop,
             window=child,
-            theme="light",
+            theme=THEME,
             snap=snap,
         )
 
@@ -127,11 +138,17 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
     def parity_snapshot(self, name):
         if not self.artifacts:
             return None
-        directory = self.artifacts / "sync-light-page-parity"
+        directory = self.artifacts / f"sync-{THEME}-page-parity"
         directory.mkdir(parents=True, exist_ok=True)
         return directory / name
 
     def test_postgres_light_ui_parity_stages(self):
+        self._assert_postgres_ui_parity_stages()
+
+    def test_postgres_dark_ui_parity_stages(self):
+        self._assert_postgres_ui_parity_stages()
+
+    def _assert_postgres_ui_parity_stages(self):
         source, target, table = self.fixture_pair()
         self.assertEqual(target.query("SELECT to_regclass('public.product') IS NULL;"), "t")
         target.query("""
@@ -169,6 +186,18 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
                     snap=self.parity_snapshot(f"native-{name}.png"),
                 )
                 self.expect_rendered(tree, key=key)
+                if name == "endpoints":
+                    elements = {node.get("key"): node for node in tree["elements"]}
+                    note = elements["data-sync-path"]
+                    self.assertEqual(note["text"], "DIRECT")
+                    self.assertEqual(
+                        note["color"],
+                        "#5f6879ff" if THEME == "dark" else "#8498afff",
+                    )
+                    for actual, expected, tolerance in zip(
+                        note["rect"], (213.0, 443.0, 38.55, 12.0), (1.0, 1.0, 2.0, 1.5),
+                    ):
+                        self.assertAlmostEqual(actual, expected, delta=tolerance)
                 if name == "objects":
                     self.assertFalse(any(
                         node.get("key") == "data-sync-server-table-choices"
@@ -378,6 +407,7 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
             table,
             execute_at=29.0,
             cancel_at=32.0,
+            until=140.0,
             snap=self.parity_snapshot("native-result-cancelled.png"),
         )
         self.assert_result_layout_matches_react(tree)

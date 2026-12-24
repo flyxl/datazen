@@ -85,30 +85,35 @@ class BackupWindowJourneys:
             *open_tool_steps(3, 3.4, "restore"),
             *([tap(4.3, f"backup-db-row-{pg.database}")] if has_alternate else []),
             tap(4.7, "backup-start-restore"),
-            {"t": 5.1, "type": "file-dialog", "path": str(cancel)},
-            {"t": 5.6, "focus_key": "confirm-dialog-cancel"},
-            {"t": 5.7, "type": "key", "name": "Enter"},
-            tap(6.6, "backup-start-restore"),
-            {"t": 7.0, "type": "file-dialog", "path": "cancel.sql"},
-            tap(8.8, "backup-start-restore"),
-            {"t": 9.2, "type": "file-dialog", "path": str(good)},
-            {"t": 9.7, "focus_key": "confirm-dialog-ok"},
-            {"t": 9.8, "type": "key", "name": "Enter"},
-            tap(13.2, "backup-start-restore"),
-            {"t": 13.6, "type": "file-dialog", "path": str(bad)},
-            tap(14.2, "confirm-dialog-ok"),
+            {"t": 5.1, "type": "file-dialog-cancel"},
+            tap(5.9, "backup-start-restore"),
+            {"t": 6.3, "type": "file-dialog", "path": str(cancel)},
+            {"t": 6.8, "focus_key": "confirm-dialog-cancel"},
+            {"t": 6.9, "type": "key", "name": "Enter"},
+            tap(7.8, "backup-start-restore"),
+            {"t": 8.2, "type": "file-dialog", "path": "cancel.sql"},
+            tap(9.9, "backup-start-restore"),
+            {"t": 10.3, "type": "file-dialog", "path": str(good)},
+            {"t": 10.8, "focus_key": "confirm-dialog-ok"},
+            {"t": 10.9, "type": "key", "name": "Enter"},
+            tap(14.1, "backup-start-restore"),
+            {"t": 14.5, "type": "file-dialog", "path": str(bad)},
+            tap(15.1, "confirm-dialog-ok"),
         ]
         snapshot = self.artifacts / f"restore-error-desktop-{theme}.png" if self.artifacts else None
-        tree = self.replay(actions, until=17.2, desktop=desktop_backdrop(self.root),
+        tree = self.replay(actions, until=18.1, desktop=desktop_backdrop(self.root),
                            window="backup-restore-singleton", theme=theme, snap=snapshot,
-                           checkpoints=(5.5, 6.2, 8.3, 12.9), timeout=150)
-        review, cancelled_tree, rejected_input, success = [
-            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(4)
+                           checkpoints=(5.5, 6.6, 7.4, 9.5, 13.9), timeout=150)
+        picker_cancelled, review, cancelled_tree, rejected_input, success = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(5)
         ]
         if self.artifacts:
-            for name, checkpoint in (("review", review), ("cancelled", cancelled_tree),
+            for name, checkpoint in (("file-picker-cancelled", picker_cancelled),
+                                     ("review", review), ("confirmation-cancelled", cancelled_tree),
                                      ("rejected-input", rejected_input), ("success", success)):
                 (self.artifacts / f"restore-{name}-{theme}.tree.json").write_text(json.dumps(checkpoint))
+        self.assertFalse(visible(picker_cancelled, key="backup-status-text"))
+        self.expect_rendered(picker_cancelled, key="backup-start-restore")
         self.expect_rendered(review, key="backup-status-text", text="Restoring…")
         self.expect_rendered(review, text=f"cancel.sql → Rune disposable SQL E2E / {pg.database}")
         # The detached restore window uses its production 750 x 520 bounds.
@@ -139,8 +144,10 @@ class BackupWindowJourneys:
         summary = next(node for node in tree["elements"] if node.get("key") == "backup-status-text"
                        and not node.get("exiting"))
         self.assertEqual(round(summary["rect"][3] / summary["textStyle"]["lineHeight"]), 2)
-        for state, checkpoint in (("cancelled", cancelled_tree), ("rejected input", rejected_input),
-                                  ("success", success), ("failed", tree)):
+        for state, checkpoint in (("file picker cancelled", picker_cancelled),
+                                  ("confirmation cancelled", cancelled_tree),
+                                  ("rejected input", rejected_input), ("success", success),
+                                  ("failed", tree)):
             self.assertTrue(any(node.get("key") == "backup-start-restore" and node.get("focused")
                                 and node.get("focusVisible") and node["rect"][2] >= 120
                                 for node in checkpoint["elements"]),

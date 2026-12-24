@@ -10,6 +10,7 @@ const MESSAGE =
 const stage = process.env.DATAZEN_R70_STAGE ?? 'write';
 const evidenceDirectory = process.env.DATAZEN_R70_EVIDENCE_DIR;
 const dataDirectory = process.env.DATAZEN_DATA_DIR;
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 type Rect = [number, number, number, number] | null;
 
@@ -26,11 +27,11 @@ type ConfirmLayout = {
   focusedButtonIndex: number;
 };
 
-describe('R70 Settings AI egress warning Light (React/Tauri headless)', () => {
+describe(`R70 Settings AI egress warning ${themeMode} (React/Tauri headless)`, () => {
   it(`runs the ${stage} stage with the real Settings → AI parent flow`, async () => {
     if (!dataDirectory) throw new Error('DATAZEN_DATA_DIR is required for isolated settings');
     if (!['write', 'readback'].includes(stage)) throw new Error(`Unknown R70 stage: ${stage}`);
-    await setLightEnglishSettings();
+    await setEnglishSettings();
 
     const initial = await getHostSettings();
     if (stage === 'readback') {
@@ -41,13 +42,13 @@ describe('R70 Settings AI egress warning Light (React/Tauri headless)', () => {
 
     expect(initial.aiStrictEgress).toBe(true);
     const metrics: {
-      theme: 'light';
+      theme: 'light' | 'dark';
       locale: 'en';
       viewports: ConfirmLayout[];
       escapeNoWriteAndFocusReturn?: boolean;
       cancelNoWriteAndFocusReturn?: boolean;
       confirmPersistsFalse?: boolean;
-    } = { theme: 'light', locale: 'en', viewports: [] };
+    } = { theme: themeMode, locale: 'en', viewports: [] };
 
     await browser.setWindowSize(960, 640);
     await openSettingsInMainWindow('ai');
@@ -119,7 +120,7 @@ async function getHostSettings(): Promise<Record<string, unknown>> {
   return invokeBackend<Record<string, unknown>>('get_host_settings');
 }
 
-async function setLightEnglishSettings(): Promise<void> {
+async function setEnglishSettings(): Promise<void> {
   const settings = await getHostSettings();
   const currentTheme =
     typeof settings.theme === 'object' && settings.theme !== null
@@ -129,7 +130,7 @@ async function setLightEnglishSettings(): Promise<void> {
     settings: {
       ...settings,
       language: 'en',
-      theme: { ...currentTheme, mode: 'light', packId: null },
+      theme: { ...currentTheme, mode: themeMode, packId: null },
     },
   });
   const saved = await getHostSettings();
@@ -138,7 +139,7 @@ async function setLightEnglishSettings(): Promise<void> {
       ? (saved.theme as Record<string, unknown>)
       : {};
   expect(saved.language).toBe('en');
-  expect(savedTheme.mode).toBe('light');
+  expect(savedTheme.mode).toBe(themeMode);
 }
 
 async function getEgressToggle() {

@@ -34,6 +34,10 @@ type DialogGeometry = {
 type RelationKind = 'table' | 'view';
 
 const PREFIX = process.env.DATAZEN_R22_RELATION_SUFFIX || 'light19';
+const THEME = process.env.E2E_THEME_MODE || 'light';
+if (THEME !== 'light' && THEME !== 'dark') {
+  throw new Error(`Unsupported R22 theme: ${THEME}`);
+}
 const TARGET_DATABASE = `rune_relation_target_${PREFIX}`;
 const TARGET_SCHEMA = `rune_relation_${PREFIX}`;
 const CANCEL_TABLE = `cancel_table_${PREFIX}`;
@@ -276,6 +280,15 @@ async function openDropDialog(
   const menu = await openRelationMenu(relation, kind, itemId);
   await $(`[data-testid="web-context-item-${itemId}"]`).click();
   await $('[data-testid="confirm-dialog-ok"]').waitForDisplayed({ timeout: 8000 });
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const confirm = document.querySelector<HTMLElement>('[data-testid="confirm-dialog-ok"]');
+        const dialog = confirm?.closest<HTMLElement>('[role="dialog"]');
+        return dialog?.contains(document.activeElement) ?? false;
+      }),
+    { timeout: 5000, timeoutMsg: 'Drop confirmation did not receive keyboard focus' },
+  );
   const geometry = await browser.execute((): DialogGeometry => {
     const rect = (element: Element | null): Rect | null => {
       if (!element) return null;
@@ -323,10 +336,10 @@ async function openDropDialog(
     if (artifactDir) {
       fs.mkdirSync(artifactDir, { recursive: true });
       await browser.saveScreenshot(
-        path.join(artifactDir, 'react-drop-relation-confirm-light-700x560.png'),
+        path.join(artifactDir, `react-drop-relation-confirm-${THEME}-700x560.png`),
       );
       fs.writeFileSync(
-        path.join(artifactDir, 'react-drop-relation-confirm-light-700x560.json'),
+        path.join(artifactDir, `react-drop-relation-confirm-${THEME}-700x560.json`),
         `${JSON.stringify({ menu, dialog: geometry }, null, 2)}\n`,
       );
     }
@@ -385,7 +398,7 @@ function cleanIsolatedPostgresObjects(): { databaseCount: 0; roleCount: 0 } {
   }
 }
 
-describe('PostgreSQL Drop Relation Light parity', () => {
+describe(`PostgreSQL Drop Relation ${THEME} parity`, () => {
   before(async () => {
     if (!/^[a-z0-9]{1,16}$/.test(PREFIX)) throw new Error('Invalid R22 fixture suffix');
     mainWindow = await browser.getWindowHandle();
@@ -402,7 +415,7 @@ describe('PostgreSQL Drop Relation Light parity', () => {
         ...settings,
         language: 'en',
         safeMode: false,
-        theme: { ...theme, mode: 'light', packId: null },
+        theme: { ...theme, mode: THEME, packId: null },
       },
     });
 

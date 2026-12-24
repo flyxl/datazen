@@ -169,9 +169,10 @@ fn the_remove_confirm_fits_both_window_sizes_and_both_themes() {
             rt.frame(0.0);
 
             let panel = element(&rt, "wapp-remove-dialog");
-            if !dark && ((w - 760.0).abs() < 0.5 || (w - 960.0).abs() < 0.5) {
+            if (w - 760.0).abs() < 0.5 || (w - 960.0).abs() < 0.5 {
+                let theme = if dark { "dark" } else { "light" };
                 println!(
-                    "WAPP_LAYOUT task=R75 phase=confirm theme=light fixture=datazen.sample@1.0.0 viewport={w}x{h} panel={:?} cancel={:?} confirm={:?}",
+                    "WAPP_LAYOUT task=R75 phase=confirm theme={theme} fixture=datazen.sample@1.0.0 viewport={w}x{h} panel={:?} cancel={:?} confirm={:?}",
                     panel.rect,
                     element(&rt, "extension-remove-cancel").rect,
                     element(&rt, "extension-remove-confirm").rect

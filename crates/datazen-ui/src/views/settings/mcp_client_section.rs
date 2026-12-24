@@ -85,10 +85,6 @@
 //!
 //! Known deltas (documented, not silent):
 //!
-//! - The args `<textarea rows={3}>` renders as the kit's single-line
-//!   [`TextField`] (no multiline atom yet); the value keeps the
-//!   newline-joined form and the save split is identical — pasting
-//!   multi-line text works, only the visual is one scrolling line.
 //! - `saveError` stores the i18n KEY (`mcpClient.invalidId` /
 //!   `mcpClient.duplicateId`), not the translated string React stored
 //!   at set-time; the render translates. Same visible behavior,
@@ -109,7 +105,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit, TextStyle};
+use rune::{col, icon, row, text, text_input, El, TextEdit, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
 
 use super::mcp_client_section_state::{
@@ -466,7 +462,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             };
             let mut button = Button::new(label)
                 .variant(ButtonVariant::Outline) // React secondary (T022)
-                .control_size(ControlSize::Regular);
+                .control_size(ControlSize::ExtraLarge);
             if state.mcp_connecting {
                 button = button.state(State::Disabled).disabled(true);
             } else if let Some(f) = &self.on_connect {
@@ -479,7 +475,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         let mut edit = Button::new(t("mcpClient.edit"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::Regular);
+            .control_size(ControlSize::ExtraLarge);
         if let Some(f) = &self.on_edit {
             let f = Rc::clone(f);
             let id = config.id.clone();
@@ -489,7 +485,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         let mut delete = Button::new(t("mcpClient.delete"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::Regular);
+            .control_size(ControlSize::ExtraLarge);
         if let Some(f) = &self.on_delete {
             let f = Rc::clone(f);
             let id = config.id.clone();
@@ -539,6 +535,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         // ID: disabled while editing; the invalid hint below.
         let id_lens = Rc::clone(&self.id_edit);
         let id_input = TextField::new("mcp-server-id", &state.draft.id)
+            .height(36.0)
             .placeholder("my-mcp-server")
             .w_full()
             .disabled(state.editing_id.is_some())
@@ -569,6 +566,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         // Name.
         let name_lens = Rc::clone(&self.name_edit);
         let name_input = TextField::new("mcp-server-name", &state.draft.name)
+            .height(36.0)
             .placeholder("My Server")
             .w_full()
             .on_edit::<S>(move |s: &mut S| name_lens(s));
@@ -588,6 +586,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             let f = Rc::clone(f);
             let lens = Rc::clone(&self.command_edit);
             PathInput::new("mcp-server-command", &state.draft.command)
+                .height(36.0)
                 .placeholder("/usr/local/bin/my-mcp")
                 .on_browse(move |s: &mut S| f(s))
                 .on_edit(move |s: &mut S| lens(s))
@@ -596,6 +595,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             // editable (the build gate requires SOME browse handler).
             let lens = Rc::clone(&self.command_edit);
             PathInput::new("mcp-server-command", &state.draft.command)
+                .height(36.0)
                 .placeholder("/usr/local/bin/my-mcp")
                 .on_browse(|_s: &mut S| {})
                 .on_edit(move |s: &mut S| lens(s))
@@ -609,19 +609,29 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             command.build(dark),
         ));
 
-        // Args (single-line kit field — see the module header's deltas).
+        // Args: React's three-row multiline textarea.
         let args_lens = Rc::clone(&self.args_edit);
-        let args_input = TextField::new("mcp-server-args", &state.draft.args)
-            .placeholder("--flag1\n--flag2")
+        let args_edit_for_submit = Rc::clone(&self.args_edit);
+        let args_input = text_input(&state.draft.args, TextStyle::new(14.0, 400.0))
+            .key("mcp-server-args")
             .w_full()
-            .on_edit::<S>(move |s: &mut S| args_lens(s));
+            .min_h(76.0)
+            .px(12.0)
+            .py(8.0)
+            .radius(k.radius.md)
+            .border(1.0, k.c.border_base)
+            .fill(k.c.surface_base)
+            .placeholder("--flag1\n--flag2", k.c.text_faint)
+            .caret(k.c.text_base, k.selection())
+            .on_edit(move |s: &mut S| args_lens(s))
+            .on_submit(move |s: &mut S, _| args_edit_for_submit(s).insert("\n"));
         form = form.child(setting_row(
             k,
             layer,
             "mcp-server-form-args".to_owned(),
             t("mcpClient.args"),
             None,
-            args_input.build(dark),
+            args_input,
         ));
 
         // The env block.
@@ -666,10 +676,12 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                 .gap(8.0)
                 .center_y();
             let key_input = TextField::new(format!("mcp-env-key-{i}"), &row_edit.key)
+                .height(36.0)
                 .placeholder(t("mcpClient.envKey"))
                 .grow()
                 .on_edit::<S>(move |s: &mut S| key_lens(s, i));
             let value_input = TextField::new(format!("mcp-env-value-{i}"), &row_edit.value)
+                .height(36.0)
                 .placeholder(t("mcpClient.envValue"))
                 .grow()
                 .on_edit::<S>(move |s: &mut S| value_lens(s, i));
@@ -745,7 +757,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             t("mcpClient.save")
         })
         .variant(ButtonVariant::Submit) // React primary (T022)
-        .control_size(ControlSize::Regular);
+        .control_size(ControlSize::ExtraLarge);
         if state.save_disabled() {
             save = save.state(State::Disabled).disabled(true);
         } else if let Some(f) = &self.on_save {
@@ -754,7 +766,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         }
         let mut cancel = Button::new(t("common.cancel"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::Regular);
+            .control_size(ControlSize::ExtraLarge);
         if let Some(f) = &self.on_cancel {
             let f = Rc::clone(f);
             cancel = cancel.on_press(move |s: &mut S| f(s));
@@ -771,12 +783,15 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
     fn add_server_button(&self, k: &Kit) -> El {
         let mut add = Button::new(t("mcpClient.addServer"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::Regular);
+            .control_size(ControlSize::ExtraLarge);
         if let Some(f) = &self.on_add_server {
             let f = Rc::clone(f);
             add = add.on_press(move |s: &mut S| f(s));
         }
-        add.build(k).key("mcp-add-server")
+        row()
+            .key("mcp-add-server-row")
+            .w_full()
+            .child(add.build(k).key("mcp-add-server"))
     }
 
     /// One connected server's runtime card.
@@ -833,7 +848,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         let mut disconnect = Button::new(t("mcpClient.disconnect"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::Regular);
+            .control_size(ControlSize::ExtraLarge);
         if let Some(f) = &self.on_disconnect {
             let f = Rc::clone(f);
             let id = server.server_id.clone();

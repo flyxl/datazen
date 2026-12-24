@@ -3,12 +3,17 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import unittest
 
 import run as native
 from scenarios import tap, visible
+
+THEME_MODE = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME_MODE not in ("light", "dark"):
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
 
 
 class MemorySettingsJourney(native.NativeJourneys):
@@ -21,7 +26,7 @@ class MemorySettingsJourney(native.NativeJourneys):
         )
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "settings.json").write_text(
-            json.dumps({"ui": {"language": "zh-CN", "themeMode": "light"}}),
+            json.dumps({"ui": {"language": "zh-CN", "themeMode": THEME_MODE}}),
             encoding="utf-8",
         )
         self.seed_builtin_workflows()
@@ -32,7 +37,11 @@ class MemorySettingsJourney(native.NativeJourneys):
             {"t": 1.8, "type": "wheel", "key": "settings-content", "dy": -600},
         ]
 
-        top_page = self.replay(route[:-1], until=2.5, size="960x640", theme="light")
+        top_page = self.replay(
+            route[:-1], until=2.5, size="960x640", theme=THEME_MODE,
+            snap=(self.artifacts / f"native-ai-settings-{THEME_MODE}-960x640.png")
+            if self.artifacts else None,
+        )
         full_page_keys = [
             "settings-native-ai-dir",
             "settings-native-ai-dir-input",
@@ -62,7 +71,7 @@ class MemorySettingsJourney(native.NativeJourneys):
             ),
         }
 
-        baseline = self.replay(route, until=2.5, size="960x640", theme="light")
+        baseline = self.replay(route, until=2.5, size="960x640", theme=THEME_MODE)
         self.assertTrue(visible(baseline, key="ai-memory-settings"))
         self.assertTrue(visible(baseline, key="ai-memory-enabled"))
         self.assertFalse(profiles.exists(), "rendering an empty page does not write settings")
@@ -71,7 +80,7 @@ class MemorySettingsJourney(native.NativeJourneys):
             [*route, tap(2.7, "ai-memory-enabled-switch"), tap(3.5, "ai-memory-first-use-cancel")],
             until=4.1,
             size="960x640",
-            theme="light",
+            theme=THEME_MODE,
         )
         self.assertFalse(profiles.exists(), "canceling first use does not persist memory settings")
         self.assertFalse(visible(cancelled, key="ai-memory-first-use"))
@@ -80,7 +89,7 @@ class MemorySettingsJourney(native.NativeJourneys):
             [*route, tap(2.7, "ai-memory-enabled-switch"), tap(3.5, "ai-memory-first-use-confirm")],
             until=4.2,
             size="960x640",
-            theme="light",
+            theme=THEME_MODE,
         )
         self.assertTrue(profiles.is_file(), "confirmed memory settings are encrypted and persisted")
         encrypted = profiles.read_bytes()
@@ -88,7 +97,7 @@ class MemorySettingsJourney(native.NativeJourneys):
         self.assertNotIn(b'"enabled":true', encrypted)
         self.assertIn("checked", self.accessibility_states(enabled, "ai-memory-enabled-switch"))
 
-        restarted = self.replay(route, until=2.5, size="960x640", theme="light")
+        restarted = self.replay(route, until=2.5, size="960x640", theme=THEME_MODE)
         self.assertIn("checked", self.accessibility_states(restarted, "ai-memory-enabled-switch"))
         self.assertFalse(visible(restarted, key="ai-memory-first-use"))
 
@@ -103,7 +112,7 @@ class MemorySettingsJourney(native.NativeJourneys):
             ],
             until=4.4,
             size="960x640",
-            theme="light",
+            theme=THEME_MODE,
         )
         persisted_settings = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
         self.assertEqual(persisted_settings["contextDir"], chosen_context_dir)
@@ -114,7 +123,9 @@ class MemorySettingsJourney(native.NativeJourneys):
             *route,
             {"t": 2.2, "type": "wheel", "key": "settings-content", "dy": -520},
         ]
-        memory_baseline = self.replay(memory_route, until=3.6, size="960x640", theme="light")
+        memory_baseline = self.replay(
+            memory_route, until=3.6, size="960x640", theme=THEME_MODE
+        )
         for key in (
             "ai-memory-row-fixture-candidate-confirm",
             "ai-memory-row-fixture-candidate-reject",
@@ -141,7 +152,7 @@ class MemorySettingsJourney(native.NativeJourneys):
             ],
             until=9.0,
             size="960x640",
-            theme="light",
+            theme=THEME_MODE,
         )
         self.assertFalse(visible(managed, key="ai-memory-confirm-fixture-candidate-confirm"))
         self.assertFalse(visible(managed, key="ai-memory-reject-fixture-candidate-reject"))
@@ -149,7 +160,9 @@ class MemorySettingsJourney(native.NativeJourneys):
         self.assertTrue(visible(managed, text=edited_subject))
         self.assertFalse(visible(managed, key="ai-memory-row-fixture-active-delete"))
 
-        persisted = self.replay(memory_route, until=3.0, size="960x640", theme="light")
+        persisted = self.replay(
+            memory_route, until=3.0, size="960x640", theme=THEME_MODE
+        )
         self.assertTrue(visible(persisted, text=edited_subject))
         self.assertFalse(visible(persisted, key="ai-memory-edit-form-fixture-active-edit"))
         self.assertFalse(visible(persisted, key="ai-memory-row-fixture-active-delete"))
@@ -313,6 +326,7 @@ def main():
             "run": result.testsRun,
             "passed": result.testsRun - len(result.failures) - len(result.errors),
             "failed": len(result.failures) + len(result.errors),
+            "theme": THEME_MODE,
             "fullPageLayout": MemorySettingsJourney.full_page_layout,
             "management": getattr(MemorySettingsJourney, "management_results", {}),
         }) + "\n", encoding="utf-8")

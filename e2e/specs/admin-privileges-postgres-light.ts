@@ -612,6 +612,13 @@ describe(`PostgreSQL administration and privilege ${THEME_MODE} parity`, () => {
     await openPrivileges.waitForDisplayed({ timeout: 10000 });
     await openPrivileges.click();
     await waitForPrivilegeView();
+    await browser.waitUntil(
+      async () => (await $('[data-testid="privilege-view"]').getText()).includes(role),
+      {
+        timeout: 10000,
+        timeoutMsg: 'the newly created PostgreSQL role did not load into the Privileges view',
+      },
+    );
     const roleExpanded = await browser.execute((grantee: string) => {
       const view = document.querySelector('[data-testid="privilege-view"]');
       const label = Array.from(

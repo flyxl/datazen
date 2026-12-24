@@ -79,6 +79,24 @@ describe('NewConnectionDialog', () => {
     expect(screen.getByTestId('new-connection-dialog')).toBeInTheDocument();
   });
 
+  it('closes on Escape and restores focus to the entry that opened it', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    try {
+      render(<ConnectionEditorDialogHost />);
+      trigger.focus();
+
+      act(() => openNewConnectionDialog());
+      const dialog = await screen.findByTestId('new-connection-dialog');
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+
+      await waitFor(() => expect(screen.queryByTestId('new-connection-dialog')).toBeNull());
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      trigger.remove();
+    }
+  });
+
   it('resets form when reopened in create mode via ConnectionEditorDialogHost', async () => {
     render(<ConnectionEditorDialogHost />);
 

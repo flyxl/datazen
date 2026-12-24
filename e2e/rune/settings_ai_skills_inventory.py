@@ -3,21 +3,26 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import unittest
 
 import run as native
 from scenarios import tap, visible
 
+THEME_MODE = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME_MODE not in ("light", "dark"):
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
+
 
 class SkillsInventoryJourney(native.NativeJourneys):
-    def test_set_ai_skills_settings_light(self):
+    def test_set_ai_skills_settings(self):
         # The real Rune host resolves the default user root from HOME. Point it
         # at this journey's disposable directory, never the developer account.
         self.env["HOME"] = str(self.root)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "settings.json").write_text(
-            json.dumps({"ui": {"language": "en", "themeMode": "light"}}),
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}),
             encoding="utf-8",
         )
         user_root = self.root / ".agents" / "skills"
@@ -45,10 +50,10 @@ class SkillsInventoryJourney(native.NativeJourneys):
         route = [
             tap(.5, "rail-settings"),
             tap(1.3, "settings-nav-ai"),
-            {"t": 1.8, "type": "wheel", "key": "settings-content", "dy": -1200},
+            {"t": 1.8, "type": "wheel", "key": "settings-content", "dy": -500},
         ]
 
-        baseline = self.replay(route, until=2.5, size="960x640", theme="light")
+        baseline = self.replay(route, until=2.5, size="960x640", theme=THEME_MODE)
         self.assertTrue(visible(baseline, key="ai-skills-disabled"))
         self.assertFalse(visible(baseline, key="ai-skills-row-user:fixture-user"))
         self.assertFalse(profile_store.exists(), "disabled discovery does not write settings")
@@ -61,7 +66,7 @@ class SkillsInventoryJourney(native.NativeJourneys):
             tap(4.8, "ai-skills-dir-browse"),
             {"t": 5.3, "type": "file-dialog", "path": str(custom_root)},
             tap(5.9, "ai-skills-save-dir"),
-        ], until=7.0, size="960x640", theme="light")
+        ], until=7.0, size="960x640", theme=THEME_MODE)
         self.assertTrue(visible(saved, key="ai-skills-row-user:fixture-user"))
         self.assertTrue(visible(saved, key="ai-skills-row-custom:fixture-custom"))
         self.assertTrue(visible(saved, text="UserSample"))
@@ -75,7 +80,7 @@ class SkillsInventoryJourney(native.NativeJourneys):
 
         # A second real Native process reads the encrypted settings and does a
         # fresh inventory from the same isolated user/custom roots.
-        restarted = self.replay(route, until=3.5, size="960x640", theme="light")
+        restarted = self.replay(route, until=3.5, size="960x640", theme=THEME_MODE)
         self.assertTrue(visible(restarted, key="ai-skills-row-user:fixture-user"))
         self.assertTrue(visible(restarted, key="ai-skills-row-custom:fixture-custom"))
         self.assertIn("checked", self.accessibility_states(restarted, enabled))
@@ -110,7 +115,7 @@ def main():
     if native.ARTIFACTS:
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
     suite = unittest.TestSuite([
-        SkillsInventoryJourney("test_set_ai_skills_settings_light")
+        SkillsInventoryJourney("test_set_ai_skills_settings")
     ])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if args.status_json:

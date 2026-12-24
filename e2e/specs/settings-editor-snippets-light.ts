@@ -17,6 +17,9 @@ type TauriInternals = {
   invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>;
 };
 
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
+const themeLabel = themeMode === 'dark' ? 'Dark' : 'Light';
+
 async function invokeBackend<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await browser.executeAsync(
     (cmd: string, serializedArgs: string, done: (result: unknown) => void) => {
@@ -48,13 +51,21 @@ async function openEditorSettings(): Promise<void> {
   await $(`button=${t('query.snippets.add')}`).waitForDisplayed({ timeout: 10000 });
 }
 
-describe('Settings → Editor custom SQL snippets (Light)', () => {
+describe(`Settings → Editor custom SQL snippets (${themeLabel})`, () => {
   let originalSettings: StoredSettings | undefined;
 
   before(async () => {
     originalSettings = await invokeBackend<StoredSettings>('get_host_settings');
+    const originalTheme =
+      typeof originalSettings.theme === 'object' && originalSettings.theme !== null
+        ? (originalSettings.theme as Record<string, unknown>)
+        : {};
     await invokeBackend<void>('save_host_settings', {
-      settings: { ...originalSettings, sqlSnippets: [] },
+      settings: {
+        ...originalSettings,
+        theme: { ...originalTheme, mode: themeMode, packId: null },
+        sqlSnippets: [],
+      },
     });
     await browser.refresh();
     await browser.pause(600);
@@ -63,6 +74,7 @@ describe('Settings → Editor custom SQL snippets (Light)', () => {
   after(async () => {
     if (originalSettings) {
       await invokeBackend<void>('save_host_settings', { settings: originalSettings });
+      await browser.refresh();
     }
   });
 
@@ -84,10 +96,10 @@ describe('Settings → Editor custom SQL snippets (Light)', () => {
     await expect(await $('[role="dialog"]')).toBeDisplayed();
     expect(await dialog.getText()).toContain(t('query.snippets.prefixInvalid'));
 
-    const snippetPrefix = 'rune_light_lifecycle';
+    const snippetPrefix = `rune_${themeMode}_lifecycle`;
     const firstTemplate = 'SELECT id FROM users WHERE active = 1;';
     await prefix.setValue(snippetPrefix);
-    await description.setValue('Light lifecycle snippet');
+    await description.setValue(`${themeLabel} lifecycle snippet`);
     await template.setValue(firstTemplate);
     await $(`button=${t('common.save')}`).click();
     await browser.waitUntil(async () => !(await dialog.isDisplayed().catch(() => false)), {

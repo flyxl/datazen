@@ -297,13 +297,13 @@ pub(crate) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 mod tests {
     use super::*;
     use datazen_ui_api::{
-        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, McpHttpStatus,
-        McpHttpTransport, TablePage,
+        AdapterJob, BuiltinLanguage, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
+        McpHttpStatus, McpHttpTransport, Setting, TablePage,
     };
     use rune::{Env, Runtime};
     use std::{cell::RefCell, rc::Rc};
 
-    struct Fixture(Rc<RefCell<NativeMcpServerSnapshot>>);
+    struct Fixture(Rc<RefCell<NativeMcpServerSnapshot>>, bool);
 
     impl DesktopAdapter for Fixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
@@ -336,6 +336,17 @@ mod tests {
 
         fn supports_native_mcp_server_settings(&self) -> bool {
             true
+        }
+
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            Ok(vec![
+                Setting::ThemeMode {
+                    mode: if self.1 { "dark" } else { "light" }.to_owned(),
+                },
+                Setting::BuiltinLanguage {
+                    locale: BuiltinLanguage::English,
+                },
+            ])
         }
 
         fn read_native_mcp_server_settings(&self) -> Result<NativeMcpServerSnapshot, String> {
@@ -442,23 +453,32 @@ mod tests {
         }
     }
 
-    fn runtime(shared: Rc<RefCell<NativeMcpServerSnapshot>>) -> Runtime<AppState> {
+    fn runtime(
+        shared: Rc<RefCell<NativeMcpServerSnapshot>>,
+        system_dark: bool,
+        size: (f32, f32),
+        with_connection: bool,
+    ) -> Runtime<AppState> {
         let mut state = AppState::default();
-        state.desktop = Box::new(Fixture(shared));
-        state.desktop_connections = Some(vec![ConnectionProfile {
-            id: "conn-a".to_owned(),
-            name: "Isolated fixture".to_owned(),
-            engine: "sqlite".to_owned(),
-            host: None,
-        }]);
+        state.desktop = Box::new(Fixture(shared, system_dark));
+        state.desktop_connections = Some(if with_connection {
+            vec![ConnectionProfile {
+                id: "conn-a".to_owned(),
+                name: "Isolated fixture".to_owned(),
+                engine: "sqlite".to_owned(),
+                host: None,
+            }]
+        } else {
+            Vec::new()
+        });
         state.active = Section::Settings;
         state.set_settings_section("mcpServer");
         Runtime::new(
             state,
             crate::app::view,
-            (960.0, 900.0),
+            size,
             Env {
-                system_dark: false,
+                system_dark,
                 scale: 1.0,
             },
         )
@@ -467,7 +487,7 @@ mod tests {
     #[test]
     fn native_route_renders_http_policy_tools_and_scope_then_persists() {
         let shared = Rc::new(RefCell::new(snapshot()));
-        let mut rt = runtime(shared.clone());
+        let mut rt = runtime(shared.clone(), false, (960.0, 900.0), true);
         rt.frame(0.0);
 
         for key in [
@@ -523,19 +543,142 @@ mod tests {
 
     #[test]
     fn invalid_port_keeps_server_disabled_and_shows_the_error() {
-        let shared = Rc::new(RefCell::new(snapshot()));
-        let mut rt = runtime(shared.clone());
-        rt.update(|state, _| {
-            state.native_mcp_settings.http_port = TextEdit::new("65536");
-        });
-        rt.frame(0.0);
-        press(&mut rt, "mcp-http-toggle");
+        for system_dark in [false, true] {
+            let shared = Rc::new(RefCell::new(snapshot()));
+            let mut rt = runtime(shared.clone(), system_dark, (960.0, 900.0), true);
+            rt.update(|state, _| {
+                state.native_mcp_settings.http_port = TextEdit::new("65536");
+            });
+            rt.frame(0.0);
+            press(&mut rt, "mcp-http-toggle");
 
-        assert!(!shared.borrow().settings.http_enabled);
-        assert_eq!(
-            rt.state.native_mcp_settings.http_error.as_deref(),
-            Some("mcp.http.portInvalid")
+            assert!(!shared.borrow().settings.http_enabled);
+            assert_eq!(
+                rt.state.native_mcp_settings.http_error.as_deref(),
+                Some("mcp.http.portInvalid")
+            );
+            assert!(rt.find("mcp-http-error").is_some());
+        }
+    }
+
+    #[test]
+    fn dark_native_route_renders_distinct_theme_and_live_controls() {
+        fn rendered_window(system_dark: bool, width: f32, height: f32) -> Vec<u8> {
+            let shared = Rc::new(RefCell::new(snapshot()));
+            let mut rt = runtime(shared, system_dark, (width, height), false);
+            rt.frame(0.0);
+            assert_eq!(rt.state.system_dark.get(), system_dark);
+            assert!(rt.find("datazen-root").is_some());
+            let pixels = rt
+                .capture_subtree_pixels("datazen-root")
+                .expect("Native MCP Settings window must render in the CPU Runtime");
+            let size = pixels.size();
+            let rgba = pixels.rgba();
+            if let Some(directory) = std::env::var_os("DATAZEN_NATIVE_MCP_PIXEL_DIR") {
+                let directory = std::path::PathBuf::from(directory);
+                std::fs::create_dir_all(&directory)
+                    .expect("Native MCP window capture directory must be writable");
+                let theme = if system_dark { "dark" } else { "light" };
+                std::fs::write(
+                    directory.join(format!("native-mcp-server-{theme}-{width}x{height}.rgba")),
+                    &rgba,
+                )
+                .expect("Native MCP window capture must be writable");
+                std::fs::write(
+                    directory.join(format!("native-mcp-server-{theme}-{width}x{height}.size")),
+                    format!("{} {}\n", size.0, size.1),
+                )
+                .expect("Native MCP window dimensions must be writable");
+            }
+            rgba
+        }
+
+        let light = rendered_window(false, 960.0, 640.0);
+        let dark = rendered_window(true, 960.0, 640.0);
+        assert!(!light.is_empty(), "Light Native window has no pixels");
+        assert!(!dark.is_empty(), "Dark Native window has no pixels");
+        assert_ne!(
+            dark, light,
+            "Dark Native MCP window must use dark theme colors"
         );
-        assert!(rt.find("mcp-http-error").is_some());
+
+        let shared = Rc::new(RefCell::new(snapshot()));
+        let mut rt = runtime(shared.clone(), true, (960.0, 900.0), true);
+        rt.frame(0.0);
+        for key in [
+            "mcp-http-block",
+            "mcp-permission-list",
+            "mcp-allowlist-conn-a",
+            "mcp-scope-row",
+            "mcp-tools-list",
+            "mcp-http-toggle",
+        ] {
+            assert!(
+                rt.find(key).is_some(),
+                "missing Dark Native MCP control {key}"
+            );
+        }
+        let apply_port_y = rt
+            .find("mcp-http-apply-port")
+            .expect("Dark Native Apply port control must be mounted")
+            .1;
+        let port_hint_y = rt
+            .find("mcp-http-port-hint")
+            .expect("Dark Native port hint must be mounted")
+            .1;
+        assert!(
+            port_hint_y > apply_port_y,
+            "port hint must wrap below the controls at the 960 px reference width"
+        );
+
+        press(&mut rt, "mcp-http-toggle");
+        assert!(shared.borrow().status.running);
+        assert!(shared.borrow().status.token_configured);
+        assert_eq!(
+            rt.state.native_mcp_settings.http_token.as_deref(),
+            Some("isolated-test-token-e123")
+        );
+        press(&mut rt, "mcp-http-toggle");
+        assert!(!shared.borrow().status.running);
+        assert!(!shared.borrow().settings.http_enabled);
+
+        press(&mut rt, "mcp-allowlist-conn-a");
+        rt.update(|state, _| {
+            state.native_mcp_settings.database_scope =
+                TextEdit::new("e2e_db_alpha, e2e_db_beta, e2e_db_alpha");
+            state.native_mcp_settings.namespace_scope =
+                TextEdit::new("public, e2e_namespace, public");
+        });
+        rt.frame(1.0 / 60.0);
+        press(&mut rt, "mcp-scope-save");
+        assert_eq!(
+            shared.borrow().settings.allowed_databases,
+            ["e2e_db_alpha", "e2e_db_beta"]
+        );
+        assert_eq!(
+            shared.borrow().settings.allowed_namespaces,
+            ["public", "e2e_namespace"]
+        );
+        assert_eq!(shared.borrow().settings.allowed_connection_ids, ["conn-a"]);
+
+        press(&mut rt, "mcp-permission-radio-read_only");
+        assert_eq!(
+            shared.borrow().settings.permission_mode,
+            datazen_ui_api::McpPermissionMode::ReadOnly
+        );
+        press(&mut rt, "mcp-tools-disable-all");
+        press(&mut rt, "mcp-tools-save");
+        assert_eq!(shared.borrow().settings.disabled_tools, ["query"]);
+
+        super::enter(&mut rt.state);
+        assert_eq!(
+            rt.state.native_mcp_settings.settings.mcp_allowed_databases,
+            Some(vec!["e2e_db_alpha".to_owned(), "e2e_db_beta".to_owned()])
+        );
+        assert_eq!(
+            rt.state.native_mcp_settings.settings.mcp_permission_mode,
+            Some(McpPermissionMode::ReadOnly)
+        );
+        assert_eq!(rt.state.native_mcp_settings.disabled_tools, ["query"]);
     }
 }

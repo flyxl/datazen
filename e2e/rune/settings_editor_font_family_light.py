@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Exercise the real Native Editor font-family selector in Light."""
+"""Exercise the real Native Editor font-family selector in either theme."""
 import argparse
 import json
+import os
 from pathlib import Path
 import unittest
 
@@ -14,13 +15,14 @@ TRIGGER = "settings-editor-font-family-trigger"
 MENU = "settings-editor-font-family-content"
 BUNDLED = "Bundled monospace (IBM Plex Mono)"
 SYSTEM = "System monospace (bundled fallback)"
+THEME = "light"
 
 
 class EditorFontFamilyJourney(native.NativeJourneys):
     def test_font_family_cancel_preserves_unknown_then_explicit_choice_survives_restart(self):
         prefs = self.root / "settings.json"
         initial = {
-            "ui": {"themeMode": "light", "language": "en"},
+            "ui": {"themeMode": THEME, "language": "en"},
             "editorFontFamily": "Example Custom, monospace",
             "editorFontSize": 17,
             "unrelated": {"keep": ["sentinel"]},
@@ -63,8 +65,10 @@ class EditorFontFamilyJourney(native.NativeJourneys):
 
 
 def main():
+    global THEME
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=Path)
+    parser.add_argument("--theme", choices=["light", "dark"], default="light")
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--list-tests", action="store_true")
     args = parser.parse_args()
@@ -75,6 +79,8 @@ def main():
         return 0
     if not args.binary:
         parser.error("a Native executable is required")
+    THEME = args.theme
+    os.environ["DATAZEN_NATIVE_THEME"] = args.theme
     native.BINARY = args.binary.resolve(strict=True)
     native.ARTIFACTS = None
     if args.artifacts:

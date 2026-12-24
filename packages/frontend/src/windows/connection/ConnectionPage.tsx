@@ -777,7 +777,8 @@ export function ConnectionPage() {
                     openSqlFile: () => actionsRef.current?.openSqlFile?.(),
                     createTable: (target) => actionsRef.current?.createTable?.(target),
                     openCreateDatabase: () => actionsRef.current?.openCreateDatabase?.(),
-                    openCreateSchema: () => actionsRef.current?.openCreateSchema?.(),
+                    openCreateSchema: (database) =>
+                      actionsRef.current?.openCreateSchema?.(database),
                     openCreateUser: () => actionsRef.current?.openCreateUser?.(),
                     openErDiagram: (...args) => actionsRef.current?.openErDiagram(...args),
                     openTableStructure: (name) => actionsRef.current?.openTableStructure?.(name),

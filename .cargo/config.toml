@@ -1,0 +1,5 @@
+[target.wasm32-unknown-unknown]
+# The full DataZen app state is assembled during Rune's first WASM frame. Keep
+# enough wasm32 call stack for that constructor on browsers with the default
+# 1 MiB stack (desktop targets use their normal platform stack).
+rustflags = ["-C", "link-arg=-zstack-size=8388608"]

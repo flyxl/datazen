@@ -11,6 +11,7 @@ import { useI18n } from '../../hooks/useI18n';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Input } from '../../components/ui/Input';
+import { SCHEMA_DIFF_CHECKBOX_DARK_CLASS } from './schemaDiffCheckboxStyle';
 
 function riskClass(risk: StatementRisk): string {
   switch (risk) {
@@ -248,6 +249,7 @@ export function SchemaDiffPlanPanel({
           <Checkbox
             checked={allowDestructive}
             onChange={(e) => onAllowDestructiveChange(e.target.checked)}
+            className={SCHEMA_DIFF_CHECKBOX_DARK_CLASS}
             data-testid="schema-diff-allow-destructive"
           />
           {t('schemaDiff.allowDestructive')}
@@ -256,6 +258,7 @@ export function SchemaDiffPlanPanel({
           <Checkbox
             checked={includeIndexes}
             onChange={(e) => onIncludeIndexesChange(e.target.checked)}
+            className={SCHEMA_DIFF_CHECKBOX_DARK_CLASS}
             data-testid="schema-diff-include-indexes"
           />
           {t('schemaDiff.includeIndexes')}

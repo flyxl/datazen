@@ -60,7 +60,7 @@ class DataBrowsingJourneys:
     def test_settings_new_profile_pool_default_validates_and_restarts(self):
         settings = self.root / "settings.json"
         initial = {
-            "ui": {"language": "en", "themeMode": "light"},
+            "ui": {"language": "en", "themeMode": self.env.get("DATAZEN_NATIVE_THEME", "light")},
             "execution": {"connectionPoolSize": 23, "keep": True},
             "other": {"sentinel": 91},
         }
@@ -138,7 +138,7 @@ class DataBrowsingJourneys:
     def test_settings_migrated_table_and_value_presentation_sections_persist(self):
         settings = self.root / "settings.json"
         initial = {
-            "ui": {"language": "en", "themeMode": "light"},
+            "ui": {"language": "en", "themeMode": self.env.get("DATAZEN_NATIVE_THEME", "light")},
             "rowCountMode": "auto",
             "rowCountEstimateThreshold": 200000,
             "defaultTableSort": "primaryKeyAsc",

@@ -25,6 +25,7 @@ type McpHttpStatus = {
 };
 
 const stage = process.env.DATAZEN_MCP_SETTINGS_STAGE ?? 'write';
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 const DATABASES = ['e2e_db_alpha', 'e2e_db_beta'];
 const NAMESPACES = ['public', 'e2e_namespace'];
 
@@ -40,18 +41,18 @@ async function readHttpStatus(): Promise<McpHttpStatus> {
   return invokeBackend<McpHttpStatus>('mcp_http_status');
 }
 
-async function setLightEnglishSettings(): Promise<void> {
+async function setEnglishSettings(): Promise<void> {
   const settings = await readSettings();
   await invokeBackend('save_host_settings', {
     settings: {
       ...settings,
       language: 'en',
-      theme: { ...settings.theme, mode: 'light', packId: null },
+      theme: { ...settings.theme, mode: themeMode, packId: null },
     },
   });
   const saved = await readSettings();
   expect(saved.language).toBe('en');
-  expect(saved.theme.mode).toBe('light');
+  expect(saved.theme.mode).toBe(themeMode);
 }
 
 async function assertLayout(viewport: [number, number]): Promise<void> {
@@ -80,10 +81,10 @@ async function waitForHostSettings(
   });
 }
 
-describe('Settings → MCP Server Light (React/Tauri headless)', () => {
+describe(`Settings → MCP Server ${themeMode} (React/Tauri headless)`, () => {
   it(`checks the ${stage} stage against isolated host settings`, async () => {
     expect(['write', 'readback']).toContain(stage);
-    if (stage === 'write') await setLightEnglishSettings();
+    if (stage === 'write') await setEnglishSettings();
 
     const snapshotDir = process.env.E2E_MCP_SETTINGS_SNAPSHOT_DIR;
     await browser.setWindowSize(960, 640);
@@ -93,12 +94,12 @@ describe('Settings → MCP Server Light (React/Tauri headless)', () => {
     await assertLayout([960, 640]);
     if (snapshotDir) {
       await browser.pause(250);
-      await browser.saveScreenshot(`${snapshotDir}/react-mcp-server-light-960x640.png`);
+      await browser.saveScreenshot(`${snapshotDir}/react-mcp-server-${themeMode}-960x640.png`);
     }
     await assertLayout([640, 640]);
     if (snapshotDir) {
       await browser.pause(250);
-      await browser.saveScreenshot(`${snapshotDir}/react-mcp-server-light-640x640.png`);
+      await browser.saveScreenshot(`${snapshotDir}/react-mcp-server-${themeMode}-640x640.png`);
     }
 
     const settings = await readSettings();
@@ -240,7 +241,7 @@ describe('Settings → MCP Server Light (React/Tauri headless)', () => {
       );
     } else {
       expect(settings).toMatchObject({
-        theme: { mode: 'light', packId: null },
+        theme: { mode: themeMode, packId: null },
         mcpServerEnabled: false,
         mcpHttpEnabled: false,
         mcpHttpPort: 0,

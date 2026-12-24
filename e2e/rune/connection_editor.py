@@ -17,6 +17,29 @@ class ConnectionEditor(native.NativeJourneys):
     def test_saved_connection_editor_dark(self):
         self.edit_journey("dark", "1440x900")
 
+    def test_saved_editor_dark_zh_parity_fixture(self):
+        profile = {
+            "id": "r05-dark-editor-parity", "name": "R05 dark edited profile",
+            "databaseType": "postgresql", "host": "127.0.0.1", "port": 5432,
+            "database": "r05_isolated", "username": "fixture_user", "sslMode": "require",
+            "readOnly": True, "group": "R05 Dark Fixture", "colorTag": "#3b82f6",
+            "options": {"retainedFixtureOption": True},
+        }
+        settings = {"ui": {"language": "zh-CN", "themeMode": "dark"}}
+        (self.root / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+        self.store.write_text(json.dumps({"connections": [profile], "groups": ["R05 Dark Fixture"]}),
+                              encoding="utf-8")
+        original = self.store.read_bytes()
+        screenshot = self.artifacts / "saved-editor-dark-zh-1440x900.png" if self.artifacts else None
+        shown = self.replay(
+            self.open_editor("nav-conn-r05-dark-editor-parity"), until=3.1,
+            size="1440x900", theme="dark", snap=screenshot,
+        )
+        self.expect_rendered(shown, text="编辑连接", within="connection-dialog")
+        self.expect_rendered(shown, key="connection-ssl-mode-field-trigger", within="connection-dialog")
+        self.expect_rendered(shown, key="connection-read-only", within="connection-dialog")
+        self.assertEqual(self.store.read_bytes(), original)
+
     def test_tcp_edit_keeps_the_saved_password(self):
         self.write_tcp_profiles([{
             "id": "isolated-tcp", "name": "Isolated PostgreSQL",

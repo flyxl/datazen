@@ -1,4 +1,5 @@
 """Native Create Schema, driven headlessly against the disposable PG fixture."""
+import json
 import re
 import uuid
 
@@ -22,8 +23,11 @@ class CreateSchemaJourney:
             "drivers without the create_schema capability must not offer schema creation",
         )
 
-    def run_postgres_create_schema(self, config):
+    def run_postgres_create_schema(self, config, *, theme="light"):
         pg = DisposableSql("postgresql", config)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en"}}), encoding="utf-8",
+        )
         pg.write_profile(self)
         suffix = uuid.uuid4().hex[:8]
         created = f"rune_schema_{suffix}"
@@ -38,7 +42,7 @@ class CreateSchemaJourney:
             ]
 
         pg.write_profile(self, read_only=True)
-        read_only = self.replay(entry(), until=5.0, size="700x560", theme="light")
+        read_only = self.replay(entry(), until=5.0, size="700x560", theme=theme)
         self.assertFalse(
             any(visible(read_only, text=label) for label in ("Create Schema", "创建 Schema")),
             "read-only connections must not offer schema creation",
@@ -46,7 +50,7 @@ class CreateSchemaJourney:
         pg.write_profile(self)
 
         menu_steps = entry()
-        menu = self.replay(menu_steps, until=5.0, size="700x560", theme="light")
+        menu = self.replay(menu_steps, until=5.0, size="700x560", theme=theme)
         action = next((node for node in menu["elements"]
                        if node.get("text") in {"Create Schema", "创建 Schema"}
                        and re.search(r"/navigator-sqlite-database-item\d+", node["path"])), None)
@@ -73,7 +77,10 @@ class CreateSchemaJourney:
         action_key = re.search(r"/(navigator-sqlite-database-item\d+)/", action["path"]).group(1)
 
         open_dialog = [*menu_steps, tap(5.15, action_key)]
-        prepared = self.replay(open_dialog, until=6.2, size="700x560", theme="light")
+        prepared = self.replay(
+            open_dialog, until=6.2, size="700x560", theme=theme,
+            snap=self.artifacts / f"create-schema-{theme}-700x560.png" if self.artifacts else None,
+        )
         self.expect_rendered(prepared, key="admin-create-dialog")
         self.expect_rendered(prepared, key="admin-create-name-input")
         self.expect_rendered(prepared, key="admin-create-field-owner")
@@ -100,7 +107,7 @@ class CreateSchemaJourney:
         self.assertLess(cancel_rect[0], submit_rect[0])
 
         cancel_steps = [*open_dialog, *fill(5.5, "admin-create-name-input", cancelled), key(7.1, "Escape")]
-        cancelled_tree = self.replay(cancel_steps, until=7.8, size="700x560", theme="light")
+        cancelled_tree = self.replay(cancel_steps, until=7.8, size="700x560", theme=theme)
         self.assertFalse(visible(cancelled_tree, key="admin-create-dialog"))
         self.assertTrue(any(
             node.get("key") == f"tree-db-{pg.database}" and node.get("focused") and not node.get("exiting")
@@ -112,7 +119,7 @@ class CreateSchemaJourney:
         )
 
         success_steps = [*open_dialog, *fill(5.5, "admin-create-name-input", created), key(7.2, "Enter")]
-        succeeded = self.replay(success_steps, until=14.5, size="700x560", theme="light")
+        succeeded = self.replay(success_steps, until=14.5, size="700x560", theme=theme)
         self.assertFalse(visible(succeeded, key="admin-create-dialog"))
         self.assertEqual(
             pg.query(f"SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='{created}';"),
@@ -124,7 +131,7 @@ class CreateSchemaJourney:
         ), "the refreshed Navigator catalog must contain the created schema row")
         self.assertFalse(visible(succeeded, key="admin-create-error"))
 
-        duplicate_menu = self.replay(menu_steps, until=5.0, size="700x560", theme="light")
+        duplicate_menu = self.replay(menu_steps, until=5.0, size="700x560", theme=theme)
         duplicate_action = next((node for node in duplicate_menu["elements"]
                                  if node.get("text") in {"Create Schema", "创建 Schema"}
                                  and re.search(r"/navigator-sqlite-database-item\d+", node["path"])), None)
@@ -134,7 +141,7 @@ class CreateSchemaJourney:
         ).group(1)
         duplicate_steps = [*menu_steps, tap(5.15, duplicate_key),
                            *fill(5.5, "admin-create-name-input", "public"), key(6.7, "Enter")]
-        failed = self.replay(duplicate_steps, until=10.0, size="700x560", theme="light")
+        failed = self.replay(duplicate_steps, until=10.0, size="700x560", theme=theme)
         self.expect_rendered(failed, key="admin-create-dialog")
         self.expect_rendered(failed, key="admin-create-error")
         self.assertEqual(
@@ -142,7 +149,7 @@ class CreateSchemaJourney:
             "1",
         )
         dismissed = self.replay([*duplicate_steps, tap(10.2, "admin-create-cancel")],
-                                until=11.0, size="700x560", theme="light")
+                                until=11.0, size="700x560", theme=theme)
         self.assertFalse(visible(dismissed, key="admin-create-dialog"))
         self.assertEqual(
             pg.query(f"SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='{created}';"),
@@ -154,7 +161,11 @@ def with_create_schema_journey(suite, configs):
     if "postgresql" not in configs:
         return
 
-    def journey(self):
-        self.run_postgres_create_schema(configs["postgresql"])
+    def light_journey(self):
+        self.run_postgres_create_schema(configs["postgresql"], theme="light")
 
-    suite.test_postgresql_native_create_schema_database_dialog_lifecycle = journey
+    def dark_journey(self):
+        self.run_postgres_create_schema(configs["postgresql"], theme="dark")
+
+    suite.test_postgresql_native_create_schema_database_dialog_lifecycle = light_journey
+    suite.test_postgresql_native_create_schema_database_dialog_dark_lifecycle = dark_journey

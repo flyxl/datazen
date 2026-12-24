@@ -7,6 +7,7 @@ or unavailable provider on the executable supplied to this gate is a failure.
 """
 import argparse
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -45,7 +46,8 @@ class SqlFormatterJourneys:
         self.addCleanup(self.db.chmod, 0o600)
         self.db.chmod(0o400)
         path = self.root / "settings.json"
-        path.write_text(json.dumps({"ui": {"language": "en"}, **prefs}), encoding="utf-8")
+        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+        path.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}, **prefs}), encoding="utf-8")
         before_settings = path.read_bytes()
         before_db = self.db.read_bytes()
         return path, before_settings, before_db

@@ -4502,6 +4502,27 @@ pub trait DesktopAdapter {
         false
     }
 
+    /// Whether the browser host can open an isolated Rune WebAssembly tab for
+    /// the three migration tools. This is separate from native transfer IO:
+    /// a browser page can provide the Rune surface without claiming desktop
+    /// file or database access.
+    fn supports_rune_web_tool_tabs(&self) -> bool {
+        false
+    }
+
+    /// The migration target represented by an isolated Rune Web tab. Parent
+    /// Web pages return `None`; a deep-linked child page returns its validated
+    /// target without leaking its selection through shared browser storage.
+    fn rune_web_tool_target(&self) -> Option<native_transfer::MigrationOperation> {
+        None
+    }
+
+    /// Open a same-origin Rune WebAssembly route for one migration tool from
+    /// the current user gesture. `false` means the browser blocked the tab.
+    fn open_rune_web_tool_tab(&mut self, _operation: native_transfer::MigrationOperation) -> bool {
+        false
+    }
+
     fn supports_native_database_transfer(&self) -> bool {
         false
     }

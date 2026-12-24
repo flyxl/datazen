@@ -27,6 +27,7 @@ type HostSettings = {
   contextDir: string;
   aiPluginToolIds: string[];
   aiWorkflowToolIds: string[];
+  theme?: { mode?: string };
 };
 
 type MemoryFixture = {
@@ -47,6 +48,7 @@ type MemoryPage = {
 };
 
 const GLOBAL_INSTRUCTIONS = 'Use only deterministic synthetic fixtures in this local test.';
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 async function readAiSettings(): Promise<AiSettingsConfig> {
   return invokeBackend<AiSettingsConfig>('ai_get_settings_config');
@@ -56,8 +58,8 @@ async function readHostSettings(): Promise<HostSettings> {
   return invokeBackend<HostSettings>('get_host_settings');
 }
 
-describe('Settings → AI context, memory, skills and bridge Light (React/Tauri headless)', () => {
-  it('keeps the full stack scrollable and persists only synthetic local settings', async () => {
+describe(`Settings → AI context, memory, skills and bridge ${themeMode} (React/Tauri headless)`, () => {
+  it(`keeps the full stack scrollable and persists only synthetic local settings in ${themeMode}`, async () => {
     const dataDirectory = process.env.DATAZEN_DATA_DIR;
     expect(dataDirectory).toBeTruthy();
     const encryptedPath = path.join(dataDirectory!, 'ai_config.enc');
@@ -68,8 +70,14 @@ describe('Settings → AI context, memory, skills and bridge Light (React/Tauri 
 
     await browser.setWindowSize(960, 640);
     await openSettingsInMainWindow('ai');
+    expect((await readHostSettings()).theme?.mode).toBe(themeMode);
     const settingsContent = await $('[data-testid="settings-content"]');
     await settingsContent.waitForDisplayed({ timeout: 10000 });
+    const screenshotOutput = process.env.DATAZEN_AI_SETTINGS_SCREENSHOT;
+    if (screenshotOutput) {
+      fs.mkdirSync(path.dirname(path.resolve(screenshotOutput)), { recursive: true });
+      await browser.saveScreenshot(path.resolve(screenshotOutput));
+    }
 
     const layout = await browser.execute(() => {
       const content = document.querySelector<HTMLElement>('[data-testid="settings-content"]');
@@ -107,6 +115,7 @@ describe('Settings → AI context, memory, skills and bridge Light (React/Tauri 
     ]);
     const layoutOutput = process.env.DATAZEN_AI_SETTINGS_LAYOUT_OUT;
     if (layoutOutput) {
+      fs.mkdirSync(path.dirname(path.resolve(layoutOutput)), { recursive: true });
       const contextElements = await browser.execute(() => {
         const root = document.querySelector<HTMLElement>('[data-testid="ai-context-settings"]');
         if (!root) throw new Error('Missing AI context settings root');
@@ -234,6 +243,7 @@ describe('Settings → AI context, memory, skills and bridge Light (React/Tauri 
         `${JSON.stringify(
           {
             ...layout,
+            theme: themeMode,
             contextElements,
             skillsElements,
             memoryElements,

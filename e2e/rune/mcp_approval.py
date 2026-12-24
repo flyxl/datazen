@@ -69,8 +69,13 @@ class NativeMcpApproval(unittest.TestCase):
         self.token = token_cli.stdout.strip()
         token_path = self.root / TOKEN_FILE
         self.assertEqual(token_path.stat().st_mode & 0o077, 0)
-        self.assertEqual(json.loads(token_path.read_bytes()),
-                         {"hash": sha256(self.token.encode()).hexdigest()})
+        self.assertEqual(
+            json.loads(token_path.read_bytes()),
+            {
+                "hash": sha256(self.token.encode()).hexdigest(),
+                "last4": self.token[-4:],
+            },
+        )
 
     def customer(self):
         with closing(sqlite3.connect(self.db)) as db:

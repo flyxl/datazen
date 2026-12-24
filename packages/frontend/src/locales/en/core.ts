@@ -239,6 +239,8 @@ const pack = {
   'common.deleteIndex': 'Delete Index',
   'common.queriesPerSec': 'Queries / sec',
   'common.dataSyncTitle': 'Data Sync - DataZen',
+  'common.runeWebPopupBlocked':
+    'The browser blocked the new tab. Allow pop-ups for this site and try again.',
   'common.unsupportedPair': 'Unsupported pair',
   'common.experimentalPair': 'Experimental',
   'common.experimentalPairHint': 'This database pair has not been verified by live migration tests',

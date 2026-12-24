@@ -17,6 +17,56 @@ fn approval_message_names_the_default_schema_when_omitted() {
     assert!(message.contains("prod-postgres / ledger / schema default"));
 }
 
+#[test]
+fn session_database_kind_accepts_registered_postgresql_and_mysql_ids() {
+    assert_eq!(
+        session_database_kind("postgresql"),
+        Some(SessionDatabaseKind::PostgreSql)
+    );
+    assert_eq!(
+        session_database_kind("mysql"),
+        Some(SessionDatabaseKind::MySql)
+    );
+}
+
+#[test]
+fn session_database_kind_keeps_legacy_postgres_alias_and_rejects_other_drivers() {
+    assert_eq!(
+        session_database_kind("postgres"),
+        Some(SessionDatabaseKind::PostgreSql)
+    );
+    assert_eq!(session_database_kind("sqlite"), None);
+    assert_eq!(session_database_kind("redis"), None);
+}
+
+#[test]
+fn session_receipt_reads_rows_and_columns_from_driver_output_payload() {
+    let output = json!({
+        "statementIndex": 0,
+        "rows": [[42]],
+        "columns": [{"name": "answer"}]
+    });
+
+    assert_eq!(
+        result_columns(&json!([]), Some(&output)),
+        Some(&output["columns"])
+    );
+    assert_eq!(result_rows(&[], Some(&output)), &[json!([42])]);
+}
+
+#[test]
+fn session_receipt_prefers_typed_rows_and_columns_when_available() {
+    let typed_columns = json!([{"name": "answer"}]);
+    let typed_rows = vec![json!([42])];
+    let output = json!({"rows": [[99]], "columns": [{"name": "other"}]});
+
+    assert_eq!(
+        result_columns(&typed_columns, Some(&output)),
+        Some(&typed_columns)
+    );
+    assert_eq!(result_rows(&typed_rows, Some(&output)), typed_rows);
+}
+
 async fn instance(test: &TestAppState) -> Arc<Instance> {
     let adapter = test.state.platform_require().unwrap().clone();
     let identity = adapter.identity();

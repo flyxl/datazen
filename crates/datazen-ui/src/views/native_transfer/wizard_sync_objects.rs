@@ -286,23 +286,30 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 }
 
 fn open_migration_tool(state: &mut AppState, tx: &mut Tx, tool: NativeTool) {
-    let opener = state
-        .native_sync_child_lifetime
-        .as_ref()
-        .and_then(|lifetime| lifetime.opener.clone());
-    let open = move |parent: &mut AppState, parent_tx: &mut Tx| match tool {
-        NativeTool::SchemaDiff => {
-            crate::app::native_sync_window::open_schema_or_focus(parent, parent_tx);
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    {
+        let opener = state
+            .native_sync_child_lifetime
+            .as_ref()
+            .and_then(|lifetime| lifetime.opener.clone());
+        let open = move |parent: &mut AppState, parent_tx: &mut Tx| match tool {
+            NativeTool::SchemaDiff => {
+                crate::app::native_sync_window::open_schema_or_focus(parent, parent_tx);
+            }
+            NativeTool::Transfer => {
+                crate::app::native_sync_window::open_transfer_or_focus(parent, parent_tx);
+            }
+            NativeTool::SyncPreview => {}
+        };
+        if let Some(opener) = opener {
+            opener.update(open);
+        } else {
+            open(state, tx);
         }
-        NativeTool::Transfer => {
-            crate::app::native_sync_window::open_transfer_or_focus(parent, parent_tx);
-        }
-        NativeTool::SyncPreview => {}
-    };
-    if let Some(opener) = opener {
-        opener.update(open);
-    } else {
-        open(state, tx);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (state, tx, tool);
     }
 }
 

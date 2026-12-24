@@ -1,6 +1,7 @@
 """Rune migrations of legacy settings, grid, catalog and local file journeys."""
 import csv
 import json
+import os
 import socket
 import sqlite3
 import sys
@@ -42,10 +43,18 @@ class OfflineJourneys:
     @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
                          "stock reviewed language-pack installation is Linux/macOS only")
     def test_settings_reviewed_language_pack_installs_only_on_explicit_confirmation(self):
+        self._assert_reviewed_language_pack_install("light")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock reviewed language-pack installation is Linux/macOS only")
+    def test_settings_reviewed_language_pack_installs_only_on_explicit_confirmation_dark(self):
+        self._assert_reviewed_language_pack_install("dark")
+
+    def _assert_reviewed_language_pack_install(self, theme):
         import zipfile
 
         settings = self.root / "settings.json"
-        before = b'{"ui":{"language":"en","themeMode":"light"},"untouched":"keep"}'
+        before = ('{"ui":{"language":"en","themeMode":"%s"},"untouched":"keep"}' % theme).encode("utf-8")
         settings.write_bytes(before)
         source = self.root / "synthetic-language.zip"
         messages = '{"common.cancel":"キャンセル"}'.encode("utf-8")
@@ -154,9 +163,17 @@ class OfflineJourneys:
     @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
                          "stock reviewed language-pack removal is Linux/macOS only")
     def test_settings_active_language_pack_remove_requires_saved_english_fallback(self):
+        self._assert_active_language_pack_remove_requires_saved_english_fallback("light")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock reviewed language-pack removal is Linux/macOS only")
+    def test_settings_active_language_pack_remove_requires_saved_english_fallback_dark(self):
+        self._assert_active_language_pack_remove_requires_saved_english_fallback("dark")
+
+    def _assert_active_language_pack_remove_requires_saved_english_fallback(self, theme):
         settings = self.root / "settings.json"
         original = {"ui": {"language": "zh-CN", "nativeCustomLanguage": "ja",
-                           "themeMode": "light", "keep": 7}, "other": 8}
+                           "themeMode": theme, "keep": 7}, "other": 8}
         settings.write_text(json.dumps(original), encoding="utf-8")
         pack = self._language_pack_for_removal("ja", "Japanese")
         opener = "language-pack-remove-ja"
@@ -180,7 +197,7 @@ class OfflineJourneys:
         self.assertTrue(any(node.get("key") == "native-language-pack-preview-pick"
                             and node.get("focused") for node in removed["elements"]))
         self.assertFalse(pack.exists())
-        expected = {"ui": {"language": "en", "themeMode": "light", "keep": 7}, "other": 8}
+        expected = {"ui": {"language": "en", "themeMode": theme, "keep": 7}, "other": 8}
         self.assertEqual(json.loads(settings.read_bytes()), expected)
         restarted = self.replay([SETTINGS], until=2.0)
         self.expect_rendered(restarted, text="Appearance", within="settings-nav-appearance")
@@ -197,8 +214,18 @@ class OfflineJourneys:
     @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
                          "stock installed-language sample host is Linux/macOS only")
     def test_settings_installed_language_samples_translate_only_the_preview(self):
+        self._assert_installed_language_samples_translate_only_the_preview("light")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "stock installed-language sample host is Linux/macOS only")
+    def test_settings_installed_language_samples_translate_only_the_preview_dark(self):
+        self._assert_installed_language_samples_translate_only_the_preview("dark")
+
+    def _assert_installed_language_samples_translate_only_the_preview(self, theme):
         settings = self.root / "settings.json"
-        settings.write_bytes(b'{"ui":{"language":"en","nativeCustomLanguage":"ja","themeMode":"light"}}')
+        settings.write_bytes((
+            '{"ui":{"language":"en","nativeCustomLanguage":"ja","themeMode":"%s"}}' % theme
+        ).encode("utf-8"))
         pack = self.root / "language-packs" / "ja"
         pack.mkdir(parents=True)
         manifest = pack / "manifest.json"
@@ -221,6 +248,12 @@ class OfflineJourneys:
         self.assertEqual({file: file.read_bytes() for file in before}, before)
 
     def test_settings_general_displays_the_desktop_release_version(self):
+        self._assert_general_displays_the_desktop_release_version("light")
+
+    def test_settings_general_displays_the_desktop_release_version_dark(self):
+        self._assert_general_displays_the_desktop_release_version("dark")
+
+    def _assert_general_displays_the_desktop_release_version(self, theme):
         # Independent oracle: the Tauri desktop app reads this product version;
         # the native executable must not display the Rune host crate's version.
         repo = Path(__file__).resolve().parents[2]
@@ -229,7 +262,7 @@ class OfflineJourneys:
         self.assertIsInstance(version, str)
         self.assertTrue(version.strip())
         settings = self.root / "settings.json"
-        original = b'{"ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        original = ('{"ui":{"language":"en","themeMode":"%s"},"keep":"sentinel"}' % theme).encode("utf-8")
         settings.write_bytes(original)
 
         general = self.replay([SETTINGS], until=2.2)
@@ -296,11 +329,18 @@ class OfflineJourneys:
         self.assertEqual(json.loads(settings.read_text())["ui"]["language"], "zh-CN")
         restored = self.replay([SETTINGS], until=2.2)
         self.expect_rendered(restored, text="外观", within=appearance)
-        self.expect_rendered(restored, key="settings-favorites")
+        self.expect_rendered(restored, key="settings-language-packs-title")
+        self.expect_rendered(restored, text="语言包", within="settings-language-packs-title")
 
     def test_settings_language_menu_tracks_the_trigger_in_light_mode(self):
+        self._assert_language_menu_tracks_the_trigger("light", "#f1f5f9ff")
+
+    def test_settings_language_menu_tracks_the_trigger_in_dark_mode(self):
+        self._assert_language_menu_tracks_the_trigger("dark", "#0e121bff")
+
+    def _assert_language_menu_tracks_the_trigger(self, theme, expected_fill):
         path = self.root / "settings.json"
-        initial = b'{"ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        initial = ('{"ui":{"language":"en","themeMode":"%s"},"keep":"sentinel"}' % theme).encode("utf-8")
         path.write_bytes(initial)
         trigger = "settings-language-select-trigger"
         menu = "settings-language-select-content"
@@ -317,7 +357,7 @@ class OfflineJourneys:
             self.assertAlmostEqual(popup[1] - field[1] - field[3], 4, delta=.5)
             self.assertEqual([e["fill"] for e in tree["elements"]
                               if e.get("key") == menu and not e.get("exiting")],
-                             ["#f1f5f9ff"])
+                             [expected_fill])
             self.expect_rendered(tree, text="English", within="option0")
             self.expect_rendered(tree, text="简体中文", within="option1")
         self.assertLess(widths[1], widths[0], "the narrower viewport really resizes the field")
@@ -395,7 +435,6 @@ class OfflineJourneys:
         expected = json.loads(initial)
         expected["editorFontSize"] = 24
         self.assertEqual(json.loads(path.read_bytes()), expected)
-
         restarted = self.replay(edit, until=2.2)
         self.expect_rendered(restarted, text="24px", within="settings-font-size-row")
         self.assertEqual(json.loads(path.read_bytes()), expected)
@@ -438,7 +477,10 @@ class OfflineJourneys:
         path.write_bytes(initial)
         mark = "appearance-section-title-hint-mark"
         scheme = "appearance-color-scheme-select-trigger"
-        label = "Choose Light, Dark, or System under Color scheme. This build uses the built-in theme pack."
+        label = (
+            "Themes come from installed extensions. Click a card to apply it; "
+            "manage installation on the Extensions page."
+        )
         route = [SETTINGS, tap(1.4, "settings-nav-appearance")]
         hover = [*route, {"t": 2.4, "type": "move", "key": mark}]
 
@@ -458,7 +500,8 @@ class OfflineJourneys:
         self.assertGreaterEqual(y, 0)
         self.assertLessEqual(y + h, box[1])
         self.assertEqual(self._settled_rect(shown, scheme), field)
-        self.assertFalse(visible(shown, key="appearance-theme-select-trigger"))
+        self.expect_rendered(shown, key="appearance-theme-select-trigger")
+        self.expect_rendered(shown, text="Built-in default", within="appearance-theme-select-trigger")
 
         left = self.replay([*hover, {"t": 4.1, "type": "move", "x": 1408, "y": 870}], until=4.8)
         self.assertNotIn("tooltip", left)
@@ -503,7 +546,7 @@ class OfflineJourneys:
         config.write_text(json.dumps({"ui": ui, "unrelatedFixture": sentinel}), encoding="utf-8")
         before = config.read_bytes()
         route = [SETTINGS, tap(1.4, "settings-nav-behavior")]
-        switch = "settings-safe-mode"
+        switch = "settings-safe-mode-switch"
 
         def checked(tree, expected):
             def walk(node):
@@ -514,7 +557,7 @@ class OfflineJourneys:
                     if result is not None:
                         return result
                 return None
-            self.expect_rendered(tree, key=switch, within="settings-safe-mode-row")
+            self.expect_rendered(tree, key=switch)
             self.assertIn("checked" if expected else "unchecked", walk(tree["accessibility"]) or [])
             self.assertFalse(visible(tree, key="settings-behavior-error"))
 
@@ -540,7 +583,7 @@ class OfflineJourneys:
         initial = path.read_bytes()
         appearance = tap(1.4, "settings-nav-appearance")
         scheme = "appearance-color-scheme-select-trigger"
-        pack = "appearance-builtin-theme-status"
+        pack = "appearance-theme-select-trigger"
         closed = [SETTINGS, appearance]
         opened = [*closed, tap(2.3, scheme)]
         choices = self.replay(opened, until=3.1)
@@ -549,7 +592,6 @@ class OfflineJourneys:
         self.expect_rendered(choices, text="Dark", within="option1")
         self.expect_rendered(choices, text="System", within="option2")
         self.expect_rendered(choices, text="Built-in default", within=pack)
-        self.assertFalse(visible(choices, key="appearance-theme-select-trigger"))
         self.assertEqual(path.read_bytes(), initial, "opening the real scheme selector does not save")
 
         dark = self.replay([*opened, tap(3.4, "option1")], until=4.6)
@@ -564,7 +606,6 @@ class OfflineJourneys:
         relaunched = self.replay(closed, until=2.8)
         self.expect_rendered(relaunched, text="Dark", within=scheme)
         self.expect_rendered(relaunched, text="Built-in default", within=pack)
-        self.assertFalse(visible(relaunched, key="appearance-theme-select-trigger"))
         titlebar = [node for node in relaunched["elements"] if node.get("key") == "datazen-titlebar"]
         self.assertEqual([node["fill"] for node in titlebar], ["#0a0d14ff"],
                          "the reopened host uses the saved mode, not only the select label")
@@ -599,7 +640,7 @@ class OfflineJourneys:
                         if visible(tree, text=label, within=scheme)]
             self.assertEqual(len(expected), 1, "missing settings default to actual System mode")
             self.assertIs(tree["dark_system"], True, "the native replay runs with dark system appearance")
-            for selector in ("datazen-titlebar", scheme, "appearance-builtin-theme-status"):
+            for selector in ("datazen-titlebar", scheme, "appearance-theme-select-trigger"):
                 painted = [node["fill"] for node in tree["elements"]
                            if node.get("key") == selector and not node.get("exiting")
                            and node.get("opacity", 0) > .95 and min(node["rect"][2:]) > 0]
@@ -623,7 +664,7 @@ class OfflineJourneys:
         tree = self.replay([*open_scheme, tap(3.4, "option0")], until=4.8)
         self.expect_rendered(tree, key="settings-error")
         self.expect_rendered(tree, key="appearance-error", within="settings-error")
-        pack_box = self._settled_rect(tree, "appearance-builtin-theme-status")
+        pack_box = self._settled_rect(tree, "appearance-theme-select-trigger")
         error_box = self._settled_rect(tree, "settings-error")
         footer = self._settled_rect(tree, "appearance-section-more")
         self.assertAlmostEqual(error_box[1] - pack_box[1] - pack_box[3], 12, delta=1)
@@ -654,7 +695,8 @@ class OfflineJourneys:
         self.store.write_text(json.dumps(profile), encoding="utf-8")
         before_db = self.db.read_bytes()
         config = self.root / "settings.json"
-        original = {"ui": {"language": "en", "themeMode": "light"}, "keep": {"sentinel": 61}}
+        original = {"ui": {"language": "en", "themeMode": self.env.get("DATAZEN_NATIVE_THEME", "light")},
+                    "keep": {"sentinel": 61}}
         config.write_text(json.dumps(original), encoding="utf-8")
         before = config.read_bytes()
         route = [SETTINGS, DATA_SETTINGS]
@@ -738,16 +780,22 @@ class OfflineJourneys:
         self.assertEqual(self.db.read_bytes(), before_db)
 
     def test_extensions_registered_redis_settings_persist_without_exposing_unknown_fields(self):
+        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+        if theme not in {"light", "dark"}:
+            raise AssertionError("DATAZEN_NATIVE_THEME must be light or dark")
         path = self.root / "settings.json"
         checkbox = "driver-settings-capability-redis-0-toggle"
-        for locale, heading, routing_label, routing_description, flush_hint in [
-            ("en", "EXTENSIONS", "Cluster routing",
-             "How Redis Cluster connections route commands.", "Dangerous. Off by default."),
-            ("zh-CN", "扩展", "集群路由", "Redis 集群连接的命令路由方式。",
-             "此操作具有破坏性，默认关闭。"),
+        routing = "driver-settings-capability-redis-1"
+        trigger = f"{routing}-select-trigger"
+        popup = f"{routing}-select-content"
+        for locale, heading, routing_label, selected_label, alternate_label, flush_hint in [
+            ("en", "EXTENSIONS", "Cluster routing", "Pinned node — target one cluster node",
+             "Auto — follow MOVED / ASK", "Dangerous. Off by default."),
+            ("zh-CN", "扩展", "集群路由", "固定节点 — 指向单个集群节点",
+             "自动 — 跟随 MOVED / ASK", "此操作具有破坏性，默认关闭。"),
         ]:
             with self.subTest(locale=locale):
-                before = json.dumps({"ui": {"language": locale, "themeMode": "light"},
+                before = json.dumps({"ui": {"language": locale, "themeMode": theme},
                                      "driverSettings": {"redis": {"clusterRouting": "pinnedNode",
                                                                   "allowFlush": True},
                                                         "unknown": {"enabled": True}},
@@ -761,9 +809,9 @@ class OfflineJourneys:
                                     and node.get("label") == ("Allow FLUSHDB / FLUSHALL" if locale == "en"
                                                                 else "允许 FLUSHDB / FLUSHALL")
                                     and node.get("description") == flush_hint for node in tree["elements"]))
-                self.expect_rendered(tree, key="driver-settings-capability-redis-1-label", text=routing_label)
-                self.expect_rendered(tree, key="driver-settings-capability-redis-1-status",
-                                     text=routing_description)
+                self.expect_rendered(tree, key=f"{routing}-label", text=routing_label)
+                self.expect_rendered(tree, key=trigger)
+                self.expect_rendered(tree, text=selected_label, within=trigger)
                 self.assertFalse(visible(tree, key="driver-settings-block-unknown"))
                 self.assertFalse(visible(tree, key="driver-settings-empty"))
                 self.assertFalse(visible(tree, key="driver-settings-saved"))
@@ -773,6 +821,24 @@ class OfflineJourneys:
                 self.assertTrue(any(e.get("focusable") or e.get("role") == "checkbox"
                                     for e in driver_nodes))
                 self.assertEqual(path.read_bytes(), before, "opening the form never normalizes settings")
+
+                opened = self.replay(
+                    [SETTINGS, tap(1.4, "settings-nav-extensions"), tap(2.2, trigger)],
+                    until=3.1,
+                )
+                self.expect_rendered(opened, key=popup)
+                self.expect_rendered(opened, text=alternate_label, within=popup)
+                self.expect_rendered(opened, text=selected_label, within=popup)
+                self.assertEqual(path.read_bytes(), before, "opening routing choices never writes")
+                canceled = self.replay(
+                    [SETTINGS, tap(1.4, "settings-nav-extensions"), tap(2.2, trigger),
+                     key(3.0, "Escape")],
+                    until=3.8,
+                )
+                self.assertFalse(visible(canceled, key=popup))
+                self.assertTrue(any(e.get("key") == trigger and e.get("focused")
+                                    for e in canceled["elements"]))
+                self.assertEqual(path.read_bytes(), before, "Escape leaves routing unchanged")
 
                 changed = self.replay(
                     [SETTINGS, tap(1.4, "settings-nav-extensions"), tap(2.2, checkbox)],
@@ -794,8 +860,7 @@ class OfflineJourneys:
                 self.assertEqual(saved_after_restart["driverSettings"]["redis"]["clusterRouting"], "pinnedNode")
                 self.assertEqual(saved_after_restart["driverSettings"]["unknown"], {"enabled": True})
                 self.assertEqual(saved_after_restart["other"], [42])
-                self.expect_rendered(restarted, key="driver-settings-capability-redis-1-status",
-                                     text=routing_description)
+                self.expect_rendered(restarted, text=selected_label, within=trigger)
 
     def test_settings_page_size_and_query_limit_survive_restart(self):
         # These journeys assert the localized trigger caption as well as disk
@@ -2427,15 +2492,18 @@ class OfflineJourneys:
 
         # A genuine empty result from a normal filter must still replace the
         # old rows. Clearing that filter resets the exhausted probe state.
-        filtered = [*probe, tap(7.35, "filter-column"),
-                    *fill(8.0, "filter-input", "missing-boundary"), key(9.0, "Enter")]
+        filtered = [*probe, *fill(7.35, "table-quick-filter", "name = 'missing-boundary'"),
+                    key(8.55, "Enter")]
         empty = self.replay(filtered, until=10.4)
         self.expect_rendered(empty, key="grid-page-label", text="Page 1")
-        self.expect_rendered(empty, key="grid-filter-active")
+        self.expect_rendered(empty, text="name = 'missing-boundary'", within="table-quick-filter")
+        self.expect_rendered(
+            empty, key="grid-page-range", text="0–0 / Row count unavailable", within="grid-footer"
+        )
         self.assertFalse(visible(empty, text="boundary-001", within="data-grid"))
         self._expect_row_count_next_action(empty, False)
 
-        clear = [*filtered, tap(10.8, "filter-input"), key(11.05, "a", cmd=True),
+        clear = [*filtered, tap(10.8, "table-quick-filter"), key(11.05, "a", cmd=True),
                  key(11.3, "Backspace"), key(11.55, "Enter")]
         again = self.replay(clear, until=13.1)
         self.expect_rendered(again, text="boundary-001", within="cell-0-1")

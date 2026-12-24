@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
@@ -31,6 +31,16 @@ export function InstallLanguagePackDialog({ open, onClose }: InstallLanguagePack
   const [inspecting, setInspecting] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const selectStepRef = useRef<HTMLDivElement>(null);
+  const restorePickFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (inspecting || !restorePickFocusRef.current) return;
+    restorePickFocusRef.current = false;
+    selectStepRef.current
+      ?.querySelector<HTMLButtonElement>('[data-testid="language-pack-install-pick"]')
+      ?.focus();
+  }, [inspecting, step]);
 
   const backToSelect = () => {
     setStep('select');
@@ -48,6 +58,7 @@ export function InstallLanguagePackDialog({ open, onClose }: InstallLanguagePack
     try {
       const picked = await languagePackCommands.inspectLanguagePackFileWithDialog();
       if (!picked) {
+        restorePickFocusRef.current = true;
         return;
       }
       setPickToken(picked.pickToken);
@@ -55,6 +66,7 @@ export function InstallLanguagePackDialog({ open, onClose }: InstallLanguagePack
       setPreview(picked);
       setStep('review');
     } catch (e) {
+      restorePickFocusRef.current = true;
       setPickToken(null);
       setPackageLabel('');
       setPreview(null);
@@ -119,7 +131,7 @@ export function InstallLanguagePackDialog({ open, onClose }: InstallLanguagePack
         </p>
       </div>
     ) : (
-      <div className="space-y-3">
+      <div ref={selectStepRef} className="space-y-3">
         <Button
           data-testid="language-pack-install-pick"
           onClick={() => void handlePick()}

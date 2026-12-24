@@ -29,7 +29,7 @@ class DropSchemaJourney:
     def _schema_entry(database, schema):
         return [
             tap(.5, "conn-open-e2e-tcp-sql"),
-            {"t": 3.75, "type": "wheel", "x": 180, "y": 400, "dy": -707},
+            {"t": 3.75, "type": "wheel", "x": 180, "y": 400, "dy": -532},
             {"t": 4.2, "type": "secondary-click", "key": f"tree-schema-{database}-{schema}"},
         ]
 
@@ -107,6 +107,7 @@ class DropSchemaJourney:
         self._write_profile(pg, database)
         parity = self.replay(
             self._schema_entry(database, cancelled), until=5.0, size="700x560", theme=theme,
+            snap=(self.artifacts / f"drop-schema-menu-{theme}-700x560.png" if self.artifacts else None),
         )
         self.assertIs(
             json.loads((self.root / "settings.json").read_text(encoding="utf-8")).get("safeMode"),
@@ -170,7 +171,10 @@ class DropSchemaJourney:
         ), "the schema menu must fit the narrow viewport")
 
         opening = [*cancel_steps, tap(5.15, action_key)]
-        prepared = self.replay(opening, until=6.1, size="700x560", theme=theme)
+        prepared = self.replay(
+            opening, until=6.1, size="700x560", theme=theme,
+            snap=(self.artifacts / f"drop-schema-confirm-{theme}-700x560.png" if self.artifacts else None),
+        )
         self.expect_rendered(prepared, key="native-drop-schema-confirm")
         self.expect_rendered(prepared, key="native-drop-schema-confirm-message-text")
         self.assertIn(cancelled, next(node.get("text", "") for node in prepared["elements"]

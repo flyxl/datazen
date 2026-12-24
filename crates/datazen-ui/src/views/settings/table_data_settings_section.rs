@@ -381,6 +381,7 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
             .values(&values)
             .current(Some(current_label.as_str()))
             .width(160.0)
+            .height(36.0)
             .open(self.state.open_select == Some(which));
         // The kit contract: an enabled select opens only through its
         // on_toggle; the scrim closes through on_close.

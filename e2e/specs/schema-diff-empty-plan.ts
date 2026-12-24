@@ -24,6 +24,7 @@ type SqliteFile = {
 };
 
 const Sqlite = createRequire(import.meta.url)('better-sqlite3') as new (file: string) => SqliteFile;
+const E2E_THEME_MODE = process.env.E2E_THEME_MODE === 'light' ? 'light' : 'dark';
 
 describe('Schema Diff empty-plan and selection-error states', () => {
   const stamp = Date.now().toString(36);
@@ -102,7 +103,7 @@ describe('Schema Diff empty-plan and selection-error states', () => {
         ? (settings.theme as Record<string, unknown>)
         : {};
     await invokeBackend('save_host_settings', {
-      settings: { ...settings, language: 'en', theme: { ...theme, mode: 'light' } },
+      settings: { ...settings, language: 'en', theme: { ...theme, mode: E2E_THEME_MODE } },
     });
     await openFreshWindow();
 
@@ -145,6 +146,8 @@ describe('Schema Diff empty-plan and selection-error states', () => {
         profileSave: button('schema-diff-profile-save'),
         next: button('schema-diff-next'),
         checkboxAccent: checkbox ? getComputedStyle(checkbox).accentColor : null,
+        checkboxAppearance: checkbox ? getComputedStyle(checkbox).appearance : null,
+        checkboxCheckedBackground: checkbox ? getComputedStyle(checkbox).backgroundColor : null,
       };
     });
     expect(controlStyles).toMatchObject({
@@ -159,6 +162,10 @@ describe('Schema Diff empty-plan and selection-error states', () => {
       },
     });
     expect(controlStyles.checkboxAccent).toBe('rgb(79, 195, 247)');
+    if (E2E_THEME_MODE === 'dark') {
+      expect(controlStyles.checkboxAppearance).toBe('none');
+      expect(controlStyles.checkboxCheckedBackground).toBe('rgb(79, 195, 247)');
+    }
     const actionGeometry = await browser.execute(() =>
       [
         'schema-diff-copy-sql',
@@ -221,7 +228,7 @@ describe('Schema Diff empty-plan and selection-error states', () => {
         ? (settings.theme as Record<string, unknown>)
         : {};
     await invokeBackend('save_host_settings', {
-      settings: { ...settings, language: 'en', theme: { ...theme, mode: 'light' } },
+      settings: { ...settings, language: 'en', theme: { ...theme, mode: E2E_THEME_MODE } },
     });
     const sourceBytes = fs.readFileSync(sourceFile);
     const targetBytes = fs.readFileSync(targetFile);

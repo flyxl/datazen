@@ -13,6 +13,7 @@ const RISK_WARNING_MESSAGE =
 const stage = process.env.DATAZEN_R68_STAGE ?? 'write';
 const evidenceDirectory = process.env.DATAZEN_R68_EVIDENCE_DIR;
 const dataDirectory = process.env.DATAZEN_DATA_DIR;
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 type Rect = [number, number, number, number] | null;
 
@@ -46,12 +47,12 @@ type RiskDialogLayout = {
   confirm: Rect;
 };
 
-describe('R68/R69 Settings AI profile Light parity (React/Tauri headless)', () => {
+describe(`R68/R69 Settings AI profile ${themeMode} parity (React/Tauri headless)`, () => {
   it(`runs the ${stage} stage against isolated encrypted settings`, async () => {
     expect(dataDirectory).toBeTruthy();
     expect(['write', 'readback']).toContain(stage);
     const encryptedPath = path.join(dataDirectory!, 'ai_config.enc');
-    await setLightEnglishSettings();
+    await setEnglishSettings();
 
     if (stage === 'readback') {
       await verifyRestartReadback(encryptedPath);
@@ -67,7 +68,7 @@ describe('R68/R69 Settings AI profile Light parity (React/Tauri headless)', () =
       cancelNoWrite?: boolean;
       riskEscapeNoWriteAndFocusReturn?: boolean;
     } = {
-      theme: 'light',
+      theme: themeMode,
       viewports: [],
       scrolledViewports: [],
     };
@@ -284,7 +285,7 @@ async function verifyRestartReadback(encryptedPath: string): Promise<void> {
 
   writeEvidence({
     stage: 'readback',
-    theme: 'light',
+    theme: themeMode,
     language: 'en',
     processRestartReadback: true,
     editEscapeNoWrite: true,
@@ -453,7 +454,7 @@ function assertRiskDialogLayout(layout: RiskDialogLayout, viewport: [number, num
   }
 }
 
-async function setLightEnglishSettings(): Promise<void> {
+async function setEnglishSettings(): Promise<void> {
   const settings = await invokeBackend<Record<string, unknown>>('get_host_settings');
   const currentTheme =
     typeof settings.theme === 'object' && settings.theme !== null
@@ -463,7 +464,7 @@ async function setLightEnglishSettings(): Promise<void> {
     settings: {
       ...settings,
       language: 'en',
-      theme: { ...currentTheme, mode: 'light', packId: null },
+      theme: { ...currentTheme, mode: themeMode, packId: null },
     },
   });
   const saved = await invokeBackend<Record<string, unknown>>('get_host_settings');
@@ -472,7 +473,7 @@ async function setLightEnglishSettings(): Promise<void> {
       ? (saved.theme as Record<string, unknown>)
       : {};
   expect(saved.language).toBe('en');
-  expect(savedTheme.mode).toBe('light');
+  expect(savedTheme.mode).toBe(themeMode);
 }
 
 async function scrollDialogToBottom(): Promise<DialogLayout> {

@@ -45,7 +45,7 @@ export interface ConnectionViewActions {
   openSqlFile?: () => void;
   createTable?: (target?: CreateTableOpenTarget) => void;
   openCreateDatabase?: () => void;
-  openCreateSchema?: () => void;
+  openCreateSchema?: (database: string) => void;
   openCreateUser?: () => void;
   openErDiagram: (
     focusTable?: string,

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { browser, $, expect } from '@wdio/globals';
 import {
@@ -17,9 +19,13 @@ const ADMIN_ID = 'e2e_r23_truncate_admin';
 const ADMIN_NAME = 'E2E R23 Truncate Admin';
 const READER_ID = 'e2e_r23_truncate_reader';
 const READER_NAME = 'E2E R23 Truncate Reader';
-const CANCEL_TABLE = 'rune_truncate_cancel_7557a1b34e';
-const DENIED_TABLE = 'rune_truncate_denied_7557a1b34e';
-const SUCCESS_TABLE = 'rune_truncate_success_7557a1b34e';
+const PREFIX = process.env.DATAZEN_R23_SUFFIX || '7557a1b34e';
+const THEME = process.env.E2E_THEME_MODE || 'light';
+if (!/^[a-z0-9]{1,16}$/.test(PREFIX)) throw new Error('Invalid R23 fixture suffix');
+if (THEME !== 'light' && THEME !== 'dark') throw new Error(`Unsupported R23 theme: ${THEME}`);
+const CANCEL_TABLE = `rune_truncate_cancel_${PREFIX}`;
+const DENIED_TABLE = `rune_truncate_denied_${PREFIX}`;
+const SUCCESS_TABLE = `rune_truncate_success_${PREFIX}`;
 const NATIVE_MENU_ENTRIES = [
   'Open Table',
   'Open Structure',
@@ -73,6 +79,23 @@ function pgValue(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing isolated PostgreSQL setting ${name}`);
   return value;
+}
+
+function artifactPath(name: string): string | null {
+  const dir = process.env.DATAZEN_R23_ARTIFACT_DIR;
+  if (!dir) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, name);
+}
+
+function saveArtifactJson(name: string, value: unknown): void {
+  const file = artifactPath(name);
+  if (file) fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function saveArtifactScreenshot(name: string): Promise<void> {
+  const file = artifactPath(name);
+  if (file) await browser.saveScreenshot(file);
 }
 
 function queryFixture(sql: string): string {
@@ -214,6 +237,16 @@ async function openTruncateMenu(table: string): Promise<void> {
 
 async function waitForTruncateDialog(): Promise<void> {
   await $('[role="dialog"][aria-label="Truncate"]').waitForDisplayed({ timeout: 8000 });
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const dialog = document.querySelector<HTMLElement>(
+          '[role="dialog"][aria-label="Truncate"]',
+        );
+        return dialog?.contains(document.activeElement) ?? false;
+      }),
+    { timeout: 5000, timeoutMsg: 'Truncate confirmation did not receive keyboard focus' },
+  );
 }
 
 async function captureMenuMetrics(): Promise<MenuMetrics> {
@@ -330,13 +363,7 @@ async function cancelWithEscape(): Promise<{
   testId: string | null;
   itemName: string | null;
 }> {
-  await browser.execute(() => {
-    document
-      .querySelector<HTMLElement>('[role="dialog"][aria-label="Truncate"]')
-      ?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-      );
-  });
+  await browser.keys('Escape');
   await browser.waitUntil(
     async () => !(await $('[role="dialog"][aria-label="Truncate"]').isExisting()),
     { timeout: 5000, timeoutMsg: 'Escape did not close the truncate confirmation' },
@@ -383,7 +410,7 @@ async function cancelWithEscape(): Promise<{
   }, CANCEL_TABLE);
 }
 
-describe('R23 Light React/Tauri truncate dialog parity', () => {
+describe(`R23 ${THEME} React/Tauri truncate dialog parity`, () => {
   let mainWindow: string | undefined;
 
   before(async () => {
@@ -398,7 +425,7 @@ describe('R23 Light React/Tauri truncate dialog parity', () => {
         ...settings,
         language: 'en',
         safeMode: false,
-        theme: { ...theme, mode: 'light', packId: null },
+        theme: { ...theme, mode: THEME, packId: null },
       },
     });
     await invokeBackend('delete_connection', { id: ADMIN_ID }).catch(() => {});
@@ -445,6 +472,8 @@ describe('R23 Light React/Tauri truncate dialog parity', () => {
     expect(menu.menu.height).toBe(261);
     expect(menu.truncateItem.height).toBe(28);
     expectMenuAnchored(menu);
+    saveArtifactJson(`react-truncate-menu-${THEME}-700x900.json`, menu);
+    await saveArtifactScreenshot(`react-truncate-menu-${THEME}-700x900.png`);
     const item = await $('[data-testid="web-context-item-truncate"]');
     await item.click();
     await waitForTruncateDialog();
@@ -452,6 +481,8 @@ describe('R23 Light React/Tauri truncate dialog parity', () => {
     const metrics = await captureDialogMetrics();
     console.log(`[r23-react-tauri] menu geometry ${JSON.stringify(menu)}`);
     console.log(`[r23-react-tauri] dialog geometry ${JSON.stringify(metrics)}`);
+    saveArtifactJson(`react-truncate-dialog-${THEME}-700x900.json`, metrics);
+    await saveArtifactScreenshot(`react-truncate-dialog-${THEME}-700x900.png`);
     expect(metrics.viewport).toEqual({ width: 700, height: 900 });
     expectRectNear(metrics.dialog, NATIVE_DIALOG.dialog, 'dialog');
     expectRectNear(metrics.title, NATIVE_DIALOG.title, 'title');

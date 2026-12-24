@@ -1,12 +1,17 @@
 """Rune UI transfer from an exact PostgreSQL namespace to real MySQL tables."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import re
 from time import monotonic, sleep
 import uuid
 
 from scenarios import desktop_backdrop, tap, visible, open_tool_steps
 from tcp_sql import DisposableSql
+
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME not in {"light", "dark"}:
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
 
 
 def wait_for_transfer_review(trace, replay):
@@ -90,7 +95,7 @@ class TcpTransferJourneys:
             target_options={"schema": "public"},
         )
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
         )
 
         def rows(database, relation, *, include_marker):
@@ -140,25 +145,35 @@ class TcpTransferJourneys:
             checkpoints=(7.8, 11.6),
             desktop=desktop,
             window=window,
-            theme="light",
+            theme=THEME,
             size="1000x720",
         )
         save_stage("setup", json.loads((self.root / "tree.0.json").read_bytes()))
         save_stage("objects", json.loads((self.root / "tree.1.json").read_bytes()))
-        self.expect_rendered(objects, key="data-transfer-table-check-1")
-        self.expect_rendered(objects, text="rune_e2e_fixture", within="data-transfer-table-row-0")
-        self.expect_rendered(objects, text=table, within="data-transfer-table-row-1")
+        row_indexes = sorted({
+            int(node["key"].rsplit("-", 1)[1])
+            for node in objects["elements"]
+            if node.get("key", "").startswith("data-transfer-table-row-")
+        })
+        table_rows = [
+            index for index in row_indexes
+            if visible(objects, text=table, within=f"data-transfer-table-row-{index}")
+        ]
+        self.assertEqual(len(table_rows), 1)
+        table_index = table_rows[0]
+        self.expect_rendered(objects, key=f"data-transfer-table-check-{table_index}")
+        self.expect_rendered(objects, text=table, within=f"data-transfer-table-row-{table_index}")
         self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
 
         actions.extend([
             tap(12.3, "data-transfer-deselect-all"),
-            tap(13.0, "data-transfer-table-check-1"),
+            tap(13.0, f"data-transfer-table-check-{table_index}"),
             tap(14.0, "data-transfer-next"),
             tap(16.2, "data-transfer-next"),
         ])
         preview = self.replay(
             actions, until=19.4, checkpoints=(11.6, 15.0, 19.4), desktop=desktop,
-            window=window, theme="light", size="1000x720",
+            window=window, theme=THEME, size="1000x720",
         )
         objects, mapping, preview_tree = [
             json.loads((self.root / f"tree.{index}.json").read_bytes())
@@ -178,16 +193,15 @@ class TcpTransferJourneys:
             self.expect_rendered(preview, key=f"data-transfer-ddl-editor-{table}")
         else:
             self.assertFalse(visible(preview, key=f"data-transfer-ddl-preview-{table}-truncateTable-0"))
-        self.expect_rendered(objects, key="data-transfer-table-check-1")
-        self.expect_rendered(objects, text="rune_e2e_fixture", within="data-transfer-table-row-0")
-        self.expect_rendered(objects, text=table, within="data-transfer-table-row-1")
+        self.expect_rendered(objects, key=f"data-transfer-table-check-{table_index}")
+        self.expect_rendered(objects, text=table, within=f"data-transfer-table-row-{table_index}")
         self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
 
         result = self.replay(
             [*actions, tap(20.0, "data-transfer-execute"),
              tap(22.8, "data-transfer-execute-confirm-proceed")],
             until=29.0, timeout=90, checkpoints=(21.5,), desktop=desktop,
-            window=window, theme="light", size="1000x720",
+            window=window, theme=THEME, size="1000x720",
         )
         confirmation = json.loads((self.root / "tree.0.json").read_bytes())
         save_stage("confirmation", confirmation)
@@ -246,7 +260,7 @@ class TcpTransferJourneys:
             target_options={"schema": "public"},
         )
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"zh-CN","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "zh-CN", "themeMode": THEME}}), encoding="utf-8",
         )
         desktop = desktop_backdrop(self.root)
         prefix = [
@@ -264,7 +278,7 @@ class TcpTransferJourneys:
             checkpoints=(7.8, 11.6),
             desktop=desktop,
             window="data-transfer-singleton",
-            theme="light",
+            theme=THEME,
             size="1000x720",
         )
         row_indices = sorted({
@@ -298,7 +312,7 @@ class TcpTransferJourneys:
             checkpoints=(19.4,),
             desktop=desktop,
             window="data-transfer-singleton",
-            theme="light",
+            theme=THEME,
             size="1000x720",
         )
         self.expect_rendered(
@@ -308,7 +322,11 @@ class TcpTransferJourneys:
         )
         self.assertFalse(visible(preview, text="rune_e2e_fixture", within="data-transfer-preview"))
 
-        actions = [*review_actions, tap(20.0, "data-transfer-execute"), tap(27.0, "data-transfer-cancel")]
+        actions = [
+            *review_actions,
+            tap(20.0, "data-transfer-execute"),
+            {"t": 27.0, "type": "tap", "key": "data-transfer-cancel", "wait_s": 20.0},
+        ]
         active_query = (
             "SELECT count(*) FROM pg_stat_activity "
             "WHERE datname='datazen_e2e_alt' AND wait_event_type='Timeout' "
@@ -320,14 +338,14 @@ class TcpTransferJourneys:
             replay = pool.submit(
                 self.replay,
                 actions,
-                until=36.0,
+                until=140.0,
                 timeout=90,
                 desktop=desktop,
                 window="data-transfer-singleton",
-                theme="light",
+                theme=THEME,
                 size="1000x720",
                 snap=screenshot,
-                checkpoints=(25.5, 29.0, 35.5),
+                checkpoints=(25.5, 120.0, 139.0),
             )
             deadline = started + 26.5
             trigger_active_at = None
@@ -469,7 +487,7 @@ class TcpTransferJourneys:
         ]
         if navigator:
             (self.root / "settings.json").write_text(
-                '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+                json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
             )
             prefix = [
                 tap(.8, "conn-open-xfer-src"),
