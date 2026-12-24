@@ -1190,17 +1190,20 @@ describe('ConnectionNavigatorTree context menu new query', () => {
     };
   });
 
-  it('transfers focus when opening the Navigator table export dialog', async () => {
+  it('transfers focus when opening Navigator relation dialogs', async () => {
     const { findByText, queryAllByText } = render(<ConnectionNavigatorTree {...baseProps} />);
     await ensureDbTableVisible(findByText, queryAllByText, 'db_a', 'users');
 
     fireEvent.contextMenu((await findByText('users')).closest('button')!);
 
     await waitFor(() => {
-      expect(lastMenuItems().some((item) => item.id === 'export')).toBe(true);
+      const ids = lastMenuItems().map((item) => item.id);
+      expect(ids).toEqual(expect.arrayContaining(['export', 'truncate', 'drop']));
     });
     const call = vi.mocked(showWebContextMenu).mock.calls.at(-1);
-    expect(call?.[3]).toEqual({ focusTransferItemIds: ['export'] });
+    expect(call?.[3]).toEqual({
+      focusTransferItemIds: ['export', 'truncate', 'drop', 'drop-view'],
+    });
   });
 });
 
@@ -2822,8 +2825,12 @@ describe('ConnectionNavigatorTree multi-db tree variants', () => {
     await findByText('db_a');
     const dbButton = (await findByText('db_a')).closest('button')!;
     await openMenuAndPick(dbButton, 'create-schema');
-    expect(openCreateSchema).toHaveBeenCalled();
+    expect(openCreateSchema).toHaveBeenCalledWith('db_a');
     expect(activeSchema()?.currentDatabase).toBe('db_a');
+    const menuCall = vi.mocked(showWebContextMenu).mock.calls.at(-1);
+    expect(menuCall?.[3]).toEqual({
+      focusTransferItemIds: ['create-schema', 'drop-database'],
+    });
   });
 });
 
@@ -2956,6 +2963,10 @@ describe('ConnectionNavigatorTree schema context menu', () => {
     mockExecuteQuery.mockClear();
 
     await openMenuAndPick((await findByText('v_report')).closest('button')!, 'drop-view');
+    const menuCall = vi.mocked(showWebContextMenu).mock.calls.at(-1);
+    expect(menuCall?.[3]).toEqual({
+      focusTransferItemIds: ['export', 'truncate', 'drop', 'drop-view'],
+    });
 
     await waitFor(() => {
       expect(confirmMock).toHaveBeenCalledWith(

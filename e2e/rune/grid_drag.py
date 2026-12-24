@@ -322,11 +322,12 @@ class GridDragJourney:
         database_before = self.db.read_bytes()
         connection_before = self.store.read_bytes()
         config = self.root / "settings.json"
-        original = {"ui": {"language": "en", "themeMode": "light", "tablePageSize": 100},
+        original = {"ui": {"language": "en", "themeMode": self.env.get("DATAZEN_NATIVE_THEME", "light"),
+                           "tablePageSize": 100},
                     "rowCountMode": "exact", "keep": {"sentinel": 37}}
         config.write_text(json.dumps(original), encoding="utf-8")
         before = config.read_bytes()
-        switch = "settings-grid-auto-hide-scrollbar"
+        switch = "settings-grid-auto-hide-scrollbar-switch"
         route = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-dataBrowsing")]
         outside = lambda t: {"t": t, "type": "move", "x": 1, "y": 1}
 
@@ -384,7 +385,7 @@ class GridDragJourney:
         collision = config.with_suffix(".json.tmp")
         collision.mkdir()
         try:
-            checked_result = self.replay([*route, tap(2.4, switch)], until=3.5)
+            checked_result = self.replay([*route, tap(2.4, switch)], until=3.5, size="1440x1300")
             checked(checked_result, True)
             self.expect_rendered(checked_result, text="Could not save the grid scrollbar setting.",
                                  within="settings-error")
@@ -418,7 +419,8 @@ class GridDragJourney:
 
         settings = self.root / "settings.json"
         original_settings = {
-            "ui": {"language": "en", "themeMode": "light", "tablePageSize": 25},
+            "ui": {"language": "en", "themeMode": self.env.get("DATAZEN_NATIVE_THEME", "light"),
+                   "tablePageSize": 25},
             "rowCountMode": "exact",
             "defaultTableSort": "primaryKeyAsc",
             "gridAlternatingRows": False,
@@ -428,7 +430,7 @@ class GridDragJourney:
         settings.chmod(0o600)
         initial_settings = settings.read_bytes()
         section = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-dataBrowsing")]
-        switch = "settings-grid-row-numbers"
+        switch = "settings-grid-row-numbers-switch"
 
         def a11y_node(tree, target):
             def visit(entry):
@@ -556,7 +558,8 @@ class GridDragJourney:
         self.assertEqual((len(expected), expected[-1]), (51, (51, "density-51")))
 
         settings = self.root / "settings.json"
-        original = {"ui": {"language": "en", "themeMode": "light", "tablePageSize": 100},
+        original = {"ui": {"language": "en", "themeMode": self.env.get("DATAZEN_NATIVE_THEME", "light"),
+                           "tablePageSize": 100},
                     "rowCountMode": "exact", "defaultTableSort": "primaryKeyAsc",
                     "gridRowNumbers": True, "unrelated": {"keep": True}}
         settings.write_text(json.dumps(original), encoding="utf-8")

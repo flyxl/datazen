@@ -4,6 +4,8 @@ import { backFromSettingsInMainWindow, openSettingsInMainWindow } from '../helpe
 type HostSettings = Record<string, unknown> & {
   theme: { mode: string; packId: string | null };
 };
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
+const themeLabel = themeMode === 'dark' ? '深色' : '浅色';
 
 async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await browser.executeAsync(
@@ -27,13 +29,13 @@ async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {})
   return result as T;
 }
 
-describe('Settings Appearance Light (macOS headless)', () => {
+describe(`Settings Appearance ${themeMode} (macOS headless)`, () => {
   let originalSettings: HostSettings | undefined;
 
   before(async () => {
     originalSettings = await invokeBackend<HostSettings>('get_host_settings');
     await invokeBackend('save_host_settings', {
-      settings: { ...originalSettings, theme: { mode: 'light', packId: null } },
+      settings: { ...originalSettings, theme: { mode: themeMode, packId: null } },
     });
     await openSettingsInMainWindow('appearance');
   });
@@ -48,7 +50,7 @@ describe('Settings Appearance Light (macOS headless)', () => {
     }
   });
 
-  it('keeps the Light setting while menu options stay anchored, keyboard navigable, and cancellable', async () => {
+  it(`keeps the ${themeMode} setting while menu options stay anchored, keyboard navigable, and cancellable`, async () => {
     const originalSize = await browser.getWindowSize();
     const snapshotDir = process.env.E2E_APPEARANCE_SNAPSHOT_DIR;
     try {
@@ -58,10 +60,10 @@ describe('Settings Appearance Light (macOS headless)', () => {
       ]) {
         await browser.setWindowSize(width, height);
         const scheme = await $('[data-testid="appearance-color-scheme-select"]');
-        expect(await scheme.getText()).toContain('浅色');
+        expect(await scheme.getText()).toContain(themeLabel);
         if (snapshotDir) {
           await browser.saveScreenshot(
-            `${snapshotDir}/react-appearance-light-${width}x${height}.png`,
+            `${snapshotDir}/react-appearance-${themeMode}-${width}x${height}.png`,
           );
         }
         const triggerBox = await browser.execute((selector: string) => {
@@ -91,21 +93,26 @@ describe('Settings Appearance Light (macOS headless)', () => {
         expect(Math.abs(listBox.top - triggerBox.bottom - 4)).toBeLessThanOrEqual(0.5);
 
         await browser.keys('ArrowDown');
-        const activeDark = await browser.execute(() => {
+        const activeAfterFirstMove = await browser.execute(() => {
           const id = document.activeElement?.getAttribute('aria-activedescendant');
           return id
             ? (document.getElementById(id)?.querySelector('span')?.textContent?.trim() ?? null)
             : null;
         });
-        expect(activeDark).toBe('深色');
-        await browser.keys('ArrowDown');
-        const activeSystem = await browser.execute(() => {
+        if (themeMode === 'light') {
+          expect(activeAfterFirstMove).toBe('深色');
+          await browser.keys('ArrowDown');
+        } else {
+          expect(activeAfterFirstMove).toBe('跟随系统');
+          await browser.keys('ArrowUp');
+        }
+        const activeAfterSecondMove = await browser.execute(() => {
           const id = document.activeElement?.getAttribute('aria-activedescendant');
           return id
             ? (document.getElementById(id)?.querySelector('span')?.textContent?.trim() ?? null)
             : null;
         });
-        expect(activeSystem).toBe('跟随系统');
+        expect(activeAfterSecondMove).toBe(themeMode === 'light' ? '跟随系统' : '深色');
 
         await browser.keys('Escape');
         expect(await $('[data-testid="select-listbox"]').isExisting()).toBe(false);
@@ -118,20 +125,27 @@ describe('Settings Appearance Light (macOS headless)', () => {
       await expect(themePack).toBeDisplayed();
       expect(await themePack.getText()).toContain('内置默认');
       const settings = await invokeBackend<HostSettings>('get_host_settings');
-      expect(settings.theme).toEqual({ mode: 'light', packId: null });
+      expect(settings.theme).toEqual({ mode: themeMode, packId: null });
       expect(await $('[data-testid="appearance-error"]').isExisting()).toBe(false);
     } finally {
       await browser.setWindowSize(originalSize.width, originalSize.height);
     }
   });
 
-  it('persists System and Light across a Tauri webview reload', async () => {
-    const chooseMode = async (mode: 'light' | 'system', label: string) => {
+  it(`persists System and ${themeMode} across a Tauri webview reload`, async () => {
+    const chooseMode = async (mode: 'light' | 'dark' | 'system', label: string) => {
       const trigger = await $('[data-testid="appearance-color-scheme-select"]');
       await trigger.click();
       expect(await $$('[data-testid="select-option"]')).toHaveLength(3);
-      const direction = mode === 'system' ? 'ArrowDown' : 'ArrowUp';
-      for (let step = 0; step < 2; step += 1) await browser.keys(direction);
+      const keys =
+        mode === 'system'
+          ? themeMode === 'light'
+            ? ['ArrowDown', 'ArrowDown']
+            : ['ArrowDown']
+          : mode === 'light'
+            ? ['ArrowUp', 'ArrowUp']
+            : ['ArrowUp'];
+      for (const key of keys) await browser.keys(key);
       await browser.keys('Enter');
       await browser.waitUntil(
         async () =>
@@ -165,6 +179,6 @@ describe('Settings Appearance Light (macOS headless)', () => {
     };
 
     await chooseMode('system', '跟随系统');
-    await chooseMode('light', '浅色');
+    await chooseMode(themeMode, themeLabel === '深色' ? '深色' : '浅色');
   });
 });

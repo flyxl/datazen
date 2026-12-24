@@ -345,8 +345,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn actual_settings_route_saves_config_and_delivers_live_tools() {
+    fn capture_window(rt: &mut Runtime<AppState>, system_dark: bool, state_name: &str) {
+        let Some(directory) = std::env::var_os("DATAZEN_NATIVE_MCP_CLIENT_PIXEL_DIR") else {
+            return;
+        };
+        let pixels = rt
+            .capture_subtree_pixels("datazen-root")
+            .expect("Native MCP Client window must render in the CPU Runtime");
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory)
+            .expect("Native MCP Client capture directory must be writable");
+        let theme = if system_dark { "dark" } else { "light" };
+        std::fs::write(
+            directory.join(format!(
+                "native-mcp-client-{theme}-{state_name}-960x900.rgba"
+            )),
+            pixels.rgba(),
+        )
+        .expect("Native MCP Client window capture must be writable");
+        let size = pixels.size();
+        std::fs::write(
+            directory.join(format!(
+                "native-mcp-client-{theme}-{state_name}-960x900.size"
+            )),
+            format!("{} {}\n", size.0, size.1),
+        )
+        .expect("Native MCP Client window dimensions must be writable");
+    }
+
+    fn exercise_actual_settings_route(system_dark: bool) {
         let configs = Rc::new(RefCell::new(Vec::new()));
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
@@ -361,7 +388,7 @@ mod tests {
             crate::app::view,
             (960.0, 900.0),
             Env {
-                system_dark: false,
+                system_dark,
                 scale: 1.0,
             },
         );
@@ -385,9 +412,11 @@ mod tests {
             rt.state.native_mcp_client.show_form,
             "add action opens the form"
         );
-        rt.state.native_mcp_client.draft.id = rune::TextEdit::new("fixture");
-        rt.state.native_mcp_client.draft.name = rune::TextEdit::new("Fixture server");
+        capture_window(&mut rt, system_dark, "form");
+        rt.state.native_mcp_client.draft.id = rune::TextEdit::new("e2e-mcp-test");
+        rt.state.native_mcp_client.draft.name = rune::TextEdit::new("E2E MCP");
         rt.state.native_mcp_client.draft.command = rune::TextEdit::new("/usr/bin/python3");
+        rt.state.native_mcp_client.draft.args = rune::TextEdit::new("-u\n-c\nfixture");
         rt.frame(1.0 / 60.0);
         assert!(
             !rt.state.native_mcp_client.save_disabled(),
@@ -395,31 +424,43 @@ mod tests {
         );
         press(&mut rt, "mcp-save");
         assert_eq!(configs.borrow().len(), 1);
+        assert_eq!(configs.borrow()[0].id, "e2e-mcp-test");
+        assert_eq!(
+            configs.borrow()[0].command.as_deref(),
+            Some("/usr/bin/python3")
+        );
+        assert_eq!(
+            configs.borrow()[0].args.clone().unwrap_or_default(),
+            vec!["-u".to_owned(), "-c".to_owned(), "fixture".to_owned()]
+        );
         assert!(!rt.state.native_mcp_client.show_form);
-        assert!(rt.find("mcp-config-connect-fixture").is_some());
+        assert!(rt.find("mcp-config-connect-e2e-mcp-test").is_some());
 
-        press(&mut rt, "mcp-config-connect-fixture");
+        press(&mut rt, "mcp-config-connect-e2e-mcp-test");
         let (epoch, action) = match jobs.borrow_mut().remove(0) {
             AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
             _ => panic!("unexpected MCP client connect job"),
         };
-        assert_eq!(action, NativeMcpClientAction::Connect("fixture".into()));
+        assert_eq!(
+            action,
+            NativeMcpClientAction::Connect("e2e-mcp-test".into())
+        );
         rt.update(|state, _| {
             state.deliver_host_job(AdapterDelivery::NativeMcpClient {
                 epoch,
                 action,
                 result: Ok(NativeMcpClientSnapshot {
                     servers: vec![McpClientStatus {
-                        server_id: "fixture".into(),
-                        server_name: "Fixture server".into(),
+                        server_id: "e2e-mcp-test".into(),
+                        server_name: "E2E MCP".into(),
                         tools_count: 1,
                     }],
                     tools: vec![datazen_ui_api::McpToolInfo {
-                        server_id: "fixture".into(),
-                        server_name: "Fixture server".into(),
+                        server_id: "e2e-mcp-test".into(),
+                        server_name: "E2E MCP".into(),
                         tool_name: "fixture_echo".into(),
-                        qualified_name: "mcp/fixture/fixture_echo".into(),
-                        description: Some("Synthetic local tool".into()),
+                        qualified_name: "mcp/e2e-mcp-test/fixture_echo".into(),
+                        description: Some("isolated test tool".into()),
                         input_schema: serde_json::json!({"type":"object"}),
                     }],
                 }),
@@ -428,7 +469,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.native_mcp_client.mcp_servers.len(), 1);
         assert!(
-            rt.find("mcp-runtime-server-fixture").is_some(),
+            rt.find("mcp-runtime-server-e2e-mcp-test").is_some(),
             "runtime keys: {:?}",
             rt.elements()
                 .iter()
@@ -436,17 +477,22 @@ mod tests {
                 .filter(|key| key.contains("runtime") || key.contains("fixture"))
                 .collect::<Vec<_>>()
         );
-        press(&mut rt, "mcp-server-tools-toggle-fixture");
+        press(&mut rt, "mcp-server-tools-toggle-e2e-mcp-test");
         assert!(rt
-            .find("mcp-server-tool-mcp/fixture/fixture_echo")
+            .find("mcp-server-tool-mcp/e2e-mcp-test/fixture_echo")
             .is_some());
 
-        press(&mut rt, "mcp-server-disconnect-fixture");
+        capture_window(&mut rt, system_dark, "connected");
+
+        press(&mut rt, "mcp-server-disconnect-e2e-mcp-test");
         let (epoch, action) = match jobs.borrow_mut().remove(0) {
             AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
             _ => panic!("unexpected MCP client disconnect job"),
         };
-        assert_eq!(action, NativeMcpClientAction::Disconnect("fixture".into()));
+        assert_eq!(
+            action,
+            NativeMcpClientAction::Disconnect("e2e-mcp-test".into())
+        );
         rt.update(|state, _| {
             state.deliver_host_job(AdapterDelivery::NativeMcpClient {
                 epoch,
@@ -456,9 +502,9 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         assert!(rt.state.native_mcp_client.mcp_servers.is_empty());
-        assert!(rt.find("mcp-config-connect-fixture").is_some());
+        assert!(rt.find("mcp-config-connect-e2e-mcp-test").is_some());
 
-        press(&mut rt, "mcp-config-connect-fixture");
+        press(&mut rt, "mcp-config-connect-e2e-mcp-test");
         let (epoch, action) = match jobs.borrow_mut().remove(0) {
             AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
             _ => panic!("unexpected MCP client failed-connect job"),
@@ -471,7 +517,20 @@ mod tests {
             })
         });
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("mcp-config-error-fixture").is_some());
-        assert!(rt.find("mcp-config-reconnect-fixture").is_some());
+        assert!(rt.find("mcp-config-error-e2e-mcp-test").is_some());
+        assert!(rt.find("mcp-config-reconnect-e2e-mcp-test").is_some());
+        press(&mut rt, "mcp-config-switch-e2e-mcp-test");
+        assert!(!configs.borrow()[0].enabled);
+        assert!(rt.find("mcp-config-reconnect-e2e-mcp-test").is_none());
+    }
+
+    #[test]
+    fn actual_settings_route_saves_config_and_delivers_live_tools() {
+        exercise_actual_settings_route(false);
+    }
+
+    #[test]
+    fn dark_settings_route_saves_config_and_delivers_live_tools() {
+        exercise_actual_settings_route(true);
     }
 }

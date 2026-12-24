@@ -28,6 +28,50 @@ use super::{
 
 type Actions = HashMap<&'static str, Item<AppState>>;
 
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+fn open_backup_for_target_or_focus(
+    state: &mut AppState,
+    tx: &mut rune::Tx,
+    connection: &str,
+    database: &str,
+) -> bool {
+    crate::app::native_backup_window::open_backup_for_target_or_focus(
+        state, tx, connection, database,
+    )
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn open_backup_for_target_or_focus(
+    _state: &mut AppState,
+    _tx: &mut rune::Tx,
+    _connection: &str,
+    _database: &str,
+) -> bool {
+    false
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+fn open_restore_for_target_or_focus(
+    state: &mut AppState,
+    tx: &mut rune::Tx,
+    connection: &str,
+    database: &str,
+) -> bool {
+    crate::app::native_backup_window::open_restore_for_target_or_focus(
+        state, tx, connection, database,
+    )
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn open_restore_for_target_or_focus(
+    _state: &mut AppState,
+    _tx: &mut rune::Tx,
+    _connection: &str,
+    _database: &str,
+) -> bool {
+    false
+}
+
 fn labels() -> SchemaTreeContextMenuLabels {
     SchemaTreeContextMenuLabels {
         refresh: t("connWin.refresh").to_owned(),
@@ -498,12 +542,7 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
                 let Some(connection) = state.desktop_connection.clone() else {
                     return;
                 };
-                crate::app::native_backup_window::open_backup_for_target_or_focus(
-                    state,
-                    tx,
-                    &connection,
-                    &database,
-                );
+                open_backup_for_target_or_focus(state, tx, &connection, &database);
             }),
         );
     }
@@ -532,12 +571,7 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
                 let Some(connection) = state.desktop_connection.clone() else {
                     return;
                 };
-                crate::app::native_backup_window::open_restore_for_target_or_focus(
-                    state,
-                    tx,
-                    &connection,
-                    &database,
-                );
+                open_restore_for_target_or_focus(state, tx, &connection, &database);
             }),
         );
     }

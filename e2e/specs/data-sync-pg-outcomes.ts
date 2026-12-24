@@ -22,6 +22,10 @@ import {
 type TriggerFixture = { functionName: string; sequenceName: string };
 
 const resultTimeout = 120_000;
+const dataSyncThemeMode: 'light' | 'dark' =
+  process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
+const dataSyncBackButtonColor =
+  dataSyncThemeMode === 'dark' ? 'rgb(139, 148, 167)' : 'rgb(88, 112, 141)';
 let captureRun = 0;
 
 describe('React/Tauri PostgreSQL Data Sync outcomes', () => {
@@ -305,7 +309,7 @@ describe('React/Tauri PostgreSQL Data Sync outcomes', () => {
         ? (settings.theme as Record<string, unknown>)
         : {};
     await invokeBackend('save_host_settings', {
-      settings: { ...settings, language: 'en', theme: { ...theme, mode: 'light' } },
+      settings: { ...settings, language: 'en', theme: { ...theme, mode: dataSyncThemeMode } },
     });
     await browser.pause(350);
     fixture = createFixture('postgresql', `out_${Date.now().toString(36)}`);
@@ -519,7 +523,7 @@ describe('React/Tauri PostgreSQL Data Sync outcomes', () => {
       expect(incompatibleCheckbox).toBeDefined();
       expect(productCheckbox).toBeDefined();
       expect(objectControlState.back.disabled).toBe(false);
-      expect(objectControlState.back.color).toBe('rgb(88, 112, 141)');
+      expect(objectControlState.back.color).toBe(dataSyncBackButtonColor);
       expect(objectControlState.back.opacity).toBe('1');
       expect(objectControlState.next.disabled).toBe(false);
       expect(objectControlState.next.backgroundColor).toBe('rgb(79, 195, 247)');

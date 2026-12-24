@@ -115,7 +115,7 @@ fn theme(state: &AppState) -> MenuBarTheme {
 fn menus(state: &AppState) -> Vec<MenuBarMenu> {
     supported_menus(
         theme(state),
-        state.desktop.supports_native_transfer(),
+        state.desktop.supports_native_transfer() || state.desktop.supports_rune_web_tool_tabs(),
         state.supports_tools_backup(),
         state.desktop.supports_native_restore(),
         state.desktop.supports_native_log_directory(),
@@ -187,7 +187,7 @@ fn open(state: &mut AppState, id: &str) {
 
 pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (El, f32) {
     let host = row().key("menu-bar-host").h(28.0).center_y().min_w(0.0);
-    if !in_window_menu() {
+    if !in_window_menu() && !state.desktop.supports_rune_web_tool_tabs() {
         return (host, 0.0);
     }
     let entries = menus(state);
@@ -362,6 +362,22 @@ pub(crate) fn open_embedded_data_transfer(state: &mut AppState) {
 }
 
 fn native_tool(state: &mut AppState, tool: NativeTool) {
+    let operation = match tool {
+        NativeTool::SyncPreview => datazen_ui_api::native_transfer::MigrationOperation::DataSync,
+        NativeTool::SchemaDiff => datazen_ui_api::native_transfer::MigrationOperation::SchemaDiff,
+        NativeTool::Transfer => datazen_ui_api::native_transfer::MigrationOperation::DataTransfer,
+    };
+    if state.desktop.supports_rune_web_tool_tabs() {
+        let message = crate::i18n::t("common.runeWebPopupBlocked");
+        if state.desktop.open_rune_web_tool_tab(operation) {
+            if state.desktop_error.as_deref() == Some(message) {
+                state.desktop_error = None;
+            }
+        } else {
+            state.desktop_error = Some(message.to_owned());
+        }
+        return;
+    }
     if !state.desktop.supports_native_transfer() {
         return;
     }

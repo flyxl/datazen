@@ -36,7 +36,10 @@ class _LocalProxyServer(socketserver.ThreadingTCPServer):
 class SavedTunnelJourneys:
     def test_saved_http_proxy_settings_survive_restart_without_exposing_the_password(self):
         settings = self.root / "settings.json"
-        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+        settings.write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8"
+        )
         settings.chmod(0o600)
         saved_settings = settings.read_bytes()
         path = self.root / "tunnels.json"
@@ -193,8 +196,11 @@ class SavedTunnelJourneys:
         self.assertFalse(self.db.exists(), "definition editing is not connection binding")
 
     def test_light_proxy_probe_failure_success_and_referenced_delete(self):
+        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
         settings = self.root / "settings.json"
-        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        settings.write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8"
+        )
         settings.chmod(0o600)
         tunnels = self.root / "tunnels.json"
         connections = self.store
@@ -330,7 +336,8 @@ class SavedTunnelJourneys:
 
     def test_light_tunnel_edit_keeps_http_type_read_only_and_stacks_below_desktop_breakpoint(self):
         settings = self.root / "settings.json"
-        initial = b'{"ui":{"language":"en","themeMode":"light"}}'
+        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+        initial = json.dumps({"ui": {"language": "en", "themeMode": theme}}).encode()
         settings.write_bytes(initial)
         store = self.root / "tunnels.json"
         opened = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-tunnels"),

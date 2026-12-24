@@ -9,6 +9,7 @@ type HostSettings = Record<string, unknown> & {
   safeMode: boolean;
   confirmDangerousExecution?: boolean;
 };
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await browser.executeAsync(
@@ -32,7 +33,7 @@ async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {})
   return result as T;
 }
 
-describe('Settings Behavior Light (React/Tauri headless)', () => {
+describe(`Settings Behavior ${themeMode} (React/Tauri headless)`, () => {
   let originalSettings: HostSettings | undefined;
   const expectedLabels = [
     '删除确认',
@@ -53,7 +54,7 @@ describe('Settings Behavior Light (React/Tauri headless)', () => {
       settings: {
         ...originalSettings,
         language: 'zh-CN',
-        theme: { mode: 'light', packId: null },
+        theme: { mode: themeMode, packId: null },
         confirmOnDelete: true,
         autoCommit: true,
         safeMode: true,

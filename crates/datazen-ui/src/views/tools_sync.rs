@@ -21,6 +21,9 @@ pub fn tools_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut V
     if state.desktop.supports_native_transfer() {
         return super::native_transfer::view(state, theme, dark, layer);
     }
+    if let Some(operation) = state.desktop.rune_web_tool_target() {
+        return super::rune_web_tool_page::view(state, theme, operation);
+    }
     let entry = |key: &str, label: &str, tool: Tool, active: bool| {
         row()
             .key(key)

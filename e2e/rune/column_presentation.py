@@ -9,6 +9,7 @@ from offline import OPEN, key
 from scenarios import fixture, tap, visible
 
 RAW_TIMESTAMP = "2026-12-21T10:11:12Z"
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
 
 
 def header_menu(at, raw):
@@ -30,9 +31,8 @@ class ColumnPresentationJourneys:
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("ALTER TABLE customers ADD COLUMN joined_on DATETIME")
             db.execute("UPDATE customers SET joined_on=? WHERE id=1", (RAW_TIMESTAMP,))
-        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
         settings = {
-            "ui": {"language": "en", "themeMode": theme, "tablePageSize": 25},
+            "ui": {"language": "en", "themeMode": THEME, "tablePageSize": 25},
             "valuePresentation": {
                 "version": 1,
                 "renderers": {
@@ -63,13 +63,13 @@ class ColumnPresentationJourneys:
         settings_path, settings = self._column_presentation_fixture()
         original = settings_path.read_bytes()
         menu = self.replay(
-            [*OPEN, header_menu(4.8, 2)], until=5.4, size="960x640", theme="light"
+            [*OPEN, header_menu(4.8, 2)], until=5.4, size="960x640", theme=THEME
         )
         self.expect_rendered(menu, text="Display…", within="table-column-freeze-item3")
         self.expect_rendered(menu, text="Column Stats", within="table-column-freeze-item5")
 
         opened = self.replay(
-            self._open_header_dialog(), until=6.4, size="960x640", theme="light"
+            self._open_header_dialog(), until=6.4, size="960x640", theme=THEME
         )
         self.expect_rendered(opened, key="column-presentation-dialog")
         self.expect_rendered(opened, key="column-presentation-mode")
@@ -105,7 +105,7 @@ class ColumnPresentationJourneys:
             self._open_header_dialog(),
             until=6.4,
             size="700x560",
-            theme="light",
+            theme=THEME,
         )
         narrow_dialog = next(
             node for node in narrow_opened["elements"]
@@ -124,7 +124,7 @@ class ColumnPresentationJourneys:
             [*self._open_header_dialog(), key(5.9, "Escape")],
             until=6.7,
             size="700x560",
-            theme="light",
+            theme=THEME,
         )
         self.assertFalse(visible(narrow_cancelled, key="column-presentation-dialog"))
         self.assertEqual(settings_path.read_bytes(), original)
@@ -133,7 +133,7 @@ class ColumnPresentationJourneys:
             [*self._open_header_dialog(), key(5.9, "Escape")],
             until=6.7,
             size="960x640",
-            theme="light",
+            theme=THEME,
         )
         self.assertFalse(visible(cancelled, key="column-presentation-dialog"))
         self.assertTrue(
@@ -159,7 +159,7 @@ class ColumnPresentationJourneys:
             ],
             until=7.6,
             size="960x640",
-            theme="light",
+            theme=THEME,
         )
         self.assertFalse(visible(submitted, key="column-presentation-dialog"))
         self.expect_rendered(submitted, text=RAW_TIMESTAMP, within="cell-0-2")
@@ -187,7 +187,7 @@ class ColumnPresentationJourneys:
             ],
             until=7.5,
             size="960x640",
-            theme="light",
+            theme=THEME,
             marker_callbacks={"replace-settings": lambda: settings_path.write_bytes(newer_bytes)},
         )
         self.expect_rendered(failed, key="column-presentation-dialog")
@@ -198,7 +198,7 @@ class ColumnPresentationJourneys:
     def test_native_detail_panel_column_presentation_reuses_dialog_and_restores_focus(self):
         settings_path, _ = self._column_presentation_fixture()
         original = settings_path.read_bytes()
-        theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+        theme = THEME
         route = [*OPEN, tap(4.3, "cell-0-0"), tap(4.9, "content-toolbar-detail-toggle")]
         screenshot = self.artifacts / "native-detail-panel.png" if self.artifacts else None
         details = self.replay(route, until=5.8, size="960x640", theme=theme, snap=screenshot)
@@ -262,7 +262,7 @@ class ColumnPresentationJourneys:
             tap(5.9, "column-presentation-mode-item-1"),
             tap(6.5, "column-presentation-save"),
         ]
-        saved = self.replay(actions, until=7.5, size="960x640", theme="light")
+        saved = self.replay(actions, until=7.5, size="960x640", theme=THEME)
         self.assertFalse(visible(saved, key="column-presentation-dialog"))
         self.expect_rendered(saved, text=RAW_TIMESTAMP, within="cell-0-2")
         document = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -289,7 +289,7 @@ class ColumnPresentationJourneys:
             ],
             until=7.5,
             size="960x640",
-            theme="light",
+            theme=THEME,
         )
         self.assertFalse(visible(inherited, key="column-presentation-dialog"))
         self.assertFalse(visible(inherited, text=RAW_TIMESTAMP, within="cell-0-2"))

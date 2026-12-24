@@ -53,8 +53,9 @@
 
 use std::rc::Rc;
 
+use rune::tok::Family;
 use rune::TextEdit;
-use rune::{col, row, text, El, Key, KeyEvent, Tx};
+use rune::{col, row, text, El, Key, KeyEvent, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::admin_create_dialog::AdminCreateDialogState;
@@ -62,7 +63,7 @@ use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, primary_kit};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// Panel max width (React's `max-w-md`).
@@ -70,8 +71,11 @@ const PANEL_WIDTH: f32 = 448.0;
 /// Body cap: the scrolling region's max height (the T012 body cap — React
 /// has no cap here, but a long schema list must not push the footer out).
 const BODY_MAX_HEIGHT: f32 = 400.0;
-/// The name / schema inputs (React's default `Input` height).
-const FIELD_HEIGHT: f32 = 36.0;
+/// React's `Input` is `h-10`, 13px monospace text with an inset surface.
+const FIELD_HEIGHT: f32 = 40.0;
+const FIELD_TEXT: TextStyle = TextStyle::new(13.0, 400.0)
+    .lh(20.0)
+    .family(Family::SystemMono);
 
 pub struct AdminCreateDialog<'a, S: 'static> {
     state: &'a AdminCreateDialogState,
@@ -127,6 +131,7 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
             .width(PANEL_WIDTH)
             .fit()
             .body_max_height(BODY_MAX_HEIGHT)
+            .footer_height(61.0)
             .on_close(move |state: &mut S| close_host(state).close())
             .child(body)
             .footer(self.cancel_button(dark, host))
@@ -153,7 +158,12 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
         // layout after an open consumes the state's one-shot request and
         // focuses the field by key instead (see the state module docs).
         let field = TextField::new("admin-create-name-input", state.name_edit_ref())
+            .text_style(FIELD_TEXT)
             .height(FIELD_HEIGHT)
+            .pad_x(12.0)
+            .radius(9.0)
+            .fill(k.c.surface_raised_base)
+            .border(1.0, k.c.border_base)
             .placeholder(state.config().name_placeholder.clone())
             .on_edit(move |state: &mut S| edit_host(state).name_edit())
             .on_submit(move |state: &mut S, _tx: &mut Tx| {
@@ -194,7 +204,12 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
         let empty = TextEdit::new(String::new());
         let edit = state.optional_edit_ref(&field.name).unwrap_or(&empty);
         let mut input = TextField::new(format!("admin-create-field-{field_name}"), edit)
+            .text_style(FIELD_TEXT)
             .height(FIELD_HEIGHT)
+            .pad_x(12.0)
+            .radius(9.0)
+            .fill(k.c.surface_raised_base)
+            .border(1.0, k.c.border_base)
             .on_edit(move |state: &mut S| edit_host(state).optional_edit(&field_name));
         if let Some(placeholder) = field.placeholder() {
             input = input.placeholder(placeholder.to_string());
@@ -220,8 +235,8 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
         let k = kit(dark);
         let cancel_label = t("common.cancel").to_string();
         let mut cancel = Button::new(cancel_label.clone())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::ExtraLarge)
             .help(cancel_label)
             .disabled(self.state.running() && self.state.config().keep_open_while_running)
             .build(k)
@@ -250,12 +265,11 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
         host: &Rc<dyn Fn(&mut S) -> &mut AdminCreateDialogState>,
         title: &str,
     ) -> El {
-        let k = kit(dark);
         let state = self.state;
         let press_host = Rc::clone(host);
         let mut submit = Button::new(title.to_string())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::ExtraLarge)
             .help(title.to_string())
             .disabled(!state.can_create());
         if state.running() {
@@ -271,7 +285,8 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
                     .child(text(title).font(font).color(ink))
             });
         }
-        let mut submit = submit.build(k).key("admin-create-submit");
+        let primary = primary_kit(dark);
+        let mut submit = submit.build(&primary).key("admin-create-submit");
         let key_host = Rc::clone(host);
         submit = submit
             .on_press(move |state: &mut S| press_host(state).create())

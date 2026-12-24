@@ -38,6 +38,7 @@ const CANCEL_SCHEMA = `rune_schema_cancel_${PREFIX}`;
 const DENIED_SCHEMA = `rune_schema_denied_${PREFIX}`;
 const SUCCESS_SCHEMA = `rune_schema_success_${PREFIX}`;
 const DENIED_ROLE = `rune_schema_reader_${PREFIX}`;
+const THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 const ADMIN_ID = 'e2e_r21_drop_schema_admin';
 const ADMIN_NAME = 'E2E R21 Drop Schema Admin';
 const READ_ONLY_ID = 'e2e_r21_drop_schema_readonly';
@@ -186,6 +187,19 @@ async function openSchemaMenu(schema: string): Promise<MenuGeometry> {
     expect(box[0] + box[2]).toBeLessThanOrEqual(geometry.viewport.width);
     expect(box[1] + box[3]).toBeLessThanOrEqual(geometry.viewport.height);
   }
+  const artifactDir = process.env.DATAZEN_R21_DROP_SCHEMA_ARTIFACT_DIR;
+  if (artifactDir) {
+    fs.mkdirSync(artifactDir, { recursive: true });
+    const stage =
+      schema === CANCEL_SCHEMA
+        ? 'cancel'
+        : schema === SUCCESS_SCHEMA
+          ? 'success'
+          : 'permission-denied';
+    await browser.saveScreenshot(
+      path.join(artifactDir, `react-drop-schema-menu-${stage}-${THEME_MODE}-700x560.png`),
+    );
+  }
   return geometry;
 }
 
@@ -195,6 +209,15 @@ async function openDropDialog(schema: string, capture: boolean): Promise<DialogG
   const dialog = await $('[role="dialog"]');
   await dialog.waitForDisplayed({ timeout: 8000 });
   await $('[data-testid="confirm-dialog-ok"]').waitForDisplayed({ timeout: 5000 });
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const active = document.activeElement;
+        const confirm = document.querySelector<HTMLElement>('[data-testid="confirm-dialog-ok"]');
+        return confirm?.closest('[role="dialog"]')?.contains(active) ?? false;
+      }),
+    { timeout: 5000, timeoutMsg: 'Drop Schema dialog did not receive keyboard focus' },
+  );
   const geometry = await browser.execute((): DialogGeometry => {
     const rect = (element: Element | null) => {
       if (!element) return null;
@@ -242,11 +265,12 @@ async function openDropDialog(schema: string, capture: boolean): Promise<DialogG
     const artifactDir = process.env.DATAZEN_R21_DROP_SCHEMA_ARTIFACT_DIR;
     if (artifactDir) {
       fs.mkdirSync(artifactDir, { recursive: true });
+      const stage = schema === CANCEL_SCHEMA ? 'cancel' : 'success';
       await browser.saveScreenshot(
-        path.join(artifactDir, 'react-drop-schema-confirm-light-700x560.png'),
+        path.join(artifactDir, `react-drop-schema-${stage}-${THEME_MODE}-700x560.png`),
       );
       fs.writeFileSync(
-        path.join(artifactDir, 'react-drop-schema-confirm-light-700x560.json'),
+        path.join(artifactDir, `react-drop-schema-${stage}-${THEME_MODE}-700x560.json`),
         `${JSON.stringify({ menu, dialog: geometry }, null, 2)}\n`,
       );
     }
@@ -254,7 +278,7 @@ async function openDropDialog(schema: string, capture: boolean): Promise<DialogG
   return geometry;
 }
 
-describe('PostgreSQL Drop Schema Light parity', () => {
+describe(`PostgreSQL Drop Schema ${THEME_MODE} parity`, () => {
   let mainWindow = '';
   let originalSize = { width: 0, height: 0 };
 
@@ -274,7 +298,7 @@ describe('PostgreSQL Drop Schema Light parity', () => {
         ...settings,
         language: 'en',
         safeMode: false,
-        theme: { ...theme, mode: 'light', packId: null },
+        theme: { ...theme, mode: THEME_MODE, packId: null },
       },
     });
 
@@ -477,6 +501,13 @@ describe('PostgreSQL Drop Schema Light parity', () => {
       { timeout: 10000, timeoutMsg: 'Permission failure was not shown in React/Tauri' },
     );
     expect(await schemaExists(adminSessionId, DENIED_SCHEMA)).toBe(true);
+    const failureClose = $('[data-testid="result-message-ok"]');
+    await failureClose.waitForDisplayed({ timeout: 5000 });
+    await failureClose.click();
+    await browser.waitUntil(async () => !(await failureClose.isExisting()), {
+      timeout: 5000,
+      timeoutMsg: 'Permission failure message did not close',
+    });
 
     await openProfile(ADMIN_NAME, SUCCESS_SCHEMA);
     await openDropDialog(SUCCESS_SCHEMA, true);

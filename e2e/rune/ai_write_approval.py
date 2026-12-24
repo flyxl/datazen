@@ -71,7 +71,7 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         if theme_mode not in ("all", "light", "dark"):
             self.fail("DATAZEN_RUNE_THEME_MODE must be all, light, or dark")
         fixture(self.store, self.db)
-        self.write_theme("light")
+        self.write_theme("dark" if theme_mode == "dark" else "light")
         server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureProvider)
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -102,9 +102,10 @@ class AiWriteApprovalJourney(native.NativeJourneys):
             *fill(4.6, INPUT, "Prepare the customer change for review."),
             key(5.4, "Enter"),
         ]
-        light = self.replay(opened, until=7.3, size="960x640", snap=snapshot("ai-write-light"))
-        self.assert_review(light)
-        self.assert_layout(light, (960, 640))
+        initial = self.replay(opened, until=7.3, size="960x640",
+                              snap=snapshot(f"ai-write-initial-{theme_mode}"))
+        self.assert_review(initial)
+        self.assert_layout(initial, (960, 640))
         self.assertEqual(self.customer_ids(), [1, 2])
 
         denied = self.replay([*opened, key(7.4, "Escape")], until=8.3, size="960x640")
@@ -155,10 +156,43 @@ class AiWriteApprovalJourney(native.NativeJourneys):
         self.expect_rendered(protected, key="ai-write-proposal-production-warning", within=DIALOG)
         self.assertEqual(self.customer_ids(), [1, 2])
         del profile_json["connections"][0]["group"]
+        profile_json["connections"][0]["readOnly"] = True
         self.store.write_text(json.dumps(profile_json), encoding="utf-8")
 
-        applied = self.replay([*opened, key(7.3, "Tab"), key(7.6, "Enter")],
-                              until=8.9, size="960x640", snap=snapshot("ai-write-applied-dark"))
+        narrow_opened = [
+            *opened,
+            {"t": 5.9, "type": "resize", "dw": -320, "dh": -160, "dur": .4},
+        ]
+        readonly = self.replay(narrow_opened, until=7.3, size="960x640",
+                               snap=snapshot("ai-write-readonly-dark-640x480"))
+        self.assert_review(readonly)
+        self.assert_layout(readonly, (640, 480))
+        self.expect_rendered(readonly, key="ai-write-proposal-readonly-warning", within=DIALOG)
+        self.assertEqual(self.customer_ids(), [1, 2])
+
+        blocked = self.replay([*narrow_opened, tap(7.4, ALLOW)], until=8.0, size="960x640")
+        self.assert_review(blocked)
+        self.expect_rendered(blocked, key="ai-write-proposal-readonly-warning", within=DIALOG)
+        self.assertEqual(self.customer_ids(), [1, 2])
+
+        cancelled_readonly = self.replay([*narrow_opened, key(7.4, "Escape")], until=8.3,
+                                         size="960x640")
+        self.assertFalse(visible(cancelled_readonly, key=DIALOG))
+        self.assert_focused(cancelled_readonly, INPUT)
+        self.assertEqual(self.customer_ids(), [1, 2])
+
+        profile_json["connections"][0]["readOnly"] = False
+        self.store.write_text(json.dumps(profile_json), encoding="utf-8")
+        writable = self.replay(narrow_opened, until=7.3, size="960x640",
+                               snap=snapshot("ai-write-writable-dark-640x480"))
+        self.assert_review(writable)
+        self.assert_layout(writable, (640, 480))
+        self.assertFalse(visible(writable, key="ai-write-proposal-readonly-warning"))
+        self.assertEqual(self.customer_ids(), [1, 2])
+
+        applied = self.replay([*narrow_opened, key(7.3, "Tab"), key(7.6, "Enter")],
+                              until=8.9, size="960x640",
+                              snap=snapshot("ai-write-applied-dark-640x480"))
         self.assertFalse(visible(applied, key=DIALOG))
         self.expect_rendered(applied, key="ai-write-applied-receipt")
         self.expect_rendered(applied, text="Write applied: 1 row(s) affected", within="ai-write-applied-receipt")

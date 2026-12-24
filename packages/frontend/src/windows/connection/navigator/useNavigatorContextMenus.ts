@@ -531,7 +531,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
                   onSelectConnection(connectionId);
                   if (dbSessionId)
                     useSchemaStore.getState().setCurrentDatabase(dbName, dbSessionId);
-                  viewActions?.openCreateSchema?.();
+                  viewActions?.openCreateSchema?.(dbName);
                 }
               : undefined,
             onDropDatabase: dbSessionId
@@ -635,6 +635,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
         }),
         menuPosition,
         returnFocusTarget,
+        { focusTransferItemIds: ['create-schema', 'drop-database'] },
       );
     },
     [
@@ -756,6 +757,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
         }),
         menuPosition,
         returnFocusTarget,
+        { focusTransferItemIds: ['drop-schema'] },
       );
     },
     [
@@ -1067,7 +1069,7 @@ export function useNavigatorContextMenus(deps: NavigatorContextMenuDeps) {
         }),
         menuPosition,
         returnFocusTarget,
-        { focusTransferItemIds: ['export'] },
+        { focusTransferItemIds: ['export', 'truncate', 'drop', 'drop-view'] },
       );
     },
     [

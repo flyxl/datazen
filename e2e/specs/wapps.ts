@@ -33,6 +33,7 @@ import {
   captureJourneyStep,
   connectSeededPgInWorkspace,
   injectDialogPath,
+  openSettingsInMainWindow,
   resetDialogQueue,
 } from '../helpers.js';
 
@@ -41,6 +42,7 @@ const PAGE_KEY = `${WAPP_ID}:hello`;
 const EXPECTED_PACK_ID = `wapp:${WAPP_ID}:sample-light`;
 const PLAYGROUND_WAPP_ID = 'datazen.playground';
 const PLAYGROUND_PAGE_KEY = `${PLAYGROUND_WAPP_ID}:playground`;
+const PLAYGROUND_THEME_PACK_ID = `wapp:${PLAYGROUND_WAPP_ID}:playground-night`;
 const E2E_THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -355,6 +357,7 @@ describe(`UI extensions (sample extension + bridge + ${E2E_THEME_MODE})`, () => 
     await browser.url('tauri://localhost');
     await browser.pause(1500);
     await removeSampleWappViaIpc();
+    await removePlaygroundWappViaIpc();
     // remove_wapp deletes {wapps_dir}/{id} (incl. .storage.json); unlink
     // defensively so J2 probe assertions can only pass from this run's writes.
     await rm(WAPP_STORAGE_FILE).catch(() => {});
@@ -679,8 +682,56 @@ describe(`UI extensions (sample extension + bridge + ${E2E_THEME_MODE})`, () => 
       await backFromSettingsInMainWindow();
     });
   } else {
-    it('J5-001: the installed Playground Wapp renders the dark host theme', async () => {
+    it('J5-001: Appearance applies the Playground Night pack and the page renders in Dark', async () => {
       await ensurePlaygroundWappInstalled();
+      await openSettingsInMainWindow('appearance');
+      const themeSelect = await $('[data-testid="appearance-theme-select"]');
+      await themeSelect.waitForDisplayed({ timeout: 10000 });
+      await themeSelect.click();
+      await browser.waitUntil(
+        async () => {
+          for (const option of await $$('[data-testid="select-option"]')) {
+            if ((await option.getText()).includes('Playground Night')) return true;
+          }
+          return false;
+        },
+        { timeout: 10000, timeoutMsg: 'Playground Night theme option did not load' },
+      );
+      const selectedThemeOption = await browser.execute((themeLabel: string) => {
+        const list = document.querySelector('[data-testid="select-listbox"]');
+        const option = Array.from(
+          list?.querySelectorAll('[data-testid="select-option"]') ?? [],
+        ).find((element) => (element.textContent ?? '').includes(themeLabel)) as
+          | HTMLElement
+          | undefined;
+        if (!option) return false;
+        option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        return true;
+      }, 'Playground Night');
+      expect(selectedThemeOption).toBe(true);
+      await browser.waitUntil(
+        async () => {
+          const settings = await invokeBackend<PersistedSettings>('get_host_settings');
+          return (
+            settings.theme.mode === 'dark' && settings.theme.packId === PLAYGROUND_THEME_PACK_ID
+          );
+        },
+        { timeout: 10000, timeoutMsg: 'Dark Playground Night theme pack did not persist' },
+      );
+      await openSettingsInMainWindow('appearance');
+      expect(await $('[data-testid="appearance-theme-select"]').getText()).toContain(
+        'Playground Night',
+      );
+      const persisted = await invokeBackend<PersistedSettings>('get_host_settings');
+      expect(persisted.theme).toEqual({ mode: 'dark', packId: PLAYGROUND_THEME_PACK_ID });
+      const appearanceSnapshotDir = process.env.E2E_APPEARANCE_SNAPSHOT_DIR;
+      if (appearanceSnapshotDir) {
+        await browser.saveScreenshot(
+          path.join(appearanceSnapshotDir, 'react-appearance-dark-playground-night.png'),
+        );
+      }
+      await backFromSettingsInMainWindow();
+
       await openWorkspaceMode();
       const item = await $(
         `[data-testid="workspace-nav-item"][data-page-key="${PLAYGROUND_PAGE_KEY}"]`,

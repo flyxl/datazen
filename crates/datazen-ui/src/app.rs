@@ -132,7 +132,7 @@ pub fn run_with_adapter(adapter: Box<dyn DesktopAdapter>) {
 /// installs its own process capabilities — a system tray, say — between the
 /// construction and `run`, over the handle the app hands out.
 pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
-    native_app(adapter, None, None)
+    native_app(adapter, None, None, None)
 }
 
 /// Compose a native application with its isolated Workspace App surface
@@ -142,7 +142,7 @@ pub fn app_with_adapter_and_wapp_page_host(
     adapter: Box<dyn DesktopAdapter>,
     host: std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>,
 ) -> App<AppState> {
-    native_app(adapter, None, Some(host))
+    native_app(adapter, None, Some(host), None)
 }
 
 /// Opt in at the composition root. The ordinary and demo app paths do
@@ -151,13 +151,23 @@ pub fn app_with_adapter_and_query_tool(
     adapter: Box<dyn DesktopAdapter>,
     provider: Box<dyn crate::query_tool::NativeQueryTool>,
 ) -> App<AppState> {
-    native_app(adapter, Some(provider), None)
+    native_app(adapter, Some(provider), None, None)
+}
+
+/// Compose the WebAssembly application at a validated Rune tool deep link.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn app_with_web_tool(
+    adapter: Box<dyn DesktopAdapter>,
+    operation: Option<datazen_ui_api::native_transfer::MigrationOperation>,
+) -> App<AppState> {
+    native_app(adapter, None, None, operation)
 }
 
 fn native_app(
     adapter: Box<dyn DesktopAdapter>,
     provider: Option<Box<dyn crate::query_tool::NativeQueryTool>>,
     wapp_page_host: Option<std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>>,
+    initial_tool: Option<datazen_ui_api::native_transfer::MigrationOperation>,
 ) -> App<AppState> {
     let app = App::new(AppSpec {
         on_key: Some(app_key),
@@ -183,6 +193,22 @@ fn native_app(
         let mut state = crate::bootstrap::start_shared_app_state(Some(adapter));
         state.query_tool.provider = provider;
         state.wapp_page_surface_host = wapp_page_host;
+        if let Some(operation) = initial_tool {
+            let tool = match operation {
+                datazen_ui_api::native_transfer::MigrationOperation::DataSync => {
+                    crate::native_transfer_state::NativeTool::SyncPreview
+                }
+                datazen_ui_api::native_transfer::MigrationOperation::SchemaDiff => {
+                    crate::native_transfer_state::NativeTool::SchemaDiff
+                }
+                datazen_ui_api::native_transfer::MigrationOperation::DataTransfer => {
+                    crate::native_transfer_state::NativeTool::Transfer
+                }
+            };
+            state.select(Section::Tools);
+            state.set_native_tool(tool);
+            state.sync_desktop_connections();
+        }
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         let state = {
             let mut state = state;

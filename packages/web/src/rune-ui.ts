@@ -1,10 +1,15 @@
 import { ApiError, createBackendClient } from '@datazen/backend-client';
 import { createWebBackendTransport, WEB_BACKEND_ID } from './platform/web/backendTransport';
 import { createRuneDispatch, type RuneDispatch } from './rune-backend';
+import { openRuneWebToolTab, parseRuneWebToolOperation } from './rune-tool-tabs';
 
 type RuneWasmModule = {
   default: () => Promise<unknown>;
-  start_web: (dispatch: RuneDispatch) => void;
+  start_web: (
+    dispatch: RuneDispatch,
+    openToolTab: (operation: string) => boolean,
+    initialTool: string | null,
+  ) => void;
 };
 
 function hideSplash(): void {
@@ -41,6 +46,11 @@ async function launchRune(start: () => void): Promise<void> {
 /** Boot the opt-in Rune view with the same-origin DataZen Server client. */
 export async function startRuneUi(): Promise<void> {
   try {
+    const toolParam = new URLSearchParams(window.location.search).get('tool');
+    const initialTool = parseRuneWebToolOperation(toolParam);
+    if (toolParam !== null && initialTool === null) {
+      throw new Error('This Rune Web tool link is invalid.');
+    }
     if (!('gpu' in navigator)) {
       throw new Error('Rune UI requires WebGPU and HTTPS or localhost.');
     }
@@ -49,7 +59,13 @@ export async function startRuneUi(): Promise<void> {
     const entrypoint = new URL('rune-ui/app.js', document.baseURI);
     const module = (await import(/* @vite-ignore */ entrypoint.href)) as RuneWasmModule;
     await module.default();
-    await launchRune(() => module.start_web(createRuneDispatch(client, clientInstanceId)));
+    const openToolTab = (operation: string): boolean => {
+      const parsed = parseRuneWebToolOperation(operation);
+      return parsed !== null && openRuneWebToolTab(parsed);
+    };
+    await launchRune(() =>
+      module.start_web(createRuneDispatch(client, clientInstanceId), openToolTab, initialTool),
+    );
     hideSplash();
   } catch (error) {
     hideSplash();
@@ -89,6 +105,7 @@ export async function startRuneUi(): Promise<void> {
     fallback.className = 'text-sm underline underline-offset-4';
     const standardUrl = new URL(window.location.href);
     standardUrl.searchParams.delete('ui');
+    standardUrl.searchParams.delete('tool');
     fallback.href = standardUrl.toString();
     fallback.textContent = 'Open the standard DataZen Web UI';
 

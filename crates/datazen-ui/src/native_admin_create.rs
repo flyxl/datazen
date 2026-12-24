@@ -4,7 +4,6 @@ use crate::{
     components::admin::{
         AdminCreateDialog, AdminCreateDialogConfig, AdminCreateDialogState, AdminSchemaField,
     },
-    i18n::t,
     state_def::AppState,
 };
 use datazen_ui_api::NativeQueryToolTarget;
@@ -49,8 +48,8 @@ fn config(connection_id: &str, command: &str, database: Option<&str>) -> AdminCr
             "createDb.name",
             "my_database",
         )
-        .field_label("encoding", t("createDb.encoding").to_string())
-        .field_label("owner", t("createDb.owner").to_string()),
+        .field_label_key("encoding", "createDb.encoding")
+        .field_label_key("owner", "createDb.owner"),
         CREATE_SCHEMA => AdminCreateDialogConfig::new(
             connection_id,
             command,
@@ -58,7 +57,7 @@ fn config(connection_id: &str, command: &str, database: Option<&str>) -> AdminCr
             "createSchema.name",
             "my_schema",
         )
-        .field_label("owner", t("createSchema.owner").to_string()),
+        .field_label_key("owner", "createSchema.owner"),
         CREATE_USER => AdminCreateDialogConfig::new(
             connection_id,
             command,
@@ -66,7 +65,7 @@ fn config(connection_id: &str, command: &str, database: Option<&str>) -> AdminCr
             "createUser.username",
             "new_user",
         )
-        .field_label("password", t("createUser.password").to_string()),
+        .field_label_key("password", "createUser.password"),
         _ => AdminCreateDialogConfig::new(
             connection_id,
             command,

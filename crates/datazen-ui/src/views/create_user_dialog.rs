@@ -23,7 +23,8 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit, Tx};
+use rune::tok::Family;
+use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::components::admin::{PrivilegeGroup, PrivilegeSelector};
@@ -31,13 +32,16 @@ use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, primary_kit};
 use crate::ui::label::Label;
 use crate::ui::select::Select;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::ui::toggle::Checkbox;
 
 const ROOT: &str = "content-view-create-user-dialog";
+const USER_FIELD_TEXT: TextStyle = TextStyle::new(13.0, 400.0)
+    .lh(20.0)
+    .family(Family::SystemMono);
 
 /// React's `step` state.
 #[allow(dead_code)] // VM surface; consumed by the host result feed (not landed).
@@ -311,14 +315,14 @@ pub fn build<S: 'static>(
     if is_create {
         dialog = dialog.footer(
             Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::ExtraLarge)
                 .on_press(close.clone())
                 .build(k)
                 .key(format!("{ROOT}-cancel")),
         );
         let mut confirm = Button::new(t("common.createUser"))
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::ExtraLarge)
             .disabled(state.username.text.trim().is_empty() || state.running)
             .on_press(move |s: &mut S| submit(s));
@@ -335,7 +339,11 @@ pub fn build<S: 'static>(
                     .child(text(t("common.createUser")).font(font).color(ink))
             });
         }
-        dialog = dialog.footer(confirm.build(k).key(format!("{ROOT}-confirm")));
+        dialog = dialog.footer(
+            confirm
+                .build(&primary_kit(dark))
+                .key(format!("{ROOT}-confirm")),
+        );
     } else {
         let skip = {
             let state_edit = state_edit.clone();
@@ -352,14 +360,14 @@ pub fn build<S: 'static>(
         };
         dialog = dialog.footer(
             Button::new(t("common.skip"))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::ExtraLarge)
                 .on_press(skip)
                 .build(k)
                 .key(format!("{ROOT}-skip")),
         );
         let mut confirm = Button::new(t("createUser.createAndGrant"))
-            .variant(ButtonVariant::Contrast)
+            .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::ExtraLarge)
             .disabled(state.selected_privileges.is_empty() || state.running)
             .on_press(move |s: &mut S| submit(s));
@@ -376,7 +384,11 @@ pub fn build<S: 'static>(
                     .child(text(t("createUser.createAndGrant")).font(font).color(ink))
             });
         }
-        dialog = dialog.footer(confirm.build(k).key(format!("{ROOT}-confirm")));
+        dialog = dialog.footer(
+            confirm
+                .build(&primary_kit(dark))
+                .key(format!("{ROOT}-confirm")),
+        );
     }
     dialog.on_close::<S>(close).build(k, layer);
 }
@@ -388,8 +400,14 @@ fn build_create_body<S: 'static>(
     submit: &Rc<dyn Fn(&mut S)>,
     dark: bool,
 ) -> El {
+    let k = kit(dark);
     let mut username = TextField::new(format!("{ROOT}-username"), &state.username)
+        .text_style(USER_FIELD_TEXT)
         .height(36.0)
+        .pad_x(12.0)
+        .radius(9.0)
+        .fill(k.c.surface_raised_base)
+        .border(1.0, k.c.border_base)
         .placeholder("new_user")
         .label(t("createUser.username"));
     if let Some(state_edit) = state_edit.clone() {
@@ -417,7 +435,12 @@ fn build_create_body<S: 'static>(
         .child(username_field);
 
     let mut password = TextField::new(format!("{ROOT}-password"), &state.password)
+        .text_style(USER_FIELD_TEXT)
         .height(36.0)
+        .pad_x(12.0)
+        .radius(9.0)
+        .fill(k.c.surface_raised_base)
+        .border(1.0, k.c.border_base)
         .placeholder("••••••••")
         .label(t("createUser.password"))
         .secure();

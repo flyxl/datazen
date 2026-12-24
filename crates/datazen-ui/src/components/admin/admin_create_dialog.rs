@@ -99,6 +99,8 @@ pub struct AdminCreateDialogConfig {
     /// `fieldLabels` in definition order (a `Record` in React; a `Vec`
     /// keeps the render order deterministic).
     pub field_labels: Vec<(String, String)>,
+    /// Translation keys for overrides that must follow the rendered locale.
+    pub field_label_keys: Vec<(String, String)>,
     pub database: Option<String>,
     /// Some native operations cannot be cancelled after dispatch. Their
     /// host keeps the dialog open until the worker returns so Escape cannot
@@ -121,6 +123,7 @@ impl AdminCreateDialogConfig {
             name_label_key: name_label_key.into(),
             name_placeholder: name_placeholder.into(),
             field_labels: Vec::new(),
+            field_label_keys: Vec::new(),
             database: None,
             keep_open_while_running: false,
         }
@@ -141,11 +144,23 @@ impl AdminCreateDialogConfig {
         self
     }
 
+    pub fn field_label_key(mut self, field: impl Into<String>, key: impl Into<String>) -> Self {
+        self.field_label_keys.push((field.into(), key.into()));
+        self
+    }
+
     pub fn label_override(&self, field: &str) -> Option<&str> {
         self.field_labels
             .iter()
             .find(|(name, _)| name == field)
             .map(|(_, label)| label.as_str())
+    }
+
+    pub fn label_key_override(&self, field: &str) -> Option<&str> {
+        self.field_label_keys
+            .iter()
+            .find(|(name, _)| name == field)
+            .map(|(_, key)| key.as_str())
     }
 }
 
@@ -324,8 +339,10 @@ impl AdminCreateDialogState {
     /// override, else `fieldLabel` (`AdminSchemaFields.tsx:27`).
     pub fn field_label(&self, field: &AdminSchemaField) -> String {
         self.config
-            .label_override(&field.name)
+            .label_key_override(&field.name)
+            .map(crate::i18n::t)
             .map(str::to_string)
+            .or_else(|| self.config.label_override(&field.name).map(str::to_string))
             .unwrap_or_else(|| field.label().to_string())
     }
 

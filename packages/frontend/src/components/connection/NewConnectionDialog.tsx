@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from '../ui/Button';
@@ -46,6 +53,7 @@ export function NewConnectionDialog({
 }: NewConnectionDialogProps) {
   useSettings();
   const { t } = useI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   useEffect(() => {
@@ -75,6 +83,45 @@ export function NewConnectionDialog({
     onClose?.();
     closeNewConnectionDialog();
   }, [onClose]);
+
+  const handleDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      handleClose();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => element.getAttribute('aria-hidden') !== 'true');
+    if (focusable.length === 0) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (
+      event.shiftKey &&
+      (document.activeElement === first || !dialog.contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      last.focus();
+    } else if (
+      !event.shiftKey &&
+      (document.activeElement === last || !dialog.contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const form = useConnectionForm({
     editId,
@@ -124,10 +171,13 @@ export function NewConnectionDialog({
         className="absolute inset-0 bg-black/50"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={editId ? t('common.editConnection') : t('common.newConnection')}
         data-testid="new-connection-dialog"
+        tabIndex={-1}
+        onKeyDown={handleDialogKeyDown}
         className="relative z-10 flex h-[min(680px,85vh)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-edge bg-surface-alt text-fg shadow-xl"
       >
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-edge px-5 py-3">
@@ -230,6 +280,38 @@ export function ConnectionEditorDialogHost() {
   const editId = useConnectionEditorStore((s) => s.editId);
   const defaultGroup = useConnectionEditorStore((s) => s.defaultGroup);
   const openSeq = useConnectionEditorStore((s) => s.openSeq);
+  const focusReturnRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  useEffect(() => {
+    if (!open) {
+      const rememberExternalFocus = (event: FocusEvent) => {
+        if (openRef.current || !(event.target instanceof HTMLElement)) return;
+        focusReturnRef.current = event.target;
+      };
+      document.addEventListener('focusin', rememberExternalFocus);
+      return () => document.removeEventListener('focusin', rememberExternalFocus);
+    }
+
+    return () => {
+      const connectionRow = editId
+        ? Array.from(document.querySelectorAll<HTMLElement>('[data-conn-id]')).find(
+            (element) => element.dataset.connId === editId,
+          )
+        : null;
+      const fallback =
+        connectionRow ??
+        document.querySelector<HTMLElement>(
+          '[data-testid="new-connection-button"], [data-testid="empty-new-connection-button"]',
+        );
+      const previousFocus = focusReturnRef.current;
+      const focusTarget = previousFocus?.isConnected ? previousFocus : fallback;
+      focusTarget?.focus();
+      focusReturnRef.current = null;
+    };
+  }, [editId, open]);
+
   return (
     <NewConnectionDialog
       key={open ? `${editId ?? 'create'}-${openSeq}` : 'closed'}

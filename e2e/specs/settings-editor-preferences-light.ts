@@ -125,7 +125,10 @@ async function cancelOption(index: number): Promise<void> {
   expect(await trigger.isFocused()).toBe(true);
 }
 
-describe('Settings → Editor Light preferences (React/Tauri headless)', () => {
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
+const themeLabel = themeMode === 'dark' ? 'Dark' : 'Light';
+
+describe(`Settings → Editor ${themeLabel} preferences (React/Tauri headless)`, () => {
   let originalSettings: EditorSettings | undefined;
   let originalWindowSize: { width: number; height: number };
 
@@ -139,7 +142,7 @@ describe('Settings → Editor Light preferences (React/Tauri headless)', () => {
     await saveSettings({
       ...originalSettings!,
       language: 'zh-CN',
-      theme: { mode: 'light', packId: null },
+      theme: { mode: themeMode, packId: null },
       ...EDITOR_FIXTURE,
     });
     await browser.refresh();
@@ -156,7 +159,7 @@ describe('Settings → Editor Light preferences (React/Tauri headless)', () => {
     }
   });
 
-  it('mounts the full preference stack in order and keeps controls inside both Light viewports', async () => {
+  it(`mounts the full preference stack in order and keeps controls inside both ${themeLabel} viewports`, async () => {
     const labels = [
       t('settings.fontSize'),
       t('settings.fontFamily'),
@@ -237,7 +240,7 @@ describe('Settings → Editor Light preferences (React/Tauri headless)', () => {
       layouts.push(layout);
     }
 
-    console.log(`SET.EDITOR Light mounted layout ${JSON.stringify(layouts)}`);
+    console.log(`SET.EDITOR ${themeLabel} mounted layout ${JSON.stringify(layouts)}`);
     expect(layouts.map((layout) => layout.viewport)).toEqual([
       [960, 640],
       [1440, 900],

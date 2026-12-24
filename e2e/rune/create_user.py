@@ -81,7 +81,13 @@ class CreateUserJourney:
             )
         user_key = re.search(r"/(navigator-connection-context-item\d+)/", user_item["path"]).group(1)
         open_dialog = [*menu_steps, tap(4.35, user_key)]
-        prepared = self.replay(open_dialog, until=5.5, size="700x560", theme=THEME)
+        prepared = self.replay(
+            open_dialog,
+            until=5.5,
+            size="700x560",
+            theme=THEME,
+            snap=self.artifacts / f"create-user-{THEME}-700x560.png" if self.artifacts else None,
+        )
         for key_name in (
             "content-view-create-user-dialog",
             "content-view-create-user-dialog-username",

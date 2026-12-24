@@ -109,6 +109,7 @@ pub(crate) use settings::installed_language_packs_live::{
 };
 pub(crate) use settings::native_data_browsing_settings;
 pub(crate) use settings::native_time_display_live;
+mod rune_web_tool_page;
 pub(crate) mod structure;
 mod tools_ops;
 mod tools_sync;

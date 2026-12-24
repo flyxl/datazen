@@ -1,6 +1,8 @@
 import { $, browser, expect } from '@wdio/globals';
 import { invokeBackend, openSettingsInMainWindow } from '../helpers.js';
 
+const E2E_THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
+
 interface E2eUpdaterState {
   calls: string[];
   scenario: 'available' | 'resolver-error';
@@ -94,6 +96,11 @@ async function ensureRealMainWindow(): Promise<void> {
 describe('R73 update restart decision from production parent routes', () => {
   it('uses the isolated resolver from the workspace rail and Settings without real install/restart', async () => {
     await ensureRealMainWindow();
+    const settings = await invokeBackend<Record<string, unknown>>('get_host_settings');
+    const theme = settings.theme;
+    const persistedTheme =
+      theme && typeof theme === 'object' ? (theme as { mode?: unknown }).mode : undefined;
+    expect(persistedTheme).toBe(E2E_THEME_MODE);
     await browser.setWindowSize(960, 640);
     await browser.waitUntil(async () => (await updaterCalls()).length > 0, {
       timeout: 10000,

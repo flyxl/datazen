@@ -52,12 +52,23 @@ class BinaryCellLoadJourney:
         self.assertTrue(any(el.get("key") == "data-grid-scroll" and el.get("focused")
                             for el in button_cancel["elements"]))
         self.assertEqual(self.stored_binary_cells(), baseline)
-        committed = [*actions, pick, tap(8.7, "confirm-dialog-ok"),
-                     tap(9.5, "commit-staged"), tap(10.4, "confirm-dialog-ok")]
-        tree = self.replay(committed, until=12, checkpoints=(9.2,), **options)
+        pending = self.replay(
+            [*actions, pick, tap(8.7, "confirm-dialog-ok")],
+            until=9.2,
+            **options,
+        )
+        self.expect_rendered(pending, key="pending-changes-bar")
+        self.assertEqual(self.stored_binary_cells(), baseline)
+        committed = self.replay(
+            [*actions, pick, tap(8.7, "confirm-dialog-ok"), tap(9.5, "pending-commit")],
+            until=10.5,
+            checkpoints=(9.2,),
+            **options,
+        )
         staged = json.loads((self.root / "tree.0.json").read_text())
         self.expect_rendered(staged, key="pending-changes-bar")
-        self.assertFalse(visible(tree, key="pending-changes-bar"))
+        self.assertFalse(visible(committed, key="pending-changes-bar"))
+        self.assertFalse(visible(committed, key="table-commit-confirm"))
         self.assertEqual(self.stored_binary_cells(), [(1, baseline[0][1]), (2, payload)])
 
     def test_binary_file_failure_and_read_only_do_not_stage(self):

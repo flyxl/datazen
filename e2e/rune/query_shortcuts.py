@@ -50,7 +50,8 @@ def paste(at, text):
 
 def write_english_settings(root, **extra):
     path = root / "settings.json"
-    path.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}, **extra}), encoding="utf-8")
+    theme = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+    path.write_text(json.dumps({"ui": {"language": "en", "themeMode": theme}, **extra}), encoding="utf-8")
     return path
 
 

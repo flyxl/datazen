@@ -9,6 +9,11 @@ from scenarios import tap, visible
 from tcp_sql import DisposableSql
 
 
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME not in {"light", "dark"}:
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
+
+
 class DropDatabaseJourney:
     def _write_drop_profile(self, pg, database, *, user=None, password=None, read_only=False):
         self.write_tcp_profiles([{
@@ -42,7 +47,8 @@ class DropDatabaseJourney:
     def test_drop_database_is_hidden_for_unsupported_sqlite(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
-            '{"safeMode":false,"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"safeMode": False, "ui": {"language": "en", "themeMode": THEME}}),
+            encoding="utf-8",
         )
         self.assertIs(
             json.loads((self.root / "settings.json").read_text(encoding="utf-8")).get("safeMode"),
@@ -51,14 +57,15 @@ class DropDatabaseJourney:
         menu = self.replay([
             tap(.5, "conn-open-e2e-sqlite"),
             {"t": 3.2, "type": "secondary-click", "key": "tree-db-main"},
-        ], until=4.2, size="700x560", theme="light")
+        ], until=4.2, size="700x560", theme=THEME)
         self.assertFalse(visible(menu, text="Drop Database"),
                          "the SQLite catalog must not expose a missing drop_database command")
 
     def run_postgres_drop_database(self, config):
         pg = DisposableSql("postgresql", config)
         (self.root / "settings.json").write_text(
-            '{"safeMode":false,"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"safeMode": False, "ui": {"language": "en", "themeMode": THEME}}),
+            encoding="utf-8",
         )
         self.assertIs(
             json.loads((self.root / "settings.json").read_text(encoding="utf-8")).get("safeMode"),
@@ -84,13 +91,17 @@ class DropDatabaseJourney:
 
         # Read-only target: the destructive item stays hidden in the real menu.
         self._write_drop_profile(pg, cancelled, read_only=True)
-        read_only = self.replay(self._entry(cancelled), until=5.0, size="700x560", theme="light")
+        read_only = self.replay(self._entry(cancelled), until=5.0, size="700x560", theme=THEME)
         self.assertFalse(visible(read_only, text="Drop Database"))
 
         # Escape must close the shared confirmation without invoking the driver.
         self._write_drop_profile(pg, cancelled)
         menu_steps = self._entry(cancelled)
-        menu = self.replay(menu_steps, until=5.0, size="700x560", theme="light")
+        menu_snap = (
+            self.artifacts / f"drop-database-menu-{THEME}-700x560.png"
+            if self.artifacts else None
+        )
+        menu = self.replay(menu_steps, until=5.0, size="700x560", theme=THEME, snap=menu_snap)
         self.expect_rendered(menu, key=f"tree-db-{cancelled}")
         expected_menu = [
             "Refresh", "New Query", "Query History", "Execute SQL File",
@@ -124,7 +135,7 @@ class DropDatabaseJourney:
                 {"t": 8.7, "type": "paste", "text": "SELECT current_database();"},
                 tap(10.0, "sql-run"),
             ],
-            until=13.0, size="700x560", theme="light",
+            until=13.0, size="700x560", theme=THEME,
         )
         self.expect_rendered(closed_database, text=cancelled, within="result-workspace")
         self.assertTrue(any(
@@ -147,7 +158,13 @@ class DropDatabaseJourney:
         ), "the database context menu must stay inside the narrow viewport")
 
         open_dialog = [*menu_steps, tap(5.15, action_key)]
-        prepared = self.replay(open_dialog, until=6.1, size="700x560", theme="light")
+        dialog_snap = (
+            self.artifacts / f"drop-database-confirm-{THEME}-700x560.png"
+            if self.artifacts else None
+        )
+        prepared = self.replay(
+            open_dialog, until=6.1, size="700x560", theme=THEME, snap=dialog_snap,
+        )
         self.expect_rendered(prepared, key="native-drop-database-confirm")
         self.expect_rendered(prepared, key="native-drop-database-confirm-message-text")
         self.assertIn(cancelled, next(node.get("text", "") for node in prepared["elements"]
@@ -166,7 +183,7 @@ class DropDatabaseJourney:
         self.assertLess(cancel_rect[0], confirm_rect[0])
 
         cancelled_tree = self.replay(
-            [*open_dialog, key(6.8, "Escape")], until=7.4, size="700x560", theme="light",
+            [*open_dialog, key(6.8, "Escape")], until=7.4, size="700x560", theme=THEME,
         )
         self.assertFalse(visible(cancelled_tree, key="native-drop-database-confirm"))
         self.assertTrue(any(node.get("key") == f"tree-db-{cancelled}"
@@ -179,11 +196,11 @@ class DropDatabaseJourney:
         # A connected role without ownership can see the action but cannot drop.
         self._write_drop_profile(pg, denied, user=role, password=role_password)
         denied_steps = self._entry(denied)
-        denied_menu = self.replay(denied_steps, until=5.0, size="700x560", theme="light")
+        denied_menu = self.replay(denied_steps, until=5.0, size="900x900", theme=THEME)
         _, denied_key = self._drop_action(denied_menu)
         failed = self.replay(
             [*denied_steps, tap(5.15, denied_key), tap(7.0, "confirm-dialog-ok")],
-            until=10.5, size="700x560", theme="light",
+            until=10.5, size="900x900", theme=THEME,
         )
         notices = [node for node in failed["elements"]
                    if node.get("key", "").startswith("operation-failed-notice-")
@@ -197,7 +214,7 @@ class DropDatabaseJourney:
         # PostgreSQL fallback, refresh the catalog, and remove the row.
         self._write_drop_profile(pg, dropped)
         success_steps = self._entry(dropped)
-        success_menu = self.replay(success_steps, until=5.0, size="900x900", theme="light")
+        success_menu = self.replay(success_steps, until=5.0, size="900x900", theme=THEME)
         _, success_key = self._drop_action(success_menu)
         succeeded = self.replay(
             [
@@ -210,7 +227,7 @@ class DropDatabaseJourney:
                 {"t": 16.7, "type": "paste", "text": "SELECT current_database();"},
                 tap(19.0, "sql-run"),
             ],
-            until=23.0, size="900x900", theme="light",
+            until=23.0, size="900x900", theme=THEME,
         )
         self.assertEqual(pg.query(f"SELECT COUNT(*) FROM pg_database WHERE datname='{dropped}';"), "0")
         self.assertFalse(visible(succeeded, key=f"tree-db-{dropped}"))

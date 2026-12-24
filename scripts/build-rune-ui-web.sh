@@ -7,6 +7,11 @@ OUTPUT="$ROOT/packages/web/public/rune-ui"
 
 cd "$ROOT"
 
+# Rune's packager sets RUSTFLAGS for path remapping, which overrides Cargo's
+# target rustflags. DataZen's full AppState needs an 8 MiB WASM call stack on
+# the first frame, so pass the linker setting through this build entry too.
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-zstack-size=8388608"
+
 if [[ ! -f "$ROOT/vendor/rune/scripts/web-build.sh" ]]; then
   echo "Rune submodule is missing. Run: git submodule update --init --recursive vendor/rune" >&2
   exit 2

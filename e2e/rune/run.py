@@ -52,6 +52,7 @@ from scenarios import fixture, query_steps, tap, type_text, visible
 from schema_diff import SchemaDiffJourney
 from server_monitor import with_server_monitor_journey
 from settings_history_cleanup import HistoryCleanupJourney
+from settings_appearance import SettingsAppearanceJourney
 from settings_behavior import SettingsBehaviorJourney
 from shell_dialogs import ShellDialogJourneys
 from sql_selection import SqlSelectionJourneys
@@ -131,6 +132,7 @@ class NativeJourneys(
     SqlGoToLineJourney,
     ShellDialogJourneys,
     HistoryCleanupJourney,
+    SettingsAppearanceJourney,
     SettingsBehaviorJourney,
     unittest.TestCase,
 ):
@@ -144,6 +146,7 @@ class NativeJourneys(
         self.artifacts = ARTIFACTS
         self.env = {
             **os.environ,
+            "DATAZEN_DATA_DIR": str(self.root),
             "DATAZEN_NATIVE_KEYRING": "file",
             "DATAZEN_NATIVE_CONNECTIONS": str(self.store),
             "XDG_DATA_HOME": str(self.root / "data"),
@@ -512,7 +515,8 @@ class NativeJourneys(
         import time
 
         config = self.root / "settings.json"
-        first = {"ui": {"language": "en", "themeMode": "light", "tablePageSize": 50},
+        first = {"ui": {"language": "en", "themeMode": os.environ.get("DATAZEN_NATIVE_THEME", "light"),
+                         "tablePageSize": 50},
                  "workflowStepResultOrder": "desc", "otherOwner": {"revision": 1}}
         first_bytes = json.dumps(first).encode()
         config.write_bytes(first_bytes)
@@ -531,7 +535,7 @@ class NativeJourneys(
             {"t": 6.0, "type": "mark", "name": "settings-choice-dispatched"},
         ]), encoding="utf-8")
         command = [str(BINARY), "--script", str(script), "--tree", str(tree_path),
-                   "--size", "1440x900", "--scale", "1", "--realtime", "--at", "6.5"]
+                   "--size", "1440x1300", "--scale", "1", "--realtime", "--at", "6.5"]
         marks = []
         pending = b""
         deadline = time.monotonic() + 30
@@ -580,7 +584,8 @@ class NativeJourneys(
 
         self.assertEqual(marks, [b"settings-picker-open", b"settings-choice-dispatched"])
         self.assertEqual(json.loads(config.read_bytes()), expected)
-        for tree in [json.loads(tree_path.read_bytes()), self.replay(routes, until=2.5)]:
+        for tree in [json.loads(tree_path.read_bytes()),
+                     self.replay(routes, until=2.5, size="1440x1300")]:
             self.expect_rendered(tree, text="Step ascending (first step first)", within=trigger)
             self.expect_rendered(tree, text="100 rows", within="settings-page-size-preset-trigger")
             self.assertFalse(visible(tree, key=popup))

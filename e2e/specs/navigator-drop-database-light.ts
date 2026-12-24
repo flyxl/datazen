@@ -51,6 +51,7 @@ const READ_ONLY_NAME = 'E2E R20 Drop Database Read Only';
 const DENIED_ID = 'e2e_r20_drop_database_denied';
 const DENIED_NAME = 'E2E R20 Drop Database Permission Denied';
 const PREFIX = `rune_r20_${process.env.DATAZEN_R20_DROP_SUFFIX || Date.now().toString(36)}`;
+const THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 const CANCEL_DB = `${PREFIX}_cancel`;
 const DENIED_DB = `${PREFIX}_denied`;
 const SUCCESS_DB = `${PREFIX}_success`;
@@ -190,8 +191,11 @@ async function openDropMenu(database: string): Promise<MenuGeometry> {
   if (artifactDir) {
     fs.mkdirSync(artifactDir, { recursive: true });
     fs.writeFileSync(
-      path.join(artifactDir, 'react-drop-database-menu-light-700x560.json'),
+      path.join(artifactDir, `react-drop-database-menu-${THEME_MODE}-700x560.json`),
       `${JSON.stringify(geometry, null, 2)}\n`,
+    );
+    await browser.saveScreenshot(
+      path.join(artifactDir, `react-drop-database-menu-${THEME_MODE}-700x560.png`),
     );
   }
   return geometry;
@@ -203,6 +207,14 @@ async function clickDropAndCapture(database: string, stage: string): Promise<Dia
   const dialog = await $('[role="dialog"]');
   await dialog.waitForDisplayed({ timeout: 8000 });
   await $('[data-testid="confirm-dialog-ok"]').waitForDisplayed({ timeout: 5000 });
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const active = document.activeElement;
+        return document.querySelector('[role="dialog"]')?.contains(active) ?? false;
+      }),
+    { timeout: 5000, timeoutMsg: 'Drop Database dialog did not receive keyboard focus' },
+  );
   const layout = await browser.execute((): DialogGeometry => {
     const rect = (element: Element | null) => {
       if (!element) return null;
@@ -259,10 +271,10 @@ async function clickDropAndCapture(database: string, stage: string): Promise<Dia
   if (artifactDir && stage === 'cancel') {
     fs.mkdirSync(artifactDir, { recursive: true });
     await browser.saveScreenshot(
-      path.join(artifactDir, 'react-drop-database-confirm-light-700x560.png'),
+      path.join(artifactDir, `react-drop-database-confirm-${THEME_MODE}-700x560.png`),
     );
     fs.writeFileSync(
-      path.join(artifactDir, 'react-drop-database-confirm-light-700x560.json'),
+      path.join(artifactDir, `react-drop-database-confirm-${THEME_MODE}-700x560.json`),
       `${JSON.stringify({ menu, dialog: layout }, null, 2)}\n`,
     );
   }
@@ -298,7 +310,7 @@ async function clickReadOnlyDatabase(database: string): Promise<void> {
   });
 }
 
-describe('PostgreSQL Drop Database Light parity', () => {
+describe(`PostgreSQL Drop Database ${THEME_MODE} parity`, () => {
   before(async () => {
     mainWindow = await browser.getWindowHandle();
     await closeExtraWindows(mainWindow);
@@ -313,7 +325,7 @@ describe('PostgreSQL Drop Database Light parity', () => {
         ...settings,
         language: 'en',
         safeMode: false,
-        theme: { ...theme, mode: 'light', packId: null },
+        theme: { ...theme, mode: THEME_MODE, packId: null },
       },
     });
 

@@ -230,6 +230,7 @@ const pack = {
   'common.deleteIndex': '删除索引',
   'common.queriesPerSec': '每秒查询数',
   'common.dataSyncTitle': '数据同步 - DataZen',
+  'common.runeWebPopupBlocked': '浏览器拦截了新标签页。请允许此站点弹出窗口后重试。',
   'common.unsupportedPair': '不支持该组合',
   'common.experimentalPair': '实验性',
   'common.experimentalPairHint': '此数据库配对尚未通过真实迁移测试',

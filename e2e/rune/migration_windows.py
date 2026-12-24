@@ -1,9 +1,14 @@
 """Offscreen lifecycle journeys for production Native migration windows."""
 from contextlib import closing
 import json
+import os
 import sqlite3
 
 from scenarios import desktop_backdrop, fixture, open_tool_steps, tap, visible
+
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME not in {"light", "dark"}:
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
 
 
 class MigrationWindowJourneys:
@@ -33,7 +38,7 @@ class MigrationWindowJourneys:
         })
         self.store.write_text(json.dumps(profiles), encoding="utf-8")
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
         )
         source_before, target_before = self.db.read_bytes(), target.read_bytes()
         backdrop = desktop_backdrop(self.root)
@@ -47,7 +52,7 @@ class MigrationWindowJourneys:
             tap(7.0, "data-transfer-next"),
         ]
         data = self.replay(
-            endpoints, until=7.9, desktop=backdrop, window=child, theme="light",
+            endpoints, until=7.9, desktop=backdrop, window=child, theme=THEME,
         )
         self.assertTrue(
             any(window["key"] == child and window["visible"] for window in data["windows"]),
@@ -62,7 +67,7 @@ class MigrationWindowJourneys:
 
         structure = self.replay(
             [*endpoints, tap(8.4, "data-transfer-mode-structure")],
-            until=9.2, desktop=backdrop, window=child, theme="light",
+            until=9.2, desktop=backdrop, window=child, theme=THEME,
         )
         self.expect_rendered(structure, key="data-transfer-use-target-default-collation")
         self.assertFalse(visible(structure, key="data-transfer-destructive-confirm"))
@@ -77,7 +82,7 @@ class MigrationWindowJourneys:
             until=10.3,
             desktop=backdrop,
             window=child,
-            theme="light",
+            theme=THEME,
         )
         self.expect_rendered(destructive, key="data-transfer-use-target-default-collation")
         self.expect_rendered(destructive, key="data-transfer-destructive-confirm")
@@ -107,7 +112,7 @@ class MigrationWindowJourneys:
         ]
         self.store.write_text(json.dumps(profiles), encoding="utf-8")
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
         )
         source_before = self.db.read_bytes()
         backdrop = desktop_backdrop(self.root)
@@ -130,7 +135,7 @@ class MigrationWindowJourneys:
             desktop=backdrop,
             window=child,
             checkpoints=(7.8, 9.8, 12.2, 15.0, 19.2),
-            theme="light",
+            theme=THEME,
         )
         stage_names = ("setup", "objects", "mapping", "preview", "result")
         snapshots = [

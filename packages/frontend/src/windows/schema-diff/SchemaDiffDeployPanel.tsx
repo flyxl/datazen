@@ -11,6 +11,7 @@ import { CopyableError } from '../../components/ui/CopyableError';
 import { ErrorBanner } from '../../components/ui/ErrorBanner';
 import { Input } from '../../components/ui/Input';
 import { canRunDeploy } from '../../lib/schemaDiffConfirm';
+import { SCHEMA_DIFF_CHECKBOX_DARK_CLASS } from './schemaDiffCheckboxStyle';
 
 export function SchemaDiffDeployPanel({
   plan,
@@ -82,6 +83,7 @@ export function SchemaDiffDeployPanel({
           checked={transactionRequired || (useTransaction && txSupported)}
           disabled={!txSupported || transactionRequired}
           onChange={(e) => onUseTransactionChange(e.target.checked)}
+          className={SCHEMA_DIFF_CHECKBOX_DARK_CLASS}
           data-testid="schema-diff-use-transaction"
         />
         {t('schemaDiff.useTransaction')}
@@ -97,6 +99,7 @@ export function SchemaDiffDeployPanel({
         <Checkbox
           checked={requireRollback}
           onChange={(e) => onRequireRollbackChange(e.target.checked)}
+          className={SCHEMA_DIFF_CHECKBOX_DARK_CLASS}
           data-testid="schema-diff-require-rollback"
         />
         {t('schemaDiff.requireRollback')}

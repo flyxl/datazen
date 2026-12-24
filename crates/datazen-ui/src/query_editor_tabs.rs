@@ -92,6 +92,7 @@ pub(crate) struct QueryEditorTabs {
     results: HashMap<u32, RetainedResults>,
     running_result: Option<ResultDelivery>,
     scroll_mount: Option<u32>,
+    scroll_restore_pending: Option<u32>,
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
     pub(crate) context_point: Option<rune::PointerPress>,
@@ -398,6 +399,7 @@ impl AppState {
         self.sql.goto_lease = None;
         self.sql.blur();
         self.query_editor_tabs.scroll_mount = None;
+        self.query_editor_tabs.scroll_restore_pending = None;
         if self.query_editor_tabs.active.is_some()
             && self.query_editor_tabs.pending_scroll.is_none()
         {
@@ -457,27 +459,43 @@ impl AppState {
         } else {
             None
         };
-        if mounted == self.query_editor_tabs.scroll_mount {
+        if mounted == self.query_editor_tabs.scroll_mount
+            && self.query_editor_tabs.scroll_restore_pending.is_none()
+        {
             return false;
         }
-        self.query_editor_tabs.scroll_mount = mounted;
-        if let Some(viewport) = self.query_editor_viewport().filter(|_| mounted.is_some()) {
-            // Defer the actual move until Rune commits the selected viewport.
-            // Target a unique child: a queued click may switch tabs again after
-            // poll but before commit; then a stale request must match nothing.
-            let offset = self
-                .query_editor_tabs
-                .pending_scroll
-                .take()
-                .unwrap_or_else(|| self.query_editor_tabs.scroll.get());
-            self.query_editor_tabs.scroll.set(offset);
-            if self.native_editor_soft_wrap_policy() != Some(true) {
-                tx.scroll_to_x(viewport.horizontal_scroll_key(), offset[0]);
-            }
-            tx.scroll_to_y(viewport.anchor, offset[1]);
-            return true;
+        let Some(id) = mounted else {
+            self.query_editor_tabs.scroll_mount = None;
+            self.query_editor_tabs.scroll_restore_pending = None;
+            return false;
+        };
+        if self.query_editor_tabs.scroll_restore_pending != Some(id) {
+            // app_poll runs before the new view commits. Wait one frame so a
+            // return from Settings or a query-tab switch can target the newly
+            // mounted CodeEditor instead of the previous route's tree.
+            self.query_editor_tabs.scroll_restore_pending = Some(id);
+            tx.wake_after(std::time::Duration::from_millis(16));
+            return false;
         }
-        false
+        let Some(viewport) = self.query_editor_viewport() else {
+            self.query_editor_tabs.scroll_restore_pending = None;
+            self.query_editor_tabs.scroll_mount = None;
+            return false;
+        };
+        self.query_editor_tabs.scroll_restore_pending = None;
+        self.query_editor_tabs.scroll_mount = Some(id);
+        let offset = self
+            .query_editor_tabs
+            .pending_scroll
+            .take()
+            .unwrap_or_else(|| self.query_editor_tabs.scroll.get());
+        self.query_editor_tabs.scroll.set(offset);
+        if self.native_editor_soft_wrap_policy() != Some(true) {
+            let caret = self.sql.main_head();
+            crate::sql_editor::reveal_query_byte(self, tx, caret, false);
+        }
+        tx.scroll_to_y(viewport.anchor, offset[1]);
+        true
     }
 
     fn query_editor_current_connection(&self) -> Option<String> {
@@ -568,6 +586,11 @@ impl AppState {
 mod tests {
     use super::*;
 
+    fn restore_after_mount(state: &mut AppState) {
+        assert!(!state.restore_query_editor_scroll(&mut Tx::default()));
+        assert!(state.restore_query_editor_scroll(&mut Tx::default()));
+    }
+
     #[test]
     fn find_dock_owner_never_targets_a_new_draft_even_with_the_same_tab_id() {
         let mut state = AppState::default();
@@ -594,12 +617,12 @@ mod tests {
     fn first_layout_report_cannot_clobber_a_pending_offset_even_on_rapid_switch() {
         let mut s = AppState::default();
         let a = s.open_query_tab("A").unwrap();
-        assert!(s.restore_query_editor_scroll(&mut Tx::default()));
+        restore_after_mount(&mut s);
         let a_frame = s.query_editor_viewport().unwrap();
         a_frame.offset.set([83.0, 414.0]);
 
         let b = s.open_query_tab("B").unwrap();
-        assert!(s.restore_query_editor_scroll(&mut Tx::default()));
+        restore_after_mount(&mut s);
         let b_frame = s.query_editor_viewport().unwrap();
         b_frame.offset.set([19.0, 212.0]);
         assert_ne!(
@@ -614,12 +637,12 @@ mod tests {
         assert_eq!(a_again.anchor, a_frame.anchor);
         a_again.offset.set([0.0, 0.0]);
         assert!(s.select_tab(b));
-        assert!(s.restore_query_editor_scroll(&mut Tx::default()));
+        restore_after_mount(&mut s);
         assert_eq!(b_frame.offset.get(), [19.0, 212.0]);
 
         assert!(s.select_tab(a));
         s.query_editor_viewport().unwrap().offset.set([0.0, 0.0]);
-        assert!(s.restore_query_editor_scroll(&mut Tx::default()));
+        restore_after_mount(&mut s);
         assert_eq!(a_frame.offset.get(), [83.0, 414.0]);
     }
 }

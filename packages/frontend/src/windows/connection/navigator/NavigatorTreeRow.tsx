@@ -270,6 +270,7 @@ export function NavigatorTreeRow({
           )}
           <div
             data-conn-item
+            data-conn-id={row.conn.id}
             data-conn-name={row.conn.name}
             data-conn-group={row.sectionGroup}
             {...itemProps}
@@ -332,6 +333,7 @@ export function NavigatorTreeRow({
           type="button"
           data-testid="schema-tree-node"
           data-tree-node="db"
+          data-conn-id={row.connectionId}
           data-db-name={row.dbName}
           {...itemProps}
           className="flex w-full items-center gap-1.5 py-1 pr-2 text-left text-[13px] hover:bg-surface-raised text-fg-secondary"

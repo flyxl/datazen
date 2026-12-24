@@ -127,14 +127,14 @@ class SoftWrapJourney(QueryCodeEditorJourney):
 
         self.prefs.write_text(json.dumps(off))
         cycle = [
-            *initial, end, *open_soft_wrap_settings(6.0),
-            tap(7.8, SWITCH), tap(8.7, "settings-back"),
-            *open_soft_wrap_settings(9.4),
-            tap(11.2, SWITCH), tap(12.1, "settings-back"),
+            *initial, end, *open_soft_wrap_settings(7.0),
+            tap(8.8, SWITCH), tap(9.7, "settings-back"),
+            *open_soft_wrap_settings(10.4),
+            tap(12.2, SWITCH), tap(13.1, "settings-back"),
         ]
         cycled = self.replay(
             cycle,
-            until=13.2,
+            until=14.2,
             size=VIEWPORT,
             snap=self.artifacts / "wrap-horizontal-after-off.png" if self.artifacts else None,
         )

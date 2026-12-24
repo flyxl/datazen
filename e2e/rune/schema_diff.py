@@ -1,9 +1,14 @@
 """Native schema comparison and reviewed deployment against disposable SQLite files."""
 from contextlib import closing
 import json
+import os
 import sqlite3
 
 from scenarios import desktop_backdrop, tap, visible, open_tool_steps
+
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME not in {"light", "dark"}:
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
 
 
 class SchemaDiffJourney:
@@ -29,7 +34,8 @@ class SchemaDiffJourney:
         ]}), encoding="utf-8")
         self.store.chmod(0o600)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"},"safeMode":false}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}, "safeMode": False},
+                       separators=(",", ":")), encoding="utf-8",
         )
         plan = [
             *open_tool_steps(.5, 1.2, "schema-diff"),
@@ -117,7 +123,8 @@ class SchemaDiffJourney:
         ]}), encoding="utf-8")
         self.store.chmod(0o600)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"},"safeMode":false}',
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}, "safeMode": False},
+                       separators=(",", ":")),
             encoding="utf-8",
         )
         plan = [
@@ -204,7 +211,8 @@ class SchemaDiffJourney:
         ]}), encoding="utf-8")
         self.store.chmod(0o600)
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"},"safeMode":false}',
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}, "safeMode": False},
+                       separators=(",", ":")),
             encoding="utf-8",
         )
         actions = [
@@ -218,7 +226,7 @@ class SchemaDiffJourney:
             desktop=desktop_backdrop(self.root),
             window="schema-diff-singleton",
             size="900x640",
-            theme="light",
+            theme=THEME,
         )
         screenshot = (self.artifacts / "schema-diff-selection-error-native.png"
                       if self.artifacts else None)

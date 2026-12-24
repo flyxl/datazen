@@ -87,10 +87,11 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             .child(apply.build(k).key("mcp-http-apply-port"))
             .child(
                 text(t("mcp.http.portHint"))
+                    .key("mcp-http-port-hint")
                     .font(TEXT_XS)
                     .color(k.c.text_muted)
                     .grow(1.0)
-                    .min_w(0.0)
+                    .min_w(280.0)
                     .wrap(),
             );
         block = block.child(port_row);

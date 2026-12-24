@@ -31,7 +31,8 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Tx};
+use datazen_ui_api::{ActionNote, SUPPORTED_CLASS};
+use rune::{col, icon, row, text, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -147,7 +148,7 @@ pub struct EndpointsBarVm {
     pub show_swap: Option<bool>,
     pub show_compare: Option<bool>,
     pub compare_label: String,
-    pub action_note: Option<String>,
+    pub action_note: Option<ActionNote>,
     pub footer_note: Option<String>,
     pub open: Option<SelectSlot>,
     pub source_label_key: Option<String>,
@@ -501,10 +502,15 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                 .min_w(0.0)
                 .child(source)
                 .children(target);
+            let note_gap = if self.vm.action_note.is_some() && self.vm.footer_note.is_none() {
+                8.0
+            } else {
+                24.0
+            };
             let mut card = col()
                 .key(prefix.clone())
                 .min_w(0.0)
-                .gap(24.0)
+                .gap(note_gap)
                 .radius(12.0)
                 .border(1.0, k.c.border_base)
                 .border_layout()
@@ -512,12 +518,7 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                 .px(24.0)
                 .py(24.0)
                 .child(grid);
-            if let Some(note) = self
-                .vm
-                .footer_note
-                .as_deref()
-                .or(self.vm.action_note.as_deref())
-            {
+            if let Some(note) = self.vm.footer_note.as_deref() {
                 card = card.child(
                     text(note.to_owned())
                         .key(format!("{prefix}-footer-note"))
@@ -525,6 +526,8 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                         .color(k.c.text_muted)
                         .wrap(),
                 );
+            } else if let Some(note) = self.vm.action_note.as_ref() {
+                card = card.child(build_action_note(note, dark));
             }
             card
         } else {
@@ -549,14 +552,8 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                     .min_w(0.0)
                     .items_end()
                     .gap(4.0);
-                if let Some(note) = self.vm.action_note.as_deref() {
-                    compare_col = compare_col.child(
-                        text(note.to_owned())
-                            .key(format!("{prefix}-action-note"))
-                            .font(k.ty.text_small)
-                            .color(k.c.text_muted)
-                            .wrap(),
-                    );
+                if let Some(note) = self.vm.action_note.as_ref() {
+                    compare_col = compare_col.child(build_action_note(note, dark));
                 }
                 compare_col = compare_col.child(build_compare_button(k, &self.vm, &self.cb, dark));
                 bar = bar.child(compare_col);
@@ -566,6 +563,21 @@ impl<S: 'static> MigrationEndpointsBar<S> {
 
         (root, layer)
     }
+}
+
+fn build_action_note(note: &ActionNote, dark: bool) -> El {
+    let palette = crate::ui::theme::colors(dark);
+    let color = if note.class == SUPPORTED_CLASS {
+        palette.fg_muted
+    } else {
+        palette.warning
+    };
+    text(note.text.to_uppercase())
+        .key(note.test_id.clone())
+        .w_fit()
+        .font(TextStyle::new(10.0, 500.0).tracking(0.25).lh(12.0))
+        .color(color)
+        .wrap()
 }
 
 /// React's `emptyConn` prepended to each connection option list.

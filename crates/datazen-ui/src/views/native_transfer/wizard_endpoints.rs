@@ -1,4 +1,5 @@
 use datazen_ui_api::native_transfer::TransferSide;
+use datazen_ui_api::{resolve_action_note, ActivePairing, SyncPairingPath, TranslateFn};
 use rune::{col, text, El, TextStyle};
 
 use crate::{
@@ -55,6 +56,31 @@ pub(super) fn view(
                 .desktop
                 .supports_native_data_sync_pair(&source.engine, engine)
         })
+    };
+    let action_note = if is_sync {
+        transfer
+            .source
+            .active
+            .as_ref()
+            .zip(transfer.target.active.as_ref())
+            .and_then(|(source, target)| {
+                let source = profiles
+                    .iter()
+                    .find(|profile| profile.id == source.connection_id)?;
+                let target = profiles
+                    .iter()
+                    .find(|profile| profile.id == target.connection_id)?;
+                let pairing = ActivePairing {
+                    supported: state
+                        .desktop
+                        .supports_native_data_sync_pair(&source.engine, &target.engine),
+                    path: SyncPairingPath::Direct,
+                };
+                let translate: &TranslateFn<'_> = &|key, _args| t(key).to_owned();
+                resolve_action_note(Some(&pairing), false, translate)
+            })
+    } else {
+        None
     };
     let target_options: Vec<_> = profiles
         .iter()
@@ -114,6 +140,7 @@ pub(super) fn view(
         open: transfer.endpoint_picker,
         include_empty_connection_option: is_transfer,
         hide_database_until_connected: is_transfer,
+        action_note,
         ..Default::default()
     })
     .stack_grid(width < 768.0)

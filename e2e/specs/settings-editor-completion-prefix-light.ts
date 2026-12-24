@@ -27,6 +27,7 @@ type StoredSettings = Record<string, unknown> & {
   editorCompletionIncludeTablePrefix?: boolean;
   theme?: unknown;
 };
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 const Sqlite = createRequire(import.meta.url)('better-sqlite3') as new (file: string) => SqliteFile;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'datazen-editor-prefix-light-'));
@@ -65,7 +66,7 @@ async function completeCustomerColumn(): Promise<string> {
   });
 }
 
-describe('Settings → Editor completion table prefix (Light)', () => {
+describe(`Settings → Editor completion table prefix (${themeMode})`, () => {
   let mainWindow: string;
   let originalSettings: StoredSettings | undefined;
 
@@ -81,7 +82,7 @@ describe('Settings → Editor completion table prefix (Light)', () => {
         ...originalSettings,
         language: 'zh-CN',
         editorCompletionIncludeTablePrefix: true,
-        theme: { ...theme, mode: 'light', packId: null },
+        theme: { ...theme, mode: themeMode, packId: null },
       },
     });
 

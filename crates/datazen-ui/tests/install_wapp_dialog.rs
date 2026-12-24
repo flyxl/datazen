@@ -205,91 +205,94 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
 #[test]
 fn select_and_review_dialogs_stay_centered_with_ordered_actions_in_narrow_windows() {
     for size in [(960.0, 640.0), (760.0, 640.0)] {
-        let (width, height) = size;
-        let mut state = AppState::default();
-        state.open_install_wapp_dialog();
-        let mut rt = dialog_runtime(state, size, false);
-        let panel = element(&rt, "install-wapp-dialog");
-        let center = panel.rect[0] + panel.rect[2] / 2.0;
-        assert!(
-            panel.rect[0] >= -0.5 && panel.rect[0] + panel.rect[2] <= width + 0.5,
-            "select panel stays inside {width}x{height}: {:?}",
-            panel.rect
-        );
-        assert!(panel.rect[1] >= -0.5 && panel.rect[1] + panel.rect[3] <= height + 0.5);
-        assert!(
-            (center - width / 2.0).abs() < 0.5,
-            "panel center: {:?}",
-            panel.rect
-        );
-        assert!(panel.rect[2] <= 576.5, "React max-w-xl: {:?}", panel.rect);
-
-        let zip = element(&rt, "extension-install-browse-zip");
-        let folder = element(&rt, "extension-install-browse-folder");
-        let cancel = element(&rt, "extension-install-cancel");
-        assert!(
-            zip.rect[0] < folder.rect[0],
-            "ZIP precedes folder: {:?} {:?}",
-            zip.rect,
-            folder.rect
-        );
-        assert!(
-            (zip.rect[1] - folder.rect[1]).abs() < 0.5,
-            "browse buttons share a row"
-        );
-        assert!(
-            cancel.rect[1] > zip.rect[1],
-            "Cancel is below the browse actions"
-        );
-        for action in [&zip, &folder, &cancel] {
+        for dark in [false, true] {
+            let (width, height) = size;
+            let mut state = AppState::default();
+            state.open_install_wapp_dialog();
+            let mut rt = dialog_runtime(state, size, dark);
+            let panel = element(&rt, "install-wapp-dialog");
+            let center = panel.rect[0] + panel.rect[2] / 2.0;
             assert!(
-                action.rect[0] >= panel.rect[0] - 0.5
-                    && action.rect[0] + action.rect[2] <= panel.rect[0] + panel.rect[2] + 0.5,
-                "action remains inside the select panel: {:?} / {:?}",
-                action.rect,
+                panel.rect[0] >= -0.5 && panel.rect[0] + panel.rect[2] <= width + 0.5,
+                "select panel stays inside {width}x{height}: {:?}",
                 panel.rect
             );
-        }
-        println!(
-            "WAPP_LAYOUT task=R74 phase=select theme=light fixture=datazen.sample@1.0.0 viewport={width}x{height} panel={:?} zip={:?} folder={:?} cancel={:?}",
-            panel.rect, zip.rect, folder.rect, cancel.rect
-        );
-
-        reviewed_sample(&mut rt);
-        let panel = element(&rt, "install-wapp-dialog");
-        let back = element(&rt, "extension-install-back");
-        let confirm = element(&rt, "extension-install-confirm");
-        assert!(panel.rect[0] >= -0.5 && panel.rect[0] + panel.rect[2] <= width + 0.5);
-        assert!(panel.rect[1] >= -0.5 && panel.rect[1] + panel.rect[3] <= height + 0.5);
-        assert!(((panel.rect[0] + panel.rect[2] / 2.0) - width / 2.0).abs() < 0.5);
-        assert!(
-            back.rect[0] < confirm.rect[0],
-            "Back precedes Confirm: {:?} {:?}",
-            back.rect,
-            confirm.rect
-        );
-        assert!(
-            (back.rect[1] - confirm.rect[1]).abs() < 0.5,
-            "review actions share a row"
-        );
-        for action in [&back, &confirm] {
+            assert!(panel.rect[1] >= -0.5 && panel.rect[1] + panel.rect[3] <= height + 0.5);
             assert!(
-                action.rect[0] >= panel.rect[0] - 0.5
-                    && action.rect[0] + action.rect[2] <= panel.rect[0] + panel.rect[2] + 0.5,
-                "action remains inside the review panel: {:?} / {:?}",
-                action.rect,
+                (center - width / 2.0).abs() < 0.5,
+                "panel center: {:?}",
                 panel.rect
             );
+            assert!(panel.rect[2] <= 576.5, "React max-w-xl: {:?}", panel.rect);
+
+            let zip = element(&rt, "extension-install-browse-zip");
+            let folder = element(&rt, "extension-install-browse-folder");
+            let cancel = element(&rt, "extension-install-cancel");
+            assert!(
+                zip.rect[0] < folder.rect[0],
+                "ZIP precedes folder: {:?} {:?}",
+                zip.rect,
+                folder.rect
+            );
+            assert!(
+                (zip.rect[1] - folder.rect[1]).abs() < 0.5,
+                "browse buttons share a row"
+            );
+            assert!(
+                cancel.rect[1] > zip.rect[1],
+                "Cancel is below the browse actions"
+            );
+            for action in [&zip, &folder, &cancel] {
+                assert!(
+                    action.rect[0] >= panel.rect[0] - 0.5
+                        && action.rect[0] + action.rect[2] <= panel.rect[0] + panel.rect[2] + 0.5,
+                    "action remains inside the select panel: {:?} / {:?}",
+                    action.rect,
+                    panel.rect
+                );
+            }
+            let theme = if dark { "dark" } else { "light" };
+            println!(
+                "WAPP_LAYOUT task=R74 phase=select theme={theme} fixture=datazen.sample@1.0.0 viewport={width}x{height} panel={:?} zip={:?} folder={:?} cancel={:?}",
+                panel.rect, zip.rect, folder.rect, cancel.rect
+            );
+
+            reviewed_sample(&mut rt);
+            let panel = element(&rt, "install-wapp-dialog");
+            let back = element(&rt, "extension-install-back");
+            let confirm = element(&rt, "extension-install-confirm");
+            assert!(panel.rect[0] >= -0.5 && panel.rect[0] + panel.rect[2] <= width + 0.5);
+            assert!(panel.rect[1] >= -0.5 && panel.rect[1] + panel.rect[3] <= height + 0.5);
+            assert!(((panel.rect[0] + panel.rect[2] / 2.0) - width / 2.0).abs() < 0.5);
+            assert!(
+                back.rect[0] < confirm.rect[0],
+                "Back precedes Confirm: {:?} {:?}",
+                back.rect,
+                confirm.rect
+            );
+            assert!(
+                (back.rect[1] - confirm.rect[1]).abs() < 0.5,
+                "review actions share a row"
+            );
+            for action in [&back, &confirm] {
+                assert!(
+                    action.rect[0] >= panel.rect[0] - 0.5
+                        && action.rect[0] + action.rect[2] <= panel.rect[0] + panel.rect[2] + 0.5,
+                    "action remains inside the review panel: {:?} / {:?}",
+                    action.rect,
+                    panel.rect
+                );
+            }
+            assert_eq!(
+                element(&rt, "extension-install-name").text.as_deref(),
+                Some("Sample Hello"),
+                "review uses the sample-wapp fixture"
+            );
+            println!(
+                "WAPP_LAYOUT task=R74 phase=review theme={theme} fixture=datazen.sample@1.0.0 viewport={width}x{height} panel={:?} back={:?} confirm={:?}",
+                panel.rect, back.rect, confirm.rect
+            );
         }
-        assert_eq!(
-            element(&rt, "extension-install-name").text.as_deref(),
-            Some("Sample Hello"),
-            "review uses the sample-wapp fixture"
-        );
-        println!(
-            "WAPP_LAYOUT task=R74 phase=review theme=light fixture=datazen.sample@1.0.0 viewport={width}x{height} panel={:?} back={:?} confirm={:?}",
-            panel.rect, back.rect, confirm.rect
-        );
     }
 }
 

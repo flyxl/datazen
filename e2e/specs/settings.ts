@@ -8,6 +8,8 @@ import {
 } from '../helpers.js';
 import { t } from '../i18n.js';
 
+const themeMode: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'light' ? 'light' : 'dark';
+
 const MCP_TEST_SERVER_PROGRAM = String.raw`import json, sys
 for line in sys.stdin:
     try:
@@ -465,9 +467,10 @@ describe('Settings (SS-001~SS-006)', () => {
   });
 
   it('SS-MCP-CLIENT-001: MCP Client 保存并管理真实 stdio 服务', async () => {
+    const mcpClientSnapshotDir = process.env.E2E_MCP_CLIENT_SNAPSHOT_DIR;
     await invokeBackend('save_host_settings', {
       settings: {
-        theme: { mode: 'light', packId: null },
+        theme: { mode: themeMode, packId: null },
         language: 'zh-CN',
         limitSelectResults: true,
         queryResultLimit: 5000,
@@ -489,6 +492,7 @@ describe('Settings (SS-001~SS-006)', () => {
     await mcpClientNav.waitForDisplayed({ timeout: 8000 });
     await mcpClientNav.click();
     await browser.pause(400);
+    expect(await mcpClientNav.getAttribute('class')).toContain('text-accent');
 
     await $('[data-testid="mcp-saved-configs"]').waitForDisplayed({ timeout: 5000 });
 
@@ -499,6 +503,13 @@ describe('Settings (SS-001~SS-006)', () => {
 
     const idInput = await $('[data-testid="mcp-server-id"]');
     await idInput.waitForDisplayed({ timeout: 5000 });
+    if (mcpClientSnapshotDir) {
+      await browser.pause(250);
+      await $('[data-testid="settings-content"]').moveTo();
+      await browser.saveScreenshot(
+        `${mcpClientSnapshotDir}/react-mcp-client-${themeMode}-form-960x900.png`,
+      );
+    }
     await idInput.setValue('e2e-mcp-test');
     const nameInput = await $('[data-testid="mcp-server-name"]');
     await nameInput.setValue('E2E MCP');
@@ -545,6 +556,21 @@ describe('Settings (SS-001~SS-006)', () => {
       timeoutMsg: 'connected stdio server did not publish its fixture tool',
     });
     expect(await $('body').getText()).toContain('mcp/e2e-mcp-test/fixture_echo');
+    const activeMcpNavClass = await $('[data-testid="settings-nav-mcpClient"]').getAttribute(
+      'class',
+    );
+    const inactiveGeneralNavClass = await $('[data-testid="settings-nav-general"]').getAttribute(
+      'class',
+    );
+    expect(activeMcpNavClass).toContain('font-medium');
+    expect(inactiveGeneralNavClass).not.toContain('font-medium');
+    if (mcpClientSnapshotDir) {
+      await browser.pause(250);
+      await $('[data-testid="settings-content"]').moveTo();
+      await browser.saveScreenshot(
+        `${mcpClientSnapshotDir}/react-mcp-client-${themeMode}-connected-960x900.png`,
+      );
+    }
 
     const disconnectBtn = await $(`button=${t('mcpClient.disconnect')}`);
     await disconnectBtn.click();
@@ -552,6 +578,23 @@ describe('Settings (SS-001~SS-006)', () => {
       async () => (await $('body').getText()).includes(t('mcpClient.noServers')),
       { timeout: 10000, timeoutMsg: 'disconnect did not clear the MCP runtime list' },
     );
+
+    const editBtn = await $(`button=${t('mcpClient.edit')}`);
+    await editBtn.click();
+    const editedCommand = await $('[data-testid="mcp-server-command-input"]');
+    await editedCommand.setValue('/datazen/e2e/missing-mcp-server');
+    await $('[data-testid="mcp-save"]').click();
+    await browser.waitUntil(async () => (await $('body').getText()).includes('e2e-mcp-test'), {
+      timeout: 5000,
+      timeoutMsg: 'edited MCP config was not saved',
+    });
+    const failedConnectBtn = await $(`button=${t('mcpClient.connect')}`);
+    await failedConnectBtn.click();
+    await browser.waitUntil(
+      async () => (await $('body').getText()).includes(t('mcpClient.connectFailed')),
+      { timeout: 10000, timeoutMsg: 'invalid MCP command did not show a connection error' },
+    );
+    await expect(await $(`button=${t('mcpClient.reconnect')}`)).toBeDisplayed();
 
     const enabledSwitch = await $('button[role="switch"]');
     await enabledSwitch.click();
@@ -563,6 +606,7 @@ describe('Settings (SS-001~SS-006)', () => {
       },
     );
     await expect(await $(`button=${t('mcpClient.connect')}`)).not.toBeDisplayed();
+    await expect(await $(`button=${t('mcpClient.reconnect')}`)).not.toBeDisplayed();
   });
 
   // ── Persistence: language / font-size / confirm-delete (from settings-persistence.ts) ──

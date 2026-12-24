@@ -27,6 +27,7 @@ import {
 
 const TEST_TABLE = '_e2e_value_presentation_ts';
 const BIGINT_TABLE = '_e2e_value_presentation_bigint';
+const E2E_THEME_MODE: 'light' | 'dark' = process.env.E2E_THEME_MODE === 'dark' ? 'dark' : 'light';
 
 async function invokeBackend<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const result = await browser.executeAsync(
@@ -217,6 +218,10 @@ describe('时间显示 / Value presentation (VP-001~VP-007)', () => {
   before(async () => {
     mainWindow = await browser.getWindowHandle();
     const settings = await invokeBackend<Record<string, unknown>>('get_host_settings');
+    const theme = settings.theme;
+    const persistedTheme =
+      theme && typeof theme === 'object' ? (theme as { mode?: unknown }).mode : undefined;
+    expect(persistedTheme).toBe(E2E_THEME_MODE);
     originalValuePresentation = settings.valuePresentation;
   });
 

@@ -12,9 +12,11 @@ use datazen::{
     shared::id::*,
 };
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
+    io::{self, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, LazyLock, Mutex,
@@ -23,6 +25,8 @@ use std::{
 };
 
 const INSTANCE_TTL: Duration = Duration::from_secs(3600);
+const MAX_RECEIPT_BYTES: usize = 2 * 1024 * 1024;
+const RECEIPT_METADATA_RESERVE: usize = 4 * 1024;
 struct Instance {
     wapp: String,
     adapter: Arc<PlatformAdapter>,
@@ -56,6 +60,57 @@ fn session_approval_message(
     format!(
         "{wapp} requests a dedicated session on {connection} / {database} / schema {schema}. It can run SQL and retain session state until closed or expired. Allow this session?"
     )
+}
+#[derive(Debug, PartialEq, Eq)]
+enum SessionDatabaseKind {
+    PostgreSql,
+    MySql,
+}
+fn session_database_kind(database_type: &str) -> Option<SessionDatabaseKind> {
+    match database_type {
+        // `postgresql` is the registered driver ID and the value persisted by
+        // current connection profiles. Keep `postgres` for older profiles.
+        "postgresql" | "postgres" => Some(SessionDatabaseKind::PostgreSql),
+        "mysql" => Some(SessionDatabaseKind::MySql),
+        _ => None,
+    }
+}
+fn result_columns<'a>(columns: &'a Value, output: Option<&'a Value>) -> Option<&'a Value> {
+    if !columns.as_array().is_some_and(Vec::is_empty) && !columns.is_null() {
+        return Some(columns);
+    }
+    output?.get("columns")
+}
+fn result_rows<'a>(rows: &'a [Value], output: Option<&'a Value>) -> &'a [Value] {
+    if !rows.is_empty() {
+        return rows;
+    }
+    output
+        .and_then(|value| value.get("rows"))
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+fn serialized_size(value: &impl Serialize, limit: usize) -> Option<usize> {
+    let mut writer = ByteBudget { written: 0, limit };
+    serde_json::to_writer(&mut writer, value).ok()?;
+    Some(writer.written)
+}
+struct ByteBudget {
+    written: usize,
+    limit: usize,
+}
+impl Write for ByteBudget {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.len() > self.limit.saturating_sub(self.written) {
+            return Err(io::Error::other("serialized receipt exceeds byte budget"));
+        }
+        self.written += buffer.len();
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 fn internal(error: impl std::fmt::Display) -> CommandError {
     CommandError::Validation(error.to_string())
@@ -313,12 +368,12 @@ pub(crate) async fn session_action(
                 .platform_profile(&connection_id)
                 .await
                 .ok_or_else(lost)?;
-            if !matches!(config.database_type.as_str(), "postgres" | "mysql") {
-                return Err(CommandError::Validation(
+            let database_kind = session_database_kind(&config.database_type).ok_or_else(|| {
+                CommandError::Validation(
                     "CapabilityUnsupported: Wapp sessions support PostgreSQL/MySQL only".into(),
-                ));
-            }
-            if config.database_type == "postgres"
+                )
+            })?;
+            if database_kind == SessionDatabaseKind::PostgreSql
                 && schema
                     .as_deref()
                     .is_none_or(|value| value.trim().is_empty())
@@ -499,13 +554,24 @@ async fn receipt_value(instance: &Instance, execution: &str) -> Result<Value, Co
     let mut columns = Value::Null;
     let mut rows = Vec::new();
     let mut truncated = false;
+    let mut receipt_bytes = 0usize;
     for artifact in &view.artifact_ids {
         let first = runtime
             .read_artifact_chunk(&instance.context, artifact.clone(), Counter::ZERO)
             .await
             .map_err(internal)?;
-        if columns.is_null() {
-            columns = first.columns.clone();
+        if columns.is_null() || columns.as_array().is_some_and(Vec::is_empty) {
+            if let Some(published_columns) = result_columns(&first.columns, first.output.as_ref()) {
+                let Some(column_bytes) = serialized_size(
+                    published_columns,
+                    MAX_RECEIPT_BYTES.saturating_sub(RECEIPT_METADATA_RESERVE),
+                ) else {
+                    truncated = true;
+                    break;
+                };
+                receipt_bytes = column_bytes;
+                columns = published_columns.clone();
+            }
         }
         for index in 0..first.published_chunk_count.get() {
             let chunk = if index == 0 {
@@ -516,12 +582,23 @@ async fn receipt_value(instance: &Instance, execution: &str) -> Result<Value, Co
                     .await
                     .map_err(internal)?
             };
-            for row in chunk.rows {
-                if rows.len() >= 1000 {
+            for row in result_rows(&chunk.rows, chunk.output.as_ref()) {
+                if rows.len() >= 1000
+                    || receipt_bytes >= MAX_RECEIPT_BYTES.saturating_sub(RECEIPT_METADATA_RESERVE)
+                {
                     truncated = true;
                     break;
                 }
-                rows.push(row);
+                let remaining = MAX_RECEIPT_BYTES
+                    .saturating_sub(RECEIPT_METADATA_RESERVE)
+                    .saturating_sub(receipt_bytes)
+                    .saturating_sub(1);
+                let Some(row_bytes) = serialized_size(row, remaining) else {
+                    truncated = true;
+                    break;
+                };
+                receipt_bytes = receipt_bytes.saturating_add(row_bytes).saturating_add(1);
+                rows.push(row.clone());
             }
             if truncated {
                 break;

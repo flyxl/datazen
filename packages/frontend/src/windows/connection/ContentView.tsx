@@ -28,6 +28,7 @@ import { PanelContentRenderer } from './PanelContentRenderer';
 import { useQueryBuilderContribution } from './query/useQueryBuilderContribution';
 import { usePanelHandlers } from './usePanelHandlers';
 import { useConnectionContextMenu } from './useConnectionContextMenu';
+import { useAdminDialogState } from './useAdminDialogState';
 import { useConnectionWorkspaceMeta } from './useConnectionWorkspaceMeta';
 import { useKvWorkspaceSlots } from './useKvWorkspaceSlots';
 import { useKvSlotActions } from './useKvSlotActions';
@@ -188,9 +189,18 @@ export function ContentView({
     }
   }, []);
 
-  const [createDbOpen, setCreateDbOpen] = useState(false);
-  const [createSchemaOpen, setCreateSchemaOpen] = useState(false);
-  const [createUserOpen, setCreateUserOpen] = useState(false);
+  const navigatorConnectionId = sidebarConnCtx?.connectionId ?? connectionId;
+  const {
+    createDbOpen,
+    setCreateDbOpen,
+    closeCreateDb,
+    createSchemaOpen,
+    openCreateSchema,
+    closeCreateSchema,
+    createUserOpen,
+    setCreateUserOpen,
+    closeCreateUser,
+  } = useAdminDialogState(navigatorConnectionId);
   const [exportOpen, setExportOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exportTableName, setExportTableName] = useState<string | null>(null);
@@ -533,7 +543,7 @@ export function ContentView({
         openSqlFile: handleOpenSqlFile,
         createTable: handlers.handleCreateTable,
         openCreateDatabase: () => setCreateDbOpen(true),
-        openCreateSchema: () => setCreateSchemaOpen(true),
+        openCreateSchema: (database) => openCreateSchema(database),
         openCreateUser: () => setCreateUserOpen(true),
         openErDiagram: handlers.handleOpenErDiagram,
         openTableStructure: handlers.handleOpenStructure,
@@ -548,7 +558,7 @@ export function ContentView({
     return () => {
       if (actionsRef) actionsRef.current = undefined;
     };
-  }, [actionsRef, handlers, handleOpenSqlFile]);
+  }, [actionsRef, handlers, handleOpenSqlFile, openCreateSchema]);
 
   const keymapPreset = useSettingsStore((s) => s.settings.keymapPreset);
   const customKeymap = useSettingsStore((s) => s.settings.customKeymap);
@@ -611,10 +621,6 @@ export function ContentView({
     setImportTableName(null);
   }, []);
   const closeSqlFile = useCallback(() => setSqlFileDialogOpen(false), []);
-  const closeCreateDb = useCallback(() => setCreateDbOpen(false), []);
-  const closeCreateSchema = useCallback(() => setCreateSchemaOpen(false), []);
-  const closeCreateUser = useCallback(() => setCreateUserOpen(false), []);
-
   const workspaceRef = useRef<HTMLDivElement>(null);
   const focusEmptyWorkspace = useCallback(() => {
     const workspace = workspaceRef.current;

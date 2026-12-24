@@ -1,8 +1,14 @@
 """Headless Native Data Transfer failure/rollback journey."""
+import json
+import os
 from uuid import uuid4
 
 from scenarios import desktop_backdrop, open_tool_steps, tap, visible
 from tcp_sql import DisposableSql
+
+THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
+if THEME not in {"light", "dark"}:
+    raise ValueError("DATAZEN_NATIVE_THEME must be light or dark")
 
 
 class DetachedTransferFailureJourney:
@@ -41,7 +47,7 @@ class DetachedTransferFailureJourney:
             target_options={"schema": "public"},
         )
         (self.root / "settings.json").write_text(
-            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
         )
         desktop = desktop_backdrop(self.root)
         prefix = [
@@ -59,7 +65,7 @@ class DetachedTransferFailureJourney:
             checkpoints=(7.8, 11.6),
             desktop=desktop,
             window="data-transfer-singleton",
-            theme="light",
+            theme=THEME,
             size="1000x720",
         )
         row_indices = sorted({
@@ -85,7 +91,7 @@ class DetachedTransferFailureJourney:
             checkpoints=(19.4,),
             desktop=desktop,
             window="data-transfer-singleton",
-            theme="light",
+            theme=THEME,
             size="1000x720",
         )
         self.expect_rendered(
@@ -107,7 +113,7 @@ class DetachedTransferFailureJourney:
             checkpoints=(22.8,),
             desktop=desktop,
             window="data-transfer-singleton",
-            theme="light",
+            theme=THEME,
             size="1000x720",
             snap=screenshot,
         )

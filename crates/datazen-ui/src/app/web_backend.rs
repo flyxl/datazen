@@ -26,6 +26,8 @@ struct Mailbox {
 
 struct WebAdapter {
     dispatch: Function,
+    open_tool_tab: Function,
+    initial_tool: Option<datazen_ui_api::native_transfer::MigrationOperation>,
     mailbox: Rc<Mailbox>,
     connections: Vec<ConnectionProfile>,
     listing_pending: bool,
@@ -72,6 +74,25 @@ fn browser_error(value: JsValue) -> String {
 }
 
 impl DesktopAdapter for WebAdapter {
+    fn supports_rune_web_tool_tabs(&self) -> bool {
+        true
+    }
+
+    fn rune_web_tool_target(&self) -> Option<datazen_ui_api::native_transfer::MigrationOperation> {
+        self.initial_tool
+    }
+
+    fn open_rune_web_tool_tab(
+        &mut self,
+        operation: datazen_ui_api::native_transfer::MigrationOperation,
+    ) -> bool {
+        self.open_tool_tab
+            .call1(&JsValue::UNDEFINED, &operation.as_str().into())
+            .ok()
+            .and_then(|opened| opened.as_bool())
+            .unwrap_or(false)
+    }
+
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(self.connections.clone())
     }
@@ -309,14 +330,30 @@ fn display_cell(cell: Value) -> String {
 }
 
 #[wasm_bindgen]
-pub fn start_web(dispatch: Function) -> Result<(), JsError> {
+pub fn start_web(
+    dispatch: Function,
+    open_tool_tab: Function,
+    initial_tool: Option<String>,
+) -> Result<(), JsError> {
+    let initial_tool = match initial_tool.as_deref() {
+        None => None,
+        Some("schemaDiff") => Some(datazen_ui_api::native_transfer::MigrationOperation::SchemaDiff),
+        Some("dataSync") => Some(datazen_ui_api::native_transfer::MigrationOperation::DataSync),
+        Some("dataTransfer") => {
+            Some(datazen_ui_api::native_transfer::MigrationOperation::DataTransfer)
+        }
+        Some(_) => return Err(JsError::new("This Rune Web tool link is invalid.")),
+    };
     let mailbox = Rc::new(Mailbox::default());
-    let app = super::app_with_adapter(Box::new(WebAdapter {
+    let adapter = Box::new(WebAdapter {
         dispatch,
+        open_tool_tab,
+        initial_tool,
         mailbox: mailbox.clone(),
         connections: Vec::new(),
         listing_pending: false,
-    }));
+    });
+    let app = super::app_with_web_tool(adapter, initial_tool);
     let _ = mailbox.app.set(app.handle());
     app.try_run().map_err(|error| JsError::new(&error))
 }
