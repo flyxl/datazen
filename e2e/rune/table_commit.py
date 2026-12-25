@@ -11,6 +11,94 @@ from scenarios import fixture, tap, type_text, visible
 class TableCommitJourney:
     table_commit_theme = "light"
 
+    def test_table_commit_rejection_reports_error_retry_and_pending_hint(self):
+        """A refused commit keeps staged work and shows the copyable error strip."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        with sqlite3.connect(self.db) as connection:
+            connection.executescript("""
+                CREATE TABLE edit_audit (id INTEGER, name TEXT);
+                CREATE TRIGGER reject_second_edit BEFORE UPDATE ON customers
+                WHEN OLD.id=2 AND NEW.customer_name='reject-this'
+                BEGIN SELECT RAISE(ABORT, 'fixture rejected row two'); END;
+                CREATE TRIGGER log_edits AFTER UPDATE ON customers
+                BEGIN INSERT INTO edit_audit VALUES (NEW.id, NEW.customer_name); END;
+            """)
+
+        def stored():
+            connection = sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)
+            try:
+                return (
+                    connection.execute("SELECT * FROM customers ORDER BY id").fetchall(),
+                    connection.execute("SELECT * FROM edit_audit ORDER BY rowid").fetchall(),
+                )
+            finally:
+                connection.close()
+
+        def edit(at, cell, value):
+            return [tap(at, cell), key(at + .35, "Enter"), tap(at + .6, "grid-editor"),
+                    key(at + .95, "a", cmd=True), type_text(at + 1.3, value),
+                    key(at + 2.15, "Enter")]
+
+        def accessible(tree, target):
+            def walk(node):
+                if isinstance(node, dict):
+                    if node.get("key") == target:
+                        yield node
+                    for child in node.get("children", ()):
+                        yield from walk(child)
+            return list(walk(tree["accessibility"]))
+
+        baseline = ([(1, "fixture-ada"), (2, "fixture-lin")], [])
+        rejected_steps = [*OPEN, *edit(4.8, "cell-0-1", "first-valid"),
+                          *edit(7.4, "cell-1-1", "reject-this"),
+                          tap(10.2, "pending-commit")]
+        rejected = self.replay(rejected_steps, until=12.6)
+        self.expect_rendered(rejected, key="table-status-banners")
+        self.expect_rendered(rejected, key="table-status-error")
+        # The host reports its failure classification, not SQLite's trigger text.
+        self.expect_rendered(rejected, key="table-status-error-copy-text",
+                             text="Table execution failed: Some(SqlError); "
+                                  "effect outcome: Unknown")
+        copy = accessible(rejected, "table-status-error-copy")
+        self.assertEqual([node.get("role") for node in copy], ["alert"])
+        self.assertNotIn("fixture rejected row two", copy[0].get("name") or "")
+        retry = [node for node in rejected["elements"]
+                 if node.get("key") == "table-status-retry" and not node.get("exiting")]
+        self.assertEqual(len(retry), 1)
+        self.assertTrue(retry[0].get("focusable"))
+        self.assertEqual([node.get("name") for node in accessible(rejected, "table-status-retry")],
+                         ["Retry"])
+        self.expect_rendered(rejected, key="table-status-pending-hint")
+        self.assertIn(
+            "Unsaved changes remain staged. Retry, adjust the filter, or roll back "
+            "before closing this tab.",
+            [node.get("text") for node in rejected["elements"]
+             if not node.get("exiting") and min(node["rect"][2:]) > 0],
+        )
+        self.expect_rendered(rejected, key="pending-changes-title",
+                             text="2 rows with unsaved changes")
+        self.expect_rendered(rejected, key="pending-cells-count", text="2 cells changed")
+        self.expect_rendered(rejected, text="reject-this", within="cell-1-1")
+        self.assertEqual(stored(), baseline, "the refused batch wrote nothing")
+
+        retried = self.replay([*rejected_steps, tap(12.8, "table-status-retry")], until=15.0)
+        self.expect_rendered(retried, key="table-status-error")
+        self.expect_rendered(retried, key="table-status-pending-hint")
+        self.expect_rendered(retried, key="pending-changes-title",
+                             text="2 rows with unsaved changes")
+        self.assertEqual(stored(), baseline, "retry re-runs the same refused batch")
+
+        rolled_back = self.replay(
+            [*rejected_steps, tap(12.8, "pending-rollback")], until=15.0)
+        self.assertFalse(visible(rolled_back, key="table-status-error"))
+        self.assertFalse(visible(rolled_back, key="table-status-pending-hint"))
+        self.assertFalse(visible(rolled_back, key="pending-changes-bar"))
+        self.expect_rendered(rolled_back, text="fixture-ada", within="cell-0-1")
+        self.expect_rendered(rolled_back, text="fixture-lin", within="cell-1-1")
+        self.assertEqual(stored(), baseline)
+
     def test_table_commit_confirmation_standard(self):
         self.check_table_commit_confirmation("960x640")
 

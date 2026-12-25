@@ -27,11 +27,13 @@ class CompactWorkflowDeleteJourney:
                  tap(3.4, "conn-toolbar-ai")]
         settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
         configured = self.replay([
-            *aside, tap(3.8, "ai-not-configured-settings"), tap(5.0, "add-ai-model-button"),
-            *fill(6.0, "ai-profile-form-name", "Offline workflow fixture"),
-            *fill(7.4, "ai-profile-form-api-key", "offline-fixture-key"),
-            *fill(8.8, "ai-profile-form-model", "fixture-model"), tap(10.3, "ai-profile-save"),
-        ], until=11.6, size="960x640")
+            *aside, tap(3.8, "ai-not-configured-settings"),
+            {"t": 4.6, "type": "wheel", "key": "settings-content", "dy": -1600},
+            tap(5.3, "add-ai-model-button"),
+            *fill(6.3, "ai-profile-form-name", "Offline workflow fixture"),
+            *fill(7.7, "ai-profile-form-api-key", "offline-fixture-key"),
+            *fill(9.1, "ai-profile-form-model", "fixture-model"), tap(10.6, "ai-profile-save"),
+        ], until=11.9, size="960x640")
         self.expect_rendered(configured, text="Offline workflow fixture", within="settings-native-ai")
         protected = {path: path.read_bytes() for path in (self.db, self.store, profiles)}
         panel = [*aside, tap(4.2, "ai-tab-workflows")]

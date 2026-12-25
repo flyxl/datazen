@@ -149,6 +149,7 @@ class SqlSelectionJourneys:
             self.expect_rendered(ran, text=value, within="result-cell-0-0")
             self.assertEqual(len({node["key"] for node in ran["elements"]
                                   if (node.get("key") or "").startswith("query-result-tab-")
+                                  and (node.get("key") or "").removeprefix("query-result-tab-").isdigit()
                                   and not node.get("exiting")}), 2)
 
         legacy_run("legacy-when-absent")
@@ -1349,3 +1350,107 @@ class SqlSelectionJourneys:
         self.assertEqual(self.sql_customer_rows(), rows)
         history = self.root / "query-history.json"
         self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
+
+    def test_native_safe_mode_blocks_delete_update_without_where_and_truncate(self):
+        """SE-SAFETY-031/032/033: Safe Mode refuses each write before the host."""
+        original = self.sql_fixture_before()
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light"},
+            "safeMode": True,
+            "confirmDangerousExecution": True,
+        }), encoding="utf-8")
+        history = self.root / "query-history.json"
+        statements = (
+            ("SE-SAFETY-031", "DELETE FROM customers;"),
+            ("SE-SAFETY-032", "UPDATE customers SET customer_name='safe-mode-write';"),
+            ("SE-SAFETY-033", "TRUNCATE TABLE customers;"),
+        )
+        for case, statement in statements:
+            with self.subTest(case=case):
+                blocked = self.replay([
+                    *query_steps("")[:4],
+                    {"t": 4.8, "type": "paste", "text": statement},
+                    tap(6.8, "sql-run"),
+                ], until=8.8)
+                self.expect_rendered(blocked, key="query-safe-mode-result-message")
+                self.expect_rendered(
+                    blocked, key="query-safe-mode-result-message-text",
+                    text="Safe Mode blocked this statement. Disable Safe Mode or adjust the SQL "
+                         "to continue.",
+                )
+                self.assertFalse(visible(blocked, key="query-dangerous-review"))
+                self.assertFalse(visible(blocked, key="query-error-message"))
+                self.assertFalse(visible(blocked, key="result-workspace"))
+                self.assertEqual(self.sql_customer_rows(), original)
+                self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")),
+                                 f"{case} must not reach the host or history")
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM customers").fetchone(), (2,))
+            self.assertEqual(db.execute(
+                "SELECT id, customer_name FROM customers ORDER BY id").fetchall(), original)
+
+    def test_native_alias_column_completion_lists_real_sqlite_columns_without_running(self):
+        """SE-INT-001: explicit completion after `c.` reads the live table columns."""
+        self.sql_fixture_before()
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        before = self.db.read_bytes()
+        sql = "SELECT c. FROM customers c"
+        ctrl_space = {"type": "key", "name": " ", "code": "Space", "base": " ", "ctrl": True}
+        entry = [
+            *query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
+            key(5.8, "Home"), *(key(5.95 + i * .03, "Right") for i in range(9)),
+        ]
+        offered_steps = [*entry, {"t": 6.6, **ctrl_space}]
+        offered = self.replay(offered_steps, until=7.8)
+        expect_sql_document(self, offered, sql)
+        self.expect_rendered(offered, key="sql-completion")
+        self.expect_rendered(offered, text="customer_name", within="sql-completion-item-0")
+        self.expect_rendered(offered, text="id", within="sql-completion-item-1")
+        self.assertFalse(visible(offered, key="result-workspace"))
+        history = self.root / "query-history.json"
+        self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
+
+        accepted = [*offered_steps, key(8.0, "Tab")]
+        tree = self.replay(accepted, until=8.8)
+        expect_sql_document(self, tree, "SELECT c.customer_name FROM customers c")
+        self.assertFalse(visible(tree, key="sql-completion"))
+        self.assertFalse(visible(tree, key="result-workspace"))
+        self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_native_sqlite_running_query_exposes_then_retires_sql_cancel(self):
+        """SE-STMT-040/041: a real long SQLite run shows and then drops stop state."""
+        original = self.sql_fixture_before()
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        before = self.db.read_bytes()
+        sql = ("WITH RECURSIVE work(n) AS (VALUES(0) UNION ALL "
+               "SELECT n+1 FROM work WHERE n<40000000) SELECT SUM(n) FROM work;")
+        steps = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
+                 tap(6.8, "sql-run")]
+        finished = self.replay(steps, until=26, checkpoints=(10.5,))
+        running = json.loads((self.root / "tree.0.json").read_bytes())
+        self.expect_rendered(running, key="sql-cancel")
+        self.expect_rendered(running, key="query-loading")
+        self.expect_rendered(running, key="query-execution-status")
+        self.expect_rendered(running, text="Running", within="query-execution-status")
+        self.assertFalse(visible(running, key="result-workspace"))
+
+        self.assertFalse(visible(finished, key="sql-cancel"))
+        self.assertFalse(visible(finished, key="query-loading"))
+        self.assertFalse(visible(finished, key="query-execution-status"))
+        self.assertFalse(visible(finished, key="result-workspace-error"))
+        self.expect_rendered(finished, key="result-cell-0-0")
+        self.expect_result_grid_shape(finished, 1, 1)
+        history = json.loads((self.root / "query-history.json").read_text(encoding="utf-8"))
+        self.assertEqual([(item["success"], item["sql"].rstrip(";")) for item in history],
+                         [(True, sql.rstrip(";"))])
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(self.sql_customer_rows(), original)

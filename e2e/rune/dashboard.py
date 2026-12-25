@@ -314,6 +314,68 @@ class DashboardJourney:
         workflow = self.replay([tap(.5, "rail-workflows")], until=2.5)
         self.expect_rendered(workflow, key="workflow-list-empty")
 
+    def test_dashboard_sql_widget_renders_real_chart_bars_in_its_tile(self):
+        """UJ-13: a refreshed SQL widget draws painted bars, not only text."""
+        theme = native_dashboard_theme()
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8",
+        )
+        fixture(self.store, self.db)
+        self._create_local_dashboard_fixture()
+        title = "SQLite E2E Chart Tile"
+        sql = "SELECT customer_name, id FROM customers ORDER BY id"
+        start = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards")]
+        created = self.replay([
+            *start, tap(4.2, "dashboard-add-widget"),
+            *fill(5.5, "widget-editor-title-field", title),
+            tap(7, "dashboard-stock-sql-code-editor"),
+            {"t": 7.45, "type": "paste", "text": sql},
+            tap(9.6, "widget-editor-save"), tap(10.8, "widget-refresh"),
+        ], until=12.6)
+        expect_native_dashboard_theme(self, created, theme)
+        boards = self.root / "dashboards.json"
+        widgets = json.loads(boards.read_text(encoding="utf-8"))["widgets"]
+        self.assertEqual([widget["title"] for widget in widgets], [title])
+        native_id = int(widgets[0]["id"].replace("-", "")[:16], 16)
+        tile = self._settled_rect(created, f"widget-{native_id}")
+        chart = self._settled_rect(created, f"widget-chart-{native_id}")
+        self.assertFalse(visible(created, key=f"widget-chart-notice-{native_id}"),
+                         "a successful refresh must replace the loading notice")
+        self.assertGreater(chart[2], 0)
+        self.assertGreater(chart[3], 100)
+        self.assertGreaterEqual(chart[0], tile[0])
+        self.assertGreaterEqual(chart[1], tile[1])
+        self.assertLessEqual(chart[0] + chart[2], tile[0] + tile[2] + 1)
+        self.assertLessEqual(chart[1] + chart[3], tile[1] + tile[3] + 1)
+        bars = sorted({node.get("key") for node in created["elements"]
+                       if (node.get("key") or "").startswith(f"widget-bar-{native_id}-")
+                       and not node.get("exiting")})
+        self.assertEqual(bars, [f"widget-bar-{native_id}-fixture-ada",
+                                f"widget-bar-{native_id}-fixture-lin"])
+        for label, value in (("fixture-ada", "fixture-ada 1"),
+                             ("fixture-lin", "fixture-lin 2")):
+            (block,) = [node for node in created["elements"]
+                        if node.get("key") == f"widget-block-{native_id}-{label}"
+                        and not node.get("exiting")]
+            # render_bars paints a 30pt-wide body per row value; text alone
+            # would have no such block.
+            self.assertEqual(block["rect"][2], 30)
+            self.assertGreater(block["rect"][3], 0)
+            self.assertNotEqual(block.get("fill"), "#00000000")
+            self.expect_rendered(created, text=value, within="dashboards-page")
+        boards_before = boards.read_bytes()
+
+        with sqlite3.connect(self.db) as connection:
+            connection.execute("UPDATE customers SET customer_name='chart-fresh' WHERE id=2")
+        refreshed = self.replay([*start, tap(4.5, "widget-refresh")], until=6.5)
+        expect_native_dashboard_theme(self, refreshed, theme)
+        self.assertEqual(self._settled_rect(refreshed, f"widget-chart-{native_id}")[3],
+                         chart[3])
+        self.expect_rendered(refreshed, key=f"widget-bar-{native_id}-chart-fresh")
+        self.expect_rendered(refreshed, text="chart-fresh 2", within="dashboards-page")
+        self.assertFalse(visible(refreshed, key=f"widget-bar-{native_id}-fixture-lin"))
+        self.assertEqual(boards.read_bytes(), boards_before)
+
     def test_dashboard_report_editor_saves_cancels_and_recovers_from_write_failure(self):
         fixture(self.store, self.db)
         self._create_local_dashboard_fixture()

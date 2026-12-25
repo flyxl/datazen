@@ -535,3 +535,222 @@ class SchemaDiffJourney:
                 tap(2.0, "native-transfer-source-profile-objects-src"),
                 tap(2.6, "native-transfer-target-profile-objects-dst"),
                 tap(4.1, "native-schema-compare")]
+
+    def seed_customers_plan(self, target, target_sql):
+        """Two SQLite endpoints for the reviewed-plan panel: a `customers`
+        source plus the target script that gives the plan its difference."""
+        with closing(sqlite3.connect(self.db)) as source:
+            source.executescript("""
+                CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT, note TEXT);
+                INSERT INTO customers VALUES (3, 'source', 'example');
+            """)
+        with closing(sqlite3.connect(target)) as destination:
+            destination.executescript(target_sql)
+        self.store.write_text(json.dumps({"connections": [
+            {"id": "source", "name": "A Source", "databaseType": "sqlite",
+             "database": str(self.db)},
+            {"id": "target", "name": "B Target", "databaseType": "sqlite",
+             "database": str(target)},
+        ]}), encoding="utf-8")
+        self.store.chmod(0o600)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}, "safeMode": False},
+                       separators=(",", ":")),
+            encoding="utf-8",
+        )
+
+    def schema_plan_steps(self):
+        """The wizard route to the reviewed plan (plan generated on Next)."""
+        return [
+            *open_tool_steps(.5, 1.2, "schema-diff"),
+            tap(2.4, "schema-diff-source-connection-field-trigger"), tap(2.6, "option0"),
+            tap(3.6, "schema-diff-target-connection-field-trigger"), tap(4.2, "option1"),
+            tap(6, "schema-diff-next"), tap(7.5, "schema-diff-objects-select-all"),
+            tap(9, "native-schema-compare"), tap(12.5, "schema-diff-next"),
+        ]
+
+    def schema_plan_window(self):
+        return {"desktop": desktop_backdrop(self.root), "window": "schema-diff-singleton",
+                "size": "900x640", "theme": "light"}
+
+    @staticmethod
+    def plan_statement_sql(tree):
+        return [node["text"] for node in tree["elements"]
+                if (node.get("path") or "").find("/schema-diff-plan-statements/") >= 0
+                and (node.get("key") or "").endswith("-sql")
+                and not node.get("exiting") and node.get("text")]
+
+    @staticmethod
+    def plan_risk_chips(tree):
+        return [node["text"] for node in tree["elements"]
+                if (node.get("path") or "").find("/schema-diff-plan-statements/") >= 0
+                and (node.get("key") or "").endswith("-risk")
+                and not node.get("exiting")]
+
+    def plan_checkbox(self, tree, key):
+        return next((element for element in tree["elements"]
+                     if (element.get("path") or "").endswith(f"/{key}/control")), None)
+
+    def test_sqlite_plan_options_skip_destructive_changes_until_enabled(self):
+        """SD-OPT-001/002: the default plan skips the target-only column and
+        reports it as a skipped destructive operation; enabling
+        `allow-destructive` and regenerating turns that column into the
+        SQLite rebuild plan with its rewrite warnings. Neither file changes."""
+        target = self.root / "schema-options-target.sqlite"
+        self.seed_customers_plan(
+            target,
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT, note TEXT, "
+            "orphan_col TEXT);"
+            "INSERT INTO customers VALUES (1, 'keep', 'x', 'stale');",
+        )
+        originals = [self.db.read_bytes(), target.read_bytes()]
+        plan = self.schema_plan_steps()
+        window = self.schema_plan_window()
+
+        default = self.replay(plan, until=14.2, **window)
+        if self.artifacts:
+            (self.artifacts / "schema-diff-default-plan.tree.json").write_text(
+                json.dumps(default, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
+        self.expect_rendered(default, key="schema-diff-plan-warnings-title", text="Warnings")
+        self.expect_rendered(
+            default,
+            key="schema-diff-plan-warning-Skipped destructive operation "
+                "column:customers.orphan_col",
+            text="Skipped destructive operation column:customers.orphan_col",
+        )
+        self.expect_rendered(default, key="schema-diff-plan-dialects",
+                             text="sqlite → sqlite · 0 statements")
+        self.expect_rendered(
+            default,
+            key="schema-diff-empty-plan-text",
+            text="No executable statements were generated. Review the warnings above; "
+                 "some differences may have been skipped because they are destructive "
+                 "or unsupported.",
+        )
+        self.assertEqual(self.plan_statement_sql(default), [])
+        self.assertEqual(self.plan_risk_chips(default), [])
+        self.assertFalse(any(
+            "may require a table rewrite" in (node.get("text") or "")
+            for node in default["elements"]
+        ))
+        # Include indexes stays checked by default; allow-destructive is off.
+        self.assertEqual(self.plan_checkbox(default, "schema-diff-include-indexes")["fill"],
+                         "#4fc3f7ff")
+        self.assertEqual(self.plan_checkbox(default, "schema-diff-allow-destructive")["fill"],
+                         "#ffffffff")
+
+        destructive = self.replay([
+            *plan, tap(14.2, "schema-diff-allow-destructive"),
+            tap(15.4, "schema-diff-regenerate-plan"),
+        ], until=19.0, **window)
+        if self.artifacts:
+            (self.artifacts / "schema-diff-destructive-plan.tree.json").write_text(
+                json.dumps(destructive, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
+        self.expect_rendered(
+            destructive,
+            key="schema-diff-plan-warning-column:customers.orphan_col "
+                "may require a table rewrite on sqlite",
+            text="column:customers.orphan_col may require a table rewrite on sqlite",
+        )
+        self.expect_rendered(
+            destructive,
+            key="schema-diff-plan-warning-This window cannot verify every object that "
+                "depends on a rebuilt SQLite table.",
+            text="This window cannot verify every object that depends on a rebuilt SQLite table.",
+        )
+        self.expect_rendered(destructive, key="schema-diff-plan-dialects",
+                             text="sqlite → sqlite · 5 statements")
+        self.assertFalse(any(
+            "Skipped destructive operation" in (node.get("text") or "")
+            for node in destructive["elements"]
+        ))
+        self.assertFalse(visible(destructive, key="schema-diff-empty-plan"))
+        self.assertEqual(self.plan_checkbox(destructive, "schema-diff-allow-destructive")["fill"],
+                         "#4fc3f7ff")
+        self.assertEqual(self.plan_statement_sql(destructive), [
+            "PRAGMA defer_foreign_keys = ON",
+            'CREATE TABLE "__datazen_rebuild_customers" ("id" INTEGER, "label" TEXT, '
+            '"note" TEXT, PRIMARY KEY ("id"))',
+            'INSERT INTO "__datazen_rebuild_customers" ("id", "label", "note") '
+            'SELECT "id", "label", "note" FROM "customers"',
+            'DROP TABLE "customers"',
+            'ALTER TABLE "__datazen_rebuild_customers" RENAME TO "customers"',
+        ])
+        self.assertEqual(self.plan_risk_chips(destructive), ["DESTRUCTIVE"] * 5)
+
+        # Reviewing options never writes either endpoint.
+        self.assertEqual([self.db.read_bytes(), target.read_bytes()], originals)
+        for path, expected in ((self.db, [(3, "source", "example")]),
+                               (target, [(1, "keep", "x", "stale")])):
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+                self.assertEqual(db.execute("SELECT * FROM customers ORDER BY id").fetchall(),
+                                 expected)
+
+    def test_schema_diff_plan_copy_and_config_export(self):
+        """SD-007/SD-009 + layout constants: the plan-step geometry, the copy
+        control and the exported `version: 2` config file. The live window's
+        copy actions carry no `Copied` feedback state (see
+        `target/e2e-align/impl/diff.md`), so the copy assertion is the
+        control's caption; the export asserts the real JSON on disk."""
+        target = self.root / "schema-export-target.sqlite"
+        self.seed_customers_plan(
+            target,
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT);"
+            "INSERT INTO customers VALUES (1, 'keep');",
+        )
+        originals = [self.db.read_bytes(), target.read_bytes()]
+        plan = self.schema_plan_steps()
+        window = self.schema_plan_window()
+
+        rendered = self.replay(plan, until=14.2, **window)
+        self.expect_rendered(rendered, key="schema-diff-plan-step")
+        self.expect_rendered(rendered, text="Copy SQL", within="schema-diff-copy-sql")
+        self.expect_rendered(rendered, text="Export config JSON",
+                             within="schema-diff-export-config")
+        self.assertEqual(self.plan_statement_sql(rendered),
+                         ['ALTER TABLE "customers" ADD COLUMN "note" TEXT'])
+
+        # The 900x640 plan-step constants measured on the native window.
+        root = self._settled_rect(rendered, "native-schema-diff-window")
+        self.assertEqual(root, [0.0, 0.0, 900.0, 640.0])
+        chrome = self._settled_rect(rendered, "schema-diff-window-chrome")
+        self.assertEqual(chrome, [0.0, 0.0, 900.0, 40.0])
+        band = self._settled_rect(rendered, "schema-diff-progress-band")
+        self.assertEqual(band, [0.0, 40.0, 900.0, 49.0])
+        nav = self._settled_rect(rendered, "schema-diff-wizard-nav")
+        self.assertEqual(nav, [0.0, 539.0, 900.0, 61.0])
+        status = self._settled_rect(rendered, "schema-diff-status-bar")
+        self.assertEqual(status, [0.0, 600.0, 900.0, 40.0])
+        self.assertAlmostEqual(nav[1] + nav[3], status[1], delta=.5)
+        self.assertAlmostEqual(chrome[1] + chrome[3], band[1], delta=.5)
+        step = self._settled_rect(rendered, "schema-diff-plan-step")
+        self.assertEqual(step, [24.0, 154.0, 852.0, 361.0])
+        panel = self._settled_rect(rendered, "schema-diff-right-panel")
+        self.assertEqual(panel, [24.0, 246.0, 852.0, 269.0])
+        self.assertAlmostEqual(panel[0], step[0], delta=.5)
+
+        config = self.root / "exported-schema-config.json"
+        exported = self.replay([
+            *plan,
+            tap(15.5, "schema-diff-export-config"),
+            {"t": 16.1, "type": "file-dialog", "path": str(config)},
+        ], until=19.5, **window)
+        self.expect_rendered(exported, text="Config saved",
+                             within="schema-diff-export-config")
+        self.assertFalse(visible(exported, key="schema-diff-export-config-error"))
+        self.assertTrue(config.is_file(), "the export must write a real JSON file")
+        self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {
+            "version": 2,
+            "sourceConnectionId": "source",
+            "targetConnectionId": "target",
+            "tables": ["customers"],
+            "targetOnlyTables": [],
+            "sourceObjects": [],
+            "targetObjects": [],
+            "allowDestructive": False,
+            "includeIndexes": True,
+            "requireRollback": False,
+        })
+        self.assertEqual([self.db.read_bytes(), target.read_bytes()], originals)

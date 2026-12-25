@@ -23,6 +23,113 @@ class NavigatorTableExportJourney:
     def test_navigator_table_export_narrow(self):
         self.check_navigator_table_export("700x560")
 
+    def test_navigator_table_export_dark_narrow_scope_footer_and_column_order(self):
+        """Migrate navigator-table-export-dark.ts onto Rune's navigator form.
+
+        The mounted navigator export pins the scope to Entire Table
+        (`ExportVm::scope_labels` returns one entry when `navigator`), so the
+        desktop footer always carries Cancel Export / Cancel / Export. The
+        navigator column picker is `ExportColumnPicker`, which renders
+        Select All, Deselect All and Reset to Default together (not the
+        single select-all/clear-all toggle of `views/export_dialog.rs`), and
+        the summary counts selected columns through `pagination.rowsUnknown`
+        because a navigator export streams the whole table.
+        """
+        size = "700x560"
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "dark"}}), encoding="utf-8",
+        )
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executescript("""
+                ALTER TABLE customers ADD COLUMN score INTEGER NOT NULL DEFAULT 10;
+                CREATE TABLE decoy (id INTEGER PRIMARY KEY, only_decoy TEXT);
+                INSERT INTO decoy VALUES (88, 'must-not-export');
+            """)
+        profiles = json.loads(self.store.read_text())
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles))
+
+        def text_of(tree, suffix):
+            nodes = [node for node in tree["elements"]
+                     if node.get("key") == f"{DIALOG}-{suffix}" and not node.get("exiting")]
+            self.assertEqual(len(nodes), 1, suffix)
+            return nodes[0].get("text")
+
+        def label_of(suffix):
+            nodes = [node for node in form["elements"]
+                     if node.get("key") == f"{DIALOG}-{suffix}" and not node.get("exiting")]
+            self.assertEqual(len(nodes), 1, suffix)
+            return nodes[0].get("label")
+
+        shown = [tap(.5, "conn-open-e2e-sqlite"), tap(3.2, "tree-table-decoy"),
+                 dict(tap(4.9, TABLE), button="secondary")]
+        menu = self.replay(shown, size=size, until=5.7, theme="dark")
+        export_items = [el["key"] for el in menu["elements"]
+                        if el.get("key", "").startswith("navigator-table-structure-item")
+                        and visible(menu, text="Export Data", within=el["key"])]
+        self.assertEqual(len(export_items), 1)
+        opened = [*shown, tap(6.05, export_items[0])]
+        form = self.replay(opened, size=size, until=8.2, theme="dark")
+
+        self.expect_rendered(form, key=DIALOG)
+        self.assertEqual(form["viewport"], [700, 560])
+        left, top, width, height = self._settled_rect(form, DIALOG)
+        self.assertAlmostEqual(left + width / 2, 350, delta=1)
+        self.assertAlmostEqual(top + height / 2, 280, delta=1)
+        self.assertAlmostEqual(width, 576, delta=1)
+        self.assertLessEqual(width, 700 - 32)
+        self.assertLess(top + height, 560)
+
+        # Scope: the navigator selects the whole table only.
+        self.expect_rendered(form, text="Entire Table", within=f"{DIALOG}-scope-trigger")
+        chooser = self.replay([*opened, tap(8.4, f"{DIALOG}-scope-trigger")],
+                              size=size, until=9.2, theme="dark")
+        options = [node for node in chooser["elements"]
+                   if node.get("role") == "option" and not node.get("exiting")]
+        self.assertEqual(len(options), 1)
+        self.expect_rendered(chooser, text="Entire Table", within=options[0]["key"])
+        for absent in ("Current Page", "Selected Rows"):
+            self.assertFalse(visible(chooser, text=absent, within=DIALOG))
+
+        # Footer: three labelled buttons on one row, left to right.
+        self.assertEqual(label_of("cancel-export"), "Cancel Export")
+        self.assertEqual(label_of("cancel"), "Cancel")
+        self.assertEqual(label_of("confirm"), "Export")
+        footer = self._settled_rect(form, f"{DIALOG}-footer")
+        export_button = self._settled_rect(form, f"{DIALOG}-cancel-export")
+        cancel_button = self._settled_rect(form, f"{DIALOG}-cancel")
+        confirm_button = self._settled_rect(form, f"{DIALOG}-confirm")
+        self.assertAlmostEqual(export_button[1], cancel_button[1], delta=.5)
+        self.assertAlmostEqual(cancel_button[1], confirm_button[1], delta=.5)
+        self.assertLess(export_button[0] + export_button[2], cancel_button[0])
+        self.assertLess(cancel_button[0] + cancel_button[2], confirm_button[0])
+        for button in (export_button, cancel_button, confirm_button):
+            self.assertGreaterEqual(button[1], footer[1] - 1)
+            self.assertLessEqual(button[1] + button[3], footer[1] + footer[3] + 1)
+
+        # Column order and the selected-column count in the summary.
+        order = {name: self._settled_rect(form, f"{DIALOG}-columns-column-{name}")[1]
+                 for name in ("id", "customer_name", "score")}
+        self.assertLess(order["id"], order["customer_name"])
+        self.assertLess(order["customer_name"], order["score"])
+        self.assertFalse(visible(form, text="only_decoy", within=DIALOG))
+        self.assertEqual(text_of(form, "summary"), "Row count unavailable · 3 columns, as CSV")
+
+        toggled = self.replay([*opened, tap(8.4, f"{DIALOG}-columns-column-score-checkbox")],
+                              size=size, until=9.4, theme="dark")
+        self.assertEqual(text_of(toggled, "summary"), "Row count unavailable · 2 columns, as CSV")
+
+        # The picker's three actions are all mounted in one header row.
+        for label in ("Select All", "Deselect All", "Reset to Default"):
+            self.expect_rendered(form, text=label, within=f"{DIALOG}-columns-header")
+        actions = [self._settled_rect(form, f"{DIALOG}-columns-{name}")
+                   for name in ("select-all", "clear-all", "reset-default")]
+        for action in actions:
+            self.assertAlmostEqual(action[1], actions[0][1], delta=.5)
+        self.assertLess(actions[0][0], actions[1][0])
+        self.assertLess(actions[1][0], actions[2][0])
+
     def check_navigator_table_export(self, size):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(

@@ -178,7 +178,8 @@ class TemporalEditJourney:
             *fill(11.6, editor, "2026-12-13 09:15:00"), key(12.9, "Enter"),
         ]
         tree = self.replay(staged, until=13.4, **layout)
-        self.expect_rendered(tree, text="2 pending changes — use Commit/Rollback", within=pending)
+        self.expect_rendered(tree, key="pending-changes-title", text="2 rows with unsaved changes")
+        self.expect_rendered(tree, key="pending-cells-count", text="2 cells changed")
         self.assertEqual(stored(), before)
 
         actions = [*staged, tap(13.6, "pending-commit")]

@@ -288,7 +288,7 @@ class NativeJourneys(
             {"t": 6.0, "type": "mark", "name": "settings-choice-dispatched"},
         ]), encoding="utf-8")
         command = [str(BINARY), "--script", str(script), "--tree", str(tree_path),
-                   "--size", "1440x900", "--scale", "1", "--realtime", "--at", "6.5"]
+                   "--size", "1440x1300", "--scale", "1", "--realtime", "--at", "6.5"]
         marks = []
         pending = b""
         deadline = time.monotonic() + 30
@@ -337,7 +337,11 @@ class NativeJourneys(
 
         self.assertEqual(marks, [b"settings-picker-open", b"settings-choice-dispatched"])
         self.assertEqual(json.loads(config.read_bytes()), expected)
-        for tree in [json.loads(tree_path.read_bytes()), self.replay(routes, until=2.5)]:
+        # The Data Browsing page is taller than 900: the Max Returned Rows
+        # trigger sits below the fold, so both captures use the same taller
+        # viewport as the sibling workflow-order journey.
+        for tree in [json.loads(tree_path.read_bytes()),
+                     self.replay(routes, until=2.5, size="1440x1300")]:
             self.expect_rendered(tree, text="50 rows", within=trigger)
             self.expect_rendered(tree, text="321 rows", within="settings-query-result-limit-trigger")
         self.assertEqual(json.loads(config.read_bytes()), expected)
@@ -436,7 +440,10 @@ class NativeJourneys(
         changed = {"ui": {**first["ui"], "tablePageSize": 100},
                    "gridAlternatingRows": True, "otherOwner": {"revision": 2, "extra": [1, 2]}}
         expected = {**changed, "gridAlternatingRows": False}
-        switch = "settings-grid-alternating-rows"
+        # `settings-grid-alternating-rows` is the whole row (React's
+        # `data-testid` carries over to the row); the switch pill is the
+        # `-switch` child.
+        switch = "settings-grid-alternating-rows-switch"
         routes = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-dataBrowsing")]
         script, tree_path = self.root / "live-input.json", self.root / "live-tree.json"
         script.write_text(json.dumps([
@@ -971,8 +978,12 @@ class NativeJourneys(
         fixture(self.store, self.db)
         self.db.write_bytes(b"not a SQLite database")
         tree = self.replay([tap(.5, "conn-open-e2e-sqlite")], until=4)
-        self.expect_rendered(tree, key="desktop-adapter-message")
+        # A failed open now owns the whole content lane (React's
+        # `connection-open-error`) instead of the connections-page banner.
+        self.expect_rendered(tree, key="connection-open-error")
+        self.expect_rendered(tree, key="connection-open-error-message")
         self.expect_rendered(tree, key="conn-open-e2e-sqlite")
+        self.expect_rendered(tree, key="connection-open-retry")
         self.assertFalse(visible(tree, key="tree-table-customers"))
         self.assertEqual(self.db.read_bytes(), b"not a SQLite database")
 

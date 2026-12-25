@@ -269,7 +269,34 @@ driver-specific assertions are added.
 | Data Transfer | Native insert-only transfer into an existing table in a second real SQLite file; explicit mappings, review/cancel, read-only and file-alias refusal, NULL/empty distinction and conflict rollback; picks non-default tables, repairs a duplicate mapping, and verifies the decoy stays unchanged. The catalog-backed column editor verifies exact-name Auto Match, manual mapping, rejection of duplicate targets, and preservation of defaults for unmapped target columns. Opt-in PostgreSQL ↔ MySQL verifies read-only type review before confirmation and exact values after insert | Other pairs, destructive or structure modes, recordset ranges and resume/recovery |
 | Schema Diff | Read-only comparison between two real SQLite files: column changes, named CHECK definitions, and explicit simple secondary indexes (ordered columns and uniqueness); unsupported metadata is shown as unresolved and neither catalog, rows, nor file is written | Broader table/constraint semantics including unnamed CHECKs, FK and implicit UNIQUE/PK indexes, advanced index definitions, plan/apply, heterogeneous pairs |
 | Data Sync | Read-only preview of two real SQLite tables with matching columns and primary keys; independent counts for inserts, updates, unchanged and kept target-only rows; checks composite text/integer keys at the 1,000-row boundary and rejects missing keys, larger tables and file aliases without changing either file; switching tools clears stale counts | Reviewed execution, larger or heterogeneous tables, filters and ranges, recovery |
-| AI, wapps, packaged desktop | Not counted by this harness | Real provider/bridge checks, native dialogs/tray/window behavior, platform packages |
+| AI | The default suite drives the real code-block Insert-to-Editor, the unconfigured empty state, and the failed-query ask-in-chat draft with a loopback transcript fixture; the draft must name the engine/database/SQL and redact sensitive literals | Real providers, `@` context picker, question blocks and streaming remain opt-in or unimplemented |
+| Wapps, packaged desktop | Not counted by this harness | Real bridge checks, native dialogs/tray/window behavior, platform packages |
+
+### 2026-12-25 对齐补齐
+
+Twelve modules gained 24 default-suite journeys from the Tauri/React E2E
+baseline: SQL Safe Mode DELETE/UPDATE/TRUNCATE, alias completion, running
+`sql-cancel`, database value search, staged-dirty counts, commit-rejection
+error surface, Settings no-Monitor and no-scope cleanup, logging fields,
+Schema Diff plan options and config export, Data Sync read-only/delete gates,
+workflow order/history/menu/template/cancel, dashboard chart bars, AI code
+insert/no-profile/redacted ask-in-chat, single-window modality, and dark narrow
+table export. Every journey was run twice against the real native binary.
+Full per-spec matrix and remaining gaps: `docs/development/rune-migration/e2e-parity.md`.
+
+A second pass realigned 39 stale default-suite assertions after recent UI
+batches (controls moved below the fold, live tables report rows in the pager,
+`pending-changes`/settings keys were renamed, SQLite collapses a same-named
+schema). Fifteen journeys stay red on purpose: twelve expose real Rune/React
+differences (missing commit confirmation, Navigator tabs, SQL Find spaces,
+long-name truncation, detached-window refocus) and three need an unserialized
+environment (PostgreSQL tools with `LANG`, nested sshd). See the same document
+for the per-item evidence.
+
+Note: 61 standalone scripts in this directory still have their own `__main__`
+and are **not** part of `run.py`, so `coverage.py` and CI do not execute them.
+They need to be folded into the default suite (or given a manifest runner)
+before "Rune covered" can mean "CI green".
 
 ### Read-only Redis Slowlog (opt-in)
 
