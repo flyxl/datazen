@@ -3,10 +3,69 @@ import json
 import sqlite3
 
 from offline import OPEN, key
-from scenarios import fixture, query_steps, tap, visible
+from scenarios import fixture, query_steps, tap, type_text, visible
 
 
 class GridDragJourney:
+    def test_table_grid_reports_staged_dirty_counts_and_commits_only_changed_rows(self):
+        """`data-grid-status` carries the real dirty count, never only ``0 dirty``."""
+        fixture(self.store, self.db)
+        with sqlite3.connect(self.db) as seed:
+            seed.executemany("INSERT INTO customers VALUES (?, ?)",
+                             [(row, f"row-{row:02}") for row in range(3, 61)])
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "tablePageSize": 25},
+            "rowCountMode": "exact", "defaultTableSort": "primaryKeyAsc",
+        }), encoding="utf-8")
+        before = [(row, f"row-{row:02}") for row in range(3, 61)]
+        before = [(1, "fixture-ada"), (2, "fixture-lin"), *before]
+
+        def edit(at, cell, value):
+            return [tap(at, cell), key(at + .35, "Enter"), tap(at + .6, "grid-editor"),
+                    key(at + .95, "a", cmd=True), type_text(at + 1.3, value),
+                    key(at + 2.15, "Enter")]
+
+        def stored():
+            oracle = sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)
+            try:
+                return oracle.execute("SELECT * FROM customers ORDER BY id").fetchall()
+            finally:
+                oracle.close()
+
+        staged = [*OPEN, *edit(4.8, "cell-0-1", "staged-0"),
+                  *edit(7.4, "cell-1-1", "staged-1"),
+                  *edit(10.0, "cell-2-1", "staged-2")]
+        pending = self.replay(staged, until=12.8)
+        self.expect_rendered(pending, key="data-grid-status",
+                             text="25×2 · window at column 0 · selection r2c1..r2c1 · 3 dirty")
+        self.expect_rendered(pending, key="pending-changes-title",
+                             text="3 rows with unsaved changes")
+        self.expect_rendered(pending, key="pending-cells-count", text="3 cells changed")
+        self.expect_rendered(pending, text="staged-2", within="cell-2-1")
+        # The host reports cells_on_page == total_cells, so the off-page counter
+        # never renders while three cells are staged on this page.
+        self.assertFalse(visible(pending, key="pending-changes-offpage"))
+        self.assertEqual(stored(), before, "staging must not write")
+
+        # Typing a cell back to its stored value drops it from the count.
+        reverted = [*staged, *edit(12.8, "cell-2-1", "row-03")]
+        two = self.replay(reverted, until=15.8)
+        self.expect_rendered(two, key="data-grid-status",
+                             text="25×2 · window at column 0 · selection r2c1..r2c1 · 2 dirty")
+        self.expect_rendered(two, key="pending-changes-title",
+                             text="2 rows with unsaved changes")
+        self.expect_rendered(two, key="pending-cells-count", text="2 cells changed")
+        self.assertEqual(stored(), before)
+
+        committed = self.replay([*reverted, tap(15.9, "pending-commit")], until=18.0)
+        self.assertFalse(visible(committed, key="pending-changes-bar"))
+        self.assertFalse(visible(committed, key="table-status-error"))
+        self.expect_rendered(committed, key="data-grid-status",
+                             text="25×2 · window at column 0 · selection none · 0 dirty")
+        expected = [(1, "staged-0"), (2, "staged-1"), (3, "row-03")]
+        expected += [(row, f"row-{row:02}") for row in range(4, 61)]
+        self.assertEqual(stored(), expected, "only the two still-dirty cells were written")
+
     def test_sqlite_cell_copy_entry_uses_loaded_value_kind_without_writing(self):
         """Stock headless checks placement/dispatch, not clipboard bytes."""
         fixture(self.store, self.db)
@@ -69,7 +128,17 @@ class GridDragJourney:
         self.expect_rendered(table, text="NULL", within="cell-2-2")
         for cell in ("cell-0-2", "cell-1-2", "cell-1-3", "cell-2-2"):
             self.assertFalse(visible(table, key=marker, within=cell))
-        self.assertFalse(visible(table, text="NULL", within="cell-1-3"))
+        # SQL NULL renders the same marker as React (`CellRenderer.tsx:116`),
+        # muted instead of the ordinary ink used for the literal text 'NULL'.
+        self.expect_rendered(table, text="NULL", within="cell-1-3")
+
+        def null_color(cell):
+            path = next(node["path"] for node in table["elements"]
+                        if node.get("key") == cell and not node.get("exiting"))
+            return next(node["color"] for node in table["elements"]
+                        if node.get("path") == path + "/#0" and node.get("text") == "NULL")
+
+        self.assertNotEqual(null_color("cell-1-3"), null_color("cell-2-2"))
 
         query = self.replay(query_steps("SELECT label, amount FROM customers ORDER BY id;"), until=10.5)
         self.expect_rendered(query, text="123", within="result-cell-0-1")
@@ -148,7 +217,9 @@ class GridDragJourney:
         self.expect_rendered(scrolled, key="data-grid-status",
                              text="96×3 · window at column 0 · selection r0c1..r0c1 · 0 dirty")
         self.expect_rendered(scrolled, text="Page 1 / 1", key="grid-page-label")
-        self.expect_rendered(scrolled, text="96 rows", within="grid-filter")
+        # Live SQLite tables show their count in the pager, not the legacy
+        # filter bar (`grid-filter-count` only mounts for bound/non-live grids).
+        self.expect_rendered(scrolled, text="1–96 / 96", key="grid-page-range")
         self.assertFalse(any(node.get("key") == "cell-2-0" for node in scrolled["elements"]),
                          "the original cell never left the mounted virtual rows")
         self.expect_rendered(scrolled, text=all_rows[-1][1], within="cell-95-1")
@@ -242,7 +313,7 @@ class GridDragJourney:
         settings.write_bytes(legacy)
         db_original = self.db.read_bytes()
         section = [tap(.5, "rail-settings"), tap(1.4, "settings-nav-dataBrowsing")]
-        switch = "settings-grid-alternating-rows"
+        switch = "settings-grid-alternating-rows-switch"
         do_query = query_steps("SELECT id,customer_name FROM customers ORDER BY id;")
 
         def node(tree, key):

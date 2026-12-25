@@ -3,10 +3,68 @@ from contextlib import closing
 import json
 import sqlite3
 
-from scenarios import tap, visible, open_tool_steps
+from scenarios import desktop_backdrop, open_tool_steps, tap, visible
 
 
 class DataSyncJourneys:
+    def sync_wizard_profiles(self, target, *, read_only_target=False):
+        self.store.write_text(json.dumps({"connections": [
+            {"id": "sync-src", "name": "Sync source", "databaseType": "sqlite",
+             "database": str(self.db), "readOnly": True, "connectionTimeout": 8},
+            {"id": "sync-dst", "name": "Sync target", "databaseType": "sqlite",
+             "database": str(target), "readOnly": read_only_target,
+             "connectionTimeout": 8},
+        ]}), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8",
+        )
+
+    def sync_wizard_replay(self, actions, *, until, checkpoints=()):
+        return self.replay(
+            actions, until=until, timeout=90, size="1000x700",
+            desktop=desktop_backdrop(self.root), window="data-sync-singleton",
+            theme="light", checkpoints=checkpoints,
+        )
+
+    def sync_wizard_start(self):
+        """Open the detached Data Sync window and reach the Setup step."""
+        return [
+            *open_tool_steps(.5, .9, "data-sync"),
+            tap(1.7, "data-sync-source-connection-field-trigger"),
+            tap(2.0, "option0"),
+            tap(4.0, "data-sync-target-connection-field-trigger"),
+            tap(4.3, "option1"),
+            tap(8.5, "data-sync-next"),
+        ]
+
+    def expect_disabled(self, tree, key):
+        self.expect_rendered(tree, key=key)
+        self.assertFalse(any(
+            node.get("focusable") for node in tree["elements"]
+            if node.get("key") == key and not node.get("exiting")
+        ), f"{key} must stay disabled")
+
+    def sync_checkbox_states(self, tree, key):
+        def walk(node):
+            yield node
+            for child in node.get("children", ()):
+                yield from walk(child)
+
+        matches = [
+            node for node in walk(tree["accessibility"]) if node.get("key") == key
+        ]
+        self.assertEqual(len(matches), 1, key)
+        return matches[0].get("states", ())
+
+    def sync_texts(self, tree, within):
+        parents = {
+            node["path"] for node in tree["elements"] if node.get("key") == within
+        }
+        return [
+            node.get("text") or "" for node in tree["elements"]
+            if any(node["path"].startswith(parent + "/") for parent in parents)
+        ]
+
     def sync_profiles(self, target):
         self.store.write_text(json.dumps({"connections": [
             {"id": "sync-src", "name": "Sync source", "databaseType": "sqlite",
@@ -206,3 +264,171 @@ class DataSyncJourneys:
                              text="Select two different SQLite files.")
         self.assertFalse(visible(rejected, key="native-sync-results"))
         self.expect_sync_files_unchanged(originals)
+
+    def test_sqlite_sync_preview_gates_read_only_execution_without_writes(self):
+        target = self.root / "sync-gate-target.sqlite"
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                CREATE TABLE z_items (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO z_items VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e');
+            """)
+        with closing(sqlite3.connect(target)) as db:
+            db.executescript("""
+                CREATE TABLE z_items (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO z_items VALUES (1, 'a'), (2, 'B-old'), (3, 'c');
+            """)
+        self.sync_wizard_profiles(target)
+        originals = {path: path.read_bytes() for path in (self.db, target)}
+        actions = [
+            *self.sync_wizard_start(),
+            tap(9.9, "data-sync-next"),
+            tap(14.5, "native-sync-compare"),
+            tap(19.5, "data-sync-next"),
+        ]
+        tree = self.sync_wizard_replay(
+            actions, until=21.5, checkpoints=(12.0, 17.0, 21.0),
+        )
+        objects, compare, _ = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes())
+            for index in range(3)
+        ]
+        self.expect_rendered(objects, key="data-sync-objects")
+        self.expect_rendered(
+            objects, key="data-sync-mapping-row-z_items->z_items",
+        )
+        self.expect_rendered(compare, key="data-sync-compare-table-z_items")
+        self.expect_rendered(compare, key="data-sync-summary-inserts", text="+2 inserts")
+        self.expect_rendered(compare, key="data-sync-summary-updates", text="~1 updates")
+        self.expect_rendered(compare, key="data-sync-summary-deletes", text="−0 deletes")
+        self.expect_rendered(tree, key="data-sync-sql-preview")
+        self.expect_rendered(tree, text="SQLite Data Sync is read-only.",
+                             within="data-sync-sql-preview")
+        self.expect_disabled(tree, "data-sync-execute")
+        self.assertFalse(visible(tree, key="data-sync-execute-done"))
+        self.assertFalse(visible(tree, key="data-sync-execute-confirm-dialog"))
+        self.expect_sync_files_unchanged(originals)
+
+        # A profile-level read-only target is rejected before SQLite's own
+        # read-only Data Sync rule and names that reason in the action bar.
+        self.sync_wizard_profiles(target, read_only_target=True)
+        locked = self.sync_wizard_replay(actions, until=21.5)
+        self.expect_rendered(locked, key="data-sync-sql-preview")
+        self.expect_rendered(
+            locked, text="Target connection is read-only — compare only",
+            within="data-sync-preview-actions",
+        )
+        self.expect_rendered(
+            locked, text="SQLite Data Sync is read-only.",
+            within="data-sync-sql-preview",
+        )
+        self.expect_disabled(locked, "data-sync-execute")
+        self.assertFalse(visible(locked, key="data-sync-execute-confirm-dialog"))
+        self.expect_sync_files_unchanged(originals)
+
+    def test_sqlite_sync_delete_confirmation_gates_target_only_rows(self):
+        target = self.root / "sync-delete-target.sqlite"
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                CREATE TABLE z_items (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO z_items VALUES (1, 'a'), (2, 'b'), (3, 'c');
+            """)
+        with closing(sqlite3.connect(target)) as db:
+            db.executescript("""
+                CREATE TABLE z_items (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO z_items VALUES (1, 'a'), (2, 'B-old'), (3, 'c'), (6, 'extra');
+            """)
+        self.sync_wizard_profiles(target)
+        originals = {path: path.read_bytes() for path in (self.db, target)}
+        later = [
+            tap(12.6, "data-sync-next"),
+            tap(14.2, "native-sync-compare"),
+            tap(18.0, "data-sync-next"),
+        ]
+        cancelled = self.sync_wizard_replay(
+            [
+                *self.sync_wizard_start(),
+                tap(10.6, "data-sync-delete"),
+                tap(11.4, "data-sync-enable-delete-cancel"),
+                *later,
+            ],
+            until=20.0, checkpoints=(11.0, 11.9, 17.0),
+        )
+        dialog, dismissed, no_delete = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes())
+            for index in range(3)
+        ]
+        self.expect_rendered(dialog, key="data-sync-enable-delete-dialog")
+        self.expect_rendered(
+            dialog, key="data-sync-enable-delete-body",
+            text="Delete operations remove rows from the target. "
+                 "Enable only if you intend to propagate deletions.",
+        )
+        self.assertFalse(visible(dismissed, key="data-sync-enable-delete-dialog"))
+        self.assertNotIn("checked", self.sync_checkbox_states(dismissed, "data-sync-delete"))
+        self.assertFalse(visible(no_delete, key="data-sync-enable-delete-dialog"))
+        # The diff still reports the target-only row, but the disabled delete
+        # option keeps it out of the reviewed plan.
+        self.expect_rendered(no_delete, key="data-sync-summary-deletes", text="−1 deletes")
+        self.expect_rendered(cancelled, key="data-sync-sql-preview")
+        self.assertFalse(any(
+            statement.upper().startswith("DELETE")
+            for statement in self.sync_texts(cancelled, "data-sync-sql-preview-content")
+        ))
+        self.expect_disabled(cancelled, "data-sync-execute")
+        self.expect_sync_files_unchanged(originals)
+
+        confirmed = self.sync_wizard_replay(
+            [
+                *self.sync_wizard_start(),
+                tap(10.6, "data-sync-delete"),
+                tap(11.4, "data-sync-enable-delete-cancel"),
+                tap(12.4, "data-sync-delete"),
+                tap(13.3, "data-sync-enable-delete-confirm"),
+                tap(14.6, "data-sync-next"),
+                tap(16.0, "native-sync-compare"),
+                tap(19.2, "data-sync-table-filter-delete"),
+                tap(20.3, "data-sync-select-page-DELETE"),
+                tap(21.8, "data-sync-next"),
+            ],
+            until=24.0,
+            checkpoints=(11.0, 11.9, 12.8, 13.8, 15.8, 18.6, 19.9, 21.0),
+        )
+        opened, dismissed_again, reopened, enabled, objects, compared, filtered, selected = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes())
+            for index in range(8)
+        ]
+        self.expect_rendered(opened, key="data-sync-enable-delete-dialog")
+        self.assertFalse(visible(dismissed_again, key="data-sync-enable-delete-dialog"))
+        self.expect_rendered(reopened, key="data-sync-enable-delete-dialog")
+        self.assertFalse(visible(enabled, key="data-sync-enable-delete-dialog"))
+        self.assertIn("checked", self.sync_checkbox_states(enabled, "data-sync-delete"))
+        self.expect_rendered(objects, key="data-sync-mapping-row-z_items->z_items")
+        self.expect_rendered(compared, key="data-sync-summary-updates", text="~1 updates")
+        self.expect_rendered(compared, key="data-sync-summary-deletes", text="−1 deletes")
+        self.expect_rendered(filtered, key="data-sync-compare-table-z_items")
+        self.expect_rendered(filtered, key="data-sync-diff-row-1")
+        self.expect_rendered(
+            filtered, text="DELETE", within="data-sync-rows-content",
+        )
+        self.assertIn(
+            "checked", self.sync_checkbox_states(selected, "data-sync-diff-selected-1"),
+        )
+        self.expect_rendered(confirmed, key="data-sync-sql-preview")
+        self.expect_rendered(
+            confirmed, text="2 rows selected", within="data-sync-preview-actions",
+        )
+        self.assertTrue(any(
+            statement.upper().startswith("DELETE")
+            for statement in self.sync_texts(confirmed, "data-sync-sql-preview-content")
+        ))
+        self.expect_rendered(confirmed, text="SQLite Data Sync is read-only.",
+                             within="data-sync-sql-preview")
+        self.expect_disabled(confirmed, "data-sync-execute")
+        self.assertFalse(visible(confirmed, key="data-sync-execute-confirm-dialog"))
+        self.assertFalse(visible(confirmed, key="data-sync-execute-done"))
+        self.expect_sync_files_unchanged(originals)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(
+                db.execute("SELECT id, payload FROM z_items ORDER BY id").fetchall(),
+                [(1, "a"), (2, "B-old"), (3, "c"), (6, "extra")],
+            )

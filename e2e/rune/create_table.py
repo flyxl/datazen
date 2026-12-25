@@ -18,26 +18,29 @@ class CreateTableJourneys:
         with closing(sqlite3.connect(self.db)) as db:
             original = list(db.iterdump())
 
-        for row in ("tree-db-main", "tree-schema-main-main"):
-            with self.subTest(row=row):
-                steps = [tap(.5, "conn-open-e2e-sqlite"),
-                         {"t": 3.2, "type": "secondary-click", "key": row}]
-                menu = self.replay(steps, until=4.0, size="700x560")
-                action = next((node for node in menu["elements"]
-                               if node.get("text") == "New Table"
-                               and re.search(r"/navigator-sqlite-(?:database|schema)-item\d+/", node["path"])), None)
-                self.assertIsNotNone(action, f"New Table missing for {row}")
-                key = re.search(r"/(navigator-sqlite-(?:database|schema)-item\d+)/",
-                                action["path"]).group(1)
-                editor = [*steps, tap(4.2, key), tap(5.5, "struct-editor-table-name"),
-                          type_text(5.7, "customer_notes"), tap(7.0, "struct-editor-preview")]
-                preview = self.replay(editor, until=8.4, size="700x560")
-                self.assertTrue(any(node.get("key") == "struct-editor-target" and node.get("text") == "main"
-                                    for node in preview["elements"]))
-                self.expect_rendered(preview, key="struct-plan-sql-0")
-                returned = self.replay([*editor, tap(8.7, "struct-plan-close"),
-                                        tap(9.3, "struct-editor-cancel")], until=10.4, size="700x560")
-                self.assertFalse(visible(returned, key="native-create-table"))
+        steps = [tap(.5, "conn-open-e2e-sqlite"),
+                 {"t": 3.2, "type": "secondary-click", "key": "tree-db-main"}]
+        menu = self.replay(steps, until=4.0, size="700x560")
+        # SQLite's single schema is named after its database, so the navigator
+        # collapses the schema level (same rule as React `buildFlatRows.ts`):
+        # the database menu is the only SQLite "New Table" entry. The schema
+        # menu is covered by the PostgreSQL opt-in journey.
+        self.assertFalse(visible(menu, key="tree-schema-main-main"))
+        action = next((node for node in menu["elements"]
+                       if node.get("text") == "New Table"
+                       and re.search(r"/navigator-sqlite-(?:database|schema)-item\d+/", node["path"])), None)
+        self.assertIsNotNone(action, "New Table missing from the SQLite database menu")
+        key = re.search(r"/(navigator-sqlite-(?:database|schema)-item\d+)/",
+                        action["path"]).group(1)
+        editor = [*steps, tap(4.2, key), tap(5.5, "struct-editor-table-name"),
+                  type_text(5.7, "customer_notes"), tap(7.0, "struct-editor-preview")]
+        preview = self.replay(editor, until=8.4, size="700x560")
+        self.assertTrue(any(node.get("key") == "struct-editor-target" and node.get("text") == "main"
+                            for node in preview["elements"]))
+        self.expect_rendered(preview, key="struct-plan-sql-0")
+        returned = self.replay([*editor, tap(8.7, "struct-plan-close"),
+                                tap(9.3, "struct-editor-cancel")], until=10.4, size="700x560")
+        self.assertFalse(visible(returned, key="native-create-table"))
 
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(list(db.iterdump()), original)

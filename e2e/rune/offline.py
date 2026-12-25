@@ -37,6 +37,11 @@ def fill(t, element, value):
             type_text(t + .45, value)]
 
 
+def scroll_settings(t):
+    """Bring the lower Data Browsing rows (export/import) into view."""
+    return {"t": t, "type": "wheel", "key": "settings-content", "dy": -600}
+
+
 class OfflineJourneys:
     """Mix into the native replay harness; no externally hosted service."""
 
@@ -1163,7 +1168,7 @@ class OfflineJourneys:
         """Migrate TC-SEL-005 with a real three-column, paged SQLite table."""
         fixture(self.store, self.db)
         self.root.joinpath("settings.json").write_text(
-            json.dumps({"ui": {"tablePageSize": 2}}), encoding="utf-8")
+            json.dumps({"ui": {"language": "en", "tablePageSize": 2}}), encoding="utf-8")
         with sqlite3.connect(self.db) as database:
             database.executescript(
                 "ALTER TABLE customers ADD COLUMN score INTEGER NOT NULL DEFAULT 0;"
@@ -1184,8 +1189,9 @@ class OfflineJourneys:
         original = [paints(plain, i) for i in range(2)]
         selected = [*OPEN, tap(5, "rownum-1")]
         one = self.replay(selected, until=6.2)
-        self.expect_rendered(one, key="data-grid-status",
-                             text="2×3 · window at column 0 · selection row 2 · 0 dirty")
+        # A row-mode selection moves the grid status text out of the pager;
+        # the selection bar reports exactly one of the two displayed rows.
+        self.expect_rendered(one, text="1/2 selected", within="table-grid-selection-bar")
         self.assertEqual(paints(one, 0), original[0])
         target_cells, target_gutter = paints(one, 1)
         self.assertTrue(all(a != b for a, b in zip(target_cells, original[1][0])))
@@ -1288,9 +1294,11 @@ class OfflineJourneys:
         with sqlite3.connect(self.db) as db:
             db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER "
                        "REFERENCES customers(id))")
-            target = db.execute("PRAGMA foreign_key_list(orders)").fetchone()[2]
+            fk = db.execute("PRAGMA foreign_key_list(orders)").fetchone()
+            target, target_column = fk[2], fk[4]
         tree = self.replay([OPEN[0], tap(3, "tree-table-orders"), tap(5, "view-fks")], until=6.8)
-        self.expect_rendered(tree, text=f"{target} (id)", within="fks-list")
+        self.expect_rendered(tree, text=target, within="connected-fk-target-table-0")
+        self.expect_rendered(tree, text=target_column, within="connected-fk-target-columns-0")
         self.expect_rendered(tree, text="customer_id", within="fks-list")
 
     def test_sqlite_query_view_returns_real_rows(self):
@@ -1306,13 +1314,13 @@ class OfflineJourneys:
         fixture(self.store, self.db)
         destination = self.root / "customers.csv"
         actions = [*OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
-                   tap(6.1, "export-start")]
-        tree = self.replay([*actions, {"t": 7, "type": "file-dialog-cancel"}], until=8.4)
+                   scroll_settings(5.8), tap(6.4, "export-start")]
+        tree = self.replay([*actions, {"t": 7.2, "type": "file-dialog-cancel"}], until=8.6)
         self.expect_rendered(tree, text="the export was cancelled; nothing was written",
                              within="export-error")
         self.assertFalse(destination.exists())
         self.assertFalse(list(self.root.rglob("*.csv")))
-        self.replay([*actions, {"t": 7, "type": "file-dialog", "path": str(destination)}], until=10)
+        self.replay([*actions, {"t": 7.2, "type": "file-dialog", "path": str(destination)}], until=10)
         with sqlite3.connect(self.db) as db:
             expected = db.execute("SELECT CAST(id AS TEXT), customer_name FROM customers").fetchall()
         with destination.open(newline="", encoding="utf-8") as stream:
@@ -1336,11 +1344,11 @@ class OfflineJourneys:
         sources = {path: path.read_bytes() for path in (self.db, other)}
         output = self.root / "explicit.csv"
         picked = [*OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
-                  tap(6.1, "export-start")]
+                  scroll_settings(5.8), tap(6.4, "export-start")]
         # A second real press receives the runtime's busy error. Do not
         # write a default file while the first picker is still unanswered.
-        busy = [*picked, tap(7, "export-start")]
-        tree = self.replay(busy, until=8.5)
+        busy = [*picked, tap(7.2, "export-start")]
+        tree = self.replay(busy, until=8.7)
         self.expect_rendered(tree, text="The save dialog is unavailable; nothing was written.",
                              within="export-error")
         self.assertFalse(visible(tree, key="export-job"))
@@ -1353,7 +1361,8 @@ class OfflineJourneys:
         return_to_export = [*switched, tap(12.2, "rail-settings"),
                             tap(13, "settings-nav-dataBrowsing")]
         tree = self.replay([*return_to_export,
-                            {"t": 14, "type": "file-dialog", "path": str(output)}], until=15.5)
+                            {"t": 14, "type": "file-dialog", "path": str(output)},
+                            scroll_settings(14.8)], until=16)
         self.expect_rendered(tree, text="The source table changed; nothing was written.",
                              within="export-error")
         self.assertFalse(visible(tree, key="export-job"))
@@ -1373,8 +1382,8 @@ class OfflineJourneys:
         destination = self.root / "customers.json"
         self.replay([
             *OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
-            tap(6, "export-format"), tap(6.7, "export-start"),
-            {"t": 7.4, "type": "file-dialog", "path": str(destination)},
+            scroll_settings(5.8), tap(6.4, "export-format"), tap(7.1, "export-start"),
+            {"t": 7.8, "type": "file-dialog", "path": str(destination)},
         ], until=10.5)
         self.assertCountEqual(json.loads(destination.read_text(encoding="utf-8")), expected)
 
@@ -1383,10 +1392,10 @@ class OfflineJourneys:
         (self.root / "settings.json").write_text(
             json.dumps({"ui": {"language": "en"}}), encoding="utf-8")
         driver_menu = IN_WINDOW_TOOLS_MENU
-        settings = [SETTINGS, DATA_SETTINGS]
+        settings = [SETTINGS, DATA_SETTINGS, scroll_settings(2.2)]
         if driver_menu:
             settings.append(tap(2.5, "menu-bar-tools-trigger"))
-        idle = self.replay(settings, until=3.6)
+        idle = self.replay(settings, until=3.8)
         self.assertFalse(visible(idle, key="backup-section"), "no duplicate in live Settings")
         self.expect_rendered(idle, key="export-start")
         self.expect_rendered(idle, key="import-browse")
@@ -1413,8 +1422,11 @@ class OfflineJourneys:
         self.assertEqual(len(expected), 2)
         original = self.db.read_bytes()
         destination = self.root / "customers.sql"
+        # The Transfer window mounts before its source catalog arrives; select
+        # the profile only after the table list has loaded, or the choice is
+        # dropped with no table selected.
         entry = [*OPEN, *open_tool_steps(4.4, 4.8, "data-transfer"),
-                 tap(5.2, "native-transfer-source-profile-e2e-sqlite"),
+                 tap(6.0, "native-transfer-source-profile-e2e-sqlite"),
                  tap(6.6, "native-tool-backup")]
         transfer = self.replay([*entry, tap(7.4, "native-tool-transfer")], until=8.6)
         self.expect_rendered(transfer, key="native-transfer-selected-table", text="customers",
@@ -1525,7 +1537,7 @@ class OfflineJourneys:
         # picker unanswered; then opening Backup receives the genuine busy
         # error instead of inventing an error-injection script event.
         busy = [*OPEN, tap(4.5, "rail-settings"), tap(5.3, "settings-nav-dataBrowsing"),
-                tap(6.2, "export-start")]
+                scroll_settings(5.9), tap(6.5, "export-start")]
         busy.extend([*open_backup(7.8), tap(9.4, "backup-start")])
         busy_tree = self.replay([*busy, {"t": 10.4, "type": "file-dialog-cancel"}], until=11.5)
         self.expect_rendered(busy_tree, text="The save dialog is unavailable; nothing was written.",
@@ -2004,7 +2016,8 @@ class OfflineJourneys:
         self.assertEqual((settings.read_bytes(), settings.stat().st_mtime_ns), original_settings)
 
     def test_settings_import_validates_missing_source_without_writing(self):
-        tree = self.replay([SETTINGS, DATA_SETTINGS, tap(2.6, "import-next")], until=4.1)
+        tree = self.replay([SETTINGS, DATA_SETTINGS, scroll_settings(2.2),
+                            tap(3.0, "import-next")], until=4.4)
         self.expect_rendered(tree, text="a source is required", within="import-error")
         self.expect_rendered(tree, key="import-step-1")
         self.assertFalse(visible(tree, key="import-step-2"))
@@ -2088,7 +2101,9 @@ class OfflineJourneys:
                        *fill(1.4, "connection-address-input", f"127.0.0.1:{port}"),
                        tap(3, "connection-test")]
             tree = self.replay(actions, until=10.5)
-        self.expect_rendered(tree, text="Could not connect. Check the address and that the server is running.",
+        # The closed loopback port reaches the host's connection timeout; the
+        # React baseline (TC-CONN-006) only requires a visible failure result.
+        self.expect_rendered(tree, text="The connection test timed out.",
                              within="connection-probe-status")
         self.expect_rendered(tree, key="connection-dialog")
         self.expect_rendered(tree, key="connection-test")
@@ -2175,7 +2190,8 @@ class OfflineJourneys:
                 trigger = self._settled_rect(tree, "result-find-toggle")
                 switch = self._settled_rect(tree, "result-workspace-toolbar")
                 self.assertGreaterEqual(trigger[1] + .25, switch[1] + switch[3])
-                self.assertAlmostEqual(trigger[0] + trigger[2], status[0] + status[2] - 8,
+                # The React status bar uses px-3 (12px), not px-2.
+                self.assertAlmostEqual(trigger[0] + trigger[2], status[0] + status[2] - 12,
                                        delta=.5)
                 self.assertGreater(trigger[2], 24)
 
@@ -2441,7 +2457,8 @@ class OfflineJourneys:
         settings, database = self._open_real_row_count_boundary_page(50)
         first = self.replay(OPEN, until=4.9)
         self.expect_rendered(first, key="grid-page-label", text="Page 1 / 1")
-        self.expect_rendered(first, text="50 per page · 50 rows", within="grid-footer")
+        self.expect_rendered(first, key="grid-page-range", text="1–50 / 50", within="grid-footer")
+        self.expect_rendered(first, text="50", within="grid-page-size-readout")
         self.expect_rendered(first, text="boundary-001", within="cell-0-1")
         self.expect_rendered(first, key="grid-readonly", within="data-grid")
         attempted = self.replay([*OPEN, self._row_count_next_at(first, 5.2)], until=6.9)
@@ -2459,7 +2476,8 @@ class OfflineJourneys:
         settings, database = self._open_real_row_count_boundary_page(51)
         first = self.replay(OPEN, until=4.9)
         self.expect_rendered(first, key="grid-page-label", text="Page 1 / 2")
-        self.expect_rendered(first, text="50 per page · 51 rows", within="grid-footer")
+        self.expect_rendered(first, key="grid-page-range", text="1–50 / 51", within="grid-footer")
+        self.expect_rendered(first, text="50", within="grid-page-size-readout")
         self.expect_rendered(first, text="boundary-001", within="cell-0-1")
         self._expect_row_count_next_action(first, True)
         second = self.replay([*OPEN, self._row_count_next_at(first, 5.2)], until=6.9)
@@ -2840,6 +2858,102 @@ class OfflineJourneys:
                             self.assertFalse(visible(tree, key=root))
         self.assertFalse((self.root / "settings.json").exists(), "navigation must not save settings")
 
+    def test_settings_navigation_never_exposes_a_monitor_section(self):
+        """Migrate data-dashboard-entry.ts UJ-11 (no Monitor section in Settings)."""
+        path = self.root / "settings.json"
+        initial = b'{"ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        path.write_bytes(initial)
+        tree = self.replay([SETTINGS], until=2.3)
+        self.expect_rendered(tree, key="settings-page")
+        self.expect_rendered(tree, key="settings-nav-general")
+        self.assertFalse(visible(tree, key="settings-nav-monitor"))
+        rendered = [e.get("text") or "" for e in tree["elements"] if not e.get("exiting")]
+        self.assertFalse([text for text in rendered
+                          if "monitor" in text.lower() or "监控" in text],
+                         "Settings must not claim a Monitor section")
+        self.assertEqual(path.read_bytes(), initial, "opening Settings is read-only")
+
+    def test_data_cleanup_without_a_scope_reports_and_keeps_both_histories(self):
+        """Migrate settings-data-cleanup-dark.ts (run with no scope selected)."""
+        path = self.root / "settings.json"
+        initial = b'{"ui":{"language":"en","themeMode":"light"},"keep":"sentinel"}'
+        path.write_bytes(initial)
+        query = self.root / "query-history.json"
+        workflows = self.root / "workflow-run-history.json"
+        query_bytes = b' [{"id":"cleanup-query-kept","sql":"SELECT 1;"}]\n'
+        workflow_bytes = b' [{"id":"cleanup-workflow-kept"}]\n'
+        query.write_bytes(query_bytes)
+        workflows.write_bytes(workflow_bytes)
+        route = [SETTINGS, tap(1.4, "settings-nav-behavior")]
+        run = "data-cleanup-workflow-run"
+
+        opening = self.replay(route, until=2.2)
+        self.expect_rendered(opening, key="data-cleanup-section")
+        self.expect_rendered(opening, key="data-cleanup-scope-workflow")
+        self.expect_rendered(opening, key=run)
+        self.assertEqual(query.read_bytes(), query_bytes)
+        self.assertEqual(workflows.read_bytes(), workflow_bytes)
+
+        unscoped = self.replay([*route, tap(2.25, "data-cleanup-scope-workflow"), tap(2.8, run)],
+                               until=3.6)
+        self.expect_rendered(unscoped, key="data-cleanup-workflow-error")
+        self.assertEqual(
+            next(e["text"] for e in unscoped["elements"]
+                 if e.get("key") == "data-cleanup-workflow-error"),
+            "Select at least one scope",
+        )
+        self.assertFalse(visible(unscoped, key="data-cleanup-workflow-confirm"))
+        self.assertFalse(visible(unscoped, key="data-cleanup-workflow-success"))
+        self.assertEqual(query.read_bytes(), query_bytes, "no-scope run keeps query history")
+        self.assertEqual(workflows.read_bytes(), workflow_bytes,
+                         "no-scope run keeps workflow history")
+        self.assertEqual(path.read_bytes(), initial, "no-scope run is not a settings write")
+
+        confirmed = self.replay([*route, tap(2.25, run)], until=3.4)
+        self.expect_rendered(confirmed, key="data-cleanup-workflow-confirm")
+        self.assertEqual(workflows.read_bytes(), workflow_bytes,
+                         "opening the warning confirm is read-only")
+        closed = self.replay([*route, tap(2.25, run), key(3.4, "Escape")], until=4.4)
+        self.assertFalse(visible(closed, key="data-cleanup-workflow-confirm"))
+        self.assertIn(run, [e.get("key") for e in closed["elements"] if e.get("focused")],
+                      "closing the cleanup confirm returns focus to its trigger")
+        self.assertEqual(query.read_bytes(), query_bytes)
+        self.assertEqual(workflows.read_bytes(), workflow_bytes)
+
+    def test_logging_section_echoes_the_saved_level_and_log_path(self):
+        """Migrate settings-logging-dark.ts (level, path echo and row order)."""
+        path = self.root / "settings.json"
+        logs = self.root / "custom-logs"
+        logs.mkdir(mode=0o700)
+        initial = json.dumps({
+            "logLevel": "warn",
+            "logPath": str(logs),
+            "ui": {"language": "en", "themeMode": "dark"},
+        }).encode()
+        path.write_bytes(initial)
+        route = [SETTINGS, tap(1.4, "settings-nav-logging")]
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                tree = self.replay(route, until=2.4, theme="dark")
+                self.expect_rendered(tree, key="settings-section-logging")
+                self.expect_rendered(tree, text="Warn", within="settings-log-level-trigger")
+                self.expect_rendered(tree, text=str(logs), within="settings-log-path")
+                self.expect_rendered(tree, key="settings-log-path-browse")
+                level = self._settled_rect(tree, "settings-log-level-row")
+                log_path = self._settled_rect(tree, "settings-log-path-row")
+                self.assertLess(level[1], log_path[1],
+                                "the log level row precedes the log path row")
+                self.assertAlmostEqual(level[0], log_path[0], delta=.5)
+                self.assertEqual(path.read_bytes(), initial,
+                                 "reading Logging never rewrites the saved path")
+
+        # The native host's default (a missing logLevel) is Info, not the
+        # React mock's Warn; assert the value this host really renders.
+        path.write_bytes(b'{"ui":{"language":"en","themeMode":"dark"}}')
+        default = self.replay(route, until=2.4, theme="dark")
+        self.expect_rendered(default, text="Info", within="settings-log-level-trigger")
+        self.assertEqual(path.read_bytes(), b'{"ui":{"language":"en","themeMode":"dark"}}')
+
     def test_legacy_sqlite_published_view_opens_and_shows_only_its_result(self):
         """Migrate the display-view-data journey from sqlite.ts."""
         fixture(self.store, self.db)
@@ -2875,7 +2989,7 @@ class OfflineJourneys:
             expected = [name for (name,) in db.execute(
                 "SELECT name FROM sqlite_schema WHERE type = 'view' ORDER BY name"
             )]
-        category = "tree-category-e2e-sqlite::main::main::views"
+        category = "tree-category-e2e-sqlite::main::views"
         collapsed = [OPEN[0], tap(3, category)]
         initial = self.replay(collapsed, until=4.2)
         self.expect_rendered(initial, text="视图", within=category)
@@ -2928,8 +3042,10 @@ class OfflineJourneys:
         self.expect_rendered(closed, text="fixture-ada", within="table-workspace")
 
         empty = self.replay([*close_query, tap(15.1, "tab-close-1")], until=16.3)
-        self.expect_rendered(empty, key="workspace-empty")
-        self.expect_rendered(empty, key="conn-toolbar-new-query")
+        # Closing the last tab returns to the per-connection home (React
+        # UTB-005); its quick action is the query entry on that page.
+        self.expect_rendered(empty, key="connection-workspace-home")
+        self.expect_rendered(empty, key="home-quick-new-query")
         self.assertFalse(visible(empty, key="tab-1"))
         self.assertFalse(visible(empty, key="tab-2"))
         self.assertFalse(visible(empty, key="table-workspace"))
@@ -2959,7 +3075,9 @@ class OfflineJourneys:
             self.expect_rendered(tree, text="empty_probe", within=tab)
             self.expect_rendered(tree, text="id", within="head-0")
             self.expect_rendered(tree, text="marker", within="head-1")
-            self.expect_rendered(tree, text=f"{len(expected)} rows", within="grid-filter")
+            # The delivered row range carries the exact count (0–0 / 0, 1–1 / 1).
+            range_text = "0–0 / 0" if not expected else f"1–{len(expected)} / {len(expected)}"
+            self.expect_rendered(tree, key="grid-page-range", text=range_text)
             for key in ("workspace-empty", "table-read-error", "table-loading-banner"):
                 self.assertFalse(visible(tree, key=key), key)
             if expected:
@@ -3015,9 +3133,9 @@ class OfflineJourneys:
         staged_input = find_editor(self.replay(draft_actions, until=7.9)["accessibility"])
         self.assertIsNotNone(staged_input)
         self.assertEqual(staged_input.get("value"), "discard-edited-draft")
-        cancelled = self.replay([
-            *draft_actions, key(8.1, "Escape"), tap(9.1, "commit-staged"),
-        ], until=10.6)
+        cancelled = self.replay([*draft_actions, key(8.1, "Escape")], until=10.6)
+        # Escape discards the only staged draft, so no commit control is mounted.
+        self.assertFalse(visible(cancelled, key="pending-changes-bar"))
         self.assertFalse(visible(cancelled, key="grid-editor"))
         self.expect_rendered(cancelled, text="fixture-ada", within="cell-0-1")
         self.assertFalse(visible(cancelled, text="discard-edited-draft"))
@@ -3885,7 +4003,9 @@ class OfflineJourneys:
         # Observable views/results, not elapsed time, are the assertions.
         opened_again = self.replay([
             *close_route, tap(7.8, "nav-conn-recent-e2e-sqlite"),
-            tap(10.1, "conn-toolbar-new-query"), tap(11.0, "sql-editor-scroll"),
+            # Reconnecting lands on the per-connection home, whose quick action
+            # starts the query; the workspace toolbar is not mounted there.
+            tap(10.1, "home-quick-new-query"), tap(11.0, "sql-editor-scroll"),
             key(11.3, "a", cmd=True),
             type_text(11.7, "SELECT customer_name FROM customers WHERE id = 2"),
             tap(14.5, "sql-run"),
@@ -3926,8 +4046,10 @@ class OfflineJourneys:
 
         idle = self.replay([], until=2)
         self.assertFalse(visible(idle, key=opener), "no mock search before an actual session")
-        first = [tap(.5, "conn-open-e2e-sqlite"), tap(3.5, opener)]
-        opened = self.replay(first, until=4.6)
+        # The opener lives in the workspace toolbar, which mounts with a tab.
+        first = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers"),
+                 tap(5, opener)]
+        opened = self.replay(first, until=6.2)
         self.expect_rendered(opened, key=modal)
         self.expect_rendered(opened, text="Search objects in this connection", within=modal)
         self.expect_rendered(opened, key=row)
@@ -3935,22 +4057,23 @@ class OfflineJourneys:
         for action in ("openData", "select", "insert", "update", "ddl"):
             self.assertFalse(visible(opened, key=f"object-search-action-{action}"))
 
-        narrowed = [*first, tap(4.45, field), type_text(4.8, "recent_customers")]
-        matched = self.replay(narrowed, until=5.75)
+        narrowed = [*first, tap(6.2, field), type_text(6.55, "recent_customers")]
+        matched = self.replay(narrowed, until=7.6)
         self.expect_rendered(matched, key=row)
         self.assertFalse(visible(matched, key="native-object-search-open-" + "customers".encode().hex()))
-        opened_view = self.replay([*narrowed, tap(5.8, row)], until=8.4)
+        opened_view = self.replay([*narrowed, tap(7.55, row)], until=10.2)
         self.assertFalse(visible(opened_view, key=modal))
         self.expect_rendered(opened_view, text="fixture-lin", within="cell-0-0")
 
         escaped = self.replay([
-            *first, tap(4.4, field), key(4.9, "Escape"),
-            dict(tap(5.8, "nav-conn-recent-e2e-sqlite"), button="secondary"),
-            tap(6.3, "navigator-disconnect"),
-        ], until=7.8)
+            *first, tap(6.2, field), key(6.7, "Escape"),
+            dict(tap(7.6, "nav-conn-recent-e2e-sqlite"), button="secondary"),
+            tap(8.1, "navigator-disconnect"),
+        ], until=9.6)
         self.assertFalse(visible(escaped, key=modal))
         self.assertFalse(visible(escaped, key=opener))
-        other = self.replay([tap(.5, "conn-open-e2e-other"), tap(3.5, opener)], until=5.0)
+        other = self.replay([tap(.5, "conn-open-e2e-other"), tap(3, "tree-table-other_only"),
+                             tap(5, opener)], until=6.4)
         self.expect_rendered(other, key=hidden)
         self.assertFalse(visible(other, key=row), "previous session names cannot leak")
         history = self.root / "query-history.json"

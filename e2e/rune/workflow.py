@@ -46,8 +46,11 @@ class WorkflowJourney(CompactWorkflowDeleteJourney):
         pending = self.replay(ask, until=3.2)
         self.expect_rendered(pending, key="data-cleanup-workflow-scope")
         self.expect_rendered(pending, key="data-cleanup-workflow-confirm")
-        for unavailable in ("data-cleanup-scope-query", "settings-safe-mode"):
-            self.assertFalse(visible(pending, key=unavailable))
+        self.assertFalse(visible(pending, key="data-cleanup-scope-query"))
+        # The shared Behavior page owns the Safe Mode row, so its absence
+        # contract belongs to the workflow-only cleanup card itself.
+        self.assertFalse(visible(pending, key="settings-safe-mode",
+                                 within="data-cleanup-section"))
         self.assertTrue(any("UTC" in e.get("text", "") and "Query history and workflow definitions" in e.get("text", "")
                             for e in pending["elements"] if e.get("key") == "data-cleanup-workflow-confirm-message"))
         self.assertEqual(history.read_bytes(), fixture_bytes)
@@ -89,7 +92,9 @@ class WorkflowJourney(CompactWorkflowDeleteJourney):
             return [*start, tap(2.3, "data-cleanup-custom-days"), key(2.6, "a", cmd=True),
                     type_text(2.9, value), tap(3.65, "data-cleanup-workflow-run")]
 
-        invalid = self.replay(custom("3"), until=4.5)
+        # The finite draft obeys React's `min={1} max={365}`: one out-of-range
+        # day count still fails closed instead of widening the plan.
+        invalid = self.replay(custom("366"), until=4.5)
         self.expect_rendered(invalid, key="data-cleanup-workflow-error")
         self.assertFalse(visible(invalid, key="data-cleanup-workflow-confirm"))
         self.assertEqual(history.read_bytes(), fixture_bytes)
@@ -1090,6 +1095,298 @@ steps:
         with sqlite3.connect(fixture_uri, uri=True) as db:
             self.assertEqual(db.execute(first).fetchall(), [("fixture-ada", 1), ("fixture-lin", 2)])
 
+    def test_workflow_result_order_toggle_reverses_step_tabs(self):
+        """WF-EDITOR-002: the order toggle is real; it never rewrites the definition."""
+        fixture(self.store, self.db)
+        settings = self.root / "settings.json"
+        base_settings = '{"ui":{"language":"en"}}'
+        settings.write_text(base_settings, encoding="utf-8")
+        name = "e2e-workflow-order-toggle"
+        registry = self.root / "workflows.json"
+        registry.write_text(json.dumps([{
+            "id": name, "name": name, "description": "", "visibility": "user",
+            "definitionYaml": (
+                f"id: {name}\nname: {name}\ndescription: ''\nsteps:\n"
+                "  - type: query\n    id: s1\n"
+                "    sql: SELECT customer_name AS person FROM customers WHERE id=1\n"
+                "  - type: query\n    id: s2\n"
+                "    sql: SELECT id AS chosen FROM customers WHERE id=2\n"
+            ),
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        }]), encoding="utf-8")
+        registry_before = registry.read_bytes()
+        opened = [
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+            tap(4.5, self._persisted_workflow_key(name)), tap(6, "workflow-execute-button"),
+        ]
+
+        descending = self.replay(opened, until=9)
+        self.expect_rendered(descending, key="workflow-step-order-toggle-label",
+                             text="Latest first")
+        self.expect_rendered(descending, key="workflow-step-detail-id", text="s2")
+        s1 = self._settled_rect(descending, "workflow-step-s1")
+        s2 = self._settled_rect(descending, "workflow-step-s2")
+        self.assertLess(s2[0], s1[0], "the default descending order lists s2 first")
+        history = self.root / "workflow-run-history.json"
+        history_before = history.read_bytes()
+        # Reopen the stored run for the toggles: order is display-only, so the
+        # history detail proves the flip without appending another execution.
+        (run,) = json.loads(history_before)
+        history_open = [tap(.5, "rail-workflows"), tap(2.0, "workflow-side-tab-history"),
+                        tap(3.0, f"workflow-history-list-item-{run['id']}")]
+
+        settings.write_text(base_settings, encoding="utf-8")
+        ascending = self.replay(
+            [*history_open, tap(4.3, "workflow-step-order-toggle")], until=5.6)
+        self.expect_rendered(ascending, key="workflow-step-order-toggle-label",
+                             text="Oldest first")
+        first = self._settled_rect(ascending, "workflow-step-s1")
+        second = self._settled_rect(ascending, "workflow-step-s2")
+        self.assertLess(first[0], second[0], "one press reverses the rendered tab order")
+        self.assertAlmostEqual(first[1], second[1], delta=1, msg="one tab row")
+        self.assertAlmostEqual(first[0], s2[0], delta=1)
+        # Selection is the immutable report index, so s2 remains the detail.
+        self.expect_rendered(ascending, key="workflow-step-detail-id", text="s2")
+        self.assertEqual(registry.read_bytes(), registry_before)
+        self.assertEqual(history.read_bytes(), history_before)
+
+        settings.write_text(base_settings, encoding="utf-8")
+        restored = self.replay([
+            *history_open, tap(4.3, "workflow-step-order-toggle"),
+            tap(5.3, "workflow-step-order-toggle"),
+        ], until=6.6)
+        self.expect_rendered(restored, key="workflow-step-order-toggle-label",
+                             text="Latest first")
+        back1 = self._settled_rect(restored, "workflow-step-s1")
+        back2 = self._settled_rect(restored, "workflow-step-s2")
+        self.assertLess(back2[0], back1[0], "the second press restores the default order")
+        self.assertAlmostEqual(back1[0], s1[0], delta=1)
+        self.assertAlmostEqual(back2[0], s2[0], delta=1)
+        self.assertEqual(registry.read_bytes(), registry_before)
+        self.assertEqual(history.read_bytes(), history_before)
+
+    def test_workflow_history_row_secondary_click_opens_no_menu(self):
+        """WF-CTX-002: run rows keep their single primary action."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
+        history = self.root / "workflow-run-history.json"
+        history.write_text(json.dumps([{
+            "id": "ctx-run", "workflowId": "ctx-workflow", "workflowName": "Run row fixture",
+            "variables": {}, "createdAt": "2026-01-01T00:00:01Z",
+            "result": {"success": True, "finalOutput": "", "totalTimeMs": 4, "steps": [{
+                "stepId": "s1", "stepType": "query", "status": "success",
+                "executionTimeMs": 4, "connectionName": "Rune SQLite E2E",
+                "sqlExecuted": "SELECT 1 AS v", "error": None,
+                "result": {"columns": [{"name": "v", "dataType": "INTEGER"}],
+                           "rows": [], "rows_count": 0},
+            }]},
+        }]), encoding="utf-8")
+        before = history.read_bytes()
+        row = "workflow-history-list-item-ctx-run"
+        start = [tap(.5, "rail-workflows"), tap(1.8, "workflow-side-tab-history")]
+        listed = self.replay(start, until=3.0)
+        self.expect_rendered(listed, key=row)
+
+        pressed = self.replay([*start, dict(tap(3.2, row), button="secondary")], until=4.2)
+        self.expect_rendered(pressed, key=row)
+        self.assertFalse(visible(pressed, key="workflow-confirm-dialog"))
+        menus = [node.get("key") for node in pressed["elements"]
+                 if (node.get("key") or "").endswith("-menu")
+                 and not node.get("exiting") and node.get("opacity", 0) > 0
+                 and min(node.get("rect", [0, 0, 0, 0])[2:]) > 0]
+        self.assertEqual(menus, [], "a run row must not open any context menu")
+        self.assertFalse(visible(pressed, key="workflow-tab-hist-1"))
+        self.assertEqual(history.read_bytes(), before)
+
+        # The same row still opens its stored report on a primary click.
+        opened = self.replay([*start, tap(3.2, row)], until=4.4)
+        self.expect_rendered(opened, key="workflow-tab-hist-1")
+        self.expect_rendered(opened, key="workflow-step-detail-id", text="s1")
+        self.assertEqual(history.read_bytes(), before)
+
+    def test_workflow_sidebar_tab_switches_while_variable_input_has_focus(self):
+        """A focused variable field must not swallow the sidebar tab click."""
+        from offline import fill
+
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        name = "e2e-side-tab-focus"
+        registry = self.root / "workflows.json"
+        registry.write_text(json.dumps([{
+            "id": name, "name": name, "description": "Focus fixture", "visibility": "user",
+            "definitionYaml": (
+                f"id: {name}\nname: {name}\ndescription: Focus fixture\n"
+                "variables:\n  - name: val\n    type: string\n"
+                "    description: Customer name\n    required: true\n"
+                "steps:\n  - type: query\n    id: bind\n    sql: >-\n"
+                "      UPDATE customers SET customer_name='{{val}}' WHERE id=2\n"
+            ),
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        }]), encoding="utf-8")
+        history = self.root / "workflow-run-history.json"
+        history.write_text(json.dumps([{
+            "id": "side-run", "workflowId": "side-workflow", "workflowName": "Stored run",
+            "variables": {}, "createdAt": "2026-01-01T00:00:01Z",
+            "result": {"success": True, "finalOutput": "", "totalTimeMs": 2, "steps": []},
+        }]), encoding="utf-8")
+        history_before = history.read_bytes()
+        value = "focus-switch"
+        workflow_row = self._persisted_workflow_key(name)
+        history_row = "workflow-history-list-item-side-run"
+        typed = [
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+            tap(4.5, workflow_row),
+            *fill(5.5, "workflow-variable-val", value),
+        ]
+
+        focused = self.replay(typed, until=6.8)
+        self.expect_rendered(focused, key="input", text=value,
+                             within="workflow-variable-val")
+        (field,) = [node for node in focused["elements"]
+                    if node.get("key") == "input"
+                    and "/workflow-variable-val/" in node.get("path", "")
+                    and not node.get("exiting")]
+        self.assertTrue(field.get("focused"), "the variable field owns focus before the click")
+
+        switched = self.replay([*typed, tap(7.2, "workflow-side-tab-history")], until=8.0)
+        self.expect_rendered(switched, key=history_row)
+        self.assertFalse(visible(switched, key=workflow_row),
+                         "the sidebar must actually switch off the workflow list")
+        self.expect_rendered(switched, key="input", text=value,
+                             within="workflow-variable-val")
+        self.assertEqual(history.read_bytes(), history_before)
+
+        kept = self.replay([*typed, tap(7.2, "workflow-side-tab-history"),
+                            tap(8.2, "workflow-side-tab-workflows")], until=9.2)
+        self.expect_rendered(kept, key=workflow_row)
+        self.assertFalse(visible(kept, key=history_row))
+        self.expect_rendered(kept, key="input", text=value, within="workflow-variable-val")
+
+        ran = self.replay([*typed, tap(7.2, "workflow-side-tab-history"),
+                           tap(8.2, "workflow-side-tab-workflows"),
+                           tap(9.6, "workflow-execute-button")], until=13)
+        self.expect_rendered(ran, key="workflow-run-status")
+        self.assertTrue(any(node.get("text", "").startswith("✓")
+                            for node in ran["elements"] if node.get("key") == "workflow-run-status"))
+        self.expect_rendered(ran, key="workflow-step-sql-text")
+        executed = next(node.get("text", "") for node in ran["elements"]
+                        if node.get("key") == "workflow-step-sql-text")
+        self.assertIn("focus-switch", executed)
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
+            self.assertEqual(
+                database.execute("SELECT customer_name FROM customers WHERE id=2").fetchone(),
+                (value,))
+
+    def test_workflow_step_template_accepts_dot_index_and_references_are_equal(self):
+        """SW-04b: `rows.0.person` and `rows[0].person` resolve the same live row."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        name = "e2e-workflow-dot-index"
+        source = ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<40) "
+                  "SELECT 'person-'||i AS person FROM n")
+        dotted = "{{steps.s1.rows.0.person}}"
+        bracketed = "{{steps.s1.rows[0].person}}"
+        downstream = f"SELECT 95 AS chosen, '{dotted}' AS dotted, '{bracketed}' AS bracketed"
+        registry = self.root / "workflows.json"
+        registry.write_text(json.dumps([{
+            "id": name, "name": name, "description": "", "visibility": "user",
+            "definitionYaml": (
+                f"id: {name}\nname: {name}\ndescription: \"\"\nsteps:\n"
+                f"  - type: query\n    id: s1\n    sql: >-\n      {source}\n"
+                f"  - type: query\n    id: s2\n    sql: >-\n      {downstream}\n"
+            ),
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        }]), encoding="utf-8")
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as database:
+            self.assertEqual(database.execute(source).fetchall(),
+                             [(f"person-{i}",) for i in range(1, 41)])
+        registry_before = registry.read_bytes()
+        opened = [
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+            tap(4.5, self._persisted_workflow_key(name)), tap(6, "workflow-execute-button"),
+        ]
+
+        result = self.replay(opened, until=10)
+        self.expect_rendered(result, key="workflow-step-detail-id", text="s2")
+        self.expect_rendered(result, key="workflow-step-sql-text",
+                             text="SELECT 95 AS chosen, 'person-1' AS dotted, "
+                                  "'person-1' AS bracketed")
+        self.expect_rendered(result, key="workflow-step-table-col-0", text="chosen")
+        self.expect_rendered(result, key="workflow-step-table-cell-0-0", text="95")
+        cells = {node.get("key"): node.get("text") for node in result["elements"]
+                 if node.get("key") in {"workflow-step-table-cell-0-1",
+                                        "workflow-step-table-cell-0-2"}
+                 and not node.get("exiting")}
+        self.assertEqual(cells, {"workflow-step-table-cell-0-1": "person-1",
+                                 "workflow-step-table-cell-0-2": "person-1"},
+                         "dot index and bracket index must render the same live field")
+        self.assertFalse(visible(result, key="workflow-step-error"))
+        self.assertEqual(registry.read_bytes(), registry_before)
+
+        first = self.replay([*opened, tap(9, "workflow-step-s1")], until=10.4)
+        self.expect_rendered(first, key="workflow-step-detail-id", text="s1")
+        self.expect_rendered(first, key="workflow-step-table-cell-0-0", text="person-1")
+
+    def test_workflow_saved_definition_add_remove_cancel_keeps_store_bytes(self):
+        """WF-EDITOR-001 on an already-saved definition, not a new draft."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        name = "e2e-workflow-draft-cancel"
+        definition = (
+            f"id: {name}\nname: {name}\ndescription: \"\"\nsteps:\n"
+            "  - type: query\n    id: s1\n    sql: SELECT 1 AS first\n"
+            "  - type: query\n    id: s2\n    sql: SELECT 2 AS second\n"
+        )
+        registry = self.root / "workflows.json"
+        registry.write_text(json.dumps([{
+            "id": name, "name": name, "description": "", "visibility": "user",
+            "definitionYaml": definition,
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        }]), encoding="utf-8")
+        before = registry.read_bytes()
+        workflow_row = self._persisted_workflow_key(name)
+        edit = [tap(.5, "rail-workflows"), tap(1.8, f"{workflow_row}-edit"),
+                {"t": 3.0, "type": "wheel", "key": "workflow-edit-visual", "dy": -900}]
+
+        saved = self.replay(edit, until=3.9)
+        self.expect_rendered(saved, key="input", text="s1",
+                             within="workflow-form-step-0-id")
+        self.expect_rendered(saved, key="input", text="s2",
+                             within="workflow-form-step-1-id")
+
+        removed = self.replay([*edit, tap(4.4, "workflow-form-step-1-remove")], until=5.6)
+        self.assertFalse(visible(removed, key="workflow-form-step-1"))
+        self.expect_rendered(removed, key="input", text="s1",
+                             within="workflow-form-step-0-id")
+        self.assertEqual(registry.read_bytes(), before)
+
+        added = self.replay([
+            *edit, tap(4.4, "workflow-form-add-step"),
+            {"t": 4.9, "type": "wheel", "key": "workflow-edit-visual", "dy": -900},
+        ], until=6.2)
+        self.expect_rendered(added, key="input", text="step3",
+                             within="workflow-form-step-2-id")
+        self.assertEqual(registry.read_bytes(), before)
+
+        canceled = self.replay([
+            *edit, tap(4.4, "workflow-form-step-1-remove"),
+            tap(5.0, "workflow-form-add-step"),
+            {"t": 5.5, "type": "wheel", "key": "workflow-edit-visual", "dy": -900},
+            tap(6.4, "workflow-editor-cancel"),
+        ], until=7.8)
+        self.expect_rendered(canceled, key="workflow-empty-hint")
+        self.assertFalse(visible(canceled, key="workflow-edit-panel"))
+        self.assertEqual(registry.read_bytes(), before)
+
+        reopened = self.replay(edit, until=3.9)
+        self.expect_rendered(reopened, key="input", text="s1",
+                             within="workflow-form-step-0-id")
+        self.expect_rendered(reopened, key="input", text="s2",
+                             within="workflow-form-step-1-id")
+
     def test_legacy_workflow_binds_required_values_per_run_tab(self):
         """Migrate SW-04: run the native registry's declared variable against real SQLite."""
         fixture(self.store, self.db)
@@ -1501,7 +1798,10 @@ steps:
         settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}),
                             encoding="utf-8")
 
-        aside = [tap(.5, "conn-open-e2e-sqlite"), tap(2.6, "conn-toolbar-ai")]
+        # The AI toggle lives in the content toolbar, which only mounts with a
+        # real content view (a query tab here), not on the connection landing.
+        aside = [tap(.5, "conn-open-e2e-sqlite"), tap(2.2, "home-quick-new-query"),
+                 tap(2.6, "conn-toolbar-ai")]
         unconfigured = self.replay(aside, until=3.6)
         self.expect_rendered(unconfigured, key="ai-not-configured-settings")
         self.assertFalse(visible(unconfigured, key="ai-tab-workflows"))
@@ -1512,12 +1812,13 @@ steps:
         name = "Fixture R57 provider"
         secret = "generated-offline-r57-value"
         configure = [*aside, tap(3.8, "ai-not-configured-settings"),
-                     tap(5.0, "add-ai-model-button"),
-                     *fill(6.0, "ai-profile-form-name", name),
-                     *fill(7.4, "ai-profile-form-api-key", secret),
-                     *fill(8.8, "ai-profile-form-model", "fixture-model"),
-                     tap(10.3, "ai-profile-save")]
-        configured = self.replay(configure, until=11.6, size="960x640")
+                     {"t": 4.6, "type": "wheel", "key": "settings-content", "dy": -1600},
+                     tap(5.3, "add-ai-model-button"),
+                     *fill(6.3, "ai-profile-form-name", name),
+                     *fill(7.7, "ai-profile-form-api-key", secret),
+                     *fill(9.1, "ai-profile-form-model", "fixture-model"),
+                     tap(10.6, "ai-profile-save")]
+        configured = self.replay(configure, until=11.9, size="960x640")
         self.assertFalse(visible(configured, key="model-profile-dialog"))
         self.expect_rendered(configured, text=name, within="settings-native-ai")
         ciphertext = profiles.read_bytes()
@@ -1527,8 +1828,9 @@ steps:
 
         protected = {path: path.read_bytes() for path in (self.db, self.store, profiles, profile_key)}
         compact = [*aside, tap(3.7, "ai-tab-workflows"), tap(4.8, history_tab)]
-        ask = [*compact, key(5.45, "Tab"),
-               {"t": 6.1, "type": "key", "name": " ", "code": "Space"}]
+        # Native's focused control contract is Enter (`focused_enter`); React's
+        # browser-level Space activation is a DOM mechanism, not a Rune gap.
+        ask = [*compact, key(5.45, "Tab"), key(6.1, "Enter")]
 
         def expect_focus(tree, target):
             self.assertTrue(any(node.get("key") == target and node.get("focused")

@@ -5,6 +5,11 @@ import sqlite3
 from offline import DATA_SETTINGS, RESULT_LIMIT, SETTINGS, fill, key, open_custom_result_limit
 from scenarios import fixture, query_steps, tap, visible
 
+# The Data Browsing page is taller than a 1440x900 viewport: the SELECT-limit
+# switch and its Max Returned Rows row sit below the fold, exactly as React's
+# spec scrolls them into view before touching them.
+SETTINGS_SCROLL = {"t": 2.0, "type": "wheel", "key": "settings-content", "dy": -700}
+
 
 class QueryRowLimitJourney:
     def _expect_select_limit_switch(self, tree, checked):
@@ -43,8 +48,8 @@ class QueryRowLimitJourney:
                     "queryResultLimit": 2, "unrelated": ["keep"]}
         config.write_text(json.dumps(original), encoding="utf-8")
         initial_bytes = config.read_bytes()
-        route = [SETTINGS, DATA_SETTINGS]
-        change = [*route, tap(2.5, "settings-limit-select-results")]
+        route = [SETTINGS, DATA_SETTINGS, SETTINGS_SCROLL]
+        change = [*route, tap(2.7, "settings-limit-select-results")]
 
         def check_query(statement, expected, truncated):
             tree = self.replay(query_steps(statement), until=10.6)
@@ -54,28 +59,28 @@ class QueryRowLimitJourney:
             self.assertFalse(visible(tree, key=f"result-cell-{len(expected)}-0"))
             self.assertEqual(visible(tree, key="result-truncated", within="result-workspace"), truncated)
 
-        initial = self.replay(route, until=2.4)
+        initial = self.replay(route, until=2.7)
         self._expect_select_limit_switch(initial, False)
         self.assertEqual(config.read_bytes(), initial_bytes)
         self.assertFalse(visible(initial, key=RESULT_LIMIT))
-        enabled = self.replay(change, until=3.7)
+        enabled = self.replay(change, until=3.9)
         self._expect_select_limit_switch(enabled, True)
         self.expect_rendered(enabled, text="2 rows", within=RESULT_LIMIT)
         self.assertFalse(visible(enabled, key="settings-error"))
         self.assertEqual(json.loads(config.read_text(encoding="utf-8")),
                          {**original, "limitSelectResults": True})
-        restarted_on = self.replay(route, until=2.4)
+        restarted_on = self.replay(route, until=2.7)
         self._expect_select_limit_switch(restarted_on, True)
         check_query(sql, full[:2], True)
         check_query(authored, limited, False)
 
-        disabled = self.replay(change, until=3.7)
+        disabled = self.replay(change, until=3.9)
         self._expect_select_limit_switch(disabled, False)
         self.assertFalse(visible(disabled, key=RESULT_LIMIT))
         self.assertFalse(visible(disabled, key="settings-error"))
         self.assertEqual(json.loads(config.read_text(encoding="utf-8")),
                          {**original, "limitSelectResults": False})
-        restarted_off = self.replay(route, until=2.4)
+        restarted_off = self.replay(route, until=2.7)
         self._expect_select_limit_switch(restarted_off, False)
         check_query(sql, full, False)
         check_query(authored, limited, False)
@@ -87,26 +92,26 @@ class QueryRowLimitJourney:
                     "limitSelectResults": True, "keep": {"a": 1}}
         config.write_text(json.dumps(original), encoding="utf-8")
         before = config.read_bytes()
-        route = [SETTINGS, DATA_SETTINGS]
-        options = self.replay([*route, tap(2.2, RESULT_LIMIT)], until=3.2)
+        route = [SETTINGS, DATA_SETTINGS, SETTINGS_SCROLL]
+        options = self.replay([*route, tap(2.7, RESULT_LIMIT)], until=3.7)
         for i, label in enumerate(("1,000 rows", "2,000 rows", "5,000 rows", "10,000 rows", "Custom…")):
             self.expect_rendered(options, text=label, within=f"option{i}")
         self.assertFalse(visible(options, key="option5"))
-        edit = [*route, *open_custom_result_limit(2.2)]
-        typed = [*edit, *fill(3.65, "settings-max-rows-input", "50000")]
-        rejected = self.replay([*typed, tap(4.9, "settings-max-rows-set")], until=6.0)
+        edit = [*route, *open_custom_result_limit(2.7)]
+        typed = [*edit, *fill(4.15, "settings-max-rows-input", "50000")]
+        rejected = self.replay([*typed, tap(5.4, "settings-max-rows-set")], until=6.6)
         self.expect_rendered(rejected, key="settings-result-limit-custom-error",
                              text="query max rows must be 1..=10000, got 50000")
         self.assertEqual(config.read_bytes(), before)
-        cancelled = self.replay([*typed, key(4.9, "Escape")], until=6.0)
+        cancelled = self.replay([*typed, key(5.4, "Escape")], until=6.6)
         self.assertFalse(visible(cancelled, key="settings-result-limit-custom"))
         self.expect_rendered(cancelled, text="17 rows", within=RESULT_LIMIT)
         self.assertEqual(config.read_bytes(), before)
-        saved = self.replay([*route, tap(2.2, RESULT_LIMIT), tap(3.3, "option1")], until=4.5)
+        saved = self.replay([*route, tap(2.7, RESULT_LIMIT), tap(3.8, "option1")], until=5.0)
         self.expect_rendered(saved, text="2,000 rows", within=RESULT_LIMIT)
         expected = {**original, "ui": {**original["ui"], "queryMaxRows": 2000}}
         self.assertEqual(json.loads(config.read_text()), expected)
-        self.expect_rendered(self.replay(route, until=2.6), text="2,000 rows", within=RESULT_LIMIT)
+        self.expect_rendered(self.replay(route, until=3.0), text="2,000 rows", within=RESULT_LIMIT)
 
     def test_select_limit_failed_save_does_not_change_switch_or_replace_file(self):
         blocked = self.root / "settings.json"
@@ -114,11 +119,11 @@ class QueryRowLimitJourney:
         keep = blocked / "keep"
         keep.write_bytes(b"keep-this")
         state = (blocked.stat().st_ino, keep.stat().st_ino, keep.read_bytes())
-        route = [SETTINGS, DATA_SETTINGS]
-        before = self.replay(route, until=2.4)
+        route = [SETTINGS, DATA_SETTINGS, SETTINGS_SCROLL]
+        before = self.replay(route, until=2.7)
         self._expect_select_limit_switch(before, False)
         self.assertFalse(visible(before, key="settings-error"))
-        failed = self.replay([*route, tap(2.5, "settings-limit-select-results")], until=4.0)
+        failed = self.replay([*route, tap(2.7, "settings-limit-select-results")], until=4.2)
         self._expect_select_limit_switch(failed, False)
         self.expect_rendered(failed, key="settings-error")
         self.expect_rendered(failed, text="Could not save the SELECT result limit.",
@@ -154,9 +159,9 @@ class QueryRowLimitJourney:
 
         def set_cap(rows):
             tree = self.replay([
-                SETTINGS, DATA_SETTINGS, *open_custom_result_limit(2.2),
-                *fill(3.65, "settings-max-rows-input", str(rows)), tap(4.9, "settings-max-rows-set"),
-            ], until=6.0)
+                SETTINGS, DATA_SETTINGS, SETTINGS_SCROLL, *open_custom_result_limit(2.7),
+                *fill(4.15, "settings-max-rows-input", str(rows)), tap(5.4, "settings-max-rows-set"),
+            ], until=6.6)
             self.expect_rendered(tree, text=f"{rows} rows", within=RESULT_LIMIT)
             self.assertFalse(visible(tree, key="settings-error"))
             settings = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))

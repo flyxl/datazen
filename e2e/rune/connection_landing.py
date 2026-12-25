@@ -8,10 +8,88 @@ from contextlib import closing
 
 from connection_landing_narrow import ConnectionLandingNarrowJourney
 from offline import fill, key
-from scenarios import fixture, native_menu, query_steps, tap, visible
+from scenarios import desktop_backdrop, fixture, native_menu, query_steps, tap, visible
 
 
 class ConnectionLandingJourney(ConnectionLandingNarrowJourney):
+    def test_native_single_window_and_connection_dialog_modality(self):
+        """Migrate window-operations TC-WIN-001/002/004 and ui-window-ops TC-UI-001/002.
+
+        The stock Native app keeps one OS window: the replay tree reports the
+        visible windows only under ``--desktop``, and ``main`` is the sole key
+        before and after a real SQLite connection. The edit dialog is a modal
+        fence (``shell_dialog_blocks_keys``): the workspace accelerators must
+        not reach the tab strip or the window behind it. Re-activating an
+        already open connection row must not add a worksheet or fail.
+        """
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+        )
+        saved = self.store.read_bytes()
+        backdrop = desktop_backdrop(self.root)
+        viewport = {"size": "960x640", "theme": "light"}
+
+        def window_keys(tree):
+            return [window["key"] for window in tree["windows"]]
+
+        landing = self.replay([], until=1.6, desktop=backdrop, window="main", **viewport)
+        self.expect_rendered(landing, key="connections-home-title")
+        self.assertEqual(window_keys(landing), ["main"])
+        self.assertTrue(any(w["key"] == "main" and w["visible"] and w["focused"]
+                            for w in landing["windows"]))
+
+        opened = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers")]
+        connected = self.replay(opened, until=4.2, desktop=backdrop, window="main", **viewport)
+        self.expect_rendered(connected, key="tab-1")
+        self.expect_rendered(connected, key="tree-table-customers")
+        self.expect_rendered(connected, text="fixture-ada", within="cell-0-1")
+        self.assertEqual(window_keys(connected), ["main"])
+        self.assertTrue(any(w["key"] == "main" and w["visible"] and w["focused"]
+                            for w in connected["windows"]))
+        self.assertFalse(visible(connected, key="tab-2"))
+
+        # The saved profile's editor is a shared `connection-dialog`; open it
+        # over the live worksheet so a leaked accelerator would be observable.
+        dialog = "connection-dialog"
+        edit = [
+            {"t": 3.7, "type": "secondary-click", "key": "nav-conn-e2e-sqlite"},
+            tap(4.3, "navigator-connection-submenu"),
+            tap(5.1, "navigator-edit-connection"),
+        ]
+        shown = self.replay([*opened, *edit], until=6.2, **viewport)
+        self.expect_rendered(shown, key=dialog)
+        self.expect_rendered(shown, key="tab-1")
+        self.assertTrue(any(node.get("key") == f"{dialog}-close" and node.get("focused")
+                            and not node.get("exiting") for node in shown["elements"]))
+
+        new_query = [*opened, *edit, key(6.4, "n", cmd=True)]
+        blocked = self.replay(new_query, until=7.4, **viewport)
+        self.expect_rendered(blocked, key=dialog)
+        self.expect_rendered(blocked, key="tab-1")
+        self.assertFalse(visible(blocked, key="tab-2"), "the modal holds Mod-N")
+
+        close_window = [*opened, *edit, key(6.4, "w", cmd=True)]
+        guarded = self.replay(close_window, until=7.4, desktop=backdrop, window="main", **viewport)
+        self.expect_rendered(guarded, key=dialog)
+        self.expect_rendered(guarded, key="tab-1")
+        self.assertFalse(visible(guarded, key="running-close-dialog"))
+        self.assertEqual(window_keys(guarded), ["main"])
+        self.assertTrue(any(w["key"] == "main" and w["visible"] and w["focused"]
+                            for w in guarded["windows"]))
+
+        # Activating the already open connection twice neither adds a worksheet
+        # nor surfaces a connection error (`expand_connection` reuses the session).
+        repeated = self.replay([
+            *opened, tap(4.2, "nav-conn-e2e-sqlite"), tap(5.0, "nav-conn-e2e-sqlite"),
+        ], until=6.2, **viewport)
+        self.expect_rendered(repeated, key="tab-1")
+        self.expect_rendered(repeated, key="tree-table-customers")
+        self.assertFalse(visible(repeated, key="tab-2"))
+        self.assertFalse(visible(repeated, key="connection-open-error"))
+        self.assertFalse(visible(repeated, key="connection-open-pending"))
+        self.assertEqual(self.store.read_bytes(), saved)
+
     def test_long_saved_connection_name_keeps_the_connect_button_inside_the_card(self):
         fixture(self.store, self.db)
         saved = json.loads(self.store.read_text(encoding="utf-8"))
@@ -503,7 +581,11 @@ class ConnectionLandingJourney(ConnectionLandingNarrowJourney):
             self.assertAlmostEqual(self._settled_rect(recovered, key)[3], 88, delta=1)
         self.assertAlmostEqual(self._settled_rect(recovered, "home-connected-actions")[3], 116, delta=1)
         self.assertFalse(visible(recovered, key="tree-schema-main-main"))
-        self.assertAlmostEqual(self._settled_rect(recovered, "tree-table-customers")[1], 239, delta=1)
+        # The connected navigator now leads with the Recent section (React
+        # `connection-home-retry.ts` asserts that section is visible), which
+        # puts the group, connection, database, category and table rows two
+        # 28pt rows lower than the pre-Recent layout.
+        self.assertAlmostEqual(self._settled_rect(recovered, "tree-table-customers")[1], 295, delta=1)
         self.assertFalse(visible(recovered, key="home-recent-title-i18n"))
         self.assertFalse(visible(recovered, key=error))
         self.assertEqual(self.store.read_bytes(), original)

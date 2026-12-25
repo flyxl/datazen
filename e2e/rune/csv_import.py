@@ -32,9 +32,16 @@ class CsvImportJourneys:
 
     def csv_steps(self, source, profile="csv-dst"):
         return [
-            SETTINGS, DATA_SETTINGS, *fill(2.35, "import-source-input", str(source)),
+            SETTINGS, DATA_SETTINGS,
+            # The Data Browsing page now ends with the export/import tools
+            # section, below the first viewport.
+            {"t": 1.55, "type": "wheel", "key": "settings-content", "dy": -1200},
+            *fill(2.35, "import-source-input", str(source)),
             tap(5.6, "import-next"), tap(6.35, f"native-csv-profile-{profile}"),
             *fill(7.0, "import-target-input", "q.records"), tap(8.35, "import-finish"),
+            # The native review/error block grows below the step-1 section; scroll
+            # the settings page once more so its last line is inside the viewport.
+            {"t": 9.0, "type": "wheel", "key": "settings-content", "dy": -240},
         ]
 
     def csv_target_rows(self):
@@ -210,6 +217,9 @@ class CsvImportJourneys:
         source.write_text("id,note\n12,would insert first\n9,duplicate key\n", encoding="utf-8")
         conflicted = self.replay([
             *self.csv_steps(source), tap(10.4, "native-csv-append"),
+            # The transaction result grows the settings page after the append;
+            # scroll its last line into the viewport before reading the tree.
+            {"t": 11.5, "type": "wheel", "key": "settings-content", "dy": -1200},
         ], until=12)
         self.expect_rendered(conflicted, key="import-error",
                              text="A CSV row violates the target table constraints.")
