@@ -131,6 +131,9 @@ accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
 accesskit_atspi_common = { path = "vendor/rune/vendor/accesskit_atspi_common" }
 accesskit_unix = { path = "vendor/rune/vendor/accesskit_unix" }
 accesskit_macos = { path = "vendor/rune/vendor/accesskit_macos" }
+# Git-driver API unification — injected by resolve-drivers.mjs when needed.
+# <<driver-patches>>
+# <</driver-patches>>
 
 [workspace.lints.rust]
 # 标识符只许 ASCII：中文测试名（2026-10-27 存量 160 个已全部改英文，
@@ -148,7 +151,3 @@ strip = true
 lto = true
 codegen-units = 1
 opt-level = "z"
-
-# Driver patches — injected by resolve-drivers.mjs at build time; do NOT add manually.
-# <<driver-patches>>
-# <</driver-patches>>
