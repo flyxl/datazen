@@ -61,6 +61,7 @@ from sql_bracket_pairs import SqlBracketPairJourney
 from sql_goto_line import SqlGoToLineJourney
 from binary_cell_load import BinaryCellLoadJourney
 from table_commit import TableCommitJourney
+from table_quick_look import TableQuickLookJourneys
 from table_row_delete import TableRowDeleteJourney
 from table_quick_filter import TableQuickFilterJourney
 from temporal_edit import TemporalEditJourney
@@ -95,6 +96,7 @@ class NativeJourneys(
     DataBrowsingJourneys,
     OfflineJourneys,
     TableCommitJourney,
+    TableQuickLookJourneys,
     BinaryCellLoadJourney,
     TableRowDeleteJourney,
     TableQuickFilterJourney,
