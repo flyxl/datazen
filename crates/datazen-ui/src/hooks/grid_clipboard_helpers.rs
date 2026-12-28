@@ -1,56 +1,17 @@
-//! Pure helpers carried for the useGridClipboard port (T294).
-//!
-//! Source of truth: `packages/frontend/src/lib/gridClipboard.ts` (the
-//! clipboard parse/serialize kernel, DB-03) plus `lib/gridErrors.ts`'s
-//! `PasteProblem` shape. Both files are **another segment's** ledger
-//! entries (`lib/gridClipboard.ts` lands as T523, `lib/gridErrors.ts` as
-//! T525); this module carries the functions the hook's port needs until
-//! those tasks land and absorb them — the same `lib_helpers` pattern the
-//! SqlEditor port (`components/sql_editor/lib_helpers.rs`) and the
-//! useColumnStats port established. Kept in a sibling module so the hook
-//! file itself stays under the 800-line limit.
-//!
-//! Not carried (no caller in this port): `toClipboardRange` (the hook
-//! builds its ranges inline), the single-field faces `escapeCsvField` /
-//! `escapeMarkdownField` (dataTableContextMenu's, DB-10), and the
-//! `classifyGridError` prefix registry (back-end prose classification —
-//! the paste path carries codes structurally).
-//!
-//! Known deltas (behaviour-preserving unless noted):
-//!
-//! - `utf8ByteLength`: JS counts UTF-16 code units and re-assembles
-//!   surrogate pairs by hand; Rust's `str::len()` **is** the UTF-8 byte
-//!   length, so the loop disappears.
-//! - `scanBlock`/`sniffClipboardDelimiter` walk `char`s (Unicode scalar
-//!   values), not UTF-16 code units. Every structural character
-//!   (delimiter, `"`, CR, LF) is ASCII, so multi-byte content simply
-//!   copies through — the JS loop's own invariant.
-//! - `String(number)`: JS prints safe integers without a fraction and
-//!   switches to exponent form at 1e21 (`"1e+21"`); Rust's `Display`
-//!   keeps the plain digits (`"1000000000000000000000"`). Grid values
-//!   that large do not survive a JSON round trip byte-identically in
-//!   either stack, and no format test in the React suite pins it.
-//! - A JSON `1.0` stays `1.0` through serde while JS collapses it to
-//!   `1` (`JSON.parse` has no float shape). Only the `json` clipboard
-//!   format can observe this, and only for values the wire itself
-//!   spelled with a trailing zero.
+//! Adapt the shared clipboard parser and serializer to the grid hook's
+//! string error codes, borrowed options and page-local coordinates.
 
+use datazen_ui_api as api;
 use serde_json::Value;
 
 use crate::table_data_connection_state::CellCoord;
 
-// ── Limits (lib/gridClipboard.ts) ─────────────────────────────────────────────
-
-/// Bytes of source text above which a paste is refused outright.
-pub const GRID_PASTE_MAX_BYTES: usize = 10 * 1024 * 1024;
-/// Cells above which a paste is refused outright.
-pub const GRID_PASTE_MAX_CELLS: usize = 100_000;
-/// Above this cell count the caller asks for confirmation; below it runs silently.
-pub const GRID_PASTE_CONFIRM_CELLS: usize = 2_000;
-/// Cells written per state patch; a larger paste is chunked so a frame stays under ~200ms.
-pub const GRID_PASTE_CHUNK_CELLS: usize = 5_000;
-
-// ── PasteProblem (lib/gridErrors.ts, carried until T525) ─────────────────────
+pub use datazen_ui_api::{
+    escape_html_cell_text as escape_html_cell,
+    escape_markdown_cell_text_value as escape_markdown_cell_text, sniff_clipboard_delimiter,
+    ClipboardDelimiter, ClipboardFormat, ClipboardMatrix, GRID_PASTE_CHUNK_CELLS,
+    GRID_PASTE_CONFIRM_CELLS, GRID_PASTE_MAX_BYTES, GRID_PASTE_MAX_CELLS,
+};
 
 /// The problem codes this port raises. Carried as `&'static str` — the
 /// React side's closed string union, one table with the back end's
@@ -102,23 +63,13 @@ impl PasteProblem {
     }
 }
 
-// ── The clipboard matrix (lib/gridClipboard.ts) ──────────────────────────────
-
-/// Delimiters the parser understands. Tab wins because that is what
-/// spreadsheets emit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClipboardDelimiter {
-    Tab,
-    Comma,
-    Semicolon,
-}
-
-impl ClipboardDelimiter {
-    fn as_char(self) -> char {
-        match self {
-            Self::Tab => '\t',
-            Self::Comma => ',',
-            Self::Semicolon => ';',
+impl From<api::PasteProblem> for PasteProblem {
+    fn from(problem: api::PasteProblem) -> Self {
+        Self {
+            code: problem.code.as_str(),
+            row: problem.row.and_then(|row| usize::try_from(row).ok()),
+            column: problem.column,
+            detail: problem.detail,
         }
     }
 }
@@ -140,23 +91,6 @@ pub struct GridClipboardRange {
 
 /// The paste anchor: the cell a paste lands on (`GridClipboardAnchor`).
 pub type GridClipboardAnchor = CellCoord;
-
-/// A parsed two-dimensional block plus the per-cell quoting that carries
-/// NULL semantics (`ClipboardMatrix`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClipboardMatrix {
-    /// Cell text: quotes stripped, `""` restored to `"`. At least one row,
-    /// all rows equal width.
-    pub cells: Vec<Vec<String>>,
-    /// Same shape as `cells`; `true` = the source quoted this field, so
-    /// `''` is an explicit empty string.
-    pub quoted: Vec<Vec<bool>>,
-    pub delimiter: ClipboardDelimiter,
-    /// The source had at least one line break ("one cell" vs "N rows").
-    pub multiline: bool,
-    /// UTF-8 byte length of the source text.
-    pub byte_length: usize,
-}
 
 /// `ClipboardParseResult`: the refusal is structured and total — an
 /// empty, oversized or ragged block never yields partial output.
@@ -180,230 +114,22 @@ pub enum ClipboardParseResult {
     },
 }
 
-/// Sniff the delimiter **outside quotes**: tab > comma > semicolon. When
-/// none occurs the block is one column — deliberately **not** a comma,
-/// because guessing one would shred a single-cell value containing one.
-pub fn sniff_clipboard_delimiter(text: &str) -> ClipboardDelimiter {
-    let (mut tabs, mut commas, mut semicolons) = (0usize, 0usize, 0usize);
-    let mut in_quotes = false;
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if in_quotes {
-            match ch {
-                '"' => {
-                    if chars.peek() == Some(&'"') {
-                        chars.next();
-                        continue;
-                    }
-                    in_quotes = false;
-                }
-                _ => {}
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_quotes = true,
-            '\t' => tabs += 1,
-            ',' => commas += 1,
-            ';' => semicolons += 1,
-            _ => {}
-        }
-    }
-    if tabs > 0 {
-        ClipboardDelimiter::Tab
-    } else if commas > 0 {
-        ClipboardDelimiter::Comma
-    } else if semicolons > 0 {
-        ClipboardDelimiter::Semicolon
-    } else {
-        ClipboardDelimiter::Tab
-    }
-}
-
-/// The scanner's accumulators; `end_field` / `end_row` are the JS
-/// closures, as methods so the borrow checker can prove them disjoint.
-struct BlockScanner {
-    cells: Vec<Vec<String>>,
-    quoted: Vec<Vec<bool>>,
-    row: Vec<String>,
-    row_quoted: Vec<bool>,
-    field: String,
-    field_started: bool,
-    field_quoted: bool,
-    in_quotes: bool,
-    last_was_row_break: bool,
-}
-
-impl BlockScanner {
-    fn end_field(&mut self) {
-        self.row.push(std::mem::take(&mut self.field));
-        self.row_quoted.push(self.field_quoted);
-        self.field_started = false;
-        self.field_quoted = false;
-    }
-
-    fn end_row(&mut self) {
-        self.end_field();
-        self.cells.push(std::mem::take(&mut self.row));
-        self.quoted.push(std::mem::take(&mut self.row_quoted));
-        self.last_was_row_break = true;
-    }
-}
-
-/// Scan the block one character at a time (React's per-code-unit loop;
-/// every structural character is ASCII, so multi-byte content copies
-/// through untouched and surrogate pairs cannot tear).
-fn scan_block(
-    text: &str,
-    delimiter: ClipboardDelimiter,
-) -> (Vec<Vec<String>>, Vec<Vec<bool>>, bool) {
-    let mut scanner = BlockScanner {
-        cells: Vec::new(),
-        quoted: Vec::new(),
-        row: Vec::new(),
-        row_quoted: Vec::new(),
-        field: String::new(),
-        field_started: false,
-        field_quoted: false,
-        in_quotes: false,
-        last_was_row_break: false,
-    };
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if scanner.in_quotes {
-            match ch {
-                '"' => {
-                    if chars.peek() == Some(&'"') {
-                        chars.next();
-                        scanner.field.push('"');
-                    } else {
-                        scanner.in_quotes = false;
-                    }
-                }
-                '\r' => {
-                    // A CR inside quotes is a newline; a CRLF pair is one.
-                    scanner.field.push('\n');
-                    if chars.peek() == Some(&'\n') {
-                        chars.next();
-                    }
-                }
-                _ => {
-                    scanner.field.push(ch);
-                    scanner.last_was_row_break = false;
-                }
-            }
-            continue;
-        }
-        if ch == '"' && !scanner.field_started {
-            scanner.in_quotes = true;
-            scanner.field_quoted = true;
-            scanner.field_started = true;
-            scanner.last_was_row_break = false;
-            continue;
-        }
-        if ch == delimiter.as_char() {
-            scanner.end_field();
-            scanner.last_was_row_break = false;
-            continue;
-        }
-        match ch {
-            '\n' => scanner.end_row(),
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                scanner.end_row();
-            }
-            _ => {
-                scanner.field.push(ch);
-                scanner.field_started = true;
-                scanner.last_was_row_break = false;
-            }
-        }
-    }
-    let unclosed_quote = scanner.in_quotes;
-    // A trailing line break must not fabricate an empty row: `'a\n'` is
-    // one row, not two.
-    if !scanner.last_was_row_break {
-        scanner.end_row();
-    }
-    (scanner.cells, scanner.quoted, unclosed_quote)
-}
-
-/// Parse clipboard text into a rectangular block (RFC 4180 style
-/// quoting). An unclosed quote is **not** a refusal: everything after it
-/// becomes one cell, and the caller is told so.
 pub fn parse_clipboard_matrix(text: &str) -> ClipboardParseResult {
-    let byte_length = text.len();
-    // Empty means "nothing here", not "no visible character": a block of
-    // unquoted empty fields (`'\t'`, `';'`) writes NULLs and is a good
-    // paste by the NULL/empty rules the planner implements.
-    let has_delimiter =
-        text.contains('\t') || text.contains(',') || text.contains(';') || text.contains('"');
-    if !has_delimiter && text.trim().is_empty() {
-        return ClipboardParseResult::Refused {
-            code: paste_code::EMPTY,
-            cells: 0,
-            byte_length,
-            row: None,
-            expected: None,
-            actual: None,
-        };
-    }
-    if byte_length > GRID_PASTE_MAX_BYTES {
-        return ClipboardParseResult::Refused {
-            code: paste_code::TOO_LARGE,
-            cells: 0,
-            byte_length,
-            row: None,
-            expected: None,
-            actual: None,
-        };
-    }
-
-    let delimiter = sniff_clipboard_delimiter(text);
-    let (cells, quoted, unclosed_quote) = scan_block(text, delimiter);
-    let width = cells.first().map_or(0, Vec::len);
-    let cell_count = cells.len() * width;
-    let ragged_row = cells.iter().position(|row| row.len() != width);
-    if let Some(row) = ragged_row {
-        return ClipboardParseResult::Refused {
-            code: paste_code::RAGGED_ROW,
-            cells: cell_count,
-            byte_length,
-            row: Some(row),
-            expected: Some(width),
-            actual: Some(cells.get(row).map_or(0, Vec::len)),
-        };
-    }
-    if cell_count > GRID_PASTE_MAX_CELLS {
-        return ClipboardParseResult::Refused {
-            code: paste_code::TOO_LARGE,
-            cells: cell_count,
-            byte_length,
-            row: None,
-            expected: None,
-            actual: None,
-        };
-    }
-
-    let mut problems = Vec::new();
-    if unclosed_quote {
-        problems.push(PasteProblem::new(paste_code::UNCLOSED_QUOTE));
-    }
-    ClipboardParseResult::Ok {
-        matrix: ClipboardMatrix {
-            cells,
-            quoted,
-            delimiter,
-            multiline: text.contains('\n') || text.contains('\r'),
-            byte_length,
+    match api::parse_clipboard_matrix(text) {
+        api::ClipboardParseResult::Ok { matrix, problems } => ClipboardParseResult::Ok {
+            matrix,
+            problems: problems.into_iter().map(Into::into).collect(),
         },
-        problems,
+        api::ClipboardParseResult::Refused(reason) => ClipboardParseResult::Refused {
+            code: reason.code.as_str(),
+            cells: reason.cells,
+            byte_length: reason.byte_length,
+            row: reason.row,
+            expected: reason.expected,
+            actual: reason.actual,
+        },
     }
 }
-
-// ── Selection → matrix ───────────────────────────────────────────────────────
 
 /// Coordinates (produced by the region expansion) → positional matrix.
 /// The coordinates arrive in row-major order; the function groups them
@@ -459,19 +185,6 @@ pub fn build_rows_matrix(
         .collect()
 }
 
-// ── Serialization (the single kernel) ────────────────────────────────────────
-
-/// The formats the one serializer speaks (DB-03's three + DB-10's three).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClipboardFormat {
-    Tsv,
-    Csv,
-    Json,
-    Plain,
-    Html,
-    Markdown,
-}
-
 /// `SerializeCellsOptions`. `include_header`: default `false` for tsv and
 /// plain (Excel alignment), `true` for csv; html/markdown always write
 /// one. `null_literal`: default `''`. `json_objects` / `json_indent`
@@ -487,48 +200,6 @@ pub struct SerializeCellsOptions<'a> {
     pub json_indent: Option<usize>,
 }
 
-/// One cell value as clipboard text. Objects become JSON, never
-/// `[object Object]`.
-fn cell_to_text(value: &Value, null_literal: &str) -> String {
-    match value {
-        Value::Null => null_literal.to_owned(),
-        Value::String(text) => text.clone(),
-        Value::Bool(flag) => flag.to_string(),
-        Value::Number(number) => {
-            // Integers print exactly; floats take Rust's shortest form,
-            // which matches JS's `String(number)` through the safe range.
-            if number.is_u64() || number.is_i64() {
-                number.to_string()
-            } else {
-                let as_f64 = number.as_f64().unwrap_or(f64::NAN);
-                format!("{as_f64}")
-            }
-        }
-        other @ (Value::Object(_) | Value::Array(_)) => other.to_string(),
-    }
-}
-
-/// Quote one field. A field is quoted when it contains the delimiter, a
-/// quote or a line break; inner quotes are doubled. This is what fixes
-/// "a tab inside a value silently adds a column" (defect G2).
-fn escape_delimited(text: &str, delimiter: char) -> String {
-    if text.contains(delimiter) || text.contains('"') || text.contains('\n') || text.contains('\r')
-    {
-        let mut quoted = String::with_capacity(text.len() + 2);
-        quoted.push('"');
-        for ch in text.chars() {
-            if ch == '"' {
-                quoted.push('"');
-            }
-            quoted.push(ch);
-        }
-        quoted.push('"');
-        quoted
-    } else {
-        text.to_owned()
-    }
-}
-
 /// Positional row + column names → named record (`null` for a missing
 /// cell).
 pub fn row_to_named_record(
@@ -542,192 +213,55 @@ pub fn row_to_named_record(
     record
 }
 
-/// Escape one HTML text node: `&`, `<` and `>` (DB-10). Quotes are not
-/// escaped — the value never lands in an attribute.
-pub fn escape_html_cell(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-/// Escape one Markdown table cell (DB-10): a pipe would end the cell, a
-/// line break would end the **row**. `\|` and `<br>` are what GitHub and
-/// Notion both render back into the original characters.
-pub fn escape_markdown_cell_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' => {
-                out.push_str("\\\\");
-                if chars.peek() == Some(&'|') {
-                    // `\\|` would read as "escaped backslash, then pipe":
-                    // the pipe still needs its own escape.
-                    chars.next();
-                    out.push_str("\\|");
-                }
-            }
-            '|' => out.push_str("\\|"),
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push_str("<br>");
-            }
-            '\n' => out.push_str("<br>"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-/// The width a serialized table spans: the column list, or the widest row.
-fn table_width(rows: &[Vec<Value>], column_names: &[String]) -> usize {
-    if !column_names.is_empty() {
-        return column_names.len();
-    }
-    rows.iter().map(Vec::len).max().unwrap_or(0)
-}
-
-/// Positional matrix → clipboard text. **The one serializer** (DB-03 §5
-/// Step 9): every copy/export path delegates here so no second escaping
-/// strategy can drift from it.
+/// Format the grid's positional values using the shared clipboard formats.
 pub fn serialize_cells(rows: &[Vec<Value>], options: &SerializeCellsOptions) -> String {
-    let format = options.format.unwrap_or(ClipboardFormat::Tsv);
-    let column_names = options.column_names;
-    let null_literal = options.null_literal.unwrap_or("");
-
-    if format == ClipboardFormat::Json {
-        let payload: Vec<Value> = if options.json_objects == Some(true) {
-            rows.iter()
-                .map(|row| Value::Object(row_to_named_record(column_names, row)))
-                .collect()
-        } else {
-            rows.iter().map(|row| Value::Array(row.clone())).collect()
-        };
-        return match options.json_indent {
-            Some(indent) if indent > 0 => serde_json::to_string_pretty(&payload)
-                .unwrap_or_else(|_| Value::Array(payload.clone()).to_string()),
-            _ => Value::Array(payload).to_string(),
-        };
+    // The grid uses Display for floating-point cells, but preserves
+    // exact integers and numbers nested inside objects or arrays.
+    fn text(value: &Value, null_literal: &str) -> String {
+        match value {
+            Value::Null => null_literal.to_owned(),
+            Value::String(s) => s.clone(),
+            Value::Number(n) if n.is_f64() => {
+                n.as_f64().map_or_else(|| n.to_string(), |v| v.to_string())
+            }
+            _ => value.to_string(),
+        }
     }
-
-    let width = table_width(rows, column_names);
-    let cells_of = |row: &[Value]| -> Vec<String> {
-        (0..width)
-            .map(|index| cell_to_text(row.get(index).unwrap_or(&Value::Null), null_literal))
-            .collect()
-    };
-
-    match format {
-        ClipboardFormat::Plain => {
-            // No quoting at all (DB-10): the tab and the newline are the
-            // only structure.
-            let mut lines: Vec<String> = Vec::new();
-            if options.include_header == Some(true) && !column_names.is_empty() {
-                lines.push(column_names.join("\t"));
-            }
-            for row in rows {
-                lines.push(cells_of(row).join("\t"));
-            }
-            lines.join("\n")
-        }
-        ClipboardFormat::Html => {
-            // A `<table>` for the `text/html` clipboard flavor (DB-10).
-            // The header is not optional here: a caller asking for a
-            // *table* asked for the column names too.
-            let mut lines = vec!["<table>".to_owned()];
-            if !column_names.is_empty() {
-                let head: String = column_names
-                    .iter()
-                    .map(|name| format!("<th>{}</th>", escape_html_cell(name)))
-                    .collect();
-                lines.push(format!("<thead><tr>{head}</tr></thead>"));
-            }
-            if !rows.is_empty() {
-                lines.push("<tbody>".to_owned());
-                for row in rows {
-                    let tds: String = cells_of(row)
-                        .iter()
-                        .map(|cell| format!("<td>{}</td>", escape_html_cell(cell)))
-                        .collect();
-                    lines.push(format!("<tr>{tds}</tr>"));
-                }
-                lines.push("</tbody>".to_owned());
-            }
-            lines.push("</table>".to_owned());
-            lines.join("\n")
-        }
-        ClipboardFormat::Markdown => {
-            // A GitHub-style pipe table (DB-10). The header row and its
-            // separator are the syntax — without them GitHub renders
-            // prose, not a table.
-            let head: Vec<&str> = if !column_names.is_empty() {
-                column_names.iter().map(String::as_str).collect()
-            } else {
-                vec![""; width]
-            };
-            let head_cells: Vec<String> = head
-                .iter()
-                .map(|name| escape_markdown_cell_text(name))
-                .collect();
-            let separator: Vec<&str> = head.iter().map(|_| "---").collect();
-            let mut lines = vec![
-                format!("| {} |", head_cells.join(" | ")),
-                format!("| {} |", separator.join(" | ")),
-            ];
-            for row in rows {
-                let cells: Vec<String> = cells_of(row)
-                    .iter()
-                    .map(|cell| escape_markdown_cell_text(cell))
-                    .collect();
-                lines.push(format!("| {} |", cells.join(" | ")));
-            }
-            lines.join("\n")
-        }
-        ClipboardFormat::Tsv | ClipboardFormat::Csv => {
-            let delimiter = if format == ClipboardFormat::Csv {
-                ','
-            } else {
-                '\t'
-            };
-            let include_header = options
-                .include_header
-                .unwrap_or(format == ClipboardFormat::Csv);
-            // A caller with no column list (whole-row copy over
-            // positional arrays) still needs the widest row as the width;
-            // an empty header must not collapse every row to a blank line.
-            let mut lines: Vec<String> = Vec::new();
-            if include_header {
-                let header: Vec<String> = (0..width)
-                    .map(|index| {
-                        escape_delimited(
-                            column_names.get(index).map(String::as_str).unwrap_or(""),
-                            delimiter,
-                        )
-                    })
-                    .collect();
-                lines.push(header.join(&delimiter.to_string()));
-            }
-            for row in rows {
-                let cells: Vec<String> = cells_of(row)
-                    .iter()
-                    .map(|cell| escape_delimited(cell, delimiter))
-                    .collect();
-                lines.push(cells.join(&delimiter.to_string()));
-            }
-            lines.join("\n")
-        }
-        ClipboardFormat::Json => String::new(),
+    api::SerializeCellsOptions {
+        format: options.format.unwrap_or(ClipboardFormat::Tsv),
+        column_names: options.column_names.to_vec(),
+        include_header: options.include_header,
+        null_literal: options.null_literal.unwrap_or_default().to_owned(),
+        json_objects: options.json_objects.unwrap_or_default(),
+        json_indent: options.json_indent.unwrap_or_default(),
     }
+    .serialize_with(rows, text, row_to_named_record)
 }
 
-// ── Selection geometry and the column gate live in
-// `grid_paste_plan_helpers.rs` (also carried; see that file's header).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn text_flavors_format_floats_without_changing_nested_numbers_or_named_json() {
+        let rows = [vec![json!(1.0), json!([1.0]), json!(u64::MAX)]];
+        assert_eq!(
+            serialize_cells(&rows, &SerializeCellsOptions::default()),
+            "1\t[1.0]\t18446744073709551615"
+        );
+        let json = serialize_cells(
+            &rows,
+            &SerializeCellsOptions {
+                format: Some(ClipboardFormat::Json),
+                column_names: &[String::new(), "array".into(), "integer".into()],
+                json_objects: Some(true),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&json).unwrap(),
+            json!([{"": 1.0, "array": [1.0], "integer": u64::MAX}])
+        );
+    }
+}

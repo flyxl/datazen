@@ -80,14 +80,6 @@ impl<S> Default for PanelHostPort<S> {
     }
 }
 
-impl<S: 'static> PanelHostPort<S> {
-    fn emit(&self, state: &mut S, action: PanelAction) {
-        if let Some(on_action) = &self.on_action {
-            on_action(state, action);
-        }
-    }
-}
-
 fn sub_tab_bar<S: 'static>(
     panel: &PanelVm,
     database: Option<&str>,

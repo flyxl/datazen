@@ -99,12 +99,6 @@ pub(crate) fn open_primary(s: &mut AppState, owner: &NativeStructureTarget) {
     }
 }
 
-pub(crate) fn bind(s: &AppState, db: &str, schema: &str, table: &str, node: El) -> El {
-    let Some(owner) = target(s, db, schema, table) else {
-        return node;
-    };
-    bind_target(owner, node)
-}
 pub(crate) fn bind_target(owner: NativeStructureTarget, node: El) -> El {
     node.on_secondary_press(move |s: &mut AppState, point, _| {
         if target(s, &owner.database, &owner.schema, &owner.table).as_ref() != Some(&owner) {
@@ -369,6 +363,23 @@ mod tests {
         use crate::types::TableView;
         let tab = rt.state.tabs.selected().map(|t| t.id);
         let owner = rt.state.selected_bound_table().unwrap().clone();
+        assert_eq!(rt.state.selected_table().as_deref(), Some(" shared.name "));
+        assert!(rt.state.table_read_error.is_none());
+        let (read, data_target, _) = rt.state.bound_table.as_ref().expect("bound data read");
+        assert_eq!(data_target, &owner);
+        let read = *read;
+        let (structure, structure_target, _) = rt
+            .state
+            .bound_structure
+            .as_ref()
+            .expect("bound structure read");
+        assert_eq!(structure_target, &owner);
+        let structure = *structure;
+        rt.state.reload_table_page();
+        let (reload, reloaded_target, _) = rt.state.bound_table.as_ref().expect("bound reload");
+        assert_ne!(*reload, read);
+        assert_eq!(reloaded_target, &owner);
+
         let mut stale = owner.clone();
         stale.session = 6;
         rt.state
@@ -383,8 +394,12 @@ mod tests {
             TableView::Data,
             "obsolete or unsupported views do not change owner"
         );
+        assert_eq!(rt.state.bound_structure.as_ref().unwrap().0, structure);
         rt.state
             .set_mounted_table_view(tab, Some(&owner), TableView::Columns);
         assert_eq!(rt.state.table_view, TableView::Columns);
+        let (refresh, refreshed_target, _) = rt.state.bound_structure.as_ref().unwrap();
+        assert_ne!(*refresh, structure);
+        assert_eq!(refreshed_target, &owner);
     }
 }

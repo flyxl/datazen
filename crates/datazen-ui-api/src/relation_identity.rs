@@ -47,14 +47,6 @@ impl QualifiedRelationId {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlRelationSourceKind {
-    Table,
-    View,
-    Cte,
-    Subquery,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FoldCase {
     Lower,
     Upper,
@@ -63,7 +55,6 @@ enum FoldCase {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum QuoteStyle {
-    None,
     Double,
     Backtick,
     Bracket,
@@ -133,7 +124,6 @@ fn fold_identifier(value: &str, dialect_id: &str) -> String {
 
 fn quote_identifier(value: &str, profile: DialectProfile) -> String {
     match profile.quote_style {
-        QuoteStyle::None => value.to_owned(),
         QuoteStyle::Double => format!("\"{}\"", value.replace('"', "\"\"")),
         QuoteStyle::Backtick => format!("`{}`", value),
         QuoteStyle::Bracket => format!("[{}]", value.replace(']', "]]")),

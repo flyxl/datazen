@@ -121,11 +121,7 @@ fn edge_menu_layer_wide(state: &ProbeState, _cx: &mut rune::Cx<ProbeState>) -> E
 fn context_layer(state: &ProbeState, _cx: &mut rune::Cx<ProbeState>) -> El {
     let k = kit(true);
     let mut layer: Vec<El> = Vec::new();
-    let trigger = row()
-        .key("ctx-area")
-        .w_full()
-        .h_full()
-        .child(text("area"));
+    let trigger = row().key("ctx-area").w_full().h_full().child(text("area"));
     let menu = context_menu::<ProbeState>("ctx", trigger, state.point)
         .item(Item::new("Copy").on_select(|s: &mut ProbeState| {
             s.selected.push("copy".into());
@@ -159,7 +155,10 @@ fn menu_keyboard_selects_and_escape_closes() {
     };
     let mut rt = Runtime::new(state, menu_layer, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(rt.find("probe-menu").is_some(), "open menu surface is present");
+    assert!(
+        rt.find("probe-menu").is_some(),
+        "open menu surface is present"
+    );
 
     // Entry indices: label0, item1 Alpha, sep2, item3 Beta, item4 Gamma(disabled), item5 Delta.
     // Down moves through enabled items in order; Enter selects the highlighted item.
@@ -433,7 +432,10 @@ fn menu_separator_and_group_label_keys_are_ordered() {
     assert!(label < alpha, "group label should precede first item");
     assert!(alpha < sep, "first item should precede separator");
     assert!(sep < beta, "separator should precede following item");
-    assert!(beta < gamma && gamma < delta, "item order should be preserved");
+    assert!(
+        beta < gamma && gamma < delta,
+        "item order should be preserved"
+    );
 }
 
 #[test]
@@ -445,7 +447,10 @@ fn context_menu_wrapper_mounts_at_point() {
     };
     let mut rt = Runtime::new(state, context_layer, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(rt.find("ctx-menu").is_some(), "context menu surface is open");
+    assert!(
+        rt.find("ctx-menu").is_some(),
+        "context menu surface is open"
+    );
     assert!(rt.find("ctx-item0").is_some(), "context menu item present");
 
     // Closed when no point.
@@ -474,14 +479,14 @@ fn submenu_item_selection_runs_handler_and_close_on_select() {
             .trigger(row().key("subm-trigger").size(40.0, 24.0))
             .open(state.open)
             .at(100.0, 100.0)
-            .item(
-                Item::new("More").submenu(
-                    vec![datazen_ui::ui::menu::Entry::item(Item::new("Copy").on_select(|s: &mut S| {
+            .item(Item::new("More").submenu(
+                vec![datazen_ui::ui::menu::Entry::item(
+                    Item::new("Copy").on_select(|s: &mut S| {
                         s.selected.push("copy".into());
-                    }))],
-                    true,
-                ),
-            )
+                    }),
+                )],
+                true,
+            ))
             .on_close(|s: &mut S| {
                 s.close_calls += 1;
                 s.open = false;
@@ -500,7 +505,10 @@ fn submenu_item_selection_runs_handler_and_close_on_select() {
     };
     let mut rt = Runtime::new(state, view, (960.0, 640.0), env());
     rt.frame(0.0);
-    assert!(rt.find("subm-item0-sub-menu").is_some(), "submenu surface present");
+    assert!(
+        rt.find("subm-item0-sub-menu").is_some(),
+        "submenu surface present"
+    );
     let (x, y) = rt
         .find("subm-item0-sub-item0")
         .expect("submenu leaf item present");
@@ -529,7 +537,9 @@ fn hover_menu(state: &HoverMenu, _: &mut rune::Cx<HoverMenu>) -> El {
     let mut layer = Vec::new();
     let nested = Item::new("Details")
         .submenu(
-            vec![Entry::item(Item::new("Select").on_select(|s: &mut HoverMenu| s.picked = true))],
+            vec![Entry::item(
+                Item::new("Select").on_select(|s: &mut HoverMenu| s.picked = true),
+            )],
             state.nested,
         )
         .on_submenu_change(|s, open| s.nested = open);
@@ -556,13 +566,19 @@ fn hover_menu(state: &HoverMenu, _: &mut rune::Cx<HoverMenu>) -> El {
 
 #[test]
 fn hovering_submenus_preserves_the_path_and_switches_between_siblings() {
-    let state = HoverMenu { open: true, ..Default::default() };
+    let state = HoverMenu {
+        open: true,
+        ..Default::default()
+    };
     let mut rt = Runtime::new(state, hover_menu, (960.0, 640.0), env());
     rt.frame(0.0);
     let hover = |rt: &mut Runtime<HoverMenu>, key| {
         let (x, y) = rt.find(key).unwrap();
         rt.pointer_move(x, y);
-        rt.frame(1.0 / 60.0);
+        // Rune Kit waits 200 ms so a diagonal move can cross a sibling.
+        for _ in 0..15 {
+            rt.frame(1.0 / 60.0);
+        }
     };
     assert!(!rt.state.first);
     hover(&mut rt, "hover-menu-item0");
@@ -588,15 +604,23 @@ fn hovering_submenus_preserves_the_path_and_switches_between_siblings() {
 
 #[test]
 fn keyboard_can_enter_nested_submenus_and_activate_a_leaf() {
-    let state = HoverMenu { open: true, ..Default::default() };
+    let state = HoverMenu {
+        open: true,
+        ..Default::default()
+    };
     let mut rt = Runtime::new(state, hover_menu, (960.0, 640.0), env());
     rt.frame(0.0);
     let press = |rt: &mut Runtime<HoverMenu>, key| {
-        rt.key(rune::KeyEvent { key, mods: rune::Mods::default() });
+        rt.key(rune::KeyEvent {
+            key,
+            mods: rune::Mods::default(),
+        });
         rt.frame(1.0 / 60.0);
     };
     let focused = |rt: &Runtime<HoverMenu>, key| {
-        rt.elements().iter().any(|node| node.focused && node.key.as_deref() == Some(key))
+        rt.elements()
+            .iter()
+            .any(|node| node.focused && node.key.as_deref() == Some(key))
     };
     press(&mut rt, rune::Key::Home);
     assert!(focused(&rt, "hover-menu-item0"));
@@ -649,10 +673,7 @@ fn menu_item_capabilities_are_reflected_in_tree() {
         if v["key"] == key {
             return Some(v);
         }
-        v["children"]
-            .as_array()?
-            .iter()
-            .find_map(|c| find(c, key))
+        v["children"].as_array()?.iter().find_map(|c| find(c, key))
     }
 
     let cut = find(&tree, "cap-item0").expect("cut item in a11y tree");
@@ -715,7 +736,12 @@ fn items_batch_matches_item_calls_for_keys() {
             .items([Item::new("C")]);
         let r1 = by_item.build(k, &mut layer);
         let r2 = by_items.build(k, &mut layer);
-        let mut out = col().key("batch-root").w_full().h_full().child(r1).child(r2);
+        let mut out = col()
+            .key("batch-root")
+            .w_full()
+            .h_full()
+            .child(r1)
+            .child(r2);
         for el in layer {
             out = out.child(el);
         }
@@ -791,25 +817,50 @@ fn close_on_select_true_closes_and_false_keeps_open() {
         out
     }
 
-    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (960.0, 640.0), env());
+    let mut rt = Runtime::new(
+        S {
+            open: true,
+            ..S::default()
+        },
+        view,
+        (960.0, 640.0),
+        env(),
+    );
     rt.frame(0.0);
     let (x, y) = rt.find("ct-item0").expect("item");
     rt.pointer_down(x + 2.0, y + 2.0);
     rt.pointer_up(x + 2.0, y + 2.0);
     rt.frame(0.0);
     assert_eq!(rt.state.selected, vec!["a".to_string()]);
-    assert_eq!(rt.state.close_calls, 1, "close_on_select(true) should invoke close callback");
+    assert_eq!(
+        rt.state.close_calls, 1,
+        "close_on_select(true) should invoke close callback"
+    );
     assert!(!rt.state.open, "close_on_select(true) should close");
 
-    let mut rt = Runtime::new(S { open: true, ..S::default() }, view_false, (960.0, 640.0), env());
+    let mut rt = Runtime::new(
+        S {
+            open: true,
+            ..S::default()
+        },
+        view_false,
+        (960.0, 640.0),
+        env(),
+    );
     rt.frame(0.0);
     let (x, y) = rt.find("cf-item0").expect("item");
     rt.pointer_down(x + 2.0, y + 2.0);
     rt.pointer_up(x + 2.0, y + 2.0);
     rt.frame(0.0);
     assert_eq!(rt.state.selected, vec!["a".to_string()]);
-    assert_eq!(rt.state.close_calls, 0, "close_on_select(false) should not invoke close callback");
-    assert!(rt.state.open, "close_on_select(false) should keep menu open");
+    assert_eq!(
+        rt.state.close_calls, 0,
+        "close_on_select(false) should not invoke close callback"
+    );
+    assert!(
+        rt.state.open,
+        "close_on_select(false) should keep menu open"
+    );
 }
 
 #[test]
@@ -840,12 +891,23 @@ fn outside_click_triggers_close_once() {
         out
     }
 
-    let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (960.0, 640.0), env());
+    let mut rt = Runtime::new(
+        S {
+            open: true,
+            ..S::default()
+        },
+        view,
+        (960.0, 640.0),
+        env(),
+    );
     rt.frame(0.0);
     assert!(rt.find("once-scrim").is_some(), "scrim present");
     rt.pointer_down(5.0, 5.0);
     rt.pointer_up(5.0, 5.0);
     rt.frame(0.0);
-    assert_eq!(rt.state.close_calls, 1, "outside click should call on_close exactly once");
+    assert_eq!(
+        rt.state.close_calls, 1,
+        "outside click should call on_close exactly once"
+    );
     assert!(!rt.state.open);
 }

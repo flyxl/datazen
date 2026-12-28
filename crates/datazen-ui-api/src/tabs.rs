@@ -47,7 +47,16 @@ impl Tabs {
     }
 
     pub fn open(&mut self, kind: TabKind, title: &str) -> Option<u32> {
-        let title = title.trim();
+        self.open_title(kind, title.trim())
+    }
+
+    /// A catalog identifier can include leading or trailing spaces. Keep it
+    /// intact when the workspace reuses the title for a scoped read.
+    pub fn open_bound_table(&mut self, target: &crate::NativeStructureTarget) -> Option<u32> {
+        self.open_title(TabKind::Table, &target.table)
+    }
+
+    fn open_title(&mut self, kind: TabKind, title: &str) -> Option<u32> {
         if title.is_empty() {
             return None;
         }
@@ -125,6 +134,28 @@ mod tests {
         assert_eq!(tabs.selected().unwrap().id, id);
         assert!(!tabs.close(id + 9));
         assert_eq!(tabs.tabs().len(), 1);
+    }
+
+    #[test]
+    fn bound_identifiers_keep_spaces_while_ordinary_titles_are_trimmed() {
+        let mut tabs = Tabs::new();
+        let mut target = crate::NativeStructureTarget {
+            connection: "test".into(),
+            session: 7,
+            database: "db".into(),
+            schema: "main".into(),
+            table: " orders ".into(),
+        };
+        let bound = tabs.open_bound_table(&target).unwrap();
+        assert_eq!(tabs.selected().unwrap().title, " orders ");
+        let regular = tabs.open(TabKind::Table, &target.table).unwrap();
+        assert_eq!(tabs.selected().unwrap().title, "orders");
+        assert_ne!(regular, bound);
+        target.table.clear();
+        assert!(tabs.open_bound_table(&target).is_none());
+        assert_eq!(tabs.selected().unwrap().id, regular);
+        assert!(tabs.select(bound));
+        assert_eq!(tabs.selected().unwrap().title, " orders ");
     }
 
     #[test]

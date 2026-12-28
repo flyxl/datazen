@@ -267,7 +267,7 @@ pub(crate) fn scope_row<S: 'static>(
             .shrink()
             .center_y()
             .px(8.0)
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .role("button")
             .label(label.to_owned())
             .focusable(true)

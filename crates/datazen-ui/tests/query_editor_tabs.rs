@@ -1,5 +1,13 @@
 use datazen_ui::{app_key, app_poll, test_support::*};
 use rune::{Ime, Key, KeyEvent, Mods};
+use std::{cell::RefCell, rc::Rc};
+
+fn connected_query_runtime() -> Runtime<AppState> {
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.state.workspace.connect("local").unwrap();
+    rt
+}
 
 fn tap(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("visible {key}"));
@@ -36,9 +44,7 @@ fn key(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
 
 #[test]
 fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
 
     let a = rt.state.open_query_tab("Query").unwrap();
     assert_eq!(rt.state.sql.doc(), "", "a new query is blank");
@@ -125,7 +131,13 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     );
     assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
 
-    assert!(rt.state.close_tab(b));
+    rt.update(|state, _| {
+        assert!(!state.close_tab(b), "executing SQL does not save the draft");
+    });
+    rt.settle_all();
+    rt.frame(0.0);
+    tap(&mut rt, "unsaved-query-discard");
+    assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == b));
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
     assert_eq!(
         rt.state.sql.doc(),
@@ -144,22 +156,16 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     assert_eq!(rt.state.sql.doc(), "");
 }
 
+// The input is carried by both scroll containers. The viewport node itself
+// only reports its ancestors' offsets.
+fn editor_offset(rt: &Runtime<AppState>) -> [f32; 2] {
+    query_editor_input(rt)
+        .expect("mounted query input")
+        .scrolled
+}
+
 #[test]
 fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
-    fn editor_offset(rt: &Runtime<AppState>) -> [f32; 2] {
-        // Rune reports the ancestor scrolls which carry a node, not the
-        // scroll offset of the viewport on the viewport's element itself.
-        rt.elements()
-            .into_iter()
-            .find(|node| {
-                node.key.as_deref() == Some("input")
-                    && node.path.contains("/query-code-editor/")
-                    && !node.exiting
-            })
-            .expect("document is mounted in the editor viewport")
-            .scrolled
-    }
-
     fn wheel_editor(rt: &mut Runtime<AppState>, offset: [f32; 2]) {
         let (x, y) = rt
             .find("sql-editor-scroll")
@@ -175,24 +181,28 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
     let mut rt = runtime();
     rt.poll = Some(app_poll);
     rt.state.workspace.connect("local").unwrap();
-    let a = rt.state.open_query_tab("Query").unwrap();
     let long = format!(
         "SELECT '{}'\n{}",
         "x".repeat(300),
         "-- scroll\n".repeat(100)
     );
-    rt.state.sql = sql_editor::SqlEditor::from_doc(&long);
-    rt.frame(0.05);
-    assert_eq!(editor_offset(&rt), [0.0, 0.0]);
+    let open = |rt: &mut Runtime<AppState>| {
+        rt.update(|state, _| {
+            state.open_query_tab("Query").unwrap();
+            state.sql = sql_editor::SqlEditor::from_doc(&long);
+        });
+        // The first wheel gesture can arrive immediately after mount.
+        rt.frame(0.05);
+        assert_eq!(editor_offset(rt), [0.0, 0.0]);
+        rt.state.tabs.selected().unwrap().id
+    };
+    let a = open(&mut rt);
     let a_offset = [100.0, 340.0];
     wheel_editor(&mut rt, a_offset);
     assert_eq!(editor_offset(&rt), a_offset, "both wheel axes move A");
 
-    let b = rt.state.open_query_tab("Query").unwrap();
-    // Make B scrollable too; a clamped shared offset would otherwise pass.
-    rt.state.sql = sql_editor::SqlEditor::from_doc(&long);
-    rt.frame(0.05);
-    assert_eq!(editor_offset(&rt), [0.0, 0.0]);
+    // The same scrollable content in B rules out a clamped shared offset.
+    let b = open(&mut rt);
     let b_offset = [45.0, 180.0];
     wheel_editor(&mut rt, b_offset);
     assert_eq!(editor_offset(&rt), b_offset, "B uses its own offset");
@@ -223,10 +233,8 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
 
 #[test]
 fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
+    let mut rt = connected_query_runtime();
     rt.poll = Some(app_poll);
-    rt.state.workspace.connect("local").unwrap();
     let a = rt.state.open_query_tab("Paste A").unwrap();
     let prefix = "-- draft A";
     rt.state.sql = sql_editor::SqlEditor::from_doc(prefix);
@@ -238,23 +246,17 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
         .collect::<String>();
     let expected = format!("{prefix}{payload}");
 
-    let info = |rt: &Runtime<AppState>, key: &str| {
-        rt.elements()
-            .into_iter()
-            .find(|node| node.key.as_deref() == Some(key) && !node.exiting)
-            .expect(key)
-    };
-    let offset_y = |rt: &Runtime<AppState>| info(rt, "code-pane").scrolled[1];
+    let offset_y = |rt: &Runtime<AppState>| editor_offset(rt)[1];
     assert_eq!(offset_y(&rt), 0.0);
     rt.paste(payload);
     rt.frame(0.05);
-    let view = info(&rt, "sql-editor-scroll");
-    let input = info(&rt, "code-pane").path + "/input";
+    let view = rt.presented("sql-editor-scroll").unwrap().0;
+    let input = query_editor_input(&rt).unwrap().path;
     let caret = rt
         .text_line(&input, expected.len())
         .expect("last pasted line")
         .rect;
-    assert!(caret[1] >= view.rect[1] && caret[1] + caret[3] <= view.rect[1] + view.rect[3] + 0.1);
+    assert!(caret[1] >= view[1] && caret[1] + caret[3] <= view[1] + view[3] + 0.1);
     assert_eq!(rt.state.sql.doc(), expected);
     assert_eq!(rt.state.sql.selection().main().head, expected.len());
     assert_eq!(rt.state.sql.undo_stack.len(), 1);
@@ -264,7 +266,10 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
         "the actual viewport moved, not only the caret model"
     );
 
-    let b = rt.state.open_query_tab("Paste B").unwrap();
+    rt.update(|state, _| {
+        state.open_query_tab("Paste B").unwrap();
+    });
+    let b = rt.state.tabs.selected().unwrap().id;
     assert_ne!(a, b);
     rt.frame(0.05);
     assert_eq!(offset_y(&rt), 0.0);
@@ -398,13 +403,7 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
         .find(|node| node.key.as_deref() == Some("gutter-numbers"))
         .expect("native line numbers");
     let numbers = gutter.text.as_deref().unwrap().lines().collect::<Vec<_>>();
-    let input = rt
-        .elements()
-        .into_iter()
-        .find(|node| {
-            node.key.as_deref() == Some("input") && node.path.contains("/query-code-editor/")
-        })
-        .expect("mounted SQL field");
+    let input = query_editor_input(&rt).expect("mounted SQL field");
     assert_eq!(
         input.edit_range,
         Some([0, 6]),
@@ -446,9 +445,7 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
 
 #[test]
 fn find_dock_scopes_real_shortcuts_and_returns_focus_without_editing_the_draft() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let a = rt.state.open_query_tab("Query").unwrap();
     let sql = "SELECT '中文';\nSELECT '中文';";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
@@ -581,18 +578,13 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
     rt.state.workspace.connect("local").unwrap();
     let a = rt.state.open_query_tab("A").unwrap();
     rt.frame(0.0);
-    let focused_canvas = |rt: &Runtime<AppState>| {
-        rt.elements()
-            .iter()
-            .any(|node| node.path.contains("/query-code-editor/") && node.focused)
-    };
     let plain = Mods::default();
 
     tap(&mut rt, "sql-editor-scroll");
-    assert!(focused_canvas(&rt));
+    assert!(query_editor_has_focus(&rt));
     key(&mut rt, Key::Tab, plain);
     assert!(
-        !focused_canvas(&rt),
+        !query_editor_has_focus(&rt),
         "without a suggestion Rune still moves focus"
     );
     assert_eq!(rt.state.sql.doc(), "");
@@ -609,7 +601,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
         },
     );
     assert!(
-        !focused_canvas(&rt),
+        !query_editor_has_focus(&rt),
         "Shift+Tab keeps reverse focus traversal"
     );
     assert_eq!(rt.state.sql.doc(), "s");
@@ -619,7 +611,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Down, plain);
     key(&mut rt, Key::Tab, plain);
-    assert!(focused_canvas(&rt));
+    assert!(query_editor_has_focus(&rt));
     assert_eq!(rt.state.sql.doc(), "SET");
     assert!(rt.find("sql-completion").is_none());
     key(&mut rt, Key::Command('z'), plain);
@@ -662,35 +654,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
 
 #[test]
 fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
-    struct OneBinding;
-    impl DesktopAdapter for OneBinding {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            Ok(Vec::new())
-        }
-
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-
-        fn native_execute_shortcut(&self) -> Option<NativeExecuteShortcut> {
-            Some(NativeExecuteShortcut::ModR)
-        }
-    }
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.desktop = Box::new(OneBinding);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = shortcut_runtime(QueryHost::ModR);
     let a = rt.state.open_query_tab("A").unwrap();
     rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
     rt.frame(0.05);
@@ -742,9 +706,7 @@ fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
 
 #[test]
 fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let a = rt.state.open_query_tab("A").unwrap();
     let sql = "SELECT 'one one';";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
@@ -812,9 +774,7 @@ fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
 
 #[test]
 fn dock_find_wraps_the_only_match_and_navigates_overlapping_matches_by_edge() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let _ = rt.state.open_query_tab("Find").unwrap();
     let sole = "SELECT '猫';";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sole);
@@ -970,9 +930,7 @@ fn find_close_is_a_fixed_accessible_corner_action_in_both_themes_and_narrow_dock
 
 #[test]
 fn dock_literal_short_multiline_selection_seeds_the_live_search_field() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let _a = rt.state.open_query_tab("A").unwrap();
     let sql = "猫 a\n\tb / a\n\tb";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
@@ -1011,9 +969,7 @@ fn dock_literal_short_multiline_selection_seeds_the_live_search_field() {
 
 #[test]
 fn dock_unicode_literal_match_case_is_real_and_belongs_to_its_query_draft() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let a = rt.state.open_query_tab("Alpha").unwrap();
     let sql = "FI / ﬃ / fi";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
@@ -1069,9 +1025,7 @@ fn dock_unicode_literal_match_case_is_real_and_belongs_to_its_query_draft() {
 
 #[test]
 fn dock_unicode_literal_reports_invalid_selection_without_changing_the_editor() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let _ = rt.state.open_query_tab("Query").unwrap();
     let sql = "SELECT 'x\u{1d15e}y';";
     rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
@@ -1094,10 +1048,8 @@ fn dock_unicode_literal_reports_invalid_selection_without_changing_the_editor() 
 
 #[test]
 fn find_whole_word_and_case_are_live_per_query_draft_options() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
+    let mut rt = connected_query_runtime();
     rt.poll = Some(app_poll);
-    rt.state.workspace.connect("local").unwrap();
     let a = rt.state.open_query_tab("whole word draft").unwrap();
     let text = "xcat CAT cat_ cat";
     rt.state.sql = sql_editor::SqlEditor::from_doc(text);
@@ -1149,9 +1101,7 @@ fn find_whole_word_and_case_are_live_per_query_draft_options() {
 
 #[test]
 fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = connected_query_runtime();
     let query = rt.state.open_query_tab("Explicit").unwrap();
     rt.frame(0.05);
     tap(&mut rt, "sql-editor-scroll");
@@ -1227,36 +1177,9 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
 
 #[test]
 fn manual_completion_from_catalog_requires_current_tab_target_and_session_generation() {
-    struct CatalogAdapter;
-
-    impl DesktopAdapter for CatalogAdapter {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            Ok(Vec::new())
-        }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-        fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
-            Some(NativeQueryDatabase {
-                connection_id: "fixture".into(),
-                database: "main".into(),
-            })
-        }
-    }
-
     let mut rt = runtime();
     rt.on_key = Some(app_key);
-    rt.state.desktop = Box::new(CatalogAdapter);
+    rt.state.desktop = Box::new(QueryHost::Catalog);
     rt.state.desktop_connection = Some("fixture".into());
     rt.state.desktop_catalog = Some(Catalog {
         databases: vec![
@@ -1330,43 +1253,68 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
     assert!(rt.state.query_result_tabs.is_empty());
 }
 
+enum QueryHost {
+    ModR,
+    Catalog,
+    // Exercise the fallback Enter bindings without a persisted Native keymap.
+    RecordRuns(Rc<RefCell<Vec<(u32, String)>>>),
+    DefaultKeymap,
+}
+
+impl DesktopAdapter for QueryHost {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("Query shortcut regression does not read a database")
+    }
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("Query shortcut regression does not write a database")
+    }
+    fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
+        matches!(self, Self::Catalog).then(|| NativeQueryDatabase {
+            connection_id: "fixture".into(),
+            database: "main".into(),
+        })
+    }
+    fn native_execute_shortcut(&self) -> Option<NativeExecuteShortcut> {
+        matches!(self, Self::ModR).then_some(NativeExecuteShortcut::ModR)
+    }
+    fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
+        matches!(self, Self::DefaultKeymap).then(NativeKeymapSettings::default)
+    }
+    fn begin_job(&mut self, job: AdapterJob) -> bool {
+        if let (Self::RecordRuns(sent), AdapterJob::RunQuery { generation, sql }) = (self, job) {
+            sent.borrow_mut().push((generation, sql));
+            return true;
+        }
+        false
+    }
+}
+
+fn shortcut_runtime(host: QueryHost) -> Runtime<AppState> {
+    let mut rt = connected_query_runtime();
+    rt.state.desktop = Box::new(host);
+    rt
+}
+
+fn focus_query_editor(rt: &mut Runtime<AppState>) {
+    tap(rt, "sql-editor-scroll");
+    assert!(query_editor_has_focus(rt));
+}
+
 #[test]
 fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
-    use std::{cell::RefCell, rc::Rc};
-
-    struct Recorder(Rc<RefCell<Vec<(u32, String)>>>);
-    impl DesktopAdapter for Recorder {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            Ok(Vec::new())
-        }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            panic!("Query shortcut regression does not read a database")
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            panic!("Query shortcut regression does not write a database")
-        }
-        fn begin_job(&mut self, job: AdapterJob) -> bool {
-            if let AdapterJob::RunQuery { generation, sql } = job {
-                self.0.borrow_mut().push((generation, sql));
-                return true;
-            }
-            false
-        }
-    }
-
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap(); // in-memory demo connection only
-    rt.state.open_query_tab("Query").unwrap();
     let sent = Rc::new(RefCell::new(Vec::new()));
-    rt.state.desktop = Box::new(Recorder(Rc::clone(&sent)));
+    let mut rt = shortcut_runtime(QueryHost::RecordRuns(Rc::clone(&sent)));
+    rt.state.open_query_tab("Query").unwrap();
     let doc = "SELECT 1;\nSELECT 2";
     rt.state.sql = sql_editor::SqlEditor::from_doc(doc);
     rt.frame(0.05);
@@ -1375,7 +1323,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         ..Mods::default()
     };
 
-    tap(&mut rt, "sql-editor-scroll");
+    focus_query_editor(&mut rt);
     rt.state.sql.set_main_selection(doc.len(), 10);
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
@@ -1401,7 +1349,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         *generation
     };
     let deliver = |rt: &mut Runtime<AppState>, generation| {
-        rt.state.deliver_host_job(AdapterDelivery::QueryPage {
+        let delivery = AdapterDelivery::QueryPage {
             generation,
             page: Ok(TablePage {
                 table: "synthetic result".into(),
@@ -1420,7 +1368,8 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
             artifact: None,
             published: None,
             native_block_reason: None,
-        });
+        };
+        rt.update(|state, _| state.deliver_host_job(delivery));
         rt.frame(0.05);
     };
     deliver(&mut rt, generation);
@@ -1581,21 +1530,23 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
 }
 
 #[test]
-fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+fn primary_w_closes_clean_queries_and_prompts_for_unsaved_sql() {
+    let mut rt = shortcut_runtime(QueryHost::DefaultKeymap);
     let a = rt.state.open_query_tab("A").unwrap();
     rt.frame(0.0);
-    tap(&mut rt, "sql-editor-scroll");
+    focus_query_editor(&mut rt);
     key(
         &mut rt,
         Key::Text("keep this draft".into()),
         Mods::default(),
     );
-    let b = rt.state.open_query_tab("B").unwrap();
-    rt.frame(0.0);
-    tap(&mut rt, "sql-editor-scroll");
+    rt.update(|state, _| {
+        state.open_query_tab("B").unwrap();
+    });
+    let b = rt.state.tabs.selected().unwrap().id;
+    assert_ne!(a, b);
+    rt.frame(0.05);
+    focus_query_editor(&mut rt);
     let primary = Mods {
         cmd: true,
         ctrl: !cfg!(target_os = "macos"),
@@ -1623,17 +1574,19 @@ fn primary_w_closes_only_pristine_focused_query_and_returns_focus_to_survivor() 
             .and_then(|e| e.key),
         Some(format!("tab-{a}"))
     );
-    tap(&mut rt, "sql-editor-scroll");
+    focus_query_editor(&mut rt);
     key(&mut rt, Key::Command('w'), primary);
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
+    assert_eq!(rt.state.sql.doc(), "keep this draft");
+    rt.settle_all();
+    assert!(rt.find("unsaved-query-save").is_some());
+    tap(&mut rt, "unsaved-query-cancel");
     assert_eq!(rt.state.sql.doc(), "keep this draft");
 }
 
 #[test]
 fn primary_w_on_last_pristine_query_focuses_the_connected_home_new_query() {
-    let mut rt = runtime();
-    rt.on_key = Some(app_key);
-    rt.state.workspace.connect("local").unwrap();
+    let mut rt = shortcut_runtime(QueryHost::DefaultKeymap);
     rt.state.desktop_connection = Some("local".into());
     rt.state.desktop_connections = Some(vec![ConnectionProfile {
         id: "local".into(),
@@ -1646,7 +1599,7 @@ fn primary_w_on_last_pristine_query_focuses_the_connected_home_new_query() {
     rt.state.open_query_tab("Only Query").unwrap();
     rt.frame(0.05);
     assert!(rt.find("home-quick-new-query").is_none());
-    tap(&mut rt, "sql-editor-scroll");
+    focus_query_editor(&mut rt);
     let primary = Mods {
         cmd: true,
         ctrl: !cfg!(target_os = "macos"),

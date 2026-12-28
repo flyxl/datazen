@@ -1,5 +1,6 @@
 mod filename;
 mod format;
+#[cfg(test)]
 mod tests;
 mod types;
 

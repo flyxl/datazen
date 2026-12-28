@@ -182,8 +182,7 @@ pub(super) fn outline_button(
     .build(kit(dark))
     .key(key)
     .h(36.0)
-    .px(18.0)
-    .radius(9.0);
+    .px(18.0);
     if let Some(action) = action {
         focused_enter(element, key.into(), action)
     } else {
@@ -259,8 +258,7 @@ fn wizard_button(
     .build(button_kit)
     .key(key)
     .h(36.0)
-    .px(16.0)
-    .radius(9.0);
+    .px(16.0);
     if let Some(action) = action {
         focused_enter(element, key.into(), action)
     } else {

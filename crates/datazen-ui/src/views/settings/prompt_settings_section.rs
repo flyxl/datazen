@@ -56,8 +56,7 @@
 use std::rc::Rc;
 
 use rune::{
-    col, el, icon, row, text, text_input, Cursor, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle,
-    Tx,
+    col, el, icon, row, text, text_input, Cursor, El, Phase, ScrollSpec, TextEdit, TextStyle, Tx,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
 
@@ -67,6 +66,7 @@ use crate::commands::ai::wire::{
 };
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
 use crate::i18n::t;
+use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::confirm_dialog::ConfirmKind;
 use crate::ui::dialog::focused_enter;
 use crate::ui::kit::kit;
@@ -103,11 +103,6 @@ pub const PROMPT_ALL_DRIVERS: &str = "*";
 // one CSS border at either end; the resize lower bound is min-h-[120px].
 const PROMPT_EDIT_DEFAULT_HEIGHT: f32 = 8.0 * 16.0 + 2.0 * 8.0 + 2.0;
 const PROMPT_EDIT_MIN_HEIGHT: f32 = 120.0;
-static PROMPT_RESIZE_GRIP: Icon = Icon {
-    name: "prompt-template-resize-grip",
-    view: 12.0,
-    body: r#"<path d="M2 10L10 2M6 10L10 6" fill="none" stroke="currentColor" stroke-width="1"/>"#,
-};
 
 /// The section's state.
 #[derive(Clone, Debug, Default)]
@@ -658,7 +653,7 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                         .a11y_hidden()
                         .cursor(Cursor::ResizeRow)
                         .preserve_focus_on_press(true)
-                        .child(icon(&PROMPT_RESIZE_GRIP, 12.0).color(k.c.text_faint))
+                        .child(icon(&ICON_RESIZE_GRIP, 12.0).color(k.c.text_faint))
                         .on_drag(move |s: &mut S, drag, _| match drag.phase {
                             Phase::Down => drag.data = height,
                             Phase::Move => resize(s, idx, drag.data + drag.dy),

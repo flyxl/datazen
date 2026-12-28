@@ -419,7 +419,7 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         .h(36.0)
         .px(18.0)
         .center()
-        .radius(k.radius.md)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(k.c.bg_accent)
         .hover(k.c.submit_hover)
         .child(text(run).font(LABEL).color(k.c.submit_fg))

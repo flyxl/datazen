@@ -7,6 +7,7 @@ use crate::build_connection_url::ConnectionMode;
 use crate::connection_types::SslMode;
 
 mod parsing;
+#[cfg(test)]
 mod tests;
 
 pub use parsing::parse_generic_connection_url;

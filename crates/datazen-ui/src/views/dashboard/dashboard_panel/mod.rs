@@ -713,7 +713,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             .gap(CREATE_FIRST_GAP) // React gap-1
             .px(CREATE_FIRST_PX) // px-2
             .h(CREATE_FIRST_H) // h-7
-            .radius(k.radius.md) // the Button's rounded-md
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus)
             .child(

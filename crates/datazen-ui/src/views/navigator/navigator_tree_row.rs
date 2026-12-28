@@ -56,10 +56,22 @@ fn tree_item(key: &str, row_vm: &RowVm, label: &str, fill: rune::Color, dark: bo
         .pr(8.0)
         .gap(6.0)
         .center_y()
-        .fill(fill)
-        .hover(palette.surface_raised);
+        .fill(fill);
     if !is_decoration(row_vm) {
+        el = match row_vm.kind {
+            RowKind::Connection {
+                is_selected: true, ..
+            }
+            | RowKind::Group {
+                drop_target: true, ..
+            } => el,
+            RowKind::Group { .. } | RowKind::Section { .. } => {
+                el.hover(palette.surface_raised.alpha(0.5))
+            }
+            _ => el.hover(palette.surface_raised),
+        };
         el = el
+            .cursor(rune::Cursor::Pointer)
             .role("treeitem")
             .label(label)
             .level(aria_level_of(row_vm) as u32)
@@ -211,18 +223,17 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                 hover_fill
             };
             let mut el = tree_item(&key, vm, name, fill, dark)
+                .hover_group_pointer()
                 .focus_selected(*is_selected)
                 .child(marker("data-conn-item"));
-            if *is_selected {
-                el = el.child(
-                    row()
-                        .absolute(0.0, 0.0)
-                        .w(2.0)
-                        .h_full()
-                        .fill(palette.accent)
-                        .a11y_hidden(),
-                );
-            }
+            el = el.child(
+                row()
+                    .absolute(0.0, 0.0)
+                    .w(if *is_selected { 3.0 } else { 2.0 })
+                    .h_full()
+                    .fill(crate::views::hub::connection_ink(id, dark))
+                    .a11y_hidden(),
+            );
             if *drop_before {
                 el = el.child(
                     row()
@@ -249,7 +260,8 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                 }))
                 .focusable(true)
                 .tab_index(-1)
-                .child(chevron(*expanded, k));
+                .hover_group_pointer()
+                .child(chevron(*expanded, k).group_color(palette.fg));
             if let Some(on_action) = host.on_action.clone() {
                 let connection_id = id.clone();
                 let section = section_group.clone().unwrap_or_default();
@@ -278,6 +290,7 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                 .child(
                     text(name.clone())
                         .font(medium)
+                        .group_color(palette.fg)
                         .color(if *is_selected {
                             palette.fg
                         } else {
@@ -683,7 +696,7 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                 .px(8.0)
                 .gap(6.0)
                 .center_y()
-                .radius(6.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .role("button")
                 .label(t("main.createFirst"))
                 .focusable(true)

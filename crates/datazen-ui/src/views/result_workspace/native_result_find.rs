@@ -124,7 +124,7 @@ pub(crate) fn toggle(state: &AppState, dark: bool) -> Option<El> {
             .px(8.0)
             .gap(4.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .role("button")
             .label(t("resultFind.open"))
             .focusable(true)

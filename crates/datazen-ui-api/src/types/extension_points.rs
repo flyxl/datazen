@@ -25,9 +25,10 @@ use serde::{Deserialize, Serialize};
 /// Declared by `@datazen/extension-points` and re-exported by the aggregate
 /// (`types/index.ts`); the [`crate::types::table_data::TableDataResult`]
 /// `totalRowsKind` field is its consumer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CountStrategy {
+    #[default]
     Exact,
     Estimated,
     Unsupported,

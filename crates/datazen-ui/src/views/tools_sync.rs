@@ -99,13 +99,7 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .gap(8.0)
                     .center_y()
                     .child(
-                        row()
-                            .key("sync-source")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-source", theme)
                             .child(
                                 text(format!("source: {}", state.sync_source))
                                     .font(type_::LABEL)
@@ -114,13 +108,7 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .on_press(|state: &mut AppState| state.cycle_sync_source()),
                     )
                     .child(
-                        row()
-                            .key("sync-target")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-target", theme)
                             .child(
                                 text(format!("target: {}", state.sync_target))
                                     .font(type_::LABEL)
@@ -129,13 +117,7 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .on_press(|state: &mut AppState| state.cycle_sync_target()),
                     )
                     .child(
-                        row()
-                            .key("sync-endpoints-next")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-endpoints-next", theme)
                             .child(text(t("sync.next")).font(type_::LABEL).color(theme.text))
                             .on_press(|state: &mut AppState| state.sync_next_endpoints()),
                     ),
@@ -164,7 +146,7 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .h(24.0)
                         .px(8.0)
                         .center_y()
-                        .radius(6.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(if selected {
                             crate::ui::theme::accent(true)
                         } else {
@@ -182,13 +164,7 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .gap(8.0)
                     .center_y()
                     .child(
-                        row()
-                            .key("sync-select-all")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-select-all", theme)
                             .child(
                                 text(t("common.selectAll"))
                                     .font(type_::LABEL)
@@ -197,24 +173,12 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .on_press(|state: &mut AppState| state.sync_select_all()),
                     )
                     .child(
-                        row()
-                            .key("sync-clear")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-clear", theme)
                             .child(text(t("filter.clear")).font(type_::LABEL).color(theme.text))
                             .on_press(|state: &mut AppState| state.sync_clear_tables()),
                     )
                     .child(
-                        row()
-                            .key("sync-tables-next")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-tables-next", theme)
                             .child(text(t("sync.next")).font(type_::LABEL).color(theme.text))
                             .on_press(|state: &mut AppState| state.sync_next_tables()),
                     ),
@@ -243,7 +207,7 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .h(24.0)
                         .px(8.0)
                         .center_y()
-                        .radius(6.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(if on {
                             crate::ui::theme::accent(true)
                         } else {
@@ -258,14 +222,8 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 );
             }
             section = section.child(options).child(
-                row()
-                    .key("sync-preview-next")
+                crate::ui::toolbar::compact_action("sync-preview-next", theme)
                     .w(120.0)
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
                     .child(
                         text(t("common.preview"))
                             .font(type_::LABEL)
@@ -306,24 +264,12 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .gap(8.0)
                     .center_y()
                     .child(
-                        row()
-                            .key("sync-run")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-run", theme)
                             .child(text("Run sync").font(type_::LABEL).color(theme.text))
                             .on_press(|state: &mut AppState| state.sync_run()),
                     )
                     .child(
-                        row()
-                            .key("sync-refresh")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("sync-refresh", theme)
                             .child(text("Refresh").font(type_::LABEL).color(theme.text))
                             .on_press(|state: &mut AppState| state.refresh_sync_progress()),
                     ),

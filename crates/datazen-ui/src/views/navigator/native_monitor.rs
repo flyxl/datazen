@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::native_objects::{begin, receive};
 use crate::hooks::confirm_dialog::{ConfirmDialogState, ConfirmOptionsVm};
-use crate::i18n::t;
+use crate::i18n::{t, with_language};
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
@@ -109,7 +109,7 @@ pub(crate) fn open(state: &mut AppState, owner: &Attachment, name: &str, kind: M
         state.select_tab(id);
         return;
     }
-    let title = crate::i18n::with_language(state.builtin_language(), || t(kind.title()).to_owned());
+    let title = with_language(state.builtin_language(), || t(kind.title()).to_owned());
     let Some(id) = state.tabs.open(TabKind::Object, &title) else {
         return;
     };
@@ -359,6 +359,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     let mut reload = Vec::new();
     let mut changed = false;
+    let language = state.builtin_language();
     let active = state
         .tabs
         .selected()
@@ -371,7 +372,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
                 changed = true;
                 let outcome = match (&mut panel.view, result) {
                     (PanelView::Status(status), Ok(Reply::ServerStatus(data))) => {
-                        apply_status(status, data)
+                        with_language(language, || apply_status(status, data))
                     }
                     (PanelView::Processes(process), Ok(Reply::ProcessList(data))) => {
                         match process_result(&data) {
@@ -381,7 +382,9 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
                                 process.highlighted_row = None;
                                 Ok(())
                             }
-                            None => Err(t("processList.loadFailed").into()),
+                            None => Err(with_language(language, || {
+                                t("processList.loadFailed").into()
+                            })),
                         }
                     }
                     (PanelView::Processes(process), Ok(Reply::ProcessTerminated)) => {

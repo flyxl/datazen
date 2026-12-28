@@ -91,15 +91,22 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
     // a revert: hard-coding the label again removes the call and the scan stays
     // green (verified by mutation while auditing commit cb8e3f2b0). Pin the
     // keys in the two files this track converted.
-    let connections = include_str!("../src/views/connections.rs");
-    let modals = include_str!("../src/views/modals.rs");
+    let connections = concat!(
+        include_str!("../src/views/connections.rs"),
+        include_str!("../src/components/connection/connection_import_fields.rs")
+    );
+    let modals = concat!(
+        include_str!("../src/views/modals.rs"),
+        include_str!("../src/components/connection/new_connection_dialog.rs"),
+        include_str!("../src/components/connection/connection_share_dialog.rs")
+    );
     let files: [(&str, &str, &[&str]); 2] = [
         (
             "views/connections.rs",
             connections,
             &[
                 "connShare.changeImportFile",
-                "import.selectFile",
+                "connShare.browseFile",
                 "newConn.advanced",
                 "newConn.connName",
                 "newConn.database",
@@ -170,10 +177,14 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
     // literal removes the `t(...)` call and the key scan stays green. The
     // settings nav reads its labels from `SETTINGS_SECTIONS`, so pin the keys
     // there and the two calls that resolve them.
-    let settings = include_str!("../src/views/settings.rs");
+    let settings = concat!(
+        include_str!("../src/views/settings.rs"),
+        include_str!("../src/views/settings/settings_content.rs"),
+        include_str!("../src/views/settings/data_browsing_live.rs")
+    );
     let settings_state = include_str!("../src/settings_state.rs");
     let types = include_str!("../src/types.rs");
-    let navigation = include_str!("../src/views/navigation.rs");
+    let navigation = include_str!("../src/views/navigator/navigator_toolbar.rs");
     let files: [(&str, &str, &[&str]); 4] = [
         (
             "views/settings.rs",
@@ -181,18 +192,6 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
             &[
                 "t(group_label)",
                 "t(section.label_key)",
-                "t(\"settings.general\")",
-                "t(\"settings.appearance\")",
-                "t(\"settings.dataBrowsing\")",
-                "t(\"settings.editor\")",
-                "t(\"settings.behavior\")",
-                "t(\"settings.logging\")",
-                "t(\"common.aiAssistant\")",
-                "t(\"settings.prompts\")",
-                "t(\"settings.mcp.title\")",
-                "t(\"settings.mcpClient.title\")",
-                "t(\"settings.tunnels.title\")",
-                "t(\"settings.extensions.title\")",
                 "t(\"settings.title\")",
                 "t(\"query.favorites\")",
                 "t(\"query.noFavorites\")",
@@ -233,12 +232,11 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
                 "t(\"nav.extensions\")",
             ],
         ),
-        (
-            "views/navigation.rs",
-            navigation,
-            &["t(\"nav.databases\")"],
-        ),
+        ("views/navigation.rs", navigation, &["t(\"nav.databases\")"]),
     ];
+    for def in datazen_ui::settings_state::SETTINGS_SECTIONS {
+        assert_ne!(datazen_ui::i18n::t(def.label_key), def.label_key);
+    }
     for (file, source, needles) in files {
         for needle in needles {
             assert!(

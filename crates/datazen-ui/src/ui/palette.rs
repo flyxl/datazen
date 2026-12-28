@@ -88,27 +88,14 @@ pub fn yaml_palette(dark: bool, foreground: Color) -> YamlPalette {
     }
 }
 
-/// The stock Chromium `--dt-*` inks for SQL type labels on live Table
-/// Data. The generic component palette intentionally stays unchanged.
+/// SQL type labels use the same colours as cells and column metadata.
 pub fn table_header_type_ink(sql_type: &str, dark: bool) -> Color {
-    use crate::support::cell_types::{cell_type_to_data_type_family, resolve_cell_type};
-    use crate::support::data_type_colors::DataTypeFamily;
-    let family = cell_type_to_data_type_family(resolve_cell_type(Some(sql_type), None));
-    let (light, night) = match family {
-        DataTypeFamily::Null => ("#8498af", "#5f6879"),
-        DataTypeFamily::Bool => ("#3478ee", "#4fc3f7"),
-        DataTypeFamily::Number => return sqlite_table_number_ink(dark),
-        DataTypeFamily::Datetime => ("#147e9c", "#5eead4"),
-        DataTypeFamily::Json => ("#2b70a8", "#67e8f9"),
-        DataTypeFamily::Text => ("#26364d", "#8b94a7"),
-        DataTypeFamily::Binary => ("#e05252", "#ff7b72"),
-    };
-    rune::color::hex(if dark { night } else { light }).expect("literal table type color")
+    crate::support::data_type_colors::data_type_color(Some(sql_type), None, dark)
 }
 
-/// Stock Chromium `--dt-number` in the two built-in themes.
 pub(crate) fn sqlite_table_number_ink(dark: bool) -> Color {
-    rune::color::hex(if dark { "#fbbf24" } else { "#b86d12" }).expect("literal numeric cell color")
+    use crate::support::data_type_colors::{family_color, DataTypeFamily};
+    family_color(DataTypeFamily::Number, dark)
 }
 
 /// Chromium's stock muted/active ink for the SQLite Table Data sort glyph.
@@ -434,6 +421,14 @@ pub fn ai_preset_purple_border(_dark: bool) -> Color {
 /// `ai_shield_*` naming of the T009-S3/T107 400-hue label inks.
 pub fn ai_shield_custom(_dark: bool) -> Color {
     rune::color::hex("#c084fc").unwrap_or(Color::WHITE)
+}
+
+pub(crate) fn er_edge() -> Color {
+    rune::oklch(0.77, 0.115, 232.0)
+}
+
+pub(crate) fn er_highlight() -> Color {
+    rune::oklch(0.73, 0.16, 85.0)
 }
 
 /// ER diagram box background.

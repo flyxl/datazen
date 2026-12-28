@@ -4,6 +4,9 @@
 //! views (for example the connection navigator) compose consistent controls
 //! instead of ad-hoc styling.
 
+/// Shared by the Kit button metrics and custom-painted action buttons, in points.
+pub(crate) const BUTTON_RADIUS: f32 = 9.0;
+
 pub mod badge;
 pub mod banner;
 pub mod binary_viewer;

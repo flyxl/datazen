@@ -124,7 +124,7 @@ fn footer_button<S: 'static>(
     if !disabled {
         button = button.on_press_tx(press(on_action, action.clone()));
     }
-    let button = button.build(&palette).px(18.0).radius(9.0).key(key);
+    let button = button.build(&palette).px(18.0).key(key);
     if disabled {
         button
     } else {

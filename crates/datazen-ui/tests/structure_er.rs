@@ -52,7 +52,9 @@ fn the_er_page_draws_the_current_schema_and_collapses_wide_tables() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
 
-    let (x, y) = runtime.find("content-toolbar-er-diagram-button").expect("er button");
+    let (x, y) = runtime
+        .find("content-toolbar-er-diagram-button")
+        .expect("er button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
@@ -83,6 +85,13 @@ fn the_er_page_draws_the_current_schema_and_collapses_wide_tables() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(runtime.find("er-box-catalog").is_some());
+    assert!(runtime.find("er-col-catalog-12").is_some());
+    let (x, y) = runtime
+        .find("er-collapse-catalog")
+        .expect("collapse wide table");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
     assert!(
         runtime.find("er-collapsed-catalog").is_some(),
         "30 columns collapse to the count"
@@ -112,6 +121,7 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
         .presented("er-box-customers")
         .expect("the box is drawn")
         .0;
+    let query_origin = runtime.presented("er-canvas").expect("diagram origin").0;
     let (x, y) = runtime.find("er-box-customers").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_move(x + 40.0, y + 20.0);
@@ -121,7 +131,10 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
 
     assert_eq!(
         runtime.state.er_positions.get("customers"),
-        Some(&(80.0, 50.0)),
+        Some(&(
+            before[0] - query_origin[0] + 80.0,
+            before[1] - query_origin[1] + 50.0
+        )),
         "the drag moved the box by its travel"
     );
     let after = runtime
@@ -140,7 +153,10 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
         (kept[0] - after[0]).abs() < 1.0 && (kept[1] - after[1]).abs() < 1.0,
         "kept {kept:?}"
     );
-    assert!(!runtime.state.er_graph_interaction.gesture_active(), "the gesture ended");
+    assert!(
+        !runtime.state.er_graph_interaction.gesture_active(),
+        "the gesture ended"
+    );
 }
 
 #[test]
@@ -282,17 +298,16 @@ fn applying_the_drafts_lands_and_a_failure_keeps_them() {
     runtime.frame(1.0);
     runtime.state.draft_name = rune::TextEdit::new("x");
     runtime.state.draft_type = rune::TextEdit::new("int");
-    let (x, y) = runtime.find("draft-add").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    let (x, y) = runtime.find("draft-apply").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
     assert!(
-        runtime.find("draft-row-0").is_some(),
-        "the failed apply keeps the drafts"
+        runtime.find("draft-add").is_none(),
+        "read-only UI blocks new drafts"
+    );
+    runtime.state.add_column_draft();
+    runtime.state.apply_column_drafts();
+    assert_eq!(
+        runtime.state.column_drafts["orders"].len(),
+        1,
+        "failed apply keeps drafts"
     );
     assert!(
         runtime.find("column-row-2").is_none(),
@@ -325,28 +340,49 @@ fn the_theme_choice_writes_through_the_port_and_survives_reopening() {
 
     let mut runtime = runtime();
     runtime.update(|state, _| {
-        state.workspace.write_setting(Setting::ThemeMode { mode: "dark".into() }).unwrap();
+        state
+            .workspace
+            .write_setting(Setting::ThemeMode {
+                mode: "dark".into(),
+            })
+            .unwrap();
     });
     runtime.frame(0.0);
 
     click_settings_regression(&mut runtime, "rail-settings");
     click_settings_regression(&mut runtime, "settings-nav-appearance");
-    assert!(runtime.find("appearance-color-scheme-select-trigger").is_some());
+    assert!(runtime
+        .find("appearance-color-scheme-select-trigger")
+        .is_some());
 
     click_settings_regression(&mut runtime, "appearance-color-scheme-select-trigger");
     click_settings_regression(&mut runtime, "option0");
-    let light = Setting::ThemeMode { mode: "light".into() };
-    assert!(runtime.state.workspace.read_settings().contains(&light), "the explicit choice wrote the port");
+    let light = Setting::ThemeMode {
+        mode: "light".into(),
+    };
+    assert!(
+        runtime.state.workspace.read_settings().contains(&light),
+        "the explicit choice wrote the port"
+    );
 
     click_settings_regression(&mut runtime, "settings-back");
     assert!(runtime.find("settings-page").is_none());
     click_settings_regression(&mut runtime, "rail-settings");
     click_settings_regression(&mut runtime, "settings-nav-appearance");
-    assert!(runtime.state.workspace.read_settings().contains(&light), "reopening the page keeps the theme");
+    assert!(
+        runtime.state.workspace.read_settings().contains(&light),
+        "reopening the page keeps the theme"
+    );
 
     click_settings_regression(&mut runtime, "appearance-color-scheme-select-trigger");
     click_settings_regression(&mut runtime, "option1");
-    assert!(runtime.state.workspace.read_settings().contains(&Setting::ThemeMode { mode: "dark".into() }));
+    assert!(runtime
+        .state
+        .workspace
+        .read_settings()
+        .contains(&Setting::ThemeMode {
+            mode: "dark".into()
+        }));
 }
 
 #[test]
@@ -367,7 +403,10 @@ fn the_page_size_setting_drives_the_grid_paging() {
     runtime.frame(0.0);
     click_settings_regression(&mut runtime, "settings-page-size-set");
     let page_size = Setting::TablePageSize { rows: 10 };
-    assert!(runtime.state.workspace.read_settings().contains(&page_size), "the write went through the port");
+    assert!(
+        runtime.state.workspace.read_settings().contains(&page_size),
+        "the write went through the port"
+    );
 
     // Leave through the same Settings chrome that the user sees.
     click_settings_regression(&mut runtime, "settings-back");
@@ -386,8 +425,14 @@ fn the_page_size_setting_drives_the_grid_paging() {
     runtime.update(|state, _| state.page_size_input = rune::TextEdit::new("0"));
     runtime.frame(0.0);
     click_settings_regression(&mut runtime, "settings-page-size-set");
-    assert!(runtime.state.workspace.read_settings().contains(&page_size), "the rejected write changed nothing");
-    assert!(runtime.find("settings-page-size-custom-error").is_some(), "the rejection is visible");
+    assert!(
+        runtime.state.workspace.read_settings().contains(&page_size),
+        "the rejected write changed nothing"
+    );
+    assert!(
+        runtime.find("settings-page-size-custom-error").is_some(),
+        "the rejection is visible"
+    );
 }
 
 #[test]
@@ -395,10 +440,18 @@ fn a_connection_form_save_needs_an_address() {
     let mut runtime = runtime();
     runtime.frame(0.0);
     assert!(runtime.find("connection-local").is_some());
-    assert!(runtime.find("connection-new").is_some(), "new connection action is present");
-    assert!(runtime.find("connection-form").is_none(), "form is dialogized, not inline");
+    assert!(
+        runtime.find("connection-new").is_some(),
+        "new connection action is present"
+    );
+    assert!(
+        runtime.find("connection-form").is_none(),
+        "form is dialogized, not inline"
+    );
 
-    let (x, y) = runtime.find("connection-new").expect("new connection button");
+    let (x, y) = runtime
+        .find("connection-new")
+        .expect("new connection button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
@@ -407,9 +460,18 @@ fn a_connection_form_save_needs_an_address() {
 
     runtime.state.save_connection_form();
     runtime.frame(0.0);
-    assert!(runtime.find("connection-remote-postgres").is_none(), "nothing was saved");
-    assert!(runtime.find("connection-form-error").is_some(), "the refusal is visible");
-    assert!(runtime.find("connection-dialog").is_some(), "dialog stays open on refusal");
+    assert!(
+        runtime.find("connection-remote-postgres").is_none(),
+        "nothing was saved"
+    );
+    assert!(
+        runtime.find("connection-form-error").is_some(),
+        "the refusal is visible"
+    );
+    assert!(
+        runtime.find("connection-dialog").is_some(),
+        "dialog stays open on refusal"
+    );
 
     runtime.state.connection_name = rune::TextEdit::new("Remote Postgres");
     runtime.state.connection_engine = rune::TextEdit::new("postgres");
@@ -426,36 +488,59 @@ fn a_connection_form_save_needs_an_address() {
         "the saved connection joins the list"
     );
     assert!(runtime.state.connection_error.is_none(), "the error clears");
-    assert!(!runtime.state.connection_dialog_open, "dialog closes on successful save");
+    assert!(
+        !runtime.state.connection_dialog_open,
+        "dialog closes on successful save"
+    );
 }
 
 #[test]
 fn connection_dialog_renders_grouped_sections_and_ssh_ui() {
     let mut runtime = runtime();
     runtime.frame(0.0);
-    let (x, y) = runtime.find("connection-new").expect("new connection button");
+    let (x, y) = runtime
+        .find("connection-new")
+        .expect("new connection button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    assert!(runtime.find("connection-dialog").is_some(), "dialog is open");
-    assert!(runtime.find("connection-section-basic").is_some(), "basic group rendered");
-    assert!(runtime.find("connection-section-connection").is_some(), "connection group rendered");
-    assert!(runtime.find("connection-section-ssh").is_some(), "ssh tunnel group rendered");
+    assert!(
+        runtime.find("connection-dialog").is_some(),
+        "dialog is open"
+    );
+    assert!(
+        runtime.find("connection-section-basic").is_some(),
+        "basic group rendered"
+    );
+    assert!(
+        runtime.find("connection-section-connection").is_some(),
+        "connection group rendered"
+    );
+    assert!(
+        runtime.find("connection-section-ssh").is_some(),
+        "ssh tunnel group rendered"
+    );
     assert!(runtime.find("connection-name-input").is_some());
     assert!(runtime.find("connection-engine-input").is_some());
     assert!(runtime.find("connection-address-input").is_some());
     assert!(runtime.find("connection-database-input").is_some());
     assert!(runtime.find("connection-username-input").is_some());
     assert!(runtime.find("connection-password-input").is_some());
-    assert!(runtime.find("connection-ssh-toggle").is_some(), "ssh toggle present (UI-only)");
+    assert!(
+        runtime.find("connection-ssh-toggle").is_some(),
+        "ssh toggle present (UI-only)"
+    );
     assert!(runtime.find("connection-ssh-host-input").is_some());
 
     runtime.state.close_connection_dialog();
     runtime.frame(0.0);
     assert!(!runtime.state.connection_dialog_open, "dialog closes");
     // form lives inside the dialog; closed means dialog not open and no inline form.
-    assert!(runtime.find("connection-new").is_some(), "new connection action remains available");
+    assert!(
+        runtime.find("connection-new").is_some(),
+        "new connection action remains available"
+    );
 }
 
 fn snippet_press(runtime: &mut Runtime<AppState>, key: &str) {
@@ -487,9 +572,9 @@ fn snippets_add_update_delete_and_duplicate_names_are_refused() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-        runtime.state.set_settings_section("editor");
-        runtime.settle_all();
-        runtime.frame(0.0);
+    runtime.state.set_settings_section("editor");
+    runtime.settle_all();
+    runtime.frame(0.0);
     assert!(runtime.find("settings-snippets").is_some());
 
     fill_snippet_add(&mut runtime, "cancelled name", "SELECT 0");
@@ -516,21 +601,37 @@ fn snippets_add_update_delete_and_duplicate_names_are_refused() {
     let edit_sql = |rt: &mut Runtime<AppState>| {
         snippet_press(rt, "snippet-edit-0");
         snippet_press(rt, "snippet-sql-input");
-        rt.key(rune::KeyEvent { key: rune::Key::Command('a'), mods: rune::Mods::default() });
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Command('a'),
+            mods: rune::Mods::default(),
+        });
         rt.frame(0.0);
         rt.paste("SELECT 1");
         rt.frame(0.0);
     };
     edit_sql(&mut runtime);
-    assert!(runtime.find("snippet-name-input").is_none(), "an existing name is not a rename field");
+    assert!(
+        runtime.find("snippet-name-input").is_none(),
+        "an existing name is not a rename field"
+    );
     assert!(runtime.find("snippet-edit-identity").is_some());
     snippet_press(&mut runtime, "snippet-cancel");
-    assert_eq!(runtime.state.workspace.snippets()[0].sql, "SELECT * FROM customers LIMIT 10");
+    assert_eq!(
+        runtime.state.workspace.snippets()[0].sql,
+        "SELECT * FROM customers LIMIT 10"
+    );
 
     edit_sql(&mut runtime);
-    runtime.state.workspace.update_snippet("top", "SELECT 2").unwrap();
+    runtime
+        .state
+        .workspace
+        .update_snippet("top", "SELECT 2")
+        .unwrap();
     snippet_press(&mut runtime, "snippet-save");
-    assert!(runtime.find("snippet-add-error").is_some(), "replaced target is not overwritten");
+    assert!(
+        runtime.find("snippet-add-error").is_some(),
+        "replaced target is not overwritten"
+    );
     assert_eq!(runtime.state.workspace.snippets()[0].sql, "SELECT 2");
     snippet_press(&mut runtime, "snippet-cancel");
 
@@ -579,7 +680,8 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
     runtime.state.desktop = Box::new(SnippetHostAdapter {
         snippets: vec![datazen_ui_api::Snippet {
             name: "host snippet".into(),
-            sql: "SELECT 1".into(), metadata: None,
+            sql: "SELECT 1".into(),
+            metadata: None,
         }],
         fail_next_save: true,
     });
@@ -588,9 +690,9 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-        runtime.state.set_settings_section("editor");
-        runtime.settle_all();
-        runtime.frame(0.0);
+    runtime.state.set_settings_section("editor");
+    runtime.settle_all();
+    runtime.frame(0.0);
     assert!(runtime.find("settings-snippets").is_some());
 
     // The host's snippet is what the panel lists — the memory port stays
@@ -610,14 +712,21 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
     assert!(runtime.find("snippet-edit-dialog").is_some());
     assert!(runtime.find("snippet-add-error").is_some());
     assert_eq!(runtime.state.host_snippets().len(), 1, "no phantom row");
-    assert!(runtime.state.workspace.snippets().is_empty(), "no fallback on I/O error");
+    assert!(
+        runtime.state.workspace.snippets().is_empty(),
+        "no fallback on I/O error"
+    );
 
     snippet_press(&mut runtime, "snippet-save");
     assert!(runtime.find("snippet-edit-dialog").is_none());
-    assert_eq!(runtime.state.host_snippets()[1], datazen_ui_api::Snippet {
-        name: "from the form".into(),
-        sql: "SELECT 2".into(), metadata: None,
-    });
+    assert_eq!(
+        runtime.state.host_snippets()[1],
+        datazen_ui_api::Snippet {
+            name: "from the form".into(),
+            sql: "SELECT 2".into(),
+            metadata: None,
+        }
+    );
     assert!(
         runtime.find("snippet-row-1").is_some(),
         "the successful retry is listed"
@@ -636,9 +745,9 @@ fn an_export_without_a_range_gets_no_job() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-        runtime.state.set_settings_section("dataBrowsing");
-        runtime.settle_all();
-        runtime.frame(0.0);
+    runtime.state.set_settings_section("dataBrowsing");
+    runtime.settle_all();
+    runtime.frame(0.0);
     assert!(runtime.find("export-section").is_some());
 
     let (x, y) = runtime.find("export-start").expect("export button");
@@ -686,9 +795,9 @@ fn an_export_uses_the_picked_save_path() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-        runtime.state.set_settings_section("dataBrowsing");
-        runtime.settle_all();
-        runtime.frame(0.0);
+    runtime.state.set_settings_section("dataBrowsing");
+    runtime.settle_all();
+    runtime.frame(0.0);
     runtime.state.export_range = rune::TextEdit::new("customers");
 
     let (x, y) = runtime.find("export-start").unwrap();
@@ -721,9 +830,9 @@ fn a_cancelled_save_dialog_starts_no_export() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-        runtime.state.set_settings_section("dataBrowsing");
-        runtime.settle_all();
-        runtime.frame(0.0);
+    runtime.state.set_settings_section("dataBrowsing");
+    runtime.settle_all();
+    runtime.frame(0.0);
     runtime.state.export_range = rune::TextEdit::new("customers");
 
     let (x, y) = runtime.find("export-start").unwrap();

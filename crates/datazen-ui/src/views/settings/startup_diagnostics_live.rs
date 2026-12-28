@@ -514,11 +514,15 @@ mod tests {
             .settings_content
             .native_startup_diagnostics
             .revision;
-        rt.state.set_settings_section("general");
+        rt.update(|state, _| state.set_settings_section("general"));
+        draw(&mut rt);
+        assert!(rt.find(PANEL).is_none());
         assert_eq!(spy.invalidated.get(), 1);
-        rt.state.set_settings_section("logging");
+        rt.update(|state, _| state.set_settings_section("logging"));
+        draw(&mut rt);
+        assert!(rt.find(SWITCH).is_some());
         choose(&mut rt.state, first, "same-test-token", true);
-        rt.state.leave_settings();
+        rt.update(|state, _| state.leave_settings());
         assert_eq!(spy.invalidated.get(), 2);
         draw(&mut rt);
         assert!(rt.find(PANEL).is_none());

@@ -1,4 +1,3 @@
-use datazen_ui_api::native_transfer::TransferSide;
 use rune::{col, row, text, ChromeInsets, El, ScrollSpec, TextStyle, Tx};
 
 use crate::{
@@ -193,6 +192,10 @@ pub(crate) fn view(
 #[cfg(test)]
 #[path = "wizard_geometry_tests.rs"]
 mod geometry_tests;
+
+#[cfg(test)]
+#[path = "wizard_window_tests.rs"]
+mod window_tests;
 
 fn visible_step(state: &AppState) -> MigrationStep {
     let native = &state.native_transfer;

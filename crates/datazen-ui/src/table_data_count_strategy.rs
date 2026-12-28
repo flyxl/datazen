@@ -1,28 +1,12 @@
 //! Panel count strategy from `stores/tableData/countStrategy.ts` (T089).
-//!
-//! The catalog prior is this file's own rule. The mode → strategy mapping
-//! is the contract in `lib/rowCountStrategy.ts` (task T585, segment 2, not
-//! landed). It is mirrored here so every panel read can ask for a strategy
-//! without waiting on that port. When T585 lands, this function should call
-//! that one instead of keeping a second copy.
-
-#![allow(dead_code)]
+//! The panel supplies the catalog estimate. All consumers use the UI API's
+//! shared threshold policy and wire types.
 
 use crate::table_data_connection_state::CountStrategy;
 
-/// `DEFAULT_ROW_COUNT_MODE`.
-pub const DEFAULT_ROW_COUNT_MODE: RowCountMode = RowCountMode::Auto;
-/// `DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD`.
-pub const DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD: f64 = 200_000.0;
-
-/// `RowCountMode` (`types/settings.ts`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowCountMode {
-    None,
-    Exact,
-    Estimated,
-    Auto,
-}
+pub use datazen_ui_api::types::{RowCountMode, DEFAULT_ROW_COUNT_MODE};
+pub const DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD: f64 =
+    datazen_ui_api::types::DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD as f64;
 
 /// The slice of a schema-store table this lookup reads.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,32 +62,17 @@ pub fn catalog_row_count(context: &CountContext, tables: Option<&[CatalogTable]>
     found.row_count
 }
 
-/// Mirror of `resolveCountStrategy` (`lib/rowCountStrategy.ts`).
+/// Evaluate a panel or load request with the shared count policy.
 pub fn resolve_count_strategy(
     mode: RowCountMode,
     threshold: f64,
     known_row_count: Option<f64>,
 ) -> Option<CountStrategy> {
-    match mode {
-        RowCountMode::None => return Some(CountStrategy::Unsupported),
-        RowCountMode::Exact => return Some(CountStrategy::Exact),
-        RowCountMode::Estimated => return Some(CountStrategy::Estimated),
-        RowCountMode::Auto => {}
-    }
-    let Some(known) = known_row_count else {
-        return None;
-    };
-    if !known.is_finite() {
-        return None;
-    }
-    if !threshold.is_finite() || threshold <= 0.0 {
-        return Some(CountStrategy::Exact);
-    }
-    if known > threshold {
-        Some(CountStrategy::Estimated)
-    } else {
-        Some(CountStrategy::Exact)
-    }
+    datazen_ui_api::resolve_count_strategy(&datazen_ui_api::CountStrategyInput {
+        mode,
+        threshold,
+        known_row_count,
+    })
 }
 
 fn schemas_compatible(context_schema: &Option<String>, info_schema: &Option<String>) -> bool {

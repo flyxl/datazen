@@ -28,12 +28,11 @@
 //!
 use std::rc::Rc;
 
-use rune::{
-    col, el, icon, text_input, Cursor, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx,
-};
+use rune::{col, el, icon, text_input, Cursor, El, Phase, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
+use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
@@ -79,11 +78,6 @@ type EditSlot<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 type Resize<S> = Rc<dyn Fn(&mut S, f32)>;
 
 const DEFAULT_IMPORT_HEIGHT: f32 = 192.0;
-static RESIZE_GRIP: Icon = Icon {
-    name: "schema-config-resize-grip",
-    view: 12.0,
-    body: r#"<path d="M2 10L10 2M6 10L10 6" fill="none" stroke="currentColor" stroke-width="1"/>"#,
-};
 
 struct Actions<'a, S> {
     dialog_key: &'static str,
@@ -314,7 +308,7 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
                     .a11y_hidden()
                     .cursor(Cursor::ResizeRow)
                     .preserve_focus_on_press(true)
-                    .child(icon(&RESIZE_GRIP, 12.0).color(k.c.text_faint))
+                    .child(icon(&ICON_RESIZE_GRIP, 12.0).color(k.c.text_faint))
                     .on_drag(move |state: &mut S, drag, _| match drag.phase {
                         Phase::Down => drag.data = field_height,
                         Phase::Move => resize(state, (drag.data + drag.dy).clamp(64.0, max_height)),

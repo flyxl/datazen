@@ -117,20 +117,15 @@
 //!   `formatEpochMs` reads UTC (Rune carries no host locale clock) — both are
 //!   T079's to settle.
 
-#![allow(dead_code)] // the chart-view track wires the factory; until then only tests exercise it
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use rune::{canvas, col, el, row, text, Align, El, LineCap, Shape, Tx};
+use rune::{canvas, col, el, row, text, Align, El, LineCap, Shape};
 
 use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
     PlaceholderChartRenderer,
-};
-use super::super::log_scale_tooltip::{
-    chart_payload, format_entry, LogScaleTooltip, LogScaleTooltipEntry,
 };
 /// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
 /// re-exported so the line engine's callers wire it through this module.
@@ -138,6 +133,10 @@ pub use super::area_chart_renderer::FormatSeams;
 use super::area_chart_renderer::{
     build_overlap_dash_map, compute_log_scale_hint, dashed_segments, js_string, lean_y_domain,
     map_to_log_scale, series_palette, to_number, LogScaleHint, XTick, YTick,
+};
+use super::cartesian::{
+    present_runs, x_fraction, x_tick_plan, y_fraction, y_tick_plan, EngineState, Frame, FrameKeys,
+    Series,
 };
 use crate::ui::kit::kit;
 use rune_kit::Kit;
@@ -185,113 +184,29 @@ pub const LEGEND_LABEL_PREFIX: &str = "line-chart-legend-label-";
 /// The plain (non-log) `<Tooltip>` content box.
 pub const TOOLTIP_KEY: &str = "line-chart-tooltip";
 
-// recharts defaults / React literals, verbatim.
-/// recharts' default `YAxis width`.
-const Y_AXIS_W: f32 = 60.0;
-/// recharts' default `XAxis height`.
-const X_AXIS_H: f32 = 30.0;
-/// One legend row at `fontSize: 12`.
-const LEGEND_H: f32 = 22.0;
-/// React `gap-2` between legend entries.
-const LEGEND_GAP: f32 = 8.0;
-/// React `gap-1` inside an entry.
-const LEGEND_ENTRY_GAP: f32 = 4.0;
-/// The legend swatch chip.
-const SWATCH: f32 = 8.0;
+const FRAME_KEYS: FrameKeys = FrameKeys {
+    root: ROOT_KEY,
+    plot_row: PLOT_ROW_KEY,
+    plot: PLOT_KEY,
+    grid: GRID_KEY,
+    axes: AXES_KEY,
+    y_axis: Y_AXIS_KEY,
+    x_axis: X_AXIS_KEY,
+    hit_zone: HIT_ZONE_KEY,
+    hit_cell_prefix: HIT_CELL_PREFIX,
+    legend: LEGEND_KEY,
+    legend_item_prefix: LEGEND_ITEM_PREFIX,
+    legend_swatch_prefix: LEGEND_SWATCH_PREFIX,
+    legend_label_prefix: LEGEND_LABEL_PREFIX,
+    tooltip: TOOLTIP_KEY,
+};
+
 /// React `strokeWidth`.
 const STROKE_W: f32 = 2.0;
-/// The axis frame's stroke.
-const AXIS_LINE_W: f32 = 1.0;
-/// The grid hairlines' stroke.
-const GRID_LINE_W: f32 = 1.0;
-/// React `CartesianGrid` `opacity` when `showGrid`.
-const GRID_OPACITY: f32 = 0.3;
 /// React `dot` `r`.
 const DOT_R: f32 = 3.0;
 /// React `activeDot` `r`.
 const ACTIVE_DOT_R: f32 = 5.0;
-/// The tooltip's anchor inside the hovered bucket.
-const TOOLTIP_DX: f32 = 2.0;
-/// The tooltip's anchor below the plot's top.
-const TOOLTIP_DY: f32 = 8.0;
-/// Y ticks: recharts' default five-ish even ticks, lean.
-const Y_TICKS: usize = 5;
-/// X ticks: the lean recharts-interval cap.
-const MAX_X_TICKS: usize = 8;
-
-// ---- The engine-private geometry (the area engine's, engine-local) ------------
-//
-// The two fraction helpers and the run/gon cutters are the area engine's
-// semantics, re-implemented here because they are engine-private there; the
-// `lib/chart` slices the chain reads stay imported (see the seams table).
-
-/// A row's X fraction: the band position `(i + 0.5) / n`, or the time-scale
-/// position when `config.timeDomain` is set (out-of-domain rows are not drawn,
-/// as recharts hides them).
-fn x_fraction(
-    row: usize,
-    point: &ChartDataPoint,
-    x_key: &str,
-    config: &ChartConfig,
-    row_count: usize,
-) -> Option<f32> {
-    if row_count == 0 {
-        return None;
-    }
-    let Some([d0, d1]) = config.time_domain else {
-        return Some((row as f32 + 0.5) / row_count as f32);
-    };
-    let t = to_number(point.get(x_key).unwrap_or(&ChartValue::Null))?;
-    if !t.is_finite() {
-        return None;
-    }
-    if d1 <= d0 {
-        return Some(0.5);
-    }
-    if t < d0 || t > d1 {
-        return None;
-    }
-    Some(((t - d0) / (d1 - d0)) as f32)
-}
-
-/// A value's Y fraction (1 = the plot's bottom): NaN guards the layout (JS
-/// would paint garbage); a flat domain centres.
-fn y_fraction(point: &ChartDataPoint, key: &str, domain: [f64; 2]) -> Option<f32> {
-    let v = to_number(point.get(key).unwrap_or(&ChartValue::Null))?;
-    if !v.is_finite() {
-        return None;
-    }
-    let span = domain[1] - domain[0];
-    let f = if span > 0.0 {
-        (v - domain[0]) / span
-    } else {
-        0.5
-    };
-    Some((1.0 - f) as f32)
-}
-
-/// The runs of drawable points (recharts breaks the line at nulls —
-/// `connectNulls` stays false).
-fn present_runs(points: &[Option<[f32; 2]>]) -> Vec<Vec<[f32; 2]>> {
-    let mut runs = Vec::new();
-    let mut current: Vec<[f32; 2]> = Vec::new();
-    for p in points {
-        match p {
-            Some(pt) => current.push(*pt),
-            None => {
-                if current.len() >= 2 {
-                    runs.push(std::mem::take(&mut current));
-                } else {
-                    current.clear();
-                }
-            }
-        }
-    }
-    if current.len() >= 2 {
-        runs.push(current);
-    }
-    runs
-}
 
 /// Five-tick categorical Line axis. Recharts 3.10.1's default lower bound
 /// includes zero for positive data, but its upper `auto` is the data maximum
@@ -362,53 +277,6 @@ fn categorical_linear_y_domain(values: &[f64]) -> Option<[f64; 2]> {
     };
     (nice[0].is_finite() && nice[1].is_finite() && nice[0] < nice[1])
         .then_some([lo.min(nice[0]), hi.max(nice[1])])
-}
-
-/// The X ticks (and their grid positions): `config.timeTicks` snapped to the
-/// nearest band under a time domain, else every `ceil(n/8)`-th band — the
-/// lean stand-in for recharts' auto interval.
-fn x_tick_plan(
-    chart_data: &[ChartDataPoint],
-    config: &ChartConfig,
-    x_key: &str,
-    row_count: usize,
-    seams: &FormatSeams,
-) -> (Vec<XTick>, Vec<f32>) {
-    let mut ticks = Vec::new();
-    let mut xs = Vec::new();
-    if let Some([d0, d1]) = config.time_domain {
-        for v in &config.time_ticks {
-            if !v.is_finite() || row_count == 0 {
-                continue;
-            }
-            let f = if d1 > d0 {
-                ((v - d0) / (d1 - d0)).clamp(0.0, 1.0)
-            } else {
-                0.5
-            };
-            xs.push(f as f32);
-            let row = (f * row_count as f64)
-                .floor()
-                .clamp(0.0, (row_count - 1) as f64) as usize;
-            ticks.push(XTick {
-                row,
-                label: (seams.format_epoch_ms)(*v),
-            });
-        }
-    } else if row_count > 0 {
-        let stride = row_count.div_ceil(MAX_X_TICKS);
-        let mut ri = 0;
-        while ri < row_count {
-            let value = chart_data[ri].get(x_key);
-            ticks.push(XTick {
-                row: ri,
-                label: (seams.format_axis_tick)(value.unwrap_or(&ChartValue::Null)),
-            });
-            xs.push((ri as f32 + 0.5) / row_count as f32);
-            ri += stride;
-        }
-    }
-    (ticks, xs)
 }
 
 // ---- The geometry plan --------------------------------------------------------
@@ -559,26 +427,8 @@ pub fn line_chart_plan(
         })
         .collect();
 
-    // Y ticks, top first: the first is the domain max. The label is
-    // `logTickFormatter` (`formatCompact(10^v)`) under the log hint, else
-    // `formatCompact(v)` — React's two YAxis arms.
-    let span = y_domain[1] - y_domain[0];
-    let y_ticks: Vec<YTick> = (0..Y_TICKS)
-        .map(|t| {
-            let value = y_domain[1] - span * t as f64 / (Y_TICKS - 1) as f64;
-            let label = if log_hint.use_log {
-                (seams.format_compact)(10.0_f64.powf(value))
-            } else {
-                (seams.format_compact)(value)
-            };
-            YTick { value, label }
-        })
-        .collect();
-
-    let (x_ticks, grid_xs) = x_tick_plan(&chart_data, config, &x_key, row_count, seams);
-    let grid_ys: Vec<f32> = (0..Y_TICKS)
-        .map(|t| t as f32 / (Y_TICKS - 1) as f32)
-        .collect();
+    let (y_ticks, grid_ys) = y_tick_plan(y_domain, log_hint.use_log, seams);
+    let (x_ticks, grid_xs) = x_tick_plan(&chart_data, config, &x_key, seams);
 
     LineChartPlan {
         chart_data,
@@ -596,44 +446,6 @@ pub fn line_chart_plan(
 }
 
 // ---- The shapes ---------------------------------------------------------------
-
-/// The `CartesianGrid`: the hairlines at the tick positions (React mounts it
-/// always; `showGrid` false is `opacity: 0`, so the canvas stays and paints
-/// nothing — the honest invisible grid).
-fn grid_shape(plan: &LineChartPlan, k: &Kit, show_grid: bool) -> Shape {
-    let mut shape = Shape::new().view_box(1.0, 1.0);
-    if show_grid {
-        let c = k.alpha(k.c.border_base, GRID_OPACITY); // stroke + opacity 0.3
-        for f in &plan.grid_ys {
-            shape = shape.line([0.0, *f], [1.0, *f], GRID_LINE_W, LineCap::Butt, c);
-        }
-        for f in &plan.grid_xs {
-            shape = shape.line([*f, 0.0], [*f, 1.0], GRID_LINE_W, LineCap::Butt, c);
-        }
-    }
-    shape
-}
-
-/// The axis frame: recharts' `stroke="var(--c-edge)"` axis lines (the Y axis
-/// at the plot's left, the X axis at its bottom) on the edge token.
-fn axes_shape(k: &Kit) -> Shape {
-    Shape::new()
-        .view_box(1.0, 1.0)
-        .line(
-            [0.0, 0.0],
-            [0.0, 1.0],
-            AXIS_LINE_W,
-            LineCap::Butt,
-            k.c.border_base,
-        )
-        .line(
-            [0.0, 1.0],
-            [1.0, 1.0],
-            AXIS_LINE_W,
-            LineCap::Butt,
-            k.c.border_base,
-        )
-}
 
 /// One series: the `strokeWidth: 2` line through the drawn points, dashed
 /// through [`dashed_segments`] when the overlap map says so — no area fill;
@@ -687,95 +499,7 @@ fn active_dots_shape(plan: &LineChartPlan, index: usize) -> Shape {
     shape
 }
 
-// ---- The tooltip --------------------------------------------------------------
-
-/// The hovered row's entries: the visible series only (recharts' payload).
-/// Under the log hint this is exactly T136's formatter — the `__orig__` slot
-/// read back through `formatCompact` — and `10^logValue` when the slot is
-/// absent; the plain tooltip is recharts' default content (the value's JS
-/// display).
-fn tooltip_entries(
-    plan: &LineChartPlan,
-    index: usize,
-    seams: &FormatSeams,
-) -> Vec<LogScaleTooltipEntry> {
-    let point = &plan.chart_data[index];
-    plan.series
-        .iter()
-        .filter(|s| !s.hidden)
-        .map(|series| {
-            if plan.log_hint.use_log {
-                format_entry(
-                    point.get(&series.key).unwrap_or(&ChartValue::Null),
-                    &ChartValue::Text(series.key.clone()),
-                    &chart_payload(point),
-                    &|v| (seams.format_compact)(v),
-                )
-            } else {
-                LogScaleTooltipEntry {
-                    name: series.key.clone(),
-                    value: match point.get(&series.key) {
-                        Some(ChartValue::Text(s)) => s.clone(),
-                        Some(ChartValue::Number(n)) => js_string(*n),
-                        _ => String::new(), // null or absent
-                    },
-                }
-            }
-        })
-        .collect()
-}
-
-/// recharts' default entry line: the name, its `' : '` separator, the value
-/// (T136's join; a nameless entry is the value alone).
-fn entry_line(entry: &LogScaleTooltipEntry) -> String {
-    if entry.name.is_empty() {
-        entry.value.clone()
-    } else {
-        format!("{} : {}", entry.name, entry.value)
-    }
-}
-
-/// The plain `<Tooltip>`'s content box: React's `contentStyle` chrome on the
-/// same token mapping T136 documented (surface-alt → `layer_01`, edge →
-/// `border_base`, radius 6 → `radius.md`, fg → `text_strong`, 12px →
-/// `text_xsmall`).
-fn plain_tooltip_box(entries: &[LogScaleTooltipEntry], k: &Kit) -> El {
-    col()
-        .key(TOOLTIP_KEY)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(k.radius.md)
-        .children(entries.iter().enumerate().map(|(i, entry)| {
-            text(entry_line(entry))
-                .key(format!("{TOOLTIP_KEY}-item-{i}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_strong)
-        }))
-}
-
-/// The tooltip element, anchored at the hovered bucket's top-left.
-fn tooltip_el(plan: &LineChartPlan, index: usize, seams: &FormatSeams, dark: bool, k: &Kit) -> El {
-    let entries = tooltip_entries(plan, index, seams);
-    let body = if plan.log_hint.use_log {
-        LogScaleTooltip::new(&entries).build(dark)
-    } else {
-        plain_tooltip_box(&entries, k)
-    };
-    body.absolute(TOOLTIP_DX, TOOLTIP_DY)
-}
-
 // ---- The engine ---------------------------------------------------------------
-
-/// The engine's retained state — React's `useState` on the immediate-mode
-/// side of the seam: the hidden-series set and the hovered row
-/// (`activeTooltipIndex`).
-#[derive(Default)]
-struct EngineState {
-    /// React `hiddenSeries` (`useState<Set<string>>`).
-    hidden: BTreeSet<String>,
-    /// recharts' `activeTooltipIndex` while the pointer is inside a bucket.
-    hovered: Option<usize>,
-}
 
 /// The line chart engine. Cloning shares [`EngineState`] (and the seams), so a
 /// factory that clones one engine per build keeps the user's toggles and
@@ -826,10 +550,7 @@ impl LineChartRenderer {
 
     /// React `toggleSeries`: insert-or-remove in the hidden set.
     pub fn toggle_series(&self, data_key: &str) {
-        let mut state = self.state.borrow_mut();
-        if !state.hidden.remove(data_key) {
-            state.hidden.insert(data_key.to_string());
-        }
+        self.state.borrow_mut().toggle_series(data_key);
     }
 }
 
@@ -868,35 +589,6 @@ impl<S: 'static> ChartRenderer<S> for LineChartRenderer {
         let hovered = hovered.filter(|i| *i < plan.row_count);
         build_el(ctx, &plan, hovered, &self.seams, k, &self.state)
     }
-}
-
-/// One hit cell: a `1/n` band over the plot. Hovering it sets the hovered row
-/// (recharts' `activeTooltipIndex`); pressing it routes the row to
-/// `onDataPointClick` (React's `onClick` arm); the tooltip mounts inside it.
-#[allow(clippy::too_many_arguments)]
-fn hit_cell<S: 'static>(
-    ctx: &ChartRenderContext<'_, S>,
-    plan: &LineChartPlan,
-    row: usize,
-    hovered: Option<usize>,
-    seams: &FormatSeams,
-    dark: bool,
-    k: &Kit,
-    state: &Rc<RefCell<EngineState>>,
-) -> El {
-    let mut cell = el().key(format!("{HIT_CELL_PREFIX}{row}")).a11y_hidden();
-    let hover_state = Rc::clone(state);
-    cell = cell.on_hover(move |_s: &mut S| {
-        hover_state.borrow_mut().hovered = Some(row);
-    });
-    if let Some(on_click) = ctx.on_data_point_click.as_ref() {
-        let on_click = Rc::clone(on_click);
-        cell = cell.on_press(move |s: &mut S| on_click(s, row));
-    }
-    if hovered == Some(row) {
-        cell = cell.child(tooltip_el(plan, row, seams, dark, k));
-    }
-    cell
 }
 
 /// The `LabelList` overlay: one band column per data row holding the series'
@@ -942,7 +634,6 @@ fn values_overlay(plan: &LineChartPlan, k: &Kit) -> El {
 
 /// The tree: recharts' `<LineChart>` composition as the flexbox frame the
 /// module docs describe.
-#[allow(clippy::too_many_arguments)]
 fn build_el<S: 'static>(
     ctx: &ChartRenderContext<'_, S>,
     plan: &LineChartPlan,
@@ -951,42 +642,19 @@ fn build_el<S: 'static>(
     k: &Kit,
     state: &Rc<RefCell<EngineState>>,
 ) -> El {
-    let dark = ctx.dark;
-
-    // ---- The plot row: the Y-axis column beside the stacked canvases ------
-    let y_axis = col()
-        .key(Y_AXIS_KEY)
-        .w(Y_AXIS_W)
-        .justify_between()
-        .children(plan.y_ticks.iter().enumerate().map(|(t, tick)| {
-            text(tick.label.clone())
-                .key(format!("{Y_AXIS_KEY}-tick-{t}"))
-                .w_full()
-                .align(Align::End) // right against the axis, as recharts lays it
-                .font(k.ty.text_xsmall) // tick fontSize: 12
-                .color(k.c.text_muted) // fill: var(--c-fg-secondary) (the kit's collapsed ink)
-                .wrap()
-        }));
-
-    let mut plot = el()
-        .key(PLOT_KEY)
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(
-            canvas(grid_shape(plan, k, ctx.config.show_grid))
-                .key(GRID_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
-        )
-        .child(
-            canvas(axes_shape(k))
-                .key(AXES_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
-        );
+    let frame = Frame {
+        keys: &FRAME_KEYS,
+        chart_data: &plan.chart_data,
+        use_log: plan.log_hint.use_log,
+        multi_series: plan.multi_series,
+        x_ticks: &plan.x_ticks,
+        y_ticks: &plan.y_ticks,
+        grid_xs: &plan.grid_xs,
+        grid_ys: &plan.grid_ys,
+        hovered,
+        seams,
+    };
+    let mut plot = frame.plot(k, ctx.config.show_grid);
     for series in plan.series.iter().filter(|s| !s.hidden) {
         plot = plot.child(
             canvas(series_shape(series))
@@ -1023,124 +691,10 @@ fn build_el<S: 'static>(
         plot = plot.child(values_overlay(plan, k));
     }
 
-    // The hit layer: one 1/n band per row, over everything painted.
-    let clear_state = Rc::clone(state);
-    let mut zone = el()
-        .key(HIT_ZONE_KEY)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
-            if !inside {
-                clear_state.borrow_mut().hovered = None; // the pointer left the chart
-                                                         // recharts' tooltip has no exit animation: it unmounts at once.
-                tx.instant();
-            }
-        });
-    for row in 0..plan.row_count {
-        let band = 1.0 / plan.row_count as f32;
-        zone = zone.child(
-            hit_cell(ctx, plan, row, hovered, seams, dark, k, state)
-                .w_frac(band)
-                .h_full(),
-        );
-    }
-    plot = plot.child(zone);
-
-    let mut root = col()
-        .key(ROOT_KEY)
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(
-            row()
-                .key(PLOT_ROW_KEY)
-                .grow(1.0)
-                .min_w(0.0)
-                .min_h(0.0)
-                .child(y_axis)
-                .child(plot),
-        );
-
-    // ---- The X-axis row: under the plot area, beside the Y axis --------
-    // (recharts lays the X axis inside the chart's plot frame, right of the
-    // Y axis — the row keeps that alignment with a Y_AXIS_W shim.)
-    let mut x_axis = row().key(X_AXIS_KEY).h(X_AXIS_H).grow(1.0).min_w(0.0);
-    for row in 0..plan.row_count {
-        let band = 1.0 / plan.row_count as f32;
-        match plan.x_ticks.iter().find(|t| t.row == row) {
-            Some(tick) => {
-                x_axis = x_axis.child(
-                    text(tick.label.clone())
-                        .key(format!("{X_AXIS_KEY}-tick-{row}"))
-                        .w_frac(band)
-                        .align(Align::Center) // centred in its band
-                        .font(k.ty.text_xsmall) // tick fontSize: 12
-                        .color(k.c.text_muted)
-                        .wrap(),
-                );
-            }
-            None => x_axis = x_axis.child(el().w_frac(band)),
-        }
-    }
-    root = root.child(row().child(el().w(Y_AXIS_W)).child(x_axis));
-
-    // ---- The legend (multiSeries gate, as React mounts it) ----------------
-    if plan.multi_series {
-        root = root.child(legend_row::<S>(plan, k, state));
-    }
-    root
-}
-
-/// The legend row: one pressable entry per series (recharts' default entry —
-/// a colour swatch and the series name; the name dims to 0.35 when hidden,
-/// React's formatter span).
-fn legend_row<S: 'static>(plan: &LineChartPlan, k: &Kit, state: &Rc<RefCell<EngineState>>) -> El {
-    let mut bar = row()
-        .key(LEGEND_KEY)
-        .h(LEGEND_H)
-        .w_full()
-        .center()
-        .gap(LEGEND_GAP);
-    for series in &plan.series {
-        let toggle_state = Rc::clone(state);
-        let key = series.key.clone();
-        let item = row()
-            .key(format!("{LEGEND_ITEM_PREFIX}{key}"))
-            .role("button")
-            .label(key.clone())
-            .help(key.clone())
-            .center()
-            .gap(LEGEND_ENTRY_GAP)
-            .radius(k.radius.sm)
-            .focusable(true)
-            .focus_ring(2.0, 2.0, k.c.border_focus)
-            .child(
-                el().key(format!("{LEGEND_SWATCH_PREFIX}{key}"))
-                    .w(SWATCH)
-                    .h(SWATCH)
-                    .radius(k.radius.sm)
-                    .fill(series.color),
-            )
-            .child(
-                text(key.clone())
-                    .key(format!("{LEGEND_LABEL_PREFIX}{key}"))
-                    .font(k.ty.text_xsmall) // wrapperStyle fontSize: 12
-                    .color(k.c.text_strong) // color: var(--c-fg, #eee)
-                    .opacity(if series.hidden { 0.35 } else { 1.0 }), // the formatter's dimmed span
-            )
-            .on_press_tx(move |_s: &mut S, tx: &mut Tx| {
-                // React's toggleSeries: insert-or-remove in the hidden set. The
-                // Lines carry `isAnimationActive={false}`, so the toggle lands
-                // at once rather than fading the series out.
-                let mut st = toggle_state.borrow_mut();
-                if !st.hidden.remove(&key) {
-                    st.hidden.insert(key.clone());
-                }
-                tx.instant();
-            });
-        bar = bar.child(item);
-    }
-    bar
+    let series = plan.series.iter().map(|s| Series {
+        key: &s.key,
+        color: s.color,
+        hidden: s.hidden,
+    });
+    frame.finish(ctx, k, state, series, plot)
 }

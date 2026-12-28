@@ -119,6 +119,7 @@ pub(super) fn control(
         rune::row()
             .key(key.clone())
             .role("button")
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .label(label)
             .h(28.0)

@@ -8,8 +8,8 @@ use rune::{col, text, El, Env, Runtime, TextEdit};
 
 use datazen_ui::table_data_count_strategy::RowCountMode;
 use datazen_ui::views::table_data_settings_section::{
-    DefaultTableSort, GridDensity, TableDataField, TableDataSettings, TableDataSettingsSection,
-    TableDataSettingsState, TableDataSelect,
+    DefaultTableSort, GridDensity, TableDataField, TableDataSelect, TableDataSettings,
+    TableDataSettingsSection, TableDataSettingsState,
 };
 
 #[derive(Clone)]
@@ -57,7 +57,9 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         s.section.resync(&next);
     })
     .value_presentation_section(Some(
-        col().key("value-presentation-slot-stub").child(text("vp".to_owned())),
+        col()
+            .key("value-presentation-slot-stub")
+            .child(text("vp".to_owned())),
     ))
     .build(&k, &mut layer);
     col().max_w(680.0).h_full().child(section).children(layer)
@@ -68,14 +70,19 @@ fn rt(scene: AuditState) -> Runtime<AuditState> {
         scene,
         view,
         (900.0, 1200.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt
 }
 
 fn has(rt: &Runtime<AuditState>, key: &str) -> bool {
-    rt.elements().into_iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+    rt.elements()
+        .into_iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
 fn settle(rt: &mut Runtime<AuditState>) {
@@ -90,7 +97,9 @@ fn reseed(rt: &mut Runtime<AuditState>) {
 }
 
 fn press(rt: &mut Runtime<AuditState>, key: &str) {
-    let point = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out and pressable"));
+    let point = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out and pressable"));
     rt.pointer_move(point.0, point.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(point.0, point.1);
@@ -139,12 +148,18 @@ fn the_threshold_row_is_auto_only() {
         Some(&TableDataField::RowCountMode(RowCountMode::Exact)),
         "the choose wrote through the guard"
     );
-    assert!(!has(&rt, "settings-row-count-threshold-row"), "exact drops it");
+    assert!(
+        !has(&rt, "settings-row-count-threshold-row"),
+        "exact drops it"
+    );
     assert!(!has(&rt, "settings-row-count-threshold"));
     // Back to auto (option0): it returns.
     press(&mut rt, "settings-row-count-mode-trigger");
     press(&mut rt, "option0");
-    assert!(has(&rt, "settings-row-count-threshold-row"), "auto reads it");
+    assert!(
+        has(&rt, "settings-row-count-threshold-row"),
+        "auto reads it"
+    );
 }
 
 /// The selects open one at a time, and the second press closes.
@@ -152,16 +167,28 @@ fn the_threshold_row_is_auto_only() {
 fn the_selects_open_one_at_a_time() {
     let mut rt = rt(AuditState::empty());
     press(&mut rt, "settings-row-count-mode-trigger");
-    assert_eq!(rt.state.section.open_select, Some(TableDataSelect::RowCountMode));
+    assert_eq!(
+        rt.state.section.open_select,
+        Some(TableDataSelect::RowCountMode)
+    );
     // A press on another select's trigger lands on the open
     // listbox's scrim first (the kit's dismissal rail) — it closes.
     press(&mut rt, "settings-grid-density-trigger");
-    assert_eq!(rt.state.section.open_select, None, "the scrim closes the open one");
+    assert_eq!(
+        rt.state.section.open_select, None,
+        "the scrim closes the open one"
+    );
     // The next press opens the density select.
     press(&mut rt, "settings-grid-density-trigger");
-    assert_eq!(rt.state.section.open_select, Some(TableDataSelect::GridDensity));
+    assert_eq!(
+        rt.state.section.open_select,
+        Some(TableDataSelect::GridDensity)
+    );
     press(&mut rt, "settings-grid-density-trigger");
-    assert_eq!(rt.state.section.open_select, None, "the second press closes");
+    assert_eq!(
+        rt.state.section.open_select, None,
+        "the second press closes"
+    );
 }
 
 /// The threshold commit: a rounded write fires; a refused edit never
@@ -180,7 +207,8 @@ fn the_threshold_commits_rounded_and_refused() {
         if let Some(threshold) =
             datazen_ui::views::table_data_settings_section::parse_threshold(&text)
         {
-            s.writes.push(TableDataField::RowCountEstimateThreshold(threshold));
+            s.writes
+                .push(TableDataField::RowCountEstimateThreshold(threshold));
             let mut next = s.section.settings.clone();
             next.row_count_estimate_threshold = threshold;
             s.section.resync(&next);
@@ -203,7 +231,8 @@ fn the_threshold_commits_rounded_and_refused() {
         if let Some(threshold) =
             datazen_ui::views::table_data_settings_section::parse_threshold(&text)
         {
-            s.writes.push(TableDataField::RowCountEstimateThreshold(threshold));
+            s.writes
+                .push(TableDataField::RowCountEstimateThreshold(threshold));
         }
     });
     assert_eq!(rt.state.writes.len(), before, "the negative never fires");
@@ -249,14 +278,14 @@ fn the_select_writes_follow_the_guards() {
     // wiring runs the guard before the write).
     rt.update(|s, _| {
         // The vocabulary write.
-        if let Some(sort) = DefaultTableSort::from_str("primaryKeyDesc") {
+        if let Some(sort) = DefaultTableSort::from_wire("primaryKeyDesc") {
             s.writes.push(TableDataField::DefaultTableSort(sort));
         }
         // The out-of-vocabulary write never lands.
-        if let Some(sort) = DefaultTableSort::from_str("inherit") {
+        if let Some(sort) = DefaultTableSort::from_wire("inherit") {
             s.writes.push(TableDataField::DefaultTableSort(sort));
         }
-        if let Some(density) = GridDensity::from_str("compact") {
+        if let Some(density) = GridDensity::from_wire("compact") {
             s.writes.push(TableDataField::GridDensity(density));
         }
     });

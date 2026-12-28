@@ -282,7 +282,7 @@ impl<S: 'static> QueryExecutionStatus<S> {
             .gap(4.0)
             .px(6.0)
             .py(4.0)
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .items_center()
             // React's `disabled:opacity-50` on an inert control.
             .opacity(if can_cancel { 1.0 } else { 0.5 })

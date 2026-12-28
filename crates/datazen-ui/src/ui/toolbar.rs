@@ -16,6 +16,18 @@
 use rune::{row, El, Icon};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
+/// Compact actions on the legacy raised surface need contrast with their resting fill.
+pub(crate) fn compact_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
+    row()
+        .key(key)
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .radius(crate::ui::BUTTON_RADIUS)
+        .fill(theme.control_off)
+        .hover(theme.press)
+}
+
 /// Toolbar button variants aligned to React's ToolbarButton where meaningful.
 #[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

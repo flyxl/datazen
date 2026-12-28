@@ -172,7 +172,7 @@ impl FilterConditionChip {
             .role("button")
             .size(16.0, 16.0)
             .center()
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .label(remove_label)
             .help(remove_label)
             .child(

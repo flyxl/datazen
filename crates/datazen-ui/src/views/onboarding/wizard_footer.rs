@@ -356,6 +356,7 @@ fn skip_button<S: 'static>(k: &Kit, on_skip: Option<ActionFn<S>>) -> El {
         )
         // React: `<button type="button">` — a raw button.
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(true);
     if let Some(on_skip) = on_skip {
         skip = skip.on_press(move |s: &mut S| on_skip(s));

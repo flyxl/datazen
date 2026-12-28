@@ -890,7 +890,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .items_center()
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
-            .radius(k.radius.sm) // React `rounded`
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus)
             .hover_group()
@@ -945,7 +945,7 @@ fn close_button(k: &Kit) -> El {
         .items_center()
         .px(BUTTON_PAD_X)
         .py(BUTTON_PAD_Y)
-        .radius(k.radius.sm) // React `rounded`
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(true)
         .focus_ring(2.0, 2.0, c.border_focus)
         .hover_group()

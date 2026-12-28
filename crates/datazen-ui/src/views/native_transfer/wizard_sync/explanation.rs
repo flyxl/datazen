@@ -8,24 +8,9 @@ use crate::{
     ui::spinner::{Spinner, SpinnerSize},
 };
 
-use super::{dialogs, nav_button};
+use super::dialogs;
 
 const OPENER: &str = "data-sync-explain-diff";
-
-pub(super) fn button(state: &AppState, dark: bool) -> El {
-    nav_button(
-        OPENER,
-        t("sync.explainDiff"),
-        None,
-        false,
-        dark,
-        (state.sync_explanation_comparison().is_some()
-            && !state.native_transfer.sync_explanation.pending())
-        .then_some(|state: &mut AppState, _: &mut rune::Tx| {
-            open(state);
-        }),
-    )
-}
 
 pub(super) fn open(state: &mut AppState) {
     state.begin_data_sync_explanation(OPENER);

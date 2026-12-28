@@ -237,7 +237,7 @@ pub(crate) fn trigger(vm: &TableColumnFilterVm, dark: bool) -> El {
         .gap(4.0)
         .center_y()
         .px(6.0)
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(if vm.is_filtered() {
             k.alpha(k.c.text_accent, 0.15)
         } else if vm.open {

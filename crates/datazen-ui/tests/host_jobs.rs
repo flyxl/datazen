@@ -440,7 +440,7 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
         "the page waits for the catalog"
     );
     assert!(
-        runtime.find("connect-loading").is_some(),
+        runtime.find("connection-open-label").is_some(),
         "the page says the connect runs"
     );
 
@@ -541,10 +541,12 @@ fn a_failed_open_keeps_the_connections_page_and_shows_the_sentence() {
     let message = runtime
         .elements()
         .into_iter()
-        .find(|el| el.key.as_deref() == Some("desktop-adapter-message"))
+        .find(|el| el.key.as_deref() == Some("connection-open-error-message"))
         .and_then(|el| el.text)
         .expect("the failure sentence is displayed");
-    assert_eq!(message, "cannot open 'local'");
+    assert_eq!(message, datazen_ui::i18n::t("conn.failed"));
+    assert!(runtime.find("connection-open-retry").is_some());
+    assert!(runtime.find("connection-open-close").is_some());
     assert!(
         runtime.find("tree-table-users").is_none(),
         "no live tree without a session"
@@ -727,6 +729,10 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
                 Setting::EditorCompletionQuotePolicy { .. } => {
                     "editorCompletionQuotePolicy".to_string()
                 }
+                Setting::EditorCompletionIncludeTablePrefix { .. } => {
+                    "editorCompletionIncludeTablePrefix".to_string()
+                }
+                Setting::ContextDir { .. } => "contextDir".to_string(),
                 Setting::TablePageSize { .. } => "tablePageSize".to_string(),
                 Setting::QueryMaxRows { .. } => "queryMaxRows".to_string(),
                 // One slot per region key, like the memory port.

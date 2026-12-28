@@ -161,7 +161,7 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
             .gap(4.0)
             .px(8.0)
             .py(4.0)
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus)
             .hover_group()

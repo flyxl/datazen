@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
@@ -8,7 +9,9 @@ use super::types::{
     PastePlan, PastePlanOptions,
 };
 use crate::types::ColumnSchema;
-use crate::{PasteProblem, PasteProblemCode, GRID_PASTE_MAX_BYTES, GRID_PASTE_MAX_CELLS};
+use crate::{
+    ClipboardMatrix, PasteProblem, PasteProblemCode, GRID_PASTE_MAX_BYTES, GRID_PASTE_MAX_CELLS,
+};
 
 fn problem(
     code: PasteProblemCode,
@@ -41,10 +44,6 @@ fn empty_plan(width: usize) -> PastePlan {
     }
 }
 
-fn is_null_text(text: &str, null_literal: &str) -> bool {
-    text == "\\N" || text.to_lowercase() == null_literal.to_lowercase()
-}
-
 pub fn column_writability(column: Option<&ColumnSchema>) -> ColumnWritability {
     match column {
         None => ColumnWritability {
@@ -62,9 +61,10 @@ pub fn column_writability(column: Option<&ColumnSchema>) -> ColumnWritability {
     }
 }
 
-pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
-    let height = options.matrix.cells.len();
-    let width = options.matrix.cells.first().map_or(0, Vec::len);
+pub fn plan_paste(options: &PastePlanOptions<impl Borrow<ClipboardMatrix>>) -> PastePlan {
+    let matrix = options.matrix.borrow();
+    let height = matrix.cells.len();
+    let width = matrix.cells.first().map_or(0, Vec::len);
     let mut plan = empty_plan(width);
 
     if height == 0 || width == 0 {
@@ -72,7 +72,7 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         return plan;
     }
     let cell_count = height.saturating_mul(width);
-    if cell_count > GRID_PASTE_MAX_CELLS || options.matrix.byte_length > GRID_PASTE_MAX_BYTES {
+    if cell_count > GRID_PASTE_MAX_CELLS || matrix.byte_length > GRID_PASTE_MAX_BYTES {
         plan.problems = vec![problem(
             PasteProblemCode::TooLarge,
             None,
@@ -82,55 +82,44 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         return plan;
     }
 
-    let mut alignment = PasteAlignment::ByPosition;
-    let mut mapping: Vec<Option<String>> = Vec::new();
-    let mut dropped_columns: Vec<String> = Vec::new();
-    let mut matched_columns = 0usize;
-    if let Some(source) = &options.source {
-        if source.column_names.len() == width {
-            let target_names: HashSet<&str> =
-                options.column_order.iter().map(String::as_str).collect();
-            let by_name: Vec<Option<String>> = source
-                .column_names
-                .iter()
-                .map(|name| {
-                    if target_names.contains(name.as_str()) {
-                        Some(name.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            let matched = by_name.iter().filter(|name| name.is_some()).count();
-            if matched > 0 {
-                alignment = PasteAlignment::ByName;
-                mapping = by_name;
-                matched_columns = matched;
-                let dropped: HashSet<&String> = source
-                    .column_names
-                    .iter()
-                    .filter(|name| !target_names.contains(name.as_str()))
-                    .collect();
-                dropped_columns = dropped.into_iter().cloned().collect();
+    // Resolve names once per column, not once per cell. For repeated names
+    // the original first-match lookup determines both clipping and bounds.
+    let mut positions = HashMap::with_capacity(options.column_order.len());
+    for (index, name) in options.column_order.iter().enumerate() {
+        positions.entry(name.as_str()).or_insert(index);
+    }
+    let position = |name: &String| positions.get(name.as_str()).copied();
+    let mut mapping = Vec::new();
+    if let Some(source) = options
+        .source
+        .as_ref()
+        .filter(|s| s.column_names.len() == width)
+    {
+        mapping = source.column_names.iter().map(position).collect();
+        plan.matched_columns = mapping.iter().flatten().count();
+        if plan.matched_columns != 0 {
+            plan.alignment = PasteAlignment::ByName;
+            let mut dropped = HashSet::new();
+            for (name, target) in source.column_names.iter().zip(&mapping) {
+                if target.is_none() && dropped.insert(name) {
+                    plan.dropped_columns.push(name.clone());
+                }
             }
         }
     }
-    if alignment == PasteAlignment::ByPosition {
+    if plan.matched_columns == 0 {
         let landing = options
             .region
             .as_ref()
-            .map_or(options.anchor.column_name.as_str(), |region| {
-                region.left_column.as_str()
-            });
-        let Some(left_index) = options.column_order.iter().position(|name| name == landing) else {
+            .map_or(&options.anchor.column_name, |r| &r.left_column);
+        let Some(left) = position(landing) else {
             plan.problems = vec![problem(PasteProblemCode::NoWritableCell, None, None, None)];
             return plan;
         };
+        plan.alignment = PasteAlignment::ByPosition;
         mapping = (0..width)
-            .map(|column| options.column_order.get(left_index + column).cloned())
+            .map(|offset| options.column_order.get(left + offset).and_then(position))
             .collect();
-        matched_columns = 0;
-        dropped_columns.clear();
     }
 
     let source_key = options
@@ -141,18 +130,10 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         .context
         .as_ref()
         .map(|context| table_change_key(Some(context)));
-    let cross_table = match (source_key, target_key.as_ref()) {
-        (Some(source), Some(target)) => Some(source != target),
-        _ => None,
-    };
-    let requires_confirmation = !matches!((source_key, target_key.as_ref()), (Some(source), Some(target)) if source == target.as_str());
-
-    plan.alignment = alignment;
-    plan.cross_table = cross_table;
-    plan.requires_confirmation = requires_confirmation;
-    plan.matched_columns = matched_columns;
-    plan.total_columns = width;
-    plan.dropped_columns = dropped_columns.clone();
+    plan.cross_table = source_key
+        .zip(target_key.as_deref())
+        .map(|(source, target)| source != target);
+    plan.requires_confirmation = plan.cross_table != Some(false);
 
     let row_start = options.anchor.row_index;
     if row_start < 0 || options.page_row_count <= 0 {
@@ -165,34 +146,29 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         .iter()
         .map(|column| (column.name.as_str(), column))
         .collect();
-    let right_edge: i64 = if options.overflow == PasteOverflow::Clip {
-        if let Some(region) = &options.region {
-            options
-                .column_order
-                .iter()
-                .position(|name| name == &region.right_column)
-                .map_or(-1, |index| index as i64)
-        } else {
-            options.column_order.len() as i64 - 1
-        }
-    } else {
-        options.column_order.len() as i64 - 1
+    let clip = options
+        .region
+        .as_ref()
+        .filter(|_| options.overflow == PasteOverflow::Clip);
+    let right = clip.map_or(options.column_order.len(), |r| {
+        position(&r.right_column).map_or(0, |i| i + 1)
+    });
+    let last_row = options.page_row_count - 1;
+    let bottom_edge = clip.map_or(last_row, |r| r.bottom_row.min(last_row));
+    let null_literal = options.null_literal.to_lowercase();
+    let is_null = |text: &str| {
+        text.is_empty()
+            || text == "\\N"
+            || if text.is_ascii() {
+                text.eq_ignore_ascii_case(&null_literal)
+            } else {
+                text.to_lowercase() == null_literal
+            }
     };
-    let bottom_edge: i64 = if options.overflow == PasteOverflow::Clip {
-        if let Some(region) = &options.region {
-            region.bottom_row.min(options.page_row_count - 1)
-        } else {
-            options.page_row_count - 1
-        }
-    } else {
-        options.page_row_count - 1
-    };
-
     let mut writes = Vec::new();
     let mut problems = Vec::new();
     let mut unwritable_columns = HashSet::new();
     let mut skipped_column_order: Vec<String> = Vec::new();
-    let mut reported_columns = HashSet::new();
     let mut skipped = 0usize;
     let mut clipped = 0usize;
     let mut overwritten_pending = 0usize;
@@ -207,51 +183,35 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
             clipped += width;
             continue;
         }
-        for matrix_column in 0..width {
-            let Some(column_name) = mapping[matrix_column].clone() else {
+        for (matrix_column, target) in mapping.iter().enumerate() {
+            let Some(column_position) = target.filter(|index| *index < right) else {
                 skipped += 1;
                 continue;
             };
-            let Some(column_position) = options
-                .column_order
-                .iter()
-                .position(|name| name == &column_name)
-            else {
-                skipped += 1;
-                continue;
-            };
-            if options.overflow == PasteOverflow::Clip && (column_position as i64) > right_edge {
-                skipped += 1;
-                continue;
-            }
+            let column_name = &options.column_order[column_position];
             let column = column_by_name.get(column_name.as_str()).copied();
             let writability = column_writability(column);
             if !writability.writable {
                 skipped += 1;
-                unwritable_columns.insert(column_name.clone());
-                if writability.reason == Some(ColumnWritabilityReason::AutoIncrement)
-                    && !skipped_column_order.contains(&column_name)
-                {
-                    skipped_column_order.push(column_name.clone());
-                }
-                if reported_columns.insert(column_name.clone()) {
+                if unwritable_columns.insert(column_name) {
+                    if writability.reason == Some(ColumnWritabilityReason::AutoIncrement) {
+                        skipped_column_order.push(column_name.clone());
+                    }
                     problems.push(problem(
                         PasteProblemCode::ReadOnly,
                         None,
-                        Some(&column_name),
+                        Some(column_name),
                         writability.reason.map(|reason| reason.as_str().to_owned()),
                     ));
                 }
                 continue;
             }
-            let text = options
-                .matrix
+            let text = matrix
                 .cells
                 .get(matrix_row)
                 .and_then(|row| row.get(matrix_column))
                 .map_or("", String::as_str);
-            let quoted = options
-                .matrix
+            let quoted = matrix
                 .quoted
                 .get(matrix_row)
                 .and_then(|row| row.get(matrix_column))
@@ -259,13 +219,13 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
                 .unwrap_or(false);
             let value = if quoted {
                 Value::String(text.to_owned())
-            } else if text.is_empty() || is_null_text(text, &options.null_literal) {
+            } else if is_null(text) {
                 if column.is_some_and(|schema| !schema.nullable) {
                     skipped += 1;
                     problems.push(problem(
                         PasteProblemCode::NotNullEmpty,
                         Some(matrix_row as i64),
-                        Some(&column_name),
+                        Some(column_name),
                         None,
                     ));
                     continue;
@@ -274,9 +234,10 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
             } else {
                 Value::String(text.to_owned())
             };
-            if options
-                .pending_cell_keys
-                .contains(&pending_cell_key(row_index, &column_name))
+            if !options.pending_cell_keys.is_empty()
+                && options
+                    .pending_cell_keys
+                    .contains(&pending_cell_key(row_index, column_name))
             {
                 overwritten_pending += 1;
             }
@@ -294,7 +255,7 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         }
     }
 
-    if alignment == PasteAlignment::ByName && !plan.dropped_columns.is_empty() {
+    if !plan.dropped_columns.is_empty() {
         problems.push(problem(
             PasteProblemCode::ColumnMismatch,
             None,
@@ -311,7 +272,7 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         ));
     }
     if writes.is_empty() && !unwritable_columns.is_empty() {
-        let target_columns: HashSet<String> = mapping.iter().flatten().cloned().collect();
+        let target_columns: HashSet<_> = mapping.iter().flatten().collect();
         if !target_columns.is_empty() && unwritable_columns.len() >= target_columns.len() {
             problems.push(problem(PasteProblemCode::NoWritableCell, None, None, None));
         }
@@ -326,16 +287,8 @@ pub fn plan_paste(options: &PastePlanOptions) -> PastePlan {
         (Some(top), Some(bottom), Some(left), Some(right)) => Some(crate::GridClipboardRange {
             top_row: top,
             bottom_row: bottom,
-            left_column: options
-                .column_order
-                .get(left)
-                .cloned()
-                .unwrap_or_else(|| options.anchor.column_name.clone()),
-            right_column: options
-                .column_order
-                .get(right)
-                .cloned()
-                .unwrap_or_else(|| options.anchor.column_name.clone()),
+            left_column: options.column_order[left].clone(),
+            right_column: options.column_order[right].clone(),
         }),
         _ => None,
     };

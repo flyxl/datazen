@@ -32,7 +32,7 @@ fn view(scene: &Audit, _cx: &mut Cx<Audit>) -> El {
     let page = ProgressLog::<Audit>::new(&scene.lines)
         .copied(scene.copied)
         .auto_scroll(scene.pinned)
-        .on_copy(|state: &mut Audit| state.presses += 1)
+        .on_copy(|state: &mut Audit, _tx| state.presses += 1)
         .build(kit(scene.dark));
     rune::col().w_full().h(SIZE.1).child(page)
 }
@@ -61,7 +61,9 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn any_text<S>(rt: &Runtime<S>, text: &str) -> bool {
-    rt.elements().iter().any(|e| e.text.as_deref() == Some(text))
+    rt.elements()
+        .iter()
+        .any(|e| e.text.as_deref() == Some(text))
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {

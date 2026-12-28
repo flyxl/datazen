@@ -391,7 +391,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             .items_center()
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
-            .radius(k.radius.sm) // React `rounded`
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus);
 
@@ -459,7 +459,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             .gap(4.0) // React `gap-1` on the button's flex
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
-            .radius(k.radius.sm) // React `rounded`
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus);
 
@@ -492,7 +492,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             .gap(4.0) // React `gap-1`
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
-            .radius(k.radius.sm) // React `rounded`
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus)
             .hover_group()
@@ -559,7 +559,7 @@ fn icon_button(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon) -> E
         .items_center()
         .px(BUTTON_PAD_X)
         .py(BUTTON_PAD_Y)
-        .radius(k.radius.sm) // React `rounded`
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(true)
         .focus_ring(2.0, 2.0, c.border_focus)
         .hover_group()

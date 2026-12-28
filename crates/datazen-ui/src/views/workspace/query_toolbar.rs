@@ -16,6 +16,20 @@ use super::{native_explain, query_library, query_snippets_menu};
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let database_picker = build_query_database_picker(state, theme, dark, layer);
     let toolbar = toolbar(state, theme, dark, database_picker);
+    let toolbar = if state.query_editor_matches_connection() {
+        toolbar
+    } else {
+        col().w_full().child(toolbar).child(
+            text(t("hub.otherOwner"))
+                .key("query-inactive-owner")
+                .font(type_::LABEL)
+                .color(crate::ui::theme::colors(dark).warning)
+                .w_full()
+                .px(12.)
+                .py(6.)
+                .wrap(),
+        )
+    };
     if state.query_nl2sql.visible {
         col()
             .key("query-toolbar-and-nl2sql")
@@ -30,13 +44,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
 }
 
 pub(super) fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) -> El {
-    row()
-        .key(key)
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(6.0)
-        .fill(theme.control_off)
+    crate::ui::toolbar::compact_action(key, theme)
         .child(text(label.to_owned()).font(type_::LABEL).color(theme.text))
 }
 
@@ -68,16 +76,16 @@ fn query_toolbar_icon(
         .help(label)
         .size(28.0, 28.0)
         .center()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(if primary {
             colors.query_run
         } else {
             theme.control_off
         })
-        .hover(if primary {
+        .hover_fill(if primary {
             colors.query_run.alpha(0.9)
         } else {
-            colors.surface_raised
+            colors.edge_hi
         })
         .child(rune::icon(glyph, 14.0).color(ink))
 }
@@ -188,7 +196,9 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
     use crate::query_editor_tabs::execution_ask::{Opener, RUN_KEY, STRATEGY_KEY};
     let ordinary_run =
         |s: &mut AppState, tx: &mut rune::Tx| s.request_query_run_ask(tx, Opener::Toolbar);
-    let run_disabled = state.native_query.is_some() || state.connect_loading.is_some();
+    let run_disabled = state.native_query.is_some()
+        || state.connect_loading.is_some()
+        || !state.query_editor_matches_connection();
     let running = state.query_loading_for_editor() || state.native_query_selected();
     let icon = query_toolbar_icon(
         RUN_KEY,
@@ -294,19 +304,44 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
     }
     let save_disabled = state.native_query.is_some()
         || state.query_loading.is_some()
-        || !state.has_query_favorite_shortcut_context()
+        || !state.has_query_shortcut_context()
         || state.sql.doc().trim().is_empty()
         || state.sql.composition().is_some();
-    bar = bar.child(
-        crate::ui::toolbar::ToolbarButton::<AppState>::new("editor-save-button", t("common.save"))
-            .icon(&icons::ICON_SAVE)
+    let save = crate::ui::toolbar::ToolbarButton::<AppState>::new(
+        "editor-save-button",
+        t("query.close.saveFile"),
+    )
+    .icon(&icons::ICON_SAVE)
+    .icon_only(true)
+    .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
+    .disabled(save_disabled)
+    .build(dark)
+    .size(28.0, 28.0);
+    bar = bar.child(if save_disabled {
+        save
+    } else {
+        let action = |state: &mut AppState, tx: &mut Tx| state.save_query_file(tx);
+        crate::ui::dialog::focused_enter(
+            save.focusable(true).on_press_tx(action),
+            "editor-save-button".into(),
+            action,
+        )
+    });
+    if state.has_query_favorite_shortcut_context() {
+        bar = bar.child(
+            crate::ui::toolbar::ToolbarButton::<AppState>::new(
+                "editor-favorite-button",
+                t("hub.addFavorite"),
+            )
+            .icon(&icons::ICON_STAR)
             .icon_only(true)
             .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
             .disabled(save_disabled)
             .on_press(|s| s.open_query_favorite())
             .build(dark)
             .size(28.0, 28.0),
-    );
+        );
+    }
     bar = bar
         .child(
             crate::ui::toolbar::ToolbarButton::<AppState>::new(
@@ -493,7 +528,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .w(28.0)
             .h(28.0)
             .center()
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .child(rune::icon(&icons::ICON_SEARCH, 14.0).color(theme.text_secondary))
             .on_press_tx(crate::sql_editor::find_dock::open),
     );

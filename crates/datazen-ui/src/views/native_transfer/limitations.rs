@@ -138,8 +138,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .build(k)
         .key(close_key.clone())
         .h(36.0)
-        .px(18.0)
-        .radius(9.0);
+        .px(18.0);
     Dialog::new(panel, t(title))
         .open(true)
         .fit()

@@ -13,17 +13,6 @@ enum Keyword {
     Not,
 }
 
-impl Keyword {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::And => "AND",
-            Self::Or => "OR",
-            Self::Is => "IS",
-            Self::Not => "NOT",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
     Identifier {

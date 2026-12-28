@@ -334,7 +334,7 @@ impl<S: 'static> DataTableSelectionBar<S> {
                         .gap(4.0)
                         .px(BUTTON_PAD_X)
                         .py(BUTTON_PAD_Y)
-                        .radius(k.radius.sm)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .items_center()
                         .focusable(true)
                         .focus_ring(2.0, 2.0, c.border_focus)

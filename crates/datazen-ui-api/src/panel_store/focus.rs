@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::types::{ExecTable, StorePanel, StorePanelType};
+use super::types::{StorePanel, StorePanelType};
 
 pub const DEFAULT_PANE_ID: &str = "main";
 pub const PANE_SEPARATOR: &str = "::";
@@ -160,11 +160,4 @@ pub fn matches_database(
         StorePanelType::RedisDb => panel.db_name.as_deref() == Some(target),
         _ => false,
     }
-}
-
-pub fn exec_keys_of_pane(exec: &ExecTable, panel_id: &str) -> Vec<String> {
-    exec.keys()
-        .filter(|key| is_pane_key_of_panel(key, panel_id))
-        .cloned()
-        .collect()
 }

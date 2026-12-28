@@ -92,7 +92,7 @@ impl<S: 'static> DetailPanelToggle<S> {
             .items_center()
             .justify_center()
             // rounded-md
-            .radius(6.0);
+            .radius(crate::ui::BUTTON_RADIUS);
         // React 20-22: the open wash vs. the quiet surface.
         if self.open {
             button = button

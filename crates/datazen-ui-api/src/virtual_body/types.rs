@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::CellCoord;
+pub use crate::FkGroupAffordance as FkGroupAffordanceData;
 
 pub const OVERSCAN: usize = 12;
 pub const DEFAULT_COLUMN_WIDTH: i64 = 160;
@@ -21,7 +22,6 @@ pub const VIRTUAL_BODY_GAP: [&str; 9] = [
 ];
 
 pub type PresentationPlan = String;
-pub type ColumnTypeName = String;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DraftRowViewModel {
@@ -58,15 +58,6 @@ pub struct DirtyRowEntryData {
     pub state: DirtyRowState,
     pub changed_columns: Vec<String>,
     pub cells: Vec<DirtyCellData>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FkGroupAffordanceData {
-    pub local_columns: Vec<String>,
-    pub target_columns: Vec<String>,
-    pub target_label: String,
-    pub constraint_name: String,
-    pub reference_table: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

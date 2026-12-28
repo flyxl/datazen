@@ -186,7 +186,7 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
                             .py(2.0)
                             .gap(4.0)
                             .center_y()
-                            .radius(4.0)
+                            .radius(crate::ui::BUTTON_RADIUS)
                             .hover(k.c.hover)
                             .on_press_tx(move |state: &mut S, tx: &mut Tx| copy(state, tx))
                             .child(icon(&ICON_COPY, 12.0).color(k.c.text_faint))

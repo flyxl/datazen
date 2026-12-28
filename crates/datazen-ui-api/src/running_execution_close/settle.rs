@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 
-use crate::QueryExecState;
-
-use super::{pane_keys::pane_key, RunningPane};
+use super::RunningPane;
+use crate::{pane_key, QueryExecState};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SettleState {

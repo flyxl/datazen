@@ -954,14 +954,13 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
         "the conditional hides it again"
     );
 
-    // React 737: the workflows tab keeps its literal label; 731/748: the
-    // presses swap the sidebar's list.
+    // The workflow list and the application rail share the same localized name.
     assert_eq!(
         element(&rt, "workflow-side-tab-workflows-text")
             .text
             .as_deref(),
-        Some("Workflows"),
-        "React's literal tab label"
+        Some(t("nav.workflow")),
+        "the localized workflow tab label"
     );
     assert_eq!(
         element(&rt, "workflow-side-tab-history-text")

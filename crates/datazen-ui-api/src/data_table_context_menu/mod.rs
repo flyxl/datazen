@@ -2,6 +2,7 @@ mod events;
 mod items;
 mod serialize;
 mod sql;
+#[cfg(test)]
 mod tests;
 mod types;
 mod values;

@@ -244,6 +244,21 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
         self
     }
 
+    /// In the main window there is no navigation destination until an app
+    /// provides a page. Keep a single install action in the content area.
+    pub(super) fn main_window(self, dark: bool) -> El {
+        if self.pages.is_empty() && self.tabs.is_empty() {
+            return row()
+                .key("workspace-view")
+                .w_full()
+                .h_full()
+                .min_h(0.)
+                .grow(1.)
+                .child(self.right_column(dark));
+        }
+        self.build(dark)
+    }
+
     /// Build the layout at the given theme.
     pub fn build(mut self, dark: bool) -> El {
         let handle = self.resize_handle.take();

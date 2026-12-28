@@ -36,8 +36,8 @@ pub(crate) mod native_ai_profiles;
 pub mod ai_tool_bridge_section;
 // T222: the appearance section (color scheme, theme packs).
 pub mod appearance_section;
-// T244: the history-data cleanup section.
 mod data_browsing_live;
+// Purge decisions are shared with the settings audit. Native UI uses behavior_live.
 pub mod data_cleanup_section;
 mod editor_keymap_live;
 mod editor_syntax_live;
@@ -54,8 +54,6 @@ pub mod json_schema_settings_form;
 // T285: the install-language-pack dialog (pick → review → install).
 pub mod install_language_pack_dialog;
 pub mod manual_update_section;
-// T321: the language-packs card (the installed list, install/remove,
-// the active pack's English-fallback-first removal).
 mod mcp_client_inventory_live;
 pub(crate) mod mcp_client_live;
 /// `windows/settings/McpClientSection.tsx` (T336, split): the MCP
@@ -103,28 +101,20 @@ pub(crate) mod prompts_live;
 // grace and the focus-retention rule).
 pub(super) mod behavior_live;
 pub mod setting_hint;
-// T417: the SQL snippet add/edit/duplicate dialog.
 pub(super) mod snippet_add_live;
+// The editor settings import/export and validation contracts.
 pub mod snippet_edit_dialog;
-// T426: the SQL snippets card (the custom list, the builtin list,
-// the export/import row) over the T417 dialog + the confirm hook.
 pub mod sql_snippets_card;
 // T434: the table-data settings section (the row count mode + the
 // auto-only threshold, the default sort, the grid density + toggles)
 // with T474's delegated slot.
 pub mod table_data_settings_section;
-// T441's absorbed lib: the reference-integrity cleanup for
-// delete_tunnel (the unbind-then-delete ordering + the rollback).
 pub mod tunnel_deletion;
-// T441: the tunnel delete confirmation (the usage read, the
-// affected list, the unbind-then-delete outcome reporting).
-pub mod tunnel_delete_dialog;
-// T447's carried lib: the string-field tunnel draft model (T637's
-// until it lands) — the validation order + the save conversions.
 pub mod tunnel_draft;
-// T447: the tunnel create/edit dialog (the open-reset fetch, the
-// draft patches, the problem-gated save).
+// Host-neutral tunnel draft, usage and removal state.
+pub mod tunnel_delete_dialog;
 pub mod tunnel_edit_dialog;
+pub mod tunnel_settings_section;
 // T459: the tunnel live-probe dialog (the target inputs, the
 // kind-scoped honesty note, the elapsed/error answers).
 pub mod tunnel_test_dialog;
@@ -133,8 +123,7 @@ pub(crate) mod tunnels_live;
 // pure core (channel/variant reasoning, the manifest defence, the
 // progress/result contracts).
 pub mod updater;
-// T464: the update card (the three channel faces, the check /
-// download / restart flows, the restart confirm).
+// Channel decisions and progress. Native uses the manual channel.
 pub mod update_section;
 // T469: the global value-presentation rule's edit form (the
 // validated save, the same-road sample preview).
@@ -146,9 +135,6 @@ pub mod value_presentation_section_helpers;
 // save, the T11 per-path sync, the editable rule list over T469's
 // editor).
 pub mod value_presentation_settings_section;
-// T453: the tunnel settings section (the secret-free list, the
-// usage batch, the copy action, the three dialog mounts).
-pub mod tunnel_settings_section;
 // T408: the AI skills settings panel (the opt-in switches, the
 // custom directory, the discovered listing).
 pub mod skills_section;
@@ -766,13 +752,7 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                         .build(dark),
                 )
                 .child(
-                    row()
-                        .key("favorite-save")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("favorite-save", theme)
                         .child(
                             text("Save current query".to_owned())
                                 .font(type_::LABEL)
@@ -824,8 +804,9 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                         .h(20.0)
                         .px(6.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
+                        .hover(theme.press)
                         .child(text("Open").font(type_::LABEL).color(theme.text))
                         .on_press(move |state: &mut AppState| state.open_favorite(index)),
                 )
@@ -835,8 +816,9 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                         .h(20.0)
                         .px(6.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
+                        .hover(theme.press)
                         .child(
                             text(t("filter.view.rename"))
                                 .font(type_::LABEL)
@@ -850,8 +832,9 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                         .h(20.0)
                         .px(6.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
+                        .hover(theme.press)
                         .child(
                             text(t("common.delete"))
                                 .font(type_::LABEL)
@@ -888,7 +871,7 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
         .h(24.0)
         .px(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(theme.control_off)
         .child(
             text(t("backup.startBackup"))
@@ -914,24 +897,12 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                 .center_y()
                 .children(state.backup_start_available().then_some(start))
                 .children(state.backup_job.is_some().then(|| {
-                    row()
-                        .key("backup-stop")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("backup-stop", theme)
                         .child(text(t("common.stop")).font(type_::LABEL).color(theme.text))
                         .on_press(|state: &mut AppState| state.stop_backup())
                 }))
                 .children(state.backup_job.is_some().then(|| {
-                    row()
-                        .key("backup-refresh")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("backup-refresh", theme)
                         .child(text("Refresh").font(type_::LABEL).color(theme.text))
                         .on_press(|state: &mut AppState| state.refresh_backup_progress())
                 })),
@@ -1000,13 +971,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .build(dark),
                 )
                 .child(
-                    row()
-                        .key("import-browse")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("import-browse", theme)
                         .child(text("Browse…").font(type_::LABEL).color(theme.text))
                         .on_press_tx(|_state: &mut AppState, tx: &mut Tx| {
                             // T2: an Open dialog fills the source input; a
@@ -1030,13 +995,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         }),
                 )
                 .child(
-                    row()
-                        .key("import-next")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("import-next", theme)
                         .child(text(t("sync.next")).font(type_::LABEL).color(theme.text))
                         .on_press(|state: &mut AppState| state.import_next()),
                 ),
@@ -1062,24 +1021,12 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .build(dark),
                     )
                     .child(
-                        row()
-                            .key("import-finish")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("import-finish", theme)
                             .child(text(t("onboarding.common.finish")).font(type_::LABEL).color(theme.text))
                             .on_press(|state: &mut AppState| state.import_finish()),
                     )
                     .child(
-                        row()
-                            .key("import-back")
-                            .h(24.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(6.0)
-                            .fill(theme.control_off)
+                        crate::ui::toolbar::compact_action("import-back", theme)
                             .child(text(t("common.back")).font(type_::LABEL).color(theme.text_secondary))
                             .on_press(|state: &mut AppState| state.import_back()),
                     ),
@@ -1142,13 +1089,7 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .center_y()
                 .flex_wrap()
                 .child(
-                    row()
-                        .key("export-format")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("export-format", theme)
                         .child(
                             text(format!("format: {}", state.export_format()))
                                 .font(type_::LABEL)
@@ -1164,13 +1105,7 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .build(dark),
                 )
                 .child(
-                    row()
-                        .key("export-start")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("export-start", theme)
                         .child(
                             text(t("export.export"))
                                 .font(type_::LABEL)
@@ -1219,8 +1154,9 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .h(20.0)
                         .px(6.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
+                        .hover(theme.press)
                         .child(text("Refresh").font(type_::LABEL).color(theme.text))
                         .on_press(|state: &mut AppState| state.refresh_export_progress()),
                 ),

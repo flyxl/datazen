@@ -12,7 +12,7 @@
 //! - The three `Select`s (row count mode / default sort / grid
 //!   density) are the kit selects over their typed unions, keyed by
 //!   the React `data-testid`s; the `is*` guards are the unions'
-//!   `from_str` (an out-of-vocabulary answer never fires
+//!   `from_wire` (an out-of-vocabulary answer never fires
 //!   `updateSettings` — the `if (is…)` shape).
 //! - The `auto`-only threshold input is the conditional row: the
 //!   draft `TextEdit` + the per-edit commit (`Number(v)`, the
@@ -53,94 +53,15 @@ use rune::{col, El, TextEdit};
 use rune_kit::Kit;
 
 use crate::i18n::t;
-use crate::table_data_count_strategy::{
-    RowCountMode, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, DEFAULT_ROW_COUNT_MODE,
-};
 use crate::ui::field::TextField;
 use crate::ui::select::Select;
 use crate::views::settings::settings_ui::{setting_row, toggle_row, ToggleRow as ToggleRowSpec};
-
-/// `DefaultTableSort` (`types/settings.ts`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DefaultTableSort {
-    PrimaryKeyAsc,
-    PrimaryKeyDesc,
-    None,
-}
-
-impl DefaultTableSort {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::PrimaryKeyAsc => "primaryKeyAsc",
-            Self::PrimaryKeyDesc => "primaryKeyDesc",
-            Self::None => "none",
-        }
-    }
-
-    /// `isDefaultTableSort`.
-    pub fn from_str(value: &str) -> Option<Self> {
-        match value {
-            "primaryKeyAsc" => Some(Self::PrimaryKeyAsc),
-            "primaryKeyDesc" => Some(Self::PrimaryKeyDesc),
-            "none" => Some(Self::None),
-            _ => None,
-        }
-    }
-
-    /// `DEFAULT_SORTS`, in declaration order.
-    pub const ALL: [Self; 3] = [Self::PrimaryKeyAsc, Self::PrimaryKeyDesc, Self::None];
-
-    /// The option label's i18n key.
-    fn label_key(self) -> &'static str {
-        match self {
-            Self::PrimaryKeyAsc => "settings.defaultTableSort.primaryKeyAsc",
-            Self::PrimaryKeyDesc => "settings.defaultTableSort.primaryKeyDesc",
-            Self::None => "settings.defaultTableSort.none",
-        }
-    }
-}
-
-/// `GridDensity` (`types/settings.ts`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GridDensity {
-    Compact,
-    Standard,
-    Relaxed,
-}
-
-impl GridDensity {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Compact => "compact",
-            Self::Standard => "standard",
-            Self::Relaxed => "relaxed",
-        }
-    }
-
-    /// `isGridDensity`.
-    pub fn from_str(value: &str) -> Option<Self> {
-        match value {
-            "compact" => Some(Self::Compact),
-            "standard" => Some(Self::Standard),
-            "relaxed" => Some(Self::Relaxed),
-            _ => None,
-        }
-    }
-
-    /// `GRID_DENSITIES`, in declaration order.
-    pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Relaxed];
-
-    /// The option label's i18n key.
-    fn label_key(self) -> &'static str {
-        match self {
-            Self::Compact => "settings.gridDensity.compact",
-            Self::Standard => "settings.gridDensity.standard",
-            Self::Relaxed => "settings.gridDensity.relaxed",
-        }
-    }
-}
+pub use datazen_ui_api::types::{DefaultTableSort, GridDensity};
+use datazen_ui_api::types::{
+    RowCountMode, DEFAULT_GRID_ALTERNATING_ROWS, DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
+    DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
+    DEFAULT_ROW_COUNT_MODE, DEFAULT_TABLE_SORT,
+};
 
 /// The row-count modes, in `ROW_COUNT_MODES` order.
 fn row_count_modes() -> [RowCountMode; 4] {
@@ -154,26 +75,7 @@ fn row_count_modes() -> [RowCountMode; 4] {
 
 /// `isRowCountMode` (the count-strategy enum's own vocabulary).
 pub fn is_row_count_mode(value: &str) -> bool {
-    matches!(value, "auto" | "exact" | "estimated" | "none")
-}
-
-fn row_count_mode_from_str(value: &str) -> Option<RowCountMode> {
-    match value {
-        "auto" => Some(RowCountMode::Auto),
-        "exact" => Some(RowCountMode::Exact),
-        "estimated" => Some(RowCountMode::Estimated),
-        "none" => Some(RowCountMode::None),
-        _ => None,
-    }
-}
-
-fn row_count_mode_as_str(mode: RowCountMode) -> &'static str {
-    match mode {
-        RowCountMode::Auto => "auto",
-        RowCountMode::Exact => "exact",
-        RowCountMode::Estimated => "estimated",
-        RowCountMode::None => "none",
-    }
+    RowCountMode::from_wire(value).is_some()
 }
 
 fn row_count_mode_label_key(mode: RowCountMode) -> &'static str {
@@ -229,12 +131,12 @@ impl Default for TableDataSettings {
     fn default() -> Self {
         Self {
             row_count_mode: DEFAULT_ROW_COUNT_MODE,
-            row_count_estimate_threshold: DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD as u64,
-            default_table_sort: DefaultTableSort::PrimaryKeyAsc,
-            grid_density: GridDensity::Standard,
-            grid_alternating_rows: true,
-            grid_row_numbers: true,
-            grid_auto_hide_scrollbar: false,
+            row_count_estimate_threshold: DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
+            default_table_sort: DEFAULT_TABLE_SORT,
+            grid_density: DEFAULT_GRID_DENSITY,
+            grid_alternating_rows: DEFAULT_GRID_ALTERNATING_ROWS,
+            grid_row_numbers: DEFAULT_GRID_ROW_NUMBERS,
+            grid_auto_hide_scrollbar: DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
         }
     }
 }
@@ -406,9 +308,9 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
             .iter()
             .map(|mode| {
                 (
-                    row_count_mode_as_str(*mode).to_owned(),
+                    mode.as_str().to_owned(),
                     t(row_count_mode_label_key(*mode)).to_owned(),
-                    row_count_mode_as_str(*mode).to_owned(),
+                    mode.as_str().to_owned(),
                 )
             })
             .collect();
@@ -416,14 +318,14 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
             "settings-row-count-mode",
             TableDataSelect::RowCountMode,
             &entries,
-            row_count_mode_as_str(state.settings.row_count_mode),
+            state.settings.row_count_mode.as_str(),
         );
         if let Some(f) = &self.on_update_field {
             let f = Rc::clone(f);
             let section_edit = Rc::clone(&self.section_edit);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
                 // `if (isRowCountMode(value))` — the guard.
-                if let Some(mode) = row_count_mode_from_str(value) {
+                if let Some(mode) = RowCountMode::from_wire(value) {
                     f(s, TableDataField::RowCountMode(mode));
                 }
                 // The listbox closes on choose (the app's call —
@@ -490,7 +392,7 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
             let f = Rc::clone(f);
             let section_edit = Rc::clone(&self.section_edit);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                if let Some(sort) = DefaultTableSort::from_str(value) {
+                if let Some(sort) = DefaultTableSort::from_wire(value) {
                     f(s, TableDataField::DefaultTableSort(sort));
                 }
                 section_edit(s).close_select();
@@ -527,7 +429,7 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
             let f = Rc::clone(f);
             let section_edit = Rc::clone(&self.section_edit);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                if let Some(density) = GridDensity::from_str(value) {
+                if let Some(density) = GridDensity::from_wire(value) {
                     f(s, TableDataField::GridDensity(density));
                 }
                 section_edit(s).close_select();
@@ -616,25 +518,31 @@ mod tests {
         }
         assert!(!is_row_count_mode("yolo"));
         assert_eq!(
-            DefaultTableSort::from_str("primaryKeyAsc"),
+            DefaultTableSort::from_wire("primaryKeyAsc"),
             Some(DefaultTableSort::PrimaryKeyAsc)
         );
         assert_eq!(
-            DefaultTableSort::from_str("primaryKeyDesc"),
+            DefaultTableSort::from_wire("primaryKeyDesc"),
             Some(DefaultTableSort::PrimaryKeyDesc)
         );
         assert_eq!(
-            DefaultTableSort::from_str("none"),
+            DefaultTableSort::from_wire("none"),
             Some(DefaultTableSort::None)
         );
         assert_eq!(
-            DefaultTableSort::from_str("inherit"),
+            DefaultTableSort::from_wire("inherit"),
             None,
             "the toolbar-only value is not a default"
         );
-        assert_eq!(GridDensity::from_str("compact"), Some(GridDensity::Compact));
-        assert_eq!(GridDensity::from_str("relaxed"), Some(GridDensity::Relaxed));
-        assert_eq!(GridDensity::from_str("cozy"), None);
+        assert_eq!(
+            GridDensity::from_wire("compact"),
+            Some(GridDensity::Compact)
+        );
+        assert_eq!(
+            GridDensity::from_wire("relaxed"),
+            Some(GridDensity::Relaxed)
+        );
+        assert_eq!(GridDensity::from_wire("cozy"), None);
     }
 
     #[test]

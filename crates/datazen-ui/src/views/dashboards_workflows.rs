@@ -119,11 +119,25 @@ pub fn dashboards_page(
         }
     }
     if state.stock_sql_prepare_failed {
+        let mut actions = row().w_full().center_y().gap(8.).px(16.).py(8.);
+        if native && !state.desktop.native_dashboard_report_session_open() {
+            actions = actions.child(
+                Button::new(t("hub.choose"))
+                    .on_press(|s: &mut AppState| {
+                        s.cancel_native_dashboard_report();
+                        s.select_databases();
+                    })
+                    .build(k)
+                    .key("dashboard-choose-connection"),
+            );
+        }
         page = page.child(
-            Button::new(t("common.cancel"))
-                .on_press(|s: &mut AppState| s.cancel_native_dashboard_report())
-                .build(k)
-                .key("dashboard-report-prepare-cancel"),
+            actions.child(
+                Button::new(t("common.cancel"))
+                    .on_press(|s: &mut AppState| s.cancel_native_dashboard_report())
+                    .build(k)
+                    .key("dashboard-report-prepare-cancel"),
+            ),
         );
     }
     if let Some(error) = state
@@ -456,7 +470,7 @@ fn widget_form(
         .px(12.0)
         .gap(4.0)
         .center()
-        .radius(k.radius.md)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(if active_session {
             k.c.bg_accent
         } else {
@@ -555,7 +569,7 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
                 .px(8.0)
                 .gap(4.0)
                 .center()
-                .radius(k.radius.md)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .fill(k.c.bg_accent)
                 .hover(k.alpha(k.c.submit_hover, 0.8))
                 .focus_ring(2.0, 2.5, k.c.border_focus)

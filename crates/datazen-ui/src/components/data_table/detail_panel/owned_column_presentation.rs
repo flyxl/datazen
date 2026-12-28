@@ -19,7 +19,7 @@ pub(super) fn build<S: 'static>(
         .key(format!("detail-field-presentation-{field_name}"))
         .shrink()
         .items_center()
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .py(super::BUTTON_PAD)
         .role("button")
         .label(label.clone())

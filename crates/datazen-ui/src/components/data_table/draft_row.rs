@@ -283,7 +283,7 @@ impl<S: 'static> DraftRow<S> {
                     .h(14.0)
                     .items_center()
                     .justify_center()
-                    .radius(4.0)
+                    .radius(crate::ui::BUTTON_RADIUS)
                     .focusable(false)
                     .hover(k.c.surface_raised)
                     .child(

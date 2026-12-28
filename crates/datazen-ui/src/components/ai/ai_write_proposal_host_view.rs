@@ -100,14 +100,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         }
         if let Some(current) = self.state.current() {
             layer.push(self.backdrop(dark, current));
-        }
-        if self.state.current().is_none() {
+        } else {
             if let Some(receipt) = self.state.receipt() {
                 layer.push(self.receipt_toast(dark, receipt));
             }
-        }
-        if let Some(message) = self.state.audit_error() {
-            layer.push(self.audit_toast(dark, message));
+            if let Some(message) = self.state.audit_error() {
+                layer.push(self.audit_toast(dark, message));
+            }
         }
     }
 
@@ -131,14 +130,8 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(self.header(dark, current))
             .child(self.body(dark, current, epoch))
             .child(self.footer(dark, current));
-        let panel = if let Some(access) = self.host.clone() {
-            let id = current.proposal_id.clone();
-            panel.modal(false, move |state: &mut S| access(state).deny_current(&id))
-        } else {
-            panel.modal(false, |_state: &mut S| {})
-        };
         let panel = k.elevate(panel, &k.elevation.overlay);
-        col()
+        let backdrop = col()
             .key("ai-write-proposal-backdrop")
             .absolute(0.0, 0.0)
             .w_full()
@@ -147,6 +140,19 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .center()
             .fill(Color::BLACK.alpha(SCRIM_ALPHA))
             .child(panel)
+            .children(
+                state
+                    .audit_error()
+                    .map(|message| self.audit_toast(dark, message)),
+            );
+        // The toast must participate in the same modal focus and hit-test scope.
+        let access = self.host.clone();
+        let id = current.proposal_id.clone();
+        backdrop.modal(false, move |state: &mut S| {
+            if let Some(access) = &access {
+                access(state).deny_current(&id);
+            }
+        })
     }
 
     /// The header row (`AiWriteProposalHost.tsx:150–164`): the shield tinted

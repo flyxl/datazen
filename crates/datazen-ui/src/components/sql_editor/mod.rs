@@ -1,24 +1,8 @@
-//! SQL editor assembly component (the React `SqlEditor.tsx` port).
-//!
-//! One module per React file, at the same path:
-//! `components/sql-editor/SqlEditor.tsx` → `components/sql_editor/sql_editor.rs`.
-//! The pure helpers it ports from `lib/sqlPathPrefix.ts` live in
-//! `lib_helpers` until that ledger task lands and absorbs them;
-//! `lib/sqlEditorContextMenu.ts` ported as
-//! [`sql_editor_context_menu`] (T155) and took `toggleSqlLineComments`
-//! home. The `sql-editor/metadata/` directory is ported as [`metadata`]
-//! (T242), and the editor schema tree shape (`lib/sqlNamespace.ts`) is
-//! carried as [`sql_namespace`] until T617 absorbs it.
-//!
-//! No production consumer yet; the workspace view track will wire this
-//! component (today the workspace renders the engine demo panel directly).
-//! Reusable API items are kept with per-item `#[allow(dead_code)]` until
-//! wired, like `components/history`.
+//! SQL editing contracts, completion, formatting and snippet support.
+//! [`crate::sql_editor`] owns the workspace editor and its live input handling.
 
-#[allow(unused_imports)] // consumers will be added by the workspace view wiring
 pub use sql_editor::{
-    on_ime, on_key, CompletionQuotePolicy, EditorEvent, ExecutionMark, ExecutionStatus,
-    SqlEditorComponent, SqlEditorProps, SqlEditorState,
+    on_key, CompletionQuotePolicy, EditorEvent, ExecutionMark, ExecutionStatus, SqlEditorState,
 };
 
 /// `contracts.ts` (T105): the S6-D contract vocabulary — props enums,

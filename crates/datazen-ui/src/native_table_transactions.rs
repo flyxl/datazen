@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use datazen_ui_api::{native_table_transaction::Operation, AdapterDelivery, AdapterJob};
+use datazen_ui_api::{native_table_transaction::Operation, AdapterJob};
 
 use crate::{
     state_def::AppState,
@@ -223,16 +223,4 @@ pub(crate) fn commit_status(state: &AppState, dark: bool) -> Option<rune::El> {
         Some(action),
         dark,
     ))
-}
-
-pub(crate) fn deliver(state: &mut AppState, delivery: AdapterDelivery) -> bool {
-    let AdapterDelivery::NativeTableTransaction {
-        generation,
-        snapshot,
-    } = delivery
-    else {
-        return false;
-    };
-    state.deliver_native_table_transaction(generation, snapshot);
-    true
 }

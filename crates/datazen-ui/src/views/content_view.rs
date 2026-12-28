@@ -54,6 +54,7 @@ pub fn query_detail_key_preview(state: &mut AppState, event: &KeyEvent, tx: &mut
         || tx.focus_within("query-toolbar")
         || tx.focus_within("query-history-list")
         || tx.focus_within("query-error-actions")
+        || tx.focus_within("query-explain-panel")
         || tx.focus_within("query-result-tabs")
     {
         return false;

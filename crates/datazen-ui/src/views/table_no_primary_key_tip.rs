@@ -95,7 +95,7 @@ pub fn build<S: 'static>(
             .color(k.c.text_base)
             .px(6.0)
             .py(2.0)
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .border(1.0, k.c.border_base);
         if let Some(callback) = on_action.clone() {
             button = button.on_press(move |s: &mut S| callback(s, NoPkTipAction::EditInSql));

@@ -87,7 +87,7 @@ pub(super) fn mounted(
     if let Some(cache) = &e.regex_marks {
         if cache.key.window == window && cache.key.active(e) {
             return (
-                FindPaint::from_ranges(e, cache.marks.iter().cloned(), Some(window), dark),
+                FindPaint::from_ranges(e, cache.marks.iter().cloned(), dark),
                 None,
             );
         }

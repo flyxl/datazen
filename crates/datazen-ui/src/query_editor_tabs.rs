@@ -17,6 +17,7 @@ pub(crate) mod execution_ask;
 pub(crate) mod execution_review;
 #[allow(dead_code)] // Prerequisite only; there are intentionally no production callers.
 mod largest_target;
+pub(crate) mod unsaved;
 
 type EditorScroll = Rc<Cell<[f32; 2]>>;
 
@@ -40,10 +41,6 @@ impl QueryEditorViewport {
             })
             && Rc::ptr_eq(&self.offset, &state.query_editor_tabs.scroll)
     }
-}
-
-fn scroll_anchor(tab: u32) -> String {
-    format!("query-editor-draft-{tab}-scroll-anchor")
 }
 
 struct ParkedDraft {
@@ -80,6 +77,7 @@ struct ResultDelivery {
 
 #[derive(Default)]
 pub(crate) struct QueryEditorTabs {
+    unsaved: unsaved::Unsaved,
     active: Option<u32>,
     scroll: EditorScroll,
     connection: Option<String>,
@@ -108,6 +106,23 @@ pub(crate) struct TabCloseMenu {
     pub(crate) id: u32,
     pub(crate) point: rune::PointerPress,
     pub(crate) lease: Rc<()>,
+}
+
+impl QueryEditorTabs {
+    fn viewport(&self, id: u32) -> QueryEditorViewport {
+        QueryEditorViewport {
+            anchor: format!("query-editor-draft-{id}-scroll-anchor"),
+            offset: self.scroll.clone(),
+        }
+    }
+
+    // A first layout can report zero before the draft is restored, even
+    // when it has already been switched out again.
+    fn apply_pending_scroll(&mut self) {
+        if let Some(offset) = self.pending_scroll.take() {
+            self.scroll.set(offset);
+        }
+    }
 }
 
 impl AppState {
@@ -243,7 +258,8 @@ impl AppState {
         self.active == Section::Workspace
             && self.native_kv.is_none()
             && self.connect_loading.is_none()
-            && self.query_tab_draft_is_pristine(id)
+            && (self.query_tab_draft_is_pristine(id)
+                || (self.query_has_saved_baseline(id) && !self.unsaved_query(id)))
     }
 
     pub(crate) fn query_tab_draft_is_pristine(&self, id: u32) -> bool {
@@ -279,11 +295,7 @@ impl AppState {
         self.cancel_query_editor_input();
         self.query_editor_tabs.execution_ask.clear();
         self.query_editor_tabs.execution_review.clear();
-        if let Some(offset) = self.query_editor_tabs.pending_scroll.take() {
-            // The new viewport can report its first layout before app_poll.
-            // If it is left again that same frame, keep the intended offset.
-            self.query_editor_tabs.scroll.set(offset);
-        }
+        self.query_editor_tabs.apply_pending_scroll();
         let old = ParkedDraft {
             editor: std::mem::replace(&mut self.sql, SqlEditor::from_doc("")),
             scroll: std::mem::take(&mut self.query_editor_tabs.scroll),
@@ -321,6 +333,7 @@ impl AppState {
         if let Some(id) = next {
             if let Some(draft) = self.query_editor_tabs.parked.remove(&id) {
                 self.sql = draft.editor;
+                self.query_editor_tabs.pending_scroll = Some(draft.scroll.get());
                 self.query_editor_tabs.scroll = draft.scroll;
                 self.query_editor_tabs.connection = draft.connection;
                 self.query_editor_tabs.bind_param_edits = draft.bind_param_edits;
@@ -328,7 +341,6 @@ impl AppState {
                 self.query_editor_tabs.connection = self.query_editor_current_connection();
             }
         }
-        self.query_editor_tabs.pending_scroll = next.map(|_| self.query_editor_tabs.scroll.get());
         self.result_focused = false;
     }
 
@@ -341,6 +353,7 @@ impl AppState {
         {
             self.query_editor_tabs.tab_close_menu = None;
         }
+        self.query_editor_tabs.unsaved.saved.remove(&tab);
         self.query_editor_tabs.parked.remove(&tab);
         if let Some(results) = self.query_editor_tabs.results.remove(&tab) {
             self.release_result_resources(results.tabs);
@@ -447,58 +460,42 @@ impl AppState {
     }
 
     pub(crate) fn query_editor_viewport(&self) -> Option<QueryEditorViewport> {
-        Some(QueryEditorViewport {
-            anchor: scroll_anchor(self.query_editor_tabs.active?),
-            offset: self.query_editor_tabs.scroll.clone(),
-        })
+        let tabs = &self.query_editor_tabs;
+        Some(tabs.viewport(tabs.active?))
     }
 
     pub(crate) fn restore_query_editor_scroll(&mut self, tx: &mut Tx) -> bool {
-        let mounted = if self.active == Section::Workspace && self.native_kv.is_none() {
-            self.query_editor_tabs.active
-        } else {
-            None
-        };
-        if mounted == self.query_editor_tabs.scroll_mount
-            && self.query_editor_tabs.scroll_restore_pending.is_none()
-        {
+        let tabs = &mut self.query_editor_tabs;
+        let mounted = tabs
+            .active
+            .filter(|_| self.active == Section::Workspace && self.native_kv.is_none());
+        if mounted == tabs.scroll_mount && tabs.scroll_restore_pending.is_none() {
             return false;
         }
         let Some(id) = mounted else {
-            self.query_editor_tabs.scroll_mount = None;
-            self.query_editor_tabs.scroll_restore_pending = None;
+            tabs.scroll_mount = None;
+            tabs.scroll_restore_pending = None;
             return false;
         };
-        if self.query_editor_tabs.scroll_restore_pending != Some(id) {
-            // app_poll runs before the new view commits. Wait one frame so a
-            // return from Settings or a query-tab switch can target the newly
-            // mounted CodeEditor instead of the previous route's tree.
-            self.query_editor_tabs.scroll_restore_pending = Some(id);
+        // Poll precedes the view commit. Target the new editor after it mounts.
+        if tabs.scroll_restore_pending != Some(id) {
+            tabs.scroll_restore_pending = Some(id);
             tx.wake_after(std::time::Duration::from_millis(16));
             return false;
         }
-        let Some(viewport) = self.query_editor_viewport() else {
-            self.query_editor_tabs.scroll_restore_pending = None;
-            self.query_editor_tabs.scroll_mount = None;
-            return false;
-        };
-        self.query_editor_tabs.scroll_restore_pending = None;
-        self.query_editor_tabs.scroll_mount = Some(id);
-        let offset = self
-            .query_editor_tabs
-            .pending_scroll
-            .take()
-            .unwrap_or_else(|| self.query_editor_tabs.scroll.get());
-        self.query_editor_tabs.scroll.set(offset);
-        if self.native_editor_soft_wrap_policy() != Some(true) {
-            let caret = self.sql.main_head();
-            crate::sql_editor::reveal_query_byte(self, tx, caret, false);
+        tabs.scroll_restore_pending = None;
+        tabs.scroll_mount = Some(id);
+        // A new tab has no saved offset. Sending (0, 0) here would consume
+        // the first wheel gesture delivered with this frame.
+        if tabs.pending_scroll.is_some() {
+            tabs.apply_pending_scroll();
+            tabs.viewport(id)
+                .restore(tx, self.native_editor_soft_wrap_policy() == Some(true));
         }
-        tx.scroll_to_y(viewport.anchor, offset[1]);
         true
     }
 
-    fn query_editor_current_connection(&self) -> Option<String> {
+    pub(crate) fn query_editor_current_connection(&self) -> Option<String> {
         self.desktop_connection.clone().or_else(|| {
             // Do not reinterpret the in-memory demo as the current connection
             // when a real live catalog is present without a profile identity.

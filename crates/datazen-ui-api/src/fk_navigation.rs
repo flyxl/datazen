@@ -102,32 +102,6 @@ pub struct FkNavInput {
     pub editing: bool,
 }
 
-pub fn is_fk_cell_navigable(input: &FkNavInput) -> bool {
-    if input.editing {
-        return false;
-    }
-    let Some(group) = input.index.get(&input.column_name) else {
-        return false;
-    };
-    let Some(row) = input.row.as_ref() else {
-        return false;
-    };
-    for column in &group.local_columns {
-        match row.get(column) {
-            None | Some(Value::Null) => return false,
-            Some(_) => (),
-        }
-    }
-    let first_visible = input
-        .visible_columns
-        .iter()
-        .find(|column| group.local_columns.contains(column));
-    match first_visible {
-        Some(column) => column == &input.column_name,
-        None => false,
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FkFilterTarget {
     pub columns: Vec<String>,
@@ -239,7 +213,8 @@ pub fn scroll_top_for_anchor_row(anchor_row: f64, row_height: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use crate::is_fk_cell_navigable;
+    use std::collections::BTreeMap;
 
     use crate::ForeignKeyInfo;
 
@@ -257,10 +232,10 @@ mod tests {
         }
     }
 
-    fn row(values: &[(&str, Value)]) -> HashMap<String, Value> {
+    fn row(values: &[(&str, Value)]) -> BTreeMap<String, Option<Value>> {
         values
             .iter()
-            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .map(|(key, value)| ((*key).to_owned(), Some(value.clone())))
             .collect()
     }
 
@@ -313,71 +288,44 @@ mod tests {
     #[test]
     fn navigability_requires_members_and_the_first_visible_column() {
         let index = index_foreign_keys(&[fk("f", &["a", "b"], "t", &["x", "y"])]);
+        let groups = index.entries().iter().cloned().collect();
         let full = row(&[("a", Value::from(1)), ("b", Value::from(2))]);
-        let input = |column: &str,
-                     row: Option<HashMap<String, Value>>,
-                     visible: &[&str],
-                     editing: bool| FkNavInput {
-            column_name: column.to_owned(),
-            row,
-            index: index.clone(),
-            visible_columns: visible.iter().map(|value| (*value).to_owned()).collect(),
-            editing,
-        };
-        assert!(is_fk_cell_navigable(&input(
+        let visible = ["a".to_owned(), "b".to_owned()];
+        let reversed = ["b".to_owned(), "a".to_owned()];
+        assert!(is_fk_cell_navigable("a", &full, &groups, &visible, false));
+        assert!(!is_fk_cell_navigable("b", &full, &groups, &visible, false));
+        assert!(!is_fk_cell_navigable("a", &full, &groups, &visible, true));
+        assert!(!is_fk_cell_navigable(
             "a",
-            Some(full.clone()),
-            &["a", "b"],
+            &row(&[]),
+            &groups,
+            &visible,
             false
-        )));
-        assert!(!is_fk_cell_navigable(&input(
-            "b",
-            Some(full.clone()),
-            &["a", "b"],
-            false
-        )));
-        assert!(!is_fk_cell_navigable(&input(
-            "a",
-            Some(full.clone()),
-            &["a", "b"],
-            true
-        )));
-        assert!(!is_fk_cell_navigable(&input("a", None, &["a", "b"], false)));
-        assert!(!is_fk_cell_navigable(&input(
-            "c",
-            Some(full.clone()),
-            &["a", "b"],
-            false
-        )));
+        ));
+        assert!(!is_fk_cell_navigable("c", &full, &groups, &visible, false));
         assert!(
-            is_fk_cell_navigable(&input("b", Some(full.clone()), &["b", "a"], false)),
+            is_fk_cell_navigable("b", &full, &groups, &reversed, false),
             "the arrow follows display order"
         );
-        assert!(!is_fk_cell_navigable(&input(
+        assert!(!is_fk_cell_navigable("a", &full, &groups, &reversed, false));
+        assert!(!is_fk_cell_navigable(
             "a",
-            Some(full.clone()),
-            &["b", "a"],
+            &full,
+            &groups,
+            &["z".to_owned()],
             false
-        )));
-        assert!(!is_fk_cell_navigable(&input(
-            "a",
-            Some(full.clone()),
-            &["z"],
-            false
-        )));
+        ));
     }
 
     #[test]
     fn a_null_member_makes_the_whole_group_unlocatable() {
         let index = index_foreign_keys(&[fk("f", &["a", "b"], "t", &["x", "y"])]);
-        let input = FkNavInput {
-            column_name: "a".to_owned(),
-            row: Some(row(&[("a", Value::from(1)), ("b", Value::Null)])),
-            index,
-            visible_columns: vec!["a".to_owned(), "b".to_owned()],
-            editing: false,
-        };
-        assert!(!is_fk_cell_navigable(&input));
+        let groups = index.entries().iter().cloned().collect();
+        let partial = row(&[("a", Value::from(1)), ("b", Value::Null)]);
+        let visible = ["a".to_owned(), "b".to_owned()];
+        assert!(!is_fk_cell_navigable(
+            "a", &partial, &groups, &visible, false
+        ));
     }
 
     #[test]

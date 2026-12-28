@@ -479,14 +479,12 @@ pub(super) fn column_drafts_section(
                     .build(dark),
             )
             .child(
-                row()
-                    .key("draft-add")
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
-                    .child(text("+ Column").font(type_::LABEL).color(theme.text))
+                crate::ui::toolbar::compact_action("draft-add", theme)
+                    .child(
+                        text(crate::i18n::t("hub.addColumn"))
+                            .font(type_::LABEL)
+                            .color(theme.text),
+                    )
                     .on_press(|state: &mut AppState| {
                         if state.native_column_submission.pending.is_none() {
                             state.add_column_draft();
@@ -494,14 +492,12 @@ pub(super) fn column_drafts_section(
                     }),
             )
             .child(
-                row()
-                    .key("draft-retype")
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
-                    .child(text("Retype").font(type_::LABEL).color(theme.text))
+                crate::ui::toolbar::compact_action("draft-retype", theme)
+                    .child(
+                        text(crate::i18n::t("hub.retype"))
+                            .font(type_::LABEL)
+                            .color(theme.text),
+                    )
                     .on_press(|state: &mut AppState| {
                         if state.native_column_submission.pending.is_none() {
                             state.add_retype_draft();

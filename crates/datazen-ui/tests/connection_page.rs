@@ -241,12 +241,13 @@ fn switching_to_workflow_and_back_preserves_the_database_navigator_state() {
             .collect();
         if matches!(section, Section::Workflows | Section::WorkspacePages) {
             assert!(asides.is_empty(), "each non-database mode owns its sidebar");
-            let sidebar = if section == Section::Workflows {
-                "workflow-sidebar"
+            let keys = key_set(&rt);
+            if section == Section::Workflows {
+                assert!(keys.contains("workflow-sidebar"));
             } else {
-                "workspace-navigator"
-            };
-            assert!(key_set(&rt).contains(sidebar), "missing {sidebar}");
+                assert!(keys.contains("workspace-open-extensions"));
+                assert!(!keys.contains("workspace-navigator"), "no apps to navigate");
+            }
             assert!(!key_set(&rt).contains("splitter:navigator-width"));
         } else {
             assert_eq!(asides.len(), 1, "one database navigator per database route");

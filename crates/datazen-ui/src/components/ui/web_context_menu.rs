@@ -43,11 +43,7 @@
 //!   `submenu_size`, `viewport`) so the flip/clamp math is pure and
 //!   testable without a layout pass. The production wiring measures the
 //!   same way React does — after a frame.
-//! * **Submenus open on press, not hover.** React opens a submenu when the
-//!   trigger is hovered or focused (`onMouseEnter`/`onFocus`). Rune has no
-//!   hover callbacks; the trigger opens on press, which is the native-menu
-//!   affordance the kit's own menus use. The plain-item hover that closes a
-//!   submenu has the same fate: it is covered by outside presses.
+//! * Submenus open on hover or press. Entering another root item closes them.
 //! * **The trigger rect comes from the host.** React reads
 //!   `e.currentTarget.getBoundingClientRect()`; the port's
 //!   [`WebContextMenuHost::on_open_submenu`] hands the host state and the
@@ -257,119 +253,71 @@ impl NativeMenuItemDef {
 /// `normalizeNativeMenuItems` (`nativeContextMenu.ts:37`): recursively drop
 /// empty submenus, then leading, trailing and duplicate separators.
 /// Disabled items are kept.
-pub fn normalize_native_menu_items(items: Vec<NativeMenuItemDef>) -> Vec<NativeMenuItemDef> {
-    let filtered: Vec<NativeMenuItemDef> = items
-        .into_iter()
-        .filter_map(|mut def| {
-            if let NativeMenuItemDef::Submenu { items, .. } = &mut def {
-                *items = normalize_native_menu_items(std::mem::take(items));
-                if items.is_empty() {
-                    return None;
-                }
-            }
-            Some(def)
-        })
-        .collect();
-
-    let mut out: Vec<NativeMenuItemDef> = Vec::with_capacity(filtered.len());
-    for def in filtered {
-        if is_separator(&def) {
-            // Leading separators are dropped; a separator right after
-            // another separator is dropped too.
-            if out.is_empty() || is_separator(out.last().expect("checked non-empty")) {
-                continue;
+pub fn normalize_native_menu_items(mut items: Vec<NativeMenuItemDef>) -> Vec<NativeMenuItemDef> {
+    let mut after_separator = true;
+    items.retain_mut(|item| {
+        if let NativeMenuItemDef::Submenu { items, .. } = item {
+            *items = normalize_native_menu_items(std::mem::take(items));
+            if items.is_empty() {
+                return false;
             }
         }
-        out.push(def);
+        let separator = is_separator(item);
+        let keep = !separator || !after_separator;
+        after_separator = separator;
+        keep
+    });
+    if items.last().is_some_and(is_separator) {
+        items.pop();
     }
-    while out.last().is_some_and(is_separator) {
-        out.pop();
-    }
-    out
+    items
 }
 
-/// The padding the position math keeps between a panel and the viewport
-/// (`CONTEXT_MENU_PAD`, `contextMenuPosition.ts:23`).
-pub const CONTEXT_MENU_PAD: f32 = 8.0;
+pub use datazen_ui_api::{SubmenuSide, CONTEXT_MENU_PAD};
 
-/// React's `clamp` (`contextMenuPosition.ts:25`): when `max < min` the min
-/// wins (a viewport smaller than the menu), otherwise the ordinary clamp.
-fn clamp(n: f32, min: f32, max: f32) -> f32 {
-    if max < min {
-        return min;
-    }
-    n.min(max).max(min)
-}
-
-/// `positionRootMenu` (`contextMenuPosition.ts:34`): place the root menu at
-/// the cursor, flipping left and up when it would overflow the viewport,
-/// then clamping to the padded viewport.
+/// Adapt the web host's tuple coordinates to the shared menu geometry.
 pub fn position_root_menu(
-    cursor: (f32, f32),
-    menu: (f32, f32),
+    (x, y): (f32, f32),
+    (width, height): (f32, f32),
     viewport: (f32, f32),
     pad: f32,
 ) -> (f32, f32) {
-    let (cursor_x, cursor_y) = cursor;
-    let (menu_w, menu_h) = menu;
-    let (viewport_w, viewport_h) = viewport;
-
-    let mut left = cursor_x;
-    let mut top = cursor_y;
-    if left + menu_w > viewport_w - pad {
-        left = cursor_x - menu_w;
-    }
-    left = clamp(left, pad, viewport_w - pad - menu_w);
-    if top + menu_h > viewport_h - pad {
-        top = cursor_y - menu_h;
-    }
-    top = clamp(top, pad, viewport_h - pad - menu_h);
-    (left, top)
+    let pos = datazen_ui_api::position_root_menu_with_pad(
+        datazen_ui_api::Point { x, y },
+        datazen_ui_api::Size { width, height },
+        datazen_ui_api::Viewport {
+            width: viewport.0,
+            height: viewport.1,
+        },
+        pad,
+    );
+    (pos.left, pos.top)
 }
 
-/// Which side of its trigger a submenu landed on
-/// (`positionSubmenu`'s `side`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SubmenuSide {
-    Right,
-    Left,
-}
-
-/// `positionSubmenu` (`contextMenuPosition.ts:60`): place a submenu beside
-/// its parent item, preferring the right side and flipping only when the
-/// right side clips and the left has more room; vertically aligned to the
-/// item, then clamped.
 pub fn position_submenu(
-    item: (f32, f32, f32, f32),
+    (left, top, width, height): (f32, f32, f32, f32),
     submenu: (f32, f32),
     viewport: (f32, f32),
     pad: f32,
 ) -> (f32, f32, SubmenuSide) {
-    let (item_left, item_top, item_w, _item_h) = item;
-    let (sub_w, sub_h) = submenu;
-    let (viewport_w, viewport_h) = viewport;
-
-    let item_right = item_left + item_w;
-    let space_right = viewport_w - pad - item_right;
-    let space_left = item_left - pad;
-    let side = if space_right >= sub_w || space_right >= space_left {
-        SubmenuSide::Right
-    } else {
-        SubmenuSide::Left
-    };
-
-    let mut left = match side {
-        SubmenuSide::Right => item_right,
-        SubmenuSide::Left => item_left - sub_w,
-    };
-    left = clamp(left, pad, viewport_w - pad - sub_w);
-
-    let mut top = item_top;
-    if top + sub_h > viewport_h - pad {
-        top = viewport_h - pad - sub_h;
-    }
-    top = clamp(top, pad, viewport_h - pad - sub_h);
-    (left, top, side)
+    let pos = datazen_ui_api::position_submenu_with_pad(
+        datazen_ui_api::Rect {
+            left,
+            top,
+            width,
+            height,
+        },
+        datazen_ui_api::Size {
+            width: submenu.0,
+            height: submenu.1,
+        },
+        datazen_ui_api::Viewport {
+            width: viewport.0,
+            height: viewport.1,
+        },
+        pad,
+    );
+    (pos.left, pos.top, pos.side)
 }
 
 /// The submenu React opens on trigger enter/focus: which def is open, its
@@ -688,9 +636,6 @@ fn menu_row<S: 'static>(
             .a11y_hidden();
     }
 
-    // Submenu triggers: the label and a chevron. Hovering/focusing opens in
-    // React; pressing opens here. The open trigger keeps the raised fill
-    // React gives it (`openSubmenuId === id`).
     if let Some(trigger_id) = item.submenu_id(index) {
         let label = item.item_label().unwrap_or_default();
         let open = open_sub_id == Some(trigger_id.as_str());
@@ -724,8 +669,18 @@ fn menu_row<S: 'static>(
             );
         if let Some(on_open) = on_open_submenu {
             let on_open = Rc::clone(on_open);
-            let id = trigger_id.clone();
-            return trigger.on_press(move |s: &mut S| on_open(s, &id));
+            if !open {
+                let enter = on_open.clone();
+                let id = trigger_id.clone();
+                trigger = trigger.hover(k.c.surface_raised).on_hover_change(
+                    move |s: &mut S, inside, _| {
+                        if inside {
+                            enter(s, &id);
+                        }
+                    },
+                );
+            }
+            return trigger.on_press(move |s: &mut S| on_open(s, &trigger_id));
         }
         return trigger;
     }
@@ -783,6 +738,16 @@ fn menu_row<S: 'static>(
             .on_press(|_: &mut S| {})
             .layer_opacity(0.5);
     }
+    if open_sub_id.is_some() {
+        if let Some(host) = host.clone() {
+            item_row = item_row.on_hover_change(move |s: &mut S, inside, _| {
+                if inside {
+                    host(s).submenu = None;
+                }
+            });
+        }
+    }
+    item_row = item_row.hover(k.c.surface_raised);
     // Enabled: pressing hides the menu first, then runs the item's action —
     // React's `onClick` order (`hide(); void item.action()`).
     match item {

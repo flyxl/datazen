@@ -185,7 +185,7 @@ pub(crate) fn controls(
             .px(7.0)
             .gap(4.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .role("button")
             .label(title)
             .help(title)

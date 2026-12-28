@@ -1,14 +1,16 @@
-//! A1.4: the rail's React alignment (order, icons, Settings over the toggle)
+//! A1.4: the rail's work and management groups at both widths
 //! and the real modal dialogs (import, connection form).
 
 use datazen_ui::test_support::*;
 
 #[test]
-fn the_live_rail_matches_the_chromium_rows_at_both_widths() {
+fn the_live_rail_groups_work_and_management_at_both_widths() {
     use datazen_ui::i18n::t;
 
     let sections = [
+        Section::Home,
         Section::Connections,
+        Section::SqlLibrary,
         Section::Workflows,
         Section::Dashboards,
         Section::WorkspacePages,
@@ -33,7 +35,12 @@ fn the_live_rail_matches_the_chromium_rows_at_both_widths() {
         for (index, section) in sections.iter().enumerate() {
             let id = format!("rail-{}", section.key());
             let button = item(&id);
-            assert_eq!(button.rect, [x, y + index as f32 * 40.0, w - 1.0, 40.0]);
+            let top = if *section == Section::Wapps {
+                y + h - 120.0
+            } else {
+                y + index as f32 * 40.0
+            };
+            assert_eq!(button.rect, [x, top, w - 1.0, 40.0]);
             let label_id = format!("{id}-label");
             assert_eq!(
                 elements
@@ -62,6 +69,11 @@ fn the_rail_icons_are_the_react_lucide_set() {
     // The rail draws React-aligned lucide icons for the primary sections and
     // the toggle (WorkspaceModeSidebar: Database/Workflow/Gauge/LayoutGrid/
     // Puzzle/Settings/PanelLeft*). Tools keeps its wrench icon.
+    assert_eq!(datazen_ui::icons::section_icon(Section::Home).name, "home");
+    assert_eq!(
+        datazen_ui::icons::section_icon(Section::SqlLibrary).name,
+        "book-open"
+    );
     assert_eq!(
         datazen_ui::icons::section_icon(Section::Connections).name,
         "database"

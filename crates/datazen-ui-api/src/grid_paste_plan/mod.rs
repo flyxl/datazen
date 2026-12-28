@@ -1,5 +1,6 @@
 mod clipboard;
 mod plan;
+#[cfg(test)]
 mod tests;
 mod types;
 
@@ -10,6 +11,6 @@ pub use clipboard::{
 };
 pub use plan::{column_writability, plan_paste};
 pub use types::{
-    CellPasteWrite, ClipboardSource, ColumnWritability, ColumnWritabilityReason, PasteAlignment,
-    PasteOverflow, PastePlan, PastePlanOptions, RowCopyPayload,
+    ClipboardSource, ColumnWritability, ColumnWritabilityReason, PasteAlignment, PasteOverflow,
+    PastePlan, PastePlanOptions, RowCopyPayload,
 };

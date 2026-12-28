@@ -1,18 +1,11 @@
 //! Compact, real disclosures for the existing Query Library views.
 
 use crate::i18n::t;
-use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_REFRESH, ICON_X};
+use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_QUERY_LIBRARY_BOOKMARK, ICON_REFRESH, ICON_X};
 use crate::query_history_state::QueryLibraryDock;
 use crate::state_def::AppState;
 use crate::types::QuerySidebarPanel::{self, Favorites, History, Snippets};
-use rune::{col, icon, row, text, tok, El, Icon, Key, Mods, Tx};
-
-// Same authored Lucide bookmark as QueryEditorSection's Favorites control.
-static BOOKMARK: Icon = Icon {
-    name: "query-library-bookmark",
-    view: 24.0,
-    body: r#"<path stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>"#,
-};
+use rune::{col, icon, row, text, tok, El, Key, Mods, Tx};
 
 pub(super) fn label_key(panel: QuerySidebarPanel) -> &'static str {
     match panel {
@@ -73,7 +66,7 @@ pub(super) fn header(
                 .size(22.0, 22.0)
                 .shrink()
                 .center()
-                .radius(6.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .role("button")
                 .label(label)
                 .help(label)
@@ -98,7 +91,7 @@ pub(super) fn header(
             .size(22.0, 22.0)
             .shrink()
             .center()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .role("button")
             .label(label)
             .help(label)
@@ -147,7 +140,7 @@ pub(super) fn header(
                 .size(22.0, 22.0)
                 .shrink()
                 .center()
-                .radius(6.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .role("button")
                 .label(t("common.close"))
                 .help(t("common.close"))
@@ -170,7 +163,10 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, _dark: bool) -> El {
         .shrink()
         .gap(8.0)
         .center_y();
-    for (panel, glyph) in [(History, &ICON_CLOCK), (Favorites, &BOOKMARK)] {
+    for (panel, glyph) in [
+        (History, &ICON_CLOCK),
+        (Favorites, &ICON_QUERY_LIBRARY_BOOKMARK),
+    ] {
         let active = state.query_sidebar_shows(panel);
         let label = t(label_key(panel));
         let key = trigger_key(panel);
@@ -183,7 +179,7 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, _dark: bool) -> El {
             .size(28.0, 28.0)
             .shrink()
             .center()
-            .radius(9.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .role("button")
             .label(label)
             .help(label)

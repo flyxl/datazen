@@ -604,7 +604,6 @@ impl<S: 'static> McpApprovalHost<S> {
                     .build(button_kit)
                     .h(36.0)
                     .px(18.0)
-                    .radius(9.0)
                     .key(key.clone());
                 let button = if disabled {
                     button

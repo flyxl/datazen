@@ -178,4 +178,82 @@ mod tests {
         assert!(!schema_load_allowed(true, true, false, true, true));
         assert!(!schema_load_allowed(true, true, true, true, false));
     }
+
+    fn names(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn default_database_prefers_preferred_then_prev_then_first() {
+        let list = names(&["shop", "analytics"]);
+        assert_eq!(
+            resolve_default_database(&list, "analytics", "shop"),
+            "analytics"
+        );
+        assert_eq!(resolve_default_database(&list, "missing", "shop"), "shop");
+        assert_eq!(resolve_default_database(&list, "missing", ""), "shop");
+        assert_eq!(
+            resolve_default_database(&list, "missing", "also-missing"),
+            "shop"
+        );
+        assert_eq!(
+            resolve_default_database(&list, "", "analytics"),
+            "analytics"
+        );
+        assert_eq!(resolve_default_database(&[], "", ""), "");
+    }
+
+    #[test]
+    fn picking_a_database_consumes_the_prefill_once() {
+        let mut prefill = EndpointPrefill {
+            source_database: Some("shop".to_owned()),
+            target_database: Some("missing".to_owned()),
+            ..Default::default()
+        };
+        let picked = pick_prefill_database(
+            &mut prefill,
+            PrefillSide::Source,
+            &names(&["shop", "analytics"]),
+            "prev",
+            |_| "fallback".to_owned(),
+        );
+        assert_eq!(picked, "shop");
+        assert_eq!(prefill.source_database, None);
+        let fallback = pick_prefill_database(
+            &mut prefill,
+            PrefillSide::Target,
+            &names(&["shop"]),
+            "prev",
+            |prev| format!("used-{prev}"),
+        );
+        assert_eq!(fallback, "used-prev");
+        assert_eq!(prefill.target_database.as_deref(), Some("missing"));
+    }
+
+    #[test]
+    fn picking_a_schema_consumes_the_prefill_once() {
+        let mut prefill = EndpointPrefill {
+            source_schema: Some("public".to_owned()),
+            target_schema: Some("gone".to_owned()),
+            ..Default::default()
+        };
+        let picked = pick_prefill_schema(
+            &mut prefill,
+            PrefillSide::Source,
+            &names(&["public"]),
+            "prev",
+            |_| "fallback".to_owned(),
+        );
+        assert_eq!(picked, "public");
+        assert_eq!(prefill.source_schema, None);
+        let fallback = pick_prefill_schema(
+            &mut prefill,
+            PrefillSide::Target,
+            &names(&["public"]),
+            "prev",
+            |prev| format!("used-{prev}"),
+        );
+        assert_eq!(fallback, "used-prev");
+        assert_eq!(prefill.target_schema.as_deref(), Some("gone"));
+    }
 }

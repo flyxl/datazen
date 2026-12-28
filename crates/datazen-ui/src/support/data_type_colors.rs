@@ -1,15 +1,10 @@
-//! Cell colour projection, ported from `packages/frontend/src/lib/dataTypeColors.ts`.
-//!
-//! The React version reads CSS custom properties (`--dt-*`). This port maps
-//! the same seven families onto the kit's semantic tokens instead, so a cell
-//! keeps the same "look" without introducing a second colour source.
-#![allow(dead_code)] // consumers: T004 CellRenderer
+//! React data type colours from packages/frontend/src/styles/themes.css (--dt-*).
 
 use rune::Color;
 use serde_json::Value;
 
 use crate::support::cell_types::{cell_type_to_data_type_family, CellType, CellTypeHints};
-use crate::ui::kit::kit;
+use crate::ui::theme::rgb;
 
 /// The render family of a value. `Null` belongs to the value, not the type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,22 +32,18 @@ impl DataTypeFamily {
     }
 }
 
-/// The colour of one family.
-///
-/// Mapping: `null` → faint text, `bool` → info, `number` → warning,
-/// `datetime` → success, `json` → accent, `text` → base text, `binary` →
-/// danger.
+/// Built-in React colours, independent of the global accent.
 pub fn family_color(family: DataTypeFamily, dark: bool) -> Color {
-    let k = kit(dark);
-    match family {
-        DataTypeFamily::Null => k.c.text_faint,
-        DataTypeFamily::Bool => k.c.info.fg,
-        DataTypeFamily::Number => k.c.warning.fg,
-        DataTypeFamily::Datetime => k.c.success.fg,
-        DataTypeFamily::Json => k.c.text_accent,
-        DataTypeFamily::Binary => k.c.danger.fg,
-        DataTypeFamily::Text => k.c.text_base,
-    }
+    let (light, night) = match family {
+        DataTypeFamily::Null => (0x8498af, 0x5f6879),
+        DataTypeFamily::Bool => (0x3478ee, 0x4fc3f7),
+        DataTypeFamily::Number => (0xb86d12, 0xfbbf24),
+        DataTypeFamily::Datetime => (0x147e9c, 0x5eead4),
+        DataTypeFamily::Json => (0x2b70a8, 0x67e8f9),
+        DataTypeFamily::Binary => (0xe05252, 0xff7b72),
+        DataTypeFamily::Text => (0x26364d, 0x8b94a7),
+    };
+    rgb(if dark { night } else { light })
 }
 
 /// The colour of a cell value: a NULL value always paints as the null family,

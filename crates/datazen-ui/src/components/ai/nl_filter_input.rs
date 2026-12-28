@@ -60,7 +60,6 @@ use std::rc::Rc;
 
 use rune::{col, row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
-use serde_json::Value;
 
 use crate::ai_store::FilterCondition;
 use crate::hooks::use_ai_keyboard::AiKeyboardInput;
@@ -396,7 +395,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             .help(label)
             .size(28.0, 28.0)
             .center()
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.surface_raised)
             .focusable(true)
             .focus_ring(2.0, 1.0, k.c.border_focus)
@@ -500,7 +499,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                 .h(20.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .min_w(0.0)
                 .fill(k.c.bg_accent)
                 .hover(k.c.submit_hover)
@@ -528,6 +527,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         let mut clear = row()
             .key("nl-filter-input-clear")
             .role("button")
+            .radius(crate::ui::BUTTON_RADIUS)
             .label(label)
             .help(label)
             .size(22.0, 28.0)
@@ -543,9 +543,3 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         line.child(clear)
     }
 }
-
-/// Keeps the `Value` import honest: the input's text is a plain string
-/// (no JSON value rides this component); the parse's wire values are
-/// the store's own `FilterCondition` mirrors.
-#[allow(dead_code)]
-fn no_json_values_here(_: &Value) {}

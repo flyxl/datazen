@@ -103,7 +103,7 @@ const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
 
 /// Launch the same Rune view on native desktop and WebAssembly.
 pub fn run() {
-    App::new(AppSpec {
+    let app = App::new(AppSpec {
         on_key: Some(app_key),
         poll: Some(app_poll),
         fonts: APP_FONTS,
@@ -114,8 +114,12 @@ pub fn run() {
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT))
     .on_ime(app_ime)
     .on_focus(crate::shell_feedback::window_focus)
-    .on_visibility(crate::shell_feedback::window_visibility)
-    .run();
+    .on_visibility(crate::shell_feedback::window_visibility);
+    #[cfg(target_os = "macos")]
+    let app = crate::native_window_close::install(app);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let app = app.on_close_request(AppState::native_close_request);
+    app.run();
 }
 
 /// Launch the native process with the host's own adapter (N2): the live
@@ -190,7 +194,7 @@ fn native_app(
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let opener = app.handle();
     app.init(move || {
-        let mut state = crate::bootstrap::start_shared_app_state(Some(adapter));
+        let mut state = crate::bootstrap::start_main_window(Some(adapter));
         state.query_tool.provider = provider;
         state.wapp_page_surface_host = wapp_page_host;
         if let Some(operation) = initial_tool {
@@ -227,11 +231,11 @@ fn native_app(
 pub fn init_state() -> AppState {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        crate::bootstrap::start_shared_app_state(Some(Box::new(DemoAdapter::default())))
+        crate::bootstrap::start_main_window(Some(Box::new(DemoAdapter::default())))
     }
     #[cfg(target_arch = "wasm32")]
     {
-        crate::bootstrap::start_shared_app_state(None)
+        crate::bootstrap::start_main_window(None)
     }
 }
 
@@ -534,7 +538,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // A user-assigned Close Tab chord can end in a printable key (for
         // example Alt+W). Give it first refusal before the SQL editor turns
         // that key into draft text.
-        if query_shortcuts::close_pristine_query(state, ev, tx) {
+        if query_shortcuts::close_focused_query(state, ev, tx) {
             return true;
         }
         if owns_select_line && state.owns_query_document_shortcut(tx) {
@@ -658,6 +662,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= state.retire_alias_columns(query_canvas_focused);
     dirty |= state.poll_table_time_display(now, tx);
+    dirty |= crate::views::hub::poll(state, tx);
     dirty |= state.tick_toolbar_history_search(now, tx);
     dirty |= crate::views::native_indexes::poll(state);
     dirty |= crate::views::structure::poll_column_submission(state);
@@ -666,6 +671,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         if let datazen_ui_api::AdapterDelivery::QueryTerminal { generation } = delivery {
             state.finish_running_query_in_window(generation, tx);
         } else {
+            if let datazen_ui_api::AdapterDelivery::HistorySqlSaved { export_id, result } =
+                &delivery
+            {
+                state.finish_query_file_save(*export_id, result.is_ok(), tx);
+            }
             state.deliver_host_job(delivery);
         }
         dirty = true;
@@ -833,7 +843,9 @@ fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn shell_dialog_blocks_keys(state: &AppState) -> bool {
-    state.workspace_sql_file.is_some()
+    state.unsaved_close_active()
+        || state.hub.rename.is_some()
+        || state.workspace_sql_file.is_some()
         || state.dropped_sql_retry_confirm
         || crate::native_app_archive::active(state)
         || crate::native_result_message::active(state)

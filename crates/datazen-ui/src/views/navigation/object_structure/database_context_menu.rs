@@ -1,23 +1,13 @@
 //! Native database context menu assembled from React's shared schema-tree menu port.
-use std::collections::HashMap;
-
-use datazen_ui_api::NativeQueryDatabase;
 use rune::El;
 
 use crate::{
-    components::menu_bar::product_feature_enabled,
     i18n::t,
     state_def::AppState,
-    ui::{
-        kit::kit,
-        menu::{context_menu, Item, Menu},
-    },
-    views::navigator::use_navigator_context_menus::deps::{
-        native_menu::MenuNode,
-        schema_tree_menu::{
-            build_schema_tree_context_menu_items, BuildSchemaTreeMenuArgs, ProductFeatures,
-            SchemaTreeContextMenuLabels, SchemaTreeMenuSlots, SchemaTreeNodeKind,
-        },
+    ui::menu::Item,
+    views::navigator::use_navigator_context_menus::deps::schema_tree_menu::{
+        build_schema_tree_context_menu_items, BuildSchemaTreeMenuArgs, SchemaTreeContextMenuLabels,
+        SchemaTreeMenuSlots, SchemaTreeNodeKind,
     },
 };
 
@@ -26,7 +16,7 @@ use super::{
     live_database_drop_attachment, Authority, Request, Target,
 };
 
-type Actions = HashMap<&'static str, Item<AppState>>;
+use super::tree_menu::{self, query_target};
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn open_backup_for_target_or_focus(
@@ -70,62 +60,6 @@ fn open_restore_for_target_or_focus(
     _database: &str,
 ) -> bool {
     false
-}
-
-fn labels() -> SchemaTreeContextMenuLabels {
-    SchemaTreeContextMenuLabels {
-        refresh: t("connWin.refresh").to_owned(),
-        new_query: t("common.newQuery").to_owned(),
-        query_history: t("main.ctx.queryHistory").to_owned(),
-        copy_database_name: t("schemaTree.copyDatabaseName").to_owned(),
-        batch_export: t("batchExport.title").to_owned() + "…",
-        new_table: t("common.newTable").to_owned(),
-        drop_database: t("schemaTree.dropDatabase").to_owned(),
-        close_database_connection: t("schemaTree.closeDatabaseConnection").to_owned(),
-        view_er_diagram: t("schemaTree.viewErDiagram").to_owned(),
-        create_schema: t("common.createSchema").to_owned(),
-        execute_sql_file: t("common.executeSqlFile").to_owned(),
-        data_transfer: t("common.dataTransfer").to_owned(),
-        compare_schema: t("schemaTree.compareSchema").to_owned(),
-        compare_data: t("schemaTree.compareData").to_owned(),
-        backup: t("common.backupDatabase").to_owned(),
-        restore: t("common.restoreDatabase").to_owned(),
-        ..Default::default()
-    }
-}
-
-fn append_nodes(
-    mut menu: Menu<AppState>,
-    nodes: Vec<MenuNode<()>>,
-    actions: &mut Actions,
-) -> Menu<AppState> {
-    let mut has_item = false;
-    for node in nodes {
-        match node {
-            MenuNode::Item { id, .. } => {
-                if let Some(item) = actions.remove(id.as_str()) {
-                    menu = menu.item(item);
-                    has_item = true;
-                }
-            }
-            MenuNode::Separator if has_item => menu = menu.separator(),
-            MenuNode::Separator | MenuNode::Submenu { .. } => {}
-        }
-    }
-    menu
-}
-
-fn menu_features(state: &AppState) -> ProductFeatures {
-    let supported = super::super::migration_menu::available(state);
-    ProductFeatures {
-        data_transfer: supported && product_feature_enabled("dataTransfer"),
-        schema_diff: supported && product_feature_enabled("schemaDiff"),
-        data_sync: supported && product_feature_enabled("dataSync"),
-    }
-}
-
-fn query_target(state: &AppState, database: &str) -> Option<Option<NativeQueryDatabase>> {
-    super::schema_context_menu::query_target(state, database)
 }
 
 fn er_schema(state: &AppState, request: &Request, database: &str) -> Option<String> {
@@ -258,7 +192,16 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
     let Target::Database(database) = &request.target else {
         return;
     };
-    let labels = labels();
+    let labels = SchemaTreeContextMenuLabels {
+        copy_database_name: t("schemaTree.copyDatabaseName").to_owned(),
+        batch_export: t("batchExport.title").to_owned() + "…",
+        drop_database: t("schemaTree.dropDatabase").to_owned(),
+        close_database_connection: t("schemaTree.closeDatabaseConnection").to_owned(),
+        create_schema: t("common.createSchema").to_owned(),
+        backup: t("common.backupDatabase").to_owned(),
+        restore: t("common.restoreDatabase").to_owned(),
+        ..tree_menu::labels()
+    };
     let target_is_current = state
         .desktop
         .native_query_tool_target()
@@ -271,22 +214,6 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
     let query_context = target_is_current
         .then(|| query_target(state, database))
         .flatten();
-    let file_target = if read_only || safe_mode || !target_is_current {
-        None
-    } else {
-        state
-            .desktop_connection
-            .as_deref()
-            .and_then(|id| crate::app::native_workspace_sql_file::target(state, id, database))
-    };
-    let file_name = file_target.as_ref().and_then(|target| {
-        state
-            .desktop_connections
-            .as_ref()?
-            .iter()
-            .find(|profile| profile.id == target.connection_id)
-            .map(|profile| profile.name.clone())
-    });
     let er_schema = er_schema(state, request, database);
     let batch = batch_item(state, request);
     let new_table = create_table_item(state, request);
@@ -294,14 +221,22 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
     let close_database = close_database_item(state, request);
     let backup_supported = target_is_current && state.supports_tools_backup();
     let restore_supported = target_is_current && state.desktop.supports_native_restore();
-    let features = menu_features(state);
+    let features = tree_menu::menu_features(state);
+    let mut actions = tree_menu::actions(
+        state,
+        request,
+        &labels,
+        query_context.is_some(),
+        (!read_only && !safe_mode && target_is_current).then_some(database.as_str()),
+        features,
+    );
     let drop_database = drop_item(state, request);
 
     let mut handlers = SchemaTreeMenuSlots::empty();
     handlers.on_refresh = Some(());
     handlers.on_new_query = query_context.as_ref().map(|_| ());
     handlers.on_query_history = Some(());
-    handlers.on_execute_sql_file = file_target.as_ref().and(file_name.as_ref()).map(|_| ());
+    handlers.on_execute_sql_file = actions.contains_key("execute-sql-file").then_some(());
     handlers.on_copy_database_name = Some(());
     handlers.on_view_er_diagram = er_schema.as_ref().map(|_| ());
     handlers.on_batch_export = batch.as_ref().map(|_| ());
@@ -330,66 +265,6 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
         features,
     });
 
-    let mut actions = Actions::new();
-    let refresh_lease = request.lease.clone();
-    actions.insert(
-        "refresh",
-        Item::new(labels.refresh.clone()).on_select(move |state| {
-            let Some(request) = consume(state, &refresh_lease) else {
-                return;
-            };
-            if current(state, &request) {
-                state.refresh_catalog();
-            }
-        }),
-    );
-    if query_context.is_some() {
-        let query_lease = request.lease.clone();
-        actions.insert(
-            "new-query",
-            Item::new(labels.new_query.clone()).on_select_tx(move |state, tx| {
-                let Some(request) =
-                    consume(state, &query_lease).filter(|request| current(state, request))
-                else {
-                    return;
-                };
-                let Target::Database(database) = request.target else {
-                    return;
-                };
-                let Some(target) = query_target(state, &database) else {
-                    return;
-                };
-                let Some(tab) = state.open_query_tab("Query") else {
-                    return;
-                };
-                if let Some(target) = target {
-                    state.query_database_targets.insert(tab, target);
-                }
-                state.sql.focus();
-                tx.focus("sql-editor-scroll", tx.by_keys());
-            }),
-        );
-    }
-
-    let history_lease = request.lease.clone();
-    actions.insert(
-        "query-history",
-        Item::new(labels.query_history.clone()).on_select(move |state| {
-            let Some(request) =
-                consume(state, &history_lease).filter(|request| current(state, request))
-            else {
-                return;
-            };
-            let Target::Database(database) = request.target else {
-                return;
-            };
-            super::schema_context_menu::open_query_history(
-                state,
-                query_target(state, &database).flatten(),
-            );
-        }),
-    );
-
     let copy_lease = request.lease.clone();
     actions.insert(
         "copy-database-name",
@@ -404,40 +279,6 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
             }
         }),
     );
-
-    if let (Some(target), Some(connection_name)) = (file_target, file_name) {
-        let file_lease = request.lease.clone();
-        actions.insert(
-            "execute-sql-file",
-            Item::new(labels.execute_sql_file.clone()).on_select_tx(move |state, tx| {
-                let Some(request) =
-                    consume(state, &file_lease).filter(|request| current(state, request))
-                else {
-                    return;
-                };
-                if state.desktop.read_native_safe_mode() != Ok(false) {
-                    return;
-                }
-                let Some(actual) = crate::app::native_workspace_sql_file::target(
-                    state,
-                    &target.connection_id,
-                    &target.database,
-                ) else {
-                    return;
-                };
-                if actual != target {
-                    return;
-                }
-                crate::app::native_workspace_sql_file::open(
-                    state,
-                    tx,
-                    &actual,
-                    connection_name.clone(),
-                    request.opener,
-                );
-            }),
-        );
-    }
 
     if let Some(schema) = er_schema {
         let er_lease = request.lease.clone();
@@ -489,32 +330,6 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
     }
     if let Some(item) = close_database {
         actions.insert("close-database-connection", item);
-    }
-
-    let migration_lease = request.lease.clone();
-    let migration_items = super::super::migration_menu::items(state, move |state| {
-        let request = consume(state, &migration_lease).filter(|request| current(state, request))?;
-        let Target::Database(database) = request.target else {
-            return None;
-        };
-        Some(crate::native_transfer_state::MigrationSource {
-            connection: state.desktop_connection.clone()?,
-            database,
-            schema: None,
-        })
-    });
-    let mut migration_ids = Vec::new();
-    if features.data_transfer {
-        migration_ids.push("data-transfer");
-    }
-    if features.schema_diff {
-        migration_ids.push("compare-schema");
-    }
-    if features.data_sync {
-        migration_ids.push("compare-data");
-    }
-    for (id, item) in migration_ids.into_iter().zip(migration_items) {
-        actions.insert(id, item);
     }
 
     if backup_supported {
@@ -580,13 +395,5 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
         actions.insert("drop-database", item);
     }
 
-    let close_lease = request.lease.clone();
-    let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-    let menu = context_menu::<AppState>("navigator-sqlite-database", anchor, Some(request.point));
-    let menu = append_nodes(menu, nodes, &mut actions);
-    let _ = menu
-        .on_close(move |state| {
-            let _ = consume(state, &close_lease);
-        })
-        .build(kit(dark), layer);
+    tree_menu::mount(request, dark, layer, nodes, actions);
 }

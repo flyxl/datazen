@@ -62,27 +62,46 @@ fn probe(count: usize) -> Probe {
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let host = ConnectionCardListHostPort {
-        on_connect: Some(Rc::new(|st: &mut Probe, id: String| st.events.push(Event::Connect(id)))),
-        on_new_connection: Some(Rc::new(|st: &mut Probe| st.events.push(Event::NewConnection))),
+        on_connect: Some(Rc::new(|st: &mut Probe, id: String| {
+            st.events.push(Event::Connect(id))
+        })),
+        on_new_connection: Some(Rc::new(|st: &mut Probe| {
+            st.events.push(Event::NewConnection)
+        })),
         on_import: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Import))),
         on_filter: Some(Rc::new(|st: &mut Probe, value: String| {
             st.events.push(Event::Filter(value))
         })),
-        on_expand: Some(Rc::new(|st: &mut Probe, value: bool| st.events.push(Event::Expand(value)))),
+        on_expand: Some(Rc::new(|st: &mut Probe, value: bool| {
+            st.events.push(Event::Expand(value))
+        })),
         filter_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.filter)),
     };
-    col().w_full().h_full().child(connection_card_list(&s.vm, s.dark, host))
+    col()
+        .w_full()
+        .h_full()
+        .child(connection_card_list(&s.vm, s.dark, host))
 }
 
 fn runtime(p: Probe, size: (f32, f32)) -> Runtime<Probe> {
     let dark = p.dark;
-    let mut rt = Runtime::new(p, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        p,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -93,18 +112,25 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
-    rt.elements().iter().filter_map(|e| e.text.clone()).collect()
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect()
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out before click"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out before click"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0);
 }
 
 fn type_filter<S>(rt: &mut Runtime<S>, text: &str) {
-    let (x, y) = rt.find("home-connections-filter").unwrap_or_else(|| panic!("filter is laid out"));
+    let (x, y) = rt
+        .find("home-connections-filter")
+        .unwrap_or_else(|| panic!("filter is laid out"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
@@ -114,9 +140,11 @@ fn type_filter<S>(rt: &mut Runtime<S>, text: &str) {
 
 #[test]
 fn section_and_card_keys_are_pinned() {
-    let mut p = probe(2);
-    p.vm.active.insert("conn-0".to_owned(), CardConnectionStatus::Connected);
-    p.vm.active.insert("conn-1".to_owned(), CardConnectionStatus::Connecting);
+    let mut p = probe(3);
+    p.vm.active
+        .insert("conn-0".to_owned(), CardConnectionStatus::Connected);
+    p.vm.active
+        .insert("conn-1".to_owned(), CardConnectionStatus::Connecting);
     let rt = runtime(p, (1440.0, 816.0));
     for key in [
         "home-connections-section",
@@ -135,6 +163,26 @@ fn section_and_card_keys_are_pinned() {
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
+    for (key, icon_size) in [
+        ("conn-open-conn-0", None),
+        ("conn-connecting-conn-1", Some(14.0)),
+        ("conn-open-conn-2", Some(12.0)),
+    ] {
+        let button = element(&rt, key);
+        assert_eq!((button.radius, button.rect[3]), (9.0, 28.0), "{key}");
+        let glyph = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.role == "icon" && el.path.starts_with(&button.path));
+        assert_eq!(
+            glyph.map(|el| [el.rect[2], el.rect[3]]),
+            icon_size.map(|size| [size; 2]),
+            "{key}"
+        );
+    }
+    assert!(datazen_ui::icons::ICON_PLAY_FILLED
+        .body
+        .contains(r#"fill="currentColor""#));
     let rendered = texts(&rt);
     for key in [
         "connWin.home.yourConnections",
@@ -143,7 +191,10 @@ fn section_and_card_keys_are_pinned() {
         "common.newConnection",
         "common.importConnections",
     ] {
-        assert!(rendered.iter().any(|text| text == t(key)), "{key}: exact translated text");
+        assert!(
+            rendered.iter().any(|text| text == t(key)),
+            "{key}: exact translated text"
+        );
     }
     assert_eq!(
         element(&rt, "conn-meta-conn-0").text.as_deref(),
@@ -161,7 +212,8 @@ fn sorting_and_filter_follow_react_rules() {
     let mut older = conn("o", "Older", "sqlite");
     older.last_connected_at = Some("2026-01-01".to_owned());
     let plain = conn("z", "Zulu", "postgres");
-    let sorted = sorted_connections(&[plain.clone(), older.clone(), recent.clone(), pinned.clone()]);
+    let sorted =
+        sorted_connections(&[plain.clone(), older.clone(), recent.clone(), pinned.clone()]);
     let ids: Vec<&str> = sorted.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["p", "r", "o", "z"], "pinned, then recency, then name");
 
@@ -194,7 +246,10 @@ fn connection_new_import_and_card_actions_reach_the_host() {
 fn filter_and_clear_dispatch_and_empty_state_is_localized() {
     let mut rt = runtime(probe(2), (1440.0, 816.0));
     type_filter(&mut rt, "mysql");
-    assert_eq!(rt.state.vm.filter.text, "mysql", "the host owns the filter text");
+    assert_eq!(
+        rt.state.vm.filter.text, "mysql",
+        "the host owns the filter text"
+    );
     // Keystrokes land through the injected TextEdit accessor; the explicit
     // filter callback is reported by controls such as the clear affordance.
 
@@ -205,7 +260,10 @@ fn filter_and_clear_dispatch_and_empty_state_is_localized() {
     assert!(has(&rt, "home-connections-no-match"));
     assert!(has(&rt, "home-connections-filter-clear"));
     let rendered = texts(&rt);
-    assert!(rendered.iter().any(|text| text.contains("zzz-no-match")), "the query is disclosed");
+    assert!(
+        rendered.iter().any(|text| text.contains("zzz-no-match")),
+        "the query is disclosed"
+    );
     click(&mut rt, "home-connections-filter-clear");
     assert_eq!(rt.state.events, [Event::Filter(String::new())]);
 }
@@ -215,19 +273,27 @@ fn six_card_page_expands_and_collapses() {
     assert_eq!(COLLAPSED_COUNT, 6);
     let mut rt = runtime(probe(7), (1440.0, 816.0));
     let visible = |rt: &Runtime<Probe>| {
-        (0..7).filter(|i| has(rt, &format!("connection-conn-{i}"))).count()
+        (0..7)
+            .filter(|i| has(rt, &format!("connection-conn-{i}")))
+            .count()
     };
     assert_eq!(visible(&rt), 6, "six cards before expanding");
     assert!(has(&rt, "connections-show-all"));
     assert!(has(&rt, "home-connections-show-all"));
     click(&mut rt, "connections-show-all");
-    assert_eq!(rt.state.events, [Event::Expand(true)], "show-all requests expansion");
+    assert_eq!(
+        rt.state.events,
+        [Event::Expand(true)],
+        "show-all requests expansion"
+    );
 
     let mut p = probe(7);
     p.vm.expanded = true;
     let expanded = runtime(p, (1440.0, 816.0));
     assert_eq!(visible(&expanded), 7, "expanded shows all cards");
-    assert!(texts(&expanded).iter().any(|text| text == t("connWin.home.connections.showLess")));
+    assert!(texts(&expanded)
+        .iter()
+        .any(|text| text == t("connWin.home.connections.showLess")));
 }
 
 #[test]
@@ -236,7 +302,10 @@ fn loading_state_is_honest() {
     p.vm.loading = true;
     let rt = runtime(p, (960.0, 640.0));
     assert!(has(&rt, "connections-loading"));
-    assert!(has(&rt, "connection-conn-0"), "loading does not hide known cards");
+    assert!(
+        has(&rt, "connection-conn-0"),
+        "loading does not hide known cards"
+    );
 }
 
 #[test]
@@ -245,19 +314,84 @@ fn card_list_fits_both_windows_in_both_palettes() {
         for size in [(960.0, 640.0), (1440.0, 816.0)] {
             let mut p = probe(7);
             p.dark = dark;
-            p.vm.active.insert("conn-0".to_owned(), CardConnectionStatus::Connected);
+            p.vm.active
+                .insert("conn-0".to_owned(), CardConnectionStatus::Connected);
             let rt = runtime(p, size);
+            for key in [
+                "connection-new",
+                "import-connections",
+                "conn-open-conn-0",
+                "conn-open-conn-1",
+            ] {
+                let button = element(&rt, key);
+                assert_eq!(
+                    (button.radius, button.rect[3]),
+                    (9.0, 28.0),
+                    "{key} dark={dark} {size:?}"
+                );
+            }
             let outside: Vec<String> = rt
                 .elements()
                 .iter()
                 .filter(|e| {
                     let r = e.rect;
-                    r[0] < -0.5 || r[1] < -0.5 || r[0] + r[2] > size.0 + 0.5 || r[1] + r[3] > size.1 + 0.5
+                    r[0] < -0.5
+                        || r[1] < -0.5
+                        || r[0] + r[2] > size.0 + 0.5
+                        || r[1] + r[3] > size.1 + 0.5
                 })
                 .map(|e| format!("{} {:?}", e.key.as_deref().unwrap_or(&e.path), e.rect))
                 .collect();
-            assert!(outside.is_empty(),
-                "card list dark={dark} {size:?}: {} node(s) outside: {outside:?}", outside.len());
+            assert!(
+                outside.is_empty(),
+                "card list dark={dark} {size:?}: {} node(s) outside: {outside:?}",
+                outside.len()
+            );
         }
+    }
+}
+
+#[test]
+fn hovering_cards_and_actions_changes_paint_without_moving_or_connecting() {
+    for dark in [false, true] {
+        let mut state = probe(1);
+        state.dark = dark;
+        let mut rt = runtime(state, (960.0, 640.0));
+        let k = datazen_ui::ui::kit::kit(dark);
+        for (key, color) in [
+            ("connection-conn-0", k.c.surface_raised),
+            ("conn-open-conn-0", k.c.submit_hover),
+            ("connection-new", k.c.submit_hover),
+            ("import-connections", k.c.surface_raised),
+        ] {
+            let before = element(&rt, key).rect;
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(0.016);
+            rt.settle_all();
+            rt.frame(0.25);
+            assert_eq!(element(&rt, key).rect, before);
+            assert!(element(&rt, key).hover > 0.9, "{key}");
+            if key != "connection-conn-0" {
+                assert_eq!(element(&rt, key).radius, 9.0, "{key} hover");
+            }
+            assert!(
+                rt.instances.iter().any(|i| {
+                    i.rect == before
+                        && i.fill
+                            .iter()
+                            .zip(color.premul_srgb(1.0))
+                            .all(|(a, b)| (a - b).abs() < 0.001)
+                }),
+                "{key} hover color"
+            );
+            rt.pointer_move(950.0, 630.0);
+            rt.frame(0.016);
+            rt.settle_all();
+            rt.frame(0.25);
+            assert_eq!(element(&rt, key).hover, 0.0);
+            assert_eq!(element(&rt, key).rect, before);
+        }
+        assert!(rt.state.events.is_empty());
     }
 }

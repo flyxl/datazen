@@ -145,10 +145,6 @@ fn simple_join_projection(before_join: &str) -> Option<&str> {
     }
 }
 
-pub(super) fn relations(catalog: &Catalog, database: &str, prefix: &str) -> Vec<String> {
-    relations_with_policy(catalog, database, prefix, None)
-}
-
 /// Enrich only the scoped catalog source. Without a persisted policy paired
 /// with a verified active dialect, retain the existing worksheet output.
 pub(super) fn relations_with_policy(
@@ -267,7 +263,7 @@ mod tests {
         let offers = |prefix, policy| {
             relations_with_policy(&catalog, "current", prefix, Some((policy, &dialect)))
         };
-        let legacy = relations(&catalog, "current", "us");
+        let legacy = relations_with_policy(&catalog, "current", "us", None);
         assert_eq!(legacy, ["\"users\""]);
         assert_eq!(offers("us", Always), legacy);
         assert_eq!(offers("us", Unquoted), ["users"]);

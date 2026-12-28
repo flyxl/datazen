@@ -539,7 +539,7 @@ fn source_button<S: 'static>(
         .key(format!("onboarding-import-source-{id}")) // React data-testid, verbatim
         .center_y() // items-center
         .gap(4.5) // gap-1.5
-        .radius(6.0) // rounded-lg (8px → 6pt)
+        .radius(crate::ui::BUTTON_RADIUS)
         .px(12.0) // px-3
         .py(6.0) // py-1.5
         .role("button")

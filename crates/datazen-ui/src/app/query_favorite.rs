@@ -1,4 +1,4 @@
-//! The focused native Query Save chord opens the existing favorite-name modal.
+//! File save and explicit favorite capture are distinct editor actions.
 //! Only a confirmed title is allowed to cross the host's favorites-store port.
 
 use std::rc::Rc;
@@ -81,7 +81,7 @@ impl AppState {
     }
 
     pub(crate) fn open_query_favorite(&mut self) {
-        // The existing Mod+S route intentionally captures the whole draft.
+        // The toolbar star captures the whole draft.
         if let Some(draft) = self.favorite_draft(self.sql.doc().trim()) {
             self.open_captured_query_favorite(draft);
         }
@@ -141,6 +141,8 @@ impl AppState {
                     &draft.sql,
                 );
                 if result.is_ok() {
+                    // A favorite may only contain a selection. It never changes
+                    // the file's saved revision or clears the editor's dirty mark.
                     crate::views::workspace::query_favorite_ui::refresh(self);
                     true
                 } else {
@@ -171,17 +173,16 @@ impl AppState {
     }
 }
 
-pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &Tx) -> bool {
+pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.native_editor_shortcut_matches(KeymapAction::SaveQuery, ev, tx)
-        || !state.has_query_favorite_shortcut_context()
+        || !state.has_query_shortcut_context()
         || !state.owns_query_document_shortcut(tx)
     {
         return false;
     }
-    // React's CodeMirror save binding consumes Mod+S even for a blank
-    // document. It outranks an overlapping Format key but never writes SQL.
+    // Consume the shortcut even on an empty document and ignore key repeat.
     if !tx.key_repeat() {
-        state.open_query_favorite();
+        state.save_query_file(tx);
     }
     true
 }

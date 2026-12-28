@@ -2,6 +2,7 @@ mod csv;
 mod encoding;
 mod json;
 mod sql;
+#[cfg(test)]
 mod tests;
 mod types;
 mod xlsx;

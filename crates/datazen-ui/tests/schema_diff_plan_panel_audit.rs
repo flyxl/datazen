@@ -40,7 +40,10 @@ fn plan() -> SchemaDiffPlanVm {
         statements: vec![statement(StatementRiskVm::Additive)],
         warnings: Vec::new(),
         requirements: Vec::new(),
-        rollback_completeness: RollbackCompletenessVm { complete: true, missing: Vec::new() },
+        rollback_completeness: RollbackCompletenessVm {
+            complete: true,
+            missing: Vec::new(),
+        },
         plan_id: None,
         type_suggestions: None,
     }
@@ -101,7 +104,10 @@ fn rt(scene: Scene) -> Runtime<Scene> {
         scene,
         view,
         (960.0, 640.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt
@@ -168,7 +174,8 @@ fn empty_plan_distinguishes_clean_from_warning_only() {
         t("schemaDiff.emptyPlanNoDiff")
     );
 
-    scene.plan.warnings = vec!["Skipped DROP COLUMN old_col because destructive changes are disabled".to_owned()];
+    scene.plan.warnings =
+        vec!["Skipped DROP COLUMN old_col because destructive changes are disabled".to_owned()];
     let runtime = rt(scene);
     assert_eq!(
         text_of(&runtime, "schema-diff-empty-plan-text"),
@@ -203,8 +210,11 @@ fn requirements_render_backfill_and_unsupported() {
         "users.status"
     );
     let k = kit(runtime.state.dark);
-    let card = maybe(&runtime, "backfill-users.status-Populate existing rows before enforcing NOT NULL.")
-        .expect("backfill card");
+    let card = maybe(
+        &runtime,
+        "backfill-users.status-Populate existing rows before enforcing NOT NULL.",
+    )
+    .expect("backfill card");
     assert_eq!(card.fill, k.alpha(k.c.warning.fg, 0.10), "bg-yellow-500/10");
     // The unsupported banner: title + `target: reason`.
     assert_eq!(
@@ -214,7 +224,10 @@ fn requirements_render_backfill_and_unsupported() {
     // Both render ABOVE the statements list.
     let section = maybe(&runtime, "schema-diff-plan-requirements").expect("section");
     let statements = maybe(&runtime, "schema-diff-plan-statements").expect("statements");
-    assert!(section.rect[1] < statements.rect[1], "requirements above statements");
+    assert!(
+        section.rect[1] < statements.rect[1],
+        "requirements above statements"
+    );
 }
 
 /// The rollback status: partial (yellow, {count}) and available (green) —
@@ -222,12 +235,20 @@ fn requirements_render_backfill_and_unsupported() {
 #[test]
 fn rollback_status_partial_and_available() {
     let mut scene = Scene::base();
-    scene.plan.statements.push(statement(StatementRiskVm::Destructive));
-    scene.plan.rollback_completeness =
-        RollbackCompletenessVm { complete: false, missing: vec!["DROP INDEX".to_owned()] };
+    scene
+        .plan
+        .statements
+        .push(statement(StatementRiskVm::Destructive));
+    scene.plan.rollback_completeness = RollbackCompletenessVm {
+        complete: false,
+        missing: vec!["DROP INDEX".to_owned()],
+    };
     let runtime = rt(scene);
     let expected = t("schemaDiff.rollback.partial").replace("{count}", "1");
-    assert_eq!(text_of(&runtime, "schema-diff-rollback-status-text"), expected);
+    assert_eq!(
+        text_of(&runtime, "schema-diff-rollback-status-text"),
+        expected
+    );
     let k = kit(runtime.state.dark);
     let line = maybe(&runtime, "schema-diff-rollback-status-text").expect("status text");
     assert_eq!(line.text_color, Some(k.c.warning.fg), "partial is yellow");
@@ -267,15 +288,24 @@ fn type_suggestions_notice_journey() {
         t("schemaDiff.typeSuggestions.title")
     );
     assert_eq!(
-        text_of(&runtime, "schema-diff-type-suggestion-demo_customers.region-name"),
+        text_of(
+            &runtime,
+            "schema-diff-type-suggestion-demo_customers.region-name"
+        ),
         "demo_customers.region"
     );
     assert_eq!(
-        text_of(&runtime, "schema-diff-type-suggestion-demo_customers.region-source"),
+        text_of(
+            &runtime,
+            "schema-diff-type-suggestion-demo_customers.region-source"
+        ),
         "text"
     );
     assert_eq!(
-        text_of(&runtime, "schema-diff-type-suggestion-demo_customers-region-reason"),
+        text_of(
+            &runtime,
+            "schema-diff-type-suggestion-demo_customers-region-reason"
+        ),
         "Indexed column; MySQL requires explicit key prefix length"
     );
     // The derived input shows the current type.
@@ -291,7 +321,10 @@ fn type_suggestions_notice_journey() {
         );
     });
     runtime.frame(0.0);
-    assert_eq!(text_under(&runtime, "type-suggestion-input-region"), "VARCHAR(64)");
+    assert_eq!(
+        text_under(&runtime, "type-suggestion-input-region"),
+        "VARCHAR(64)"
+    );
     // Apply fires the callback.
     press(&mut runtime, "schema-diff-apply-suggestions");
     assert_eq!(runtime.state.applies, 1);
@@ -304,7 +337,7 @@ fn options_row_toggles_and_regenerates() {
     let mut runtime = rt(Scene::base());
     press(&mut runtime, "schema-diff-allow-destructive");
     press(&mut runtime, "schema-diff-include-indexes");
-    press(&mut runtime, "schema-diff-regenerate");
+    press(&mut runtime, "schema-diff-regenerate-plan");
     assert_eq!(runtime.state.toggles_allow, 1);
     assert_eq!(runtime.state.toggles_include, 1);
     assert_eq!(runtime.state.regenerations, 1);
@@ -312,8 +345,11 @@ fn options_row_toggles_and_regenerates() {
     let mut scene = Scene::base();
     scene.regenerating = true;
     let mut runtime = rt(scene);
-    press(&mut runtime, "schema-diff-regenerate");
-    assert_eq!(runtime.state.regenerations, 0, "disabled while regenerating");
+    press(&mut runtime, "schema-diff-regenerate-plan");
+    assert_eq!(
+        runtime.state.regenerations, 0,
+        "disabled while regenerating"
+    );
 }
 
 /// The cross-dialect note shows only for mixed dialects; the warnings box
@@ -335,7 +371,10 @@ fn note_warnings_and_risk_chips() {
     let mut scene = Scene::base();
     scene.plan.warnings = vec!["w1".to_owned(), "w2".to_owned()];
     let runtime = rt(scene);
-    assert_eq!(text_of(&runtime, "schema-diff-plan-warnings-title"), t("schemaDiff.warnings"));
+    assert_eq!(
+        text_of(&runtime, "schema-diff-plan-warnings-title"),
+        t("schemaDiff.warnings")
+    );
     assert_eq!(text_of(&runtime, "schema-diff-plan-warning-w1"), "w1");
 
     // The statement card's risk chip: additive → success ink.
@@ -360,26 +399,39 @@ fn derived_value_prefers_override_then_current() {
         reason: "r".to_owned(),
         is_key_or_indexed: false,
     }]);
-    scene.plan.type_suggestions.as_mut().unwrap().push(TypeSuggestionVm {
-        table: "t".to_owned(),
-        column: "d".to_owned(),
-        source_type: "text".to_owned(),
-        suggested_type: "VARCHAR(255)".to_owned(),
-        current_type: "VARCHAR(50)".to_owned(),
-        reason: "r".to_owned(),
-        is_key_or_indexed: false,
-    });
+    scene
+        .plan
+        .type_suggestions
+        .as_mut()
+        .unwrap()
+        .push(TypeSuggestionVm {
+            table: "t".to_owned(),
+            column: "d".to_owned(),
+            source_type: "text".to_owned(),
+            suggested_type: "VARCHAR(255)".to_owned(),
+            current_type: "VARCHAR(50)".to_owned(),
+            reason: "r".to_owned(),
+            is_key_or_indexed: false,
+        });
     // No edit slot: the frozen branch shows each row's current type, not
     // the suggestion.
     let runtime = rt(scene.clone());
-    assert_eq!(text_under(&runtime, "type-suggestion-input-c"), "VARCHAR(100)");
-    assert_eq!(text_under(&runtime, "type-suggestion-input-d"), "VARCHAR(50)");
+    assert_eq!(
+        text_under(&runtime, "type-suggestion-input-c"),
+        "VARCHAR(100)"
+    );
+    assert_eq!(
+        text_under(&runtime, "type-suggestion-input-d"),
+        "VARCHAR(50)"
+    );
     let elements = runtime.elements();
-    let field_index = elements.iter()
+    let field_index = elements
+        .iter()
         .position(|element| element.key.as_deref() == Some("type-suggestion-input-c"))
         .expect("the read-only type field is mounted");
     let field = &elements[field_index];
-    let value = elements.iter()
+    let value = elements
+        .iter()
         .find(|element| element.parent == Some(field_index) && element.text.is_some())
         .expect("the field contains a separate text line");
     let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;

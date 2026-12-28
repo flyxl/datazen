@@ -64,17 +64,24 @@ fn the_status_line_counts_dirty_cells_not_edits() {
     grid.select(1, 1);
     grid.begin_edit();
     grid.editor.insert("z");
+    assert!(status_line(&grid, true).contains(crate::i18n::t("hub.editingCell")));
     grid.commit_edit();
+    assert!(
+        status_line(&grid, false).contains(&crate::i18n::t("hub.dirtyCells").replace("{n}", "1"))
+    );
+    assert!(
+        !status_line(&grid, true).contains(&crate::i18n::t("hub.dirtyCells").replace("{n}", "1"))
+    );
     grid.begin_edit();
     grid.editor = TextEdit::new(String::new());
     grid.editor.insert("r1c1");
     grid.commit_edit();
-    let status = status_line(&grid);
-    assert!(status.contains("0 dirty"), "status says 0 dirty: {status}");
+    let status = status_line(&grid, false);
     assert!(
-        status.contains("selection r1c1..r1c1"),
-        "selection stays: {status}"
+        status.contains(&crate::i18n::t("hub.dirtyCells").replace("{n}", "0")),
+        "status says 0 dirty: {status}"
     );
+    assert!(status.contains("R2C2"), "selection stays: {status}");
 }
 
 #[test]
@@ -191,7 +198,9 @@ fn native_row_selection_matches_shared_single_multi_range_and_select_all_rules()
     grid.select_row_with_modifiers(2, false, true);
     assert_eq!(grid.selected_row_indices(), Some(vec![0, 1, 2]));
     assert_eq!(grid.selected_row(), None);
-    assert!(status_line(&grid).contains("selection 3 rows"));
+    assert!(
+        status_line(&grid, false).contains(&crate::i18n::t("hub.selectedRows").replace("{n}", "3"))
+    );
     assert_eq!(
         grid.copy_tsv(),
         "1\talice\thello\n2\tbob\tALICE again\n3\tcarol\tworld"
@@ -199,6 +208,14 @@ fn native_row_selection_matches_shared_single_multi_range_and_select_all_rules()
 
     grid.select_row_with_modifiers(1, true, false);
     assert_eq!(grid.selected_row_indices(), Some(vec![0, 2]));
+    assert_eq!(grid.copy_tsv(), "1\talice\thello\n3\tcarol\tworld");
+
+    assert!(grid.set_displayed_columns(Some(&[])));
+    assert_eq!(grid.selected_row_indices(), Some(vec![0, 2]));
+    assert!(!grid.has_selection());
+    assert_eq!(grid.copy_tsv(), "", "no columns, no blank lines");
+    assert!(grid.set_displayed_columns(None));
+    assert!(grid.has_selection());
     assert_eq!(grid.copy_tsv(), "1\talice\thello\n3\tcarol\tworld");
 
     grid.toggle_select_all_rows();
@@ -296,7 +313,7 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
         grid.can_next_page(),
         "a small estimate is not a paging bound"
     );
-    assert_eq!(table_page_text(&grid), "Page 1");
+    assert_eq!(table_page_text(&grid), t("hub.page").replace("{n}", "1"));
     assert_eq!(
         table_count_text(&grid),
         format!(
@@ -314,7 +331,7 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
         grid.can_next_page(),
         "a full unknown-total offset page can advance"
     );
-    assert_eq!(table_page_text(&grid), "Page 2");
+    assert_eq!(table_page_text(&grid), t("hub.page").replace("{n}", "2"));
     assert_eq!(table_count_text(&grid), t("pagination.rowsUnknown"));
 
     read.bounded_offset = false;
@@ -342,7 +359,10 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
     read.row_count = Count::Exact(0);
     grid.load_native_table_page(&read);
     assert!(!grid.can_next_page());
-    assert_eq!(table_page_text(&grid), "Page 1 / 0");
+    assert_eq!(
+        table_page_text(&grid),
+        t("hub.pages").replace("{n}", "1").replace("{total}", "0")
+    );
     assert_eq!(table_count_text(&grid), "0 rows");
 
     read.page.total_rows = 12;
@@ -352,7 +372,10 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
         "legacy/query load resets nonexact metadata"
     );
     assert_eq!(grid.row_count(), Count::Exact(12));
-    assert_eq!(table_page_text(&grid), "Page 1 / 6");
+    assert_eq!(
+        table_page_text(&grid),
+        t("hub.pages").replace("{n}", "1").replace("{total}", "6")
+    );
     assert_eq!(table_count_text(&grid), "12 rows");
 }
 

@@ -335,8 +335,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             .build(k)
             .key("filter-sql-preview-close")
             .h(36.0)
-            .px(18.0)
-            .radius(9.0);
+            .px(18.0);
         if let Some(handler) = self.on_close.clone() {
             let pointer = handler.clone();
             close = crate::ui::dialog::focused_enter(
@@ -360,8 +359,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             .key("filter-sql-preview-copy")
             .h(36.0)
             .px(18.0)
-            .gap(8.0)
-            .radius(9.0);
+            .gap(8.0);
         let mut copy = copy;
         if has_preview {
             let composed = self.copy_all_text();

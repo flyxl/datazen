@@ -1,9 +1,6 @@
-use crate::{ExecMap, Panel, PanelType};
+use crate::{pane_id_of_pane_key, ExecMap, Panel, PanelType, DEFAULT_PANE_ID};
 
-use super::{
-    pane_keys::pane_id_of_pane_key, RunningCloseDecision, RunningExecutionRequest, RunningPane,
-    DEFAULT_PANE_ID,
-};
+use super::{RunningCloseDecision, RunningExecutionRequest, RunningPane};
 
 pub fn running_panes_of<K, S>(
     panel: &Panel,
@@ -23,7 +20,7 @@ where
         if let Some(state) = exec.get(&key) {
             if state.running {
                 panes.push(RunningPane {
-                    pane_id: pane_id_of_pane_key(&key),
+                    pane_id: pane_id_of_pane_key(&key).to_owned(),
                     exec: state.clone(),
                     sql: sql_of(&key),
                 });

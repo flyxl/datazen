@@ -126,7 +126,16 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
         if !key.starts_with(PREFIX) {
             continue;
         }
-        let [x, _y, ew, _eh] = e.rect;
+        let [x, _y, ew, _eh] = if key == "ai-code-block-code" {
+            // The selectable SQL line can extend beyond its scroll viewport.
+            if e.rect[2] > w {
+                assert!(e.visible[2] > 0.0 && e.visible[2] < e.rect[2]);
+                assert_eq!(e.text.as_deref(), Some(LONG_SQL));
+            }
+            e.visible
+        } else {
+            e.rect
+        };
         if x < -0.5 || x + ew > w + 0.5 {
             outside.push(format!("{key} {:?}", e.rect));
         }
@@ -158,10 +167,7 @@ fn audit_inline_icon_only_buttons_have_no_text_label_nodes() {
     }
     // Their `title` survives as the a11y label.
     assert_eq!(label_of(&rt, "ai-code-block-run"), t("chat.runCode"));
-    assert_eq!(
-        label_of(&rt, "ai-code-block-new-query"),
-        t("chat.newQuery")
-    );
+    assert_eq!(label_of(&rt, "ai-code-block-new-query"), t("chat.newQuery"));
     assert_eq!(label_of(&rt, "ai-code-block-copy"), t("chat.copyCode"));
     assert_eq!(
         label_of(&rt, "ai-code-block-fullscreen-toggle"),
@@ -214,25 +220,37 @@ fn audit_fullscreen_toggle_shows_text_label_unlike_react() {
 
 // ---- audit: long lines ----
 
+fn assert_sql_scroll(rt: &mut Runtime<Scene>) {
+    let (x, y) = rt.find("ai-code-block-content").unwrap();
+    rt.wheel_xy(x, y, -100.0, 0.0);
+    rt.frame(0.15);
+    let code = maybe(rt, "ai-code-block-code").unwrap();
+    assert!(code.scrolled[0] > 0.0, "{:?} {:?}", code.rect, code.visible);
+    assert_eq!(code.text.as_deref(), Some(LONG_SQL));
+}
+
 #[test]
 fn audit_long_sql_line_does_not_overflow_inline() {
     let scene = Scene::with_props(AiCodeBlockProps::new("sql", LONG_SQL));
-    let rt = mount(scene, (480.0, 320.0));
+    let mut rt = mount(scene, (480.0, 320.0));
     assert_eq!(text_of(&rt, "ai-code-block-code"), LONG_SQL);
     assert_no_horizontal_overflow(&rt, 480.0, 320.0, "long sql inline 480");
+    assert_sql_scroll(&mut rt);
     let scene = Scene::with_props(AiCodeBlockProps::new("sql", LONG_SQL));
-    let rt = mount(scene, (960.0, 640.0));
+    let mut rt = mount(scene, (960.0, 640.0));
     assert_no_horizontal_overflow(&rt, 960.0, 640.0, "long sql inline 960");
+    assert_sql_scroll(&mut rt);
 }
 
 #[test]
 fn audit_long_sql_line_fullscreen_at_960() {
     let mut scene = Scene::with_props(AiCodeBlockProps::new("sql", LONG_SQL));
     scene.state.fullscreen = true;
-    let rt = mount(scene, (960.0, 640.0));
+    let mut rt = mount(scene, (960.0, 640.0));
     assert!(has_key(&rt, "ai-code-block-fullscreen"));
     assert_eq!(text_of(&rt, "ai-code-block-code"), LONG_SQL);
     assert_no_horizontal_overflow(&rt, 960.0, 640.0, "long sql fullscreen 960");
+    assert_sql_scroll(&mut rt);
 }
 
 // ---- audit: SQL detection edges ----
@@ -306,8 +324,7 @@ fn audit_dialect_survives_the_fullscreen_swap() {
 
 #[test]
 fn audit_show_actions_false_fullscreen_still_shows_actions() {
-    let mut scene =
-        Scene::with_props(AiCodeBlockProps::new("sql", "SELECT 1").show_actions(false));
+    let mut scene = Scene::with_props(AiCodeBlockProps::new("sql", "SELECT 1").show_actions(false));
     scene.state.fullscreen = true;
     let rt = mount(scene, (960.0, 640.0));
     assert!(has_key(&rt, "ai-code-block-fullscreen"));

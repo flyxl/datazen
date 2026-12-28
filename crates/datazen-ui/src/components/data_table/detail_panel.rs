@@ -112,8 +112,6 @@ const SEARCH_ICON: f32 = 14.0; // h-3.5 w-3.5
 const CLEAR_ICON: f32 = 12.0; // h-3 w-3
 const FIELD_ICON: f32 = 12.0; // h-3 w-3 (Maximize2)
 const INPUT_H: f32 = 28.0; // h-7
-const INPUT_PAD_L: f32 = 32.0; // pl-8
-const INPUT_PAD_R: f32 = 28.0; // pr-7
 const INPUT_PAD_X: f32 = 8.0; // px-2 (the editor)
 const INPUT_PAD_Y: f32 = 4.0; // py-1 (the editor)
 const FIELD_PAD_X: f32 = 12.0; // px-3
@@ -855,7 +853,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .key(self.search_key("clear"))
                 .shrink()
                 .items_center()
-                .radius(k.radius.sm)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .py(BUTTON_PAD)
                 .focusable(true)
                 .focus_ring(2.0, 2.0, k.c.border_focus)
@@ -945,7 +943,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                         .items_center()
                         .justify_center()
                         .size(FIELD_ICON + 2.0 * BUTTON_PAD, FIELD_ICON + 2.0 * BUTTON_PAD)
-                        .radius(k.radius.sm)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .role("button")
                         .label(t("detail.quickLook"))
                         .help(t("detail.quickLook"))
@@ -1192,7 +1190,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .key(format!("detail-field-{index}-quick-look"))
                 .shrink()
                 .items_center()
-                .radius(k.radius.sm)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .py(BUTTON_PAD)
                 .focusable(true)
                 .focus_ring(2.0, 2.0, k.c.border_focus)
@@ -1219,7 +1217,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .key(format!("detail-field-presentation-{}", column.name))
                 .shrink()
                 .items_center()
-                .radius(k.radius.sm)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .py(BUTTON_PAD)
                 .focusable(true)
                 .focus_ring(2.0, 2.0, k.c.border_focus)

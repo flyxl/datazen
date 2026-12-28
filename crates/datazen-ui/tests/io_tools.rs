@@ -466,6 +466,8 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         runtime.state.value_search_loading.is_some(),
         "the second search runs"
     );
+    // Keep the mock delivery pending until the cancel press has run.
+    runtime.poll = None;
     let (x, y) = runtime.find("value-search-cancel").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -478,6 +480,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         runtime.find("value-search-error").is_some(),
         "the cancel says so"
     );
+    runtime.poll = Some(app_poll);
     runtime.frame(1.0);
     runtime.frame(1.0);
     assert!(
@@ -616,8 +619,26 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
 fn the_favorites_panel_saves_opens_renames_and_deletes() {
     use datazen_ui_api::WorkspaceApi;
 
-    // The demo process refuses honestly: no favorites without the host.
-    let mut runtime = runtime();
+    // Mount the legacy panel directly. Settings now uses the shared section router.
+    fn panel(state: &AppState, cx: &mut rune::Cx<AppState>) -> rune::El {
+        if state.active == Section::Settings {
+            return datazen_ui::test_support::favorites_section(
+                state,
+                rune::tok::theme(true),
+                true,
+            );
+        }
+        view(state, cx)
+    }
+    let mut runtime = Runtime::new(
+        AppState::default(),
+        panel,
+        (1440.0, 900.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     runtime.frame(0.0);
     let (x, y) = runtime.find("rail-settings").unwrap();
     runtime.pointer_down(x, y);

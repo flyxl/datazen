@@ -4,10 +4,9 @@
 //! The native file dialogs exchange binary as base64 because the value has to
 //! cross the IPC boundary as JSON text; the grid's own byte payloads travel as
 //! untagged number arrays. React keeps exactly two helpers here so the padding
-//! rules cannot drift between callers. This module is the Rust twin of those
-//! two helpers:
+//! rules cannot drift between callers. The encoder is shared with Quick Look.
 //!
-//! - [`bytes_to_base64`] is `bytesToBase64`: standard padded RFC 4648 base64,
+//! - [`crate::bytes_to_base64`] is `bytesToBase64`: standard padded RFC 4648 base64,
 //!   the byte-for-byte equivalent of `btoa(String.fromCharCode(...bytes))`.
 //! - [`base64_to_bytes`] is `base64ToBytes`: the byte-for-byte equivalent of
 //!   `atob(data)` followed by a `Uint8Array` copy.
@@ -17,7 +16,7 @@
 //! `atob`/`btoa` follow the WHATWG *forgiving-base64* algorithm, whose exact
 //! leniency (ASCII-whitespace stripping, trailing-`=` handling, no trailing-bit
 //! validation) is not the default of any single `base64` crate configuration.
-//! Hand-writing the ~90 lines here pins those rules without adding a
+//! The decoder pins those rules without adding a
 //! dependency to this crate, and lets every edge case be tested in-file.
 //!
 //! ## Divergence from the JavaScript original
@@ -31,9 +30,6 @@
 
 use std::error::Error;
 use std::fmt;
-
-/// Standard RFC 4648 alphabet, the one `btoa`/`atob` use (not base64url).
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Why a base64 string could not be decoded, mirroring `atob`'s
 /// `InvalidCharacterError` split into its two causes.
@@ -57,41 +53,6 @@ impl fmt::Display for Base64DecodeError {
 }
 
 impl Error for Base64DecodeError {}
-
-/// `btoa(String.fromCharCode(...bytes))` in one pass: standard, padded base64.
-///
-/// Empty input maps to the empty string; padding (`=`) appears only when the
-/// byte count is not a multiple of three.
-pub fn bytes_to_base64(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    let mut i = 0;
-    while i + 3 <= bytes.len() {
-        let (b0, b1, b2) = (bytes[i], bytes[i + 1], bytes[i + 2]);
-        out.push(ALPHABET[(b0 >> 2) as usize] as char);
-        out.push(ALPHABET[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
-        out.push(ALPHABET[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
-        out.push(ALPHABET[(b2 & 0x3F) as usize] as char);
-        i += 3;
-    }
-    match bytes.len() - i {
-        1 => {
-            let b0 = bytes[i];
-            out.push(ALPHABET[(b0 >> 2) as usize] as char);
-            out.push(ALPHABET[((b0 & 0x03) << 4) as usize] as char);
-            out.push('=');
-            out.push('=');
-        }
-        2 => {
-            let (b0, b1) = (bytes[i], bytes[i + 1]);
-            out.push(ALPHABET[(b0 >> 2) as usize] as char);
-            out.push(ALPHABET[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
-            out.push(ALPHABET[((b1 & 0x0F) << 2) as usize] as char);
-            out.push('=');
-        }
-        _ => {}
-    }
-    out
-}
 
 /// The five code points the WHATWG algorithm calls "ASCII whitespace".
 fn is_ascii_whitespace(c: char) -> bool {
@@ -173,6 +134,7 @@ pub fn base64_to_bytes(data: &str) -> Result<Vec<u8>, Base64DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bytes_to_base64;
 
     #[test]
     fn encodes_the_rfc_4648_test_vectors() {

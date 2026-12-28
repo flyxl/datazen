@@ -328,7 +328,7 @@ impl CopyableError {
                 .shrink()
                 .center_y()
                 .gap(4.0)
-                .radius(k.radius.sm)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .px(8.0)
                 .py(2.0)
                 .label(label)

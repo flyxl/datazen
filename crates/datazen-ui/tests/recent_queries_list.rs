@@ -58,8 +58,7 @@ fn view(probe: &Probe, _cx: &mut Cx<Probe>) -> El {
     let on_copied = Rc::new(move |_s: &mut Probe, id: Option<String>, on: bool| {
         calls.borrow_mut().push(format!("copied:{id:?}:{on}"));
     });
-    let mut layer = Vec::new();
-    build(
+    let section = build(
         &probe.vm,
         probe.dark,
         RecentQueriesHostPort {
@@ -68,14 +67,21 @@ fn view(probe: &Probe, _cx: &mut Cx<Probe>) -> El {
             on_copy: Some(on_copy),
             on_copied_change: Some(on_copied),
         },
-        &mut layer,
     );
-    col().w_full().h_full().children(layer)
+    col().w_full().h_full().child(section)
 }
 
 fn runtime(probe: Probe, size: (f32, f32)) -> Runtime<Probe> {
     let dark = probe.dark;
-    Runtime::new(probe, view, size, Env { system_dark: dark, scale: 1.0 })
+    Runtime::new(
+        probe,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    )
 }
 
 fn has_key(rt: &Runtime<Probe>, key: &str) -> bool {
@@ -83,7 +89,10 @@ fn has_key(rt: &Runtime<Probe>, key: &str) -> bool {
 }
 
 fn has_text(rt: &Runtime<Probe>, needle: &str) -> bool {
-    rt.elements().iter().filter_map(|e| e.text.clone()).any(|text| text.contains(needle))
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .any(|text| text.contains(needle))
 }
 
 fn click(rt: &mut Runtime<Probe>, key: &str) {
@@ -129,12 +138,24 @@ fn source_fallback_and_five_row_cap() {
     };
     let known = entry("a", "SELECT 1;", 10_000);
     assert_eq!(vm.source_name(&known), "Local");
-    let unknown = QueryHistoryVm { connection_id: "ghost".to_owned(), ..known.clone() };
-    assert_eq!(vm.source_name(&unknown), "postgres", "falls back to the database");
-    let no_db = QueryHistoryVm { database: String::new(), ..unknown };
+    let unknown = QueryHistoryVm {
+        connection_id: "ghost".to_owned(),
+        ..known.clone()
+    };
+    assert_eq!(
+        vm.source_name(&unknown),
+        "postgres",
+        "falls back to the database"
+    );
+    let no_db = QueryHistoryVm {
+        database: String::new(),
+        ..unknown
+    };
     assert_eq!(vm.source_name(&no_db), "default");
 
-    vm.entries = (0..8).map(|i| entry(&format!("h-{i}"), &format!("SELECT {i};"), 10_000)).collect();
+    vm.entries = (0..8)
+        .map(|i| entry(&format!("h-{i}"), &format!("SELECT {i};"), 10_000))
+        .collect();
     assert_eq!(vm.visible_entries().len(), 5);
     assert_eq!(vm.visible_entries()[0].id, "h-0");
     assert_eq!(vm.visible_entries()[4].id, "h-4");
@@ -179,7 +200,10 @@ fn section_keys_rows_and_actions_are_wired() {
     assert!(has_text(&rt, "SELECT 1;"));
     assert!(has_text(&rt, "Local"));
     assert!(has_text(&rt, "12ms"));
-    assert!(has_text(&rt, &t("connWin.home.queries.minutesAgo").replace("{count}", "2")));
+    assert!(has_text(
+        &rt,
+        &t("connWin.home.queries.minutesAgo").replace("{count}", "2")
+    ));
 
     click(&mut rt, "home-query-copy-hist-1");
     click(&mut rt, "home-query-rerun-hist-1");
@@ -207,7 +231,10 @@ fn keyboard_activation_matches_enter_and_space_only() {
         (Key::Text("x".to_owned()), false),
     ] {
         assert_eq!(
-            row_activates(&KeyEvent { key, mods: rune::Mods::default() }),
+            row_activates(&KeyEvent {
+                key,
+                mods: rune::Mods::default()
+            }),
             expected,
             "row activation matches only Enter/Space"
         );
@@ -225,7 +252,10 @@ fn enter_and_space_activate_the_focused_history_row() {
     click(&mut rt, "connections-recent-row-hist-1");
     assert_eq!(rt.state.calls.borrow().as_slice(), ["select:hist-1"]);
 
-    rt.key(KeyEvent { key: Key::Enter, mods: rune::Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: rune::Mods::default(),
+    });
     rt.frame(0.0);
     assert_eq!(
         rt.state.calls.borrow().as_slice(),
@@ -233,7 +263,10 @@ fn enter_and_space_activate_the_focused_history_row() {
         "React pins Enter activation on the focused row"
     );
 
-    rt.key(KeyEvent { key: Key::Text(" ".to_owned()), mods: rune::Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text(" ".to_owned()),
+        mods: rune::Mods::default(),
+    });
     rt.frame(0.0);
     assert_eq!(
         rt.state.calls.borrow().as_slice(),
@@ -246,8 +279,14 @@ fn enter_and_space_activate_the_focused_history_row() {
 fn empty_and_loading_states_keep_the_pinned_keys() {
     let mut rt = runtime(Probe::default(), (960.0, 640.0));
     rt.frame(0.0);
+    assert!(!has_key(&rt, EMPTY_KEY));
+    rt.update(|s, _| s.vm.show_empty_state = true);
+    rt.frame(0.0);
     assert!(has_key(&rt, EMPTY_KEY));
-    assert!(has_key(&rt, VIEW_ALL_KEY), "view-all is present even when empty");
+    assert!(
+        has_key(&rt, VIEW_ALL_KEY),
+        "view-all is present even when empty"
+    );
     assert!(has_text(&rt, &t("connWin.home.noRecentQueries")));
     assert!(!has_key(&rt, "connections-recent-row-hist-1"));
 
@@ -264,12 +303,17 @@ fn section_fits_both_windows_in_both_themes() {
         for dark in [true, false] {
             let mut probe = Probe::default();
             probe.dark = dark;
-            probe.vm.entries = (0..5).map(|i| entry(&format!("h-{i}"), "SELECT 1;", 10_000)).collect();
+            probe.vm.entries = (0..5)
+                .map(|i| entry(&format!("h-{i}"), "SELECT 1;", 10_000))
+                .collect();
             probe.vm.saved_connections = saved();
             probe.vm.now_ms = 1_700_000_000_000;
             let mut rt = runtime(probe, (width, height));
             rt.frame(0.0);
-            assert!(has_key(&rt, ROOT_KEY), "section mounted at {width}x{height} dark={dark}");
+            assert!(
+                has_key(&rt, ROOT_KEY),
+                "section mounted at {width}x{height} dark={dark}"
+            );
             for element in rt.elements() {
                 let [x, _, w, _] = element.rect;
                 assert!(

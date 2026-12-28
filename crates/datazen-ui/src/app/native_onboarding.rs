@@ -642,7 +642,7 @@ pub fn first_run(
                     let handle = owner.clone();
                     owner.update(move |s, _| {
                         let (adapter, page_host) = adapter();
-                        *s = crate::bootstrap::start_shared_app_state(Some(adapter));
+                        *s = crate::bootstrap::start_main_window(Some(adapter));
                         s.wapp_page_surface_host = page_host;
                         s.set_native_app_handle(handle.clone());
                         #[cfg(target_os = "macos")]

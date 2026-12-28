@@ -8,12 +8,8 @@
 //! records why they live there — not in `@datazen/backend-client`: they are
 //! **host** preferences (the shared transport carries a whitelist of
 //! portable preferences, and these are about how a grid reads a table).
-//! The same file also declares the default constants
-//! (`DEFAULT_ROW_COUNT_MODE`, …), which the aggregate does **not**
-//! re-export — React's `types/index.ts` re-exports the three types only,
-//! so the constants live here beside their types (T255) and stay reachable
-//! through the module path `datazen_ui_api::types::table_settings`, the
-//! twin of React's `'../types/settings'` value import.
+//! The shared types and their defaults are available through
+//! `datazen_ui_api::types` to the table, query result and settings views.
 //!
 //! Pure contracts — no IO, no state — so the module compiles for wasm32
 //! exactly like its `chart_types` sibling.
@@ -78,6 +74,16 @@ pub enum DefaultTableSort {
 }
 
 impl DefaultTableSort {
+    pub const ALL: [Self; 3] = [Self::PrimaryKeyAsc, Self::PrimaryKeyDesc, Self::None];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::PrimaryKeyAsc => "settings.defaultTableSort.primaryKeyAsc",
+            Self::PrimaryKeyDesc => "settings.defaultTableSort.primaryKeyDesc",
+            Self::None => "settings.defaultTableSort.none",
+        }
+    }
+
     /// Only the persisted global choices; the toolbar's inherit is not one.
     pub fn from_wire(value: &str) -> Option<Self> {
         match value {

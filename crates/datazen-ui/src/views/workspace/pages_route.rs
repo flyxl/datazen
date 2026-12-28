@@ -61,7 +61,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
             host.surface(tab, src, active && !native_surface_suppressed, reload_nonce)
         }));
     }
-    let workspace = workspace.build(dark);
+    let workspace = workspace.main_window(dark);
 
     let status = match state.wapps_list_problem {
         Some(WappListError::Unavailable) => Some(t("extensions.page.nativeListUnavailable")),

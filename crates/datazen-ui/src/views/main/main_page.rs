@@ -89,6 +89,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         let mut layer = modal_layer(state, theme, dark);
         crate::native_result_message::mount(state, dark, &mut layer);
         crate::native_app_archive::mount(state, dark, &mut layer);
+        crate::query_editor_tabs::unsaved::mount(state, dark, &mut layer);
         return col()
             .key("datazen-root")
             .w_full()
@@ -136,6 +137,8 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut notices = Vec::new();
     crate::native_result_message::mount(state, dark, &mut notices);
     crate::native_app_archive::mount(state, dark, &mut notices);
+    crate::views::hub::rename_dialog(state, dark, &mut notices);
+    crate::query_editor_tabs::unsaved::mount(state, dark, &mut notices);
     page.children(notices)
         .children(running_execution_close_host(state, dark))
 }

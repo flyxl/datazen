@@ -1,5 +1,6 @@
 mod apply;
 mod matrix;
+#[cfg(test)]
 mod tests;
 mod types;
 
@@ -13,6 +14,5 @@ pub use matrix::{
     cell_types_for_operator, dialect_operators_by_cell_type, operators_by_cell_type, ALL_CELL_TYPES,
 };
 pub use types::{
-    meta, FilterDriverMeta, FilterOperatorGroup, FilterOperatorMeta, FilterValue,
-    FilterValueInputKind,
+    FilterDriverMeta, FilterOperatorGroup, FilterOperatorMeta, FilterValue, FilterValueInputKind,
 };

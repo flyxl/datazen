@@ -17,10 +17,7 @@ fn focus_query_editor(runtime: &mut Runtime<AppState>) {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert!(runtime
-        .elements()
-        .iter()
-        .any(|entry| { entry.key.as_deref() == Some("sql-editor-scroll") && entry.focused }));
+    assert!(query_editor_has_focus(runtime));
 }
 
 #[test]
@@ -903,8 +900,7 @@ fn the_completion_list_is_drawn_in_the_canvas() {
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_query_tab("Query").unwrap();
     runtime.state.sql = sql_editor::SqlEditor::from_doc("");
-    runtime.state.sql.focus();
-    runtime.frame(0.0);
+    focus_query_editor(&mut runtime);
 
     for ch in ["S", "E", "L"] {
         runtime.key(KeyEvent {
@@ -918,7 +914,7 @@ fn the_completion_list_is_drawn_in_the_canvas() {
         "the list is in the canvas"
     );
     assert!(runtime.find("sql-completion-item-0").is_some());
-    assert!(runtime.find("sql-editor-field").is_some());
+    assert!(runtime.find("query-code-editor").is_some());
 
     runtime.key(KeyEvent {
         key: Key::Enter,

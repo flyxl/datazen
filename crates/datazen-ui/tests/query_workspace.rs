@@ -184,8 +184,9 @@ fn tap_query(runtime: &mut Runtime<AppState>, key: &str) {
     let (x, y) = runtime.find(key).unwrap_or_else(|| panic!("visible {key}"));
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
-    runtime.settle_all();
     runtime.frame(0.1);
+    runtime.settle_all();
+    runtime.frame(0.0);
 }
 
 #[test]
@@ -205,7 +206,7 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     let toolbar = query_rect(&rt, "query-toolbar");
     let editor = query_rect(&rt, "query-editor-pane");
     let viewport = query_rect(&rt, "sql-editor-scroll");
-    let gutter_track = query_rect(&rt, "sql-editor-gutter-track");
+    let gutter_track = query_rect(&rt, "gutter");
     let footer = query_rect(&rt, "query-results");
     let main = query_rect(&rt, "query-main");
     assert_eq!(toolbar[3], 36.0);
@@ -260,8 +261,11 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
 
     tap_query(&mut rt, "query-library-history-toggle");
     assert_eq!(
-        rt.state.query_sidebar_panel,
-        types::QuerySidebarPanel::History
+        rt.elements()
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("query-library-history-toggle"))
+            .and_then(|e| e.expanded),
+        Some(true)
     );
     assert!(rt.find("query-history-panel").is_some());
     tap_query(&mut rt, "query-library-history-toggle");
@@ -349,16 +353,13 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
 #[test]
 fn narrow_query_toolbar_can_scroll_to_its_last_action() {
     let mut rt = runtime();
-    rt.set_viewport((900.0, 900.0), 1.0);
+    rt.set_viewport((720.0, 900.0), 1.0);
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_query_tab("Query").unwrap();
     rt.frame(0.1);
-    // The open native library narrows the Query main pane; the scroll
-    // surface still exposes all original controls while disclosure stays pinned.
-    tap_query(&mut rt, "query-library-favorites-toggle");
-
+    // Favorites is the trailing action even without a live transaction.
     let toolbar = query_rect(&rt, "query-toolbar-scroll");
-    let last_before = query_rect(&rt, "sql-tx-rollback");
+    let last_before = query_rect(&rt, "query-library-favorites-toggle");
     let edge = toolbar[0] + toolbar[2];
     assert!(
         last_before[0] + last_before[2] > edge,
@@ -367,14 +368,14 @@ fn narrow_query_toolbar_can_scroll_to_its_last_action() {
     let (x, y) = rt.find("query-toolbar-scroll").unwrap();
     rt.wheel_xy(x, y, -1000.0, 0.0);
     rt.frame(0.2);
-    let last_after = query_rect(&rt, "sql-tx-rollback");
+    let last_after = query_rect(&rt, "query-library-favorites-toggle");
     assert!(
         last_after[0] >= toolbar[0] && last_after[0] + last_after[2] <= edge,
         "last action now accessible in toolbar: {last_after:?} vs {toolbar:?}"
     );
-    tap_query(&mut rt, "sql-tx-rollback");
+    tap_query(&mut rt, "query-library-favorites-toggle");
     assert!(
-        rt.state.query_notice.is_some(),
+        rt.find("query-favorites-panel").is_some(),
         "the scrolled action still hits its own callback"
     );
 }
@@ -470,6 +471,10 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
             );
         }
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(query));
+        if panel == "query-favorites-panel" {
+            tap_query(&mut rt, toggle);
+            assert_closed(&rt);
+        }
     }
     tap_query(&mut rt, "query-snippet-0");
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
@@ -674,6 +679,8 @@ fn right_query_drawers_use_the_original_surface_without_repainting_left_snippets
                     rt.find("history-scope-current").is_some(),
                     "skin keeps actual scope controls"
                 );
+                tap_query(&mut rt, "query-library-close");
+                assert!(rt.find("query-sidebar").is_none());
             }
         }
         tap_query(&mut rt, "query-library-close");
@@ -717,12 +724,41 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     rt.state.sql.focus();
     rt.frame(0.1);
     assert_eq!(rt.state.editor_font_size(), 13);
-    let before_line = query_rect(&rt, "sql-line-0");
-    let before_gutter = query_rect(&rt, "sql-gutter-line-0");
-    let before_number = query_rect(&rt, "sql-gutter-number-0");
-    let before_caret = query_rect(&rt, "sql-caret");
-    assert_eq!(before_line[1], before_gutter[1]);
-    assert_eq!(before_line[3], before_gutter[3]);
+    // Rune CodeEditor paints the glyphs and caret inside its input.
+    let metrics = |rt: &mut Runtime<AppState>| {
+        tap_query(rt, "query-code-editor");
+        rt.update(|state, _| state.sql.set_main_caret(3));
+        rt.frame(0.1);
+        rt.settle_all();
+        let elements = rt.elements();
+        let node = |key: &str| {
+            elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .expect("mounted editor")
+        };
+        let field = datazen_ui::test_support::query_editor_input(rt)
+            .filter(|input| input.focused)
+            .expect("focused SQL input");
+        let gutter = node("gutter-numbers");
+        let caret = field.caret.expect("focused Rune editor caret");
+        let font = field.text_style.as_ref().expect("editor type");
+        let numbers = gutter.text_style.as_ref().expect("gutter type");
+        assert_eq!(font.line_height, numbers.line_height);
+        assert!(
+            (caret[1] - gutter.rect[1]).abs() < 1.0,
+            "caret {caret:?}, gutter {:?}",
+            gutter.rect
+        );
+        (
+            font.size,
+            font.line_height,
+            gutter.rect[2],
+            caret[3],
+            caret[0] - field.rect[0],
+        )
+    };
+    let before = metrics(&mut rt);
 
     // Enter the real route, which invalidates Rune's previous query frame.
     tap_query(&mut rt, "rail-settings");
@@ -788,18 +824,16 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.state.sql.focused());
-    let after_line = query_rect(&rt, "sql-line-0");
-    let after_gutter = query_rect(&rt, "sql-gutter-line-0");
-    assert_eq!(after_line[1], after_gutter[1]);
-    assert_eq!(after_line[3], after_gutter[3]);
-    assert!(after_line[3] > before_line[3]);
-    assert!(after_gutter[2] > before_gutter[2]);
-    assert!(query_rect(&rt, "sql-gutter-number-0")[2] > before_number[2]);
-    let after_caret = query_rect(&rt, "sql-caret");
-    assert!(after_caret[3] > before_caret[3]);
-    // Same caret byte, more distance from the gutter: the SQL glyphs, not just
-    // the line boxes, have increased in size.
-    assert!(after_caret[0] - after_line[0] > before_caret[0] - before_line[0]);
+    let after = metrics(&mut rt);
+    assert!(
+        after.0 > before.0 && after.1 > before.1,
+        "font {before:?} -> {after:?}"
+    );
+    assert!(after.2 > before.2, "wider gutter numbers");
+    assert!(
+        after.3 > before.3 && after.4 > before.4,
+        "caret {before:?} -> {after:?}"
+    );
     assert_eq!(rt.state.sql.doc(), "SELECT '字号';\nSELECT 2;");
     assert_eq!(rt.state.sql.main_head(), 3);
 }

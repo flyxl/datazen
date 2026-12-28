@@ -59,14 +59,6 @@ pub(crate) fn mark_run(state: &mut AppState, generation: u32, script: bool) {
         });
 }
 
-pub(crate) fn owns_script_failure(state: &AppState, generation: u32) -> bool {
-    state.dropped_sql_retry.as_ref().is_some_and(|proof| {
-        proof.script
-            && proof.generation == generation
-            && owner(state).as_ref() == Some(&proof.owner)
-    })
-}
-
 pub(crate) fn can_retry(state: &AppState) -> bool {
     let Some(proof) = &state.dropped_sql_retry else {
         return false;

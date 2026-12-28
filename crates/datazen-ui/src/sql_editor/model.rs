@@ -1,5 +1,5 @@
 use datazen_sql::sql_split::{is_comment_only_or_empty, split_sql_statements};
-use rune::{col, row, text, text_input, El, Ime, Key, KeyEvent, Span, TextEdit, TextStyle, Tx};
+use rune::{Ime, TextEdit};
 
 use super::bracket_pairs::{BracketCloser, BracketClosers};
 use super::function_completion::{self, FunctionApplications};

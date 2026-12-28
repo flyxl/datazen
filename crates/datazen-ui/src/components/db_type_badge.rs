@@ -39,6 +39,7 @@
 
 use rune::{row, text, Color, El, TextStyle};
 
+use crate::icons::driver_icon;
 use crate::ui::badge::BadgeTone;
 use crate::ui::kit::kit;
 
@@ -217,70 +218,4 @@ pub(crate) fn canonical_db_type(database_type: &str) -> String {
         "mssql" => "sqlserver".into(),
         _ => engine,
     }
-}
-
-fn driver_icon(database_type: &str) -> Option<&'static rune::Icon> {
-    macro_rules! driver_icon {
-        ($id:literal, $driver:literal) => {{
-            static ICON: rune::Icon = rune::Icon {
-                name: concat!("db.", $id),
-                view: 24.0,
-                body: include_str!(concat!(
-                    "../../../drivers/",
-                    $driver,
-                    "/ui/icons/",
-                    $id,
-                    ".svg"
-                )),
-            };
-            &ICON
-        }};
-    }
-
-    // Rune uses explicit SVG colors to select its color rasterizer.
-    // Manticore defines its gradient colors in style attributes.
-    static MANTICORE: rune::Icon = rune::Icon {
-        name: "db.manticore",
-        view: 24.0,
-        body: concat!(
-            "<g fill=\"#000000\">",
-            include_str!("../../../drivers/mysql/ui/icons/manticore.svg"),
-            "</g>",
-        ),
-    };
-    static STARROCKS: rune::Icon = rune::Icon {
-        name: "db.starrocks",
-        view: 62.0,
-        body: concat!(
-            "<g transform=\"translate(4 0)\">",
-            include_str!("../../../drivers/mysql/ui/icons/starrocks.svg"),
-            "</g>",
-        ),
-    };
-
-    Some(match database_type {
-        "clickhouse" => driver_icon!("clickhouse", "clickhouse"),
-        "cloudberry" => driver_icon!("cloudberry", "postgres"),
-        "doris" => driver_icon!("doris", "mysql"),
-        "duckdb" => driver_icon!("duckdb", "duckdb"),
-        "elasticsearch" => driver_icon!("elasticsearch", "elasticsearch"),
-        "hbase" => driver_icon!("hbase", "hbase"),
-        "influxdb" => driver_icon!("influxdb", "influxdb"),
-        "mariadb" => driver_icon!("mariadb", "mysql"),
-        "manticore" => &MANTICORE,
-        "mongodb" => driver_icon!("mongodb", "mongodb"),
-        "mysql" => driver_icon!("mysql", "mysql"),
-        "ob_oracle" => driver_icon!("ob_oracle", "mysql"),
-        "postgresql" => driver_icon!("postgresql", "postgres"),
-        "questdb" => driver_icon!("questdb", "postgres"),
-        "redis" => driver_icon!("redis", "redis"),
-        "rqlite" => driver_icon!("rqlite", "rqlite"),
-        "sqlite" => driver_icon!("sqlite", "sqlite"),
-        "sqlserver" => driver_icon!("sqlserver", "sqlserver"),
-        "starrocks" => &STARROCKS,
-        "turso" => driver_icon!("turso", "turso"),
-        "vector" => driver_icon!("vector", "vector"),
-        "victoriametrics" => driver_icon!("victoriametrics", "victoriametrics"),
-        _ => return None,
-    })
 }

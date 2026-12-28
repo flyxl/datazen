@@ -10,7 +10,11 @@ The same Rust view tree is used by:
 - the in-memory demo binary `datazen-rune`;
 - the WebAssembly entrypoint selected by the Web host with the query parameter ui=rune.
 
-The shell has interactive navigation for Connections, SQL Editor, Data Browser, Schema, Workflows and Settings. The native host connects the views to database use cases through the ports in `datazen-ui-api`.
+Home resumes recent and open tabs, reopens closed tables in the current session, and prioritizes pinned and recently used connections. Databases owns the connection tree, table browser, schema views and SQL editor. The SQL library brings together open queries, drafts, SQL files, favorites, snippets and a link to query history on supported hosts. Workflows, Dashboards and Extension apps are separate destinations. Manage extensions and Settings are at the bottom of the navigation rail.
+
+Save opens a new SQL file destination and never overwrites an existing file. Adding a favorite is a separate action. Recent file references stay in memory for the session. Reopening reads the file from disk without executing its contents.
+
+The native host connects the views to database use cases through the ports in `datazen-ui-api`.
 
 ## Pinned Rune source
 

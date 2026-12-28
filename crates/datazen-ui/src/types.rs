@@ -22,6 +22,8 @@ impl TableView {
 pub enum Section {
     #[default]
     Connections,
+    Home,
+    SqlLibrary,
     /// The databases mode with its session, table and query tabs.
     Workspace,
     WorkspacePages,
@@ -33,7 +35,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
+        Self::Home,
+        Self::SqlLibrary,
         Self::Connections,
         Self::Workspace,
         Self::WorkspacePages,
@@ -46,6 +50,8 @@ impl Section {
 
     pub const fn key(self) -> &'static str {
         match self {
+            Self::Home => "home",
+            Self::SqlLibrary => "sql-library",
             Self::Connections => "connections",
             Self::Workspace => "database-workspace",
             Self::WorkspacePages => "workspace",
@@ -62,6 +68,8 @@ impl Section {
             // Align rail/main navigation labels with the React sidebar
             // (packages/frontend/src/windows/connection/WorkspaceModeSidebar.tsx).
             // Tools has no React sidebar entry, so it keeps its literal.
+            Self::Home => t("hub.home"),
+            Self::SqlLibrary => t("hub.library"),
             Self::Connections | Self::Workspace => t("nav.databases"),
             Self::WorkspacePages => t("nav.workspacePages"),
             Self::Settings => t("nav.settings"),

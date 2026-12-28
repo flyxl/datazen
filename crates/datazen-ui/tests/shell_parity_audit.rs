@@ -258,9 +258,9 @@ fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
 // Hover the button padding (outside the SVG): the entire hit target must tint it.
 #[test]
 fn settings_back_glyph_tracks_the_button_hover_in_both_themes() {
-    for (dark, normal, hovered, radius) in [
-        (false, "#58708dff", "#26364dff", 9.0),
-        (true, "#8b94a7ff", "#e6eaf2ff", 10.0),
+    for (dark, normal, hovered) in [
+        (false, "#58708dff", "#26364dff"),
+        (true, "#8b94a7ff", "#e6eaf2ff"),
     ] {
         let mut rt = Runtime::new(
             AppState::default(),
@@ -281,7 +281,7 @@ fn settings_back_glyph_tracks_the_button_hover_in_both_themes() {
         };
         let back = node(&rt, "settings-back");
         assert!(back.focusable);
-        assert_eq!(back.radius, radius);
+        assert_eq!(back.radius, 9.0, "settings back button, dark={dark}");
         let initial = node(&rt, "settings-back-icon");
         assert_eq!(initial.rect, [18.0, 12.0, 16.0, 16.0]);
         assert_eq!(initial.text_color.unwrap().hex(), normal);

@@ -102,7 +102,6 @@ pub enum ObjectFilterAction {
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectFilterAction)>;
-type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 type DismissFn<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 fn press<S: 'static>(f: &Option<ActionFn<S>>, a: ObjectFilterAction) -> impl Fn(&mut S) {
@@ -139,8 +138,7 @@ fn footer_button<S: 'static>(
         .key(key)
         .h(36.0)
         .min_w(if save { 66.0 } else { 82.0 })
-        .px(16.0)
-        .radius(8.0);
+        .px(16.0);
     if disabled || on_action.is_none() {
         return button;
     }

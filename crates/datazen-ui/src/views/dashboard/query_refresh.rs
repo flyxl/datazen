@@ -137,7 +137,7 @@ pub(super) fn button(
         .help(label)
         .size(24.0, 24.0)
         .center()
-        .radius(k.radius.md)
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus);
     if matches!(

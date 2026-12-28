@@ -1,4 +1,6 @@
 //! Rune ports of `packages/frontend/src/windows/data-sync/**`.
+//! The native window is rendered by the shared migration wizard in
+//! `views/native_transfer/wizard.rs`.
 //!
 //! | React source | Rune module | task |
 //! |---|---|---|
@@ -9,7 +11,6 @@
 //! | `RecordsetEditor.tsx` | `recordset_editor` (SyncRecordsetEditor) | T360 |
 //! | `useDataSyncFeedback.ts` | `use_data_sync_feedback` | T459 |
 //! | `DataSyncWindow.tsx` — state model (the composition seams) | `data_sync_window_state` | T268-S1 |
-//! | `DataSyncWindow.tsx` — rendering | `data_sync_window` | T268-S2 |
 
 pub mod client_sql_preview;
 pub mod compare_summary;
@@ -21,7 +22,6 @@ pub mod data_sync_objects_step;
 pub mod data_sync_options_step;
 pub mod data_sync_preview_step;
 pub mod data_sync_result_step;
-pub mod data_sync_window;
 pub mod data_sync_window_state;
 pub mod data_sync_wizard_nav;
 pub mod mapping_panel;
@@ -71,14 +71,10 @@ pub use sql_preview::{SqlPreview, SqlPreviewVm};
 #[allow(unused_imports)] // the Data Sync options step (T203) is the production consumer
 pub use options_bar::OptionsBar;
 
-#[allow(unused_imports)] // the app's window wiring is the production consumer
-pub use data_sync_window::DataSyncWindow;
-#[allow(unused_imports)] // the Data Sync window rendering (T268-S2) is the production consumer
 pub use data_sync_window_state::{
     DataSyncComparisonSeam, DataSyncDialogEpochs, DataSyncEndpointsSeam, DataSyncExecutionSeam,
     DataSyncExplainSeam, DataSyncNavigationSeam, DataSyncOptionsSeam, DataSyncProfilesSeam,
-    DataSyncRowSelectionSeam, DataSyncRunStateSeam, DataSyncSelectionSeam, DataSyncWindowEdits,
-    DataSyncWindowVm,
+    DataSyncRowSelectionSeam, DataSyncRunStateSeam, DataSyncSelectionSeam, DataSyncWindowVm,
 };
 #[allow(unused_imports)] // the Data Sync window track (T268) is the production consumer
 pub use use_data_sync_feedback::DataSyncFeedback;

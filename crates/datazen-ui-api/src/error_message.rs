@@ -5,10 +5,12 @@ pub enum ErrorLike<'a> {
     Value(&'a dyn fmt::Display),
 }
 
-pub fn to_error_message(err: &ErrorLike<'_>) -> String {
-    match err {
-        ErrorLike::Error { message } => (*message).to_owned(),
-        ErrorLike::Value(value) => value.to_string(),
+impl fmt::Display for ErrorLike<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Error { message } => formatter.write_str(message),
+            Self::Value(value) => fmt::Display::fmt(*value, formatter),
+        }
     }
 }
 
@@ -19,22 +21,25 @@ mod tests {
     #[test]
     fn error_values_use_their_message_verbatim() {
         assert_eq!(
-            to_error_message(&ErrorLike::Error {
+            ErrorLike::Error {
                 message: "connection failed"
-            }),
+            }
+            .to_string(),
             "connection failed"
         );
-        assert_eq!(to_error_message(&ErrorLike::Error { message: "" }), "");
+        assert_eq!(ErrorLike::Error { message: "" }.to_string(), "");
         assert_eq!(
-            to_error_message(&ErrorLike::Error {
+            ErrorLike::Error {
                 message: "  spaced  "
-            }),
+            }
+            .to_string(),
             "  spaced  "
         );
         assert_eq!(
-            to_error_message(&ErrorLike::Error {
+            ErrorLike::Error {
                 message: "line one\nline two"
-            }),
+            }
+            .to_string(),
             "line one\nline two"
         );
     }
@@ -45,9 +50,9 @@ mod tests {
         let flag = false;
         let text = "plain";
         let symbol = 'x';
-        assert_eq!(to_error_message(&ErrorLike::Value(&number)), "42");
-        assert_eq!(to_error_message(&ErrorLike::Value(&flag)), "false");
-        assert_eq!(to_error_message(&ErrorLike::Value(&text)), "plain");
-        assert_eq!(to_error_message(&ErrorLike::Value(&symbol)), "x");
+        assert_eq!(ErrorLike::Value(&number).to_string(), "42");
+        assert_eq!(ErrorLike::Value(&flag).to_string(), "false");
+        assert_eq!(ErrorLike::Value(&text).to_string(), "plain");
+        assert_eq!(ErrorLike::Value(&symbol).to_string(), "x");
     }
 }

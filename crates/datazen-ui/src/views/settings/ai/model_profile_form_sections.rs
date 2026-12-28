@@ -573,7 +573,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .py(10.0)
             .gap(4.0)
             .items_center()
-            .radius(k.radius.lg)
+            .radius(crate::ui::BUTTON_RADIUS)
             .border(1.0, if active { border } else { k.c.border_base })
             .fill(if active {
                 k.alpha(border, 0.10)

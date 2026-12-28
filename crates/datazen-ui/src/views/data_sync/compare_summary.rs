@@ -186,8 +186,7 @@ impl<S: 'static> CompareSummary<S> {
                         .build(&k)
                         .key("data-sync-copy-report")
                         .h(28.0)
-                        .px(9.0)
-                        .radius(9.0),
+                        .px(9.0),
                 );
             } else if let Some(callback) = self.on_copy_report.clone() {
                 let label = if self.copied {
@@ -208,8 +207,7 @@ impl<S: 'static> CompareSummary<S> {
                         .build(&k)
                         .key("data-sync-copy-report")
                         .h(28.0)
-                        .px(9.0)
-                        .radius(9.0),
+                        .px(9.0),
                 );
             }
             if let Some(callback) = self.on_explain_diff.clone() {
@@ -227,8 +225,7 @@ impl<S: 'static> CompareSummary<S> {
                         .on_press(move |s: &mut S| callback(s))
                         .build(&k)
                         .key("data-sync-explain-diff")
-                        .h(28.0)
-                        .radius(9.0),
+                        .h(28.0),
                 );
             }
             strip = strip.child(actions);

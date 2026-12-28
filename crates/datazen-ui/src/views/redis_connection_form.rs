@@ -17,7 +17,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .h(28.0)
             .px(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .fill(theme.control_off)
             .label(&title)
             .role("button")

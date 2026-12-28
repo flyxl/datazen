@@ -248,11 +248,15 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
         };
         let primary = palette.map(|p| ButtonPaint {
             background: p.accent,
+            hover: p.accent_hover,
+            hover_border: p.accent_hover,
             foreground: p.on_accent,
             border: p.accent,
         });
         let secondary = palette.map(|p| ButtonPaint {
             background: p.surface_alt,
+            hover: p.surface_raised,
+            hover_border: p.edge_hi,
             foreground: p.fg,
             border: p.edge,
         });
@@ -463,6 +467,8 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
 #[derive(Clone, Copy)]
 struct ButtonPaint {
     background: rune::Color,
+    hover: rune::Color,
+    hover_border: rune::Color,
     foreground: rune::Color,
     border: rune::Color,
 }
@@ -492,7 +498,7 @@ fn button<S: 'static>(
         })
         .gap(6.0)
         .center_y()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(if active {
             theme.control_off
         } else {
@@ -504,10 +510,12 @@ fn button<S: 'static>(
                 .a11y_hidden(),
         );
     if let Some(paint) = paint {
-        el = el
-            .radius(8.0)
-            .fill(paint.background)
-            .border(1.0, paint.border);
+        el = el.fill(paint.background).border(1.0, paint.border);
+        if !active {
+            el = el.hover(paint.hover).hover_border(paint.hover_border);
+        }
+    } else if !active {
+        el = el.hover(theme.hover);
     }
     if !compact {
         el = el.child(

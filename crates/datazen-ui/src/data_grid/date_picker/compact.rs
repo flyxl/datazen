@@ -156,7 +156,7 @@ fn compact_nav_button(
         .label(label)
         .size(24.0, 20.0)
         .center()
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .child(icon(glyph, 14.0).color(color));
     if enabled {
         button = k

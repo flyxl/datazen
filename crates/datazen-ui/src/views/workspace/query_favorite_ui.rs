@@ -22,7 +22,7 @@ const TRIGGER: &str = "query-library-favorites-toggle";
 const MENU: &str = "query-favorites-row-menu";
 
 #[derive(Clone)]
-pub(super) enum FavoriteRow {
+pub(crate) enum FavoriteRow {
     Legacy(FavoriteSpec),
     Scoped {
         generation: u64,
@@ -33,15 +33,21 @@ pub(super) enum FavoriteRow {
 }
 
 struct Lease {
-    editor: QueryEditorViewport,
+    editor: Option<QueryEditorViewport>,
     owner: ToolbarFavoritesOwner,
 }
 
 impl Lease {
     fn live(state: &AppState) -> Option<Self> {
-        let editor = state
-            .query_editor_viewport()
-            .filter(|v| v.owns_current_query(state))?;
+        let editor = if state.active == crate::types::Section::SqlLibrary {
+            None
+        } else {
+            Some(
+                state
+                    .query_editor_viewport()
+                    .filter(|v| v.owns_current_query(state))?,
+            )
+        };
         let owner = state
             .desktop
             .native_toolbar_favorites_owner()
@@ -49,6 +55,13 @@ impl Lease {
                 state.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
             })?;
         Some(Self { editor, owner })
+    }
+
+    fn current(&self, state: &AppState) -> bool {
+        match &self.editor {
+            None => state.active == crate::types::Section::SqlLibrary,
+            Some(editor) => editor.owns_current_query(state),
+        }
     }
 }
 
@@ -61,7 +74,7 @@ pub(crate) struct ScopedRead {
     result: Option<Result<ToolbarFavoritesSnapshot, ToolbarFavoritesError>>,
 }
 
-pub(super) enum Rows {
+pub(crate) enum Rows {
     Legacy(Vec<FavoriteSpec>),
     Pending,
     Unavailable,
@@ -86,21 +99,22 @@ pub(super) fn scoped(state: &AppState) -> bool {
 }
 
 fn showing(state: &AppState) -> bool {
-    state.active == crate::types::Section::Workspace
-        && state.query_sidebar_shows(QuerySidebarPanel::Favorites)
+    state.active == crate::types::Section::SqlLibrary
+        || (state.active == crate::types::Section::Workspace
+            && state.query_sidebar_shows(QuerySidebarPanel::Favorites))
 }
 
 fn snapshot(state: &AppState) -> Option<&ToolbarFavoritesSnapshot> {
     let read = &state.toolbar_favorites_read;
     let lease = read.lease.as_ref()?;
     let live = Lease::live(state)?;
-    if !showing(state) || !lease.editor.owns_current_query(state) || lease.owner != live.owner {
+    if !showing(state) || !lease.current(state) || lease.owner != live.owner {
         return None;
     }
     read.result.as_ref()?.as_ref().ok()
 }
 
-pub(super) fn rows(state: &AppState) -> Rows {
+pub(crate) fn rows(state: &AppState) -> Rows {
     if !scoped(state) {
         return Rows::Legacy(state.host_favorites());
     }
@@ -169,9 +183,7 @@ pub(crate) fn deliver(
             .lease
             .as_ref()
             .zip(live.as_ref())
-            .is_some_and(|(saved, now)| {
-                saved.editor.owns_current_query(state) && saved.owner == now.owner
-            });
+            .is_some_and(|(saved, now)| saved.current(state) && saved.owner == now.owner);
     if !valid {
         retire_dock(state);
         return;
@@ -186,7 +198,7 @@ pub(crate) fn deliver(
 }
 
 impl FavoriteRow {
-    fn saved(&self, state: &AppState) -> Option<FavoriteSpec> {
+    pub(crate) fn saved(&self, state: &AppState) -> Option<FavoriteSpec> {
         match self {
             Self::Legacy(shown) if !scoped(state) => state
                 .host_favorites()
@@ -313,9 +325,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         None
     };
     let changed = match (read.lease.as_ref(), live.as_ref()) {
-        (Some(saved), Some(now)) => {
-            !saved.editor.owns_current_query(state) || saved.owner != now.owner
-        }
+        (Some(saved), Some(now)) => !saved.current(state) || saved.owner != now.owner,
         (None, None) => false,
         _ => true,
     };
@@ -384,6 +394,7 @@ fn apply_to_editor(state: &mut AppState, tx: &mut Tx, sql: &str) {
         state.sql.replace_range(0, end, sql);
         state.sql.set_main_caret(sql.len());
     }
+    state.remember_saved_query(sql);
     state.result_focused = false;
     state.sql.focus();
     tx.focus("sql-editor-scroll", tx.by_keys());
@@ -473,7 +484,19 @@ mod tests {
         dismiss(&mut state, &first);
         assert!(state.query_favorite_menu.matches(&second));
         assert!(state.query_favorite_menu.restore.is_none());
+        assert!(active(&state));
         state.close_query_sidebar();
+        assert!(!active(&state));
+        assert!(state.query_favorite_menu.current.is_none());
+        assert!(state.query_favorite_menu.restore.is_none());
+        assert!(!poll(&mut state, &mut Tx::default()));
+
+        // Leaving the workspace without closing the dock still needs the
+        // polling fallback to retire a menu from the previous route.
+        state.select_query_sidebar(QuerySidebarPanel::Favorites);
+        state.query_favorite_menu.current = Some(second.clone());
+        assert!(active(&state));
+        state.active = crate::types::Section::Settings;
         assert!(!active(&state));
         assert!(poll(&mut state, &mut Tx::default()));
         assert!(!state.query_favorite_menu.matches(&second));
@@ -598,9 +621,27 @@ mod tests {
         let third = jobs.borrow()[2];
         state.close_query_library_dock(Favorites);
         state.open_query_library_dock(Favorites);
-        deliver(&mut state, third, Ok(response));
+        deliver(&mut state, third, Ok(response.clone()));
         assert!(matches!(rows(&state), Rows::Pending));
         assert!(row.saved(&state).is_none());
         assert!(state.query_library_dock_is_open(History));
+
+        // The standalone library owns a fresh read, independent of the editor dock.
+        state.select(crate::types::Section::SqlLibrary);
+        let library_generation = *jobs.borrow().last().unwrap();
+        assert_ne!(third, library_generation);
+        deliver(&mut state, third, Ok(response.clone()));
+        assert!(matches!(rows(&state), Rows::Pending));
+        deliver(&mut state, library_generation, Ok(response));
+        let library_row = FavoriteRow::Scoped {
+            generation: library_generation,
+            root: [7; 32],
+            artifact: [8; 32],
+            version: [9; 32],
+        };
+        assert_eq!(library_row.saved(&state).unwrap().title, "Saved");
+        assert!(row.saved(&state).is_none());
+        *holder.borrow_mut() = None;
+        assert!(library_row.saved(&state).is_none());
     }
 }

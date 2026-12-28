@@ -29,13 +29,8 @@
 //! `text-fg` → `text_base`, `text-fg-secondary`/`text-fg-muted` → the
 //! kit's one `text_muted` token (the established area mapping); the
 //! `group` + `opacity-0 group-hover:opacity-100` close reveal is Rune's
-//! `hover_group` + `group_opacity(0.0, 1.0)` on the entry (React's plain
-//! `group-hover:` maps to plain `hover_group` — no `:focus-visible` arm);
-//! `hover:bg-surface-raised hover:text-fg` reduces to the standard
-//! `El::hover` overlay at `surface_raised` (the ink swap has no
-//! counterpart); `transition-colors` and the underline's
-//! `transition-opacity duration-300` have no counterpart (the overlay and
-//! the fill cross-fade on their own); `title={`${tab.title} ·
+//! hover group and opacity reveal. Group colors follow the pointer, while
+//! the fill cross-fades with the Kit motion settings; `title={`${tab.title} ·
 //! v${tab.version}`}` is the entry's help text; the active underline
 //! (`absolute inset-x-0 bottom-0 h-0.5`) is an always-present 2pt
 //! in-flow row under the entry's content (Rune has no absolute
@@ -196,6 +191,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
                     } else {
                         k.c.text_muted
                     })
+                    .group_color(k.c.text_base)
                     .max_w(160.0)
                     .truncate(),
             );
@@ -213,11 +209,10 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
             .key(format!("{entry_key}-close"))
             .shrink()
             .padding(2.0) // p-0.5
-            .radius(4.0) // rounded
+            .radius(crate::ui::BUTTON_RADIUS)
             // React: `opacity-0 group-hover:opacity-100` — the group reveal.
             .group_opacity(0.0, 1.0)
-            // React: `hover:bg-surface-raised` — the standard hover overlay;
-            // `hover:text-fg` has no counterpart.
+            .hover_group_pointer()
             .hover(k.c.surface_raised)
             .label(format!("{} {}", t("common.close"), tab.title))
             // React: `<button type="button">`.
@@ -226,6 +221,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
             .child(
                 icon(&ICON_X, 12.0) // h-3 w-3
                     .key(format!("{entry_key}-close-x"))
+                    .group_color(k.c.text_base)
                     .color(k.c.text_muted),
             );
         if let Some(slot) = &self.on_close {
@@ -276,9 +272,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
             // React: `bg-surface text-fg`.
             entry = entry.fill(k.c.bg_base);
         } else {
-            // React: `hover:bg-surface-raised` — the standard hover overlay
-            // (`transition-colors` and `hover:text-fg` have no counterpart).
-            entry = entry.hover(k.c.surface_raised);
+            entry = k.apply_hover_motion(entry.hover(k.c.surface_raised));
         }
         entry
     }

@@ -15,9 +15,15 @@ include!(concat!(env!("OUT_DIR"), "/i18n_builtin.rs"));
 
 /// The migrated files, addressed by the same relative path the sweep uses.
 const VIEWS: &[(&str, &str)] = &[
-    ("../views/connections.rs", include_str!("../src/views/connections.rs")),
+    (
+        "../views/connections.rs",
+        include_str!("../src/views/connections.rs"),
+    ),
     ("../views/modals.rs", include_str!("../src/views/modals.rs")),
-    ("../views/workspace.rs", include_str!("../src/views/workspace.rs")),
+    (
+        "../views/workspace.rs",
+        include_str!("../src/views/workspace.rs"),
+    ),
     (
         "../views/home/mcp_promo_bar.rs",
         include_str!("../src/views/home/mcp_promo_bar.rs"),
@@ -35,11 +41,26 @@ const VIEWS: &[(&str, &str)] = &[
         include_str!("../src/views/navigation.rs"),
     ),
     ("../views/chrome.rs", include_str!("../src/views/chrome.rs")),
-    ("../views/structure.rs", include_str!("../src/views/structure.rs")),
-    ("../views/settings.rs", include_str!("../src/views/settings.rs")),
-    ("../views/tools_ops.rs", include_str!("../src/views/tools_ops.rs")),
-    ("../views/tools_sync.rs", include_str!("../src/views/tools_sync.rs")),
-    ("../data_grid/view.rs", include_str!("../src/data_grid/view.rs")),
+    (
+        "../views/structure.rs",
+        include_str!("../src/views/structure.rs"),
+    ),
+    (
+        "../views/settings.rs",
+        include_str!("../src/views/settings.rs"),
+    ),
+    (
+        "../views/tools_ops.rs",
+        include_str!("../src/views/tools_ops.rs"),
+    ),
+    (
+        "../views/tools_sync.rs",
+        include_str!("../src/views/tools_sync.rs"),
+    ),
+    (
+        "../data_grid/view.rs",
+        include_str!("../src/data_grid/view.rs"),
+    ),
     (
         "../sql_editor/view.rs",
         include_str!("../src/sql_editor/view.rs"),
@@ -123,7 +144,10 @@ fn no_display_literal_bypasses_the_translation_table() {
                     continue;
                 }
                 let call = call_name(line, quote);
-                if matches!(call, Some("t" | "key" | "role" | "path" | "scroll" | "icon")) {
+                if matches!(
+                    call,
+                    Some("t" | "key" | "role" | "path" | "scroll" | "icon")
+                ) {
                     continue;
                 }
                 if allowed(file, &literal) {
@@ -152,29 +176,25 @@ fn no_display_literal_bypasses_the_translation_table() {
 /// key, so a partial revert of a key that is used at several places survives.
 /// Counting the sites closes that hole; `objectSearch.ddl` was missing from the
 /// batch's list altogether.
+#[path = "common/translation_sites.rs"]
+mod translation_sites;
+
 const PINNED: &[(&str, &str, usize)] = &[
     ("../data_grid/view.rs", "common.loading", 1),
     ("../data_grid/view.rs", "query.gridReadOnly.tooltip", 1),
     ("../data_grid/view.rs", "tableData.commit", 1),
     ("../data_grid/view.rs", "tableData.rollback", 1),
-    ("../sql_editor/view.rs", "resultFind.replaceNext", 1),
     ("../views/chrome.rs", "conn.connected", 1),
-    ("../views/home/mcp_promo_bar.rs", "connWin.home.aiIntegration.copy", 1),
-    ("../views/home/shortcut_footer.rs", "keymap.action.formatSql", 1),
-    ("../views/connections_home.rs", "common.importConnections", 2),
-    ("../views/connections_home.rs", "conn.connected", 1),
-    ("../views/connections_home.rs", "conn.connecting", 2),
-    ("../views/connections_home.rs", "connWin.home.connections.connect", 1),
-    ("../views/connections_home.rs", "connWin.home.connections.filter", 1),
-    ("../views/connections_home.rs", "connWin.home.connections.open", 1),
-    ("../views/connections_home.rs", "connWin.home.connections.showAll", 1),
-    ("../views/connections_home.rs", "connWin.home.connections.showLess", 1),
-    ("../views/connections_home.rs", "connWin.home.selectConnectionTitle", 1),
-    ("../views/connections_home.rs", "connWin.home.status.offline", 1),
-    ("../views/navigation.rs", "main.ctx.disconnect", 1),
-    ("../views/navigation.rs", "query.objectTree.noObjects", 1),
-    ("../views/navigation.rs", "query.objectTree.schema", 1),
-    ("../views/navigation.rs", "select.noMatches", 3),
+    (
+        "../views/home/mcp_promo_bar.rs",
+        "connWin.home.aiIntegration.copy",
+        1,
+    ),
+    (
+        "../views/home/shortcut_footer.rs",
+        "keymap.action.formatSql",
+        1,
+    ),
     ("../views/settings.rs", "common.back", 1),
     ("../views/settings.rs", "common.stop", 1),
     ("../views/settings.rs", "export.export", 2),
@@ -183,7 +203,6 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/settings.rs", "onboarding.common.finish", 1),
     ("../views/settings.rs", "sync.next", 1),
     ("../views/structure.rs", "common.close", 1),
-    ("../views/structure.rs", "filter.apply", 1),
     ("../views/structure.rs", "indexes.colName", 1),
     ("../views/structure.rs", "indexes.colUnique", 1),
     ("../views/structure.rs", "indexes.columns", 2),
@@ -192,34 +211,21 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/structure.rs", "structView.type", 1),
     ("../views/tools_ops.rs", "common.cancel", 2),
     ("../views/tools_ops.rs", "common.confirm", 1),
-    ("../views/tools_ops.rs", "common.search", 1),
     ("../views/tools_ops.rs", "valueSearch.status.running", 1),
     ("../views/tools_sync.rs", "common.preview", 1),
     ("../views/tools_sync.rs", "filter.clear", 1),
     ("../views/tools_sync.rs", "sync.compare", 1),
     ("../views/tools_sync.rs", "sync.next", 2),
-    ("../views/workspace.rs", "chart.viewChart", 1),
-    ("../views/workspace.rs", "chart.viewTable", 1),
-    ("../views/workspace.rs", "common.cancel", 1),
     ("../views/workspace.rs", "connWin.data", 1),
     ("../views/workspace.rs", "connWin.indexes", 1),
-    ("../views/workspace.rs", "main.ready", 1),
     ("../views/workspace.rs", "objectSearch.ddl", 1),
-    ("../views/workspace.rs", "query.beginTx", 1),
-    ("../views/workspace.rs", "query.commitTx", 1),
-    ("../views/workspace.rs", "explain.title", 1),
-    ("../views/workspace.rs", "query.format", 1),
     ("../views/workspace.rs", "query.noFavorites", 1),
-    ("../views/workspace.rs", "query.rollbackTx", 1),
-    ("../views/workspace.rs", "query.run", 1),
-    ("../views/workspace.rs", "query.running", 2),
-    ("../views/workspace.rs", "resultFind.openLabel", 1),
-    ("../views/workspace.rs", "select.noMatches", 1),
 ];
 
 #[test]
 fn every_batch_three_call_site_keeps_its_translation() {
     let mut failures = Vec::new();
+    translation_sites::check();
     for (file, key, count) in PINNED {
         // Count only real calls: skip `//` comment lines, otherwise a comment that
         // happens to spell a translation call for the same key can mask a revert.
@@ -244,14 +250,17 @@ fn every_batch_three_call_site_keeps_its_translation() {
 #[test]
 fn the_explain_button_uses_the_query_toolbar_key() {
     assert!(
-        source("../views/workspace.rs").contains("t(\"explain.title\")"),
+        include_str!("../src/views/workspace/query_toolbar.rs").contains("t(\"explain.title\")"),
         "views/workspace.rs still asks for the error-panel key"
     );
 }
 
 #[test]
 fn the_home_counts_and_empty_states_use_the_home_keys() {
-    let home = source("../views/connections_home.rs");
+    let home = concat!(
+        include_str!("../src/views/home/connection_card_list.rs"),
+        include_str!("../src/views/home/home_hero.rs")
+    );
     for key in [
         "connWin.home.connections.showing",
         "connWin.home.connections.noMatch",
@@ -275,8 +284,8 @@ fn the_status_bar_speaks_one_language() {
 #[test]
 fn the_columns_tab_uses_the_connection_key() {
     assert!(
-        source("../views/workspace.rs").contains("t(\"connWin.fields\")"),
-        "views/workspace.rs Columns tab is not wired"
+        include_str!("../src/views/content_status_bar.rs").contains("t(\"connWin.fields\")"),
+        "status column count is not translated"
     );
 }
 

@@ -26,7 +26,7 @@
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, Key, KeyEvent, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::icons::ICON_FILTER;
@@ -100,18 +100,6 @@ pub enum TableFilterAction {
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, TableFilterAction) + 'static>;
-
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: TableFilterAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
 
 /// Build the toolbar. `quick_filter` is a host-bound `TextEdit`; the named-view,
 /// NL-filter, leading and trailing nodes are optional keyed slots supplied by
@@ -269,7 +257,7 @@ pub(crate) fn manual_toggle<S: 'static>(
         .w(28.0)
         .h(28.0)
         .center()
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .expanded(vm.filter_panel_open)
         .focusable(!vm.loading)
         .focus_highlight(k.c.hover)

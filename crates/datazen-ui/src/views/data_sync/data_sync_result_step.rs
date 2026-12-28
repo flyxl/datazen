@@ -230,8 +230,7 @@ impl<S: 'static> DataSyncResultStep<S> {
                     .on_press_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx))
                     .build(&k)
                     .key("data-sync-re-compare")
-                    .h(28.0)
-                    .radius(9.0),
+                    .h(28.0),
             );
         } else if let Some(callback) = self.on_re_compare.clone() {
             let label = t("sync.reCompare");
@@ -247,8 +246,7 @@ impl<S: 'static> DataSyncResultStep<S> {
                     .on_press(move |s: &mut S| callback(s))
                     .build(&k)
                     .key("data-sync-re-compare")
-                    .h(28.0)
-                    .radius(9.0),
+                    .h(28.0),
             );
         }
 

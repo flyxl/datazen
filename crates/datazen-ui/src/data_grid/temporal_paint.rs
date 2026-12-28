@@ -828,6 +828,9 @@ mod tests {
     }
 
     impl DesktopAdapter for BridgePort {
+        fn supports_native_table_transactions(&self) -> bool {
+            true
+        }
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }

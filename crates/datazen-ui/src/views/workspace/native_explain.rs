@@ -380,6 +380,7 @@ mod tests {
         rt.update(|_, tx| tx.focus("query-explain-close", true));
         rt.frame(0.0);
         assert!(element(&rt, "query-explain-close").focused);
+        let details = rt.state.query_detail_open;
         rt.key(KeyEvent {
             key: Key::Text(" ".into()),
             mods: Mods::default(),
@@ -387,6 +388,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         assert!(rt.find("query-explain-panel").is_none());
+        assert_eq!(rt.state.query_detail_open, details);
         assert!(element(&rt, "sql-explain").focused);
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(first));
         assert_eq!(rt.state.selected_query_result, Some(result));

@@ -19,7 +19,7 @@ pub(super) fn button(
         .px(10.0)
         .gap(6.0)
         .center_y()
-        .radius(14.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .border(1.0, kit.c.border_base)
         .fill(kit.c.surface_weak)
         .hover(kit.c.surface_raised)

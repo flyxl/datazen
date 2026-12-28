@@ -41,21 +41,10 @@ pub fn normalize_driver_id(raw: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// The driver-meta slice the pairing functions read. The Rust crate has no
-// driver registry (`backup_db_meta.rs` set the precedent: a static match
-// table mirroring the `DB_REGISTRY` slice a window reads). Fields here:
-// `label`, `supportsSQL`, `category`, `sqlDialect`, `syncFamily` — exactly
-// the five `syncCategory` / `normalizeSyncFamily` / the window's dialect
-// filter read. Git drivers (kiwi, superset) are absent from a basic build
-// and are handled by the fallback logic, exactly as React's
-/// `categoryFromMeta(undefined, id)` does.
-// ---------------------------------------------------------------------------
-
+// Pairing only reads category, SQL dialect and sync family.
 /// The `DB_REGISTRY[…]?` slice the pairing path reads.
 #[derive(Clone, Copy, Debug)]
 struct DbSyncMeta {
-    label: &'static str,
-    supports_sql: bool,
     category: Option<SyncCategory>,
     sql_dialect: Option<&'static str>,
     sync_family: Option<&'static str>,
@@ -92,8 +81,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "postgresql",
         DbSyncMeta {
-            label: "PostgreSQL",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("postgresql"),
             sync_family: None,
@@ -102,8 +89,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "questdb",
         DbSyncMeta {
-            label: "QuestDB",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("postgresql"),
             sync_family: None,
@@ -112,8 +97,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "cloudberry",
         DbSyncMeta {
-            label: "Cloudberry",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("postgresql"),
             sync_family: None,
@@ -122,8 +105,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "mysql",
         DbSyncMeta {
-            label: "MySQL",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("mysql"),
             sync_family: None,
@@ -132,8 +113,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "mariadb",
         DbSyncMeta {
-            label: "MariaDB",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("mysql"),
             sync_family: None,
@@ -142,8 +121,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "doris",
         DbSyncMeta {
-            label: "Doris",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("mysql"),
             sync_family: None,
@@ -152,8 +129,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "starrocks",
         DbSyncMeta {
-            label: "StarRocks",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("mysql"),
             sync_family: None,
@@ -162,8 +137,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "manticore",
         DbSyncMeta {
-            label: "ManticoreSearch",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("mysql"),
             sync_family: None,
@@ -172,8 +145,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "ob_oracle",
         DbSyncMeta {
-            label: "OceanBase (Oracle)",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("mysql"),
             sync_family: None,
@@ -182,8 +153,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "sqlite",
         DbSyncMeta {
-            label: "SQLite",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("sqlite"),
             sync_family: None,
@@ -192,8 +161,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "redis",
         DbSyncMeta {
-            label: "Redis",
-            supports_sql: false,
             category: Some(SyncCategory::Kv),
             sql_dialect: None,
             sync_family: Some("redis"),
@@ -202,8 +169,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "mongodb",
         DbSyncMeta {
-            label: "MongoDB",
-            supports_sql: false,
             category: Some(SyncCategory::Document),
             sql_dialect: Some("mongodb"),
             sync_family: None,
@@ -212,8 +177,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "sqlserver",
         DbSyncMeta {
-            label: "SQL Server",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("sqlserver"),
             sync_family: None,
@@ -222,8 +185,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "clickhouse",
         DbSyncMeta {
-            label: "ClickHouse",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("clickhouse"),
             sync_family: None,
@@ -232,8 +193,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "duckdb",
         DbSyncMeta {
-            label: "DuckDB",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("duckdb"),
             sync_family: None,
@@ -242,8 +201,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "elasticsearch",
         DbSyncMeta {
-            label: "Elasticsearch",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("elasticsearch"),
             sync_family: None,
@@ -252,8 +209,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "rqlite",
         DbSyncMeta {
-            label: "RQLite",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("sqlite"),
             sync_family: None,
@@ -262,8 +217,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "turso",
         DbSyncMeta {
-            label: "Turso / libSQL",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("sqlite"),
             sync_family: None,
@@ -272,8 +225,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "influxdb",
         DbSyncMeta {
-            label: "InfluxDB",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("generic"),
             sync_family: Some("influxdb"),
@@ -282,8 +233,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "victoriametrics",
         DbSyncMeta {
-            label: "VictoriaMetrics",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("generic"),
             sync_family: Some("victoriametrics"),
@@ -292,8 +241,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "hbase",
         DbSyncMeta {
-            label: "HBase",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("generic"),
             sync_family: Some("hbase"),
@@ -302,8 +249,6 @@ const DB_SYNC_META: &[(&str, DbSyncMeta)] = &[
     (
         "vector",
         DbSyncMeta {
-            label: "Vector DB",
-            supports_sql: true,
             category: Some(SyncCategory::Sql),
             sql_dialect: Some("generic"),
             sync_family: Some("vector"),

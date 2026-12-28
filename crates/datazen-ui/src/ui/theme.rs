@@ -30,7 +30,7 @@ pub(crate) struct AppColors {
     pub titlebar_hover: Color,
 }
 
-fn rgb(hex: u32) -> Color {
+pub(crate) fn rgb(hex: u32) -> Color {
     let channel = |shift: u32| rune::color::srgb_decode(((hex >> shift) & 0xff) as f32 / 255.0);
     Color {
         r: channel(16),

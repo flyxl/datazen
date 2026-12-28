@@ -645,7 +645,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .gap(6.0)
             .px(4.0)
             .py(2.0)
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .child(
                 icon(chevron, 14.0)
                     .key("chevron")
@@ -723,6 +723,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 }) as Rc<dyn Fn(&mut S)>
             });
             header = header.child(small_ghost_button(
+                k,
                 "filter-add-closed",
                 Some(&ICON_PLUS),
                 t("filter.add"),
@@ -733,6 +734,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         // The clear button, with a badge to clear.
         if badge_count > 0 {
             header = header.child(small_text_button(
+                k,
                 "filter-clear",
                 t("filter.clear"),
                 self.loading,
@@ -898,6 +900,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             }) as Rc<dyn Fn(&mut S)>
         });
         field = field.child(small_ghost_button(
+            k,
             "any-column-apply",
             None,
             t("filter.apply"),
@@ -985,6 +988,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         });
         let apply = if self.raw_preview_only {
             let button = small_ghost_button::<S>(
+                k,
                 "raw-where-preview",
                 None,
                 t("filter.previewSqlTitle"),
@@ -1002,6 +1006,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             }
         } else {
             small_ghost_button(
+                k,
                 "raw-where-apply",
                 None,
                 t("filter.apply"),
@@ -1108,6 +1113,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 1,
             );
             row_el = row_el.child(small_text_button(
+                k,
                 "filter-connector-reset",
                 &label,
                 self.loading,
@@ -1117,6 +1123,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
         // The add button.
         row_el = row_el.child(small_ghost_button(
+            k,
             "filter-add",
             Some(&ICON_PLUS),
             t("filter.add"),
@@ -1134,6 +1141,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         let mut right = row().key("filter-actions").gap(6.0).shrink();
         if let Some(on_export) = &self.on_export_filtered {
             right = right.child(small_ghost_button(
+                k,
                 "filter-export-filtered",
                 Some(&ICON_DOWNLOAD),
                 t("filter.exportFiltered"),
@@ -1149,6 +1157,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             ));
         }
         right = right.child(small_ghost_button(
+            k,
             "filter-collapse",
             None,
             t("filter.collapse"),
@@ -1174,6 +1183,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         });
         right = right
             .child(small_ghost_button(
+                k,
                 "filter-apply",
                 None,
                 t("filter.apply"),
@@ -1365,7 +1375,7 @@ pub(crate) fn preview_sql_button<S: 'static>(
         .px(8.0)
         .gap(4.0)
         .items_center()
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(!disabled)
         .focus_highlight(k.c.hover)
         .child(
@@ -1378,23 +1388,24 @@ pub(crate) fn preview_sql_button<S: 'static>(
         return button.disabled(true).layer_opacity(0.5);
     }
     let pointer = on_press.clone();
-    let button = button.on_press_tx(move |s: &mut S, tx| {
-        tx.focus("filter-preview-sql", tx.by_keys() || tx.focus_visible());
-        pointer(s);
-    });
+    let button = button
+        .hover(k.c.surface_hover)
+        .on_press_tx(move |s: &mut S, tx| {
+            tx.focus("filter-preview-sql", tx.by_keys() || tx.focus_visible());
+            pointer(s);
+        });
     crate::ui::dialog::focused_enter(button, "filter-preview-sql".into(), move |s, _| on_press(s))
 }
 
 /// A small ghost button (React's `h-6 ... text-xs` ghost rows).
 fn small_ghost_button<S: 'static>(
+    k: &rune_kit::Kit,
     key: &'static str,
     glyph: Option<&'static rune::Icon>,
     label: &'static str,
     disabled: bool,
     on_press: Option<Rc<dyn Fn(&mut S)>>,
 ) -> El {
-    let k = kit(false);
-    let _ = &k;
     let mut button = row()
         .key(key)
         .role("button")
@@ -1403,7 +1414,7 @@ fn small_ghost_button<S: 'static>(
         .items_center()
         .gap(4.0)
         .px(if glyph.is_some() { 6.0 } else { 10.0 })
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .child(
             text(label)
                 .key("label")
@@ -1422,22 +1433,25 @@ fn small_ghost_button<S: 'static>(
         return button.disabled(true).layer_opacity(0.5);
     }
     if let Some(on_press) = on_press {
-        button = button.on_press(move |s: &mut S| on_press(s));
+        button = button
+            .hover(k.c.surface_hover)
+            .on_press(move |s: &mut S| on_press(s));
     }
     button
 }
 
 /// A small text-only button (React's bare `text-xs` links).
 fn small_text_button<S: 'static>(
+    k: &rune_kit::Kit,
     key: &'static str,
     label: &str,
     disabled: bool,
     on_press: Option<Rc<dyn Fn(&mut S)>>,
 ) -> El {
-    let k = kit(false);
     let mut button = row()
         .key(key)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .label(label.clone())
         .h(24.0)
         .items_center()
@@ -1446,13 +1460,16 @@ fn small_text_button<S: 'static>(
             text(label.to_string())
                 .key("label")
                 .font(k.ty.text_xsmall)
-                .color(k.c.text_faint),
+                .color(k.c.text_faint)
+                .group_color(k.c.text_base),
         );
     if disabled {
         return button.disabled(true).layer_opacity(0.5);
     }
     if let Some(on_press) = on_press {
-        button = button.on_press(move |s: &mut S| on_press(s));
+        button = button
+            .hover_group_pointer()
+            .on_press(move |s: &mut S| on_press(s));
     }
     button
 }
@@ -1461,16 +1478,7 @@ fn small_text_button<S: 'static>(
 /// plain inline variant.
 fn error_banner(key: &'static str, message: Option<&str>, k: &rune_kit::Kit) -> Option<El> {
     let message = message?;
-    let banner: Option<El> = Banner::new(key, message)
+    Banner::new(key, message)
         .variant(BannerVariant::Plain)
-        .build(k);
-    banner
-}
-
-/// An `Option`-child helper that keeps the builder chain readable.
-fn child_or_nothing(el: El, child: Option<El>) -> El {
-    match child {
-        Some(child) => el.child(child),
-        None => el,
-    }
+        .build(k)
 }

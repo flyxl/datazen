@@ -1,78 +1,7 @@
-//! T268-S1: `windows/data-sync/DataSyncWindow.tsx`'s state model, ported
-//! to Rune (the window's composition state, React 41-124).
-//!
-//! The React window is a pure composition root: eleven `useDataSync*`
-//! hooks build the state, and the render mounts the already-ported
-//! steps. In Rune the host holds one [`DataSyncWindowVm`] — the wizard
-//! state (T497's port) and the feedback store (T459's port) owned
-//! whole, and every pending hook's output as a seam the window reads.
-//! The rendering half is `data_sync_window` (T268-S2).
-//!
-//! ## What maps where
-//!
-//! | React | here |
-//! |---|---|
-//! | `useDataSyncWizardState()` | `vm.wizard` (the T497 port, owned whole) |
-//! | `useDataSyncFeedback()` | `vm.feedback` (the T459 port, owned whole) |
-//! | `useDataSyncRefs()` | the host's `syncStateRef` write — a render-time ref assignment (React 113), documented below |
-//! | `useDataSyncRunState()` | [`DataSyncRunStateSeam`] (T484) |
-//! | `useDataSyncEndpoints()` | [`DataSyncEndpointsSeam`] (T441) |
-//! | `useDataSyncSelectionState()` | [`DataSyncSelectionSeam`] (T491) |
-//! | `useDataSyncJobLifecycle()` | `vm.job_status` (the T148 panel's controlled VM; T464 feeds it) |
-//! | `useDataSyncComparison()` | [`DataSyncComparisonSeam`] (T434) |
-//! | `useDataSyncOptions()` | [`DataSyncOptionsSeam`] (T469) |
-//! | `useDataSyncSelection()` | [`DataSyncRowSelectionSeam`] (T488) |
-//! | `useDataSyncExecution()` | [`DataSyncExecutionSeam`] (T447) |
-//! | `useDataSyncProfiles()` | [`DataSyncProfilesSeam`] (T474) |
-//! | `useDataSyncExplain()` | [`DataSyncExplainSeam`] (T453) |
-//! | `useDataSyncWizardNavigation()` | [`DataSyncNavigationSeam`] (T494) + [`DataSyncWindowVm::step_index`] |
-//! | `useMigrationJobHydration('dataSync')` | the two `job_status` fields it feeds (T376, segment 4) |
-//! | `useSettings()` / `useAiStore().loadConfig` effect (115-118) | the host's mount seam: the settings and AI-config loads are the app store's own loads — no render half exists for them here |
-//! | the `sync` locale gate (122-124) | nothing blocks: the zh-CN table is compiled in (`i18n.rs`), the gate never trips — every port's ruling |
-//!
-//! ## The window's derivations (React 126-341)
-//!
-//! The render reads four derived values off the state; they live here
-//! so the rendering half stays a pure mount:
-//!
-//! * [`DataSyncWindowVm::step_index`] — `navigation.stepIndex`, the
-//!   step's index in `WIZARD_STEPS` (the stepper and the nav read it).
-//! * [`DataSyncWindowVm::narrow_layout`] — React 161:
-//!   `NARROW_WIZARD_STEPS.includes(wizard.step)`, the `max-w-2xl` /
-//!   `max-w-6xl` body switch.
-//! * [`DataSyncWindowVm::show_next`] — React 313:
-//!   `wizard.step !== 'preview' && wizard.step !== 'result'`.
-//! * [`DataSyncWindowVm::executing`] — React 302:
-//!   `wizard.syncState === 'executing'`.
-//! * [`DataSyncWindowVm::status_text`] — React 319: the status bar's
-//!   `feedback.statusMsg || t('common.dataSync')` (JS `||`: the empty
-//!   string falls back).
-//! * the three root `data-*` attributes (129-131) — the rendering
-//!   half's hidden mirror reads them off the VM.
-//!
-//! ## Documented deviations from React
-//!
-//! * **The ref write (React 113) is a host seam.**
-//!   `refs.syncStateRef.current = wizard.syncState` publishes the sync
-//!   state to the cancel path's stable ref; Rune's host holds the
-//!   wizard state itself, so the publish is the host writing its own
-//!   cell whenever `setSyncState` lands — no render half exists.
-//! * **`DataSyncWindowEdits`** carries the window's one `TextEdit`
-//!   (the profile-name field, React 168) with the transfer window's
-//!   sync contract (T147's ruling: one edits struct, re-seeded
-//!   wherever the model changes).
-//! * **The seam structs are display shapes, not hook ports.** Each
-//!   mirrors exactly the fields the window's render reads off its
-//!   hook — the owning task replaces the seam with the real port and
-//!   re-points the window's reads; nothing else moves.
-
-// The production consumer is the Data Sync window rendering (T268-S2);
-// until it lands, the component tests are the only callers.
-#![allow(dead_code)]
+//! State and derived rules for the React Data Sync model. The native wizard
+//! owns its editing buffers and uses `NativeTransferState` for live jobs.
 
 use std::collections::HashMap;
-
-use rune::TextEdit;
 
 use super::data_sync_compare_step::{
     CompareSummaryStats, DataSyncPageCursor, DataSyncTableResult, DataSyncTableSelection, SyncState,
@@ -185,9 +114,7 @@ pub struct DataSyncExecutionSeam {
     pub execute_confirm_open: bool,
 }
 
-/// `useDataSyncProfiles()`'s output as the window reads it (T474). The
-/// profile name is the window's own `TextEdit` (see
-/// [`DataSyncWindowEdits`]); the seam carries the rest.
+/// Saved profiles and the active selection.
 #[derive(Clone, Debug, Default)]
 pub struct DataSyncProfilesSeam {
     /// React `profiles.syncProfiles` — the endpoints step's profile
@@ -239,9 +166,7 @@ pub struct DataSyncDialogEpochs {
     pub execute_confirm: u64,
 }
 
-/// The window's whole state: the two owned ports plus the pending
-/// hooks' seams. Every field the render half (T268-S2) reads lives
-/// here; the host feeds the seams when the owning tasks land.
+/// Inputs to the Data Sync wizard's derived rules.
 #[derive(Clone, Debug, Default)]
 pub struct DataSyncWindowVm {
     /// The wizard state (T497's port) — the nine cells.
@@ -317,14 +242,4 @@ impl DataSyncWindowVm {
             self.feedback.status_msg.clone()
         }
     }
-}
-
-/// The window's own edit state: the profile-name field's `TextEdit`
-/// (React 168, the endpoints step's controlled input), with the
-/// transfer window's sync contract — the host re-seeds the buffer
-/// wherever the profile model changes.
-#[derive(Clone, Debug, Default)]
-pub struct DataSyncWindowEdits {
-    /// The profile-name field's edit buffer.
-    pub profile_name: TextEdit,
 }

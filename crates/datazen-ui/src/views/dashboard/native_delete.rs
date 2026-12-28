@@ -175,7 +175,7 @@ pub(in crate::views) fn action(
         .size(size, size)
         .shrink()
         .center()
-        .radius(k.radius.md)
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus)
         .hover(k.c.hover)
@@ -299,7 +299,6 @@ fn footer_button(button: Button, label: &'static str, k: &Kit) -> El {
         .build(k)
         .h(32.0)
         .px(12.0)
-        .radius(9.0)
 }
 
 fn error_text(key: &str, error: Error, k: &Kit) -> El {

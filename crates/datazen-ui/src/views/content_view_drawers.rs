@@ -272,6 +272,7 @@ fn close_button<S: 'static>(
     row()
         .key(key)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .label("Close")
         .focusable(true)
         .w(20.0)
@@ -307,10 +308,6 @@ fn detail_drawer<S: 'static>(
     on_action: &Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
-    if state.panel_kind == PanelKind::Query && facts.detail_row.is_empty() {
-        return empty_query_detail_drawer(dark);
-    }
-
     let mut panel = col()
         .key(DETAIL)
         .label(t("detail.title"))
@@ -322,7 +319,9 @@ fn detail_drawer<S: 'static>(
     // React stacks the reason banner on top of the drawer (a sibling of the
     // grid squeezed the editor toolbar at a narrow window). It only shows while
     // the drawer is open.
-    if let Some(reason) = facts.read_only_reason {
+    if let Some(reason) = facts.read_only_reason.filter(|_| {
+        !facts.detail_row.is_empty() || state.verdict.is_some() || state.resolving_origin
+    }) {
         let message = if state.resolving_origin {
             t("query.gridEdit.resolving").to_owned()
         } else {
@@ -337,6 +336,19 @@ fn detail_drawer<S: 'static>(
         );
     }
 
+    if state.panel_kind == PanelKind::Query && facts.detail_row.is_empty() {
+        use crate::components::data_table::detail_panel::{DetailPanel, DetailPanelState};
+        let detail = DetailPanel::<S>::new(&DetailPanelState::default())
+            .open(true)
+            .row(None)
+            .header_action(Some(close_button(
+                DETAIL_CLOSE,
+                DrawerAction::CloseDetail,
+                on_action,
+            )))
+            .build(dark, &mut Vec::new());
+        return panel.grow(1.0).min_h(0.0).children(detail);
+    }
     panel = panel.child(text(t("detail.title")).key("conn-detail-title").wrap());
     for (index, (name, value)) in facts.detail_row.iter().enumerate() {
         let shown = match value {
@@ -370,19 +382,6 @@ fn detail_drawer<S: 'static>(
     ))
 }
 
-fn empty_query_detail_drawer(dark: bool) -> El {
-    let detail_state = crate::components::data_table::detail_panel::DetailPanelState::default();
-    let Some(detail) =
-        crate::components::data_table::detail_panel::DetailPanel::<()>::new(&detail_state)
-            .open(true)
-            .row(None)
-            .build(dark, &mut Vec::new())
-    else {
-        return col().key(DETAIL).w(288.0).h_full();
-    };
-    col().key(DETAIL).w(288.0).min_w(0.0).h_full().child(detail)
-}
-
 fn ai_handle() -> El {
     row().key("conn-ai-handle").w(4.0).shrink()
 }
@@ -393,7 +392,14 @@ fn ai_drawer<S: 'static>(
     on_action: &Option<ActionFn<S>>,
 ) -> El {
     let width = clamp_sidebar_width(state.sidebar_width);
-    let mut aside = col().key(AI).w(width).shrink().min_w(0.0).h_full().gap(8.0);
+    let mut aside = col()
+        .key(AI)
+        .w(width)
+        .shrink()
+        .min_w(0.0)
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(8.0);
     if let Some(context) = &facts.auto_context {
         aside = aside.child(render_auto_context(context));
     } else if let Some(key) = &state.kv_selected_key {

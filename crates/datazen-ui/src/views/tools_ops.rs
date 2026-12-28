@@ -30,15 +30,7 @@ pub fn value_search_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El 
 }
 
 fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let control = |key: &str| {
-        row()
-            .key(key.to_owned())
-            .h(24.0)
-            .px(8.0)
-            .center_y()
-            .radius(6.0)
-            .fill(theme.control_off)
-    };
+    let control = |key: &str| crate::ui::toolbar::compact_action(key, theme);
     let field = TextField::new("value-search-input", &state.value_search_value)
         .height(24.0)
         .width(220.0)
@@ -157,13 +149,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(
-                    row()
-                        .key("transfer-left-table")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-left-table", theme)
                         .child(
                             text(format!("left: {}", state.transfer_left))
                                 .font(type_::LABEL)
@@ -172,13 +158,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                         .on_press(|state: &mut AppState| state.cycle_transfer_table(true)),
                 )
                 .child(
-                    row()
-                        .key("transfer-right-table")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-right-table", theme)
                         .child(
                             text(format!("right: {}", state.transfer_right))
                                 .font(type_::LABEL)
@@ -195,13 +175,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(
-                    row()
-                        .key("transfer-left-col")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-left-col", theme)
                         .child(
                             text(format!("col: {}", state.transfer_pair_left))
                                 .font(type_::LABEL)
@@ -210,13 +184,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                         .on_press(|state: &mut AppState| state.cycle_transfer_pair_column(true)),
                 )
                 .child(
-                    row()
-                        .key("transfer-right-col")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-right-col", theme)
                         .child(
                             text(format!("col: {}", state.transfer_pair_right))
                                 .font(type_::LABEL)
@@ -225,13 +193,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                         .on_press(|state: &mut AppState| state.cycle_transfer_pair_column(false)),
                 )
                 .child(
-                    row()
-                        .key("transfer-pair")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-pair", theme)
                         .child(text("Pair").font(type_::LABEL).color(theme.text))
                         .on_press(|state: &mut AppState| state.pair_transfer_columns()),
                 ),
@@ -290,13 +252,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                         .color(theme.text),
                 )
                 .child(
-                    row()
-                        .key("transfer-yes")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-yes", theme)
                         .child(
                             text(t("common.confirm").to_owned())
                                 .font(type_::LABEL)
@@ -305,13 +261,7 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                         .on_press(|state: &mut AppState| state.confirm_transfer()),
                 )
                 .child(
-                    row()
-                        .key("transfer-no")
-                        .h(24.0)
-                        .px(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(theme.control_off)
+                    crate::ui::toolbar::compact_action("transfer-no", theme)
                         .child(
                             text(t("common.cancel").to_owned())
                                 .font(type_::LABEL)
@@ -322,14 +272,8 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
         );
     } else {
         section = section.child(
-            row()
-                .key("transfer-start")
+            crate::ui::toolbar::compact_action("transfer-start", theme)
                 .w(140.0)
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .fill(theme.control_off)
                 .child(
                     text("Transfer".to_owned())
                         .font(type_::LABEL)
@@ -376,8 +320,9 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                         .h(20.0)
                         .px(6.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
+                        .hover(theme.press)
                         .child(text("Refresh").font(type_::LABEL).color(theme.text))
                         .on_press(|state: &mut AppState| state.refresh_transfer_progress()),
                 ),
@@ -403,13 +348,7 @@ pub fn compare_tool(state: &AppState, theme: tok::Theme) -> El {
             .gap(8.0)
             .center_y()
             .child(
-                row()
-                    .key("compare-source")
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
+                crate::ui::toolbar::compact_action("compare-source", theme)
                     .child(
                         text(format!("source: {}", state.compare_source))
                             .font(type_::LABEL)
@@ -418,13 +357,7 @@ pub fn compare_tool(state: &AppState, theme: tok::Theme) -> El {
                     .on_press(|state: &mut AppState| state.cycle_compare_source()),
             )
             .child(
-                row()
-                    .key("compare-target")
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
+                crate::ui::toolbar::compact_action("compare-target", theme)
                     .child(
                         text(format!("target: {}", state.compare_target))
                             .font(type_::LABEL)
@@ -519,24 +452,12 @@ pub fn compare_tool(state: &AppState, theme: tok::Theme) -> El {
             .gap(8.0)
             .center_y()
             .child(
-                row()
-                    .key("compare-apply")
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
+                crate::ui::toolbar::compact_action("compare-apply", theme)
                     .child(text("Apply plan").font(type_::LABEL).color(theme.text))
                     .on_press(|state: &mut AppState| state.apply_compare_plan()),
             )
             .child(
-                row()
-                    .key("compare-refresh")
-                    .h(24.0)
-                    .px(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .fill(theme.control_off)
+                crate::ui::toolbar::compact_action("compare-refresh", theme)
                     .child(text("Refresh").font(type_::LABEL).color(theme.text))
                     .on_press(|state: &mut AppState| state.refresh_compare_progress()),
             ),

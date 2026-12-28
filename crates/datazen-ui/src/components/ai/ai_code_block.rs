@@ -582,7 +582,7 @@ impl<S: 'static> AiCodeBlock<S> {
             .gap(4.0)
             .px(6.0)
             .py(2.0)
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.hover);
         if let Some(glyph) = glyph {
             button = button.child(icon(glyph, 10.0).color(icon_color).a11y_hidden());

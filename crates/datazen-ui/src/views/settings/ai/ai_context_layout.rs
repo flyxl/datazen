@@ -46,7 +46,7 @@ pub(super) fn section_title(
     title: &str,
     hint: &str,
 ) -> El {
-    let mut heading = row().key(key).w_full().gap(4.0).center_y().child(
+    let mut heading = row().key(key).min_w(0.).grow(1.).gap(4.0).center_y().child(
         text(title.to_owned())
             .font(
                 TextStyle::new(13.0, 600.0)

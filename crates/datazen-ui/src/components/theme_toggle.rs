@@ -46,8 +46,8 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El};
-use rune_kit::{popover, scrim, Button, ButtonVariant, ControlSize, Kit, Placement};
+use rune::{col, row, text, El};
+use rune_kit::{popover, Button, ButtonVariant, ControlSize, Dismiss, Kit, Placement};
 
 use crate::components::themed_icon::{default_resolver, IconResolver, ResolvedIcon, ThemedIcon};
 use crate::i18n::t;
@@ -201,20 +201,16 @@ impl<S: 'static> ThemeToggle<S> {
                 .on_close
                 .clone()
                 .unwrap_or_else(|| Rc::new(|_s: &mut S| {}));
-            let close_for_scrim = Rc::clone(&close);
-            layer.push(scrim("theme-toggle-scrim", move |s: &mut S| {
-                close_for_scrim(s)
-            }));
-            let close_for_modal = Rc::clone(&close);
+            let dismiss = Dismiss::modal("theme-toggle-scrim", move |s: &mut S| close(s));
             let mut panel = col()
                 .key("theme-toggle-menu")
                 .min_w(144.0) // w-36
                 .padding(4.0)
-                .radius(k.radius.md)
-                .modal(true, move |s: &mut S| close_for_modal(s));
+                .radius(k.radius.md);
             for option in &OPTIONS {
                 panel = panel.child(self.option_row(k, option));
             }
+            let panel = dismiss.mount(panel, layer);
             layer.push(popover::anchored(
                 k,
                 popover::raised(k, panel, k.radius.lg),
@@ -291,19 +287,4 @@ impl<S: 'static> ThemeToggle<S> {
         }
         icon.build(true)
     }
-}
-
-/// Keeps the `ResolvedIcon` import honest: the tests' resolver maps the
-/// three theme ids to lucide names through the enum the port shares
-/// with the T262 seam.
-#[allow(dead_code)]
-fn resolver_shape(resolver: &IconResolver) -> ResolvedIcon {
-    resolver("theme.light")
-}
-
-/// Keeps the `Color` import honest: the current option's accent wash is
-/// the accent background at 10% alpha, the surface fills are the kit's.
-#[allow(dead_code)]
-fn accent_wash(k: &Kit) -> Color {
-    k.alpha(k.c.bg_accent, 0.1)
 }

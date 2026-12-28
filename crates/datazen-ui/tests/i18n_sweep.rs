@@ -42,7 +42,10 @@ const FILES: &[(&str, &str)] = &[
         "../views/structure.rs",
         include_str!("../src/views/structure.rs"),
     ),
-    ("../views/settings.rs", include_str!("../src/views/settings.rs")),
+    (
+        "../views/settings.rs",
+        include_str!("../src/views/settings.rs"),
+    ),
     (
         "../views/tools_ops.rs",
         include_str!("../src/views/tools_ops.rs"),
@@ -51,7 +54,10 @@ const FILES: &[(&str, &str)] = &[
         "../views/tools_sync.rs",
         include_str!("../src/views/tools_sync.rs"),
     ),
-    ("../data_grid/view.rs", include_str!("../src/data_grid/view.rs")),
+    (
+        "../data_grid/view.rs",
+        include_str!("../src/data_grid/view.rs"),
+    ),
     (
         "../sql_editor/view.rs",
         include_str!("../src/sql_editor/view.rs"),
@@ -196,103 +202,27 @@ fn no_migrated_view_bypasses_the_translation_table() {
 }
 
 /// Every key this batch wired, pinned in the file that must still ask for it.
+#[path = "common/translation_sites.rs"]
+mod translation_sites;
+
 const PINNED: &[(&str, &str, usize)] = &[
-    ("../views/workspace.rs", "chart.viewChart", 1),
-    ("../views/workspace.rs", "chart.viewTable", 1),
-    ("../views/workspace.rs", "common.cancel", 1),
     ("../views/workspace.rs", "connWin.data", 1),
-    ("../views/workspace.rs", "connWin.fields", 1),
     ("../views/workspace.rs", "connWin.indexes", 1),
-    ("../views/workspace.rs", "explain.title", 1),
-    ("../views/workspace.rs", "main.ready", 1),
     ("../views/workspace.rs", "objectSearch.ddl", 1),
-    ("../views/workspace.rs", "query.beginTx", 1),
-    ("../views/workspace.rs", "query.commitTx", 1),
-    ("../views/workspace.rs", "query.format", 1),
     ("../views/workspace.rs", "query.noFavorites", 1),
-    ("../views/workspace.rs", "query.rollbackTx", 1),
-    ("../views/workspace.rs", "query.run", 1),
-    ("../views/workspace.rs", "query.running", 2),
-    ("../views/workspace.rs", "resultFind.openLabel", 1),
-    ("../views/workspace.rs", "select.noMatches", 1),
-    ("../views/home/mcp_promo_bar.rs", "connWin.home.aiIntegration.copy", 1),
-    ("../views/home/shortcut_footer.rs", "keymap.action.formatSql", 1),
     (
-        "../views/connections_home.rs",
-        "common.importConnections",
-        2,
-    ),
-    ("../views/connections_home.rs", "conn.connected", 1),
-    ("../views/connections_home.rs", "conn.connecting", 2),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.connections.connect",
+        "../views/home/mcp_promo_bar.rs",
+        "connWin.home.aiIntegration.copy",
         1,
     ),
     (
-        "../views/connections_home.rs",
-        "connWin.home.connections.filter",
+        "../views/home/shortcut_footer.rs",
+        "keymap.action.formatSql",
         1,
     ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.connections.noMatch",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.connections.open",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.connections.showAll",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.connections.showLess",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.connections.showing",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.hero.subtitleConnections",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.hero.subtitleGroups",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.hero.subtitleTypes",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.selectConnectionTitle",
-        1,
-    ),
-    (
-        "../views/connections_home.rs",
-        "connWin.home.status.offline",
-        1,
-    ),
-    ("../views/navigation.rs", "common.newQuery", 1),
-    ("../views/navigation.rs", "main.ctx.disconnect", 1),
-    ("../views/navigation.rs", "query.objectTree.noObjects", 1),
-    ("../views/navigation.rs", "query.objectTree.schema", 1),
-    ("../views/navigation.rs", "select.noMatches", 3),
     ("../views/chrome.rs", "common.newQuery", 2),
     ("../views/chrome.rs", "conn.connected", 1),
     ("../views/structure.rs", "common.close", 1),
-    ("../views/structure.rs", "filter.apply", 1),
     ("../views/structure.rs", "indexes.colName", 1),
     ("../views/structure.rs", "indexes.colUnique", 1),
     ("../views/structure.rs", "indexes.columns", 2),
@@ -308,7 +238,6 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/settings.rs", "sync.next", 1),
     ("../views/tools_ops.rs", "common.cancel", 2),
     ("../views/tools_ops.rs", "common.confirm", 1),
-    ("../views/tools_ops.rs", "common.search", 1),
     ("../views/tools_ops.rs", "valueSearch.status.running", 1),
     ("../views/tools_sync.rs", "common.preview", 1),
     ("../views/tools_sync.rs", "common.selectAll", 1),
@@ -319,11 +248,11 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../data_grid/view.rs", "query.gridReadOnly.tooltip", 1),
     ("../data_grid/view.rs", "tableData.commit", 1),
     ("../data_grid/view.rs", "tableData.rollback", 1),
-    ("../sql_editor/view.rs", "resultFind.replaceNext", 1),
 ];
 
 #[test]
 fn every_wired_key_is_still_asked_for_in_its_file() {
+    translation_sites::check();
     for (file, key, count) in PINNED {
         let source = FILES
             .iter()

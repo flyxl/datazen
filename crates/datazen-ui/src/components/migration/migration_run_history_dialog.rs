@@ -224,7 +224,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .build(k)
             .h(24.0)
             .px(9.0)
-            .radius(9.0)
             .key(TRIGGER_KEY);
         if let Some(on_open) = &self.on_open {
             let activated = Rc::clone(on_open);
@@ -536,7 +535,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .build(&primary)
             .h(28.0)
             .px(8.0)
-            .radius(9.0)
             .key("migration-run-reconcile");
         if let Some(on_reconcile) = self.on_reconcile.as_ref().filter(|_| !self.reconciling) {
             let id = run.id.clone();

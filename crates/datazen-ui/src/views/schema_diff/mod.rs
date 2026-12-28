@@ -65,7 +65,6 @@ pub mod use_schema_diff_endpoints;
 // T411: the saved setups (profile save/load/delete, the v2 config
 // import/export, the endpoint-preservation rule).
 pub mod use_schema_diff_saved_setups;
-// T309: the wizard window itself (the orchestrator over every ported
-// child; the state, action and view halves are the schema_diff_window
-// submodule).
+// State and actions for the Schema Diff model. The native migration wizard
+// composes the step panels directly.
 pub mod schema_diff_window;

@@ -61,9 +61,7 @@
 //! * **`max-h-56`** (224pt) is `max_h` on the list column; the scroll is
 //!   the runtime's (`overflow-y-auto` is its scroll container business).
 //! * **The two ghost buttons** are kit `Button::Ghost` small — React's
-//!   `h-6 px-1.5 text-[11px]` is the kit's own small scale; the danger
-//!   hover (`hover:text-danger`) is a static muted ink, hover being the
-//!   runtime's.
+//!   `h-6 px-1.5 text-[11px]` is the kit's own small scale.
 //! * **`migrationSuccess` shows only without a migration error** — both
 //!   banners share React's precedence (error first, the success line
 //!   only on clean migration), exactly as the header's banners do.
@@ -451,6 +449,10 @@ impl<S: 'static> AiSessionHistory<S> {
         select = select.focus_selected(active);
         row_el = row_el.child(select);
 
+        if !active {
+            row_el = row_el.hover(k.c.layer_02);
+        }
+
         // The delete button.
         let delete_label = t("chat.sessions.delete").to_owned();
         let mut delete = Button::new(delete_label.clone())
@@ -466,9 +468,11 @@ impl<S: 'static> AiSessionHistory<S> {
             delete
                 .build(k)
                 .key(format!("ai-session-row-{index}-delete"))
+                .hover_group_pointer()
                 .child(
                     icon(&ICON_TRASH, ICON_SIZE)
                         .key(format!("ai-session-row-{index}-delete-icon"))
+                        .group_color(k.c.danger.fg)
                         .color(k.c.text_muted)
                         .a11y_hidden(),
                 ),

@@ -110,8 +110,6 @@ const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
 pub struct MemorySection<'a, S: 'static> {
     state: &'a MemorySectionState,
     dark: bool,
-    /// `now` — the host clock (the toggles' notices read it).
-    now: f64,
     /// The connection store's list (`id`, `name`) — the filter's known
     /// connections.
     connections: &'a [(String, String)],
@@ -158,7 +156,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
     pub fn new(
         state: &'a MemorySectionState,
         dark: bool,
-        now: f64,
+        _now: f64,
         connections: &'a [(String, String)],
         search_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
         edit_subject_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
@@ -167,7 +165,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         Self {
             state,
             dark,
-            now,
             connections,
             search_edit: Rc::new(search_edit),
             edit_subject_edit: Rc::new(edit_subject_edit),

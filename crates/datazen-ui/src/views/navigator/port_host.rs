@@ -442,6 +442,24 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
                 .filter(|node| node.name == schema)
                 .any(|node| node.views.contains(&table))
     });
+    // A second press of the same tree item must not create a duplicate
+    // editable grid. Explicit new tabs and differently scoped names stay distinct.
+    if state.tabs.selected().is_some_and(|tab| {
+        tab.kind == datazen_ui_api::TabKind::Table
+            && tab.title == table
+            && state.create_table.tab != Some(tab.id)
+            && match state.bound_table_tabs.get(&tab.id) {
+                Some(target) => {
+                    target.database == database
+                        && target.schema == schema
+                        && target.table == table
+                        && !state.bound_value_filters.contains_key(&tab.id)
+                }
+                None => !scoped,
+            }
+    }) {
+        return;
+    }
     if !scoped {
         state.open_table_tab(&table);
         return;

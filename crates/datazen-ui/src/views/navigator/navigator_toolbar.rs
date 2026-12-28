@@ -113,7 +113,7 @@ fn tool_button<S: 'static>(
         .focusable(true)
         .size(24.0, 24.0)
         .center()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .hover(colors.surface_raised)
         .hover_group()
         .child(
