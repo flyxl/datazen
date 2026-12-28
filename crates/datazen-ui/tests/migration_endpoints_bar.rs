@@ -114,7 +114,10 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         })
         .on_swap(|st: &mut Probe| {
             st.swaps += 1;
-            std::mem::swap(&mut st.vm.source.connection_id, &mut st.vm.target.connection_id);
+            std::mem::swap(
+                &mut st.vm.source.connection_id,
+                &mut st.vm.target.connection_id,
+            );
             std::mem::swap(&mut st.vm.source.database, &mut st.vm.target.database);
         })
         .on_refresh(|st: &mut Probe| st.refreshes += 1)
@@ -227,12 +230,16 @@ fn i18n_keys_from_the_react_source_all_resolve_and_render_localized_text() {
     assert!(shown.iter().any(|s| s == t("sync.source")), "source label");
     assert!(shown.iter().any(|s| s == t("sync.target")), "target label");
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-source-label")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-source-label"))
+            .text
+            .as_deref(),
         Some(t("sync.source")),
         "source column label is the i18n string"
     );
     assert_eq!(
-        element(&rt, &format!("{PREFIX}-target-label")).text.as_deref(),
+        element(&rt, &format!("{PREFIX}-target-label"))
+            .text
+            .as_deref(),
         Some(t("sync.target")),
         "target column label is the i18n string"
     );
@@ -244,7 +251,10 @@ fn i18n_keys_from_the_react_source_all_resolve_and_render_localized_text() {
         "database label is the i18n string"
     );
     for key in known {
-        assert!(!shown.iter().any(|s| s == key), "no rendered key echo: {key}");
+        assert!(
+            !shown.iter().any(|s| s == key),
+            "no rendered key echo: {key}"
+        );
     }
 }
 
@@ -304,8 +314,14 @@ fn source_and_target_selectors_render_and_a_choice_reaches_each_callback() {
             has_key(&rt, &format!("{PREFIX}-{side}")),
             "{side} column is mounted"
         );
-        assert!(has_key(&rt, &format!("{PREFIX}-{side}-connection-field-trigger")));
-        assert!(has_key(&rt, &format!("{PREFIX}-{side}-database-field-trigger")));
+        assert!(has_key(
+            &rt,
+            &format!("{PREFIX}-{side}-connection-field-trigger")
+        ));
+        assert!(has_key(
+            &rt,
+            &format!("{PREFIX}-{side}-database-field-trigger")
+        ));
     }
     let source_trigger = element(&rt, &format!("{PREFIX}-source-connection-field-trigger"));
     assert_eq!(source_trigger.role, "combobox", "source is a real select");
@@ -315,7 +331,10 @@ fn source_and_target_selectors_render_and_a_choice_reaches_each_callback() {
     assert!(target_trigger.focusable, "target selector takes focus");
 
     // Drive the real kit listbox: option0 is "Source One", option1 "Source Two".
-    click(&mut rt, &format!("{PREFIX}-source-connection-field-trigger"));
+    click(
+        &mut rt,
+        &format!("{PREFIX}-source-connection-field-trigger"),
+    );
     assert!(has_key(&rt, "option1"), "the source listbox opened");
     click(&mut rt, "option1");
     assert_eq!(
@@ -325,7 +344,10 @@ fn source_and_target_selectors_render_and_a_choice_reaches_each_callback() {
     );
     assert_eq!(rt.state.vm.source.connection_id, "src-2");
 
-    click(&mut rt, &format!("{PREFIX}-target-connection-field-trigger"));
+    click(
+        &mut rt,
+        &format!("{PREFIX}-target-connection-field-trigger"),
+    );
     assert!(has_key(&rt, "option1"), "the target listbox opened");
     click(&mut rt, "option1");
     assert_eq!(
@@ -421,7 +443,10 @@ fn refresh_fires_once_and_busy_swaps_the_refresh_glyph_for_a_spinner() {
     click(&mut rt, &format!("{PREFIX}-compare"));
     assert_eq!(rt.state.refreshes, 1, "refresh/compare fires exactly once");
     click(&mut rt, &format!("{PREFIX}-compare"));
-    assert_eq!(rt.state.refreshes, 2, "a second press still reaches the host");
+    assert_eq!(
+        rt.state.refreshes, 2,
+        "a second press still reaches the host"
+    );
 
     let mut p = seeded();
     p.vm.busy = true;
@@ -492,6 +517,15 @@ fn session_errors_and_read_only_hints_follow_the_react_conditions() {
     assert!(!has_key(&rt, &format!("{PREFIX}-target-read-only-hint")));
 }
 
+fn action_note() -> datazen_ui_api::ActionNote {
+    datazen_ui_api::ActionNote {
+        test_id: format!("{PREFIX}-action-note"),
+        title: None,
+        class: datazen_ui_api::SUPPORTED_CLASS.to_owned(),
+        text: "action note".to_owned(),
+    }
+}
+
 #[test]
 fn grid_layout_and_hide_until_connected_match_the_react_conditions() {
     let mut p = seeded();
@@ -499,7 +533,7 @@ fn grid_layout_and_hide_until_connected_match_the_react_conditions() {
     p.vm.source.connection_id.clear();
     p.vm.layout = EndpointsLayout::Grid;
     p.vm.footer_note = Some("footer note".to_owned());
-    p.vm.action_note = Some("action note".to_owned());
+    p.vm.action_note = Some(action_note());
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
 
@@ -549,7 +583,7 @@ fn grid_layout_and_hide_until_connected_match_the_react_conditions() {
 #[test]
 fn bar_layout_places_action_note_above_compare() {
     let mut p = seeded();
-    p.vm.action_note = Some("action note".to_owned());
+    p.vm.action_note = Some(action_note());
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
     let note = element(&rt, &format!("{PREFIX}-action-note"));
@@ -595,10 +629,7 @@ fn component_owned_keys_are_stable_and_never_duplicated() {
         // of scope (the same carve-out the other ports use).
         for e in rt.elements() {
             if let Some(k) = e.key.as_deref() {
-                assert!(
-                    !k.contains("#dup"),
-                    "a component key was duplicated: {k}"
-                );
+                assert!(!k.contains("#dup"), "a component key was duplicated: {k}");
             }
         }
     }

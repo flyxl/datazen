@@ -68,7 +68,7 @@ fn can_close_targets(state: &AppState, targets: &[u32]) -> bool {
     }
     targets
         .iter()
-        .all(|id| state.native_query_running_in(*id) || state.tab_is_clean_for_context_close(*id))
+        .all(|id| state.native_query_running_in(*id) || state.can_request_context_close(*id))
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
@@ -120,6 +120,12 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                         state.ask_before_closing_tab_batch(*running, targets.clone());
                         return;
                     }
+                    if state.ask_before_discard(
+                        crate::native_query_close::CloseTarget::Tabs(targets.clone()),
+                        None,
+                    ) {
+                        return;
+                    }
                     for id in &targets {
                         if !state.close_tab(*id) {
                             return;
@@ -129,6 +135,22 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     focus_after_tab_close(state, tx, ring);
                 }),
         );
+    }
+    if state
+        .tabs
+        .tabs()
+        .iter()
+        .any(|tab| tab.id == id && tab.kind == datazen_ui_api::TabKind::Query)
+    {
+        context = context.item(Item::new(t("hub.rename")).on_select_tx(
+            move |s: &mut AppState, tx| {
+                if is_current(s) {
+                    s.query_editor_tabs.tab_close_menu = None;
+                    s.begin_tab_rename(id);
+                    tx.focus("hub-name", true);
+                }
+            },
+        ));
     }
     let _ = context.build(kit(dark), layer);
 }

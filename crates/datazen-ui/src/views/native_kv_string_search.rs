@@ -1000,7 +1000,7 @@ pub(super) fn left_view(
             .w(28.0)
             .h(28.0)
             .center()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .fill(theme.control_off)
             .label("Refresh keys")
             .help("Refresh keys")

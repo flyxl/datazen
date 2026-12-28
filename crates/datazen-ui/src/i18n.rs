@@ -8,6 +8,8 @@
 //! Placeholders such as `{count}` stay in the returned text: the caller formats
 //! them, exactly as the React `t('…', { count })` call does.
 
+mod hub;
+
 use std::cell::Cell;
 
 use datazen_ui_api::BuiltinLanguage;
@@ -87,7 +89,24 @@ pub fn len() -> usize {
 }
 
 fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
+    if let Some((zh, en)) = hub::labels(key) {
+        return Some(if locale == BuiltinLanguage::SimplifiedChinese {
+            zh
+        } else {
+            en
+        });
+    }
     if let Some((zh, en)) = match key {
+        "query.close.title" => Some(("要保存 SQL 更改吗？", "Save SQL changes?")),
+        "query.close.message" => Some((
+            "第 {index} 个标签页“{name}”有未保存的 SQL。放弃后，这些更改将丢失。",
+            "Tab {index} “{name}” contains unsaved SQL. Discarding it will lose your changes.",
+        )),
+        "query.close.saveFile" => Some(("保存为新的 SQL 文件", "Save as a new SQL file")),
+        "query.close.failed" => Some((
+            "未能保存 SQL。请换一个文件名或选择其他位置重试。",
+            "Could not save SQL. Try a new filename or another location.",
+        )),
         "runeWeb.toolTab.unavailable" => Some((
             "此工具已在独立的 Rune Web 标签页打开。当前 Web 宿主仅支持连接列表和只读查询；数据库迁移操作尚未接入。父标签页的会话不会传递到此标签页。",
             "This tool opened in an isolated Rune Web tab. The current Web host supports connection lists and read-only queries only; database migration operations are not connected. The parent tab's session is not shared with this tab.",
@@ -203,6 +222,10 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
     }
 
     let native = match key {
+        "common.file" => Some(("文件", "File")),
+        "common.remove" => Some(("移除", "Remove")),
+        "common.clear" => Some(("清除", "Clear")),
+        "processList.loadFailed" => Some(("加载进程列表失败", "Failed to load process list")),
         "sync.nativeSqlPreview" => Some(("SQL 预览", "SQL preview")),
         "sync.nativeRereview" => Some((
             "请重新生成预览后再执行。",
@@ -1374,6 +1397,11 @@ mod tests {
                 assert!(
                     has(key),
                     "{} asks for {key}, which the zh-CN packs do not define",
+                    path.display()
+                );
+                assert!(
+                    lookup(BuiltinLanguage::English, key).is_some(),
+                    "{} asks for {key}, which has no English translation",
                     path.display()
                 );
                 checked += 1;

@@ -48,7 +48,7 @@ fn view_button(
         .h(20.0)
         .px(8.0)
         .gap(4.0)
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .center_y()
         .child(icon(glyph, 12.0).color(ink).a11y_hidden())
         .child(

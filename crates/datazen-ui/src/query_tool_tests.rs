@@ -162,13 +162,20 @@ fn query_workspace_mount_is_opt_in_and_edit_is_undoable_without_execution() {
     click(&mut rt, "fixture-tool-apply", 2.0);
     assert!(rt.find("sql-editor").is_some());
     assert!(rt.state.sql.focused());
-    assert!(rt
-        .elements()
-        .iter()
-        .any(|element| { element.key.as_deref() == Some("sql-editor-scroll") && element.focused }));
+    assert!(crate::test_support::query_editor_has_focus(&rt));
     assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;");
     assert_eq!(rt.state.query_generation, generation);
     assert!(rt.state.query_loading.is_none());
+
+    // The first keystroke after applying goes straight to the restored editor.
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Text("x".into()),
+        mods: Default::default(),
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;x");
+    assert!(rt.state.sql.undo());
+    assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;");
     assert!(rt.state.sql.undo());
     assert_eq!(rt.state.sql.doc(), "SELECT 7;");
     assert!(matches!(

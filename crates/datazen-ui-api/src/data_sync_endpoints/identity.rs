@@ -61,4 +61,95 @@ mod tests {
         assert!(!is_verified_migration_pair("postgresql", "sqlite"));
         assert!(!is_verified_migration_pair("sqlite", "postgresql"));
     }
+
+    #[test]
+    fn both_sides_must_be_in_the_verified_set() {
+        assert!(is_verified_migration_pair("postgresql", "mysql"));
+        assert!(is_verified_migration_pair("MYSQL", "PostgreSQL"));
+        assert!(!is_verified_migration_pair("postgresql", "sqlite"));
+        assert!(!is_verified_migration_pair("sqlite", "mysql"));
+        assert!(!is_verified_migration_pair("", "mysql"));
+        assert!(!is_verified_migration_pair("postgresql", ""));
+    }
+
+    #[test]
+    fn the_release_set_has_exactly_two_members() {
+        assert_eq!(VERIFIED_MIGRATION_TYPES, ["postgresql", "mysql"]);
+    }
+
+    #[test]
+    fn identical_endpoints_match() {
+        let source = identity("c1", "main", "public");
+        assert!(is_same_endpoint_identity(&source, &source));
+        assert!(is_same_endpoint_identity(
+            &identity("c1", "main", "public"),
+            &identity("c1", "main", "public")
+        ));
+    }
+
+    #[test]
+    fn different_connection_id_never_matches() {
+        assert!(!is_same_endpoint_identity(
+            &identity("c1", "main", "public"),
+            &identity("c2", "main", "public")
+        ));
+    }
+
+    #[test]
+    fn empty_database_on_either_side_never_matches() {
+        assert!(!is_same_endpoint_identity(
+            &identity("c1", "", "public"),
+            &identity("c1", "", "public")
+        ));
+        assert!(!is_same_endpoint_identity(
+            &identity("c1", "", "public"),
+            &identity("c1", "main", "public")
+        ));
+        assert!(!is_same_endpoint_identity(
+            &identity("c1", "main", "public"),
+            &identity("c1", "", "public")
+        ));
+    }
+
+    #[test]
+    fn different_database_never_matches() {
+        assert!(!is_same_endpoint_identity(
+            &identity("c1", "main", "public"),
+            &identity("c1", "other", "public")
+        ));
+    }
+
+    #[test]
+    fn database_is_not_trimmed_but_schema_is() {
+        assert!(!is_same_endpoint_identity(
+            &identity("c1", " main ", "public"),
+            &identity("c1", "main", "public")
+        ));
+        assert!(is_same_endpoint_identity(
+            &identity("c1", "main", " public "),
+            &identity("c1", "main", "public")
+        ));
+        assert!(is_same_endpoint_identity(
+            &identity("c1", "main", "  "),
+            &identity("c1", "main", "")
+        ));
+    }
+
+    #[test]
+    fn whitespace_only_database_is_still_a_nonempty_string() {
+        assert!(is_same_endpoint_identity(
+            &identity("c1", "  ", "public"),
+            &identity("c1", "  ", "public")
+        ));
+    }
+
+    #[test]
+    fn crate_root_surface_is_reexported() {
+        let source = crate::EndpointIdentity {
+            connection_id: "c".to_owned(),
+            database: "d".to_owned(),
+            schema: "s".to_owned(),
+        };
+        assert!(crate::is_same_endpoint_identity(&source, &source.clone()));
+    }
 }

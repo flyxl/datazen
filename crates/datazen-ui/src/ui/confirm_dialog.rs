@@ -532,7 +532,6 @@ pub(crate) fn desktop_footer_button(button: Button, label: &str, k: &Kit) -> El 
         .build(k)
         .h(32.0)
         .px(12.0)
-        .radius(6.0)
 }
 
 /// React `text-sm` (14px → 10.5pt).

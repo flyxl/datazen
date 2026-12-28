@@ -30,7 +30,6 @@
 use std::rc::Rc;
 
 use rune::{col, icon as rune_icon, row, text, El, Key, KeyEvent, Tx};
-use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::icons::{
@@ -229,10 +228,7 @@ pub fn build<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: RecentQueriesHo
 
 fn view_all<S: 'static>(dark: bool, host: &RecentQueriesHostPort<S>) -> El {
     let k = kit(dark);
-    let mut button = row()
-        .key(VIEW_ALL_KEY)
-        .h(20.0)
-        .px(4.0)
+    let mut button = super::link_button(VIEW_ALL_KEY, 4.0, k.c.text_accent)
         .gap(4.0)
         .center_y()
         .child(
@@ -338,32 +334,41 @@ fn recent_row<S: 'static>(
     let mut actions = row().gap(6.0).center_y().shrink();
     if host.on_select.is_some() {
         let mut rerun = row()
+            .hover_group_pointer()
             .key(format!("home-query-rerun-{}", entry.id))
             .gap(4.0)
             .center_y()
-            .child(rune_icon(&ICON_PLAY, 12.0).color(k.c.text_muted))
+            .child(
+                rune_icon(&ICON_PLAY, 12.0)
+                    .color(k.c.text_muted)
+                    .group_color(k.c.text_accent),
+            )
             .child(
                 text(t("connWin.home.queries.rerun"))
                     .font(k.ty.text_small)
-                    .color(k.c.text_muted),
+                    .color(k.c.text_muted)
+                    .group_color(k.c.text_accent),
             );
         if let Some(on_select) = &host.on_select {
             let id = entry.id.clone();
             let on_select = on_select.clone();
             rerun = rerun.on_press(move |state: &mut S| on_select(state, &id));
         }
-        actions = actions.child(rerun);
+        actions = actions.child(rerun.group_opacity(0.0, 1.0));
     }
     let mut copy = row()
+        .hover_group_pointer()
         .key(format!("home-query-copy-{}", entry.id))
         .gap(4.0)
         .center_y()
         .child(
-            rune_icon(if copied { &ICON_CHECK } else { &ICON_COPY }, 12.0).color(if copied {
-                k.c.success.fg
-            } else {
-                k.c.text_muted
-            }),
+            rune_icon(if copied { &ICON_CHECK } else { &ICON_COPY }, 12.0)
+                .color(if copied {
+                    k.c.success.fg
+                } else {
+                    k.c.text_muted
+                })
+                .group_color(k.c.text_accent),
         )
         .child(
             text(if copied {
@@ -376,7 +381,8 @@ fn recent_row<S: 'static>(
                 k.c.success.fg
             } else {
                 k.c.text_muted
-            }),
+            })
+            .group_color(k.c.text_accent),
         );
     if let (Some(on_copy), Some(on_copied_change)) = (&host.on_copy, &host.on_copied_change) {
         let id = entry.id.clone();
@@ -398,6 +404,10 @@ fn recent_row<S: 'static>(
         .radius(8.0)
         .border(1.0, k.c.border_base)
         .fill(k.c.surface_base)
+        .hover(k.c.surface_raised)
+        .hover_border(k.alpha(k.c.text_accent, 0.4))
+        .hover_group()
+        .cursor(rune::Cursor::Pointer)
         .child(
             row()
                 .w_full()
@@ -412,6 +422,7 @@ fn recent_row<S: 'static>(
                 .key(format!("home-query-sql-{}", entry.id))
                 .font(k.ty.mono)
                 .color(k.c.text_muted)
+                .group_color(k.c.text_base)
                 .truncate(),
         );
     if let Some(on_select) = &host.on_select {
@@ -432,7 +443,9 @@ fn recent_row<S: 'static>(
                 }
             });
     }
-    row_el.role("button").focusable(host.on_select.is_some())
+    k.apply_hover_motion(row_el)
+        .role("button")
+        .focusable(host.on_select.is_some())
 }
 
 /// React's keyboard activation for a history row (Enter or Space only).

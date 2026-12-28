@@ -6,15 +6,19 @@ use datazen_ui::{start_shared_app_state, view, AppState};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{json, Value};
 
-const SWITCH: &str = "settings-grid-alternating-rows";
+const SWITCH: &str = "settings-grid-alternating-rows-switch";
 
 fn settled(rt: &mut Runtime<AppState>) {
+    rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 }
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing live {key}"));
+    // A result row can be clipped by the editor split. Hit its visible part.
+    let [left, top, width, height] = find(rt, key).visible;
+    assert!(width > 0. && height > 0., "not visible: {key}");
+    let (x, y) = (left + width / 2., top + height / 2.);
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_up(x, y);
@@ -25,7 +29,7 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 fn find(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
     rt.elements()
         .into_iter()
-        .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+        .find(|el| !el.exiting && (el.key.as_deref() == Some(key) || el.path == key))
         .unwrap_or_else(|| panic!("missing mounted {key}"))
 }
 
@@ -55,7 +59,14 @@ fn assert_switch(rt: &Runtime<AppState>, enabled: bool) {
     assert_eq!(item.role, "switch");
     assert_eq!(item.label.as_deref(), Some("Alternating row backgrounds"));
     let c = &datazen_ui::ui::kit::kit(rt.state.dark_theme()).c;
-    assert_eq!(item.fill, if enabled { c.bg_accent } else { c.border_base });
+    assert_eq!(
+        item.fill,
+        if enabled {
+            c.bg_accent
+        } else {
+            datazen_ui::ui::palette::edge_solid(rt.state.dark_theme())
+        }
+    );
     assert_eq!(item.rect[2..], [36.0, 20.0]);
     assert!(item.focusable);
 }
@@ -154,7 +165,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     use datazen_ui::{Section, TableView};
     use datazen_ui_api::{TabKind, TablePage};
 
-    const ROW_NUMBERS: &str = "settings-grid-row-numbers";
+    const ROW_NUMBERS: &str = "settings-grid-row-numbers-switch";
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("settings.json");
     let original = json!({
@@ -228,7 +239,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     press(&mut rt, ROW_NUMBERS);
     assert_eq!(
         find(&rt, ROW_NUMBERS).fill,
-        datazen_ui::ui::kit::kit(false).c.border_base
+        datazen_ui::ui::palette::edge_solid(false)
     );
     let mut expected = original.clone();
     expected["gridRowNumbers"] = json!(false);
@@ -243,7 +254,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     press(&mut rt, ROW_NUMBERS);
     assert_eq!(
         find(&rt, ROW_NUMBERS).fill,
-        datazen_ui::ui::kit::kit(false).c.border_base
+        datazen_ui::ui::palette::edge_solid(false)
     );
     assert!(rt.find("settings-error").is_some());
     assert_eq!(fs::read(&path).unwrap(), disabled);
@@ -352,7 +363,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     let reopened = open(profile.path(), false);
     assert_eq!(
         find(&reopened, ROW_NUMBERS).fill,
-        datazen_ui::ui::kit::kit(false).c.border_base
+        datazen_ui::ui::palette::edge_solid(false)
     );
 }
 

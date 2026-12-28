@@ -95,6 +95,7 @@ pub(super) fn tabs(
                         .size(18.0, 18.0)
                         .center()
                         .role("button")
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .label(t(if tab.pinned {
                             "query.unpinTab"
                         } else {
@@ -119,6 +120,7 @@ pub(super) fn tabs(
                         .size(18.0, 18.0)
                         .center()
                         .role("button")
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .label(t("connWin.closeTab"))
                         .hover(kit.c.surface_raised)
                         .child(icon(&ICON_X, 12.0).color(kit.c.text_muted)),

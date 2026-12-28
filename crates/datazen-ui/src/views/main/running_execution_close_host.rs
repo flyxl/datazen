@@ -86,7 +86,6 @@ const CODE_PREVIEW_MAX_LINES: usize = 12;
 /// The code preview's character cap (React's `CODE_PREVIEW_MAX_CHARS`).
 const CODE_PREVIEW_MAX_CHARS: usize = 2000;
 const COPY_FEEDBACK: Duration = Duration::from_secs(2);
-const CANCEL_KEY: &str = "confirm-dialog-cancel";
 const CONFIRM_KEY: &str = "confirm-dialog-ok";
 const COPY_KEY: &str = "confirm-dialog-copy-sql";
 
@@ -320,6 +319,7 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
     let control = row()
         .key(COPY_KEY)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .focusable(true)
         .items_center()
         .gap(4.0)

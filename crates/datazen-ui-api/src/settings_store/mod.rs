@@ -21,7 +21,6 @@ pub const DEFAULT_CONNECTION_POOL_SIZE: u64 = 10;
 pub const DEFAULT_QUERY_RESULT_LIMIT: u64 = 5000;
 pub const DEFAULT_EDITOR_FONT_SIZE: u64 = 13;
 pub const DEFAULT_PAGE_SIZE: u64 = 50;
-pub const DEFAULT_MCP_PERMISSION_MODE: &str = "safe_write";
 pub const DEFAULT_LOG_LEVEL: &str = "info";
 
 pub const SETTINGS_STORE_SURFACE: [&str; 10] = [

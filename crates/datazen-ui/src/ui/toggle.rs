@@ -13,9 +13,8 @@
 #![allow(dead_code)]
 
 use rune::{col, el, icon, row, text, El};
-use rune_kit::{ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch};
+use rune_kit::{headless, Acts, ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch};
 
-type CheckboxBind = Box<dyn FnOnce(El) -> El>;
 type SwitchBind = Box<dyn FnOnce(KitSwitch) -> KitSwitch>;
 type RadioBind = Box<dyn FnOnce(KitRadioItem) -> KitRadioItem>;
 
@@ -29,7 +28,7 @@ pub struct Checkbox {
     labelled_by: Option<String>,
     description: Option<String>,
     disabled: bool,
-    binds: Vec<CheckboxBind>,
+    acts: Acts,
 }
 
 impl Checkbox {
@@ -43,7 +42,7 @@ impl Checkbox {
             labelled_by: None,
             description: None,
             disabled: false,
-            binds: Vec::new(),
+            acts: Acts::new(),
         }
     }
 
@@ -85,8 +84,7 @@ impl Checkbox {
 
     /// A press anywhere on the row (the box or the label) toggles it.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Checkbox {
-        self.binds
-            .push(Box::new(move |control| control.on_press(f)));
+        self.acts.press(f);
         self
     }
 
@@ -128,19 +126,11 @@ impl Checkbox {
             .children(active.then(|| mark.key("mark")));
         let mut root = row()
             .key(self.key)
-            .role("checkbox")
             .gap(8.0)
             .center_y()
             .min_h(24.0)
-            .focusable(!self.disabled)
-            .disabled(self.disabled)
             .focus_ring(2.0, 1.0, c.border_focus)
             .child(box_el);
-        root = if self.indeterminate {
-            root.checked_mixed()
-        } else {
-            root.checked(self.checked)
-        };
         if let Some(labelled_by) = self.labelled_by {
             root = root.labelled_by(labelled_by);
         }
@@ -166,13 +156,11 @@ impl Checkbox {
         if let Some(description) = self.description {
             root = root.description(description);
         }
-        if self.disabled {
-            root
-        } else {
-            self.binds
-                .into_iter()
-                .fold(root, |control, bind| bind(control))
-        }
+        let checkbox = headless::Checkbox::new(self.checked, root)
+            .indeterminate(self.indeterminate)
+            .disabled(self.disabled)
+            .build();
+        self.acts.apply(checkbox, !self.disabled)
     }
 }
 

@@ -51,11 +51,11 @@ fn app_with_adapter_builds_without_a_window() {
 
 /// The bootstrap's initial state already consulted the adapter before the
 /// first frame: the demo host's two connections are listed, no error is
-/// recorded, and the app starts on the connections page.
+/// recorded, and the app starts on Home with its connection cards.
 #[test]
 fn init_state_consults_adapter_before_first_frame() {
     let state = datazen_ui::app::init_state();
-    assert_eq!(state.active, Section::Connections);
+    assert_eq!(state.active, Section::Home);
     assert_eq!(state.desktop_error, None);
     let connections = state
         .desktop_connections

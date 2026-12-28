@@ -84,11 +84,15 @@ impl AppState {
             self.retire_native_snippet_add();
             self.retire_snippet_delete_confirmation();
         }
+        self.leave_hub(section);
         self.active = section;
+        if entering && section == Section::SqlLibrary {
+            self.enter_sql_library();
+        }
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         self.sync_general_locale_entry();
         self.sync_query_tool_target();
-        if section == Section::Connections
+        if matches!(section, Section::Connections | Section::Home)
             || (section == Section::Tools && self.desktop.supports_native_transfer())
         {
             self.sync_desktop_connections();
@@ -370,6 +374,9 @@ impl AppState {
         {
             return;
         }
+        if self.block_unsafe_connection_change(id) {
+            return;
+        }
         self.sql_close_notice = None;
         if !self.kv_can_handoff() {
             return;
@@ -451,6 +458,7 @@ impl AppState {
             && self.table_loading.is_none()
             && !self.grid.is_editing()
             && self.grid.dirty_cells() == 0
+            && self.table_drafts.is_empty()
             && self.column_drafts.values().all(Vec::is_empty)
             && !self.edit_preview.blocks_session_close()
             && self.query_drafts_allow_sql_disconnect()
@@ -583,7 +591,9 @@ impl AppState {
         self.table_field_filter.clear_session();
         crate::views::navigator::native_objects::clear(self);
         self.query_tool_reset_session();
+        self.hub.clear_session();
         self.tabs = Tabs::new();
+        self.table_drafts = Default::default();
         self.create_table = Default::default();
         self.bound_table_tabs.clear();
         self.er_open_menu.clear_table_views();
@@ -653,12 +663,11 @@ impl AppState {
         if self.desktop_connection.as_deref() != Some(target.connection.as_str())
             || self.navigator_value_search_session_generation != Some(target.session)
             || self.connect_loading.is_some()
-            || self.grid.editing
-            || self.grid.dirty_cells() != 0
+            || self.commit_loading.is_some()
         {
             return None;
         }
-        let id = self.tabs.open(TabKind::Table, &target.table)?;
+        let id = self.tabs.open_bound_table(&target)?;
         self.bound_table_tabs.insert(id, target);
         if let Some(filter) = filter {
             self.bound_value_filters.insert(id, filter);
@@ -675,6 +684,7 @@ impl AppState {
         catalog: &datazen_ui_api::Catalog,
     ) {
         let mut retired = Vec::new();
+        self.table_drafts = Default::default();
         // Rebinding replaces the exact session ownership, including of any
         // retained table subtabs used by ER primary activation.
         self.er_open_menu.clear_table_views();

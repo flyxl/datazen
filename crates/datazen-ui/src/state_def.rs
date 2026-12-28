@@ -84,6 +84,7 @@ pub(crate) struct NativeExplainState {
 
 pub struct AppState {
     pub active: Section,
+    pub(crate) hub: crate::views::hub::Hub,
     pub(crate) settings_return_section: Option<Section>,
     pub sql: SqlEditor,
     pub(crate) query_alias_columns: crate::sql_editor::alias_columns::Controller,
@@ -92,6 +93,7 @@ pub struct AppState {
     pub(crate) native_query_format: crate::native_query_format::NativeQueryFormat,
     pub(crate) query_editor_tabs: crate::query_editor_tabs::QueryEditorTabs,
     pub grid: DataGrid,
+    pub(crate) table_drafts: crate::workspace_state::table_drafts::TableDrafts,
     pub workspace: MemoryWorkspace,
     /// The desktop host's seam. H3 wired list_connections to the connection
     /// use case; the remaining methods answer the fixed error until H4/H5.
@@ -862,10 +864,12 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             active: Section::Connections,
+            hub: Default::default(),
             settings_return_section: None,
             sql: SqlEditor::new(),
             query_editor_tabs: Default::default(),
             grid: DataGrid::new(),
+            table_drafts: Default::default(),
             workspace: MemoryWorkspace::new(),
             desktop: Box::new(UnimplementedAdapter),
             desktop_connections: None,

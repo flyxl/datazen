@@ -129,7 +129,7 @@ fn changed_range(before: &str, after: &str) -> (usize, usize, usize) {
 
 fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.sql.composition().is_some() {
-        return ev.key == Key::Tab;
+        return ev.key == Key::Tab || matches!(&ev.key, Key::Text(s) if s == " ");
     }
     // Rune computes the next visual row from the actual shaped layout.
     if matches!(ev.key, Key::Up | Key::Down)
@@ -158,15 +158,29 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .lh(size * QUERY_EDITOR_LINE_HEIGHT_SCALE);
     let theme = state.sql_syntax_theme();
     let palette = super::SyntaxPalette::live(theme, dark);
-    let mut display = editor.document.clone();
-    if editor.bound_selection.as_ref() != Some(&editor.selection) {
-        write_selection(&mut display, &editor.selection);
-    }
+    // CodeEditor owns its own copy. Only prepare a separate snapshot when
+    // the command selection has not reached Rune's edit field yet.
+    let mut adjusted;
+    let display = if editor.bound_selection.as_ref() == Some(&editor.selection) {
+        &editor.document
+    } else {
+        adjusted = editor.document.clone();
+        write_selection(&mut adjusted, &editor.selection);
+        &adjusted
+    };
     let viewport = state.query_editor_viewport();
     let context_owner = viewport.clone();
     let focus_identity = editor.identity.clone();
     let wrap = state.native_editor_soft_wrap_policy() == Some(true);
-    let window = super::find_paint::FindPaint::field_window(editor, style, wrap);
+    let wrapped = wrap
+        .then(|| rune::memo::window_layout_with("code-pane/input", |rect| rect[2]))
+        .flatten()
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .map(|width| rune::text::measure_lines(editor.doc(), style, Some(width)));
+    let lines = wrapped.as_deref();
+    let gutter =
+        super::compact_gutter::GutterPlan::build(editor.doc(), style, editor.main_head(), lines);
+    let window = super::find_paint::FindPaint::field_window(editor, style, wrap, lines);
     let regex = state.desktop.supports_native_query_regex();
     let (marks, probe) = if editor.find_regex && regex {
         super::regex_paint::mounted(editor, viewport.as_ref(), window, dark)
@@ -176,12 +190,12 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             None,
         )
     };
-    let rows = query_editor_rows(editor.doc(), style, wrap);
-    let gutter_width = super::compact_gutter::width(editor.doc(), style);
+    let rows = query_editor_rows(gutter.field_rows, style);
+    let gutter_width = gutter.width;
     let field_width = rune::memo::window_layout_with("sql-editor-scroll", |rect| rect[2])
         .filter(|width| width.is_finite() && *width > gutter_width)
         .map(|width| width - gutter_width);
-    let mut field = CodeEditor::new(&display)
+    let mut field = CodeEditor::new(display)
         .label("SQL")
         .language("sql")
         .plain()
@@ -206,12 +220,10 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             s.cancel_query_regex();
         })
         .on_change(|s: &mut AppState, _| s.sql.field_changed())
-        .on_input_paste(|s: &mut AppState, content, tx| {
+        .on_input_paste(move |s: &mut AppState, content, tx| {
             if s.sql.composition().is_some() {
                 if let Some(viewport) = s.query_editor_viewport() {
-                    let [x, y] = viewport.offset.get();
-                    tx.scroll_to_x(viewport.horizontal_scroll_key(), x);
-                    tx.scroll_to_y(viewport.anchor, y);
+                    viewport.restore(tx, wrap);
                 }
                 return true;
             }
@@ -246,50 +258,25 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     let mut kit = crate::ui::kit::kit(dark).clone();
     kit.c.text_base = palette.foreground.unwrap_or(ink);
     let field = field.build(&kit).key(super::QUERY_EDITOR);
-    let gutter = super::compact_gutter::build(
-        editor.doc(),
-        editor.main_head(),
-        style,
-        wrap,
-        QUERY_EDITOR_MIN_ROWS,
-        &kit,
-    );
+    let gutter = gutter.render(style, QUERY_EDITOR_MIN_ROWS, &kit);
     let field = row()
         .key("query-code-editor-layout")
         .w_full()
         .items_start()
         .child(gutter)
         .child(field);
-    if !wrap {
-        if let Some(v) = &viewport {
-            let left = |key| rune::memo::window_layout_in_with(&v.anchor, key, |r| r[0]);
-            let editor_path = format!("query-code-editor-layout/{}/body/", super::QUERY_EDITOR);
-            if let (Some(frame), Some(content)) = (
-                left(&format!("{editor_path}scroll-x")),
-                left(&format!("{editor_path}code-pane")),
-            ) {
-                v.offset
-                    .set([(frame - content).max(0.0), v.offset.get()[1]]);
-            }
-        }
-    }
-    let offset = viewport.as_ref().map(|v| v.offset.clone());
-    let scroller = col().w_full().grow(1.0).min_h(0.0);
-    let scroller = if let Some(v) = &viewport {
-        scroller.key(v.anchor.clone())
-    } else {
-        scroller
-    };
-    let scroller = scroller
+    let scroller = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
-        .on_scroll_offset(move |at| {
-            if let Some(o) = &offset {
-                o.set([o.get()[0], at.offset[1]]);
-            }
-        })
         .child(field);
+    let scroller = match &viewport {
+        Some(v) => v.track(scroller, wrap),
+        None => scroller,
+    };
     let body = col()
         .key("sql-editor-scroll")
         .on_drop_files(crate::app::dropped_sql::drop_files)
@@ -313,13 +300,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     if editor.goto_lease.is_some() {
         panel = panel.child(super::goto_line::panel(editor, ink, dark));
     } else if editor.find_open {
-        panel = panel.child(super::find_dock::panel(
-            editor,
-            ink,
-            dark,
-            viewport,
-            state.desktop.supports_native_query_regex(),
-        ));
+        panel = panel.child(super::find_dock::panel(editor, ink, dark, viewport, regex));
     }
     if let Some(bg) = palette.background {
         panel.fill(bg)
@@ -328,23 +309,10 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     }
 }
 
-fn query_editor_rows(doc: &str, style: TextStyle, wrap: bool) -> usize {
-    let logical_rows = doc.bytes().filter(|&byte| byte == b'\n').count() + 1;
+fn query_editor_rows(rows: usize, style: TextStyle) -> usize {
     let Some(viewport_height) = rune::memo::window_layout_with("sql-editor-scroll", |rect| rect[3])
     else {
         return QUERY_EDITOR_MIN_ROWS;
-    };
-    let rows = if wrap {
-        rune::memo::window_layout_with("code-pane/input", |rect| rect[2])
-            .filter(|width| width.is_finite() && *width > 0.0)
-            .map(|width| {
-                rune::text::measure_lines(doc, style, Some(width))
-                    .len()
-                    .max(1)
-            })
-            .unwrap_or(logical_rows)
-    } else {
-        logical_rows
     };
     let natural_height = rows.max(QUERY_EDITOR_MIN_ROWS) as f32 * style.line_px() + 16.0;
     if natural_height <= viewport_height {

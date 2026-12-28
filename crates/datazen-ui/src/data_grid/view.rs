@@ -65,7 +65,7 @@ struct CellPaint {
     alternating_rows: bool,
     show_row_numbers: bool,
     auto_hide_scrollbars: bool,
-    row_tail_width: f32,
+    last_column_extra: f32,
     row_height: f32,
     sqlite_number_ink: Option<rune::Color>,
     sqlite_sort_indicators: bool,
@@ -158,7 +158,7 @@ impl CellPaint {
                     .desktop
                     .read_native_grid_auto_hide_scrollbar()
                     .unwrap_or(DEFAULT_GRID_AUTO_HIDE_SCROLLBAR),
-            row_tail_width: 0.0,
+            last_column_extra: 0.0,
             row_height,
         }
     }
@@ -168,6 +168,15 @@ impl CellPaint {
             GUTTER_W
         } else {
             0.0
+        }
+    }
+
+    fn column_width(self, grid: &DataGrid, display: u32, raw: u32) -> f32 {
+        let width = grid.col_w(raw);
+        if display + 1 == grid.displayed_count() {
+            width + self.last_column_extra
+        } else {
+            width
         }
     }
 
@@ -258,7 +267,11 @@ pub(crate) fn query_result_auto_grid_height(
 fn grid_column_type(grid: &DataGrid, slot: GridSlot, column: u32) -> Option<&str> {
     match slot {
         GridSlot::Table => grid.column_type(column),
-        GridSlot::Result => grid.query_column_type(column),
+        // Computed columns can carry a NULL type placeholder even for
+        // non-null values. Keep the original metadata for export and edits.
+        GridSlot::Result => grid
+            .query_column_type(column)
+            .filter(|ty| !ty.trim().eq_ignore_ascii_case("NULL")),
         GridSlot::SyncPreview => None,
     }
 }
@@ -347,19 +360,14 @@ fn sheet(
         [paint.gutter_width() + data_width, header_h + body_h],
     );
     paint.table_viewport_width = frame.map(|[width, _]| (width - gutters.right()).max(0.0));
-    if paint.catalog_view {
-        paint.row_tail_width =
-            (paint.table_viewport_width.unwrap_or(0.0) - paint.gutter_width() - data_width)
-                .max(0.0);
-    } else if slot == GridSlot::Result
-        || (!paint.show_row_numbers && slot == GridSlot::Table && grid.displayed_count() > 0)
-    {
-        // Only real row background is selectable, not cells or virtual
-        // pads. Leave the classic vertical strip to the actual scrollbar.
-        let viewport_width = frame.map_or(0.0, |[width, _]| width) - gutters.right();
-        paint.row_tail_width = (viewport_width - data_width).max(0.0);
+    // Stretch only the last displayed column. Keep the stored widths and
+    // overflow calculation independent of the current window size.
+    let natural_width = paint.gutter_width() + data_width;
+    if grid.displayed_count() > 0 {
+        paint.last_column_extra =
+            (paint.table_viewport_width.unwrap_or_default() - natural_width).max(0.0);
     }
-    let width = paint.gutter_width() + data_width + paint.row_tail_width;
+    let width = natural_width + paint.last_column_extra;
     let width = if query_empty || table_empty {
         width.max(frame.map_or(0.0, |[w, _]| w - gutters.right()))
     } else {
@@ -583,7 +591,7 @@ pub fn panel(
             8.0
         });
     let status = || {
-        text(status_line(grid))
+        text(status_line(grid, live_table))
             .font(label_style())
             .color(muted)
             .key("data-grid-status")
@@ -890,6 +898,7 @@ fn pending_changes_bar(
             .px(8.0)
             .center_y()
             .role("button")
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .label(t("tableData.preview"))
             .child(
@@ -942,7 +951,7 @@ fn fk_parts(
             .h(24.0)
             .px(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .fill(well)
             .on_press(|state: &mut crate::AppState| state.go_to_referenced_row());
         let mut caption = text(format!("\u{2192} {} · {}", key.target_table, target))
@@ -969,9 +978,9 @@ fn fk_parts(
     }
     let inbound_open = state.inbound_refs.is_some();
     let reference_label = if inbound_open {
-        "Referenced by \u{00d7}"
+        t("hub.closeInbound")
     } else {
-        "Referenced by\u{2026}"
+        t("hub.inbound")
     };
     let see_references = move |state: &mut crate::AppState| {
         if inbound_open {
@@ -986,7 +995,7 @@ fn fk_parts(
             .h(24.0)
             .px(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .fill(well)
             .child(text(reference_label).font(label_style()).color(ink))
             .on_press(see_references);
@@ -1207,40 +1216,34 @@ fn result_panel_with_height(
     }
 }
 
-/// The status line above the grid: page shape, column window, selection, dirty cells.
-pub fn status_line(grid: &DataGrid) -> String {
-    let selection = if grid.is_row_selection() {
-        let count = grid.selected_row_count();
-        if let Some(row) = grid.selected_row().filter(|_| count == 1) {
-            format!(
-                "row {}",
-                grid.page()
-                    .saturating_mul(grid.page_size())
-                    .saturating_add(row + 1)
-            )
-        } else {
-            format!("{count} rows")
-        }
-    } else if let Some(row) = grid.selected_row() {
-        format!(
-            "row {}",
-            grid.page()
-                .saturating_mul(grid.page_size())
-                .saturating_add(row + 1)
-        )
+/// Native tables already show staged counts in the transaction bar.
+pub(super) fn status_line(grid: &DataGrid, has_transaction_bar: bool) -> String {
+    let mut parts = vec![t("hub.gridShape")
+        .replace("{rows}", &grid.rows.to_string())
+        .replace("{columns}", &grid.displayed_count().to_string())];
+    if grid.is_row_selection() {
+        parts.push(t("hub.selectedRows").replace("{n}", &grid.selected_row_count().to_string()));
     } else if grid.has_selection() {
         let (r0, r1, c0, c1) = grid.rect();
-        format!("r{r0}c{c0}..r{r1}c{c1}")
-    } else {
-        "none".to_owned()
-    };
-    format!(
-        "{}×{} · window at column {} · selection {selection} · {} dirty",
-        grid.rows,
-        grid.displayed_count(),
-        grid.origin_col(),
-        grid.dirty_cells()
-    )
+        let first = grid.displayed_index(c0).unwrap_or(c0);
+        let last = grid.displayed_index(c1).unwrap_or(c1);
+        let count = (u64::from(r1 - r0) + 1) * (u64::from(last.abs_diff(first)) + 1);
+        if count == 1 {
+            let row = grid
+                .page()
+                .saturating_mul(grid.page_size())
+                .saturating_add(r0 + 1);
+            parts.push(format!("R{row}C{}", first + 1));
+        } else {
+            parts.push(t("hub.selectedCells").replace("{n}", &count.to_string()));
+        }
+    }
+    if grid.is_editing() {
+        parts.push(t("hub.editingCell").to_owned());
+    } else if !has_transaction_bar && (grid.has_selection() || grid.dirty_cells() > 0) {
+        parts.push(t("hub.dirtyCells").replace("{n}", &grid.dirty_cells().to_string()));
+    }
+    parts.join(" · ")
 }
 
 pub(super) fn table_count_text(grid: &DataGrid) -> String {
@@ -1258,8 +1261,10 @@ pub(super) fn table_count_text(grid: &DataGrid) -> String {
 pub(super) fn table_page_text(grid: &DataGrid) -> String {
     let current = u64::from(grid.page()) + 1;
     match grid.exact_page_count() {
-        Some(pages) => format!("Page {current} / {pages}"),
-        None => format!("Page {current}"),
+        Some(pages) => t("hub.pages")
+            .replace("{n}", &current.to_string())
+            .replace("{total}", &pages.to_string()),
+        None => t("hub.page").replace("{n}", &current.to_string()),
     }
 }
 
@@ -1281,7 +1286,7 @@ fn table_data_refresh(state: &crate::AppState, owner: (u32, u32), dark: bool) ->
         .min_w(28.0)
         .h(28.0)
         .center()
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(t("connWin.refresh"))
         .disabled(!enabled)
@@ -1326,7 +1331,7 @@ fn filter_bar(
         .h(24.0)
         .px(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(well)
         .on_press(|state: &mut crate::AppState| state.cycle_filter_column());
     let field = TextField::new("filter-input", &state.filter_editor)
@@ -1362,7 +1367,7 @@ fn filter_bar(
                 .px(8.0)
                 .max_w(220.0)
                 .center_y()
-                .radius(6.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .fill(well)
                 .child(text(label).font(label_style()).truncate())
                 .on_press(|state: &mut crate::AppState| state.clear_bound_value_filter()),
@@ -1406,7 +1411,7 @@ fn filter_bar(
                     .h(28.0)
                     .px(8.0)
                     .center_y()
-                    .radius(4.0)
+                    .radius(crate::ui::BUTTON_RADIUS)
                     .focus_ring(2.0, 1.0, k.c.border_focus)
                     .hover(k.c.surface_raised)
                     .child(text(label).font(label_style()).color(ink))
@@ -1979,7 +1984,7 @@ fn table_data_pager(
                 .h(24.0)
                 .px(8.0)
                 .center_y()
-                .radius(6.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .child(text(t("tableData.rollback")).font(label_style()).color(ink))
                 .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
         );
@@ -2000,7 +2005,7 @@ fn table_data_pager(
                 .min_w(32.0)
                 .h(32.0)
                 .center()
-                .radius(9.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .border(
                     1.0,
                     if enabled {
@@ -2044,7 +2049,7 @@ fn table_data_pager(
         next
     };
     let page_label = if fits_empty_page_label(grid.row_count(), grid.rows, grid.page()) {
-        "Page 1 / 1".to_owned()
+        t("hub.pages").replace("{n}", "1").replace("{total}", "1")
     } else {
         table_page_text(grid)
     };
@@ -2247,7 +2252,7 @@ fn footer(
         .h(24.0)
         .px(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .child(
             text("Next ›")
                 .font(label_style())
@@ -2267,7 +2272,7 @@ fn footer(
         .h(24.0)
         .px(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .child(
             text("‹ Prev")
                 .font(label_style())
@@ -2315,7 +2320,7 @@ fn footer(
             .h(24.0)
             .px(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .child(text(t("tableData.rollback")).font(label_style()).color(ink))
             .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
     );
@@ -2333,7 +2338,7 @@ fn table_commit_button(ink: rune::Color) -> El {
             .h(24.0)
             .px(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .child(text(label).font(label_style()).color(ink))
             .on_press_tx(crate::AppState::request_table_commit),
         "commit-staged".into(),
@@ -2537,31 +2542,6 @@ fn paint_row(
                 .h(paint.row_height),
         );
     }
-    if paint.row_tail_width > 0.0 {
-        let tail = el()
-            .key(slot.key(&format!("grid-row-background-{row_index}")))
-            .w(paint.row_tail_width)
-            .h(paint.row_height)
-            .fill(if paint.catalog_view {
-                view_row_color
-            } else if row_selected {
-                gp.selected
-            } else {
-                background
-            })
-            .a11y_hidden();
-        line = line.child(if slot == GridSlot::Table {
-            tail.on_press_tx(move |state: &mut crate::AppState, tx| {
-                state.grid.select_row_with_modifiers(
-                    row_index,
-                    tx.mods().cmd || tx.mods().ctrl,
-                    tx.mods().shift,
-                );
-            })
-        } else {
-            tail
-        });
-    }
     line
 }
 
@@ -2583,7 +2563,7 @@ fn header_cell(
         .sort()
         .filter(|&(col, _)| col == col_index)
         .map(|(_, descending)| descending);
-    let w = grid.col_w(col_index);
+    let w = paint.column_width(grid, display, col_index);
     let (left_pad, right_pad) = if paint.catalog_view {
         (12.0, 6.0)
     } else if paint.query_result {
@@ -2601,7 +2581,7 @@ fn header_cell(
         _ => name.clone(),
     };
     let sql_type = grid_column_type(grid, slot, col_index);
-    let content = if sql_type.is_some() || show_glyph {
+    let content = if paint.query_result || sql_type.is_some() || show_glyph {
         let block = if show_glyph {
             col().w(sort_label_room)
         } else {
@@ -2782,7 +2762,7 @@ fn cell(
     } else {
         paint.row_background(row_index, gp)
     };
-    let w = grid.col_w(col_index);
+    let w = paint.column_width(grid, display, col_index);
     let mut box_el = row()
         .key(slot.key(&format!("cell-{row_index}-{col_index}")))
         .role("gridcell")
@@ -3032,6 +3012,28 @@ fn cell(
         }
         if number_ink.is_some() {
             label = label.key(slot.key("table-cell-number-value"));
+        }
+        // When row numbers are hidden, retain the row-select target at
+        // the trailing edge without splitting the cell's painted background.
+        if slot == GridSlot::Table
+            && !paint.show_row_numbers
+            && display + 1 == grid.displayed_count()
+            && paint.last_column_extra > 0.0
+        {
+            box_el = box_el.child(
+                el().key(format!("grid-row-background-{row_index}"))
+                    .pin(None, Some(0.0), Some(0.0), Some(0.0))
+                    .w(paint.last_column_extra.min(12.0))
+                    .hover(gp.selected)
+                    .a11y_hidden()
+                    .on_press_tx(move |state: &mut crate::AppState, tx| {
+                        state.grid.select_row_with_modifiers(
+                            row_index,
+                            tx.mods().cmd || tx.mods().ctrl,
+                            tx.mods().shift,
+                        );
+                    }),
+            );
         }
         box_el.child(label)
     }

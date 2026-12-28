@@ -86,7 +86,6 @@ mod connection_editor;
 mod connection_share;
 mod cross_window_bus;
 mod data_fetcher;
-mod default_sort;
 mod demo_adapter;
 mod docs_urls;
 mod document_scroll_lock;
@@ -102,7 +101,6 @@ mod import_mapping;
 mod keymap;
 mod language_pack_runtime;
 mod mcp_agent_config;
-mod migration_verification;
 mod migration_window_prefill;
 pub mod native_er_catalog;
 mod path_picker;
@@ -189,7 +187,6 @@ mod dedicated_db_session;
 mod dismiss_prefs;
 mod driver_capabilities;
 mod driver_command_ids;
-mod endpoint_identity;
 mod error_message;
 mod export_capability;
 mod export_data;
@@ -224,6 +221,7 @@ mod kv_workspace;
 mod load_batch_export_table;
 mod locale_sync;
 mod main_window_context_menu;
+mod memory_table_draft;
 mod metadata;
 mod migration_job_hydration;
 mod migration_job_verdict;
@@ -303,6 +301,7 @@ mod table_list_panel;
 mod table_schema_for_sql;
 mod table_sort_preferences;
 mod table_sql_actions;
+pub use memory_table_draft::MemoryTableDraft;
 mod tabs;
 mod theme_editor_colors;
 mod theme_tokens;
@@ -7434,8 +7433,7 @@ struct StoredTable {
 #[derive(Clone, Debug)]
 struct OpenTable {
     name: String,
-    page: u32,
-    page_size: u32,
+    stored_rows: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -8421,8 +8419,7 @@ impl WorkspaceApi for MemoryWorkspace {
         }
         self.open = Some(OpenTable {
             name: table.to_owned(),
-            page,
-            page_size,
+            stored_rows: order[window].to_vec(),
         });
         Ok(TablePage {
             table: table.to_owned(),
@@ -8448,7 +8445,10 @@ impl WorkspaceApi for MemoryWorkspace {
             return Err("a query result is open: results are read-only".into());
         }
         let open = self.open.as_ref().ok_or("no open table")?;
-        let stored_row = open.page * open.page_size + row;
+        let stored_row = *open
+            .stored_rows
+            .get(row as usize)
+            .ok_or_else(|| format!("row {row} is outside the page"))?;
         let stored = self
             .tables
             .iter_mut()

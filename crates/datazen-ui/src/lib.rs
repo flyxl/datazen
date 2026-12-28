@@ -205,6 +205,7 @@ pub use views::query_selected;
 pub mod test_support {
     pub use crate::app::view;
     pub use crate::constants::*;
+    pub use crate::views::settings::favorites_section;
     pub use crate::{
         ai, components, constants, data_grid, i18n, icons, relation_metadata, session, splitter,
         sql_editor, state_def, structure_editor, support, types, ui, views,
@@ -225,6 +226,21 @@ pub mod test_support {
         };
         Runtime::new(AppState::default(), view, (1440.0, 900.0), env)
     }
+    pub fn query_editor_input(rt: &Runtime<AppState>) -> Option<rune::ElementInfo> {
+        rt.elements().into_iter().find(|node| {
+            !node.exiting
+                && node.key.as_deref() == Some("input")
+                && node
+                    .path
+                    .split('/')
+                    .any(|key| key == sql_editor::QUERY_EDITOR)
+        })
+    }
+
+    pub fn query_editor_has_focus(rt: &Runtime<AppState>) -> bool {
+        query_editor_input(rt).is_some_and(|node| node.focused)
+    }
+
     pub fn answer_save_dialog(rt: &mut Runtime<AppState>, path: Option<&str>) {
         rt.frame(0.0);
         let (kind, _) = rt.file_dialog().expect("the press asked for a save dialog");

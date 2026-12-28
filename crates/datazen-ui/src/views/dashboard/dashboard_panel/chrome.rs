@@ -303,7 +303,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             .gap(RENAME_GAP) // gap-1.5
             .px(RENAME_PX) // px-1.5
             .py(RENAME_PY) // py-1
-            .radius(k.radius.sm) // rounded
+            .radius(crate::ui::BUTTON_RADIUS)
             .min_w(0.0)
             .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus)
@@ -363,7 +363,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
                     .key("dashboard-refresh-all")
                     .size(TOOLBAR_BUTTON, TOOLBAR_BUTTON)
                     .center()
-                    .radius(k.radius.md)
+                    .radius(crate::ui::BUTTON_RADIUS)
                     .child(
                         crate::ui::spinner::Spinner::new("dashboard-refresh-all-spinner")
                             .size(crate::ui::spinner::SpinnerSize::Md) // React size="md"
@@ -454,7 +454,7 @@ impl<'a, S: 'static> DashboardPanel<'a, S> {
             .help(title) // React title
             .size(TOOLBAR_BUTTON, TOOLBAR_BUTTON) // h-7 w-7
             .center()
-            .radius(k.radius.md)
+            .radius(crate::ui::BUTTON_RADIUS)
             .child(
                 icon(glyph, TOOLBAR_ICON) // h-3.5 w-3.5
                     .key(format!("{key}-icon"))

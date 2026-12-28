@@ -1,3 +1,5 @@
+mod pane_keys;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 

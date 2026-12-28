@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+pub use crate::{BatchExportColumn as FetchColumn, ExportTablesResult as FetchResult};
 use crate::{BatchExportDataFormat, BatchExportMode, BatchExportOutputMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,11 +24,6 @@ impl ExportScope {
     pub fn is_provided(self) -> bool {
         matches!(self, Self::CurrentPage | Self::Selected)
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FetchColumn {
-    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,13 +108,6 @@ pub struct FetchRequest {
     pub data_format: BatchExportDataFormat,
     pub output_mode: BatchExportOutputMode,
     pub tables: Vec<FetchTableInput>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FetchResult {
-    Saved(u64),
-    Cancelled,
-    Aborted { partial_deleted: bool },
 }
 
 #[cfg(test)]

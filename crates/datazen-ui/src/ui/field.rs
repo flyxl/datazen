@@ -15,15 +15,6 @@ use rune::{text_input, Color, El, TextEdit, TextStyle};
 
 use super::kit::kit;
 
-/// Vertical padding that would centre one line of `style` inside a
-/// `height`-tall box.
-///
-/// The kit-delegated field centres through its outer row; the legacy
-/// (custom-ink) path uses this padding directly.
-pub fn centered_pad(style: TextStyle, height: f32) -> f32 {
-    ((height - style.line_px()) / 2.0).max(0.0)
-}
-
 /// A single-line text field.
 ///
 /// ```ignore

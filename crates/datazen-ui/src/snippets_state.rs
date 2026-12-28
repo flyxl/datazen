@@ -462,7 +462,8 @@ impl AppState {
     }
 
     pub(crate) fn on_editor_settings(&self) -> bool {
-        self.active == Section::Settings && self.settings_section() == "editor"
+        self.library_snippets()
+            || (self.active == Section::Settings && self.settings_section() == "editor")
     }
 
     pub(crate) fn request_snippet_delete(&mut self, target: &datazen_ui_api::Snippet) {
@@ -562,7 +563,8 @@ impl AppState {
         };
         self.active = Section::Workspace;
         if self.open_query_tab(&favorite.title).is_some() {
-            self.sql = crate::sql_editor::SqlEditor::from_doc(favorite.sql);
+            self.sql = crate::sql_editor::SqlEditor::from_doc(&favorite.sql);
+            self.remember_saved_query(&favorite.sql);
         }
     }
 

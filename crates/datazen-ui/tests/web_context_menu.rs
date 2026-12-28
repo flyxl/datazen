@@ -846,3 +846,22 @@ fn the_menu_stays_inside_the_minimum_window() {
         );
     }
 }
+
+#[test]
+fn hovering_between_root_items_opens_and_closes_without_dispatching() {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut rt = runtime(&log, DESIGN, false);
+    let trigger = "web-context-submenu-trigger-sub-4";
+    let [x, y, w, h] = element(&rt, trigger).rect;
+    rt.state.trigger_rect = (x, y, w, h);
+    for (key, open) in [(trigger, true), ("web-context-item-open", false)] {
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.25);
+        assert_eq!(rt.state.menu.submenu.is_some(), open);
+        assert!(has(&rt, "web-context-menu"));
+        assert!(log.borrow().is_empty());
+    }
+}

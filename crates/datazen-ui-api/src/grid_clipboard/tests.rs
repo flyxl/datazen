@@ -1,5 +1,6 @@
 use serde_json::{json, Map, Value};
 
+use super::types::ClipboardCellCoord;
 use super::*;
 
 fn coord(row: i64, column: &str) -> ClipboardCellCoord {

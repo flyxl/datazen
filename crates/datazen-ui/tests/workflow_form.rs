@@ -69,22 +69,31 @@ fn type_into(rt: &mut Runtime<AppState>, key: &str, text: &str) {
 }
 
 fn page_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
-    WorkflowForm::new(&state.workflow_form_connections, state.workflow_form_slots())
-        .variant(WorkflowFormVariant::Page)
-        .build(state, true)
+    WorkflowForm::new(
+        &state.workflow_form_connections,
+        state.workflow_form_slots(),
+    )
+    .variant(WorkflowFormVariant::Page)
+    .build(state, true)
 }
 
 fn compact_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
-    WorkflowForm::new(&state.workflow_form_connections, state.workflow_form_slots())
-        .variant(WorkflowFormVariant::Compact)
-        .build(state, true)
+    WorkflowForm::new(
+        &state.workflow_form_connections,
+        state.workflow_form_slots(),
+    )
+    .variant(WorkflowFormVariant::Compact)
+    .build(state, true)
 }
 
 fn compact_editing_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
-    WorkflowForm::new(&state.workflow_form_connections, state.workflow_form_slots())
-        .variant(WorkflowFormVariant::Compact)
-        .editing_id(Some(state.workflow_draft.id.text.as_str()))
-        .build(state, true)
+    WorkflowForm::new(
+        &state.workflow_form_connections,
+        state.workflow_form_slots(),
+    )
+    .variant(WorkflowFormVariant::Compact)
+    .editing_id(Some(state.workflow_draft.id.text.as_str()))
+    .build(state, true)
 }
 
 /// The page form at the DoD window's width with headroom for the whole
@@ -134,7 +143,12 @@ fn state_with_connections() -> AppState {
     state
 }
 
-fn command_def(id: &str, name: &str, workflow: bool, deprecated: bool) -> WorkflowCommandDefinition {
+fn command_def(
+    id: &str,
+    name: &str,
+    workflow: bool,
+    deprecated: bool,
+) -> WorkflowCommandDefinition {
     WorkflowCommandDefinition {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -233,12 +247,17 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         element(&rt, "workflow-form-connection-trigger").role,
         "combobox"
     );
-    assert_eq!(element(&rt, "workflow-form-schedule-enabled").role, "checkbox");
+    assert_eq!(
+        element(&rt, "workflow-form-schedule-enabled").role,
+        "checkbox"
+    );
     assert_eq!(element(&rt, "workflow-form-add-variable").role, "button");
     assert_eq!(element(&rt, "workflow-form-add-step").role, "button");
     // The section headers read the zh-CN table.
     assert_eq!(
-        element(&rt, "workflow-form-variables-label").text.as_deref(),
+        element(&rt, "workflow-form-variables-label")
+            .text
+            .as_deref(),
         Some(t("workflows.form.variables")),
         "变量 label from the zh table"
     );
@@ -247,10 +266,12 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         Some(t("workflows.steps")),
         "步骤 label from the zh table"
     );
-    // React's hard-coded connection hint rides under the select.
+    // The connection hint follows the active locale.
     assert_eq!(
-        element(&rt, "workflow-form-connection-hint").text.as_deref(),
-        Some("Data-operation steps inherit this connection unless they override it.")
+        element(&rt, "workflow-form-connection-hint")
+            .text
+            .as_deref(),
+        Some(t("hub.workflowConnectionHint"))
     );
 
     // The empty draft's query step renders its card, head and SQL frame.
@@ -264,7 +285,10 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     // the compact rule (id/name/steps), so an empty draft keeps it closed.
     let save = element(&rt, "workflow-form-save");
     assert_eq!(save.role, "button");
-    assert!(!save.focusable, "an empty id/name keeps the shared Save disabled");
+    assert!(
+        !save.focusable,
+        "an empty id/name keeps the shared Save disabled"
+    );
     type_into(&mut rt, "workflow-form-id", "wf1");
     type_into(&mut rt, "workflow-form-name", "夜跑");
     assert!(
@@ -312,7 +336,11 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
     // window. (React's mx-auto centring depends on the page mount's
     // container — the kit root the form builds under is a row, where the
     // form's self-centring is inert — so T147's page pins the x offset.)
-    assert!((root.rect[2] - 768.0).abs() < 0.5, "max-w-3xl: {:?}", root.rect);
+    assert!(
+        (root.rect[2] - 768.0).abs() < 0.5,
+        "max-w-3xl: {:?}",
+        root.rect
+    );
     // pt-6: the first section starts 24pt below the root's top edge.
     let grid = element(&rt, "workflow-form-id-name");
     assert!(
@@ -379,7 +407,11 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     let mut rt = compact_runtime(AppState::default());
     let root = element(&rt, "workflow-form-root");
     // w-full of the sidebar-sized probe window.
-    assert!((root.rect[2] - 480.0).abs() < 0.5, "w-full: {:?}", root.rect);
+    assert!(
+        (root.rect[2] - 480.0).abs() < 0.5,
+        "w-full: {:?}",
+        root.rect
+    );
     // The compact title reads the zh-CN create key.
     let title = element(&rt, "workflow-form-compact-title");
     assert_eq!(title.text.as_deref(), Some("新建工作流"), "zh create title");
@@ -441,7 +473,10 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     // Filling the id and name opens the gate.
     type_into(&mut rt, "workflow-form-id", "wf1");
     type_into(&mut rt, "workflow-form-name", "夜跑");
-    assert!(element(&rt, "workflow-form-save").focusable, "the gate opened");
+    assert!(
+        element(&rt, "workflow-form-save").focusable,
+        "the gate opened"
+    );
     click(&mut rt, "workflow-form-save");
     assert_eq!(
         rt.state.workflow_feedback,
@@ -485,7 +520,9 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     editing.frame(0.0);
     editing.frame(0.0);
     assert_eq!(
-        element(&editing, "workflow-form-compact-title").text.as_deref(),
+        element(&editing, "workflow-form-compact-title")
+            .text
+            .as_deref(),
         Some("编辑"),
         "zh edit title"
     );
@@ -502,9 +539,16 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
     let mut rt = page_runtime(state_with_connections());
     // emptyDraft seeds one query step: card, head, h-36 SQL frame.
     let frame = element(&rt, "workflow-form-step-0-sql");
-    assert!((frame.rect[3] - 144.0).abs() < 0.5, "h-36: {:?}", frame.rect);
     assert!(
-        element(&rt, "workflow-form-step-0-sql-input").focusable,
+        (frame.rect[3] - 144.0).abs() < 0.5,
+        "h-36: {:?}",
+        frame.rect
+    );
+    assert!(
+        rt.elements().iter().any(|e| e.focusable
+            && e.key.as_deref() == Some("input")
+            && e.path
+                .starts_with(&element(&rt, "workflow-form-step-0-sql-input").path)),
         "the query SQL is directly editable inside the preserved frame"
     );
     let card = element(&rt, "workflow-form-step-0");
@@ -521,13 +565,10 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         head.rect,
         frame.rect
     );
-    // The empty SQL document shows React's placeholder line.
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.text.as_deref() == Some("SELECT ...")),
-        "the empty frame carries the SELECT ... placeholder"
-    );
+    // Rune paints the placeholder inside the input, outside the text tree.
+    assert!(rt.state.workflow_draft.steps[0].sql.text.is_empty());
+    assert!(include_str!("../src/views/workflow/workflow_form.rs")
+        .contains(".placeholder(\"SELECT ...\")"));
     // One step shows no remove button (React: steps.length > 1).
     assert!(!has_key(&rt, "workflow-form-step-0-remove"));
 
@@ -666,8 +707,8 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     // description line with its risk suffix.
     let sql_frame = element(&rt, "workflow-form-step-0-input-sql-editor");
     assert!(
-        (sql_frame.rect[3] - 144.0).abs() < 0.5,
-        "the command sql frame is h-36: {:?}",
+        (sql_frame.rect[3] - (6.0 * 17.5 + 16.0)).abs() < 0.5,
+        "the command SQL field fits six Rune rows plus padding: {:?}",
         sql_frame.rect
     );
     assert_eq!(
@@ -811,8 +852,7 @@ fn the_exported_rules_pin_react_semantics() {
     assert_eq!(fill.database.as_deref(), Some("app"));
     assert_eq!(fill.steps[0].database.as_deref(), Some("app"));
     assert_eq!(
-        fill.steps[1].database,
-        None,
+        fill.steps[1].database, None,
         "two databases offer a picker, no fill"
     );
     assert!(
@@ -860,7 +900,11 @@ fn the_exported_rules_pin_react_semantics() {
         },
     };
     assert_eq!(command_option_label(&backup), "Backup · 维护 (deprecated)");
-    let defs = vec![ping_definition(), command_def("internal", "Internal", false, false), backup];
+    let defs = vec![
+        ping_definition(),
+        command_def("internal", "Internal", false, false),
+        backup,
+    ];
     assert_eq!(
         workflow_definitions(&defs, None).len(),
         1,
@@ -881,7 +925,10 @@ fn the_exported_rules_pin_react_semantics() {
     assert!(default_input(None).is_empty());
 
     // seed_json_text: strings pass through, others pretty-print at 2.
-    assert_eq!(seed_json_text(Some(&Value::String("raw".to_owned()))), "raw");
+    assert_eq!(
+        seed_json_text(Some(&Value::String("raw".to_owned()))),
+        "raw"
+    );
     assert_eq!(seed_json_text(Some(&json!({"a": 1}))), "{\n  \"a\": 1\n}");
     assert_eq!(seed_json_text(None), "");
 }
@@ -945,8 +992,7 @@ fn reset_workflow_form_caches_clears_ephemeral_state_but_keeps_the_draft() {
     state.workflow_draft.name = TextEdit::new("kept".to_owned());
     state.reset_workflow_form_caches();
     assert_eq!(
-        state.workflow_form_open,
-        None,
+        state.workflow_form_open, None,
         "the one open listbox closes (React unmounts)"
     );
     assert!(

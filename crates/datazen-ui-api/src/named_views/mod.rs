@@ -1,5 +1,6 @@
 mod export;
 mod names;
+#[cfg(test)]
 mod tests;
 mod types;
 mod view;

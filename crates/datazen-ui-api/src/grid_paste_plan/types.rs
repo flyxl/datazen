@@ -82,8 +82,9 @@ pub struct CellPasteWrite {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PastePlanOptions {
-    pub matrix: ClipboardMatrix,
+pub struct PastePlanOptions<M = ClipboardMatrix> {
+    /// Hosts may keep the parsed matrix for a later confirmation step.
+    pub matrix: M,
     pub anchor: GridClipboardAnchor,
     pub column_order: Vec<String>,
     pub columns: Vec<crate::types::ColumnSchema>,

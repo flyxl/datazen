@@ -811,7 +811,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             "dataBrowsing" => self.data_browsing_section(k, &mut layer),
             "editor" => self.editor_section(k, &mut layer),
             "behavior" => self.behavior_section(k, &mut layer, sections),
-            "logging" => self.logging_section(k, &mut layer),
+            "logging" => self
+                .logging_section(k, &mut layer)
+                .children(self.native_startup_diagnostics.clone()),
             "appearance" => self.appearance_section_body(k, &mut layer),
             "ai" => self.delegated_section(k, "ai", self.ai_section.clone()),
             "prompts" => self.delegated_section(k, "prompts", self.prompts_section.clone()),
@@ -1796,10 +1798,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         if self.native_logging_unavailable
             || (self.native_log_level.is_none() && self.native_startup_diagnostics.is_some())
         {
-            return match &self.native_startup_diagnostics {
-                Some(panel) => body.child(panel.clone()),
-                None => body,
-            };
+            return body;
         }
 
         // The log level select (the labels are the capitalized

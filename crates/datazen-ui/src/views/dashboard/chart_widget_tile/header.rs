@@ -55,7 +55,7 @@ pub(in crate::views) fn header_icon(
         .help(label)
         .size(BUTTON_SIDE, BUTTON_SIDE)
         .center()
-        .radius(k.radius.md)
+        .radius(crate::ui::BUTTON_RADIUS)
         .hover(k.c.hover)
         .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus)
@@ -195,7 +195,7 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
             .help(label)
             .items_center()
             .padding(TYPE_PAD) // React p-0.5
-            .radius(k.radius.sm) // React rounded
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus);
         if selected {
@@ -258,7 +258,7 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
             .help(label)
             .size(BUTTON_SIDE, BUTTON_SIDE)
             .center()
-            .radius(k.radius.md);
+            .radius(crate::ui::BUTTON_RADIUS);
         if self.busy {
             // React's `<Spinner size="md" />` (14px) renders as the 16pt kit
             // tier — the 12pt tier under-fills the 24pt button — and the
@@ -304,7 +304,7 @@ impl<'a, S: 'static> ChartWidgetTile<'a, S> {
             .help(label)
             .size(BUTTON_SIDE, BUTTON_SIDE)
             .center()
-            .radius(k.radius.md)
+            .radius(crate::ui::BUTTON_RADIUS)
             .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus)
             .hover_group()

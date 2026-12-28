@@ -6,6 +6,7 @@
 //! calls. Geometry is measured from element rects at both required window sizes
 //! in both themes, so a self-reported "in bounds" flag cannot make a red green.
 
+mod common;
 use datazen_ui::test_support::*;
 
 use datazen_ui::i18n::t;
@@ -43,7 +44,10 @@ fn nav_rt(size: (f32, f32), dark: bool, n: usize) -> Runtime<AppState> {
         AppState::default(),
         view,
         size,
-        Env { system_dark: dark, scale: 1.0 },
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
     );
     rt.state.write_ui_setting(Setting::Theme { dark }).ok();
     rt.state.desktop_connections = Some(connections(n));
@@ -68,7 +72,9 @@ fn element(rt: &Runtime<AppState>, key: &str) -> ElementInfo {
 }
 
 fn has(rt: &Runtime<AppState>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 /// Text drawn inside a keyed row, found through the runtime's element paths —
@@ -78,7 +84,9 @@ fn row_text(rt: &Runtime<AppState>, key: &str) -> Option<String> {
     let prefix = format!("{}/", row.path);
     rt.elements()
         .into_iter()
-        .find(|e| !e.exiting && (e.path.starts_with(&prefix) || e.path == row.path) && e.text.is_some())
+        .find(|e| {
+            !e.exiting && (e.path.starts_with(&prefix) || e.path == row.path) && e.text.is_some()
+        })
         .and_then(|e| e.text)
 }
 
@@ -93,7 +101,10 @@ fn find_json<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
     if node.get("key").and_then(Value::as_str) == Some(key) {
         return Some(node);
     }
-    node.get("children")?.as_array()?.iter().find_map(|c| find_json(c, key))
+    node.get("children")?
+        .as_array()?
+        .iter()
+        .find_map(|c| find_json(c, key))
 }
 
 /// `(activeDescendant, the key it resolves to when that row is selected)`.
@@ -104,14 +115,19 @@ fn a11y_cursor(rt: &Runtime<AppState>) -> (Option<String>, Option<String>) {
         .get("activeDescendant")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let selected = active.as_deref().and_then(|key| find_json(&json, key)).and_then(|row| {
-        let states = row
-            .get("states")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-            .unwrap_or_default();
-        states.contains(&"selected").then(|| row.get("key").and_then(Value::as_str).unwrap().to_owned())
-    });
+    let selected = active
+        .as_deref()
+        .and_then(|key| find_json(&json, key))
+        .and_then(|row| {
+            let states = row
+                .get("states")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                .unwrap_or_default();
+            states
+                .contains(&"selected")
+                .then(|| row.get("key").and_then(Value::as_str).unwrap().to_owned())
+        });
     (active, selected)
 }
 
@@ -133,13 +149,21 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
 
     // Press collapses All; its rows unmount while the header stays addressable.
     press_key(&mut rt, "nav-group-all");
-    assert_eq!(element(&rt, "nav-group-all").expanded, Some(false), "press collapsed All");
+    assert_eq!(
+        element(&rt, "nav-group-all").expanded,
+        Some(false),
+        "press collapsed All"
+    );
     assert!(!has(&rt, "nav-conn-c00"), "collapsed All hides its rows");
     assert!(has(&rt, "nav-conn-recent-c00") || has(&rt, "nav-group-recent-empty"));
 
     // Press again re-expands it.
     press_key(&mut rt, "nav-group-all");
-    assert_eq!(element(&rt, "nav-group-all").expanded, Some(true), "press re-expanded All");
+    assert_eq!(
+        element(&rt, "nav-group-all").expanded,
+        Some(true),
+        "press re-expanded All"
+    );
     assert!(has(&rt, "nav-conn-c00"), "rows are back");
 
     // Right/Left on the focused header collapse and expand it.
@@ -148,12 +172,26 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(element(&rt, "nav-group-recent").expanded, Some(false));
-    rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Right,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
-    assert_eq!(element(&rt, "nav-group-recent").expanded, Some(true), "Right expanded Recent");
-    rt.key(KeyEvent { key: Key::Left, mods: Mods::default() });
+    assert_eq!(
+        element(&rt, "nav-group-recent").expanded,
+        Some(true),
+        "Right expanded Recent"
+    );
+    rt.key(KeyEvent {
+        key: Key::Left,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
-    assert_eq!(element(&rt, "nav-group-recent").expanded, Some(false), "Left collapsed Recent");
+    assert_eq!(
+        element(&rt, "nav-group-recent").expanded,
+        Some(false),
+        "Left collapsed Recent"
+    );
 
     // Search flattens the groups, including explicitly collapsed groups.
     press_key(&mut rt, "nav-group-all");
@@ -162,7 +200,10 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     settle(&mut rt);
     assert!(!has(&rt, "nav-group-recent"));
     assert!(!has(&rt, "nav-group-all"));
-    assert!(has(&rt, "nav-conn-c03"), "the match is visible despite the earlier collapse");
+    assert!(
+        has(&rt, "nav-conn-c03"),
+        "the match is visible despite the earlier collapse"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -173,16 +214,28 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
 fn filter_flattens_and_narrows_connection_rows() {
     let mut rt = nav_rt((1440.0, 816.0), true, 8);
 
-    assert!(has(&rt, "navigator-filter-input"), "the keyed input survives the port");
-    assert!(has(&rt, "navigator-connection-search-input"), "React testid key added on the wrapper");
-    assert!(!has(&rt, "nav-group-recent"), "React omits a Recent section with no history");
+    assert!(
+        has(&rt, "navigator-filter-input"),
+        "the keyed input survives the port"
+    );
+    assert!(
+        has(&rt, "navigator-connection-search-input"),
+        "React testid key added on the wrapper"
+    );
+    assert!(
+        !has(&rt, "nav-group-recent"),
+        "React omits a Recent section with no history"
+    );
 
     // By name.
     rt.state.navigator_filter = rune::TextEdit::new("Local 05".to_owned());
     settle(&mut rt);
     assert!(has(&rt, "nav-conn-c05"), "name match stays");
     for i in [0, 1, 2, 3, 4, 6, 7] {
-        assert!(!has(&rt, &format!("nav-conn-c{i:02}")), "non-match c{i:02} is filtered out");
+        assert!(
+            !has(&rt, &format!("nav-conn-c{i:02}")),
+            "non-match c{i:02} is filtered out"
+        );
     }
 
     // By engine (case-insensitive substring of the engine label).
@@ -220,11 +273,21 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
 
     let tree = element(&rt, "navigator-connections");
     assert_eq!(tree.role, "tree", "the container exposes the tree role");
-    assert!(element(&rt, "nav-group-all").focusable, "headers join the tree focus group");
-    assert!(element(&rt, "nav-conn-c00").focusable, "rows join the tree focus group");
+    assert!(
+        element(&rt, "nav-group-all").focusable,
+        "headers join the tree focus group"
+    );
+    assert!(
+        element(&rt, "nav-conn-c00").focusable,
+        "rows join the tree focus group"
+    );
     assert_eq!(element(&rt, "nav-conn-c00").role, "treeitem");
 
     // Press a row: it is the Rune equivalent of selecting + opening it.
+    let mut host = common::JobAdapter::new();
+    host.catalog = Some(catalog());
+    rt.state.desktop = Box::new(host);
+    rt.poll = Some(datazen_ui::app_poll);
     press_key(&mut rt, "nav-conn-c00");
     assert_eq!(
         rt.state.recent_connection_ids.first().map(String::as_str),
@@ -235,10 +298,16 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     // The flat tree follows the expanded connection into its catalog before
     // traversing the next profile and allows keyboard selection there.
     let focused = |rt: &Runtime<AppState>| {
-        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
     };
     let down = |rt: &mut Runtime<AppState>| {
-        rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        rt.key(KeyEvent {
+            key: Key::Down,
+            mods: Mods::default(),
+        });
         settle(rt);
     };
     down(&mut rt);
@@ -250,7 +319,10 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         down(&mut rt);
     }
     assert_eq!(focused(&rt).as_deref(), Some("nav-conn-c01"));
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
     assert_eq!(
         rt.state.recent_connection_ids.first().map(String::as_str),
@@ -264,7 +336,10 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         down(&mut rt);
     }
     assert_eq!(focused(&rt).as_deref(), Some("nav-conn-c02"));
-    rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::default(),
+    });
     settle(&mut rt);
     assert_eq!(
         rt.state.recent_connection_ids.first().map(String::as_str),
@@ -272,10 +347,19 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         "Space presses the focused row"
     );
     // Home/End keep focus inside the group.
-    rt.key(KeyEvent { key: Key::End, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key: Key::End,
+        mods: Mods::default(),
+    });
     settle(&mut rt);
-    let at_end = rt.elements().into_iter().find(|e| e.focused).map(|e| e.key.unwrap_or_default());
-    assert!(at_end.as_deref().is_some_and(|k| k.starts_with("nav-conn-") || k == "nav-group-all"));
+    let at_end = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .map(|e| e.key.unwrap_or_default());
+    assert!(at_end
+        .as_deref()
+        .is_some_and(|k| k.starts_with("nav-conn-") || k == "nav-group-all"));
 
     // External selection (the `model.select` equivalent) is observed through
     // the accessibility tree: active_descendant must name a mounted, selected
@@ -286,22 +370,38 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     rt.state.desktop_connection = Some("c40".into());
     settle(&mut rt);
     let (active, selected) = a11y_cursor(&rt);
-    assert_eq!(active.as_deref(), Some("nav-conn-c40"), "active descendant follows selection");
-    assert_eq!(selected.as_deref(), Some("nav-conn-c40"), "active descendant is selected and mounted");
-    assert!(element(&rt, "nav-conn-c40").item_selected, "the selected row reports item_selected");
+    assert_eq!(
+        active.as_deref(),
+        Some("nav-conn-c40"),
+        "active descendant follows selection"
+    );
+    assert_eq!(
+        selected.as_deref(),
+        Some("nav-conn-c40"),
+        "active descendant is selected and mounted"
+    );
+    assert!(
+        element(&rt, "nav-conn-c40").item_selected,
+        "the selected row reports item_selected"
+    );
 
     // ...and the selected row is revealed by scrolling, observed from the row's
     // own rect and by point picking (not from any product-side "scrolled" flag).
     let row = element(&rt, "nav-conn-c40");
     let tree = element(&rt, "navigator-connections");
     assert!(
-        row.rect[1] >= tree.rect[1] - 1.0 && row.rect[1] + row.rect[3] <= tree.rect[1] + tree.rect[3] + 1.0,
+        row.rect[1] >= tree.rect[1] - 1.0
+            && row.rect[1] + row.rect[3] <= tree.rect[1] + tree.rect[3] + 1.0,
         "selected row is inside the tree viewport: row={:?} tree={:?}",
         row.rect,
         tree.rect
     );
-    let (x, y) = rt.find("nav-conn-c40").expect("the revealed row has a pickable point");
-    let picked = rt.element_at(x, y).expect("a pickable element at the revealed row's point");
+    let (x, y) = rt
+        .find("nav-conn-c40")
+        .expect("the revealed row has a pickable point");
+    let picked = rt
+        .element_at(x, y)
+        .expect("a pickable element at the revealed row's point");
     let prefix = format!("{}/", row.path);
     assert!(
         picked.key() == Some("nav-conn-c40") || picked.path().starts_with(&prefix),
@@ -318,8 +418,17 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
 #[test]
 fn every_named_target_is_hittable_at_its_key_position() {
     let mut rt = nav_rt((1440.0, 816.0), true, 5);
+    let mut host = common::JobAdapter::new();
+    host.catalog = Some(catalog());
+    rt.state.desktop = Box::new(host);
+    rt.poll = Some(datazen_ui::app_poll);
     press_key(&mut rt, "nav-conn-c02"); // populate Recent so its row exists
 
+    // Recent and All share a profile id. Check hit targets after the tree
+    // finishes moving the new Recent section into place.
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
     let targets = [
         "navigator-connections-title",
         "navigator-new-connection",
@@ -335,8 +444,12 @@ fn every_named_target_is_hittable_at_its_key_position() {
     ];
     for key in targets {
         let target = element(&rt, key);
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no pickable point for {key}"));
-        let picked = rt.element_at(x, y).unwrap_or_else(|| panic!("nothing pickable at {key}'s point"));
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("no pickable point for {key}"));
+        let picked = rt
+            .element_at(x, y)
+            .unwrap_or_else(|| panic!("nothing pickable at {key}'s point"));
         let prefix = format!("{}/", target.path);
         assert!(
             picked.key() == Some(key) || picked.path().starts_with(&prefix),
@@ -348,7 +461,11 @@ fn every_named_target_is_hittable_at_its_key_position() {
 
     // A resolved click performs the contract action, not merely a paint check.
     press_key(&mut rt, "nav-group-all");
-    assert_eq!(element(&rt, "nav-group-all").expanded, Some(false), "key-resolved click collapses All");
+    assert_eq!(
+        element(&rt, "nav-group-all").expanded,
+        Some(false),
+        "key-resolved click collapses All"
+    );
     press_key(&mut rt, "nav-conn-recent-c02");
     assert_eq!(
         rt.state.recent_connection_ids.first().map(String::as_str),
@@ -379,6 +496,10 @@ fn navigator_fits_both_window_sizes_in_both_themes() {
         for dark in [true, false] {
             let where_ = format!("{w}x{h} dark={dark}");
             let mut rt = nav_rt((w, h), dark, 14);
+            let mut host = common::JobAdapter::new();
+            host.catalog = Some(catalog());
+            rt.state.desktop = Box::new(host);
+            rt.poll = Some(datazen_ui::app_poll);
             press_key(&mut rt, "nav-conn-c03");
 
             for key in [
@@ -393,7 +514,11 @@ fn navigator_fits_both_window_sizes_in_both_themes() {
                 "object-tree",
             ] {
                 let e = element(&rt, key);
-                assert!(e.rect[2] > 0.0 && e.rect[3] > 0.0, "{where_}: {key} has no area: {:?}", e.rect);
+                assert!(
+                    e.rect[2] > 0.0 && e.rect[3] > 0.0,
+                    "{where_}: {key} has no area: {:?}",
+                    e.rect
+                );
             }
             assert_no_horizontal_overflow(&rt, w, &where_);
 
@@ -416,7 +541,12 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
             panic!("Copy Name must not launch any adapter job or open a session")
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             panic!("Copy Name must not read any table")
         }
@@ -436,10 +566,15 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         // a present desktop catalog is the signal for an open host session.
         let mut state = AppState::default();
         state.desktop_connections = Some(profiles.clone());
-        let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env {
-            system_dark: false,
-            scale: 1.0,
-        });
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
         settle(&mut rt);
         // Trap app calls only after initial inventory has already mounted.
         rt.state.desktop = Box::new(NoAdapterAccess);
@@ -467,11 +602,17 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
     };
     let (mut rt, clipboard) = create_runtime();
     assert_disconnected(&rt);
-    assert!(has(&rt, "nav-conn-c00"), "same-name decoy must also be mounted");
+    assert!(
+        has(&rt, "nav-conn-c00"),
+        "same-name decoy must also be mounted"
+    );
     assert!(clipboard.text().is_none());
     open(&mut rt);
     press_key(&mut rt, item);
-    assert_eq!(clipboard.text().as_deref().map(String::as_bytes), Some(displayed_name.as_bytes()));
+    assert_eq!(
+        clipboard.text().as_deref().map(String::as_bytes),
+        Some(displayed_name.as_bytes())
+    );
     assert!(!has(&rt, menu));
     assert_disconnected(&rt);
 
@@ -485,7 +626,9 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         let profiles = rt.state.desktop_connections.as_mut().unwrap();
         match edge {
             "renamed" => profiles[1].name = "changed".into(),
-            "removed" => { profiles.remove(1); }
+            "removed" => {
+                profiles.remove(1);
+            }
             "ambiguous" => {
                 let duplicate = profiles[1].clone();
                 profiles.push(duplicate);
@@ -493,12 +636,18 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
             _ => unreachable!(),
         }
         settle(&mut rt);
-        assert!(!has(&rt, menu), "the changed inventory retires the old menu: {edge}");
+        assert!(
+            !has(&rt, menu),
+            "the changed inventory retires the old menu: {edge}"
+        );
         // Release a gesture captured by the old menu, not a fresh press on a
         // different control occupying the same coordinate.
         rt.pointer_up(x, y);
         settle(&mut rt);
-        assert!(clipboard.text().is_none(), "stale selection copied a name: {edge}");
+        assert!(
+            clipboard.text().is_none(),
+            "stale selection copied a name: {edge}"
+        );
         assert_disconnected(&rt);
     }
 }
@@ -512,7 +661,10 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
         }
         fn native_query_database_context(&self) -> Option<QueryDatabaseContext> {
             Some(QueryDatabaseContext {
-                current: NativeQueryDatabase { connection_id: "c01".into(), database: "app".into() },
+                current: NativeQueryDatabase {
+                    connection_id: "c01".into(),
+                    database: "app".into(),
+                },
                 choices: vec!["app".into(), "selected".into()],
             })
         }
@@ -520,7 +672,12 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
             panic!("New Query must not connect or execute SQL")
         }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
         ) -> Result<TablePage, String> {
             panic!("New Query must not read rows")
         }
@@ -535,16 +692,22 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
         rt.state.navigator_value_search_session_generation = Some(17);
         rt.state.active = Section::Workspace;
         let draft = rt.state.open_query_tab("Original draft").unwrap();
-        rt.state.query_database_targets.insert(draft, NativeQueryDatabase {
-            connection_id: "c01".into(), database: "selected".into(),
-        });
+        rt.state.query_database_targets.insert(
+            draft,
+            NativeQueryDatabase {
+                connection_id: "c01".into(),
+                database: "selected".into(),
+            },
+        );
         rt.state.sql = sql_editor::SqlEditor::from_doc("select 123;");
         settle(&mut rt);
         rt.state.desktop = Box::new(CatalogOnly);
         (rt, draft)
     };
     let open = |rt: &mut Runtime<AppState>, id: &str| {
-        let (x, y) = rt.find(&format!("nav-conn-{id}")).expect("real navigator row");
+        let (x, y) = rt
+            .find(&format!("nav-conn-{id}"))
+            .expect("real navigator row");
         rt.secondary_down(x, y);
         rt.secondary_up(x, y);
         rt.settle_all();
@@ -556,13 +719,22 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
     let (mut rt, draft) = workspace();
     open(&mut rt, "c01");
     assert_eq!(row_text(&rt, item).as_deref(), Some(t("common.newQuery")));
-    assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft), "secondary press itself must not open a tab");
+    assert_eq!(
+        rt.state.tabs.selected().map(|tab| tab.id),
+        Some(draft),
+        "secondary press itself must not open a tab"
+    );
     press_key(&mut rt, item);
     let tab = rt.state.tabs.selected().expect("new real Query tab");
     assert_eq!(tab.kind, TabKind::Query);
     assert_ne!(tab.id, draft);
-    assert_eq!(rt.state.query_database_targets.get(&tab.id),
-        Some(&NativeQueryDatabase { connection_id: "c01".into(), database: "selected".into() }));
+    assert_eq!(
+        rt.state.query_database_targets.get(&tab.id),
+        Some(&NativeQueryDatabase {
+            connection_id: "c01".into(),
+            database: "selected".into()
+        })
+    );
     assert_eq!(rt.state.sql.doc(), "");
     assert!(rt.state.select_tab(draft));
     assert_eq!(rt.state.sql.doc(), "select 123;");
@@ -596,25 +768,47 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     }
     struct Port(Rc<RefCell<PortState>>);
     impl DesktopAdapter for Port {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(connections(2)) }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(connections(2))
+        }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> { panic!("disconnect must not read table rows") }
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("disconnect must not read table rows")
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("disconnect must not write table rows")
         }
-        fn supports_native_sql_close(&self) -> bool { true }
-        fn native_sql_close_owner(&self) -> Option<Owner> { self.0.borrow().owner.clone() }
+        fn supports_native_sql_close(&self) -> bool {
+            true
+        }
+        fn native_sql_close_owner(&self) -> Option<Owner> {
+            self.0.borrow().owner.clone()
+        }
         fn begin_native_sql_close(&mut self, request: Request) -> Result<(), Outcome> {
             assert_eq!(self.0.borrow().owner.as_ref(), Some(&request.owner));
             self.0.borrow_mut().requests.push(request);
             Ok(())
         }
-        fn poll_native_sql_close(&mut self) -> Option<Delivery> { self.0.borrow_mut().replies.pop_front() }
+        fn poll_native_sql_close(&mut self) -> Option<Delivery> {
+            self.0.borrow_mut().replies.pop_front()
+        }
     }
 
-    let owner = Owner { connection_id: "c00".into(), session_generation: 17, host_token: "old-pool".into() };
-    let port = Rc::new(RefCell::new(PortState { owner: Some(owner.clone()), ..PortState::default() }));
+    let owner = Owner {
+        connection_id: "c00".into(),
+        session_generation: 17,
+        host_token: "old-pool".into(),
+    };
+    let port = Rc::new(RefCell::new(PortState {
+        owner: Some(owner.clone()),
+        ..PortState::default()
+    }));
     let mut rt = nav_rt((1440.0, 900.0), false, 2);
     rt.state.desktop = Box::new(Port(port.clone()));
     rt.state.active = Section::Workspace;
@@ -633,7 +827,10 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
         press_key(rt, "navigator-disconnect");
     };
     disconnect(&mut rt);
-    assert!(port.borrow().requests.is_empty(), "a dirty draft prevents dispatch");
+    assert!(
+        port.borrow().requests.is_empty(),
+        "a dirty draft prevents dispatch"
+    );
     assert_eq!(rt.state.sql.doc(), "select 'unsaved'");
     assert!(has(&rt, "disconnect-notice"));
 
@@ -646,39 +843,71 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     assert!(rt.state.desktop_catalog.is_some());
     assert!(has(&rt, "sql-disconnect-pending"));
     port.borrow_mut().replies.push_back(Delivery {
-        request: Request { request_id: request.request_id + 1, owner: owner.clone() },
+        request: Request {
+            request_id: request.request_id + 1,
+            owner: owner.clone(),
+        },
         outcome: Outcome::Closed,
     });
     datazen_ui::app_poll(&mut rt.state, 1.0, &mut rune::Tx::default());
     settle(&mut rt);
-    assert!(rt.state.desktop_catalog.is_some(), "a foreign acknowledgement is ignored");
+    assert!(
+        rt.state.desktop_catalog.is_some(),
+        "a foreign acknowledgement is ignored"
+    );
 
     port.borrow_mut().owner = None;
-    port.borrow_mut().replies.push_back(Delivery { request: request.clone(), outcome: Outcome::Closed });
+    port.borrow_mut().replies.push_back(Delivery {
+        request: request.clone(),
+        outcome: Outcome::Closed,
+    });
     datazen_ui::app_poll(&mut rt.state, 2.0, &mut rune::Tx::default());
     settle(&mut rt);
     assert!(rt.state.desktop_catalog.is_none());
     assert!(rt.state.desktop_connection.is_none());
     assert!(!has(&rt, "sql-disconnect-pending"));
-    assert_eq!(rt.state.desktop_connections.as_ref().unwrap().len(), 2, "saved profiles stay visible");
+    assert_eq!(
+        rt.state.desktop_connections.as_ref().unwrap().len(),
+        2,
+        "saved profiles stay visible"
+    );
 
-    let successor = Owner { host_token: "new-pool".into(), session_generation: 18, ..owner };
+    let successor = Owner {
+        host_token: "new-pool".into(),
+        session_generation: 18,
+        ..owner
+    };
     port.borrow_mut().owner = Some(successor.clone());
     rt.state.desktop_catalog = Some(catalog());
     rt.state.desktop_connection = Some(successor.connection_id.clone());
     rt.state.navigator_value_search_session_generation = Some(successor.session_generation);
-    port.borrow_mut().replies.push_back(Delivery { request, outcome: Outcome::Closed });
+    port.borrow_mut().replies.push_back(Delivery {
+        request,
+        outcome: Outcome::Closed,
+    });
     datazen_ui::app_poll(&mut rt.state, 3.0, &mut rune::Tx::default());
     settle(&mut rt);
-    assert_eq!(rt.state.desktop_connection.as_deref(), Some(successor.connection_id.as_str()));
-    assert!(rt.state.desktop_catalog.is_some(), "late old receipt cannot close a reopened workspace");
+    assert_eq!(
+        rt.state.desktop_connection.as_deref(),
+        Some(successor.connection_id.as_str())
+    );
+    assert!(
+        rt.state.desktop_catalog.is_some(),
+        "late old receipt cannot close a reopened workspace"
+    );
 
     // A new physical owner can supersede a pending close through an
     // independent host entry. Matching request ID alone cannot clear it.
     disconnect(&mut rt);
     let pending_successor = port.borrow().requests[1].clone();
-    port.borrow_mut().owner = Some(Owner { host_token: "third-pool".into(), ..successor });
-    port.borrow_mut().replies.push_back(Delivery { request: pending_successor, outcome: Outcome::Closed });
+    port.borrow_mut().owner = Some(Owner {
+        host_token: "third-pool".into(),
+        ..successor
+    });
+    port.borrow_mut().replies.push_back(Delivery {
+        request: pending_successor,
+        outcome: Outcome::Closed,
+    });
     datazen_ui::app_poll(&mut rt.state, 4.0, &mut rune::Tx::default());
     settle(&mut rt);
     assert!(rt.state.desktop_catalog.is_some());
@@ -692,20 +921,35 @@ fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
 
     struct Port(Rc<RefCell<Owner>>);
     impl DesktopAdapter for Port {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(connections(2)) }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(connections(2))
+        }
         fn read_table_page(
-            &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> { panic!("bare read") }
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("bare read")
+        }
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("write")
         }
-        fn native_sql_close_owner(&self) -> Option<Owner> { Some(self.0.borrow().clone()) }
-        fn begin_job(&mut self, _: AdapterJob) -> bool { panic!("stale menu dispatched a job") }
+        fn native_sql_close_owner(&self) -> Option<Owner> {
+            Some(self.0.borrow().clone())
+        }
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("stale menu dispatched a job")
+        }
     }
 
     let mut rt = nav_rt((1440.0, 900.0), false, 2);
     let owner = Rc::new(RefCell::new(Owner {
-        connection_id: "c00".into(), session_generation: 17, host_token: "original-pool".into(),
+        connection_id: "c00".into(),
+        session_generation: 17,
+        host_token: "original-pool".into(),
     }));
     rt.state.desktop = Box::new(Port(owner.clone()));
     rt.state.active = Section::Workspace;

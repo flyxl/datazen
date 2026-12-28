@@ -397,10 +397,6 @@ impl<S: 'static> Menu<S> {
             context,
         } = self;
 
-        let mut hover_targets = Vec::new();
-        if open {
-            submenu_hover_targets(&key, &entries, &mut hover_targets);
-        }
         let close_rc = on_close.map(|f| Rc::new(f) as Rc<dyn Fn(&mut S)>);
         let has_close = close_rc.is_some();
         let close_for_items = if close_on_select {
@@ -475,70 +471,7 @@ impl<S: 'static> Menu<S> {
                 }
             }
         }
-        layer.extend(hover_targets);
         trigger
-    }
-}
-
-fn submenu_hover_targets<S: 'static>(key: &str, entries: &[Entry<S>], layer: &mut Vec<El>) {
-    let items = entries
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| match entry {
-            Entry::Item(item) => Some((index, item)),
-            _ => None,
-        });
-    let submenus = Rc::new(
-        items
-            .clone()
-            .filter_map(|(index, item)| {
-                item.submenu.as_ref()?;
-                Some((index, item.on_submenu_change.clone()?))
-            })
-            .collect::<Vec<_>>(),
-    );
-    let bounds = (!submenus.is_empty())
-        .then(|| rune::memo::window_layout(&format!("{key}-menu")))
-        .flatten();
-    for (index, item) in items {
-        let item_key = format!("{key}-item{index}");
-        if let Some((entries, true)) = &item.submenu {
-            submenu_hover_targets(&format!("{item_key}-sub"), entries, layer);
-        }
-        let Some([left, top, width, height]) = bounds else {
-            continue;
-        };
-        let Some([x, y, w, h]) = rune::memo::window_layout(&item_key) else {
-            continue;
-        };
-        let (x0, y0) = (x.max(left), y.max(top));
-        let (x1, y1) = ((x + w).min(left + width), (y + h).min(top + height));
-        if x1 <= x0 || y1 <= y0 {
-            continue;
-        }
-        let active = (!item.disabled && item.state != Some(State::Disabled)).then_some(index);
-        let submenus = submenus.clone();
-        // Rune Kit owns the menu rows. Observe their visible bounds without taking presses or focus.
-        layer.push(
-            rune::el()
-                .key(format!("{item_key}-hover"))
-                .absolute(x0, y0)
-                .size(x1 - x0, y1 - y0)
-                .a11y_hidden()
-                .on_hover_change(move |state: &mut S, inside, tx| {
-                    if !inside {
-                        tx.live_only();
-                        return;
-                    }
-                    // Close siblings before opening the hovered item, including for hosts with one open id.
-                    for (_, change) in submenus.iter().filter(|(i, _)| Some(*i) != active) {
-                        change(state, false);
-                    }
-                    if let Some((_, change)) = submenus.iter().find(|(i, _)| Some(*i) == active) {
-                        change(state, true);
-                    }
-                }),
-        );
     }
 }
 

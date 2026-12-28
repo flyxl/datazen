@@ -158,7 +158,7 @@
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, Color, El, ScrollSpec, TextEdit, TextStyle, Tx};
-use rune_kit::{popover, scrim, Button, ButtonVariant, ControlSize, Kit, Placement};
+use rune_kit::{popover, Button, ButtonVariant, ControlSize, Dismiss, Kit, Placement};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_HARD_DRIVE};
@@ -928,7 +928,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .px(12.0)
             .gap(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .fill(k.c.layer_01)
             .border(1.0, k.c.border_base)
             .on_press(move |s: &mut S| toggle(s))
@@ -954,15 +954,8 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .on_close_dropdown
             .clone()
             .unwrap_or_else(no_op_unit::<S>);
-        let close_for_scrim = close.clone();
-        layer.push(scrim("backup-options-scrim", move |s: &mut S| {
-            close_for_scrim(s)
-        }));
-        let mut panel = col()
-            .key("backup-options-panel")
-            .min_w(200.0)
-            .padding(4.0)
-            .modal(true, move |s: &mut S| close(s));
+        let dismiss = Dismiss::modal("backup-options-scrim", move |s: &mut S| close(s));
+        let mut panel = col().key("backup-options-panel").min_w(200.0).padding(4.0);
         for opt in vm.backup_options() {
             let checked = vm.enabled_options.contains(opt.id);
             let toggle = self
@@ -977,6 +970,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
                     .build(k),
             );
         }
+        let panel = dismiss.mount(panel, layer);
         layer.push(popover::anchored(
             k,
             popover::raised(k, panel, k.radius.lg),

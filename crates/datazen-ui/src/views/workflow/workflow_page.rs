@@ -634,7 +634,7 @@ fn toolbar_icon_button(
         .key(key)
         .size(TOOLBAR_BUTTON, TOOLBAR_BUTTON)
         .center()
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(tooltip.to_owned())
         .help(tooltip.to_owned())
@@ -766,7 +766,7 @@ fn side_tab_header(state: &AppState, k: &Kit) -> El {
         .equal_columns(2)
         .child(side_tab_button(
             "workflow-side-tab-workflows",
-            "Workflows",
+            t("nav.workflow"),
             None,
             state.workflow_side_tab == WorkflowSideTab::Workflows,
             |state: &mut AppState| state.set_workflow_side_tab(WorkflowSideTab::Workflows),
@@ -1110,7 +1110,7 @@ fn row_action_button(
         .key(format!("{row_widget_key}-{action}"))
         .shrink()
         .padding(2.0)
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(tooltip.to_owned())
         .help(tooltip.to_owned())
@@ -1271,7 +1271,7 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
     let mut close = row()
         .key(close_key.clone())
         .padding(2.0)
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(t("common.close"))
         .focusable(true)
@@ -1555,7 +1555,7 @@ fn run_status_row(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -
                 .gap(4.0)
                 .px(6.0)
                 .py(2.0)
-                .radius(k.radius.sm)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .role("button")
                 .label(t("workflows.stepOrder.toggle"))
                 .help(t("workflows.stepOrder.toggle"))
@@ -2056,7 +2056,7 @@ fn mode_tab(
         .shrink()
         .px(8.0)
         .py(4.0)
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(label.to_owned())
         .focusable(enabled)
@@ -2456,7 +2456,7 @@ fn view_toggle_entry(
         .gap(4.0)
         .px(8.0)
         .py(2.0)
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(label.to_owned())
         .focusable(true)

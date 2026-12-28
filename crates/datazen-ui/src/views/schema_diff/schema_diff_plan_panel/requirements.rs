@@ -134,11 +134,6 @@ pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) 
     Some(section)
 }
 
-/// React `text-sm` (14px → 10.5pt).
-pub(super) fn type_sm() -> TextStyle {
-    TextStyle::new(10.5, 400.0)
-}
-
 /// React `text-sm font-medium` (10.5pt, weight 500).
 pub(super) fn type_sm_medium() -> TextStyle {
     TextStyle::new(10.5, 500.0)

@@ -1,4 +1,6 @@
 //! Rune ports of `packages/frontend/src/windows/data-transfer/**`.
+//! The native window is rendered by the shared migration wizard in
+//! `views/native_transfer/wizard.rs`.
 //!
 //! | React source | Rune module | task |
 //! |---|---|---|
@@ -11,7 +13,6 @@
 //! | segment-2 pairing/prefill libs (T636/T563/T625 VM placeholders) | `transfer_pairing_vm` | T147-S1 |
 //! | `hooks/useTransferJobRun.ts` — the Job run machine | `transfer_job_run` | T147-S2 |
 //! | `DataTransferWindow.tsx` — state model | `data_transfer_window_state` | T147-S1 |
-//! | `DataTransferWindow.tsx` — rendering | `data_transfer_window` | T147-S3 |
 //! | `MappingGateNotice.tsx` | `mapping_gate_notice` | T176 |
 //! | `SourceFilterEditor.tsx` | `source_filter_editor` | T202 |
 //! | `TransferExecuteConfirmDialog.tsx` | `transfer_execute_confirm_dialog` | T225 |
@@ -22,7 +23,6 @@ pub mod column_mapping_editor;
 pub mod column_mapping_row;
 pub mod data_transfer_attached_jobs;
 pub mod data_transfer_terminal_results;
-pub mod data_transfer_window;
 pub mod data_transfer_window_state;
 pub mod mapping_gate_notice;
 pub mod recordset_editor;
@@ -49,10 +49,6 @@ pub use data_transfer_terminal_results::{
     derive_migration_job_verdict, is_migration_job_in_flight, latest_apply_job, terminal_job,
     DataTransferTerminalResults, JobRecoveryResult, MigrationJobVerdictInput, TerminalJobDetails,
     TerminalJobView, TerminalResultsState,
-};
-#[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
-pub use data_transfer_window::{
-    DataTransferWindow, DataTransferWindowEdits, MigrationJobsHydration,
 };
 #[allow(unused_imports)] // the Data Transfer window (T147) is the production consumer
 pub use data_transfer_window_state::{

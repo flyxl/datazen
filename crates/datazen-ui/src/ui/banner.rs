@@ -177,7 +177,7 @@ impl Banner {
                     .key(format!("{}-dismiss", self.key))
                     .focusable(true)
                     .shrink()
-                    .radius(k.radius.sm)
+                    .radius(crate::ui::BUTTON_RADIUS)
                     .px(4.0)
                     .py(2.0)
                     .center()

@@ -99,3 +99,119 @@ pub fn omit_table_leaf(tree: &SqlNamespace, table_name: &str) -> SqlNamespace {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panel_query_context::namespace_has_child;
+
+    fn segs(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn merge_branch_creates_missing_nodes_and_resets_leaves() {
+        let tree = SqlNamespace::branch(&[("a", SqlNamespace::Leaf)]);
+        let merged = merge_namespace_path(
+            &tree,
+            &segs(&["a"]),
+            NamespaceMergeKind::Branch,
+            &segs(&["b"]),
+            false,
+        );
+        assert_eq!(
+            merged,
+            SqlNamespace::branch(&[(
+                "a",
+                SqlNamespace::branch(&[("b", SqlNamespace::branch(&[]))])
+            )])
+        );
+        let merged =
+            merge_namespace_path(&tree, &[], NamespaceMergeKind::Branch, &segs(&["a"]), false);
+        assert_eq!(
+            merged,
+            SqlNamespace::branch(&[("a", SqlNamespace::branch(&[]))]),
+            "an existing leaf is reset for branch merges"
+        );
+    }
+
+    #[test]
+    fn merge_tables_preserves_leaves_and_replace_clears_them() {
+        let tree = SqlNamespace::branch(&[
+            ("users", SqlNamespace::Leaf),
+            (
+                "nested",
+                SqlNamespace::branch(&[("inner", SqlNamespace::Leaf)]),
+            ),
+        ]);
+        let merged = merge_namespace_path(
+            &tree,
+            &[],
+            NamespaceMergeKind::Tables,
+            &segs(&["orders"]),
+            false,
+        );
+        assert_eq!(
+            collect_table_leaf_names(&merged),
+            BTreeSet::from(["inner", "orders", "users"].map(String::from))
+        );
+
+        let replaced = merge_namespace_path(
+            &tree,
+            &[],
+            NamespaceMergeKind::Tables,
+            &segs(&["orders"]),
+            true,
+        );
+        assert_eq!(
+            collect_table_leaf_names(&replaced),
+            BTreeSet::from(["inner", "orders"].map(String::from))
+        );
+        assert!(
+            namespace_has_child(&replaced, &segs(&["nested", "inner"])),
+            "catalog branches survive replace"
+        );
+    }
+
+    #[test]
+    fn nested_merge_discards_a_table_leaf_on_the_path() {
+        let tree = SqlNamespace::branch(&[("db", SqlNamespace::Leaf)]);
+        let merged = merge_namespace_path(
+            &tree,
+            &segs(&["db", "public"]),
+            NamespaceMergeKind::Tables,
+            &segs(&["users"]),
+            false,
+        );
+        assert_eq!(
+            merged,
+            SqlNamespace::branch(&[(
+                "db",
+                SqlNamespace::branch(&[(
+                    "public",
+                    SqlNamespace::branch(&[("users", SqlNamespace::Leaf)])
+                )])
+            )])
+        );
+    }
+
+    #[test]
+    fn omit_removes_table_leaves_at_any_depth() {
+        let tree = SqlNamespace::branch(&[
+            ("users", SqlNamespace::Leaf),
+            (
+                "db",
+                SqlNamespace::branch(&[
+                    ("users", SqlNamespace::Leaf),
+                    ("orders", SqlNamespace::Leaf),
+                ]),
+            ),
+        ]);
+        let omitted = omit_table_leaf(&tree, "users");
+        assert_eq!(
+            collect_table_leaf_names(&omitted),
+            BTreeSet::from(["orders"].map(String::from))
+        );
+        assert!(namespace_has_child(&omitted, &segs(&["db"])));
+    }
+}

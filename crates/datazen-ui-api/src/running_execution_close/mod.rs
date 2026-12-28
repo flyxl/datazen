@@ -1,6 +1,5 @@
 mod decision;
 mod gate;
-mod pane_keys;
 mod settle;
 
 pub use decision::{
@@ -10,10 +9,6 @@ pub use decision::{
 pub use gate::{
     ask_now_resolution, gate_change_effects, host_error_answer, no_gate_answer, settled_once,
     AskResolution, GateChangeEffects,
-};
-pub use pane_keys::{
-    is_pane_key_of_panel, pane_id_of_pane_key, pane_key, pane_keys_of_panel, panel_id_of_pane_key,
-    DEFAULT_PANE_ID, PANE_SEPARATOR,
 };
 pub use settle::{
     deadline_from, effective_retry_ms, initial_settle_state, settle_running_panes_step,

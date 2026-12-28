@@ -79,3 +79,56 @@ pub fn upsert_sort(sorts: &[SortCondition], sort: SortCondition) -> Vec<SortCond
     next.push(sort);
     next
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inherit_returns_the_global_setting_unchanged() {
+        for setting in [
+            DefaultTableSort::PrimaryKeyAsc,
+            DefaultTableSort::PrimaryKeyDesc,
+            DefaultTableSort::None,
+        ] {
+            assert_eq!(
+                resolve_default_table_sort(DefaultOrderOverride::Inherit, setting),
+                setting
+            );
+        }
+    }
+
+    #[test]
+    fn an_explicit_override_wins_over_the_global_setting() {
+        for (order, override_order) in [
+            (
+                DefaultOrderOverride::PrimaryKeyAsc,
+                DefaultTableSort::PrimaryKeyAsc,
+            ),
+            (
+                DefaultOrderOverride::PrimaryKeyDesc,
+                DefaultTableSort::PrimaryKeyDesc,
+            ),
+            (DefaultOrderOverride::None, DefaultTableSort::None),
+        ] {
+            for setting in [
+                DefaultTableSort::PrimaryKeyAsc,
+                DefaultTableSort::PrimaryKeyDesc,
+                DefaultTableSort::None,
+            ] {
+                assert_eq!(resolve_default_table_sort(order, setting), override_order);
+            }
+        }
+    }
+
+    #[test]
+    fn the_override_order_is_resolved_before_the_setting() {
+        assert_eq!(
+            resolve_default_table_sort(
+                DefaultOrderOverride::None,
+                DefaultTableSort::PrimaryKeyDesc
+            ),
+            DefaultTableSort::None
+        );
+    }
+}

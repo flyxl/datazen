@@ -138,6 +138,7 @@ pub fn build<S: 'static>(
         let sql = vm.result.sql.clone();
         let mut copy = row()
             .key(COPY_KEY)
+            .radius(crate::ui::BUTTON_RADIUS)
             .h(20.0)
             .gap(4.0)
             .px(6.0)

@@ -9,11 +9,11 @@
 //! host-owned field flipped in between to prove the seed (not the VM
 //! default) is what lands.
 
-use datazen_ui::test_support::*;
 use datazen_ui::app_poll;
 use datazen_ui::components::ai::{AiMemoryMode, AiPendingDraft};
 use datazen_ui::data_grid::DataGrid;
 use datazen_ui::sql_editor::SqlEditor;
+use datazen_ui::test_support::*;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::Value;
 
@@ -269,6 +269,43 @@ fn the_host_seeds_memory_enabled_from_its_own_setting() {
     // Tester S6 non-blocking #3: the VM defaults `memory_enabled` to
     // `true` (effective 'auto'), but React's memory is opt-in, so the
     // host must seed from its own setting — never the VM default.
+    use datazen_ui_api::{
+        AiSettingsConfig, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+    };
+    struct Host(bool);
+    impl DesktopAdapter for Host {
+        fn supports_native_ai_profiles(&self) -> bool {
+            true
+        }
+        fn read_native_ai_profiles(&self) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
+            let mut settings = AiSettingsConfig {
+                active_profile_id: String::new(),
+                profiles: vec![],
+                global_instructions: String::new(),
+                prompt_templates: vec![],
+                memory: Default::default(),
+                skills: None,
+            };
+            settings.memory.enabled = self.0;
+            Ok(settings)
+        }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("unused".into())
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("unused".into())
+        }
+    }
     let mut rt = polled();
     open_panel(&mut rt, true);
     assert_eq!(
@@ -281,20 +318,24 @@ fn the_host_seeds_memory_enabled_from_its_own_setting() {
         "the panel carries the host value, not its own default"
     );
 
-    rt.state.ai_memory_enabled = true;
+    rt.state.ai_chat_open = false;
     rt.frame(0.0);
+    rt.state.desktop = Box::new(Host(true));
+    open_panel(&mut rt, true);
     assert_eq!(
         rt.state.ai_chat_panel.effective_memory_mode(),
         AiMemoryMode::Auto,
         "flipping the host setting flips the effective mode"
     );
 
-    rt.state.ai_memory_enabled = false;
+    rt.state.ai_chat_open = false;
     rt.frame(0.0);
+    rt.state.desktop = Box::new(Host(false));
+    open_panel(&mut rt, true);
     assert_eq!(
         rt.state.ai_chat_panel.effective_memory_mode(),
         AiMemoryMode::Off,
-        "the seed is re-applied every poll, not written once"
+        "reopening reloads the host setting"
     );
 }
 
@@ -653,13 +694,15 @@ fn insert_ai_sql_replaces_the_query_editor_only_with_a_query_tab() {
     let before = state.sql.doc().to_owned();
     state.insert_ai_sql("SELECT 1");
     assert_eq!(
-        state.sql.doc(), before,
+        state.sql.doc(),
+        before,
         "no query tab: the editor is untouched"
     );
     let _ = state.open_query_tab("Query");
     state.insert_ai_sql("SELECT 1");
     assert_eq!(
-        state.sql.doc(), "SELECT 1",
+        state.sql.doc(),
+        "SELECT 1",
         "a query tab: the editor SQL is replaced, not appended to"
     );
 }

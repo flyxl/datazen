@@ -44,7 +44,7 @@ fn tunnel_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     let dialog = SaveTunnelDialog::<Probe>::new(&s.tunnel)
         .on_vm(|st: &mut Probe| &mut st.tunnel)
-        .on_action(|st: &mut Probe, a| st.tunnel_actions.push(a))
+        .on_action(|st: &mut Probe, a, _tx| st.tunnel_actions.push(a))
         .build(s.dark, &mut layer);
     root(col().w_full().h_full().child(dialog), layer)
 }
@@ -56,7 +56,12 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn runtime(view: fn(&Probe, &mut Cx<Probe>) -> El, p: Probe, dark: bool, size: (f32, f32)) -> Runtime<Probe> {
+fn runtime(
+    view: fn(&Probe, &mut Cx<Probe>) -> El,
+    p: Probe,
+    dark: bool,
+    size: (f32, f32),
+) -> Runtime<Probe> {
     let mut rt = Runtime::new(p, view, size, env(dark));
     rt.frame(0.0);
     rt
@@ -76,11 +81,16 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
-    rt.elements().iter().filter_map(|e| e.text.clone()).collect()
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect()
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out before click"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out before click"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
@@ -109,7 +119,10 @@ fn shared_helpers_preserve_react_contract() {
     assert_eq!(a.len(), 13, "conn_ + 8 hex digits");
     assert_eq!(COLOR_KEYS.len(), 7);
     for (value, key) in COLOR_KEYS {
-        assert!(value.starts_with('#') && value.len() == 7, "hex data {value}");
+        assert!(
+            value.starts_with('#') && value.len() == 7,
+            "hex data {value}"
+        );
         assert!(t(key) != key, "{key} resolves to a translation");
     }
 }
@@ -154,7 +167,10 @@ fn object_filter_open_shows_exact_keys_and_i18n() {
         "common.cancel",
         "common.save",
     ] {
-        assert!(rendered.iter().any(|x| x == t(key)), "{key}: exact translated text");
+        assert!(
+            rendered.iter().any(|x| x == t(key)),
+            "{key}: exact translated text"
+        );
     }
     assert_eq!(rt.state.object.table_name_include.text, "app_*");
     assert_eq!(rt.state.object.table_name_exclude.text, "*_tmp");
@@ -197,7 +213,10 @@ fn object_filter_save_is_disabled_while_saving() {
     let mut rt = runtime(object_view, p, true, (960.0, 640.0));
     rt.state.object.saving = true;
     refresh(&mut rt);
-    assert!(!element(&rt, "object-filter-save").focusable, "saving disables Save");
+    assert!(
+        !element(&rt, "object-filter-save").focusable,
+        "saving disables Save"
+    );
     rt.state.object_actions.clear();
     click(&mut rt, "object-filter-save");
     assert!(rt.state.object_actions.is_empty());
@@ -234,16 +253,25 @@ fn save_tunnel_open_keys_labels_and_validation() {
         "newConn.tunnelSaveConfirm",
         "common.cancel",
     ] {
-        assert!(rendered.iter().any(|x| x == t(key)), "{key}: exact translated text");
+        assert!(
+            rendered.iter().any(|x| x == t(key)),
+            "{key}: exact translated text"
+        );
     }
     assert!(
         include_str!("../src/components/connection/save_tunnel_dialog.rs")
             .contains("t(\"newConn.tunnelNamePlaceholder\")"),
         "the name field uses React's placeholder key"
     );
-    assert!(!element(&rt, "save-tunnel-confirm").focusable, "empty name disables confirm");
+    assert!(
+        !element(&rt, "save-tunnel-confirm").focusable,
+        "empty name disables confirm"
+    );
     assert!(!has(&rt, "save-tunnel-error"), "no banner without an error");
-    assert_eq!(element(&rt, "save-tunnel-dialog").label.as_deref(), Some(t("newConn.tunnelSaveTitle")));
+    assert_eq!(
+        element(&rt, "save-tunnel-dialog").label.as_deref(),
+        Some(t("newConn.tunnelSaveTitle"))
+    );
 }
 
 #[test]
@@ -253,14 +281,23 @@ fn save_tunnel_whitespace_name_stays_disabled_and_long_name_is_accepted() {
     let mut rt = runtime(tunnel_view, p, true, (1440.0, 816.0));
 
     type_into(&mut rt, "save-tunnel-name", "   ");
-    assert!(!element(&rt, "save-tunnel-confirm").focusable, "whitespace-only stays disabled");
+    assert!(
+        !element(&rt, "save-tunnel-confirm").focusable,
+        "whitespace-only stays disabled"
+    );
     rt.state.tunnel_actions.clear();
     click(&mut rt, "save-tunnel-confirm");
-    assert!(rt.state.tunnel_actions.is_empty(), "no submit while invalid");
+    assert!(
+        rt.state.tunnel_actions.is_empty(),
+        "no submit while invalid"
+    );
 
     rt.state.tunnel.name.replace_text("B".repeat(512));
     refresh(&mut rt);
-    assert!(element(&rt, "save-tunnel-confirm").focusable, "React has no max-length guard");
+    assert!(
+        element(&rt, "save-tunnel-confirm").focusable,
+        "React has no max-length guard"
+    );
     click(&mut rt, "save-tunnel-confirm");
     assert_eq!(
         rt.state.tunnel_actions.last(),
@@ -283,8 +320,14 @@ fn save_tunnel_submits_trimmed_name_and_uses_in_flight_states() {
     rt.state.tunnel.submitting = true;
     refresh(&mut rt);
     assert!(!element(&rt, "save-tunnel-confirm").focusable);
-    assert!(!element(&rt, "save-tunnel-cancel").focusable, "cancel disabled while pending");
-    assert!(texts(&rt).iter().any(|x| x == t("newConn.tunnelSaving")), "saving label shown");
+    assert!(
+        !element(&rt, "save-tunnel-cancel").focusable,
+        "cancel disabled while pending"
+    );
+    assert!(
+        texts(&rt).iter().any(|x| x == t("newConn.tunnelSaving")),
+        "saving label shown"
+    );
 }
 
 #[test]
@@ -306,7 +349,10 @@ fn save_tunnel_error_banner_is_boxed_and_alert() {
 
     rt.state.tunnel.error.clear();
     refresh(&mut rt);
-    assert!(!has(&rt, "save-tunnel-error"), "banner removed with the error");
+    assert!(
+        !has(&rt, "save-tunnel-error"),
+        "banner removed with the error"
+    );
 }
 
 #[test]
@@ -334,7 +380,11 @@ fn assert_rects_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
             outside.push(format!("{} {:?}", e.key.unwrap_or(e.path), r));
         }
     }
-    assert!(outside.is_empty(), "{label}: {} node(s) outside {w}x{h}: {outside:?}", outside.len());
+    assert!(
+        outside.is_empty(),
+        "{label}: {} node(s) outside {w}x{h}: {outside:?}",
+        outside.len()
+    );
 }
 
 #[test]

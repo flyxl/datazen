@@ -15,7 +15,7 @@ pub fn nav_toolbar_button(
         .w(24.0)
         .h(24.0)
         .center()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .hover(theme.hover)
         .label(label.to_owned())
         .child(rune::icon(icon, 14.0).color(theme.text_secondary))

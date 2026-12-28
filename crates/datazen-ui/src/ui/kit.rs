@@ -3,12 +3,26 @@
 use std::sync::OnceLock;
 
 use rune::Shadow;
-use rune_kit::Kit;
+use rune_kit::{ButtonMetrics, BySize, IconButtonMetrics, Kit};
 
 use super::theme::colors;
 
 static DARK: OnceLock<Kit> = OnceLock::new();
 static LIGHT: OnceLock<Kit> = OnceLock::new();
+
+// Keep the kit's per-size geometry and leave the shared radii for other controls intact.
+fn with_button_radius<T>(mut sizes: BySize<T>, radius: impl Fn(&mut T) -> &mut f32) -> BySize<T> {
+    for size in [
+        &mut sizes.mini,
+        &mut sizes.small,
+        &mut sizes.regular,
+        &mut sizes.large,
+        &mut sizes.extra_large,
+    ] {
+        *radius(size) = super::BUTTON_RADIUS;
+    }
+    sizes
+}
 
 pub(crate) fn primary_kit(dark: bool) -> Kit {
     let mut primary = kit(dark).clone();
@@ -23,6 +37,12 @@ pub fn kit(dark: bool) -> &'static Kit {
     let slot = if dark { &DARK } else { &LIGHT };
     slot.get_or_init(|| {
         let mut kit = Kit::neutral(dark);
+        kit.metrics.button = Some(with_button_radius(ButtonMetrics::kit(&kit), |m| {
+            &mut m.radius
+        }));
+        kit.metrics.icon_button = Some(with_button_radius(IconButtonMetrics::kit(&kit), |m| {
+            &mut m.radius
+        }));
         let app = colors(dark);
         let c = &mut kit.c;
         c.page = app.surface;

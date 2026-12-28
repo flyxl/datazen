@@ -208,6 +208,32 @@ fn by_name_alignment_drops_unknown_source_columns() {
 }
 
 #[test]
+fn repeated_columns_preserve_source_order_and_land_on_the_first_target() {
+    let mut opts = options(mx(&[&["1", "b", "2", "a", "b"]]));
+    opts.column_order.push("id".into());
+    opts.source = Some(ClipboardSource {
+        table_key: "src".into(),
+        column_names: ["id", "z", "id", "a", "z"].map(String::from).to_vec(),
+        column_types: vec![],
+    });
+    opts.pending_cell_keys.insert(pending_cell_key(0, "id"));
+    opts.overflow = PasteOverflow::Clip;
+    opts.region = Some(GridClipboardRange {
+        top_row: 0,
+        bottom_row: 0,
+        left_column: "id".into(),
+        right_column: "name".into(),
+    });
+    let plan = plan_paste(&opts);
+    assert_eq!(plan.dropped_columns, ["z", "a"]);
+    assert_eq!(plan.matched_columns, 2);
+    assert_eq!(plan.overwritten_pending, 2);
+    assert_eq!(plan.writes.len(), 2);
+    assert_eq!(plan.writes[0].value, "1");
+    assert_eq!(plan.writes[1].value, "2");
+}
+
+#[test]
 fn by_position_alignment_uses_the_landing_column() {
     let mut opts = options(mx(&[&["alice"]]));
     opts.anchor.column_name = "name".to_owned();

@@ -323,7 +323,7 @@ fn light_system_without_a_saved_theme_keeps_fields_on_the_light_palette() {
         .expect("inner editor");
     assert_eq!(
         input.text_color,
-        Some(rune::tok::theme(false).text),
+        Some(datazen_ui::ui::kit::kit(false).c.text_base),
         "a light system without a saved theme must paint the light palette; dark_theme() said {}",
         rt.state.dark_theme()
     );
@@ -342,24 +342,55 @@ fn light_system_paints_every_settings_field_with_the_light_palette() {
         },
     );
     rt.state.active = Section::Settings;
-    let light = rune::tok::theme(false).text;
+    let light = datazen_ui::ui::kit::kit(false).c.text_base;
     let mut seen = 0;
-    for def in SETTINGS_SECTIONS {
-        rt.state.set_settings_section(def.id);
-        rt.frame(0.0);
+    let mut check = |rt: &Runtime<AppState>, section: &str| {
         for e in rt.elements() {
-            if e.key.as_deref() != Some("input") {
-                continue;
-            }
-            if let Some(color) = e.text_color {
-                assert_eq!(
-                    color, light,
-                    "{}: a text field on the light page uses a non-light token",
-                    def.id
-                );
-                seen += 1;
+            if e.key.as_deref() == Some("input") && !e.exiting {
+                if let Some(color) = e.text_color {
+                    assert_eq!(color, light, "{section}: unexpected text field palette");
+                    seen += 1;
+                }
             }
         }
+    };
+    for def in SETTINGS_SECTIONS {
+        rt.state.set_settings_section(def.id);
+        rt.invalidate();
+        rt.frame(0.0);
+        check(&rt, def.id);
+    }
+    // Both number editors are now mounted on demand.
+    for (trigger, option, input) in [
+        (
+            "settings-page-size-preset-trigger",
+            "option5",
+            "settings-page-size-input",
+        ),
+        (
+            "settings-query-result-limit-trigger",
+            "option4",
+            "settings-max-rows-input",
+        ),
+    ] {
+        rt.state.set_settings_section("dataBrowsing");
+        rt.invalidate();
+        rt.frame(0.0);
+        for key in [trigger, option] {
+            let (x, y) = rt.find(key).expect(key);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+            rt.settle_all();
+        }
+        assert!(rt.find(input).is_some(), "{input}");
+        check(&rt, input);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: Default::default(),
+        });
+        rt.frame(0.1);
+        rt.settle_all();
     }
     assert!(
         seen >= 4,

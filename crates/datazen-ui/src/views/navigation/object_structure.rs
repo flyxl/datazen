@@ -23,6 +23,7 @@ mod database_context_menu;
 mod relation_actions;
 mod schema_actions;
 mod schema_context_menu;
+mod tree_menu;
 pub(crate) use relation_actions::{
     live_relation_attachment, open_sql_draft, poll, query_target, PendingAction,
 };

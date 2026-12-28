@@ -324,23 +324,6 @@ impl AppState {
         }
     }
 
-    pub(crate) fn toggle_query_sidebar(&mut self, panel: QuerySidebarPanel) {
-        if !self.current_query_accepts_library_action() {
-            return;
-        }
-        if self.query_library_docks.is_some() {
-            if let Some(dock) = QueryLibraryDock::from_sidebar(panel) {
-                self.toggle_query_library_dock(dock);
-                return;
-            }
-        }
-        if self.query_sidebar_shows(panel) {
-            self.close_query_sidebar();
-        } else {
-            self.select_query_sidebar(panel);
-        }
-    }
-
     pub(crate) fn close_query_sidebar(&mut self) {
         if !self.current_query_accepts_library_action()
             || (!self.query_sidebar_open && self.query_library_docks.is_none())
@@ -603,7 +586,7 @@ impl AppState {
         dirty
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn install_toolbar_history_search_fixture(&mut self, result: SearchResult) {
         let lease = self
             .live_toolbar_history_lease()
@@ -903,7 +886,7 @@ mod tests {
         let mut state = AppState::default();
         state.active = Section::Workspace;
         state.open_query_tab("History scope").unwrap();
-        state.toggle_query_sidebar(QuerySidebarPanel::History);
+        state.select_query_sidebar(QuerySidebarPanel::History);
         assert!(state.query_sidebar_shows(QuerySidebarPanel::History));
         state.query_history.scope = HistoryScope::All;
         state.query_history.search = TextEdit::new("known statement");
@@ -912,20 +895,20 @@ mod tests {
         // close action; the current query/editor does not change.
         state.query_history.pending = true;
         let closed = state.query_history.generation;
-        state.toggle_query_sidebar(QuerySidebarPanel::History);
+        state.close_query_sidebar();
         assert!(!state.query_sidebar_open);
         state
             .query_history
             .deliver(closed, Err("late close".into()));
         assert!(state.query_history.result.is_none());
 
-        state.toggle_query_sidebar(QuerySidebarPanel::History);
+        state.select_query_sidebar(QuerySidebarPanel::History);
         assert_ne!(state.query_history.generation, closed);
         assert_eq!(state.query_history.scope, HistoryScope::All);
         assert_eq!(state.query_history.search.text, "known statement");
         state.query_history.pending = true;
         let switched = state.query_history.generation;
-        state.toggle_query_sidebar(QuerySidebarPanel::Snippets);
+        state.select_query_sidebar(QuerySidebarPanel::Snippets);
         assert!(state.query_sidebar_shows(QuerySidebarPanel::Snippets));
         state
             .query_history

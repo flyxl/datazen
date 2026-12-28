@@ -250,7 +250,6 @@ pub(crate) fn mount<S: 'static>(
             .build(k)
             .key(CLOSE_KEY)
             .h(28.0)
-            .radius(9.0)
             .on_press_tx(close.clone()),
         CLOSE_KEY.into(),
         close.clone(),

@@ -7,6 +7,7 @@
 //! the "mounted + selected" contract of `active_descendant`, key preservation,
 //! and object-tree geometry at the two required window sizes.
 
+mod common;
 use datazen_ui::test_support::*;
 
 use rune::ElementInfo;
@@ -41,7 +42,10 @@ fn rt_at(size: (f32, f32), dark: bool, n: usize) -> Runtime<AppState> {
         AppState::default(),
         view,
         size,
-        Env { system_dark: dark, scale: 1.0 },
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
     );
     rt.state.write_ui_setting(Setting::Theme { dark }).ok();
     rt.state.desktop_connections = Some(conns(n));
@@ -61,7 +65,9 @@ fn by_key<'a>(rt: &'a Runtime<AppState>, key: &str) -> ElementInfo {
 }
 
 fn mounted(rt: &Runtime<AppState>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 /// The drawn left edge of the first text label inside a keyed row. The row's
@@ -78,7 +84,9 @@ fn row_label_x(rt: &Runtime<AppState>, key: &str) -> f32 {
 }
 
 fn click(rt: &mut Runtime<AppState>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("audit: no point for {key}"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("audit: no point for {key}"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     for _ in 0..4 {
@@ -91,7 +99,10 @@ fn find_key<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
     if node.get("key").and_then(Value::as_str) == Some(key) {
         return Some(node);
     }
-    node.get("children")?.as_array()?.iter().find_map(|c| find_key(c, key))
+    node.get("children")?
+        .as_array()?
+        .iter()
+        .find_map(|c| find_key(c, key))
 }
 
 /// The raw `activeDescendant` string on the connections tree and whether that
@@ -134,8 +145,14 @@ fn audit_left_right_keys_toggle_groups_independently() {
     assert_eq!(by_key(&rt, "nav-group-recent").expanded, Some(false));
 
     // Right on the focused header expands it (this is the `!expanded` branch).
-    rt.key(rune::KeyEvent { key: rune::Key::Right, mods: rune::Mods::default() });
-    for _ in 0..4 { rt.invalidate(); rt.frame(1.0 / 60.0); }
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Right,
+        mods: rune::Mods::default(),
+    });
+    for _ in 0..4 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(
         by_key(&rt, "nav-group-recent").expanded,
         Some(true),
@@ -144,8 +161,14 @@ fn audit_left_right_keys_toggle_groups_independently() {
 
     // Left on the focused header collapses it (the `expanded` branch that the
     // feature suite never actually exercises).
-    rt.key(rune::KeyEvent { key: rune::Key::Left, mods: rune::Mods::default() });
-    for _ in 0..4 { rt.invalidate(); rt.frame(1.0 / 60.0); }
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Left,
+        mods: rune::Mods::default(),
+    });
+    for _ in 0..4 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(
         by_key(&rt, "nav-group-recent").expanded,
         Some(false),
@@ -162,15 +185,28 @@ fn audit_active_descendant_never_points_at_an_unmounted_row() {
 
     rt.state.desktop_connection = Some("c00".into());
     rt.pointer_leave();
-    for _ in 0..6 { rt.invalidate(); rt.frame(1.0 / 60.0); }
+    for _ in 0..6 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
 
     let (active, resolves) = a11y(&rt);
-    assert_eq!(active.as_deref(), Some("nav-conn-c00"), "baseline active descendant");
-    assert!(resolves, "baseline active descendant resolves to a selected row");
+    assert_eq!(
+        active.as_deref(),
+        Some("nav-conn-c00"),
+        "baseline active descendant"
+    );
+    assert!(
+        resolves,
+        "baseline active descendant resolves to a selected row"
+    );
 
     // Collapse the All group: the selected connection's row unmounts.
     click(&mut rt, "nav-group-all");
-    assert!(!mounted(&rt, "nav-conn-c00"), "the selected row unmounted with its group");
+    assert!(
+        !mounted(&rt, "nav-conn-c00"),
+        "the selected row unmounted with its group"
+    );
 
     let (active2, resolves2) = a11y(&rt);
     assert!(
@@ -188,14 +224,26 @@ fn audit_filter_trims_and_is_case_insensitive() {
     let mut rt = rt_at((1440.0, 816.0), true, 3);
 
     rt.state.navigator_filter = rune::TextEdit::new("  LOCAL 01  ".to_owned());
-    for _ in 0..4 { rt.invalidate(); rt.frame(1.0 / 60.0); }
-    assert!(mounted(&rt, "nav-conn-c01"), "trimmed, lower-cased name matches");
+    for _ in 0..4 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(
+        mounted(&rt, "nav-conn-c01"),
+        "trimmed, lower-cased name matches"
+    );
     assert!(!mounted(&rt, "nav-conn-c00"));
     assert!(!mounted(&rt, "nav-conn-c02"));
 
     rt.state.navigator_filter = rune::TextEdit::new("SQLITE".to_owned());
-    for _ in 0..4 { rt.invalidate(); rt.frame(1.0 / 60.0); }
-    assert!(mounted(&rt, "nav-conn-c00"), "upper-case engine matches case-insensitively");
+    for _ in 0..4 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(
+        mounted(&rt, "nav-conn-c00"),
+        "upper-case engine matches case-insensitively"
+    );
     assert!(mounted(&rt, "nav-conn-c02"));
     assert!(!mounted(&rt, "nav-conn-c01"));
 }
@@ -206,7 +254,13 @@ fn audit_filter_trims_and_is_case_insensitive() {
 #[test]
 fn audit_all_contract_keys_are_present() {
     let mut rt = rt_at((1440.0, 816.0), true, 4);
+    let mut host = common::JobAdapter::new();
+    host.catalog = Some(cat());
+    rt.state.desktop = Box::new(host);
+    rt.poll = Some(datazen_ui::app_poll);
     click(&mut rt, "nav-conn-c02"); // populate Recent so its row mounts
+    rt.frame(0.0);
+    rt.frame(0.0);
 
     for key in [
         "navigator-connections-title",
@@ -234,9 +288,15 @@ fn audit_all_contract_keys_are_present() {
 fn audit_reveal_stays_stable_over_24_frames() {
     let mut rt = rt_at((960.0, 640.0), true, 48);
     rt.pointer_leave();
-    for _ in 0..4 { rt.invalidate(); rt.frame(1.0 / 60.0); }
+    for _ in 0..4 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
     rt.state.desktop_connection = Some("c40".into());
-    for _ in 0..6 { rt.invalidate(); rt.frame(1.0 / 60.0); }
+    for _ in 0..6 {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
 
     let row0 = by_key(&rt, "nav-conn-c40").rect;
     let tree0 = by_key(&rt, "navigator-connections").rect;
@@ -248,8 +308,14 @@ fn audit_reveal_stays_stable_over_24_frames() {
     let row1 = by_key(&rt, "nav-conn-c40").rect;
     let tree1 = by_key(&rt, "navigator-connections").rect;
     for i in 0..4 {
-        assert!((row0[i] - row1[i]).abs() < 0.5, "row rect drifted at {i}: {row0:?} -> {row1:?}");
-        assert!((tree0[i] - tree1[i]).abs() < 0.5, "tree rect drifted at {i}: {tree0:?} -> {tree1:?}");
+        assert!(
+            (row0[i] - row1[i]).abs() < 0.5,
+            "row rect drifted at {i}: {row0:?} -> {row1:?}"
+        );
+        assert!(
+            (tree0[i] - tree1[i]).abs() < 0.5,
+            "tree rect drifted at {i}: {tree0:?} -> {tree1:?}"
+        );
     }
     assert!(
         row1[1] >= tree1[1] - 1.0 && row1[1] + row1[3] <= tree1[1] + tree1[3] + 1.0,
@@ -279,12 +345,14 @@ fn audit_object_tree_indent_and_bounds_at_both_sizes() {
                 assert!(
                     x.is_finite() && y.is_finite() && ew.is_finite() && eh.is_finite(),
                     "{where_}: non-finite rect on {:?}: {:?}",
-                    e.key, e.rect
+                    e.key,
+                    e.rect
                 );
                 assert!(
                     x >= -0.5 && x + ew <= w + 0.5,
                     "{where_}: {:?} overflows {w}: {:?}",
-                    e.key, e.rect
+                    e.key,
+                    e.rect
                 );
             }
         }

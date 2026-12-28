@@ -45,11 +45,8 @@ pub(crate) use model::CompletionScope;
 pub use model::{Sel, Selection, SqlEditor};
 pub(crate) use syntax_theme::SyntaxPalette;
 pub(crate) use view::code_block_line_row;
-pub use view::{editor_font, panel, plain_panel, EDITOR_SURFACE_WIDTH};
-// T200: crate-visible row renderers — the workflow yaml editor mounts the
-// same rows the plain panel renders.
 pub(crate) use view::query_font_family;
-pub use view::{line_row, split_lines};
+pub use view::{editor_font, line_row, split_lines};
 
 #[cfg(test)]
 mod tests;

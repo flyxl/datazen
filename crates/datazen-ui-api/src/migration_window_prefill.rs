@@ -36,12 +36,6 @@ impl MigrationWindowKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrefillSide {
-    Source,
-    Target,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndpointPrefillEffect {
     pub source_id: Option<String>,
@@ -104,68 +98,6 @@ pub fn build_migration_window_url_params(
     params
 }
 
-pub fn resolve_default_database(
-    databases: Option<&[String]>,
-    preferred: &str,
-    prev: &str,
-) -> String {
-    let empty: [String; 0] = [];
-    let list = databases.unwrap_or(&empty);
-    if list.iter().any(|database| database == preferred) {
-        return preferred.to_owned();
-    }
-    if !prev.is_empty() && list.iter().any(|database| database == prev) {
-        return prev.to_owned();
-    }
-    list.first().cloned().unwrap_or_default()
-}
-
-pub fn pick_prefill_database(
-    prefill: &mut MigrationWindowPrefill,
-    side: PrefillSide,
-    databases: &[String],
-    mut fallback: impl FnMut(&str) -> String,
-    prev: &str,
-) -> String {
-    let target = match side {
-        PrefillSide::Source => prefill.source_database.clone(),
-        PrefillSide::Target => prefill.target_database.clone(),
-    };
-    if let Some(value) = target {
-        if databases.iter().any(|database| database == &value) {
-            match side {
-                PrefillSide::Source => prefill.source_database = None,
-                PrefillSide::Target => prefill.target_database = None,
-            }
-            return value;
-        }
-    }
-    fallback(prev)
-}
-
-pub fn pick_prefill_schema(
-    prefill: &mut MigrationWindowPrefill,
-    side: PrefillSide,
-    schemas: &[String],
-    mut fallback: impl FnMut(&str) -> String,
-    prev: &str,
-) -> String {
-    let target = match side {
-        PrefillSide::Source => prefill.source_schema.clone(),
-        PrefillSide::Target => prefill.target_schema.clone(),
-    };
-    if let Some(value) = target {
-        if schemas.iter().any(|schema| schema == &value) {
-            match side {
-                PrefillSide::Source => prefill.source_schema = None,
-                PrefillSide::Target => prefill.target_schema = None,
-            }
-            return value;
-        }
-    }
-    fallback(prev)
-}
-
 pub fn apply_migration_endpoint_prefill(
     prefill: &MigrationWindowPrefill,
     applied: &mut bool,
@@ -199,10 +131,6 @@ mod tests {
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
             .collect()
-    }
-
-    fn names(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
     }
 
     #[test]
@@ -260,81 +188,6 @@ mod tests {
         assert_eq!(built.len(), 3);
         let bare = build_migration_window_url_params(MigrationWindowKind::DataSync, None);
         assert_eq!(bare, params(&[("window", "data-sync")]));
-    }
-
-    #[test]
-    fn default_database_prefers_preferred_then_prev_then_first() {
-        let list = names(&["shop", "analytics"]);
-        assert_eq!(
-            resolve_default_database(Some(&list), "analytics", "shop"),
-            "analytics"
-        );
-        assert_eq!(
-            resolve_default_database(Some(&list), "missing", "shop"),
-            "shop"
-        );
-        assert_eq!(resolve_default_database(Some(&list), "missing", ""), "shop");
-        assert_eq!(
-            resolve_default_database(Some(&list), "missing", "also-missing"),
-            "shop"
-        );
-        assert_eq!(resolve_default_database(None, "x", "y"), "");
-        let empty: [String; 0] = [];
-        assert_eq!(resolve_default_database(Some(&empty), "x", "y"), "");
-    }
-
-    #[test]
-    fn picking_a_database_consumes_the_prefill_once() {
-        let mut prefill = MigrationWindowPrefill {
-            source_database: Some("shop".to_owned()),
-            target_database: Some("missing".to_owned()),
-            ..Default::default()
-        };
-        let picked = pick_prefill_database(
-            &mut prefill,
-            PrefillSide::Source,
-            &names(&["shop", "analytics"]),
-            |_| "fallback".to_owned(),
-            "prev",
-        );
-        assert_eq!(picked, "shop");
-        assert_eq!(prefill.source_database, None);
-        let fallback = pick_prefill_database(
-            &mut prefill,
-            PrefillSide::Target,
-            &names(&["shop"]),
-            |prev| format!("used-{prev}"),
-            "prev",
-        );
-        assert_eq!(fallback, "used-prev");
-        assert_eq!(prefill.target_database.as_deref(), Some("missing"));
-    }
-
-    #[test]
-    fn picking_a_schema_consumes_the_prefill_once() {
-        let mut prefill = MigrationWindowPrefill {
-            source_schema: Some("public".to_owned()),
-            target_schema: Some("gone".to_owned()),
-            ..Default::default()
-        };
-        let picked = pick_prefill_schema(
-            &mut prefill,
-            PrefillSide::Source,
-            &names(&["public"]),
-            |_| "fallback".to_owned(),
-            "prev",
-        );
-        assert_eq!(picked, "public");
-        assert_eq!(prefill.source_schema, None);
-        let fallback = pick_prefill_schema(
-            &mut prefill,
-            PrefillSide::Target,
-            &names(&["public"]),
-            |prev| format!("used-{prev}"),
-            "prev",
-        );
-        assert_eq!(fallback, "used-prev");
-        assert_eq!(prefill.target_schema.as_deref(), Some("gone"));
     }
 
     #[test]

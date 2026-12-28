@@ -549,16 +549,14 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                                 .build(&k)
                                 .key("ai-profile-high-risk-cancel")
                                 .h(28.0)
-                                .px(8.0)
-                                .radius(9.0),
+                                .px(8.0),
                         )
                         .child(
                             confirm
                                 .build(&k)
                                 .key("ai-profile-confirm-risk")
                                 .h(28.0)
-                                .px(8.0)
-                                .radius(9.0),
+                                .px(8.0),
                         ),
                 ),
         )

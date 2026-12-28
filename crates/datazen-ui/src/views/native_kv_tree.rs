@@ -70,6 +70,7 @@ fn key_button(state: &KvWorkbench, index: usize, depth: usize, theme: Theme) -> 
         .gap(4.0)
         .radius(4.0)
         .focus_selected(selected)
+        .hover(if selected { theme.card } else { theme.press })
         .fill(if selected {
             theme.card
         } else {

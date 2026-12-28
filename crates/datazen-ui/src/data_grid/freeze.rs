@@ -386,6 +386,9 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     if let Some(cell) = &menu.cell {
         let nonce = menu.nonce;
+        // Rune Kit closes the submenu before dispatching its leaf action.
+        // Capture visibility here, but validate the live menu and cell on dispatch.
+        let more_open = cell.more_open;
         let copy =
             Item::new(t("dataTable.copyColumnName")).on_select_tx(move |s: &mut AppState, tx| {
                 let Some(cell) = current_menu(s)
@@ -394,14 +397,14 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 else {
                     return;
                 };
-                if !cell.more_open {
+                if !more_open {
                     return;
                 }
                 // Exact name from the loaded page, never a focus coordinate, rendered label or value.
                 tx.copy(cell.name.clone());
             });
         let more = Item::new(t("dataTable.moreActions"))
-            .submenu(vec![Entry::item(copy)], cell.more_open)
+            .submenu(vec![Entry::item(copy)], more_open)
             .on_submenu_change(move |s: &mut AppState, open| {
                 if current_menu(s).is_some_and(|m| m.nonce == nonce) {
                     if let Some(cell) = s.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
@@ -576,7 +579,11 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 
 #[cfg(test)]
 mod tests {
-    use datazen_ui_api::{Catalog, ConnectionProfile, DatabaseNode, SchemaNode, TablePage};
+    use datazen_ui_api::{
+        AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile, DatabaseNode,
+        DesktopAdapter, SchemaNode, TablePage,
+    };
+    use std::{cell::RefCell, rc::Rc};
 
     use super::*;
 
@@ -644,43 +651,70 @@ mod tests {
         state
     }
 
+    struct PreviewOnly(Rc<RefCell<Vec<AdapterJob>>>);
+
+    impl DesktopAdapter for PreviewOnly {
+        fn supports_native_table_transactions(&self) -> bool {
+            true
+        }
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("filter preview must not read rows")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("filter preview must not write")
+        }
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            // Accepting an editable page also probes the transaction state.
+            if matches!(
+                job,
+                AdapterJob::TableTransaction {
+                    operation: datazen_ui_api::native_table_transaction::Operation::Refresh,
+                    ..
+                }
+            ) {
+                return false;
+            }
+            assert!(matches!(job, AdapterJob::PreviewTableRead { .. }));
+            self.0.borrow_mut().push(job);
+            true
+        }
+    }
+
+    fn filter_table() -> (AppState, Rc<RefCell<Vec<AdapterJob>>>) {
+        let mut state = customer_table();
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        state.desktop = Box::new(PreviewOnly(jobs.clone()));
+        (state, jobs)
+    }
+
+    fn click(rt: &mut rune::Runtime<AppState>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        // Process the press first so settle_all also sees newly inserted controls.
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(0.0);
+    }
+
     #[test]
     fn raw_predicate_preview_enqueues_metadata_only_and_keeps_real_read_generation() {
         use datazen_ui_api::{
-            AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, DesktopAdapter,
-            NativeAppliedTablePlan, NativeTablePage, NativeTablePlanCount, NativeTableRowCount,
+            AdapterDelivery, NativeAppliedTablePlan, NativeTablePage, NativeTablePlanCount,
+            NativeTableRowCount,
         };
         use rune::{Env, Key, KeyEvent, Mods, Runtime};
-        use std::{cell::RefCell, rc::Rc};
-        struct PreviewOnly(Rc<RefCell<Vec<AdapterJob>>>);
-        impl DesktopAdapter for PreviewOnly {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-                Ok(vec![])
-            }
-            fn read_table_page(
-                &mut self,
-                _: &str,
-                _: u32,
-                _: u32,
-                _: Option<&ColumnSort>,
-                _: Option<&ColumnFilter>,
-            ) -> Result<TablePage, String> {
-                panic!("raw preview must not read rows")
-            }
-            fn commit_cells(
-                &mut self,
-                _: &str,
-                _: &[(u32, String, String)],
-            ) -> Result<u32, String> {
-                panic!("raw preview must not write")
-            }
-            fn begin_job(&mut self, job: AdapterJob) -> bool {
-                assert!(matches!(job, AdapterJob::PreviewTableRead { .. }));
-                self.0.borrow_mut().push(job);
-                true
-            }
-        }
-        let mut s = customer_table();
+        let (mut s, jobs) = filter_table();
         let generation = s.read_generation;
         s.deliver_host_job(AdapterDelivery::NativeTablePage {
             generation,
@@ -709,8 +743,6 @@ mod tests {
                 cell_copy_kinds: vec![],
             }),
         });
-        let jobs = Rc::new(RefCell::new(Vec::new()));
-        s.desktop = Box::new(PreviewOnly(jobs.clone()));
         let mut rt = Runtime::new(
             s,
             crate::view,
@@ -721,13 +753,6 @@ mod tests {
             },
         );
         rt.frame(0.0);
-        let click = |rt: &mut Runtime<AppState>, key: &str| {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.settle_all();
-            rt.frame(0.0);
-        };
         click(&mut rt, "table-filter-toggle");
         click(&mut rt, "filter-mode-rawSql");
         click(&mut rt, "raw-where-input");
@@ -751,7 +776,7 @@ mod tests {
     #[test]
     fn filter_any_column_typing_and_mode_switch_do_not_enqueue_a_table_read() {
         use rune::{Env, Key, KeyEvent, Mods, Runtime};
-        let s = customer_table();
+        let (s, jobs) = filter_table();
         let generation = s.read_generation;
         let mut rt = Runtime::new(
             s,
@@ -763,13 +788,6 @@ mod tests {
             },
         );
         rt.frame(0.0);
-        let click = |rt: &mut Runtime<AppState>, key: &str| {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.settle_all();
-            rt.frame(0.0);
-        };
         click(&mut rt, "table-filter-toggle");
         click(&mut rt, "filter-mode-anyColumn");
         click(&mut rt, "any-column-input");
@@ -786,6 +804,10 @@ mod tests {
         assert!(rt.state.effective_structured_filter().is_empty());
         assert_eq!(rt.state.read_generation, generation);
         assert!(rt.state.table_loading.is_none());
+        assert!(
+            jobs.borrow().is_empty(),
+            "draft changes do not request a preview"
+        );
     }
 
     #[test]
@@ -797,7 +819,7 @@ mod tests {
         };
         use rune::{Env, Runtime};
 
-        let mut s = customer_table();
+        let (mut s, jobs) = filter_table();
         s.structured_logic = Or;
         s.structured_filter = ["1", "2", "3"]
             .into_iter()
@@ -820,20 +842,24 @@ mod tests {
             },
         );
         rt.frame(0.0);
-        let click = |rt: &mut Runtime<AppState>, name: &str| {
-            let (x, y) = rt.find(name).unwrap_or_else(|| panic!("missing {name}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.settle_all();
-            rt.frame(0.0);
-        };
         click(&mut rt, "table-filter-toggle");
         click(&mut rt, "filter-logic-and");
         assert_eq!(rt.state.grid.filter_draft_logic, And);
         click(&mut rt, "filter-condition-and-0"); // selecting inherited AND makes it explicit
         assert_eq!(rt.state.grid.filter_extra[0].connector, Some(And));
         assert_eq!(rt.state.grid.filter_extra[1].connector, None);
-        click(&mut rt, "filter-connector-reset");
+        // Reset takes Add's former position. Inspect the actual pointer target
+        // once the new controls have been laid out.
+        let reset = "filter-connector-reset";
+        let (x, y) = rt.find(reset).expect("explicit logic offers a reset");
+        let hit = rt.element_at_with(x, y, rune::Pick::new().interactive(true));
+        assert_eq!(
+            hit.as_ref().and_then(|el| el.key()),
+            Some(reset),
+            "expected a clickable reset at {:?}, hit {hit:?}",
+            rt.presented(reset)
+        );
+        click(&mut rt, reset);
         assert!(rt
             .state
             .grid
@@ -848,41 +874,19 @@ mod tests {
             "draft actions cannot enqueue a page read"
         );
         assert!(rt.state.table_loading.is_none());
+        assert!(
+            jobs.borrow().is_empty(),
+            "draft changes do not request a preview"
+        );
     }
 
     #[test]
     fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
         use datazen_ui_api::{
-            AdapterDelivery, ColumnFilter, NativeAppliedTablePlan, NativeTablePage,
-            NativeTablePlanCount, NativeTableRowCount,
+            AdapterDelivery, NativeAppliedTablePlan, NativeTablePage, NativeTablePlanCount,
+            NativeTableRowCount,
         };
         use rune::{Env, Key, KeyEvent, Mods, Runtime};
-        struct PreviewOnly;
-        impl datazen_ui_api::DesktopAdapter for PreviewOnly {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-                Ok(vec![])
-            }
-            fn read_table_page(
-                &mut self,
-                _: &str,
-                _: u32,
-                _: u32,
-                _: Option<&datazen_ui_api::ColumnSort>,
-                _: Option<&ColumnFilter>,
-            ) -> Result<TablePage, String> {
-                panic!("preview must not read data")
-            }
-            fn commit_cells(
-                &mut self,
-                _: &str,
-                _: &[(u32, String, String)],
-            ) -> Result<u32, String> {
-                panic!("preview must not write data")
-            }
-            fn begin_job(&mut self, job: datazen_ui_api::AdapterJob) -> bool {
-                matches!(job, datazen_ui_api::AdapterJob::PreviewTableRead { .. })
-            }
-        }
         fn deliver(s: &mut AppState, value: Option<&str>, data_sql: &str) {
             let filter = value.map(|v| ColumnFilter {
                 column: "id".into(),
@@ -918,13 +922,6 @@ mod tests {
                 }),
             });
         }
-        fn click(rt: &mut Runtime<AppState>, key: &str) {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.settle_all();
-            rt.frame(0.0);
-        }
         fn visible_rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
             rt.elements()
                 .into_iter()
@@ -933,8 +930,7 @@ mod tests {
                 .rect
         }
         for (dark, size) in [(false, (1440.0, 900.0)), (true, (960.0, 640.0))] {
-            let mut s = customer_table();
-            s.desktop = Box::new(PreviewOnly);
+            let (mut s, _) = filter_table();
             let unfiltered = "SELECT id FROM customers LIMIT 25";
             let a = "SELECT id FROM customers WHERE id LIKE '%甲%'";
             let b = "SELECT id FROM customers WHERE id LIKE '%乙%'";
@@ -1194,9 +1190,24 @@ mod tests {
         assert_eq!(rt.state.grid.dirty_cells(), 0);
         assert_eq!(rt.state.grid.copy_tsv(), "Ana");
         assert!(!blocks_grid_keys(&rt.state));
-        // Changed projection retires the second menu even if another name now occupies its screen position.
+        // A late release from the old submenu cannot copy or dismiss a replacement.
         secondary(&mut rt, "cell-0-1");
         click(&mut rt, "table-cell-context-item0");
+        let (x, y) = rt.find("table-cell-context-item0-sub-item0").unwrap();
+        rt.pointer_down(x, y);
+        let menu = current_menu(&rt.state).unwrap();
+        let (lease, point, nonce) = (menu.lease, menu.point, menu.nonce);
+        open_cell(&mut rt.state, lease, 0, 0, 1, point, false);
+        let replacement = current_menu(&rt.state).unwrap().nonce;
+        assert_ne!(replacement, nonce);
+        rt.pointer_up(x, y);
+        assert_eq!(current_menu(&rt.state).unwrap().nonce, replacement);
+        assert_eq!(
+            clipboard.text().as_deref().map(String::as_str),
+            Some("分数")
+        );
+
+        // Changed projection retires the menu even if another name now occupies its screen position.
         rt.state
             .grid
             .set_displayed_columns(Some(&["id".into(), "分数".into()]));

@@ -642,7 +642,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
             .gap(6.0)
             .px(12.0)
             .py(6.0)
-            .radius(k.radius.lg)
+            .radius(crate::ui::BUTTON_RADIUS)
             .border(1.0, k.c.border_base)
             .fill(k.c.layer_01)
             .role("button")

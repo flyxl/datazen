@@ -176,13 +176,11 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .height(INPUT_H)
             .w_full()
             .placeholder(t("dashboard.widgetTitlePlaceholder"));
-        if self.edit_modal {
-            let k = crate::ui::kit::kit(dark);
-            field = field
-                .fill(k.c.page)
-                .radius(k.radius.md)
-                .border(1.0, k.c.border_base);
-        }
+        let k = crate::ui::kit::kit(dark);
+        field = field
+            .fill(k.c.page)
+            .radius(k.radius.md)
+            .border(1.0, k.c.border_base);
         match &self.state_fn {
             Some(state_fn) => {
                 let edit_fn = Rc::clone(state_fn);

@@ -1,8 +1,8 @@
-//! Programmatic reveals for commands that can run outside the focused field.
+//! Per-draft viewport restoration and explicit caret reveals.
 
 use std::{cell::Cell, rc::Rc};
 
-use rune::{TextLine, TextStyle, Tx};
+use rune::{El, TextLine, TextStyle, Tx};
 
 use crate::{query_editor_tabs::QueryEditorViewport, AppState};
 
@@ -10,11 +10,37 @@ pub(crate) const QUERY_EDITOR: &str = "query-code-editor";
 const QUERY_EDITOR_LAYOUT: &str = "query-code-editor-layout";
 
 impl QueryEditorViewport {
-    pub(crate) fn horizontal_scroll_key(&self) -> String {
+    fn horizontal_scroll_key(&self) -> String {
         format!(
             "{}/{QUERY_EDITOR_LAYOUT}/{QUERY_EDITOR}/body/scroll-x",
             self.anchor
         )
+    }
+
+    pub(super) fn track(&self, scroller: El, wrap: bool) -> El {
+        // CodeEditor owns the horizontal scroller. Its code-pane is nested
+        // inside scroll-x, so read both by key within this draft only.
+        let offset = self.offset.clone();
+        if !wrap {
+            let left = |key| rune::memo::window_layout_in_with(&self.anchor, key, |r| r[0]);
+            if let (Some(frame), Some(content)) = (left("scroll-x"), left("code-pane")) {
+                offset.set([(frame - content).max(0.0), offset.get()[1]]);
+            }
+        }
+        scroller
+            .key(self.anchor.clone())
+            .on_scroll_offset(move |at| {
+                offset.set([offset.get()[0], at.offset[1]]);
+            })
+    }
+
+    // Restoring a viewport must not reveal a caret the user scrolled away from.
+    pub(crate) fn restore(self, tx: &mut Tx, wrap: bool) {
+        let [x, y] = self.offset.get();
+        if !wrap {
+            tx.scroll_to_x(self.horizontal_scroll_key(), x);
+        }
+        tx.scroll_to_y(self.anchor, y);
     }
 }
 
@@ -26,13 +52,14 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
         return;
     };
     let wrap = state.native_editor_soft_wrap_policy() == Some(true);
+    let horizontal = owner.horizontal_scroll_key();
     let field = if wrap {
         format!(
             "{}/{QUERY_EDITOR_LAYOUT}/{QUERY_EDITOR}/body/code-pane/input",
             owner.anchor
         )
     } else {
-        format!("{}/code-pane/input", owner.horizontal_scroll_key())
+        format!("{horizontal}/code-pane/input")
     };
     let revision = state.sql.document_revision;
     let selection = state.sql.selection().clone();
@@ -48,7 +75,6 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
             geometry.set(result)
         });
         let anchor = owner.anchor.clone();
-        let horizontal = owner.horizontal_scroll_key();
         let horizontal_bounds = Rc::new(Cell::new(None));
         if !wrap {
             let bounds = Rc::clone(&horizontal_bounds);

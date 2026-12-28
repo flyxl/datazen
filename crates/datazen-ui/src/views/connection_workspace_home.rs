@@ -1,13 +1,7 @@
 //! T144 support for `windows/connection/ConnectionWorkspaceHome.tsx`.
 //!
-//! This module holds the three pieces the A1-era `connections_home.rs` did not
-//! have yet, without moving any of its existing translation call sites (the
-//! i18n sweep pins them per file):
-//!
-//! * [`home_copy_button`] — a copy affordance with the React 2000 ms feedback
-//!   window. It copies through `Tx`, schedules a **real runtime wake** and
-//!   records a deadline in `AppState`; the label reverts when the app poll's
-//!   [`home_copy_tick`] sees the deadline pass. Not a never-expiring boolean.
+//! * `copy_home_row` copies through `Tx` and schedules a wake after 2000 ms.
+//!   [`home_copy_tick`] clears the feedback for MCP and DDL rows.
 //! * [`kv_connection_home`] — the driver-claimed connection home (React state
 //!   3b / 屏 A). The host sets [`ConnectionHomeSlotVm`] only for a live session,
 //!   and the whole landing surface yields to it while the root test id survives.
@@ -21,19 +15,14 @@
 use std::time::Duration;
 
 use rune::{col, el, icon, row, text, El, Key, KeyEvent, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
-use crate::icons::{
-    ICON_CHECK, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_COPY, ICON_TABLE, ICON_TERMINAL,
-};
+use crate::icons::{ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_TABLE, ICON_TERMINAL};
 use crate::state_def::AppState;
-use crate::ui::kit::kit;
 
 use super::engine_label;
 
 /// React `COPIED_FEEDBACK_MS` (both the home row and the MCP bar use 2000 ms).
-#[allow(dead_code)] // consumed by home_copy_button; delete with the host wiring.
 pub const HOME_COPY_FEEDBACK_MS: u64 = 2000;
 
 /// Minimal Rust projection of `KvConnectionHomeBinding`'s props. The real
@@ -60,7 +49,6 @@ pub fn react_key(key: &str) -> El {
 /// Revert the feedback label once the real deadline passes. Called from the
 /// app poll with the runtime clock (seconds). Returns `true` when visible state
 /// changed, so the caller can ask for a redraw.
-#[allow(dead_code)] // host poll hook; delete with the shared copy component.
 pub fn home_copy_tick(state: &mut AppState, now: f64) -> bool {
     if state.home_copied_until.is_some_and(|until| now >= until) {
         state.home_copied_until = None;
@@ -72,41 +60,8 @@ pub fn home_copy_tick(state: &mut AppState, now: f64) -> bool {
 }
 
 /// Whether `row_id` currently owns the per-row "copied" marker.
-#[allow(dead_code)] // rendering helper; delete with the shared copy component.
 pub fn home_row_copied(state: &AppState, row_id: &str) -> bool {
     state.home_copied_until.is_some() && state.home_copied_id.as_deref() == Some(row_id)
-}
-
-/// A kit button that copies `text`, arms a real 2000 ms wake and records the
-/// deadline in `AppState`. The caller provides the translated idle label.
-#[allow(dead_code)] // consumer: the connections home view (this wave).
-pub fn home_copy_button(
-    state: &AppState,
-    key: &str,
-    row_id: &str,
-    text: &str,
-    copy_label: &str,
-    dark: bool,
-) -> El {
-    let k = kit(dark);
-    let copied = home_row_copied(state, row_id);
-    let label = if copied {
-        t("connWin.home.aiIntegration.copied")
-    } else {
-        copy_label
-    };
-    let glyph = if copied { &ICON_CHECK } else { &ICON_COPY };
-
-    let mut button = Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .icon(glyph);
-    let text = text.to_owned();
-    let row = row_id.to_owned();
-    button = button.on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
-        copy_home_row(state, tx, &row, &text);
-    });
-    button.build(k).key(key)
 }
 
 pub(super) fn copy_home_row(state: &mut AppState, tx: &mut Tx, row_id: &str, text: &str) {
@@ -484,15 +439,20 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
     let connection = state.desktop_connection.as_deref()?;
     let generation = state.navigator_value_search_session_generation?;
     let tabs = state
-        .tabs
-        .tabs()
-        .iter()
-        .rev()
+        .visited_tabs()
+        .into_iter()
         .filter(|tab| {
             connected_recent_panel_owner(state, tab.id, tab.kind, &tab.title) == Some(connection)
         })
         .take(6)
-        .map(|tab| (tab.id, tab.kind, tab.title.clone()))
+        .map(|tab| {
+            (
+                tab.id,
+                tab.kind,
+                tab.title.clone(),
+                state.resource_title(tab),
+            )
+        })
         .collect::<Vec<_>>();
     if tabs.is_empty() {
         return None;
@@ -504,9 +464,9 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
         .radius(12.0)
         .border(1.0, theme.card_border)
         .fill(theme.card);
-    for (index, (id, kind, title)) in tabs.into_iter().enumerate() {
+    for (index, (id, kind, original, title)) in tabs.into_iter().enumerate() {
         let owner = connection.to_owned();
-        let title_for_action = title.clone();
+        let title_for_action = original;
         let action = std::rc::Rc::new(move |state: &mut AppState| {
             if connected_sql_home_current(state, &owner, generation)
                 && state.tabs.tabs().iter().any(|tab| {

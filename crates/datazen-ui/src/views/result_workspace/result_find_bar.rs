@@ -231,6 +231,7 @@ fn option_row<S: 'static>(
     let mut el = row()
         .key(key)
         .role("menuitem")
+        .hover(k.c.surface_hover)
         .focusable(true)
         .h(22.0)
         .px(6.0)
@@ -343,6 +344,9 @@ pub(crate) fn build_with_input<S: 'static>(
         .unwrap_or_else(|| t("resultFind.anyColumn").to_owned());
     let mut column_trigger = row()
         .key(COLUMN_KEY)
+        .radius(crate::ui::BUTTON_RADIUS)
+        .hover(k.c.surface_hover)
+        .hover_border(k.c.border_hover)
         .h(24.0)
         .px(6.0)
         .center_y()
@@ -362,6 +366,9 @@ pub(crate) fn build_with_input<S: 'static>(
     let op_label = t(vm.query.operator.label_key()).to_owned();
     let mut operator_trigger = row()
         .key(OPERATOR_KEY)
+        .radius(crate::ui::BUTTON_RADIUS)
+        .hover(k.c.surface_hover)
+        .hover_border(k.c.border_hover)
         .h(24.0)
         .px(6.0)
         .center_y()
@@ -376,6 +383,7 @@ pub(crate) fn build_with_input<S: 'static>(
     // Match case toggle: aria-pressed in React, shown by accent fill here.
     let mut match_case = row()
         .key(MATCH_CASE_KEY)
+        .radius(crate::ui::BUTTON_RADIUS)
         .w(24.0)
         .h(24.0)
         .center()
@@ -392,6 +400,9 @@ pub(crate) fn build_with_input<S: 'static>(
         } else {
             k.c.text_muted
         }));
+    if !vm.query.match_case {
+        match_case = match_case.hover(k.c.surface_hover);
+    }
     match_case = match_case.on_press_tx(emit(host, FindAction::ToggleMatchCase));
     find_row = find_row.child(match_case);
 
@@ -403,6 +414,8 @@ pub(crate) fn build_with_input<S: 'static>(
     );
     let mut close = row()
         .key(CLOSE_KEY)
+        .radius(crate::ui::BUTTON_RADIUS)
+        .hover(k.c.surface_hover)
         .w(24.0)
         .h(24.0)
         .center()
@@ -522,6 +535,7 @@ pub(crate) fn build_with_input<S: 'static>(
         let next_disabled = vm.busy || !has_plan;
         let mut next = row()
             .key(REPLACE_NEXT_KEY)
+            .radius(crate::ui::BUTTON_RADIUS)
             .h(24.0)
             .px(6.0)
             .center_y()
@@ -535,12 +549,16 @@ pub(crate) fn build_with_input<S: 'static>(
             );
         if !next_disabled {
             if let Some(item) = vm.plan.first() {
-                next = next.on_press_tx(emit(host, FindAction::ReplaceNext { item: item.clone() }));
+                next = next
+                    .hover(k.c.surface_hover)
+                    .hover_border(k.c.border_hover)
+                    .on_press_tx(emit(host, FindAction::ReplaceNext { item: item.clone() }));
             }
         }
         replace_row = replace_row.child(next);
         let mut all = row()
             .key(REPLACE_ALL_KEY)
+            .radius(crate::ui::BUTTON_RADIUS)
             .h(24.0)
             .px(6.0)
             .center_y()
@@ -553,7 +571,10 @@ pub(crate) fn build_with_input<S: 'static>(
                     .color(k.c.text_base),
             );
         if !next_disabled {
-            all = all.on_press_tx(emit(host, FindAction::ReplaceAll));
+            all = all
+                .hover(k.c.surface_hover)
+                .hover_border(k.c.border_hover)
+                .on_press_tx(emit(host, FindAction::ReplaceAll));
         }
         replace_row = replace_row.child(all);
         root = root.child(replace_row);

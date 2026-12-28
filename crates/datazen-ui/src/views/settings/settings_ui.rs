@@ -36,9 +36,9 @@ use rune_kit::Kit;
 use crate::ui::palette;
 use crate::views::settings::setting_hint::SettingHint;
 
-/// `text-sm` (14/400) — the rows' label ink size.
+/// `text-sm leading-5` — 14/400 in a 20pt line box.
 const TEXT_SM: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
-/// `text-sm leading-5` — the SettingRow label's 20pt line box.
+/// `min-h-9` — minimum height of the label column.
 const LABEL_MIN_HEIGHT: f32 = 36.0;
 /// `w-40` — the label column.
 const LABEL_COLUMN_WIDTH: f32 = 160.0;
@@ -225,7 +225,7 @@ mod tests {
         assert_eq!(SWITCH_TRACK, (36.0, 20.0));
         assert_eq!(SWITCH_KNOB, 14.0);
         assert_eq!(SWITCH_KNOB_X, (3.0, 18.0));
-        assert_eq!(TEXT_SM, TextStyle::new(14.0, 400.0));
+        assert_eq!(TEXT_SM, TextStyle::new(14.0, 400.0).lh(20.0));
     }
 
     #[test]

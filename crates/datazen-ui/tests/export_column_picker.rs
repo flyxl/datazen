@@ -128,13 +128,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// The kit checkbox's check mark: opacity 1 when on, 0 when off. The
-/// mark key is the kit's own (unprefixed), so this only pins one
-/// checkbox at a time — single-column scenes below.
-fn mark_opacity<S>(rt: &Runtime<S>) -> f32 {
-    element(rt, "mark").opacity
-}
-
 fn row_keys<S>(rt: &Runtime<S>) -> Vec<String> {
     rt.elements()
         .iter()
@@ -205,10 +198,7 @@ fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
         ]
     );
     assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-name")), "id");
-    assert_eq!(
-        text_of(&rt, &format!("{PREFIX}-column-id-pk-text")),
-        "PK"
-    );
+    assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-pk-text")), "PK");
     assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-type")), "integer");
     assert_eq!(
         text_of(&rt, &format!("{PREFIX}-column-name-type")),
@@ -239,7 +229,7 @@ fn exactly_the_selected_columns_are_checked() {
         "checkbox"
     );
     assert!(
-        (mark_opacity(&rt) - 1.0).abs() < 0.001,
+        (element(&rt, "mark").opacity - 1.0).abs() < 0.001,
         "a selected column shows its check mark"
     );
 
@@ -248,7 +238,7 @@ fn exactly_the_selected_columns_are_checked() {
         (800.0, 600.0),
     );
     assert!(
-        mark_opacity(&rt).abs() < 0.001,
+        !has_key(&rt, "mark"),
         "an unselected column hides its check mark"
     );
 }

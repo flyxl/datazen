@@ -3,22 +3,6 @@ use crate::{
     FetchRequest, FetchResult, FetchTableInput, FetchTableSource,
 };
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CancelState {
-    pub requested: bool,
-    pub tokens: Vec<String>,
-}
-
-impl CancelState {
-    pub fn request(&mut self, token: &str) {
-        if self.requested {
-            return;
-        }
-        self.requested = true;
-        self.tokens.push(token.to_owned());
-    }
-}
-
 pub fn build_request(ctx: &ExportContext, cancel_token: &str) -> Result<FetchRequest, String> {
     let db_session_id = ctx
         .db_session_id
@@ -236,11 +220,18 @@ mod tests {
 
     #[test]
     fn cancel_is_idempotent_and_usable_before_fetch() {
-        let mut state = CancelState::default();
-        state.request("token-1");
-        state.request("token-1");
-        assert!(state.requested);
-        assert_eq!(state.tokens, vec!["token-1".to_owned()]);
+        use std::{cell::RefCell, rc::Rc};
+
+        let tokens = Rc::new(RefCell::new(Vec::new()));
+        let recorded = Rc::clone(&tokens);
+        let handle = crate::CancelHandle::new(Box::new(move || {
+            recorded.borrow_mut().push("token-1");
+        }));
+        assert!(!handle.is_requested());
+        handle.cancel();
+        handle.clone().cancel();
+        assert!(handle.is_requested());
+        assert_eq!(*tokens.borrow(), ["token-1"]);
     }
 
     #[test]

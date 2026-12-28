@@ -82,18 +82,7 @@ pub struct ColumnSchema {
     pub comment: Option<String>,
 }
 
-/// How much `totalRows` may be trusted.
-///
-/// Mirror of the backend-client `CountStrategy`: an exact number, an
-/// estimate that has to be shown as "about N rows", and "this database
-/// cannot say".
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CountStrategy {
-    #[default]
-    Exact,
-    Estimated,
-    Unsupported,
-}
+pub use datazen_ui_api::types::CountStrategy;
 
 /// The panel's temporary override of the default order.
 ///

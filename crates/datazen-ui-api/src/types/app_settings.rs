@@ -195,6 +195,11 @@ mod tests {
         EditorCompletionQuotePolicy, SettingsMcpPermissionMode, SettingsThemePreference,
         ThemePreferenceMode,
     };
+    use crate::types::table_settings::{
+        DEFAULT_GRID_ALTERNATING_ROWS, DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, DEFAULT_GRID_DENSITY,
+        DEFAULT_GRID_ROW_NUMBERS, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, DEFAULT_ROW_COUNT_MODE,
+        DEFAULT_TABLE_SORT,
+    };
 
     fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
         serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
@@ -266,13 +271,13 @@ mod tests {
             ai_plugin_tool_ids: None,
             ai_workflow_tool_ids: None,
             onboarding: None,
-            row_count_mode: RowCountMode::Auto,
-            row_count_estimate_threshold: 200_000,
-            default_table_sort: DefaultTableSort::PrimaryKeyAsc,
-            grid_density: GridDensity::Standard,
-            grid_alternating_rows: true,
-            grid_row_numbers: true,
-            grid_auto_hide_scrollbar: false,
+            row_count_mode: DEFAULT_ROW_COUNT_MODE,
+            row_count_estimate_threshold: DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
+            default_table_sort: DEFAULT_TABLE_SORT,
+            grid_density: DEFAULT_GRID_DENSITY,
+            grid_alternating_rows: DEFAULT_GRID_ALTERNATING_ROWS,
+            grid_row_numbers: DEFAULT_GRID_ROW_NUMBERS,
+            grid_auto_hide_scrollbar: DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
             value_presentation: StoredValuePresentationSettings {
                 version: 1,
                 renderers: BTreeMap::new(),

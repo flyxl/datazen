@@ -458,6 +458,7 @@ impl DesktopAdapter for AdapterFailingCommits {
 
 /// Relational test host that delivers its supported jobs on every second poll.
 pub(crate) struct JobAdapter {
+    pub catalog: Option<Catalog>,
     pending: Vec<AdapterDelivery>,
     pub polls: u32,
     pub fail_commit: bool,
@@ -469,6 +470,7 @@ impl JobAdapter {
         Self {
             pending: Vec::new(),
             polls: 0,
+            catalog: None,
             fail_commit: false,
             fail_open: false,
         }
@@ -513,7 +515,13 @@ impl DesktopAdapter for JobAdapter {
         let delivery = match job {
             // This fixture serves database panels and their shared host jobs.
             // Decline jobs owned by other ports without queuing a delivery.
-            AdapterJob::PreviewTableRead { .. }
+            AdapterJob::NativeMcpClient { .. }
+            | AdapterJob::ReadNativeDataSyncJobs
+            | AdapterJob::RefreshQueryCompletion { .. }
+            | AdapterJob::TableTransaction { .. }
+            | AdapterJob::ReadColumnStats { .. }
+            | AdapterJob::RefreshNativeDashboardSql { .. }
+            | AdapterJob::PreviewTableRead { .. }
             | AdapterJob::RecoverNativeSyncHistory { .. }
             | AdapterJob::NativeDataSync { .. }
             | AdapterJob::SaveNativeSchemaConfig { .. }
@@ -587,6 +595,8 @@ impl DesktopAdapter for JobAdapter {
                 id: id.clone(),
                 catalog: if self.fail_open {
                     Err(format!("cannot open '{id}'"))
+                } else if let Some(catalog) = &self.catalog {
+                    Ok(catalog.clone())
                 } else {
                     Ok(Catalog {
                         databases: vec![DatabaseNode {
@@ -706,6 +716,9 @@ impl DesktopAdapter for JobAdapter {
     }
 
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
         self.polls += 1;
         if self.polls < 2 {
             return Vec::new();

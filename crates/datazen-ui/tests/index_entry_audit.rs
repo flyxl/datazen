@@ -24,7 +24,7 @@
 //! family's ported members (`TablePage`, the read-page parameters) stay
 //! reachable through the api crate alone.
 
-use datazen_ui_api::{DESKTOP_NOT_IMPLEMENTED, DesktopAdapter, UnimplementedAdapter};
+use datazen_ui_api::{DesktopAdapter, UnimplementedAdapter, DESKTOP_NOT_IMPLEMENTED};
 use rune::App;
 
 use datazen_ui::AppState;
@@ -36,9 +36,13 @@ use datazen_ui::AppState;
 /// can, because the re-export lines are text.
 #[test]
 fn launch_surface_stays_public_at_the_crate_root() {
+    let _ = (datazen_ui::app_with_adapter, datazen_ui::run);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = datazen_ui::run_with_adapter;
     let lib_rs = include_str!("../src/lib.rs");
     assert!(
-        lib_rs.contains("pub use app::{app_with_adapter, run, run_with_adapter};"),
+        lib_rs.contains("#[cfg(not(target_arch = \"wasm32\"))]\npub use app::run_with_adapter;")
+            && lib_rs.contains("pub use app::{"),
         "the launch surface must remain a public re-export at the crate root"
     );
     assert!(

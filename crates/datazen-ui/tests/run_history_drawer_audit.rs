@@ -65,7 +65,12 @@ fn entry(
 fn entries() -> Vec<RunIndexEntryVm> {
     vec![
         entry("run-1", "2026-01-01T00:00:00Z", WidgetRunStatus::Ok, false),
-        entry("run-2", "2026-01-02T00:00:00Z", WidgetRunStatus::Error, true),
+        entry(
+            "run-2",
+            "2026-01-02T00:00:00Z",
+            WidgetRunStatus::Error,
+            true,
+        ),
     ]
 }
 
@@ -76,8 +81,14 @@ fn ok_run() -> WidgetRunVm {
         row_count: 2,
         columns: vec!["category".to_owned(), "amount".to_owned()],
         rows: vec![
-            vec![ChartValue::String("Alpha".to_owned()), ChartValue::Number(100.0)],
-            vec![ChartValue::String("Beta".to_owned()), ChartValue::Number(200.0)],
+            vec![
+                ChartValue::String("Alpha".to_owned()),
+                ChartValue::Number(100.0),
+            ],
+            vec![
+                ChartValue::String("Beta".to_owned()),
+                ChartValue::Number(200.0),
+            ],
         ],
         alert_fired: false,
     }
@@ -252,7 +263,10 @@ fn settle(rt: &mut Runtime<AuditState>) {
 fn a_closed_drawer_needs_a_resync_and_builds_nothing() {
     let mut rt = rt(AuditState::loaded_rest());
     rt.update(|s, _| {
-        assert!(s.drawer.needs_resync("dash-1", "w1"), "closed needs a resync");
+        assert!(
+            s.drawer.needs_resync("dash-1", "w1"),
+            "closed needs a resync"
+        );
     });
     let mut layer = Vec::new();
     RunHistoryDrawer::<AuditState>::new(&rt.state.drawer, &rt.state.widget)
@@ -270,10 +284,20 @@ fn begin_resync_resets_and_arms_the_index_fetch() {
     assert!(state.loaded_run.is_none());
     assert_eq!(state.index_error, None);
     assert_eq!(state.run_error, None);
-    assert_eq!(state.view_mode, TileViewMode::Chart, "setViewMode(widget.viewMode)");
+    assert_eq!(
+        state.view_mode,
+        TileViewMode::Chart,
+        "setViewMode(widget.viewMode)"
+    );
     assert!(!state.needs_resync("dash-1", "w1"), "the pair is served");
-    assert!(state.needs_resync("dash-2", "w1"), "a dashboard change refetches");
-    assert!(state.needs_resync("dash-1", "w2"), "a widget change refetches");
+    assert!(
+        state.needs_resync("dash-2", "w1"),
+        "a dashboard change refetches"
+    );
+    assert!(
+        state.needs_resync("dash-1", "w2"),
+        "a widget change refetches"
+    );
 
     // The view mode re-seeds from the widget on every open.
     let mut table_widget = widget();
@@ -317,9 +341,18 @@ fn a_closed_drawer_drops_in_flight_deliveries() {
     state.deliver_index(entries(), token);
     let run_token = state.run_epoch;
     state.close();
-    assert!(!state.deliver_run(ok_run(), run_token), "the cleanup cancelled it");
-    assert!(!state.deliver_index(entries(), token), "the index token died too");
-    assert!(state.needs_resync("dash-1", "w1"), "reopen re-runs the effect");
+    assert!(
+        !state.deliver_run(ok_run(), run_token),
+        "the cleanup cancelled it"
+    );
+    assert!(
+        !state.deliver_index(entries(), token),
+        "the index token died too"
+    );
+    assert!(
+        state.needs_resync("dash-1", "w1"),
+        "reopen re-runs the effect"
+    );
 }
 
 #[test]
@@ -383,7 +416,10 @@ fn history_limit_is_reacts_fifty() {
 #[test]
 fn the_open_drawer_renders_the_shell() {
     let rt = rt(AuditState::loaded());
-    assert!(has(&rt, "run-history-drawer"), "data-testid run-history-drawer");
+    assert!(
+        has(&rt, "run-history-drawer"),
+        "data-testid run-history-drawer"
+    );
     assert!(has(&rt, "run-history-drawer-scrim"));
     assert!(has(&rt, "run-history-drawer-panel"));
     assert!(has(&rt, "run-history-drawer-header"));
@@ -391,7 +427,10 @@ fn the_open_drawer_renders_the_shell() {
         element_text(&rt, "run-history-drawer-title").as_deref(),
         Some(datazen_ui::i18n::t("dashboard.runHistory"))
     );
-    assert_eq!(element_text(&rt, "run-history-drawer-widget-title").as_deref(), Some("Sales"));
+    assert_eq!(
+        element_text(&rt, "run-history-drawer-widget-title").as_deref(),
+        Some("Sales")
+    );
     assert!(has(&rt, "run-history-drawer-close"), "the X button");
     assert!(has(&rt, "run-history-drawer-body"));
     assert!(has(&rt, "run-history-drawer-list"));
@@ -405,7 +444,10 @@ fn the_panel_is_right_anchored_and_capped_at_max_w_3xl() {
     let panel = maybe(&rt, "run-history-drawer-panel").expect("the aside is laid out");
     let [x, y, w, h] = panel.rect;
     assert!((w - 768.0).abs() < 0.5, "React max-w-3xl, got {w}");
-    assert!((x + w - 960.0).abs() < 0.5, "flex justify-end anchors the right edge, got {x}");
+    assert!(
+        (x + w - 960.0).abs() < 0.5,
+        "flex justify-end anchors the right edge, got {x}"
+    );
     assert!(y.abs() < 0.5, "inset-0 top, got {y}");
     assert!((y + h - 640.0).abs() < 0.5, "h-full, got {h}");
 }
@@ -434,9 +476,18 @@ fn the_index_loading_state_shows_the_spinner() {
     let rt = rt(AuditState::loading_index());
     assert!(has(&rt, "run-history-drawer-list-loading"));
     assert!(has(&rt, "run-history-drawer-list-loading-spinner"));
-    assert!(!has(&rt, "run-history-drawer-list-empty"), "loading and empty are exclusive");
-    assert!(!has(&rt, "run-history-drawer-entry-run-1"), "no entries while loading");
-    assert!(!has(&rt, "run-history-select-run"), "the hint needs !loadingIndex");
+    assert!(
+        !has(&rt, "run-history-drawer-list-empty"),
+        "loading and empty are exclusive"
+    );
+    assert!(
+        !has(&rt, "run-history-drawer-entry-run-1"),
+        "no entries while loading"
+    );
+    assert!(
+        !has(&rt, "run-history-select-run"),
+        "the hint needs !loadingIndex"
+    );
 }
 
 #[test]
@@ -463,14 +514,21 @@ fn an_empty_index_shows_no_history_and_the_select_run_hint() {
 fn entries_carry_their_time_status_and_alert_glyph() {
     let rt = rt(AuditState::loaded());
     // The time line is the shared formatter's output for the wire text.
-    let expected = datazen_ui::support::formatters::format_last_connected(Some("2026-01-01T00:00:00Z"));
+    let expected =
+        datazen_ui::support::formatters::format_last_connected(Some("2026-01-01T00:00:00Z"));
     assert_eq!(
         element_text(&rt, "run-history-drawer-entry-run-1-time").as_deref(),
         Some(expected.as_str())
     );
     // `capitalize` on the wire words.
-    assert_eq!(element_text(&rt, "run-history-drawer-entry-run-1-status").as_deref(), Some("Ok"));
-    assert_eq!(element_text(&rt, "run-history-drawer-entry-run-2-status").as_deref(), Some("Error"));
+    assert_eq!(
+        element_text(&rt, "run-history-drawer-entry-run-1-status").as_deref(),
+        Some("Ok")
+    );
+    assert_eq!(
+        element_text(&rt, "run-history-drawer-entry-run-2-status").as_deref(),
+        Some("Error")
+    );
     // `statusClass`: ok emerald, error danger, on the text ink.
     let k = kit(true);
     let ok_status = maybe(&rt, "run-history-drawer-entry-run-1-status").expect("laid out");
@@ -488,7 +546,12 @@ fn a_timeout_entry_uses_the_timeout_amber_ink() {
     scene.drawer.begin_resync("dash-1", &scene.widget);
     let token = scene.drawer.index_epoch;
     scene.drawer.deliver_index(
-        vec![entry("run-t", "2026-01-03T00:00:00Z", WidgetRunStatus::Timeout, false)],
+        vec![entry(
+            "run-t",
+            "2026-01-03T00:00:00Z",
+            WidgetRunStatus::Timeout,
+            false,
+        )],
         token,
     );
     let rt = rt(scene);
@@ -519,15 +582,17 @@ fn the_index_error_banner_shows_the_text() {
     let mut scene = AuditState::loaded_rest();
     scene.drawer.begin_resync("dash-1", &scene.widget);
     let token = scene.drawer.index_epoch;
-    scene.drawer.deliver_index_error("Error: index boom".to_owned(), token);
+    scene
+        .drawer
+        .deliver_index_error("Error: index boom".to_owned(), token);
     let rt = rt(scene);
     assert_eq!(
         element_text(&rt, "run-history-drawer-index-error-text").as_deref(),
         Some("Error: index boom")
     );
-    // The error left the list empty, so the left column shows noHistory and
-    // the right column the select-run hint (both React branches).
-    assert!(has(&rt, "run-history-drawer-list-empty"));
+    // An index failure must not claim that the widget has no history.
+    assert!(has(&rt, "run-history-drawer-list"));
+    assert!(!has(&rt, "run-history-drawer-list-empty"));
     assert!(has(&rt, "run-history-select-run"));
 }
 
@@ -560,7 +625,10 @@ fn the_table_toggle_switches_to_the_grid_and_back() {
     assert!(!has(&rt, "run-history-chart"), "no chart in table mode");
 
     press(&mut rt, "run-history-view-chart");
-    assert_eq!(rt.state.view_modes, vec![TileViewMode::Table, TileViewMode::Chart]);
+    assert_eq!(
+        rt.state.view_modes,
+        vec![TileViewMode::Table, TileViewMode::Chart]
+    );
     assert!(has(&rt, "run-history-chart"));
     assert!(!has(&rt, "run-history-table"));
 }
@@ -581,7 +649,10 @@ fn the_toggle_only_exists_for_an_ok_run() {
         token,
     );
     let rt = rt(scene);
-    assert!(!has(&rt, "run-history-view-toggle"), "React loadedRun?.status === 'ok'");
+    assert!(
+        !has(&rt, "run-history-view-toggle"),
+        "React loadedRun?.status === 'ok'"
+    );
     assert_eq!(
         element_text(&rt, "run-history-error-state-text").as_deref(),
         Some("Query failed")
@@ -639,13 +710,18 @@ fn a_failed_run_load_shows_the_load_error_and_drops_the_run() {
     let token = scene.drawer.index_epoch;
     scene.drawer.deliver_index(entries(), token);
     let token = scene.drawer.run_epoch;
-    scene.drawer.deliver_run_error("Error: run load failed".to_owned(), token);
+    scene
+        .drawer
+        .deliver_run_error("Error: run load failed".to_owned(), token);
     let rt = rt(scene);
     assert_eq!(
         element_text(&rt, "run-history-load-error-text").as_deref(),
         Some("Error: run load failed")
     );
-    assert!(!has(&rt, "run-history-view-toggle"), "loadedRun(null) hides the switch");
+    assert!(
+        !has(&rt, "run-history-view-toggle"),
+        "loadedRun(null) hides the switch"
+    );
     assert!(!has(&rt, "run-history-chart"));
 }
 
@@ -687,7 +763,10 @@ fn an_empty_table_shows_the_empty_result_state() {
     });
     let rt = rt(scene);
     assert!(has(&rt, "run-history-empty-table"));
-    assert!(!has(&rt, "run-history-table"), "React hides the table wrapper");
+    assert!(
+        !has(&rt, "run-history-table"),
+        "React hides the table wrapper"
+    );
 }
 
 #[test]
@@ -702,7 +781,10 @@ fn the_view_toggle_stays_while_the_next_run_loads() {
     assert!(has(&rt, "run-history-view-toggle"));
     assert!(has(&rt, "run-history-loading"));
     assert!(has(&rt, "run-history-loading-spinner"));
-    assert!(!has(&rt, "run-history-chart"), "the content branches are !loadingRun");
+    assert!(
+        !has(&rt, "run-history-chart"),
+        "the content branches are !loadingRun"
+    );
 }
 
 #[test]

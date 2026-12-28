@@ -208,7 +208,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
             .key("schema-diff-apply-suggestions")
             .role("button")
             .label(t("schemaDiff.typeSuggestions.apply").to_owned())
-            .radius(3.0) // React rounded
+            .radius(crate::ui::BUTTON_RADIUS)
             // bg-yellow-500/20 + text-yellow-300
             .fill(k.alpha(k.c.warning.fg, 0.20))
             .px(7.5) // React px-2.5

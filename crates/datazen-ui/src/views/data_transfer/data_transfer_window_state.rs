@@ -3,8 +3,8 @@
 //! Ported from `packages/frontend/src/windows/data-transfer/DataTransferWindow.tsx`
 //! (1,901 lines). S1 owns the state machine and every pure decision the
 //! window makes; S2 ([`super::transfer_job_run`]) owns the Job run machine
-//! (`useTransferJobRun`) and the run-dependent gates; S3
-//! ([`super::data_transfer_window`]) owns the rendering.
+//! (`useTransferJobRun`) and the run-dependent gates. The native window
+//! is rendered by the shared migration wizard.
 //!
 //! ## What S1 covers (React lines cited per item)
 //!

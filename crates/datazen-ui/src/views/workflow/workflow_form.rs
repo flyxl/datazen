@@ -150,8 +150,8 @@ impl WorkflowStepKind {
     /// React's select label.
     pub fn label(self) -> &'static str {
         match self {
-            WorkflowStepKind::Query => "Query (legacy)",
-            WorkflowStepKind::Command => "Command",
+            WorkflowStepKind::Query => t("hub.queryLegacy"),
+            WorkflowStepKind::Command => t("hub.command"),
             WorkflowStepKind::Ai => "AI",
         }
     }
@@ -802,6 +802,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             .child(muted_label(k, id_label))
             .child(
                 TextField::new("workflow-form-id", &draft.id)
+                    .border(1.0, k.c.border_base)
+                    .radius(k.radius.sm)
                     .height(INPUT_H)
                     .disabled(self.editing_id.is_some())
                     .placeholder(if compact {
@@ -819,6 +821,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             .child(muted_label(k, name_label))
             .child(
                 TextField::new("workflow-form-name", &draft.name)
+                    .border(1.0, k.c.border_base)
+                    .radius(k.radius.sm)
                     .height(INPUT_H)
                     .placeholder(if compact {
                         t("workflows.form.namePlaceholder")
@@ -856,6 +860,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 ))
                 .child(
                     TextField::new("workflow-form-description", &draft.description)
+                        .border(1.0, k.c.border_base)
+                        .radius(k.radius.sm)
                         .height(INPUT_H)
                         .placeholder(if compact {
                             t("workflows.form.descriptionPlaceholder")
@@ -918,12 +924,12 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         section = section.child(
             col()
                 .gap(4.0)
-                .child(muted_label(k, "Workflow Connection"))
+                .child(muted_label(k, t("hub.workflowConnection")))
                 .child(
                     Select::new("workflow-form-connection", &labels)
                         .values(&values)
                         .current(current.as_deref())
-                        .label("Workflow Connection")
+                        .label(t("hub.workflowConnection"))
                         .open((slots.open)(s) == Some(WorkflowFormSelect::Connection))
                         .on_toggle(move |s: &mut S| {
                             let next = toggle(s, slots, WorkflowFormSelect::Connection);
@@ -939,13 +945,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                         .h(INPUT_H),
                 )
                 .child(
-                    text(
-                        "Data-operation steps inherit this connection unless they override it."
-                            .to_owned(),
-                    )
-                    .key("workflow-form-connection-hint")
-                    .font(hint_style(k))
-                    .color(k.c.text_muted),
+                    text(t("hub.workflowConnectionHint").to_owned())
+                        .key("workflow-form-connection-hint")
+                        .font(hint_style(k))
+                        .color(k.c.text_muted),
                 ),
         );
 
@@ -957,6 +960,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     .child(muted_label(k, t("workflows.form.database")))
                     .child(
                         TextField::new("workflow-create-default-db", &draft.create_database_text)
+                            .border(1.0, k.c.border_base)
+                            .radius(k.radius.sm)
                             .height(INPUT_H)
                             .on_edit(move |s: &mut S| {
                                 &mut (slots.draft_mut)(s).create_database_text
@@ -1022,13 +1027,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 );
             }
             db_col = db_col.child(
-                text(
-                    "Data-operation steps inherit this database unless they override it."
-                        .to_owned(),
-                )
-                .key("workflow-form-database-hint")
-                .font(hint_style(k))
-                .color(k.c.text_muted),
+                text(t("hub.workflowDatabaseHint").to_owned())
+                    .key("workflow-form-database-hint")
+                    .font(hint_style(k))
+                    .color(k.c.text_muted),
             );
             section = section.child(db_col);
         }
@@ -1304,6 +1306,7 @@ fn accent_text_button<S: 'static>(
     row()
         .key(key)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .label(label.to_owned())
         .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus)
@@ -1728,6 +1731,8 @@ fn step_card<S: 'static>(
                 .child(muted_label(k, t("workflows.form.database")))
                 .child(
                     TextField::new(format!("{key}-create-db"), &step.create_database_text)
+                        .border(1.0, k.c.border_base)
+                        .radius(k.radius.sm)
                         .height(INPUT_H)
                         .placeholder(t("workflows.form.databaseInherit"))
                         .on_edit(move |s: &mut S| {
@@ -2100,6 +2105,8 @@ fn command_input_editor<S: 'static>(
             .to_owned();
         let edit_key = entry_key.clone();
         let mut field_editor = TextField::new(fkey.clone(), &entry)
+            .border(1.0, k.c.border_base)
+            .radius(k.radius.sm)
             .height(INPUT_H)
             .placeholder(placeholder.clone())
             .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key));
@@ -2232,6 +2239,7 @@ fn trash_button<S: 'static>(
     row()
         .key(key)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .label(label.to_owned())
         .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus)

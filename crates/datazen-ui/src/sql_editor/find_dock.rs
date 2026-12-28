@@ -175,7 +175,7 @@ fn button(key: &str, label: &str, ink: rune::Color, dark: bool) -> El {
         .h(22.0)
         .px(6.0)
         .center_y()
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(k.c.bg_base)
         .border(1.0, k.c.border_base)
         .child(
@@ -290,7 +290,7 @@ pub(super) fn panel(
         )
         .size(CLOSE_SIZE, CLOSE_SIZE)
         .center()
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .hover(k.c.surface_raised)
         .role("button")
         .label(close_label)

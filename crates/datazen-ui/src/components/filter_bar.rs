@@ -156,7 +156,7 @@ impl<'a, S: 'static> FilterBar<'a, S> {
             .role("button")
             .size(18.0, 18.0)
             .center()
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .label(remove_label)
             .help(remove_label)
             .child(

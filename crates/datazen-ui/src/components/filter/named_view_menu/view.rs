@@ -106,7 +106,7 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
             .px(6.0)
             .gap(4.0)
             .center_y()
-            .radius(6.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.surface_raised)
             .focusable(true)
             .expanded(open)
@@ -381,7 +381,7 @@ fn inline_button<S: 'static>(
         .h(22.0)
         .px(4.0)
         .center_y()
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .hover(k.c.surface_raised)
         .focus_ring(2.0, 1.0, k.c.border_focus)
         .child(

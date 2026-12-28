@@ -537,11 +537,17 @@ mod tests {
 
         press(&mut rt, ASK);
         let retired = rt.state.prompt_settings.editor.confirm.pending_id;
-        rt.state.set_settings_section("general");
-        rt.state.answer_native_prompt_reset(12, retired, true);
-        rt.state.set_settings_section("prompts");
+        rt.update(|state, _| {
+            state.set_settings_section("general");
+            assert!(!state.prompt_settings.editor.confirm.is_open());
+            assert!(state.prompt_settings.editor.pending_reset.is_none());
+            assert!(state.prompt_settings.reset_plan.is_none());
+            state.answer_native_prompt_reset(12, retired, true);
+            state.set_settings_section("prompts");
+        });
         settle(&mut rt);
-        assert!(rt.find(OK).is_none() && requests.borrow().is_empty());
+        assert!(rt.find(OK).is_none());
+        assert!(requests.borrow().is_empty());
         press(&mut rt, ASK);
         let current = rt.state.prompt_settings.editor.confirm.pending_id;
         rt.state.answer_native_prompt_reset(12, retired, true);

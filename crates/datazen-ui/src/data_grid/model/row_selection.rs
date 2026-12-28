@@ -126,16 +126,4 @@ impl DataGrid {
         }
         self.mark_detail_owner_change(before);
     }
-
-    pub(crate) fn clear_selected_rows(&mut self) {
-        if !self.is_row_selection() && self.selected_rows.is_empty() {
-            return;
-        }
-        let before = self.detail_owner_row();
-        self.clear_row_selection_state();
-        if self.selection == Selection::Rows {
-            self.selection = Selection::None;
-        }
-        self.mark_detail_owner_change(before);
-    }
 }

@@ -8,12 +8,11 @@ use crate::components::data_table::column_presentation_plan as dialog_plan;
 use crate::components::data_table::column_presentation_rules as dialog_rules;
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
 use crate::support::value_presentation::contracts as runtime;
-use crate::support::value_presentation::presentation_plan as runtime_plan;
 use crate::support::value_presentation::settings::{
     build_value_presentation_snapshot, StoredValuePresentationSettings,
 };
 use crate::support::value_presentation::timestamp_contribution::{
-    timestamp_contribution, versioned_config, TIMESTAMP_CONTRIBUTION_ID,
+    timestamp_contribution, versioned_config,
 };
 use crate::support::value_presentation::value_presentation_rules as runtime_rules;
 
@@ -180,13 +179,10 @@ pub(super) fn default_registry() -> dialog_rules::ValuePresentationRegistry {
     dialog_rules::ValuePresentationRegistry::with_timestamp()
 }
 
-pub(super) fn timestamp_config_id() -> &'static str {
-    TIMESTAMP_CONTRIBUTION_ID
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
 
     #[test]
     fn native_dialog_snapshot_keeps_column_override_and_global_timestamp_config() {
@@ -220,7 +216,7 @@ mod tests {
         assert!(snapshot
             .enabled_renderer_ids
             .iter()
-            .any(|id| id == timestamp_config_id()));
+            .any(|id| id == TIMESTAMP_CONTRIBUTION_ID));
         assert_eq!(snapshot.overrides.len(), 1);
         assert!(matches!(
             snapshot.overrides.values().next(),

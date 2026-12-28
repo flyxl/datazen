@@ -507,8 +507,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 .build(k)
                 .key("tunnel-create")
                 .h(28.0)
-                .px(9.0)
-                .radius(9.0),
+                .px(9.0),
         );
     }
     if info.loaded && !info.list_error && state.desktop.supports_native_saved_ssh() {

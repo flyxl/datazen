@@ -360,13 +360,7 @@ fn er_ready_empty(state: &AppState, database: &str, schema: &str) -> bool {
 
 fn er_close_button(theme: tok::Theme, epoch: u64) -> El {
     let action = move |state: &mut AppState, tx: &mut Tx| state.close_er_with_focus(epoch, tx);
-    let el = row()
-        .key("er-close")
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(6.0)
-        .fill(theme.control_off)
+    let el = crate::ui::toolbar::compact_action("er-close", theme)
         .role("button")
         .focusable(true)
         .label(t("common.close").to_owned())
@@ -532,7 +526,7 @@ pub fn er_view(
         }),
         heading_fill: Some(theme.control_off),
         border: Some(theme.separator),
-        edge: Some(rune::oklch(0.77, 0.115, 232.0)),
+        edge: Some(palette::er_edge()),
         column_count: true,
         read_only_ports: true,
         relationship_label_tone: Some(theme.text_secondary),
@@ -565,7 +559,7 @@ pub fn er_view(
             if data.primary_keys.contains(&column.id) {
                 badges.push(GraphBadge {
                     label: "PK",
-                    color: rune::oklch(0.73, 0.16, 85.0),
+                    color: palette::er_highlight(),
                 });
             }
             if data
@@ -841,13 +835,7 @@ fn er_button(
     theme: tok::Theme,
     press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    row()
-        .key(key.to_owned())
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(6.0)
-        .fill(theme.control_off)
+    crate::ui::toolbar::compact_action(key, theme)
         .role("button")
         .focusable(true)
         .label(label.to_owned())

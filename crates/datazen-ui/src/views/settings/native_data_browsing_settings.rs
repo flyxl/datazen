@@ -10,30 +10,22 @@ use crate::support::value_presentation::contracts::PresentationEnvironment;
 use crate::support::value_presentation::presentation_plan::resolve_presentation_environment;
 use crate::support::value_presentation::settings::parse_stored_value_presentation_settings;
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
-use crate::table_data_count_strategy::RowCountMode;
 use crate::views::settings::table_data_settings_section::{
-    DefaultTableSort, GridDensity, TableDataField, TableDataSettings, TableDataSettingsSection,
-    TableDataSettingsState,
+    TableDataField, TableDataSettings, TableDataSettingsSection, TableDataSettingsState,
 };
 use crate::views::settings::value_presentation_settings_section::{
     SavePlan, ValuePresentationSettingsSection, ValuePresentationSettingsSectionState,
 };
 
 fn read_table_data(state: &AppState) -> Result<TableDataSettings, String> {
-    let mode = match state.desktop.read_native_row_count_mode()? {
-        datazen_ui_api::types::RowCountMode::Auto => RowCountMode::Auto,
-        datazen_ui_api::types::RowCountMode::Exact => RowCountMode::Exact,
-        datazen_ui_api::types::RowCountMode::Estimated => RowCountMode::Estimated,
-        datazen_ui_api::types::RowCountMode::None => RowCountMode::None,
-    };
-    let sort = state.desktop.read_native_default_table_sort()?.as_str();
-    let density = state.desktop.read_native_grid_density()?.as_str();
+    let row_count_mode = state.desktop.read_native_row_count_mode()?;
+    let default_table_sort = state.desktop.read_native_default_table_sort()?;
+    let grid_density = state.desktop.read_native_grid_density()?;
     Ok(TableDataSettings {
-        row_count_mode: mode,
+        row_count_mode,
         row_count_estimate_threshold: state.desktop.read_native_row_count_estimate_threshold()?,
-        default_table_sort: DefaultTableSort::from_str(sort)
-            .unwrap_or(DefaultTableSort::PrimaryKeyAsc),
-        grid_density: GridDensity::from_str(density).unwrap_or(GridDensity::Standard),
+        default_table_sort,
+        grid_density,
         grid_alternating_rows: state.desktop.read_native_grid_alternating_rows()?,
         grid_row_numbers: state.desktop.read_native_grid_row_numbers()?,
         grid_auto_hide_scrollbar: state.desktop.read_native_grid_auto_hide_scrollbar()?,
@@ -84,33 +76,14 @@ fn value_presentation_state_mut(
 
 fn update_table_field(state: &mut AppState, field: TableDataField) {
     let result = match field {
-        TableDataField::RowCountMode(mode) => {
-            state.desktop.write_native_row_count_mode(match mode {
-                RowCountMode::Auto => datazen_ui_api::types::RowCountMode::Auto,
-                RowCountMode::Exact => datazen_ui_api::types::RowCountMode::Exact,
-                RowCountMode::Estimated => datazen_ui_api::types::RowCountMode::Estimated,
-                RowCountMode::None => datazen_ui_api::types::RowCountMode::None,
-            })
-        }
+        TableDataField::RowCountMode(mode) => state.desktop.write_native_row_count_mode(mode),
         TableDataField::RowCountEstimateThreshold(rows) => state
             .desktop
             .write_native_row_count_estimate_threshold(rows),
         TableDataField::DefaultTableSort(sort) => {
-            state.desktop.write_native_default_table_sort(match sort {
-                DefaultTableSort::PrimaryKeyAsc => datazen_ui_api::DefaultTableSort::PrimaryKeyAsc,
-                DefaultTableSort::PrimaryKeyDesc => {
-                    datazen_ui_api::DefaultTableSort::PrimaryKeyDesc
-                }
-                DefaultTableSort::None => datazen_ui_api::DefaultTableSort::None,
-            })
+            state.desktop.write_native_default_table_sort(sort)
         }
-        TableDataField::GridDensity(density) => {
-            state.desktop.write_native_grid_density(match density {
-                GridDensity::Compact => datazen_ui_api::GridDensity::Compact,
-                GridDensity::Standard => datazen_ui_api::GridDensity::Standard,
-                GridDensity::Relaxed => datazen_ui_api::GridDensity::Relaxed,
-            })
-        }
+        TableDataField::GridDensity(density) => state.desktop.write_native_grid_density(density),
         TableDataField::GridAlternatingRows(enabled) => {
             state.desktop.write_native_grid_alternating_rows(enabled)
         }

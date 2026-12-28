@@ -159,6 +159,7 @@ pub(crate) fn button(state: &AppState, ink: Color) -> Option<El> {
     let button = row()
         .key(ACTION)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .label(label)
         .focusable(true)
         .h(24.0)

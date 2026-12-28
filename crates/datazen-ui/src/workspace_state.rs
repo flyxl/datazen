@@ -21,6 +21,7 @@ use rune::{
     FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
 };
 
+mod connection_change;
 mod query_database_target;
 #[cfg(test)]
 mod query_delivery_tests;
@@ -32,6 +33,7 @@ pub(crate) mod query_error_diagnosis;
 mod query_error_display;
 #[path = "workspace_state/query_error_retry.rs"]
 pub(crate) mod query_error_retry;
+pub(crate) mod table_drafts;
 pub(crate) mod time_display;
 
 /// Tracks an explicit Next request from a visible nonexact offset page.
@@ -668,10 +670,10 @@ impl AppState {
         let table = self.grid.table_label().to_owned();
         let edits = self.grid.staged_edits();
         match self.desktop.commit_cells(&table, &edits) {
-            Ok(_) => self.reload_table_page(),
+            Ok(_) => self.reload_settled_table(),
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
                 if self.workspace.commit_staged().is_ok() {
-                    self.reload_table_page();
+                    self.reload_settled_table();
                 }
             }
             Err(error) => self.table_commit_error = Some(error),
@@ -682,7 +684,7 @@ impl AppState {
     pub fn rollback_staged_edits(&mut self) {
         self.table_commit_error = None;
         self.workspace.rollback_staged();
-        self.reload_table_page();
+        self.reload_settled_table();
     }
 
     fn park_selected_query_result_grid(&mut self) {
@@ -2168,6 +2170,7 @@ impl AppState {
                 }
                 match catalog {
                     Ok(catalog) => {
+                        let switched = self.retire_previous_connection_tables(&id);
                         self.record_recent_connection(&id);
                         self.failed_connection_open = None;
                         self.close_navigator_value_search();
@@ -2222,10 +2225,13 @@ impl AppState {
                         self.table_read_error = None;
                         self.query_history.reset_context();
                         self.refresh_query_history_if_open();
-                        let from_connections = self.active == Section::Connections;
+                        let from_connections =
+                            matches!(self.active, Section::Connections | Section::Home);
+                        let from_history = from_connections || self.active == Section::SqlLibrary;
                         self.active = Section::Workspace;
                         if self.native_kv.is_some() {
                             self.tabs = Default::default();
+                            self.hub.clear_session();
                             self.reset_query_editor_tabs();
                             self.query_database_targets.clear();
                             self.desktop_error = None;
@@ -2250,7 +2256,10 @@ impl AppState {
                             // A document catalog belongs to its collection pane, not the SQL table preview.
                             return;
                         }
-                        if self.finish_history_row_open(generation, &id, from_connections) {
+                        if switched {
+                            self.show_connected_home();
+                        }
+                        if self.finish_history_row_open(generation, &id, from_history) {
                             return;
                         }
                         let first = catalog
@@ -2258,7 +2267,11 @@ impl AppState {
                             .first()
                             .and_then(|database| database.schemas.first())
                             .and_then(|schema| schema.tables.first().cloned());
-                        if self.selected_bound_table().is_some() {
+                        if self
+                            .tabs
+                            .selected()
+                            .is_some_and(|tab| tab.kind == TabKind::Table)
+                        {
                             self.sync_grid_to_selected_tab();
                         } else if let Some(table) = first {
                             self.show_table(&table);
@@ -2267,9 +2280,10 @@ impl AppState {
                     Err(sentence) => {
                         self.finish_history_row_open(generation, &id, false);
                         self.reconcile_failed_kv_open(&id);
-                        self.failed_connection_open = (self.active == Section::Connections
-                            && self.desktop_connection.is_none())
-                        .then(|| (id, sentence.clone()));
+                        self.failed_connection_open =
+                            (matches!(self.active, Section::Connections | Section::Home)
+                                && self.desktop_connection.is_none())
+                            .then(|| (id, sentence.clone()));
                         self.desktop_error = Some(sentence);
                     }
                 }
@@ -2490,6 +2504,9 @@ impl AppState {
                 if self.commit_loading == Some(generation) {
                     self.commit_loading = None;
                 }
+                if self.settle_draft_commit(generation, &count) {
+                    return;
+                }
                 if generation == self.read_generation {
                     self.table_commit_error = count.as_ref().err().cloned();
                 }
@@ -2515,7 +2532,7 @@ impl AppState {
                     }
                     return;
                 }
-                self.reload_table_page();
+                self.reload_settled_table();
             }
             AdapterDelivery::QueryHistoryRead { generation, result } => {
                 if !self.uses_toolbar_history_search() {
@@ -2709,6 +2726,8 @@ impl AppState {
     /// Any tab event lands in the workspace: the selected tab decides what the
     /// workspace shows, so the tab strip and its content stay on one page.
     pub fn sync_grid_to_selected_tab(&mut self) {
+        self.hub.visit(self.tabs.selected().map(|tab| tab.id));
+        self.park_table_draft();
         self.retire_table_time_display_route();
         self.table_page_size_picker = None;
         self.table_page_size_retry = None;
@@ -2763,20 +2782,22 @@ impl AppState {
                 if self.selected_bound_table().is_some() {
                     self.begin_structure_read(&title);
                 }
-                self.show_table(&title);
+                if !self.restore_table_draft() {
+                    self.show_table(&title);
+                }
             }
             Some((TabKind::Query | TabKind::Object, _)) | None => {}
         }
     }
     pub fn close_tab(&mut self, id: u32) -> bool {
-        if self.maybe_confirm_running_tab_close(id, None) {
+        if self.maybe_confirm_tab_close(id, None) {
             return false;
         }
         self.close_tab_now(id)
     }
 
     pub(crate) fn close_tab_with_return_focus(&mut self, id: u32, opener: String) {
-        if !self.maybe_confirm_running_tab_close(id, Some(opener)) {
+        if !self.maybe_confirm_tab_close(id, Some(opener)) {
             self.close_tab_now(id);
         }
     }
@@ -2791,6 +2812,7 @@ impl AppState {
             .tabs()
             .iter()
             .any(|tab| tab.id == id && tab.kind == TabKind::Query);
+        self.record_closed_tab(id);
         if !self.tabs.close(id) {
             return false;
         }
@@ -2799,6 +2821,7 @@ impl AppState {
         }
         crate::views::navigator::native_objects::close_tab(self, id);
         crate::views::navigator::native_monitor::close_tab(self, id);
+        self.table_drafts.forget(id);
         self.bound_table_tabs.remove(&id);
         self.er_open_menu.forget_tab(id);
         self.bound_value_filters.remove(&id);

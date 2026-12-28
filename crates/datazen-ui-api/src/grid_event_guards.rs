@@ -1,43 +1,5 @@
-use crate::DomElement;
-
 pub const EDITABLE_TARGET_SELECTOR: &str =
     "input, textarea, select, [contenteditable=\"true\"], [data-dt-editing=\"true\"]";
-
-fn tag(element: &DomElement) -> &str {
-    element
-        .attributes
-        .get("tag")
-        .map(String::as_str)
-        .unwrap_or("")
-}
-
-fn matches_editable(element: &DomElement) -> bool {
-    matches!(tag(element), "input" | "textarea" | "select")
-        || element
-            .attributes
-            .get("contenteditable")
-            .map(String::as_str)
-            == Some("true")
-        || element
-            .attributes
-            .get("data-dt-editing")
-            .map(String::as_str)
-            == Some("true")
-}
-
-pub fn is_editable_target(target: Option<&DomElement>) -> bool {
-    let Some(target) = target else {
-        return false;
-    };
-    let mut current = Some(target);
-    while let Some(element) = current {
-        if matches_editable(element) {
-            return true;
-        }
-        current = element.parent.as_deref();
-    }
-    false
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ComposingEventLike {
@@ -62,10 +24,7 @@ pub fn is_composing_event(event: &ComposingEventLike) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn el(attrs: Vec<(&str, &str)>) -> DomElement {
-        DomElement::leaf(attrs)
-    }
+    use crate::{is_editable_target, DomTarget};
 
     #[test]
     fn selector_constant_is_pinned() {
@@ -77,41 +36,37 @@ mod tests {
 
     #[test]
     fn non_element_targets_are_not_editable() {
-        assert!(!is_editable_target(None));
+        assert!(!is_editable_target(&[]));
+        assert!(!is_editable_target(&[DomTarget::None]));
     }
 
     #[test]
     fn native_editable_tags_and_attributes_are_recognized() {
-        for attrs in [
-            vec![("tag", "input")],
-            vec![("tag", "textarea")],
-            vec![("tag", "select")],
-            vec![("contenteditable", "true")],
-            vec![("data-dt-editing", "true")],
+        for target in [
+            DomTarget::Input,
+            DomTarget::Textarea,
+            DomTarget::Select,
+            DomTarget::ContentEditableTrue,
+            DomTarget::EditingCell,
         ] {
-            assert!(is_editable_target(Some(&el(attrs))));
+            assert!(is_editable_target(&[target]));
         }
     }
 
     #[test]
-    fn false_attributes_and_plain_elements_are_not_editable() {
-        assert!(!is_editable_target(Some(&el(vec![("tag", "div")]))));
-        assert!(!is_editable_target(Some(&el(vec![(
-            "contenteditable",
-            "false"
-        )]))));
-        assert!(!is_editable_target(Some(&el(vec![(
-            "data-dt-editing",
-            "false"
-        )]))));
+    fn plain_elements_and_their_ancestors_are_not_editable() {
+        assert!(!is_editable_target(&[DomTarget::Plain]));
+        assert!(!is_editable_target(&[DomTarget::Plain, DomTarget::None]));
+        assert!(!is_editable_target(&[DomTarget::Plain, DomTarget::Plain]));
     }
 
     #[test]
     fn editable_target_matches_through_the_ancestor_chain() {
-        let editor = el(vec![("data-dt-editing", "true")]);
-        let padding = DomElement::child_of(vec![("tag", "div")], editor);
-        let icon = DomElement::child_of(vec![("tag", "span")], padding);
-        assert!(is_editable_target(Some(&icon)));
+        assert!(is_editable_target(&[
+            DomTarget::Plain,
+            DomTarget::Plain,
+            DomTarget::EditingCell,
+        ]));
     }
 
     #[test]

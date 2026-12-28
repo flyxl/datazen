@@ -67,6 +67,14 @@ pub fn start_shared_app_state(adapter: Option<Box<dyn DesktopAdapter>>) -> AppSt
     state
 }
 
+/// Normal launches and the window handed off by first-run onboarding share the
+/// landing page. A host opening a specific tool can still select its own route.
+pub(crate) fn start_main_window(adapter: Option<Box<dyn DesktopAdapter>>) -> AppState {
+    let mut state = start_shared_app_state(adapter);
+    state.active = crate::types::Section::Home;
+    state
+}
+
 /// The registry the shared chain installed (testing/inspection seam).
 pub fn bundled_registry_snapshot(
     state: &AppState,

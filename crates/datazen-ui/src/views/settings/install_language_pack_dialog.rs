@@ -207,8 +207,7 @@ fn control<S: 'static>(
         .build(k)
         .key(key)
         .h(36.0)
-        .px(18.0)
-        .radius(9.0);
+        .px(18.0);
     if let Some(action) = action.filter(|_| !disabled) {
         let press = action.clone();
         button = focused_enter(

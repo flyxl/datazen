@@ -207,6 +207,7 @@ fn mode_button<S: 'static>(
         })
         .child(
             icon(glyph, 16.0)
+                .group_color(k.c.text_base)
                 .color(if active {
                     k.c.text_accent
                 } else {
@@ -219,6 +220,7 @@ fn mode_button<S: 'static>(
             text(label.to_owned())
                 .key(format!("{key}-label"))
                 .font(k.ty.text_small)
+                .group_color(k.c.text_base)
                 .color(if active {
                     k.c.text_accent
                 } else {
@@ -226,6 +228,9 @@ fn mode_button<S: 'static>(
                 })
                 .truncate(),
         );
+    }
+    if !active {
+        button = button.hover(k.c.surface_raised).hover_group_pointer();
     }
     let press = emit(on_action, action);
     button.on_press(move |s: &mut S| press(s))
@@ -344,7 +349,9 @@ pub fn build<S: 'static>(
                 WorkspaceModeAction::InstallUpdate
             };
             let press = emit(on_action, action);
-            update = update.on_press(move |s: &mut S| press(s));
+            update = update
+                .hover(k.alpha(k.c.text_accent, 0.1))
+                .on_press(move |s: &mut S| press(s));
         }
         footer = footer.child(update);
     }
@@ -370,6 +377,8 @@ pub fn build<S: 'static>(
         &ICON_PANEL_LEFT_OPEN
     };
     let mut toggle = row()
+        .hover(k.c.surface_raised)
+        .hover_group_pointer()
         .key(SIDEBAR_TOGGLE)
         .role("button")
         .focusable(true)
@@ -380,11 +389,17 @@ pub fn build<S: 'static>(
         .gap(10.0)
         .center_y()
         .px(if expanded { 12.0 } else { 0.0 })
-        .child(icon(toggle_glyph, 16.0).color(k.c.text_muted).a11y_hidden());
+        .child(
+            icon(toggle_glyph, 16.0)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base)
+                .a11y_hidden(),
+        );
     if expanded {
         toggle = toggle.child(
             text(toggle_label)
                 .key("workspace-sidebar-toggle-label")
+                .group_color(k.c.text_base)
                 .font(k.ty.text_small)
                 .color(k.c.text_muted)
                 .truncate(),

@@ -360,7 +360,10 @@ impl AppState {
     fn global_history_origin_current(&self, owner: Option<&Attachment>) -> bool {
         match owner {
             Some(owner) => self.connected_global_history_owner().as_ref() == Some(owner),
-            None => self.active == Section::Connections && self.home_slot.is_none(),
+            None => {
+                matches!(self.active, Section::Home | Section::SqlLibrary)
+                    || (self.active == Section::Connections && self.home_slot.is_none())
+            }
         }
     }
 
@@ -393,6 +396,11 @@ impl AppState {
                 name: profile.name,
             })
             .collect();
+        let search = if self.active == Section::SqlLibrary {
+            self.library_search().to_owned()
+        } else {
+            String::new()
+        };
         let history = &mut self.global_query_history;
         let open_epoch = history.invalidate().0;
         history.vm = GlobalHistoryVm {
@@ -405,7 +413,8 @@ impl AppState {
             history.vm.query.connection_id = attachment.connection.clone();
         }
         history.connected_owner = owner;
-        history.search = TextEdit::new("");
+        history.vm.query.search.clone_from(&search);
+        history.search = TextEdit::new(search);
         self.read_global_query_history();
     }
 
@@ -671,6 +680,13 @@ impl AppState {
         });
     }
 
+    // SQL file saves share one host delivery channel with history exports.
+    pub(crate) fn next_sql_export_id(&mut self) -> Option<u64> {
+        let serial = &mut self.global_query_history.export_serial;
+        *serial = serial.checked_add(1)?;
+        Some(*serial)
+    }
+
     fn begin_history_export(&mut self, epoch: u64, serial: u64, title: &str, tx: &mut Tx) {
         if !self.history_epoch_active(epoch) || !self.desktop.supports_history_sql_export() {
             return;
@@ -687,10 +703,10 @@ impl AppState {
         let Some((count, body)) = h.export_snapshot() else {
             return;
         };
-        let Some(id) = serial.checked_add(1) else {
+        let Some(id) = self.next_sql_export_id() else {
             return;
         };
-        h.export_serial = id;
+        let h = &mut self.global_query_history;
         h.picking = Some(id);
         h.vm.notice = None;
         h.vm.notice_key = None;
@@ -1139,6 +1155,31 @@ mod tests {
                     rows_affected: Some(1),
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn history_reopens_sql_without_running_it_from_every_entry_point() {
+        use datazen_ui_api::{AdapterDelivery, Catalog};
+        for section in [Section::Home, Section::Connections, Section::SqlLibrary] {
+            let mut state = AppState::default();
+            state.active = section;
+            let h = &mut state.global_query_history;
+            h.vm.open = true;
+            h.vm.loading = true;
+            h.deliver(h.epoch, Ok(preview_page(&[("local", "prior")])));
+            let generation = state.read_generation;
+            h.pending_open = Some((generation, h.vm.page.entries[0].clone()));
+            h.vm.open = false;
+            state.deliver_host_job(AdapterDelivery::ConnectionOpened {
+                generation,
+                id: "local".into(),
+                catalog: Ok(Catalog { databases: vec![] }),
+            });
+            assert_eq!(state.active, Section::Workspace);
+            assert_eq!(state.sql.doc(), "SELECT 'prior'");
+            assert!(state.query_loading.is_none());
+            assert!(state.global_query_history.pending_open.is_none());
         }
     }
 

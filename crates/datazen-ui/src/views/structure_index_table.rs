@@ -219,6 +219,7 @@ pub(super) fn build_with_name_edits<S: 'static>(
         sort_strip = sort_strip.child(
             text((*label).to_owned())
                 .key(format!("structure-index-sort-{index}"))
+                .hover(k.c.surface_hover)
                 .role("button")
                 .focusable(true)
                 .font(k.ty.text_xsmall)
@@ -437,7 +438,7 @@ fn index_row<S: 'static>(
             .h(24.0)
             .px(6.0)
             .center_y()
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .fill(k.c.surface_raised)
             .child(
                 text(selected.clone())
@@ -447,7 +448,7 @@ fn index_row<S: 'static>(
         // React renders <Select disabled={!canEdit}>: without the createIndex
         // capability the control stays visible but emits no change.
         if can_edit {
-            method = method.on_press(emit(
+            method = method.hover(k.c.border_hover).on_press(emit(
                 on_action,
                 StructureIndexAction::ToggleMethod(draft.id.clone()),
             ));
@@ -473,7 +474,7 @@ fn index_row<S: 'static>(
             t(CONTROL_DISABLED_KEY)
         });
     if can_drop {
-        delete = delete.on_press(emit(
+        delete = delete.hover(k.alpha(k.c.danger.fg, 0.12)).on_press(emit(
             on_action,
             StructureIndexAction::Remove(draft.id.clone()),
         ));

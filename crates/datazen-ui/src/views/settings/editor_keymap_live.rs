@@ -243,3 +243,35 @@ fn action_default(action: KeymapAction) -> &'static str {
         KeymapAction::FormatSql => "Mod-Shift-f",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::to_code_mirror_key_format;
+
+    #[test]
+    fn format_settings_uses_the_live_formatter_chord_and_empty_inherits() {
+        for (input, expected) in [
+            ("Cmd + Option + F8", "Mod-Alt-F8"),
+            ("Ctrl+Shift+F", "Ctrl-Shift-f"),
+        ] {
+            let chord = to_code_mirror_key_format(&normalize_shortcut_input(input));
+            assert_eq!(chord, expected);
+            assert!(crate::native_format_shortcut_is_recognized(&chord));
+        }
+        assert!(normalize_shortcut_input("").is_empty());
+        let settings = datazen_ui_api::NativeKeymapSettings::default();
+        assert_eq!(
+            settings.binding(KeymapAction::FormatSql),
+            action_default(KeymapAction::FormatSql)
+        );
+        for invalid in ["Mod+", "Mod+NotAKey", "Mod+F8\n", &"a".repeat(65)] {
+            assert!(
+                invalid.len() > 64
+                    || invalid.chars().any(char::is_control)
+                    || !crate::native_format_shortcut_is_recognized(invalid),
+                "{invalid:?}"
+            );
+        }
+    }
+}

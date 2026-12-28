@@ -1,15 +1,43 @@
 mod common;
 use common::glyph_ids;
+use datazen_ui::app_key;
 use datazen_ui::test_support::*;
-#[allow(unused_imports)]
-use datazen_ui::{
-    query_selected, sql_editor, type_, view, AppState, Section, Setting, APP_FONTS,
-    APP_FONT_FAMILIES, NAVIGATOR_WIDTH_DEFAULT, NAVIGATOR_WIDTH_KEY, NAVIGATOR_WIDTH_MAX,
-    NAVIGATOR_WIDTH_MIN, RAIL_WIDTH_COLLAPSED, RAIL_WIDTH_EXPANDED, SIDEBAR_RAIL_WIDTH_KEY,
-    TABLE_PAGE_SIZE,
-};
-#[allow(unused_imports)]
-use rune::{Env, Runtime};
+use rune::Key;
+use serde_json::Value;
+
+fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    if v["key"] == key {
+        return Some(v);
+    }
+    v["children"]
+        .as_array()?
+        .iter()
+        .find_map(|child| find(child, key))
+}
+
+fn walk<'a>(v: &'a Value, f: &mut dyn FnMut(&'a Value)) {
+    f(v);
+    if let Some(children) = v["children"].as_array() {
+        for child in children {
+            walk(child, f);
+        }
+    }
+}
+
+fn customers_runtime() -> Runtime<AppState> {
+    let mut runtime = runtime();
+    runtime.state.workspace.connect("local").unwrap();
+    runtime.state.open_table_tab("customers").unwrap();
+    runtime
+}
+
+fn key(runtime: &mut Runtime<AppState>, key: Key) {
+    runtime.key(rune::KeyEvent {
+        key,
+        mods: rune::Mods::default(),
+    });
+    runtime.frame(0.0);
+}
 
 #[test]
 fn the_apps_font_pool_shapes_chinese_without_tofu() {
@@ -28,24 +56,10 @@ fn the_apps_font_pool_shapes_chinese_without_tofu() {
 
 #[test]
 fn page_home_and_end_move_the_focus_and_it_stays_in_the_model() {
-    use datazen_ui::app_key;
-    use datazen_ui_api::WorkspaceApi;
-    use rune::{Key, KeyEvent, Mods};
-
-    let mut runtime = runtime();
+    let mut runtime = customers_runtime();
     runtime.on_key = Some(app_key);
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
     assert_eq!(runtime.state.grid.focus(), (0, 0));
-
-    let key = |runtime: &mut rune::Runtime<AppState>, key: Key| {
-        runtime.key(KeyEvent {
-            key,
-            mods: Mods::default(),
-        });
-        runtime.frame(0.0);
-    };
 
     // PageDown jumps a loaded page of rows, clamped to the boundary.
     key(&mut runtime, Key::PageDown);
@@ -94,25 +108,8 @@ fn page_home_and_end_move_the_focus_and_it_stays_in_the_model() {
 
 #[test]
 fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
-    use datazen_ui::app_key;
-    use datazen_ui_api::WorkspaceApi;
-    use rune::{Key, KeyEvent, Mods};
-    use serde_json::Value;
-
-    fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-        if v["key"] == key {
-            return Some(v);
-        }
-        v["children"]
-            .as_array()?
-            .iter()
-            .find_map(|child| find(child, key))
-    }
-
-    let mut runtime = runtime();
+    let mut runtime = customers_runtime();
     runtime.on_key = Some(app_key);
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
 
     // The grid reads its page's shape and where the focus is.
@@ -127,13 +124,6 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
     assert_eq!(cell["name"], "0");
 
     // Moving the focus moves what the tree reads.
-    let key = |runtime: &mut rune::Runtime<AppState>, key: Key| {
-        runtime.key(KeyEvent {
-            key,
-            mods: Mods::default(),
-        });
-        runtime.frame(0.0);
-    };
     key(&mut runtime, Key::Down);
     key(&mut runtime, Key::Down);
     key(&mut runtime, Key::Right);
@@ -159,33 +149,10 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
 
 #[test]
 fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_of_cells() {
-    use datazen_ui::app_key;
     use datazen_ui::data_grid::ROW_H;
-    use datazen_ui_api::WorkspaceApi;
-    use serde_json::Value;
 
-    fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-        if v["key"] == key {
-            return Some(v);
-        }
-        v["children"]
-            .as_array()?
-            .iter()
-            .find_map(|child| find(child, key))
-    }
-    fn walk<'a>(v: &'a Value, f: &mut dyn FnMut(&'a Value)) {
-        f(v);
-        if let Some(children) = v["children"].as_array() {
-            for child in children {
-                walk(child, f);
-            }
-        }
-    }
-
-    let mut runtime = runtime();
+    let mut runtime = customers_runtime();
     runtime.on_key = Some(app_key);
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
     // The POC's scale as a loaded page: 20,000 rows × 200 columns. The
     // records carry no values — the grid's fallback reads r{r}c{c} — so
     // the page costs 20,000 empty records, not four million cells. The
@@ -300,29 +267,7 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
     // ported page and must carry its real controls, not a placeholder.
     // This guard makes a future regression that swaps the real page back
     // for a notice fail here.
-    use datazen_ui::app_key;
     use datazen_ui::i18n::t;
-    use serde_json::Value;
-
-    fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-        if v["key"] == key {
-            return Some(v);
-        }
-        v["children"]
-            .as_array()?
-            .iter()
-            .find_map(|child| find(child, key))
-    }
-    fn names(v: &Value, out: &mut Vec<String>) {
-        if let Some(name) = v["name"].as_str() {
-            out.push(name.to_owned());
-        }
-        if let Some(children) = v["children"].as_array() {
-            for child in children {
-                names(child, out);
-            }
-        }
-    }
 
     let mut runtime = runtime();
     runtime.on_key = Some(app_key);
@@ -330,6 +275,13 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
     runtime.state.select(Section::Wapps);
     runtime.frame(0.0);
 
+    // The default host has no registry. Only a verified list can establish emptiness.
+    let unavailable = runtime.accessibility_json();
+    assert!(find(&unavailable, "extension-page-error").is_some());
+    assert!(find(&unavailable, "extension-page-empty").is_none());
+    runtime.update(|state, _| state.wapps_loaded(Vec::new()));
+    runtime.settle_all();
+    runtime.frame(0.0);
     let tree = runtime.accessibility_json();
     let nav = find(&tree, "rail-wapps").expect("the sidebar lists the area");
     assert_eq!(nav["role"], "tab");
@@ -348,6 +300,7 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
 
     // The rail press lands on the ported WappManagementPage, not a notice.
     let page = find(&tree, "extension-management-page").expect("the real wapps page is mounted");
+    assert!(find(page, "extension-page-error").is_none());
     assert!(
         find(page, "extension-page-content").is_some(),
         "the page carries its content column"
@@ -375,7 +328,11 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
     );
 
     let mut texts = Vec::new();
-    names(page, &mut texts);
+    walk(page, &mut |node| {
+        if let Some(name) = node["name"].as_str() {
+            texts.push(name);
+        }
+    });
     let joined = texts.join(" | ");
     assert!(
         joined.contains(t("extensions.page.title")),
@@ -409,7 +366,6 @@ fn a_chinese_grid_cell_is_not_a_box_under_the_apps_fonts() {
     };
     let text = rune::text::TextSystem::new(APP_FONTS, APP_FONT_FAMILIES);
     let mut runtime = Runtime::with_text(AppState::default(), view, (1440.0, 900.0), env, text);
-    use datazen_ui_api::WorkspaceApi;
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
@@ -456,58 +412,33 @@ fn connections_home_shows_hero_cards_and_recent_queries_section() {
     // and a recent-queries section (empty state when no history source).
     let mut rt = runtime();
     rt.frame(0.0);
-    let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
-    assert!(
-        keys.iter().any(|k| k == "connections-home-hero"),
-        "hero present: {keys:?}"
-    );
-    assert!(
-        keys.iter().any(|k| k == "connections-home-title"),
-        "hero title present"
-    );
-    assert!(
-        keys.iter().any(|k| k == "connections-home-subtitle"),
-        "hero subtitle present"
-    );
-    assert!(
-        keys.iter().any(|k| k == "connections-card-list"),
-        "card list present"
-    );
-    assert!(
-        keys.iter().any(|k| k == "connections-section-title"),
-        "connections section title present"
-    );
-    assert!(
-        keys.iter().any(|k| k.starts_with("connection-")),
-        "connection cards rendered: {keys:?}"
-    );
-    assert!(
-        keys.iter().any(|k| k == "connections-recent-queries"),
-        "recent queries section present"
-    );
-    assert!(
-        keys.iter().any(|k| k == "connections-recent-empty"),
-        "recent queries empty state present without history source"
-    );
-    let texts: Vec<String> = rt
-        .elements()
-        .iter()
-        .filter_map(|e| e.text.clone())
-        .collect();
-    assert!(
-        texts
+    let elements = rt.elements();
+    for key in [
+        "connections-home-hero",
+        "connections-home-title",
+        "connections-home-subtitle",
+        "connections-card-list",
+        "connections-section-title",
+        "home-conn-card-local",
+        "connections-recent-queries",
+        "connections-recent-empty",
+    ] {
+        assert!(rt.find(key).is_some(), "missing home element {key}");
+    }
+    for (key, message) in [
+        (
+            "connections-home-title",
+            "connWin.home.selectConnectionTitle",
+        ),
+        ("connections-section-title", "connWin.home.yourConnections"),
+        ("connections-recent-title", "connWin.home.recentQueries"),
+    ] {
+        let title = elements
             .iter()
-            .any(|t| t.contains(datazen_ui::i18n::t("connWin.home.selectConnectionTitle"))),
-        "hero heading text present: {texts:?}"
-    );
-    assert!(
-        texts.iter().any(|t| t.contains("Your connections")),
-        "connections section label present: {texts:?}"
-    );
-    assert!(
-        texts.iter().any(|t| t.contains("Recent queries")),
-        "recent queries label present: {texts:?}"
-    );
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .and_then(|e| e.text.as_deref());
+        assert_eq!(title, Some(datazen_ui::i18n::t(message)), "{key}");
+    }
 }
 
 #[test]
@@ -611,7 +542,7 @@ fn connections_home_filters_and_pages_the_card_list() {
     rt.settle_all();
     rt.frame(0.0);
     assert!(
-        rt.find("connections-no-match").is_some(),
+        rt.find("home-connections-no-match").is_some(),
         "a filter miss shows the no-match state"
     );
 
@@ -635,20 +566,11 @@ fn connections_home_filters_and_pages_the_card_list() {
     rt.settle_all();
     rt.frame(0.0);
     let cards = |rt: &Runtime<AppState>| {
-        // Card rows are `connection-{id}`; the page also carries the
-        // header/new/import keys that share the prefix.
-        const NOT_CARDS: [&str; 4] = [
-            "connection-list",
-            "connection-new",
-            "connection-import",
-            "connection-import-form",
-        ];
         rt.elements()
             .iter()
-            .filter(|e| {
-                matches!(&e.key, Some(k) if k.starts_with("connection-")
-                        && !NOT_CARDS.contains(&k.as_str()))
-            })
+            .filter(|e| !e.exiting)
+            .filter_map(|e| e.key.as_deref())
+            .filter(|key| key.starts_with("home-conn-card-"))
             .count()
     };
     assert_eq!(cards(&rt), 6, "six cards before show all");
@@ -785,77 +707,63 @@ fn a_workspace_without_a_tab_or_a_loaded_page_is_not_the_demo_grid() {
 
 #[test]
 fn sql_editor_scrolls_a_surface_wider_than_the_viewport() {
-    let mut runtime = runtime();
-    runtime.state.open_query_tab("Query");
-    runtime.frame(0.0);
+    let mut rt = runtime();
+    rt.state.open_query_tab("Query").unwrap();
+    rt.state.sql = sql_editor::SqlEditor::from_doc(&"x".repeat(300));
+    rt.frame(0.0);
 
-    let field = runtime.presented("sql-editor-field").expect("editor field");
-    let scroll = runtime
-        .presented("sql-editor-scroll")
-        .expect("editor scroll");
+    let field = query_editor_input(&rt).unwrap();
+    let viewport = rt.presented("query-code-editor/body/scroll-x").unwrap().0;
     assert!(
-        field.0[2] > scroll.0[2] + 100.0,
-        "field {} viewport {}",
-        field.0[2],
-        scroll.0[2]
+        field.rect[2] > viewport[2] + 100.0,
+        "field {:?} viewport {viewport:?}",
+        field.rect
     );
+    let (x, y) = rt.find("sql-editor-scroll").unwrap();
+    rt.wheel_xy(x, y, -100.0, 0.0);
+    rt.frame(0.15);
+    assert_eq!(query_editor_input(&rt).unwrap().scrolled[0], 100.0);
 }
 
 #[test]
 fn chinese_ime_is_not_part_of_the_document_until_commit() {
-    use datazen_ui::sql_editor::on_key;
-    use rune::{Key, KeyEvent, Mods};
+    use rune::Ime;
 
-    let mut runtime = runtime();
-    runtime.on_key = Some(|state, ev, tx| {
-        state.active == Section::Workspace
-            && query_selected(state)
-            && on_key(&mut state.sql, ev, tx)
-    });
-    runtime.state.open_query_tab("Query");
-    runtime.state.sql.focus();
-    runtime.frame(0.0);
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.state.open_query_tab("Query").unwrap();
+    rt.frame(0.0);
+    let (x, y) = rt.find("sql-editor-scroll").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert!(query_editor_has_focus(&rt));
     assert!(
-        runtime.presented("sql-caret").is_some(),
-        "main caret is the input-method cursor"
+        rt.ime_area.is_some(),
+        "the native field exposes its IME cursor"
     );
 
-    let before = runtime.state.sql.doc().to_owned();
-    runtime.state.sql.preedit("中");
-    runtime.frame(0.0);
-    assert_eq!(runtime.state.sql.doc(), before);
-    assert_eq!(runtime.state.sql.composition(), Some("中"));
+    let before = rt.state.sql.doc().to_owned();
+    rt.ime(Ime::Preedit("中".into(), None, Vec::new()));
+    rt.frame(0.0);
+    assert_eq!(rt.state.sql.doc(), before);
+    assert_eq!(rt.state.sql.composition(), Some("中"));
 
-    runtime.state.sql.commit("中文");
-    runtime.frame(0.0);
-    assert!(runtime.state.sql.composition().is_none());
-    assert!(
-        runtime.state.sql.doc().starts_with("中文"),
-        "{}",
-        runtime.state.sql.doc()
-    );
+    rt.ime(Ime::Commit("中文".into()));
+    rt.frame(0.0);
+    assert!(rt.state.sql.composition().is_none());
+    assert_eq!(rt.state.sql.doc(), format!("中文{before}"));
 
-    runtime.key(KeyEvent {
-        key: Key::Text("Q".into()),
-        mods: Mods::default(),
-    });
-    runtime.frame(0.0);
-    assert!(
-        runtime.state.sql.doc().starts_with("中文Q"),
-        "{}",
-        runtime.state.sql.doc()
-    );
+    key(&mut rt, Key::Text("Q".into()));
+    assert_eq!(rt.state.sql.doc(), format!("中文Q{before}"));
 }
 
 #[test]
 fn data_grid_mounts_a_row_window_and_a_column_window() {
     use datazen_ui::app_poll;
-    use datazen_ui_api::{TablePage, WorkspaceApi};
 
-    let mut runtime = runtime();
+    let mut runtime = customers_runtime();
     runtime.poll = Some(app_poll);
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
     let columns: Vec<String> = (0..200).map(|index| format!("c{index}")).collect();
     let rows: Vec<Vec<String>> = (0..6000)
         .map(|row| columns.iter().map(|col| format!("{col}-{row}")).collect())
@@ -910,7 +818,6 @@ fn data_grid_mounts_a_row_window_and_a_column_window() {
 #[test]
 fn data_grid_edits_a_cell_and_copies_the_selection() {
     use datazen_ui::data_grid::on_key;
-    use rune::{Key, KeyEvent, Mods};
 
     let mut runtime = runtime();
     runtime.on_key = Some(|state, ev, tx| {
@@ -944,29 +851,17 @@ fn data_grid_edits_a_cell_and_copies_the_selection() {
     runtime.frame(0.0);
     assert_eq!(runtime.state.grid.focus(), (0, 1));
 
-    runtime.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::default(),
-    });
-    runtime.frame(0.0);
+    key(&mut runtime, Key::Enter);
     assert!(runtime.state.grid.is_editing());
     // The second Enter is the production commit: the focused input's on_submit
     // commits the cell and blurs, so later Command keys still reach the grid.
-    runtime.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::default(),
-    });
-    runtime.frame(0.0);
+    key(&mut runtime, Key::Enter);
     assert!(!runtime.state.grid.is_editing());
 
     runtime.state.grid.paste_tsv("A\tB");
     assert_eq!(runtime.state.grid.cell(0, 1), "A");
     assert_eq!(runtime.state.grid.cell(0, 2), "B");
-    runtime.key(KeyEvent {
-        key: Key::Command('c'),
-        mods: Mods::default(),
-    });
-    runtime.frame(0.0);
+    key(&mut runtime, Key::Command('c'));
     let copied = runtime
         .copy_request
         .as_ref()
@@ -976,8 +871,6 @@ fn data_grid_edits_a_cell_and_copies_the_selection() {
 
 #[test]
 fn opening_a_connection_loads_the_table_page_into_the_grid() {
-    use datazen_ui_api::WorkspaceApi;
-
     let mut runtime = runtime();
     runtime.frame(0.0);
     let (x, y) = runtime.find("connection-local").expect("connection row");
@@ -1005,11 +898,7 @@ fn opening_a_connection_loads_the_table_page_into_the_grid() {
 
 #[test]
 fn opening_a_table_loads_the_first_page_of_the_table() {
-    use datazen_ui_api::WorkspaceApi;
-
-    let mut runtime = runtime();
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
+    let mut runtime = customers_runtime();
     runtime.frame(0.0);
 
     let grid = &runtime.state.grid;
@@ -1026,11 +915,7 @@ fn opening_a_table_loads_the_first_page_of_the_table() {
 
 #[test]
 fn the_footer_pages_through_the_table_and_stops_at_the_edges() {
-    use datazen_ui_api::WorkspaceApi;
-
-    let mut runtime = runtime();
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
+    let mut runtime = customers_runtime();
     runtime.frame(0.0);
 
     assert!(runtime.find("grid-footer").is_some());
@@ -1079,11 +964,7 @@ fn the_footer_pages_through_the_table_and_stops_at_the_edges() {
 
 #[test]
 fn clicking_a_header_cycles_none_ascending_descending() {
-    use datazen_ui_api::WorkspaceApi;
-
-    let mut runtime = runtime();
-    runtime.state.workspace.connect("local").unwrap();
-    runtime.state.open_table_tab("customers").unwrap();
+    let mut runtime = customers_runtime();
     runtime.frame(0.0);
 
     // Page to the second page first: a sort must return to the first page.
@@ -1130,4 +1011,45 @@ fn clicking_a_header_cycles_none_ascending_descending() {
         "customer-2",
         "storage order returns"
     );
+}
+
+#[test]
+fn last_column_fills_the_grid_after_resize_without_changing_saved_widths() {
+    let mut rt = customers_runtime();
+    let last = rt.state.grid.cols - 1;
+    let widths = rt.state.grid.column_widths();
+    for width in [1600., 1250., 1700.] {
+        rt.set_viewport((width, 900.), 1.);
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        let nodes = rt.elements();
+        let rect = |key: &str| {
+            nodes
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect
+        };
+        let [left, _, viewport, _] = rect("data-grid-scroll");
+        let [x, y, w, h] = rect(&format!("cell-0-{last}"));
+        let head = rect(&format!("head-{last}"));
+        assert!((head[0] - x).abs() < 1. && (head[2] - w).abs() < 1.);
+        if width == 1250. {
+            assert!(x + w > left + viewport, "narrow tables must scroll");
+            assert_eq!(w, rt.state.grid.col_w(last));
+            assert_eq!(rt.state.grid.column_widths(), widths);
+            continue;
+        }
+        assert!(
+            (left + viewport - x - w).abs() < 1.,
+            "{left} {viewport} {x} {w}"
+        );
+        assert!(w > rt.state.grid.col_w(last));
+        rt.pointer_down(x + w - 6., y + h / 2.);
+        rt.pointer_up(x + w - 6., y + h / 2.);
+        rt.frame(0.);
+        assert_eq!(rt.state.grid.focus(), (0, last));
+        assert_eq!(rt.state.grid.column_widths(), widths);
+    }
 }

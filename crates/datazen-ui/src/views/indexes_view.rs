@@ -417,7 +417,7 @@ fn button<S: 'static>(
         .px(8.0)
         .gap(4.0)
         .center_y()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(k.c.surface_raised)
         .border(1.0, k.c.border_base)
         .child(
@@ -747,7 +747,7 @@ fn index_row<S: 'static>(
             .key(format!("idx-delete-index-{}", index.name))
             .size(20.0, 20.0)
             .center()
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .child(rune_icon(&ICON_TRASH, 14.0).color(k.c.text_muted));
         if let Some(on_action) = &host.on_action {
             let name = index.name.clone();

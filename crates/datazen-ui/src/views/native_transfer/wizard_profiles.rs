@@ -271,12 +271,7 @@ fn profile_button(
     if let Some(action) = action {
         button = button.on_press_tx(action);
     }
-    let element = button
-        .build(k)
-        .key(key.clone())
-        .h(height)
-        .px(8.0)
-        .radius(9.0);
+    let element = button.build(k).key(key.clone()).h(height).px(8.0);
     if let Some(action) = action {
         focused_enter(element, key, action)
     } else {

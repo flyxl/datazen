@@ -211,7 +211,7 @@ fn chip<S: 'static>(
         .key(format!("{key}-remove"))
         .size(12.0, 12.0)
         .center()
-        .radius(k.radius.sm)
+        .radius(crate::ui::BUTTON_RADIUS)
         .label(remove_label.to_owned())
         .help(remove_label.to_owned())
         .focusable(!disabled)

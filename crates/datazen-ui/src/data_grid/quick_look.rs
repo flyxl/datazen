@@ -572,8 +572,7 @@ fn modal_button<S: 'static>(
         .build(k)
         .key(key.clone())
         .h(36.0)
-        .px(18.0)
-        .radius(9.0);
+        .px(18.0);
     if disabled {
         return button;
     }

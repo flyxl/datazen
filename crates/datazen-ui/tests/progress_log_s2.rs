@@ -39,7 +39,7 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     let page = ProgressLog::<Scene>::new(&scene.lines)
         .copied(scene.log.copied)
         .auto_scroll(scene.log.auto_scroll)
-        .on_copy(|state: &mut Scene| {
+        .on_copy(|state: &mut Scene, _tx| {
             if let Some(text) = copy_text(&state.lines) {
                 let _request = state.log.copy_pressed();
                 state.copies.push(text);
@@ -82,7 +82,9 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
 }
 
 fn any_text<S>(rt: &Runtime<S>, text: &str) -> bool {
-    rt.elements().iter().any(|e| e.text.as_deref() == Some(text))
+    rt.elements()
+        .iter()
+        .any(|e| e.text.as_deref() == Some(text))
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {

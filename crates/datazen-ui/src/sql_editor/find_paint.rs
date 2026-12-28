@@ -1,10 +1,9 @@
 //! Passive literal marks in the mounted Native Query viewport. The search
 //! cursor matches CM6's highlight rules for the supplied window; the window
-//! is Rune's laid-out, unwrapped rows, not CM6's virtualized soft-wrap DOM.
+//! comes from the measured rows of the Rune Kit field, including soft wraps.
 use std::{collections::HashSet, ops::Range};
 
-use crate::query_editor_tabs::QueryEditorViewport;
-use rune::{memo, Color, TextHighlight};
+use rune::{memo, Color};
 
 use super::{
     literal_cursor::{LiteralDocument, LiteralQuery},
@@ -21,49 +20,30 @@ struct Hit {
     fill: Color,
 }
 
-pub(super) struct FindPaint(Vec<Hit>, Option<Range<usize>>);
+pub(super) struct FindPaint(Vec<Hit>);
 
 impl FindPaint {
-    pub(super) fn window(
-        editor: &SqlEditor,
-        viewport: Option<&QueryEditorViewport>,
-        lines: &[(usize, &str)],
-        row_height: f32,
-        padding: f32,
-        popup: Option<(f32, f32)>,
-    ) -> Option<Range<usize>> {
-        let viewport = viewport?;
-        if !within_budget(editor) {
-            return None;
-        }
-        // Window-relative reads are tracked by Rune for scroll and resize.
-        // Only changed row bounds invalidate this read, not every pixel of a
-        // scroll. Use the current tab's actual mounted document anchor.
-        let visible = memo::window_layout_with("sql-editor-scroll", |r| (r[1], r[3]))?;
-        let count = lines.len();
-        let rows = memo::window_layout_with(&viewport.anchor, move |anchor| {
-            visible_rows(visible, anchor[1], count, row_height, padding, popup)
-        })??;
-        let (first, _) = *lines.get(rows.start)?;
-        let (last, text) = *lines.get(rows.end.checked_sub(1)?)?;
-        let last_byte = last + text.strip_suffix('\r').unwrap_or(text).len();
-        Some(first..last_byte)
-    }
-
     /// Project the mounted field's visible visual rows into UTF-8 offsets.
     /// Use the same shaping width and line height as the Rune input and gutter.
     pub(super) fn field_window(
         editor: &SqlEditor,
         style: rune::TextStyle,
         wrap: bool,
+        wrapped: Option<&[super::compact_gutter::Line]>,
     ) -> Option<Range<usize>> {
         if !within_budget(editor) {
             return None;
         }
         let viewport = memo::window_layout_with("sql-editor-scroll", |r| (r[1], r[3]))?;
         let (origin, width) = memo::window_layout_with("code-pane/input", |r| (r[1], r[2]))?;
-        let rows = rune::text::measure_lines(editor.doc(), style, wrap.then_some(width));
-        let visible = visible_rows(viewport, origin, rows.len(), style.line_px(), 0.0, None)?;
+        let measured;
+        let rows = if let Some(lines) = wrapped {
+            lines
+        } else {
+            measured = rune::text::measure_lines(editor.doc(), style, wrap.then_some(width));
+            &measured
+        };
+        let visible = visible_rows(viewport, origin, rows.len(), style.line_px())?;
         Some(rows.get(visible.start)?.0.start..rows.get(visible.end.checked_sub(1)?)?.0.end)
     }
 
@@ -83,12 +63,11 @@ impl FindPaint {
         // standalone CR as a laid-out line break, so only project real CRLF.
         let doc = LiteralDocument::new(editor.doc(), true);
         let visible = query.visible_matches(&doc, window, VISIBLE_MARK_LIMIT)?;
-        Self::from_ranges(editor, visible, None, dark)
+        Self::from_ranges(editor, visible, dark)
     }
     pub(super) fn from_ranges(
         editor: &SqlEditor,
         visible: impl IntoIterator<Item = Range<usize>>,
-        clip: Option<Range<usize>>,
         dark: bool,
     ) -> Option<Self> {
         let selected: HashSet<_> = editor
@@ -116,35 +95,7 @@ impl FindPaint {
                     Hit { range, fill }
                 })
                 .collect(),
-            clip,
         ))
-    }
-
-    pub(super) fn fragment(
-        &self,
-        fragment: Range<usize>,
-    ) -> impl Iterator<Item = TextHighlight> + '_ {
-        let origin = fragment.start;
-        let (start, end) = self.1.as_ref().map_or((origin, fragment.end), |window| {
-            (origin.max(window.start), fragment.end.min(window.end))
-        });
-
-        let first = self.0.partition_point(|hit| hit.range.end <= start);
-        self.0[first..]
-            .iter()
-            .take_while(move |hit| hit.range.start < end)
-            .filter_map(move |hit| {
-                let from = hit.range.start.max(start);
-                let to = hit.range.end.min(end);
-                (from < to).then(|| {
-                    TextHighlight::new(from - origin..to - origin, hit.fill)
-                        .pad(0.0)
-                        .key(format!(
-                            "sql-find-hit-{}-{}-{from}",
-                            hit.range.start, hit.range.end
-                        ))
-                })
-            })
     }
 }
 
@@ -167,23 +118,15 @@ fn can_paint(editor: &SqlEditor) -> bool {
             .all(|(i, &b)| b != b'\r' || bytes.get(i + 1) == Some(&b'\n'))
 }
 
-/// Undo just the completion popup's extra flow height to identify logical
-/// rows in the measured scroll viewport; no guessed vertical offsets.
+/// The completion list overlays the field and does not affect row positions.
 fn visible_rows(
     viewport: (f32, f32),
     anchor_y: f32,
     count: usize,
     row_height: f32,
-    padding: f32,
-    popup: Option<(f32, f32)>,
 ) -> Option<Range<usize>> {
-    let project = |y: f32| {
-        let logical = y - anchor_y - padding;
-        let gap = popup.map_or(0.0, |(after, height)| (logical - after).clamp(0.0, height));
-        logical - gap
-    };
     let (top, height) = viewport;
-    let (start, end) = (project(top), project(top + height));
+    let (start, end) = (top - anchor_y, top + height - anchor_y);
     if row_height <= 0.0 || !start.is_finite() || !end.is_finite() || end <= start {
         return None;
     }

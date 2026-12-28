@@ -348,7 +348,7 @@ impl<S: 'static> QueryArtifactExport<S> {
             .gap(4.0)
             .px(6.0)
             .py(2.0)
-            .radius(k.radius.sm)
+            .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.hover)
             .child(
                 icon(&ICON_DOWNLOAD, 12.0)

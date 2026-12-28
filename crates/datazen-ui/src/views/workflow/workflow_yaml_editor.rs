@@ -7,8 +7,7 @@
 //! document model — the lite editor's `AppState::workflow_yaml`
 //! (`SqlEditor`), the very surface the workspace-tabs tests pin — and
 //! gives it the chrome the React file adds over it. The `sql_editor`'s
-//! rows render the lines (the plain panel's renderer, now fed the yaml
-//! spans); this module adds the gutters React's extension list mounts.
+//! row renderer accepts YAML spans; this module adds the gutters React's extension list mounts.
 //!
 //! ## React → Rune mapping
 //!
@@ -17,14 +16,14 @@
 //! | host `div` (`data-testid="workflow-yaml-editor"`, `rounded-md border border-edge`, `h-full w-full flex-1 overflow-hidden`) | the keyed `workflow-yaml-editor` shell: `.border(1.0, border_base)`, `.radius(8.0)`, full width, growing, the scroll viewport inside |
 //! | `lineNumbers()` | the line-number gutter cell per row (`yaml-line-no-{n}`, the row number, muted, the gutter's right rule) |
 //! | `lintGutter()` + `yamlParamLint()` (T244) | the lint gutter cell per row (`yaml-lint-{n}`): a row whose line carries a diagnostic's from-offset gets the red marker (React's lint gutter marking the line) |
-//! | `langYaml()` (T265) | [`highlight_yaml`] spans feeding the rows — the plain panel's empty span list replaced |
-//! | `history()` + `defaultKeymap`/`historyKeymap` | the `SqlEditor` model's own undo (Command+Z, the plain panel's label) |
-//! | `EditorView.lineWrapping` | the `sql_editor` platform ruling: Rune's multi-line surface cannot turn wrapping off, so the document keeps the unwrapped wide-surface viewport (the family seam `plain_panel` already carries) |
+//! | `langYaml()` (T265) | [`highlight_yaml`] spans feeding the rows |
+//! | `history()` + `defaultKeymap`/`historyKeymap` | the `SqlEditor` model's own undo (Command+Z) |
+//! | `EditorView.lineWrapping` | one row per line in the YAML scroll viewport |
 //! | `yamlEditorTheme` (`--cm-*` vars, 12px mono, instant re-color on theme change) | kit tokens + [`crate::ui::palette::yaml_palette`] per theme pass (the color follows `dark` with no reconfigure, the same instant re-color the CSS variables give) |
 //! | `updateListener` → `onChange` | typing writes the model directly (`AppState::workflow_yaml`), the seam the page's tests pin |
 //! | the `value` sync effect (dispatch a full-document change when the prop differs) | the mode switch's writer already rewrites the document (`views::workflow_yaml`, the T145 port) — each frame re-reads it, so the equivalence is the frame |
 //! | `EditorState.readOnly.of(readOnly)` | nothing — the page never passes `readOnly` (React's default `false`), so every mount is the editable surface |
-//! | fontSize 12px / `ui-monospace` | the family's `editor_font()` (13pt) — the editor family keeps one editor typeface; the seam rides with `plain_panel`'s |
+//! | fontSize 12px / `ui-monospace` | the family's `editor_font()` (13pt) — the editor family keeps one editor typeface |
 //!
 //! The React test suite is a shallow host render (`WorkflowYamlEditor.test.tsx`
 //! mocks CodeMirror away and asserts the host `data-testid`); the port's
@@ -52,7 +51,7 @@ const YAML_LINT_WIDTH: f32 = 14.0;
 /// Mounts the editing document (`AppState::workflow_yaml`) under the yaml
 /// highlighting, the line-number gutter and the lint gutter, inside the
 /// bordered rounded host React's `data-testid` marks. The press anywhere on
-/// the surface focuses the editor model (the plain panel's focus affordance).
+/// the surface focuses the editor model.
 pub(crate) fn workflow_yaml_editor(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let editor = &state.workflow_yaml;

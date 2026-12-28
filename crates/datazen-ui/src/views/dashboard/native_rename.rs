@@ -258,6 +258,7 @@ pub(in crate::views) fn title(
             .focusable(true)
             .focus_ring(2.0, -1.0, k.c.border_focus)
             .role("button")
+            .radius(crate::ui::BUTTON_RADIUS)
             .label(format!("{label}: {}", board.name))
             .hover(k.c.surface_raised)
             .child(

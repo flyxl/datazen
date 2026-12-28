@@ -120,6 +120,22 @@ pub static ICON_CHEVRON_DOWN: rune::Icon = rune::Icon {
     view: 24.0,
     body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m6 9 6 6 6-6\"/>",
 };
+// The syntax selector draws a 14px chevron centered on Rune Kit's 16px canvas.
+pub static ICON_SYNTAX_CHEVRON_DOWN: rune::Icon = rune::Icon {
+    name: "settings-syntax-chevron-down",
+    view: 24.0,
+    body: r#"<path d="M6.75 9.375L12 14.625L17.25 9.375" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+pub static ICON_SYNTAX_CHEVRON_UP: rune::Icon = rune::Icon {
+    name: "settings-syntax-chevron-up",
+    view: 24.0,
+    body: r#"<path d="M17.25 14.625L12 9.375L6.75 14.625" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+pub static ICON_RESIZE_GRIP: rune::Icon = rune::Icon {
+    name: "resize-grip",
+    view: 24.0,
+    body: r#"<path d="M4 20L20 4M12 20L20 12" fill="none" stroke="currentColor" stroke-width="2"/>"#,
+};
 pub static ICON_FILE: rune::Icon = rune::Icon {
     name: "file",
     view: 24.0,
@@ -185,6 +201,12 @@ pub static ICON_PLAY: rune::Icon = rune::Icon {
     name: "play",
     view: 24.0,
     body: "<polygon stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" points=\"6 3 20 12 6 21 6 3\"/>",
+};
+/// Connection cards use Lucide Play with fill-current.
+pub static ICON_PLAY_FILLED: rune::Icon = rune::Icon {
+    name: "play-filled",
+    view: 24.0,
+    body: "<polygon stroke=\"currentColor\" stroke-width=\"2\" fill=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" points=\"6 3 20 12 6 21 6 3\"/>",
 };
 pub static ICON_COPY: rune::Icon = rune::Icon {
     name: "copy",
@@ -358,6 +380,12 @@ pub static ICON_BOOKMARK: rune::Icon = rune::Icon {
     name: "bookmark",
     view: 24.0,
     body: r#"<path d="m6 20 6-4 6 4V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// The wider bookmark used on the Query Library toggle.
+pub static ICON_QUERY_LIBRARY_BOOKMARK: rune::Icon = rune::Icon {
+    name: "query-library-bookmark",
+    view: 24.0,
+    body: r#"<path stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>"#,
 };
 /// lucide-react 0.487.0 `Save`, used by the React query toolbar's Favorite action.
 pub static ICON_SAVE: rune::Icon = rune::Icon {
@@ -753,8 +781,16 @@ pub fn settings_section_icon(section: &str) -> Option<&'static rune::Icon> {
     }
 }
 
+pub static ICON_HOME: rune::Icon = rune::Icon {
+    name: "home",
+    view: 24.0,
+    body: r#"<path stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3 10 12 3 21 10V20H15V14H9V20H3Z"/>"#,
+};
+
 pub fn section_icon(section: Section) -> &'static rune::Icon {
     match section {
+        Section::Home => &ICON_HOME,
+        Section::SqlLibrary => &ICON_BOOK_OPEN,
         Section::Connections | Section::Workspace => &ICON_CONNECTIONS,
         Section::WorkspacePages => &ICON_WORKSPACE,
         Section::Settings => &ICON_SETTINGS,
@@ -864,9 +900,72 @@ pub static ICON_SKULL: rune::Icon = rune::Icon {
     body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M12 2a9 9 0 0 0-9 9c0 3.4 1.5 4 3 5v3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3c1.5-1 3-1.6 3-5a9 9 0 0 0-9-9Z\"/><path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" d=\"M10 20v2m4-2v2m-1.5-5-.5-1-.5 1M8 12h.01M16 12h.01\"/>",
 };
 
-/// Lucide Gauge for server chart headers.
-pub static ICON_GAUGE: rune::Icon = rune::Icon {
-    name: "gauge",
-    view: 24.0,
-    body: "<path stroke=\"currentColor\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0\"/>",
-};
+/// The server status charts and dashboards use the same Lucide gauge.
+pub use self::ICON_DASHBOARDS as ICON_GAUGE;
+
+/// Bundled driver artwork retains the original SVG view box and colors.
+pub(crate) fn driver_icon(database_type: &str) -> Option<&'static rune::Icon> {
+    macro_rules! driver_icon {
+        ($id:literal, $driver:literal) => {{
+            static ICON: rune::Icon = rune::Icon {
+                name: concat!("db.", $id),
+                view: 24.0,
+                body: include_str!(concat!(
+                    "../../drivers/",
+                    $driver,
+                    "/ui/icons/",
+                    $id,
+                    ".svg"
+                )),
+            };
+            &ICON
+        }};
+    }
+
+    // Rune uses explicit SVG colors to select its color rasterizer.
+    // Manticore defines its gradient colors in style attributes.
+    static MANTICORE: rune::Icon = rune::Icon {
+        name: "db.manticore",
+        view: 24.0,
+        body: concat!(
+            "<g fill=\"#000000\">",
+            include_str!("../../drivers/mysql/ui/icons/manticore.svg"),
+            "</g>",
+        ),
+    };
+    static STARROCKS: rune::Icon = rune::Icon {
+        name: "db.starrocks",
+        view: 62.0,
+        body: concat!(
+            "<g transform=\"translate(4 0)\">",
+            include_str!("../../drivers/mysql/ui/icons/starrocks.svg"),
+            "</g>",
+        ),
+    };
+
+    Some(match database_type {
+        "clickhouse" => driver_icon!("clickhouse", "clickhouse"),
+        "cloudberry" => driver_icon!("cloudberry", "postgres"),
+        "doris" => driver_icon!("doris", "mysql"),
+        "duckdb" => driver_icon!("duckdb", "duckdb"),
+        "elasticsearch" => driver_icon!("elasticsearch", "elasticsearch"),
+        "hbase" => driver_icon!("hbase", "hbase"),
+        "influxdb" => driver_icon!("influxdb", "influxdb"),
+        "mariadb" => driver_icon!("mariadb", "mysql"),
+        "manticore" => &MANTICORE,
+        "mongodb" => driver_icon!("mongodb", "mongodb"),
+        "mysql" => driver_icon!("mysql", "mysql"),
+        "ob_oracle" => driver_icon!("ob_oracle", "mysql"),
+        "postgresql" => driver_icon!("postgresql", "postgres"),
+        "questdb" => driver_icon!("questdb", "postgres"),
+        "redis" => driver_icon!("redis", "redis"),
+        "rqlite" => driver_icon!("rqlite", "rqlite"),
+        "sqlite" => driver_icon!("sqlite", "sqlite"),
+        "sqlserver" => driver_icon!("sqlserver", "sqlserver"),
+        "starrocks" => &STARROCKS,
+        "turso" => driver_icon!("turso", "turso"),
+        "vector" => driver_icon!("vector", "vector"),
+        "victoriametrics" => driver_icon!("victoriametrics", "victoriametrics"),
+        _ => return None,
+    })
+}

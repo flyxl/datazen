@@ -1,6 +1,4 @@
-use super::types::{
-    CopyFormat, DataTableContextMenuHandlers, MenuAction, NativeMenuItemDef, SetValueActionId,
-};
+use super::types::{DataTableContextMenuHandlers, MenuAction, NativeMenuItemDef};
 
 pub(crate) fn item(
     id: &str,
@@ -108,22 +106,4 @@ pub fn invoke(
         }
         NativeMenuItemDef::Separator | NativeMenuItemDef::Submenu { .. } => None,
     }
-}
-
-pub fn is_set_value_action(action: &MenuAction, id: SetValueActionId) -> bool {
-    matches!(action, MenuAction::SetValue(value) if *value == id)
-}
-
-pub fn is_copy_selected_cells_as(
-    action: &MenuAction,
-    format: CopyFormat,
-    include_header: bool,
-) -> bool {
-    matches!(
-        action,
-        MenuAction::CopySelectedCellsAs {
-            format: actual_format,
-            include_header: actual_header,
-        } if *actual_format == format && *actual_header == include_header
-    )
 }

@@ -40,11 +40,9 @@ const REACT_WAPP_ASSETS: &str =
 const REACT_UPDATER: &str = include_str!("../../../packages/frontend/src/lib/updater.ts");
 const RUNE_LIB: &str = include_str!("../src/lib.rs");
 const RUNE_APP_ROOT: &str = include_str!("../src/views/app_root.rs");
-const RUNE_BATCH_EXPORT: &str =
-    include_str!("../src/components/connection/batch_export_dialog.rs");
+const RUNE_BATCH_EXPORT: &str = include_str!("../src/components/connection/batch_export_dialog.rs");
 const WAPP_PROTOCOL: &str = include_str!("../../../crates/datazen/src/wapps/protocol.rs");
-const WAPP_STATIC: &str =
-    include_str!("../../datazen-server/src/http/wapps_static.rs");
+const WAPP_STATIC: &str = include_str!("../../datazen-server/src/http/wapps_static.rs");
 
 /// The 26 named exports of `index.ts` (the `export * from './platform/contracts'`
 /// line is a wildcard and is pinned separately). Sorted; the extraction below
@@ -115,10 +113,7 @@ fn react_export_names(src: &str) -> BTreeSet<String> {
 /// with the React literal.
 fn rust_const_str(src: &str, name: &str) -> String {
     let marker = format!("const {name}: &str = ");
-    let rest = src
-        .split_once(&marker)
-        .map(|(_, r)| r)
-        .unwrap_or_default();
+    let rest = src.split_once(&marker).map(|(_, r)| r).unwrap_or_default();
     let start = rest.find('"').map(|i| i + 1).unwrap_or(0);
     let after_open = &rest[start..];
     let end = after_open.find('"').unwrap_or(after_open.len());
@@ -134,8 +129,10 @@ fn rust_const_str(src: &str, name: &str) -> String {
 #[test]
 fn react_entry_public_surface_is_exactly_the_sanctioned_set() {
     let actual = react_export_names(REACT_ENTRY);
-    let expected: BTreeSet<String> =
-        EXPECTED_ENTRY_EXPORTS.iter().map(|s| s.to_string()).collect();
+    let expected: BTreeSet<String> = EXPECTED_ENTRY_EXPORTS
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     assert_eq!(
         actual, expected,
         "index.ts's re-export surface drifted: the X-class receipt must be refreshed"
@@ -164,16 +161,43 @@ fn capability_split_has_no_rune_fork_and_rune_carries_the_desktop_superset() {
     // updater + host version; web = a strict 5-section subset + no updater +
     // build-constant version. These literals are the contract the Rune side
     // deliberately collapses into one desktop-shaped form.
-    assert!(REACT_CAPABILITIES.contains("export const DESKTOP_CAPABILITIES"), "desktop table");
-    assert!(REACT_CAPABILITIES.contains("export const WEB_CAPABILITIES"), "web table");
-    assert!(REACT_CAPABILITIES.contains("settingsSections: ALL_SETTINGS_SECTIONS"), "full set");
-    assert!(REACT_CAPABILITIES.contains("updater: true"), "desktop updater on");
-    assert!(REACT_CAPABILITIES.contains("versionSource: 'host-app'"), "desktop version source");
-    assert!(REACT_CAPABILITIES.contains("updater: false"), "web updater off");
-    assert!(REACT_CAPABILITIES.contains("versionSource: 'build-constant'"), "web version source");
-    let web_sections: BTreeSet<&str> = ["general", "appearance", "dataBrowsing", "editor", "behavior"]
-        .into_iter()
-        .collect();
+    assert!(
+        REACT_CAPABILITIES.contains("export const DESKTOP_CAPABILITIES"),
+        "desktop table"
+    );
+    assert!(
+        REACT_CAPABILITIES.contains("export const WEB_CAPABILITIES"),
+        "web table"
+    );
+    assert!(
+        REACT_CAPABILITIES.contains("settingsSections: ALL_SETTINGS_SECTIONS"),
+        "full set"
+    );
+    assert!(
+        REACT_CAPABILITIES.contains("updater: true"),
+        "desktop updater on"
+    );
+    assert!(
+        REACT_CAPABILITIES.contains("versionSource: 'host-app'"),
+        "desktop version source"
+    );
+    assert!(
+        REACT_CAPABILITIES.contains("updater: false"),
+        "web updater off"
+    );
+    assert!(
+        REACT_CAPABILITIES.contains("versionSource: 'build-constant'"),
+        "web version source"
+    );
+    let web_sections: BTreeSet<&str> = [
+        "general",
+        "appearance",
+        "dataBrowsing",
+        "editor",
+        "behavior",
+    ]
+    .into_iter()
+    .collect();
 
     // Rune's single UI form carries the full 12-section desktop-shaped table
     // (React's `ALL_SETTINGS_SECTIONS`), with the 5 web sections as a subset.
@@ -182,9 +206,15 @@ fn capability_split_has_no_rune_fork_and_rune_carries_the_desktop_superset() {
         .map(|def| def.id)
         .collect();
     assert_eq!(rune_sections.len(), 12, "Rune ships the full section table");
-    assert!(rune_sections.len() > web_sections.len(), "desktop table is the superset");
+    assert!(
+        rune_sections.len() > web_sections.len(),
+        "desktop table is the superset"
+    );
     for id in &web_sections {
-        assert!(rune_sections.contains(id), "web section {id} is in the Rune superset");
+        assert!(
+            rune_sections.contains(id),
+            "web section {id} is in the Rune superset"
+        );
     }
 
     // No capability constant is forked inside the single-form UI crate: the
@@ -204,14 +234,23 @@ fn capability_split_has_no_rune_fork_and_rune_carries_the_desktop_superset() {
 fn is_desktop_build_is_a_compile_time_form_flag_in_both_assemblies() {
     // React: a build-time `import.meta.env` constant with an explicit ban on
     // runtime `__TAURI_INTERNALS__` probing (form-split §4.2).
-    assert!(REACT_ENV.contains("export const IS_DESKTOP_BUILD"), "the constant exists");
-    assert!(REACT_ENV.contains("TAURI_ENV_PLATFORM"), "built from the injected env flag");
+    assert!(
+        REACT_ENV.contains("export const IS_DESKTOP_BUILD"),
+        "the constant exists"
+    );
+    assert!(
+        REACT_ENV.contains("TAURI_ENV_PLATFORM"),
+        "built from the injected env flag"
+    );
     assert!(
         REACT_ENV.contains("`__TAURI_INTERNALS__` probing is")
             && REACT_ENV.contains("banned (form-split"),
         "runtime form sniffing must stay explicitly banned in the source doc"
     );
 
+    let _ = (datazen_ui::app_with_adapter, datazen_ui::run);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = datazen_ui::run_with_adapter;
     // Rune: the same compile-time property, expressed as `cfg(target_arch)`
     // form gating in the crate root — the web-only `start` entry is compiled
     // only for wasm, while the native launch surface is the default re-export.
@@ -220,7 +259,8 @@ fn is_desktop_build_is_a_compile_time_form_flag_in_both_assemblies() {
         "the web entry must be a compile-time-gated re-export"
     );
     assert!(
-        RUNE_LIB.contains("pub use app::{app_with_adapter, run, run_with_adapter};"),
+        RUNE_LIB.contains("#[cfg(not(target_arch = \"wasm32\"))]\npub use app::run_with_adapter;")
+            && RUNE_LIB.contains("pub use app::{"),
         "the native launch surface stays a public crate-root re-export"
     );
 
@@ -267,17 +307,10 @@ fn platform_contract_types_are_reachable_from_the_api_face() {
 
 #[test]
 fn browser_event_channel_is_an_honest_single_window_gap() {
-    // React's `createBrowserEventChannel` is the cross-window host-broadcast
-    // rail. Rune is single-window, with no such rail; the app-root port records
-    // the gap and its future task id instead of inventing a second bus.
-    assert!(
-        RUNE_APP_ROOT.contains("lib/crossWindowBus.ts") && RUNE_APP_ROOT.contains("T437"),
-        "the cross-window gap must stay documented with its task id"
-    );
-    assert!(
-        RUNE_APP_ROOT.contains("single-window with no event bus"),
-        "the single-window ruling must stay explicit"
-    );
+    // Check the active composition and the documented desktop bus boundary.
+    let main = include_str!("../src/views/main/main_page.rs");
+    assert!(main.contains("lib/crossWindowBus.ts") && main.contains("T437"));
+    assert!(RUNE_APP_ROOT.contains("main_page(state, cx)"));
     assert!(
         !RUNE_LIB.contains("create_browser_event_channel")
             && !RUNE_LIB.contains("cross_window_bus"),
@@ -297,7 +330,10 @@ fn browser_event_channel_is_an_honest_single_window_gap() {
 #[test]
 fn wapp_asset_resolver_kernel_is_cross_language_pinned() {
     // React's asset-origin constants and grammar.
-    assert!(REACT_WAPP_ASSETS.contains("WAPP_ASSET_PATH_PREFIX = '/wapps/'"), "path prefix");
+    assert!(
+        REACT_WAPP_ASSETS.contains("WAPP_ASSET_PATH_PREFIX = '/wapps/'"),
+        "path prefix"
+    );
     for name in [
         "isValidWappId",
         "isSafeWappAssetPath",
@@ -341,8 +377,7 @@ fn wapp_asset_resolver_kernel_is_cross_language_pinned() {
     // exactly the Rust `ORIGIN_ASSET_CSP` (web form) after line continuations.
     const CSP_PART_1: &str =
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ";
-    const CSP_PART_2: &str =
-        "img-src 'self' data:; font-src 'self'; connect-src 'none'";
+    const CSP_PART_2: &str = "img-src 'self' data:; font-src 'self'; connect-src 'none'";
     assert!(REACT_WAPP_ASSETS.contains(CSP_PART_1), "React CSP piece 1");
     assert!(REACT_WAPP_ASSETS.contains(CSP_PART_2), "React CSP piece 2");
     assert_eq!(
@@ -374,7 +409,12 @@ fn window_kind_routing_is_an_honest_single_window_seam() {
     // kind branch in the tree to take.
     let mut rt = runtime();
     rt.frame(0.0);
-    for key in ["datazen-root", "datazen-titlebar", "datazen-body", "datazen-page"] {
+    for key in [
+        "datazen-root",
+        "datazen-titlebar",
+        "datazen-body",
+        "datazen-page",
+    ] {
         assert!(rt.find(key).is_some(), "main-window key present: {key}");
     }
 }

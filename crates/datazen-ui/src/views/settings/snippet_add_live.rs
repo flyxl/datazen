@@ -16,9 +16,12 @@ const TEMPLATE_MIN_HEIGHT: f32 = 118.0;
 const TEMPLATE_MAX_HEIGHT: f32 = 320.0;
 const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 
-pub(super) fn section(state: &AppState, k: &Kit) -> El {
+pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let add = t("query.snippets.add");
-    let saved = state.native_editor_snippets();
+    let mut saved = state.native_editor_snippets();
+    if state.library_snippets() {
+        saved.retain(|snippet| state.library_matches(&snippet.name, &snippet.sql));
+    }
     let busy = state.native_snippets_busy();
     let epoch = state.native_snippet_add.epoch;
     let refresh = t("settings.nativeSnippet.refresh");
@@ -97,10 +100,16 @@ pub(super) fn section(state: &AppState, k: &Kit) -> El {
                 .radius(k.radius.sm)
                 .border(1.0, k.c.border_base)
                 .child(
-                    text(t("query.snippets.emptyCustom"))
-                        .font(CAPTION)
-                        .color(k.c.text_faint)
-                        .wrap(),
+                    text(t(
+                        if state.library_snippets() && !state.library_search().trim().is_empty() {
+                            "hub.noMatches"
+                        } else {
+                            "query.snippets.emptyCustom"
+                        },
+                    ))
+                    .font(CAPTION)
+                    .color(k.c.text_faint)
+                    .wrap(),
                 ),
         );
     } else {
@@ -636,7 +645,7 @@ fn snippet_help(
         .focusable(true)
         .size(16.0, 16.0)
         .center()
-        .radius(8.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .border(1.0, k.c.border_base)
         .focus_ring(2.0, 2.0, k.c.border_focus)
         .child(text("?").font(CAPTION).color(k.c.text_muted))
@@ -688,7 +697,7 @@ fn button(k: &Kit, key: &str, label: &str, primary: bool) -> El {
         .px(8.0)
         .gap(4.0)
         .center()
-        .radius(9.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .focus_ring(2.0, 2.0, k.c.border_focus);
     if primary {
         button = button.fill(k.c.bg_accent).hover(k.c.submit_hover);

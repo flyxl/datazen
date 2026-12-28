@@ -1,5 +1,6 @@
 mod rules;
 mod scanner;
+#[cfg(test)]
 mod tests;
 mod types;
 

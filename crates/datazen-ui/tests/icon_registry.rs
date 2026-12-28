@@ -148,8 +148,8 @@ fn registry_icons(source: &str) -> Vec<RegistryIcon> {
             .unwrap_or(f32::NAN);
 
         let body = segment
-            .find("body: \"")
-            .map(|i| read_quoted(&segment[i + "body: \"".len()..]))
+            .split_once("body:")
+            .and_then(|(_, literal)| read_body(literal.trim_start()))
             .unwrap_or_default();
 
         icons.push(RegistryIcon {
@@ -163,23 +163,48 @@ fn registry_icons(source: &str) -> Vec<RegistryIcon> {
     icons
 }
 
-/// The contents of a leading `"…"` literal, honouring `\"` and `\\`.
-fn read_quoted(text: &str) -> String {
+/// Decode the registry's quoted and raw SVG literals before comparing bodies.
+fn read_body(literal: &str) -> Option<String> {
+    if let Some(raw) = literal.strip_prefix('r') {
+        let (hashes, rest) = raw.split_once('"')?;
+        if !hashes.bytes().all(|b| b == b'#') {
+            return None;
+        }
+        let end = format!("\"{hashes}");
+        return rest
+            .split_once(end.as_str())
+            .map(|(body, _)| body.to_owned());
+    }
     let mut out = String::new();
     let mut escaped = false;
-    for c in text.chars() {
+    for c in literal.strip_prefix('"')?.chars() {
         if escaped {
             out.push(c);
             escaped = false;
         } else if c == '\\' {
             escaped = true;
         } else if c == '"' {
-            break;
+            return Some(out);
         } else {
             out.push(c);
         }
     }
-    out
+    None
+}
+
+#[test]
+fn raw_and_escaped_bodies_compare_as_the_same_svg() {
+    let icons = registry_icons(
+        r###"
+pub static ICON_A: rune::Icon = rune::Icon { view: 24.0, body: "<path fill=\"#fff\"/>" };
+pub static ICON_B: rune::Icon = rune::Icon { view: 24.0, body: r##"<path fill="#fff"/>"## };
+"###,
+    );
+    assert_eq!(icons.len(), 2);
+    assert_eq!(icons[0].body, r##"<path fill="#fff"/>"##);
+    assert_eq!(icons[0].body, icons[1].body);
+    assert_eq!(read_body("r#\"\"#").as_deref(), Some(""));
+    assert_eq!(read_body("r##\"truncated\"#"), None);
 }
 
 #[test]

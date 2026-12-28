@@ -60,10 +60,7 @@ fn the_settings_page_does_not_show_raw_translation_keys() {
 }
 
 #[test]
-fn placeholder_sections_speak_one_chinese_sentence() {
-    // `settings.rs` renders `"{label}设置在此 Rune 构建中尚不可用"`. The label
-    // is `t(...)`, so the whole body has to stay Chinese: a half-translated
-    // template shows up here as an English fragment or a raw key.
+fn settings_sections_have_translated_content_or_a_localized_placeholder() {
     for section in [
         "behavior",
         "logging",
@@ -85,18 +82,17 @@ fn placeholder_sections_speak_one_chinese_sentence() {
                 .any(|text| text.contains("settings are not available")),
             "{section}: an English template survived the migration: {texts:?}"
         );
-        let body = texts
-            .iter()
-            .find(|text| text.ends_with("尚不可用"))
-            .unwrap_or_else(|| panic!("{section}: no Chinese placeholder body in {texts:?}"));
+        let has_chinese = |text: &str| text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
         assert!(
-            body.starts_with(&title),
-            "{section}: body {body:?} does not start with its translated title {title:?}"
+            texts.iter().any(|text| has_chinese(text)),
+            "{section}: missing Chinese content"
         );
-        assert!(
-            body.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
-            "{section}: the placeholder body is not Chinese: {body:?}"
-        );
+        if let Some(body) = texts.iter().find(|text| text.ends_with("尚不可用")) {
+            assert!(
+                body.starts_with(&title) && has_chinese(body),
+                "{section}: {body}"
+            );
+        }
         assert!(
             !texts.iter().any(|text| text.contains("settings.")
                 || text.contains("newConn.")

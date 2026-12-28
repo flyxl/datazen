@@ -171,6 +171,7 @@ mod tests {
             cancel_state: QueryCancelState::Requested,
             cancel_error: Some("old".to_owned()),
             terminal_state: Some(QueryTerminalState::Failed),
+            published_artifacts: Some(serde_json::json!({"a": 1})),
             ..running()
         };
         let next = reduce_query_execution_state(&exec, &QueryExecutionTransition::Start);
@@ -180,6 +181,7 @@ mod tests {
         assert_eq!(next.cancel_error, None);
         assert_eq!(next.terminal_state, None);
         assert_eq!(next.execution_id, None);
+        assert_eq!(next.published_artifacts, None);
     }
 
     #[test]
@@ -242,9 +244,21 @@ mod tests {
             "user-requested",
             "Aborted",
             "INTERRUPTED",
+            "cancel",
+            "User requested stop",
+            "user-request",
+            "userrequest",
+            "aborted",
+            "abort",
+            "interrupted",
+            "interrupt",
         ] {
             assert!(is_cancellation_error(Some(message)), "{message}");
         }
+        assert!(
+            !is_cancellation_error(Some("user   request")),
+            "only one separator char is allowed"
+        );
         assert!(!is_cancellation_error(None));
         assert!(!is_cancellation_error(Some("")));
         assert!(!is_cancellation_error(Some("syntax error")));
@@ -297,5 +311,92 @@ mod tests {
         );
         let fresh = patch_exec(&table, "new", |state| state.running = true);
         assert!(fresh["new"].running);
+    }
+
+    #[test]
+    fn cancel_transitions_only_apply_while_running() {
+        let running = running();
+        let requested =
+            reduce_query_execution_state(&running, &QueryExecutionTransition::CancelRequested);
+        assert_eq!(requested.cancel_state, QueryCancelState::Requested);
+        let failed = reduce_query_execution_state(
+            &running,
+            &QueryExecutionTransition::CancelFailed {
+                error: "nope".to_owned(),
+            },
+        );
+        assert_eq!(failed.cancel_state, QueryCancelState::Failed);
+        assert_eq!(failed.cancel_error.as_deref(), Some("nope"));
+
+        let settled = QueryExecState {
+            running: false,
+            ..running
+        };
+        let ignored =
+            reduce_query_execution_state(&settled, &QueryExecutionTransition::CancelRequested);
+        assert_eq!(ignored, settled);
+        let ignored = reduce_query_execution_state(
+            &settled,
+            &QueryExecutionTransition::CancelFailed {
+                error: "nope".to_owned(),
+            },
+        );
+        assert_eq!(ignored, settled);
+    }
+
+    #[test]
+    fn terminal_transitions_settle_and_clear_the_handle() {
+        let running = running();
+        for (transition, terminal, error) in [
+            (
+                QueryExecutionTransition::Succeeded,
+                QueryTerminalState::Succeeded,
+                None,
+            ),
+            (
+                QueryExecutionTransition::Cancelled,
+                QueryTerminalState::Cancelled,
+                None,
+            ),
+            (
+                QueryExecutionTransition::Failed {
+                    error: "boom".to_owned(),
+                },
+                QueryTerminalState::Failed,
+                Some("boom"),
+            ),
+        ] {
+            let next = reduce_query_execution_state(&running, &transition);
+            assert!(!next.running);
+            assert_eq!(next.terminal_state, Some(terminal));
+            assert_eq!(next.error.as_deref(), error);
+            assert_eq!(next.execution_id, None);
+            assert_eq!(next.cancel_state, QueryCancelState::Idle);
+        }
+    }
+
+    #[test]
+    fn outcome_unknown_keeps_the_existing_error_and_cancel_error() {
+        let mut exec = running();
+        exec.error = Some("original".to_owned());
+        exec.cancel_error = Some("cancel note".to_owned());
+        let next = reduce_query_execution_state(
+            &exec,
+            &QueryExecutionTransition::OutcomeUnknown { error: None },
+        );
+        assert_eq!(next.error.as_deref(), Some("original"));
+        assert_eq!(
+            next.cancel_error.as_deref(),
+            Some("cancel note"),
+            "cancelError is untouched here"
+        );
+        assert_eq!(next.terminal_state, Some(QueryTerminalState::Unknown));
+        let next = reduce_query_execution_state(
+            &exec,
+            &QueryExecutionTransition::OutcomeUnknown {
+                error: Some("new".to_owned()),
+            },
+        );
+        assert_eq!(next.error.as_deref(), Some("new"));
     }
 }

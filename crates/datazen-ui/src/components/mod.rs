@@ -37,11 +37,4 @@ pub mod themed_icon;
 pub mod theme_toggle;
 // T219: the SQL code block (SqlCodeBlock.tsx).
 pub mod sql_code_block;
-// T241: the Settings page's static SQL syntax preview
-// (SqlSyntaxPreview.tsx). The other T241 half, the top-level
-// `SqlEditor.tsx` barrel, is the re-export surface `sql_editor`'s own
-// `mod.rs` already owns (SqlEditorComponent / SqlEditorProps /
-// SqlSchema / DroppedTablePayload / resolve_cm_dialect, with the
-// `SqlEditorHandle` surface as the state's methods) — no second source
-// of truth, the barrel's whole contract.
 pub mod sql_syntax_preview;

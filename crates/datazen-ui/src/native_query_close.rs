@@ -6,13 +6,14 @@ use rune::Tx;
 
 use crate::{state_def::AppState, types::Section, views::RunningExecutionCloseRequest};
 
-enum CloseTarget {
+pub(crate) enum CloseTarget {
     Tabs(Vec<u32>),
     Window,
 }
 
 struct CloseIntent {
     target: CloseTarget,
+    unsaved_tabs: Vec<u32>,
     workspace: Rc<()>,
     connection: Option<String>,
     session_generation: Option<u32>,
@@ -38,10 +39,6 @@ pub(crate) struct NativeQuery {
 }
 
 impl NativeQuery {
-    pub(crate) fn sql(&self) -> &str {
-        &self.sql
-    }
-
     pub(crate) fn display_sql(&self) -> &str {
         &self.display_sql
     }
@@ -81,7 +78,7 @@ impl AppState {
             .is_some_and(|query| query.tab == id)
     }
 
-    pub(crate) fn tab_is_clean_for_context_close(&self, id: u32) -> bool {
+    pub(crate) fn can_request_context_close(&self, id: u32) -> bool {
         let Some(tab) = self.tabs.tabs().iter().find(|tab| tab.id == id) else {
             return false;
         };
@@ -92,22 +89,26 @@ impl AppState {
                     .query_database_targets
                     .get(&id)
                     .or_else(|| host_default.as_ref().map(|ctx| &ctx.current));
-                self.query_tab_draft_is_pristine(id)
+                (self.query_tab_draft_is_pristine(id)
+                    || self.query_has_saved_baseline(id)
+                    || self.unsaved_query(id))
                     && !target.is_some_and(|db| self.desktop.native_query_transaction_open(id, db))
             }
             TabKind::Table if self.tabs.selected().is_some_and(|tab| tab.id == id) => {
                 !self.grid.editing && self.grid.dirty_cells() == 0 && self.commit_loading.is_none()
             }
-            TabKind::Table | TabKind::Object => true,
+            TabKind::Table => !self.table_drafts.contains(id),
+            TabKind::Object => true,
         }
     }
 
-    pub(crate) fn maybe_confirm_running_tab_close(
+    pub(crate) fn maybe_confirm_tab_close(
         &mut self,
         id: u32,
         return_focus: Option<String>,
     ) -> bool {
-        self.ask_before_closing_running_query(id, CloseTarget::Tabs(vec![id]), return_focus)
+        self.ask_before_closing_running_query(id, CloseTarget::Tabs(vec![id]), return_focus.clone())
+            || self.ask_before_discard(CloseTarget::Tabs(vec![id]), return_focus)
     }
 
     pub(crate) fn ask_before_closing_tab_batch(&mut self, running: u32, targets: Vec<u32>) {
@@ -121,8 +122,15 @@ impl AppState {
     }
 
     pub(crate) fn native_close_request(&mut self, _: &mut Tx) -> rune::CloseResponse {
+        if self.unsaved_close_active() {
+            return rune::CloseResponse::Defer;
+        }
         let Some(tab) = self.native_query.as_ref().map(|query| query.tab) else {
-            return rune::CloseResponse::Close;
+            return if self.ask_before_discard(CloseTarget::Window, None) {
+                rune::CloseResponse::Defer
+            } else {
+                rune::CloseResponse::Close
+            };
         };
         self.ask_before_closing_running_query(tab, CloseTarget::Window, None);
         rune::CloseResponse::Defer
@@ -141,6 +149,14 @@ impl AppState {
         target: CloseTarget,
         return_focus: Option<String>,
     ) -> bool {
+        let unsaved_tabs = match &target {
+            CloseTarget::Window => Vec::new(),
+            CloseTarget::Tabs(ids) => ids
+                .iter()
+                .copied()
+                .filter(|id| self.unsaved_query(*id))
+                .collect(),
+        };
         let Some(query) = self.native_query.as_mut().filter(|q| q.tab == id) else {
             return false;
         };
@@ -154,6 +170,7 @@ impl AppState {
                 .unwrap_or_default();
             query.close_intent = Some(CloseIntent {
                 target,
+                unsaved_tabs,
                 workspace: self.query_editor_tabs.tab_session.clone(),
                 connection: self.desktop_connection.clone(),
                 session_generation: self.navigator_value_search_session_generation,
@@ -331,10 +348,14 @@ impl AppState {
                         self.next_query_generation();
                     }
                     match intent.target {
-                        CloseTarget::Tabs(targets) => {
-                            self.complete_running_tab_close(query.tab, targets)
+                        CloseTarget::Tabs(targets) => self.complete_running_tab_close(
+                            query.tab,
+                            targets,
+                            &intent.unsaved_tabs,
+                        ),
+                        CloseTarget::Window => {
+                            return !self.ask_before_discard(CloseTarget::Window, None)
                         }
-                        CloseTarget::Window => return true,
                     }
                 }
             } else if query
@@ -351,13 +372,20 @@ impl AppState {
         false
     }
 
-    fn complete_running_tab_close(&mut self, running: u32, targets: Vec<u32>) {
+    fn complete_running_tab_close(&mut self, running: u32, targets: Vec<u32>, unsaved: &[u32]) {
         // Revalidate the original targets before changing selection. New
         // tabs and text edited while the stop was in flight must survive.
         let clean: Vec<_> = targets
             .into_iter()
-            .filter(|id| *id == running || self.tab_is_clean_for_context_close(*id))
+            .filter(|id| {
+                *id == running
+                    || (self.can_request_context_close(*id)
+                        && (unsaved.contains(id) || !self.unsaved_query(*id)))
+            })
             .collect();
+        if self.ask_before_discard(CloseTarget::Tabs(clean.clone()), None) {
+            return;
+        }
         let route = self.active;
         for id in clean {
             self.close_tab_now(id);
@@ -383,6 +411,21 @@ mod tests {
 
     fn ids(state: &AppState) -> Vec<u32> {
         state.tabs.tabs().iter().map(|tab| tab.id).collect()
+    }
+
+    #[test]
+    fn stopping_a_query_does_not_authorize_discarding_its_sql() {
+        let (mut state, tabs) = tabs_with_running_query();
+        let id = tabs[1];
+        assert!(state.select_tab(id));
+        state.sql.insert("SELECT 1");
+        assert!(!state.close_tab(id));
+        assert!(state.running_close_request.is_some());
+        assert!(!state.unsaved_close_active());
+        state.answer_running_execution_close(true);
+        assert!(!state.finish_running_query(8, true));
+        assert!(state.unsaved_close_active());
+        assert_eq!(state.sql.doc(), "SELECT 1");
     }
 
     #[test]

@@ -188,16 +188,6 @@ fn from_aggregation(value: &str) -> AggregationType {
     }
 }
 
-fn sort_value(kind: ChartSort) -> &'static str {
-    match kind {
-        ChartSort::None => "none",
-        ChartSort::XAsc => "x_asc",
-        ChartSort::XDesc => "x_desc",
-        ChartSort::YAsc => "y_asc",
-        ChartSort::YDesc => "y_desc",
-    }
-}
-
 fn from_sort(value: &str) -> ChartSort {
     match value {
         "x_asc" => ChartSort::XAsc,
@@ -264,7 +254,7 @@ fn select_el<S: 'static>(
     }
     let trigger = select.build(&k, layer);
     if !embedded {
-        return trigger;
+        return trigger.shrink();
     }
     let anchor = format!("{key}-trigger");
     let field_key = key.to_owned();
@@ -272,6 +262,7 @@ fn select_el<S: 'static>(
     let accessor = open.clone();
     trigger
         .w_full()
+        .shrink()
         .min_w(0.0)
         .on_key(move |s: &mut S, event, tx| {
             if !tx.by_keys()
@@ -302,6 +293,7 @@ fn icon_button<S: 'static>(
     let mut button = row()
         .key(key)
         .role("button")
+        .radius(crate::ui::BUTTON_RADIUS)
         .label(accessible_name)
         .w(20.0)
         .h(20.0)
@@ -536,13 +528,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 let base = self.config.clone();
                 let action: ActionFn<S> = Rc::new(move |s| {
                     emit(&cb, &base, s, |c| {
-                        c.y_axes = c
-                            .y_axes
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| *i != idx)
-                            .map(|(_, v)| v.clone())
-                            .collect();
+                        c.y_axes.remove(idx);
                     });
                 });
                 row_el = row_el.child(icon_button(
@@ -569,6 +555,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 row()
                     .key("chart-axis-add-series")
                     .role("button")
+                    .radius(crate::ui::BUTTON_RADIUS)
                     .label(t("chart.addSeries"))
                     .gap(4.0)
                     .focusable(true)
@@ -746,7 +733,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 .label((*name).to_owned())
                 .gap(2.0)
                 .padding(4.0)
-                .radius(4.0)
+                .radius(crate::ui::BUTTON_RADIUS)
                 .border(
                     1.0,
                     if selected {

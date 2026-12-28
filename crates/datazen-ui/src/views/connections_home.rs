@@ -6,11 +6,12 @@
 //! renders the centered empty state. Import and the connection form ride the
 //! root modal layer (`views/modals.rs`); interaction keys/tests are preserved.
 
-mod cards;
+pub(super) mod cards;
 mod landing;
 mod recent;
+use super::home::home_hero::{self, HomeHeroVm};
 use super::*;
-use crate::components::db_type_badge::{canonical_db_type, driver_badge};
+use crate::components::db_type_badge::canonical_db_type;
 use crate::i18n::t;
 use landing::landing;
 pub(super) use recent::recent_queries_card;
@@ -20,7 +21,7 @@ use crate::state_def::AppState;
 use crate::ui::dialog::focused_enter;
 use datazen_ui_api::ConnectionProfile;
 use rune::tok::{self, type_};
-use rune::{col, icon, rich, row, text, Align, Color, El, Span, TextStyle};
+use rune::{col, icon, row, text, Align, Color, El, TextStyle};
 
 use crate::ui::palette;
 
@@ -107,7 +108,7 @@ pub(super) fn banners(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El
 
 /// React State 1: center exactly one localized empty-state message and its
 /// two real connection actions in the available client area.
-fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let colors = crate::ui::theme::colors(dark);
     let import_label = t("common.importConnections");
     let create_label = t("main.createFirst");
@@ -180,7 +181,7 @@ fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .px(18.0)
                             .gap(8.0)
                             .center()
-                            .radius(9.0)
+                            .radius(crate::ui::BUTTON_RADIUS)
                             .hover(colors.surface_raised)
                             .child(icon(&ICON_DOWNLOAD, 16.0).color(colors.fg_secondary))
                             .child(
@@ -200,7 +201,7 @@ fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             .px(18.0)
                             .gap(8.0)
                             .center()
-                            .radius(9.0)
+                            .radius(crate::ui::BUTTON_RADIUS)
                             .fill(colors.accent)
                             .hover(colors.accent_hover)
                             .shadow(1.0, 2.0, Color::BLACK.alpha(0.10))
@@ -238,8 +239,6 @@ pub(super) fn home_hero(
         .map(|profile| canonical_db_type(&profile.engine))
         .filter(|engine| seen.insert(engine.clone()))
         .collect();
-    let engine_count = engines.len();
-    let connection_count = connections.len();
     // Match React's distinct nonempty group labels among saved connections,
     // not the navigator's folder inventory (which can include empty folders).
     let group_count = state
@@ -261,98 +260,12 @@ pub(super) fn home_hero(
                 .collect::<HashSet<_>>()
                 .len()
         });
-    let (count_text, count_spans) =
-        counts_line(connection_count, group_count, engine_count, theme.text);
-
-    let mut hero = row()
-        .key("connections-home-hero")
-        .w_full()
-        .items_end()
-        .gap(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(4.0)
-                .child(
-                    text(t("connWin.home.selectConnectionTitle"))
-                        .key("connections-home-title")
-                        .font(if parity_layout {
-                            TextStyle::new(20.0, 700.0).lh(28.0)
-                        } else {
-                            TextStyle::new(20.0, 700.0)
-                        })
-                        .color(theme.text),
-                )
-                .child(
-                    rich(count_text, count_spans)
-                        .key("connections-home-subtitle")
-                        .font(if parity_layout {
-                            TextStyle::new(13.0, 400.0).lh(20.0)
-                        } else {
-                            TextStyle::new(13.0, 400.0)
-                        })
-                        .color(theme.text_secondary),
-                )
-                .child(react_key("home-hero-subtitle")),
-        );
-    if !engines.is_empty() {
-        hero = hero.child(badge_cluster(theme, dark, &engines));
-    }
-    hero
-}
-
-/// "N connections · M groups · K engine types" with the numbers bold.
-fn counts_line(
-    connection_count: usize,
-    group_count: usize,
-    engine_count: usize,
-    strong: Color,
-) -> (String, Vec<Span>) {
-    let connection_word = t("connWin.home.hero.subtitleConnections");
-    let group_word = t("connWin.home.hero.subtitleGroups");
-    let engine_word = t("connWin.home.hero.subtitleTypes");
-    let line = format!(
-        "{connection_count} {connection_word} · {group_count} {group_word} · {engine_count} {engine_word}"
-    );
-    let mut spans = Vec::new();
-    let sep = " · ";
-    let mut cursor = 0usize;
-    for (i, segment) in line.split(sep).enumerate() {
-        if i > 0 {
-            cursor += sep.len();
-        }
-        if let Some(space) = segment.find(' ') {
-            spans.push(Span::new(cursor, cursor + space).bold().color(strong));
-        }
-        cursor += segment.len();
-    }
-    (line, spans)
-}
-
-/// Up to four overlapping engine badges (React's cluster).
-fn badge_cluster(theme: tok::Theme, dark: bool, engines: &[String]) -> El {
-    let mut cluster = row()
-        .key("connections-badge-cluster")
-        .items_center()
-        .pb(4.0);
-    for (index, engine) in engines.iter().take(4).enumerate() {
-        let badge = row()
-            .size(26.0, 26.0)
-            .center()
-            .radius(13.0)
-            .fill(theme.bg)
-            .ml(if index == 0 { 0.0 } else { -6.0 })
-            .help(engine_label(engine))
-            .child(driver_badge(
-                engine,
-                format!("conn-badge-{engine}"),
-                22.0,
-                dark,
-            ));
-        cluster = cluster.child(badge);
-    }
-    cluster
+    let vm = HomeHeroVm {
+        connection_count: connections.len(),
+        group_count,
+        db_types: engines,
+    };
+    home_hero::render(&vm, theme, dark, parity_layout)
 }
 
 /// Display label for an engine id ("postgres" → "PostgreSQL").

@@ -59,9 +59,9 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .key(key.clone())
         .w_full()
         .h(RAIL_ITEM_HEIGHT)
-        .px(if expanded { 12.0 } else { 0.0 })
+        .px(if expanded { 9.0 } else { 0.0 })
         .center_y()
-        .gap(if expanded { 10.0 } else { 0.0 })
+        .gap(if expanded { 8.0 } else { 0.0 })
         .radius(0.0)
         .role("tab")
         .focus_selected(selected)
@@ -116,8 +116,7 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     let colors = crate::ui::theme::colors(dark);
     let expanded = state.sidebar_expanded();
     let width = state.sidebar_rail_width() as f32;
-    // React WorkspaceModeSidebar top group: Databases, Workflow, Dashboard,
-    // Workspace, Extensions.
+    // Work surfaces above, installation and preferences below.
     let mut items = col().w_full();
     let mut entry = |section| {
         crate::shell_feedback::rail_hint(
@@ -130,11 +129,12 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
         )
     };
     for section in [
+        Section::Home,
         Section::Connections,
+        Section::SqlLibrary,
         Section::Workflows,
         Section::Dashboards,
         Section::WorkspacePages,
-        Section::Wapps,
     ] {
         items = items.child(entry(section));
     }
@@ -189,12 +189,14 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     } else {
         toggle.justify_center().child(glyph)
     };
+    let extensions = entry(Section::Wapps);
     let settings = entry(Section::Settings);
     let toggle =
         crate::shell_feedback::rail_hint(state, "rail-toggle", toggle_label, toggle, dark, hints);
     let bottom = col()
         .key("rail-bottom")
         .w_full()
+        .child(extensions)
         .child(settings)
         .child(toggle);
     col()
@@ -363,6 +365,8 @@ fn tab_strip_internal(
             .zip(state.desktop_catalog.as_ref())
             .filter(|(target, catalog)| target.is_view_in(catalog))
             .map(|(target, _)| target);
+        let context_label = state.resource_context(tab);
+        let name = state.resource_name(tab);
         let title = view
             .and_then(|target| {
                 let profile = state
@@ -375,12 +379,22 @@ fn tab_strip_internal(
                     profile.name, target.database, target.table
                 ))
             })
-            .unwrap_or_else(|| tab.title.clone());
+            .unwrap_or_else(|| {
+                if context_label.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name} · {context_label}")
+                }
+            });
+        let modified = state.tab_modified(tab);
         let view_palette = dark
             .filter(|_| view.is_some())
             .map(crate::ui::theme::colors);
         let underline = if selected {
-            crate::ui::theme::accent(true)
+            state
+                .resource_owner(tab)
+                .map(|id| super::hub::connection_ink(id, dark.unwrap_or(false)))
+                .unwrap_or_else(|| crate::ui::theme::accent(dark.unwrap_or(false)))
         } else {
             Color::TRANSPARENT
         };
@@ -389,7 +403,7 @@ fn tab_strip_internal(
         let close = move |state: &mut AppState, tx: &mut Tx| {
             if let Some(lease) = &close_lease {
                 state.close_database_er_tab_with_focus(id, lease, tx);
-            } else if !state.maybe_confirm_running_tab_close(id, Some(format!("tab-close-{id}")))
+            } else if !state.maybe_confirm_tab_close(id, Some(format!("tab-close-{id}")))
                 && state.close_tab_now(id)
             {
                 focus_after_tab_close(state, tx, tx.by_keys());
@@ -400,7 +414,7 @@ fn tab_strip_internal(
             .w(20.0)
             .h(20.0)
             .center()
-            .radius(4.0)
+            .radius(crate::ui::BUTTON_RADIUS)
             .label(t("panel.closeTab").replace("{title}", &title))
             .role("button")
             .focusable(true)
@@ -462,13 +476,40 @@ fn tab_strip_internal(
                     .a11y_hidden()
             }))
             .children(super::navigator::native_monitor::tab_icon(state, id))
-            .child(
+            .children(modified.then(|| {
+                col()
+                    .key(format!("tab-dirty-{id}"))
+                    .size(7., 7.)
+                    .radius(4.)
+                    .fill(crate::ui::theme::colors(dark.unwrap_or(false)).warning)
+                    .help(t("hub.unsaved"))
+            }))
+            .child(if context_label.is_empty() || view.is_some() {
                 text(title)
                     .font(type_::LABEL)
                     .color(theme.text)
-                    .max_w(if view.is_some() { 200.0 } else { 240.0 })
-                    .truncate(),
-            )
+                    .max_w(200.)
+                    .truncate()
+            } else {
+                col()
+                    .gap(1.)
+                    .max_w(210.)
+                    .child(
+                        text(name)
+                            .font(type_::LABEL)
+                            .color(theme.text)
+                            .max_w(210.)
+                            .truncate(),
+                    )
+                    .child(
+                        text(context_label)
+                            .key(format!("tab-source-{id}"))
+                            .font(rune::TextStyle::new(11., 450.).lh(14.))
+                            .color(theme.text_secondary)
+                            .max_w(210.)
+                            .truncate(),
+                    )
+            })
             .child(close_button)
             .child(
                 col()
@@ -484,13 +525,17 @@ fn tab_strip_internal(
                 .min_w(266.0)
                 .border_sides([0.0, 1.0, 0.0, 0.0], palette.edge)
         } else {
-            tab_item
+            tab_item.max_w(278.0)
         };
         strip = strip.child(if context && er_id != Some(id) {
             tab_context::trigger(tab_item, state, id)
         } else {
             tab_item
         });
+    }
+    // A single scroll child otherwise expands to the viewport width in Rune.
+    if state.tabs.tabs().len() == 1 {
+        strip = strip.child(col().w(1.0).h(1.0).a11y_hidden());
     }
     if !context
         || state.tabs.tabs().is_empty()
@@ -511,7 +556,7 @@ fn tab_strip_internal(
         .h(36.0)
         .mx(6.0)
         .center()
-        .radius(6.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .role("button")
         .label(home_label)
         .help(home_label)
@@ -695,7 +740,7 @@ pub(super) fn content_status_bar_with_live_table_paint(
         shortcuts_override: None,
     };
     let new_query = state.native_home_query_binding(datazen_ui_api::KeymapAction::NewQuery);
-    let close = state.can_hint_pristine_query_close_when_focused()
+    let close = state.can_hint_query_close_when_focused()
         || crate::data_grid::can_hint_table_close_when_focused(state);
     let details = crate::data_grid::detail::can_hint_space_when_focused(state)
         || crate::views::content_view::query_detail_applicable(state);

@@ -155,6 +155,22 @@ fn fits(rt: &Runtime<AppState>, key: &str, size: (f32, f32)) {
 }
 
 #[test]
+fn computed_values_do_not_display_a_null_type_placeholder() {
+    let mut rt = open_query((1200.0, 780.0), true);
+    let reply = page(&[("total", "NULL"), ("id", "INTEGER")], &[&["7920", "1"]]);
+    result(
+        &mut rt,
+        "SELECT SUM(amount) AS total, 1 AS id FROM orders",
+        Ok(reply),
+        None,
+    );
+    text_within(&rt, "result-head-0", "total");
+    assert!(rt.find("result-head-type-0").is_none());
+    text_within(&rt, "result-cell-0-0", "7920");
+    text_within(&rt, "result-head-type-1", "INTEGER");
+}
+
+#[test]
 fn statement_header_typed_cells_and_read_only_affordances_use_the_live_grid() {
     let mut rt = open_query((1440.0, 900.0), true);
     let mut reply = page(
@@ -289,7 +305,7 @@ fn empty_error_and_command_results_fit_both_window_sizes_and_themes() {
                 None,
             );
             fits(&rt, "result-workspace-error", size);
-            assert!(rt.find("query-error-message-copy").is_some());
+            assert!(rt.find("query-copy-error").is_some());
             assert!(rt.find("result-grid").is_none());
         }
     }

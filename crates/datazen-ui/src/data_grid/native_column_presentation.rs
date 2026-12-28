@@ -26,7 +26,6 @@ use crate::{types::Section, AppState};
 
 use super::freeze::{column_header_lease, HeaderLease};
 
-const MENU: &str = "native-column-presentation";
 const DIALOG: &str = "column-presentation-dialog";
 
 pub(crate) struct GridColumnPresentation {

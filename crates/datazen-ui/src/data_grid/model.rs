@@ -1,5 +1,7 @@
 mod binary_edits;
+mod cell_text;
 mod display;
+mod find;
 mod result_columns;
 mod row_deletion;
 mod row_selection;
@@ -382,17 +384,6 @@ impl DataGrid {
         (from.min(count)..to.min(count))
             .map(|at| self.displayed_width(at))
             .sum()
-    }
-
-    pub fn cell(&self, row: u32, col: u32) -> String {
-        if let Some(edit) = self.binary_edits.get(&(row, col)) {
-            return crate::i18n::t("detail.binaryByteCount")
-                .replace("{count}", &edit.replacement.len().to_string());
-        }
-        if let Some(value) = self.edits.get(&(row, col)) {
-            return value.clone().unwrap_or_default();
-        }
-        self.original(row, col)
     }
 
     pub(crate) fn original_row(&self, row: u32) -> usize {
@@ -838,10 +829,11 @@ impl DataGrid {
         displaced
     }
 
-    /// Navigation coordinates can exist even though no cells are selected.
+    /// Row identities survive a hidden projection, but it has no selected cells.
     pub fn has_selection(&self) -> bool {
-        (self.selection == Selection::Rows && !self.selected_rows.is_empty())
-            || (self.selection == Selection::Cells && self.rows > 0 && self.displayed_count() > 0)
+        self.rows > 0
+            && self.displayed_count() > 0
+            && (self.selection == Selection::Cells || self.has_row_selection())
     }
 
     pub(super) fn all_selected(&self) -> bool {
@@ -1022,11 +1014,6 @@ impl DataGrid {
         true
     }
 
-    /// The loaded page's value at a cell, or the POC fallback when no page is loaded.
-    pub fn original(&self, row: u32, col: u32) -> String {
-        self.unfiltered_cell(self.original_row(row), col)
-    }
-
     pub(crate) fn set_result_nulls(&mut self, nulls: Vec<Vec<bool>>) {
         self.result_nulls = nulls;
     }
@@ -1055,15 +1042,6 @@ impl DataGrid {
         {
             *cell = is_null;
         }
-    }
-
-    pub(crate) fn unfiltered_cell(&self, row: usize, col: u32) -> String {
-        self.source
-            .as_ref()
-            .and_then(|rows| rows.get(row))
-            .and_then(|record| record.get(col as usize))
-            .cloned()
-            .unwrap_or_else(|| format!("r{row}c{col}"))
     }
 
     pub(super) fn has_unfinished_interaction(&self) -> bool {
@@ -1179,41 +1157,6 @@ impl DataGrid {
             }
         };
         &mut rows[at]
-    }
-
-    pub fn copy_tsv(&self) -> String {
-        if !self.has_selection() {
-            return String::new();
-        }
-        if self.is_row_selection() {
-            let columns = (0..self.displayed_count())
-                .filter_map(|at| self.displayed_raw(at))
-                .collect::<Vec<_>>();
-            return self
-                .selected_row_indices()
-                .into_iter()
-                .flatten()
-                .map(|row| {
-                    columns
-                        .iter()
-                        .map(|&column| self.cell(row, column))
-                        .collect::<Vec<_>>()
-                        .join("\t")
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-        }
-        let (r0, r1, c0, c1) = self.rect();
-        let columns = self.displayed_range(c0, c1);
-        let mut lines = Vec::new();
-        for r in r0..=r1 {
-            let mut cells = Vec::new();
-            for col in columns.clone().filter_map(|at| self.displayed_raw(at)) {
-                cells.push(self.cell(r, col));
-            }
-            lines.push(cells.join("\t"));
-        }
-        lines.join("\n")
     }
 
     /// Paste TSV with the focus cell as the top-left. Cells outside the grid are dropped.
@@ -1361,126 +1304,5 @@ impl DataGrid {
         let start = origin.max(pinned);
         let end = origin.saturating_add(window).min(count);
         (0..pinned).chain(start..end).collect()
-    }
-
-    /// A5: clear the active find — no hits, no highlight.
-    pub fn clear_find(&mut self) {
-        self.find_needle.clear();
-        self.find_hits.clear();
-        self.find_index = None;
-    }
-
-    /// A5: the search needle currently applied to this grid.
-    pub fn find_needle(&self) -> &str {
-        &self.find_needle
-    }
-
-    /// A5: total number of matching cells.
-    pub fn find_hit_count(&self) -> usize {
-        self.find_hits.len()
-    }
-
-    /// A5: 1-based index of the current hit, or 0 when there are no hits.
-    pub fn find_current_index(&self) -> usize {
-        self.find_index.map(|i| i + 1).unwrap_or(0)
-    }
-
-    /// A5: the current hit's cell, if any.
-    pub fn current_find_hit(&self) -> Option<(u32, u32)> {
-        self.find_index.and_then(|i| self.find_hits.get(i).copied())
-    }
-
-    /// A5: true when the cell is any match of the active find.
-    pub fn is_find_hit(&self, row: u32, col: u32) -> bool {
-        !self.find_hits.is_empty() && self.find_hits.contains(&(row, col))
-    }
-
-    /// A5: true when the cell is the current (navigated) match.
-    pub fn is_current_find_hit(&self, row: u32, col: u32) -> bool {
-        self.current_find_hit() == Some((row, col))
-    }
-
-    /// A5: recompute find hits for `needle` across the whole grid in row-major
-    /// order. An empty needle clears the find. The current hit becomes the first
-    /// hit at or after the focused cell (wrapping to the first hit) so navigation
-    /// continues from the user's position; focus moves to that hit.
-    pub fn set_find_needle(&mut self, needle: &str) {
-        let needle = needle.to_owned();
-        self.find_needle = needle;
-        self.recompute_find_hits(true);
-    }
-
-    fn recompute_find_hits(&mut self, move_focus: bool) {
-        self.find_hits.clear();
-        self.find_index = None;
-        let needle = self.find_needle.trim().to_owned();
-        if needle.is_empty() {
-            return;
-        }
-        let needle_lc = needle.to_lowercase();
-        for r in 0..self.rows {
-            for c in 0..self.cols {
-                if self.cell(r, c).to_lowercase().contains(&needle_lc) {
-                    self.find_hits.push((r, c));
-                }
-            }
-        }
-        if self.find_hits.is_empty() {
-            return;
-        }
-        // Pick the first hit at/after focus so search feels anchored.
-        let start = self.focus;
-        let idx = self
-            .find_hits
-            .iter()
-            .position(|&(r, c)| (r, c) >= start)
-            .unwrap_or(0);
-        self.find_index = Some(idx);
-        if move_focus {
-            self.focus_find_hit();
-        }
-    }
-
-    fn focus_find_hit(&mut self) {
-        if let Some((r, c)) = self.current_find_hit() {
-            let before = self.detail_owner_row();
-            self.anchor = (r, c);
-            self.focus = (r, c);
-            self.clear_row_selection_state();
-            self.selection = Selection::Cells;
-            self.mark_detail_owner_change(before);
-            self.reveal_focus();
-        }
-    }
-
-    /// A5: advance to the next hit, wrapping around. Returns true when a hit
-    /// was selected.
-    pub fn find_next(&mut self) -> bool {
-        if self.find_hits.is_empty() {
-            return false;
-        }
-        let next = match self.find_index {
-            Some(i) => (i + 1) % self.find_hits.len(),
-            None => 0,
-        };
-        self.find_index = Some(next);
-        self.focus_find_hit();
-        true
-    }
-
-    /// A5: move to the previous hit, wrapping around. Returns true when a hit
-    /// was selected.
-    pub fn find_prev(&mut self) -> bool {
-        if self.find_hits.is_empty() {
-            return false;
-        }
-        let len = self.find_hits.len();
-        let prev = match self.find_index {
-            Some(0) | None => len - 1,
-            Some(i) => i - 1,
-        };
-        self.find_index = Some(prev);
-        self.focus_find_hit();
-        true
     }
 }

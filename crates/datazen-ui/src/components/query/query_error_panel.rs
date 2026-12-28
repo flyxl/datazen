@@ -305,7 +305,7 @@ fn action_button<S: 'static>(
         .gap(4.0)
         .px(8.0)
         .py(4.0)
-        .radius(k.radius.xs)
+        .radius(crate::ui::BUTTON_RADIUS)
         .fill(k.alpha(k.c.bg_accent, 0.0))
         .child(
             icon(glyph, 12.0)

@@ -27,6 +27,7 @@ struct Ghost {
 }
 
 struct Gesture {
+    targets: Rc<Targets>,
     inventory: NativeFolderView,
     connections: Vec<DragConnectionSnapshot>,
     source: String,
@@ -73,7 +74,7 @@ fn can_drag(state: &AppState) -> bool {
         && state.connect_loading.is_none()
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 enum Target {
     Row { id: String, section: String },
     Group { name: String, empty: bool },
@@ -114,6 +115,18 @@ impl Targets {
         if !can_drag(state) || entries(state).is_empty() {
             return None;
         }
+        // Keep Rune's drawn rect bindings alive across commits during the drag.
+        // A reordered tree must get fresh bindings, never another row's bounds.
+        if let Some(gesture) = &state.navigator_order_drag.gesture {
+            let targets = &gesture.targets;
+            if targets.rows.len() == rows.len()
+                && targets.rows.iter().zip(rows).all(|(old, row)| {
+                    old.as_ref().map(|(target, _)| target) == Target::from_row(row).as_ref()
+                })
+            {
+                return Some(targets.clone());
+            }
+        }
         Some(Rc::new(Self {
             viewport: Live::new([0.0; 4]),
             rows: rows
@@ -150,7 +163,7 @@ impl Targets {
             })
     }
 
-    fn update(&self, state: &mut AppState, index: usize, source: &str, drag: &Drag) {
+    fn update(self: &Rc<Self>, state: &mut AppState, index: usize, source: &str, drag: &Drag) {
         if !can_drag(state) || drag.cancelled() {
             state.navigator_order_drag = DragState::default();
             return;
@@ -158,7 +171,7 @@ impl Targets {
         let point = drag.window_point();
         if drag.phase == Phase::Down {
             state.navigator_order_drag = DragState {
-                gesture: gesture(state, source),
+                gesture: gesture(state, source, self.clone()),
                 ..DragState::default()
             };
             return;
@@ -262,7 +275,7 @@ fn contains([x, y, w, h]: [f32; 4], [px, py]: [f32; 2]) -> bool {
     (x..x + w).contains(&px) && (y..y + h).contains(&py)
 }
 
-fn gesture(state: &AppState, id: &str) -> Option<Gesture> {
+fn gesture(state: &AppState, id: &str, targets: Rc<Targets>) -> Option<Gesture> {
     let inventory = state.native_folders.view.clone()?;
     let profiles = state.visible_connections();
     let by_id: std::collections::HashMap<_, _> =
@@ -283,6 +296,7 @@ fn gesture(state: &AppState, id: &str) -> Option<Gesture> {
         })
         .collect();
     Some(Gesture {
+        targets,
         inventory,
         connections,
         source: id.into(),

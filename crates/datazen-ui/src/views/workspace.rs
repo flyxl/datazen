@@ -73,6 +73,8 @@ pub(crate) fn poll_workspace_pages(state: &mut AppState, tx: &mut Tx) -> bool {
 
 pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     match state.active {
+        Section::Home => super::hub::home(state, theme, dark),
+        Section::SqlLibrary => super::hub::library(state, theme, dark),
         Section::Connections => connection_list(state, theme, dark),
         Section::Workspace => workspace_body(state, theme, dark, layer),
         Section::WorkspacePages => pages_route::view(state, dark),

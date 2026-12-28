@@ -889,12 +889,16 @@ fn the_panel_draws_the_kit_overlay_elevation() {
         "the overlay elevation is a drop plus a ring: {shadows:?}"
     );
     assert!(
-        (shadows[0].y - 8.0).abs() <= 0.5 && (shadows[0].blur - 16.0).abs() <= 0.5,
+        shadows
+            .iter()
+            .any(|s| (s.y - 8.0).abs() <= 0.5 && (s.blur - 16.0).abs() <= 0.5),
         "the drop layer is the kit's overlay drop: {shadows:?}"
     );
     assert!(
-        shadows[1].blur.abs() <= 0.5 && (shadows[1].spread - 0.5).abs() <= 0.5,
-        "the second layer is the kit's 0.5pt ring: {shadows:?}"
+        shadows
+            .iter()
+            .any(|s| s.blur.abs() <= 0.5 && (s.spread - 0.5).abs() <= 0.5),
+        "one layer is the kit's 0.5pt ring: {shadows:?}"
     );
     assert!(
         shadows.iter().any(|shadow| shadow.color.a > 0.0),
@@ -1021,13 +1025,15 @@ fn twenty_opens_do_not_accumulate_dialog_elements() {
     runtime.frame(0.0);
     press(&mut runtime, "connection-new");
     runtime.settle_all();
-    let element_count = runtime.elements().len();
+    let live_count = |rt: &Runtime<AppState>| rt.elements().iter().filter(|e| !e.exiting).count();
+    let element_count = live_count(&runtime);
     for _ in 1..20 {
         escape(&mut runtime);
+        runtime.settle_all();
         press(&mut runtime, "connection-new");
         runtime.settle_all();
         assert_eq!(
-            runtime.elements().len(),
+            live_count(&runtime),
             element_count,
             "the element tree does not grow with the open generation"
         );

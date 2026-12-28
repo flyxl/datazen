@@ -71,9 +71,7 @@ use crate::components::migration::migration_job_verdict_panel::{
     JobProgress as VerdictJobProgress, MigrationJobVerdictPanel, PlanInfo, VerdictPanelVm,
 };
 use crate::i18n::t;
-use crate::views::data_transfer::data_transfer_attached_jobs::{
-    read_job_counter, JobCounter, JobState,
-};
+use crate::views::data_transfer::data_transfer_attached_jobs::{read_job_counter, JobCounter};
 use crate::views::data_transfer::transfer_job_run::{
     TransferApplyJobViewVm, TransferJobRunVm, TransferRunFailure, TransferRunFailureKind,
 };
@@ -354,12 +352,4 @@ impl<'a, S: 'static> TransferJobResultPanel<'a, S> {
         };
         MigrationJobVerdictPanel::<S>::new(vm).build(dark)
     }
-}
-
-/// Keeps the `JobState` import honest: the in-flight state line's key
-/// is the run view's own state spelling (`transfer.job.<state>`), the
-/// same enum the run's verdict input reads.
-#[allow(dead_code)]
-fn state_key_prefix(state: JobState) -> String {
-    format!("transfer.job.{}", state.as_str())
 }

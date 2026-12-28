@@ -211,59 +211,11 @@ pub fn may_navigate(editor: Option<&EditorSnapshot>, panel_id: &str) -> bool {
 
 // ── Count strategy ────────────────────────────────────────────────────────
 
-/// React `RowCountMode` / `CountStrategy` (the union of both contracts).
-#[allow(dead_code)] // VM mirror; supplied by settings and the driver.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CountMode {
-    None,
-    Exact,
-    Estimated,
-    Auto,
-}
-
-#[allow(dead_code)] // VM mirror; supplied by settings and the driver.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CountStrategy {
-    Unsupported,
-    Exact,
-    Estimated,
-}
-
-/// React default settings: `auto` mode, 200 000-row estimate threshold.
-#[allow(dead_code)] // defaults mirror; consumed by the panel resolver and tests.
-pub const DEFAULT_ROW_COUNT_MODE: CountMode = CountMode::Auto;
-#[allow(dead_code)] // defaults mirror; consumed by the panel resolver and tests.
-pub const DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD: f64 = 200_000.0;
-
-/// React `resolveCountStrategy`: `none`→unsupported, `exact`/`estimated` map
-/// directly, `auto` weighs a known finite row count against a positive finite
-/// threshold. An unknown size or an invalid threshold yields no opinion.
-#[allow(dead_code)] // pure helper; consumed by panel resolution and tests.
-pub fn resolve_count_strategy(
-    mode: CountMode,
-    threshold: f64,
-    known_row_count: Option<f64>,
-) -> Option<CountStrategy> {
-    match mode {
-        CountMode::None => Some(CountStrategy::Unsupported),
-        CountMode::Exact => Some(CountStrategy::Exact),
-        CountMode::Estimated => Some(CountStrategy::Estimated),
-        CountMode::Auto => {
-            let known = known_row_count?;
-            if !known.is_finite() {
-                return None;
-            }
-            if !threshold.is_finite() || threshold <= 0.0 {
-                return Some(CountStrategy::Exact);
-            }
-            Some(if known > threshold {
-                CountStrategy::Estimated
-            } else {
-                CountStrategy::Exact
-            })
-        }
-    }
-}
+pub use crate::table_data_connection_state::CountStrategy;
+pub use crate::table_data_count_strategy::{
+    resolve_count_strategy, RowCountMode as CountMode, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
+    DEFAULT_ROW_COUNT_MODE,
+};
 
 /// React `resolvePanelCountStrategy`: the settings defaults plus the catalog's
 /// known row count (a prior, not a fact) from the panel's load target.

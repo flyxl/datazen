@@ -96,17 +96,6 @@ pub struct QueryExecState {
     pub result_detail_row_index: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum QueryExecutionTransition {
-    Start,
-    CancelRequested,
-    CancelFailed { error: String },
-    Succeeded,
-    Failed { error: String },
-    Cancelled,
-    OutcomeUnknown { error: Option<String> },
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueryExecutionViewModel {
     pub phase: QueryPhase,
@@ -117,68 +106,6 @@ pub struct QueryExecutionViewModel {
     pub affected_rows: Option<u64>,
     pub error: Option<String>,
     pub execution_id: Option<String>,
-}
-
-pub fn reduce_query_execution_state(
-    exec: &QueryExecState,
-    transition: &QueryExecutionTransition,
-) -> QueryExecState {
-    let mut next = exec.clone();
-    match transition {
-        QueryExecutionTransition::Start => {
-            next.running = true;
-            next.published_artifacts = None;
-            next.error = None;
-            next.cancel_state = QueryCancelState::Idle;
-            next.cancel_error = None;
-            next.terminal_state = None;
-            next.execution_id = None;
-        }
-        QueryExecutionTransition::CancelRequested => {
-            if exec.running {
-                next.cancel_state = QueryCancelState::Requested;
-                next.cancel_error = None;
-            }
-        }
-        QueryExecutionTransition::CancelFailed { error } => {
-            if exec.running {
-                next.cancel_state = QueryCancelState::Failed;
-                next.cancel_error = Some(error.clone());
-            }
-        }
-        QueryExecutionTransition::Succeeded => {
-            next.running = false;
-            next.error = None;
-            next.cancel_state = QueryCancelState::Idle;
-            next.cancel_error = None;
-            next.terminal_state = Some(QueryTerminalState::Succeeded);
-            next.execution_id = None;
-        }
-        QueryExecutionTransition::Failed { error } => {
-            next.running = false;
-            next.error = Some(error.clone());
-            next.cancel_state = QueryCancelState::Idle;
-            next.cancel_error = None;
-            next.terminal_state = Some(QueryTerminalState::Failed);
-            next.execution_id = None;
-        }
-        QueryExecutionTransition::Cancelled => {
-            next.running = false;
-            next.error = None;
-            next.cancel_state = QueryCancelState::Idle;
-            next.cancel_error = None;
-            next.terminal_state = Some(QueryTerminalState::Cancelled);
-            next.execution_id = None;
-        }
-        QueryExecutionTransition::OutcomeUnknown { error } => {
-            next.running = false;
-            next.error = error.clone().or_else(|| exec.error.clone());
-            next.cancel_state = QueryCancelState::Idle;
-            next.terminal_state = Some(QueryTerminalState::Unknown);
-            next.execution_id = None;
-        }
-    }
-    next
 }
 
 pub fn get_cancel_capability(capabilities: Option<&DriverCapabilities>) -> CancelCapability {
@@ -193,36 +120,6 @@ pub fn get_cancel_capability(capabilities: Option<&DriverCapabilities>) -> Cance
     } else {
         CancelCapability::Unknown
     }
-}
-
-fn contains_user_request(message: &str) -> bool {
-    let mut start = 0usize;
-    while let Some(offset) = message[start..].find("user") {
-        let after = start + offset + 4;
-        if message[after..].starts_with("request") {
-            return true;
-        }
-        if after < message.len() {
-            let mut chars = message[after..].chars();
-            chars.next();
-            if chars.as_str().starts_with("request") {
-                return true;
-            }
-        }
-        start = after;
-    }
-    false
-}
-
-pub fn is_cancellation_error(message: Option<&str>) -> bool {
-    let Some(message) = message else {
-        return false;
-    };
-    let lower = message.to_lowercase();
-    lower.contains("cancel")
-        || lower.contains("abort")
-        || lower.contains("interrupt")
-        || contains_user_request(&lower)
 }
 
 fn terminal_phase(terminal: Option<QueryTerminalState>, error: Option<&str>) -> Option<QueryPhase> {
@@ -308,8 +205,6 @@ pub fn to_query_execution_view_model(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn exec_state() -> QueryExecState {
@@ -349,111 +244,6 @@ mod tests {
     }
 
     #[test]
-    fn start_resets_the_run_fields() {
-        let mut exec = exec_state();
-        exec.cancel_state = QueryCancelState::Requested;
-        exec.cancel_error = Some("old".to_owned());
-        exec.error = Some("old".to_owned());
-        exec.terminal_state = Some(QueryTerminalState::Failed);
-        exec.published_artifacts = Some(json!({"a": 1}));
-        let next = reduce_query_execution_state(&exec, &QueryExecutionTransition::Start);
-        assert!(next.running);
-        assert_eq!(next.error, None);
-        assert_eq!(next.cancel_error, None);
-        assert_eq!(next.cancel_state, QueryCancelState::Idle);
-        assert_eq!(next.terminal_state, None);
-        assert_eq!(next.execution_id, None);
-        assert_eq!(next.published_artifacts, None);
-    }
-
-    #[test]
-    fn cancel_transitions_only_apply_while_running() {
-        let running = exec_state();
-        let requested =
-            reduce_query_execution_state(&running, &QueryExecutionTransition::CancelRequested);
-        assert_eq!(requested.cancel_state, QueryCancelState::Requested);
-        let failed = reduce_query_execution_state(
-            &running,
-            &QueryExecutionTransition::CancelFailed {
-                error: "nope".to_owned(),
-            },
-        );
-        assert_eq!(failed.cancel_state, QueryCancelState::Failed);
-        assert_eq!(failed.cancel_error.as_deref(), Some("nope"));
-
-        let settled = QueryExecState {
-            running: false,
-            ..running
-        };
-        let ignored =
-            reduce_query_execution_state(&settled, &QueryExecutionTransition::CancelRequested);
-        assert_eq!(ignored, settled);
-        let ignored = reduce_query_execution_state(
-            &settled,
-            &QueryExecutionTransition::CancelFailed {
-                error: "nope".to_owned(),
-            },
-        );
-        assert_eq!(ignored, settled);
-    }
-
-    #[test]
-    fn terminal_transitions_settle_and_clear_the_handle() {
-        let running = exec_state();
-        for (transition, terminal, error) in [
-            (
-                QueryExecutionTransition::Succeeded,
-                QueryTerminalState::Succeeded,
-                None,
-            ),
-            (
-                QueryExecutionTransition::Cancelled,
-                QueryTerminalState::Cancelled,
-                None,
-            ),
-            (
-                QueryExecutionTransition::Failed {
-                    error: "boom".to_owned(),
-                },
-                QueryTerminalState::Failed,
-                Some("boom"),
-            ),
-        ] {
-            let next = reduce_query_execution_state(&running, &transition);
-            assert!(!next.running);
-            assert_eq!(next.terminal_state, Some(terminal));
-            assert_eq!(next.error.as_deref(), error);
-            assert_eq!(next.execution_id, None);
-            assert_eq!(next.cancel_state, QueryCancelState::Idle);
-        }
-    }
-
-    #[test]
-    fn outcome_unknown_keeps_the_existing_error_and_cancel_error() {
-        let mut exec = exec_state();
-        exec.error = Some("original".to_owned());
-        exec.cancel_error = Some("cancel note".to_owned());
-        let next = reduce_query_execution_state(
-            &exec,
-            &QueryExecutionTransition::OutcomeUnknown { error: None },
-        );
-        assert_eq!(next.error.as_deref(), Some("original"));
-        assert_eq!(
-            next.cancel_error.as_deref(),
-            Some("cancel note"),
-            "cancelError is untouched here"
-        );
-        assert_eq!(next.terminal_state, Some(QueryTerminalState::Unknown));
-        let next = reduce_query_execution_state(
-            &exec,
-            &QueryExecutionTransition::OutcomeUnknown {
-                error: Some("new".to_owned()),
-            },
-        );
-        assert_eq!(next.error.as_deref(), Some("new"));
-    }
-
-    #[test]
     fn cancel_capability_requires_both_flags() {
         assert_eq!(get_cancel_capability(None), CancelCapability::Unknown);
         let mut caps = capabilities();
@@ -473,30 +263,6 @@ mod tests {
             get_cancel_capability(Some(&caps)),
             CancelCapability::Supported
         );
-    }
-
-    #[test]
-    fn cancellation_errors_recognize_the_documented_spellings() {
-        assert!(!is_cancellation_error(None));
-        assert!(!is_cancellation_error(Some("")));
-        for message in [
-            "CANCELLED",
-            "cancel",
-            "User requested stop",
-            "user-request",
-            "userrequest",
-            "aborted",
-            "abort",
-            "interrupted",
-            "interrupt",
-        ] {
-            assert!(is_cancellation_error(Some(message)), "{message}");
-        }
-        assert!(
-            !is_cancellation_error(Some("user   request")),
-            "only one separator char is allowed"
-        );
-        assert!(!is_cancellation_error(Some("syntax error")));
     }
 
     #[test]

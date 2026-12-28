@@ -64,3 +64,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     .mount(dark, layer);
 }
+
+#[cfg(test)]
+mod tests;

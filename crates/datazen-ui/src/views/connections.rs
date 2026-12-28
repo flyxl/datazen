@@ -401,7 +401,7 @@ pub fn connection_form_fields(
                         .h(28.0)
                         .px(10.0)
                         .center_y()
-                        .radius(6.0)
+                        .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
                         .hover(theme.hover)
                         .child(

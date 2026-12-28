@@ -12,10 +12,6 @@ pub(crate) enum SelectionAdvance {
     Added(usize),
 }
 
-pub(super) fn secondary_caret_key(at: usize) -> String {
-    format!("sql-secondary-caret-{at}")
-}
-
 /// CM EditorSelection.create: stable sort by start, merging overlaps
 /// (but not adjacent nonempty ranges), with the later range's direction.
 pub(super) fn normalized(mut ranges: Vec<(Sel, bool)>) -> Option<Selection> {

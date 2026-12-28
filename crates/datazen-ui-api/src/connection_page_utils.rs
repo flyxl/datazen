@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-pub const PENDING_CONNECTION_KEY: &str = "datazen:pending-connection";
 pub const DEFAULT_DATABASE_TYPE: &str = "postgresql";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

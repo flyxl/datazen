@@ -34,12 +34,17 @@ fn view_tunnel(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     let d = SaveTunnelDialog::<Probe>::new(&s.tunnel)
         .on_vm(|st: &mut Probe| &mut st.tunnel)
-        .on_action(|st: &mut Probe, a| st.tunnel_actions.push(format!("{a:?}")))
+        .on_action(|st: &mut Probe, a, _tx| st.tunnel_actions.push(format!("{a:?}")))
         .build(s.dark, &mut layer);
     root(col().w_full().h_full().child(d), layer)
 }
 
-fn runtime(view: fn(&Probe, &mut Cx<Probe>) -> El, p: Probe, dark: bool, size: (f32, f32)) -> Runtime<Probe> {
+fn runtime(
+    view: fn(&Probe, &mut Cx<Probe>) -> El,
+    p: Probe,
+    dark: bool,
+    size: (f32, f32),
+) -> Runtime<Probe> {
     let mut rt = Runtime::new(
         p,
         view,
@@ -64,7 +69,9 @@ fn probe() -> Probe {
 }
 
 fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -75,7 +82,10 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
-    rt.elements().iter().filter_map(|e| e.text.clone()).collect()
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect()
 }
 
 fn refresh(rt: &mut Runtime<Probe>) {
@@ -114,13 +124,19 @@ fn escape_closes_both_dialogs() {
     p.object.open(&ObjectFilterPrefs::default());
     let mut rt = runtime(view_object, p, true, (960.0, 640.0));
     escape(&mut rt);
-    assert_eq!(rt.state.object_actions.last().map(String::as_str), Some("Close"));
+    assert_eq!(
+        rt.state.object_actions.last().map(String::as_str),
+        Some("Close")
+    );
 
     let mut p = probe();
     p.tunnel.open();
     let mut rt = runtime(view_tunnel, p, true, (960.0, 640.0));
     escape(&mut rt);
-    assert_eq!(rt.state.tunnel_actions.last().map(String::as_str), Some("Close"));
+    assert_eq!(
+        rt.state.tunnel_actions.last().map(String::as_str),
+        Some("Close")
+    );
 }
 
 /// Reopening the object filter reseeds from the newly supplied saved prefs.
@@ -174,7 +190,10 @@ fn save_tunnel_name_editable_while_error_shown() {
     let mut rt = runtime(view_tunnel, p, true, (960.0, 640.0));
     type_into(&mut rt, "save-tunnel-name", "Bastion 2");
     assert_eq!(rt.state.tunnel.name.text, "Bastion 2");
-    assert!(has(&rt, "save-tunnel-error"), "banner remains until host clears it");
+    assert!(
+        has(&rt, "save-tunnel-error"),
+        "banner remains until host clears it"
+    );
 }
 
 /// Neither dialog may fabricate IPC; all commands go through the host callback.
@@ -228,5 +247,9 @@ fn check_rects<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
             outside.push(format!("{} {:?}", e.key.unwrap_or(e.path), r));
         }
     }
-    assert!(outside.is_empty(), "{label}: {} node(s) outside: {outside:?}", outside.len());
+    assert!(
+        outside.is_empty(),
+        "{label}: {} node(s) outside: {outside:?}",
+        outside.len()
+    );
 }

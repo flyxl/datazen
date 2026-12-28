@@ -231,14 +231,6 @@ pub const REGISTERED_PREFIXES: [GridErrorCode; 50] = [
     GridErrorCode::ClipboardReadFailed,
 ];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PasteProblem {
-    pub code: GridErrorCode,
-    pub row: Option<i64>,
-    pub column: Option<String>,
-    pub detail: Option<String>,
-}
-
 pub fn classify_grid_error(message: &str) -> GridErrorCode {
     let trimmed = message.trim();
     if trimmed.is_empty() {
@@ -346,13 +338,16 @@ mod tests {
 
     #[test]
     fn paste_problem_carries_structured_fields() {
-        let problem = PasteProblem {
-            code: GridErrorCode::PasteRaggedRow,
+        let problem = crate::PasteProblem {
+            code: crate::PasteProblemCode::RaggedRow,
             row: Some(2),
             column: Some("name".to_owned()),
             detail: None,
         };
-        assert_eq!(problem.code, GridErrorCode::PasteRaggedRow);
+        assert_eq!(
+            problem.code.as_str(),
+            GridErrorCode::PasteRaggedRow.as_str()
+        );
         assert_eq!(problem.row, Some(2));
         assert_eq!(problem.detail, None);
     }

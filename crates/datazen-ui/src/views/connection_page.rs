@@ -122,9 +122,12 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
             Section::Dashboards => {
                 Some(page_body(state, theme, dark, &mut dashboard_body_overlays))
             }
-            Section::Workflows | Section::WorkspacePages | Section::Wapps | Section::Tools => {
-                Some(page_body(state, theme, dark, &mut layer))
-            }
+            Section::Home
+            | Section::SqlLibrary
+            | Section::Workflows
+            | Section::WorkspacePages
+            | Section::Wapps
+            | Section::Tools => Some(page_body(state, theme, dark, &mut layer)),
             _ => None,
         };
         if let Some(page) = embedded {
@@ -345,9 +348,11 @@ fn connection_caption(state: &AppState) -> String {
             .flatten()
             .map(|board| format!("{} - DataZen", board.name))
             .unwrap_or_else(|| t("win.dashboard").to_owned()),
-        Section::WorkspacePages | Section::Wapps | Section::Tools => {
-            state.active.label().to_owned()
-        }
+        Section::Home
+        | Section::SqlLibrary
+        | Section::WorkspacePages
+        | Section::Wapps
+        | Section::Tools => state.active.label().to_owned(),
         Section::Connections | Section::Workspace => {
             let connection_id = if state.active == Section::Workspace && state.session_open() {
                 state.desktop_connection.as_deref().or_else(|| {
@@ -410,7 +415,7 @@ fn connection_titlebar(
                 .h(28.0)
                 .w(BACK_WIDTH)
                 .center()
-                .radius(if dark { 10.0 } else { 9.0 })
+                .radius(crate::ui::BUTTON_RADIUS)
                 .hover(c.surface_raised)
                 .hover_group()
                 .role("button")

@@ -6,7 +6,7 @@ use rune::{El, FileDialogOptions, Tx};
 
 use super::freeze::{header_lease, HeaderLease};
 use crate::{
-    i18n::t,
+    i18n::{t, with_language},
     ui::confirm_dialog::{ConfirmDialog, ConfirmKind},
     AppState,
 };
@@ -75,14 +75,16 @@ pub(super) fn open(
         ring: tx.by_keys() || tx.focus_visible(),
     };
     state.table_binary_load.pending = Some((target.clone(), Phase::Picking));
-    let options = FileDialogOptions {
-        title: t("dataTable.loadBinaryFromFile").into(),
-        ..Default::default()
-    }
-    .filter(
-        t("dataTable.binaryFileFilterName"),
-        NATIVE_BINARY_CELL_EXTENSIONS,
-    );
+    let options = with_language(state.builtin_language(), || {
+        FileDialogOptions {
+            title: t("dataTable.loadBinaryFromFile").into(),
+            ..Default::default()
+        }
+        .filter(
+            t("dataTable.binaryFileFilterName"),
+            NATIVE_BINARY_CELL_EXTENSIONS,
+        )
+    });
     tx.open_file(options, move |state: &mut AppState, answer, tx| {
         if !owns(state, &target)
             || !state
@@ -106,7 +108,9 @@ pub(super) fn open(
                     let name = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| t("common.file").to_owned());
+                        .unwrap_or_else(|| {
+                            with_language(state.builtin_language(), || t("common.file").to_owned())
+                        });
                     tx.focus("table-binary-load-confirm-close", target.ring);
                     Phase::Confirm {
                         name,
@@ -115,7 +119,9 @@ pub(super) fn open(
                 }
                 Err(error) => Phase::Failed(error),
             },
-            Err(_) => Phase::Failed(t("dataTable.binaryPickerUnavailable").into()),
+            Err(_) => Phase::Failed(with_language(state.builtin_language(), || {
+                t("dataTable.binaryPickerUnavailable").into()
+            })),
         };
         if matches!(phase, Phase::Failed(_)) {
             tx.return_focus(GRID, target.ring);

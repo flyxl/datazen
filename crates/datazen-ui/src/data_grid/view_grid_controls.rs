@@ -56,7 +56,7 @@ pub(super) fn ai_setup(state: &AppState, dark: bool) -> Option<El> {
         .help(label)
         .h(28.0)
         .px(6.0)
-        .radius(4.0)
+        .radius(crate::ui::BUTTON_RADIUS)
         .gap(4.0)
         .center_y()
         .shrink()
