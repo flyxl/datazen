@@ -125,7 +125,7 @@
 | `table-structure.ts` | partial | 缺口只剩「可写表上存在 `struct-edit-structure` 入口」这一句没有正向断言。③「编辑表结构应在结构子标签内打开并显示返回 (TS-006b)」：从未点 `struct-edit-structure`，未断言 `stru |
 | `table-indexes.ts` | partial | ①「勾选列后应显示 SQL 预览 (IDX-003)」：只断言 `idx-sql-text` 存在 + 焦点在 `idx-col-toggle-id`，未断言预览文本含 `CREATE` 与索引名。②「新建索引对话框应预填可编辑名称 (ID |
 | `table-fk-navigation.ts` | partial | ① TC-FK-001 single-column jump seeds a visible filter：Rune 只有**复合**键跳转（3 行父表只显示 `expected-parent`），没有单列键旅程，也没读筛选条件（Nativ |
-| `table-quicklook-column-stats.ts` | partial | ①「详情面板中可对 JSON 字段触发 Quick Look（DBR-05）」：Rune 只断言 `detail-field-presentation-id`（显示方式入口），没有打开 quick-look 抽屉比对完整 JSON（`det |
+| `table-quicklook-column-stats.ts` | partial | `e2e/rune/table_quick_look.py` 默认旅程覆盖详情与网格中键/快捷键 JSON Quick Look（完整 JSON、编辑草稿 Escape、焦点回退、无脏写）、Quick Look Save 暂存与提交独立读回（JSON 与长文本）、详情字段搜索/无匹配/清空、以及列头 Column Stats 聚合与 Escape 焦点回退；剩余「设值 → 设为当前时间」表达式子菜单在 native 未挂载（`temporal_edit.py` 覆盖日期/时间选择器暂存路径） |
 | `value-presentation.ts` | partial | ① VP-002/VP-003：没有「真实时间列启用 ISO+UTC 后网格显示 `2024-01-02T03:04:05Z`，关闭后回到原始值」的渲染断言；Rune 只比较 raw 与 inherit 两种模式 cell 文本**不同** |
 | `detail-panel.ts` | partial | ①「详情面板应在窗口右侧而不是表格内部 (DP-001)」：Rune 用 `detail-panel` 与 `data-grid-scroll` 的相邻几何断言，等价覆盖（更强）。②「点击行后展开详情面板应显示该行各字段 (DP-002)」 |
 | `data-types.ts` | needs-fixture | ① PG 段 19 条（`SERIAL`/`SMALLINT`/`INTEGER`/`BIGINT`/`REAL`/`DOUBLE`/`NUMERIC`/`BOOLEAN`/`VARCHAR`/`TEXT`/`DATE`/`TIMESTAM |
