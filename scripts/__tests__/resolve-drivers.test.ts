@@ -145,8 +145,9 @@ describe('buildRootCargoPatchLines', () => {
     expect(text).toContain('[patch."https://github.com/flyxl/datazen-driver-kiwi.git"]');
     expect(text).toContain('datazen-plugin-kiwi = { path = "crates/drivers/kiwi" }');
     expect(text).toContain('[patch."https://github.com/flyxl/datazen-driver-superset.git"]');
-    expect(text).toContain('[patch.crates-io]');
+    expect(text).not.toContain('[patch.crates-io]');
     expect(text).toContain('datazen-driver-api = { path = "crates/datazen-driver-api" }');
+    expect(lines[0]).toBe('datazen-driver-api = { path = "crates/datazen-driver-api" }');
   });
 
   it('emits no patches when only path drivers are selected', async () => {

@@ -78,6 +78,9 @@ async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_yaml = { workspace = true }
+open = "5"
+reqwest = { workspace = true }
+rusqlite = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 sha2 = { workspace = true }
@@ -97,14 +100,11 @@ futures-executor = "0.3"
 datazen-regex-worker = { path = "../datazen-regex-worker", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-open = "5"
 tracing-appender = "0.2"
 wry = { version = "=0.55.1", default-features = false, features = ["os-webview", "protocol"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
-rusqlite = { workspace = true }
-reqwest = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 zbus = { version = "=6.2.1", default-features = false, features = ["tokio", "proxy"], optional = true }

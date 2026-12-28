@@ -1215,7 +1215,7 @@ function syncDriverCapabilities(drivers, registry) {
  * the Host workspace, patch crates.io to the local path so inventory registration
  * reaches the same API crate as the Host (avoids "Driver not found for type: …").
  */
-/** Build root Cargo.toml [patch] lines for git drivers (+ crates.io driver-api unify). */
+/** Build root Cargo.toml patch entries for git drivers (+ crates.io driver-api unify). */
 export function buildRootCargoPatchLines(drivers, registry) {
   const patchLines = [];
   let hasGitDriver = false;
@@ -1229,9 +1229,9 @@ export function buildRootCargoPatchLines(drivers, registry) {
     patchLines.push(`${crateName} = { path = "crates/drivers/${name}" }`);
   }
   if (hasGitDriver) {
-    patchLines.push('');
-    patchLines.push('[patch.crates-io]');
-    patchLines.push('datazen-driver-api = { path = "crates/datazen-driver-api" }');
+    // The managed block lives inside the existing [patch.crates-io] table.
+    // Put this key first, before per-git-source tables switch TOML context.
+    patchLines.unshift('datazen-driver-api = { path = "crates/datazen-driver-api" }');
   }
   return patchLines;
 }
