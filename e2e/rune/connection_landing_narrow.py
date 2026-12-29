@@ -40,9 +40,10 @@ class ConnectionLandingNarrowJourney:
         self.expect_rendered(tree, key="connections-home-title")
         self.expect_rendered(tree, key="connection-e2e-offline-pg")
         status = "conn-status-e2e-offline-pg"
-        self.expect_rendered(tree, key=status)
-        self.assertTrue(any(
-            visible(tree, text=offline, within=status)
+        self.expect_rendered(tree, key="conn-open-e2e-offline-pg")
+        self.assertFalse(visible(tree, key=status))
+        self.assertFalse(any(
+            visible(tree, text=offline, within="connection-e2e-offline-pg")
             for offline in ("离线", "Offline")
         ))
         self.assertFalse(visible(tree, key="connection-open-pending"))

@@ -4,7 +4,7 @@ mod files;
 mod library;
 pub(crate) use activity::rename_dialog;
 pub(crate) use files::poll;
-pub(crate) use library::library;
+pub(super) use library::{navigator_actions, search_panel};
 
 use crate::{
     i18n::t,
@@ -14,7 +14,7 @@ use crate::{
     ui::{dialog::focused_enter, field::TextField, kit::kit, theme::colors},
 };
 use datazen_ui_api::{TabKind, WorkspaceApi};
-use rune::{col, icon, row, text, tok::Theme, El, ScrollSpec, TextEdit, TextStyle, Tx};
+use rune::{col, icon, row, text, El, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant};
 use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
@@ -35,6 +35,7 @@ pub(crate) struct Hub {
     recent_files: Vec<PathBuf>,
     pub(crate) rename: Option<u32>,
     name: TextEdit,
+    searching: bool,
     search: TextEdit,
     source: library::Source,
     home_list: HomeList,
@@ -48,6 +49,7 @@ enum HomeList {
     #[default]
     Recent,
     Open,
+    Drafts,
     Closed,
 }
 
@@ -102,12 +104,6 @@ fn chip(
         )
         .on_press_tx(action.clone());
     focused_enter(control, key.to_owned(), action)
-}
-
-fn heading(label: &str, dark: bool) -> El {
-    text(label.to_owned())
-        .font(TextStyle::new(22., 650.).lh(30.))
-        .color(colors(dark).fg)
 }
 
 fn hint(label: &str, dark: bool) -> El {
@@ -166,7 +162,9 @@ fn item(
             text(detail.to_owned())
                 .font(TextStyle::new(12., 400.))
                 .color(if dirty { c.warning } else { c.fg_muted })
-                .max_w(240.)
+                .max_w(90.)
+                .min_w(0.)
+                .shrink()
                 .truncate(),
         )
         .child(icon(&ICON_CHEVRON_RIGHT, 14.).color(c.fg_muted))
@@ -224,16 +222,22 @@ fn shell(key: &str, body: El) -> El {
         .child(
             col()
                 .w_full()
-                .max_w(1060.)
+                .min_w(0.)
                 .self_center()
-                .padding(28.)
+                .padding(8.)
                 .gap(22.)
                 .child(body),
         )
 }
 
-fn home_activity(state: &AppState, dark: bool) -> El {
-    let mut tabs = row().center_y().gap(4.).w_full().child(
+pub(super) fn home_activity(state: &AppState, dark: bool) -> Option<El> {
+    if state.sql_search_open() {
+        return None;
+    }
+    if state.tabs.tabs().is_empty() && !state.hub.closed.iter().any(|e| state.can_reopen(e)) {
+        return None;
+    }
+    let mut tabs = row().center_y().gap(4.).w_full().flex_wrap().child(
         text(t("hub.continue"))
             .font(TextStyle::new(15., 600.))
             .color(colors(dark).fg)
@@ -242,6 +246,7 @@ fn home_activity(state: &AppState, dark: bool) -> El {
     for (key, label, kind) in [
         ("recent", "hub.recent", HomeList::Recent),
         ("open", "hub.open", HomeList::Open),
+        ("drafts", "hub.drafts", HomeList::Drafts),
         ("closed", "hub.closed", HomeList::Closed),
     ] {
         tabs = tabs.child(chip(
@@ -275,6 +280,11 @@ fn home_activity(state: &AppState, dark: bool) -> El {
         }
     } else {
         let entries = match state.hub.home_list {
+            HomeList::Drafts => state
+                .visited_tabs()
+                .into_iter()
+                .filter(|tab| tab.kind == TabKind::Query && state.unsaved_query(tab.id))
+                .collect(),
             HomeList::Open => state.tabs.tabs().iter().collect(),
             _ => state.visited_tabs().into_iter().take(6).collect::<Vec<_>>(),
         };
@@ -285,7 +295,9 @@ fn home_activity(state: &AppState, dark: bool) -> El {
     }
     if count == 0 {
         rows = rows.padding(16.).child(hint(
-            t(if state.hub.home_list == HomeList::Closed {
+            t(if state.hub.home_list == HomeList::Drafts {
+                "hub.noDrafts"
+            } else if state.hub.home_list == HomeList::Closed {
                 "hub.noClosed"
             } else {
                 "hub.noOpen"
@@ -293,60 +305,5 @@ fn home_activity(state: &AppState, dark: bool) -> El {
             dark,
         ));
     }
-    col().gap(10.).w_full().child(tabs).child(rows)
-}
-
-pub(crate) fn home(state: &AppState, theme: Theme, dark: bool) -> El {
-    use super::connections_home;
-    let connections = state.visible_connections();
-    if connections.is_empty() && state.tabs.tabs().is_empty() {
-        return super::connection_open_view::compose_home(
-            state,
-            dark,
-            connections_home::empty_page(state, theme, dark),
-        );
-    }
-    let mut header = row()
-        .center_y()
-        .w_full()
-        .gap(10.)
-        .child(heading(t("hub.home"), dark).grow(1.));
-    if state.desktop.supports_global_query_history() {
-        header = header.child(button(
-            "hub-history",
-            t("query.historyTitle"),
-            false,
-            dark,
-            |s, _| s.open_global_query_history(),
-        ));
-    }
-    header = header.child(button(
-        "hub-library",
-        t("hub.library"),
-        false,
-        dark,
-        |s, _| s.select(Section::SqlLibrary),
-    ));
-    if state.can_start_sql() {
-        header = header.child(button(
-            "hub-new-query",
-            t("common.newQuery"),
-            true,
-            dark,
-            |s, _| {
-                s.start_sql();
-            },
-        ));
-    }
-    let mut body = col().gap(22.).w_full().min_w(0.).child(header);
-    for notice in connections_home::banners(state, theme, dark) {
-        body = body.child(notice);
-    }
-    if !state.tabs.tabs().is_empty() || state.hub.closed.iter().any(|e| state.can_reopen(e)) {
-        body = body.child(home_activity(state, dark));
-    }
-    if !connections.is_empty() {
-        body = body.child(connections_home::cards::build(state, connections, dark));
-    }
-    super::connection_open_view::compose_home(state, dark, shell("hub-home", body))
+    Some(col().gap(10.).w_full().child(tabs).child(rows))
 }

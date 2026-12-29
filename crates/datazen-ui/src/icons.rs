@@ -781,16 +781,8 @@ pub fn settings_section_icon(section: &str) -> Option<&'static rune::Icon> {
     }
 }
 
-pub static ICON_HOME: rune::Icon = rune::Icon {
-    name: "home",
-    view: 24.0,
-    body: r#"<path stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M3 10 12 3 21 10V20H15V14H9V20H3Z"/>"#,
-};
-
 pub fn section_icon(section: Section) -> &'static rune::Icon {
     match section {
-        Section::Home => &ICON_HOME,
-        Section::SqlLibrary => &ICON_BOOK_OPEN,
         Section::Connections | Section::Workspace => &ICON_CONNECTIONS,
         Section::WorkspacePages => &ICON_WORKSPACE,
         Section::Settings => &ICON_SETTINGS,

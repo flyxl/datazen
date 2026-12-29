@@ -48,10 +48,7 @@ pub(super) fn connecting(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
-    if !matches!(
-        state.active,
-        crate::types::Section::Connections | crate::types::Section::Home
-    ) {
+    if !matches!(state.active, crate::types::Section::Connections) {
         return body;
     }
 
@@ -81,10 +78,7 @@ pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
 }
 
 pub(super) fn shows_connecting_open(state: &AppState) -> bool {
-    matches!(
-        state.active,
-        crate::types::Section::Connections | crate::types::Section::Home
-    ) && state.connect_loading.is_some()
+    matches!(state.active, crate::types::Section::Connections) && state.connect_loading.is_some()
 }
 
 fn failed_panel(state: &AppState, dark: bool) -> Option<El> {

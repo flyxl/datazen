@@ -59,9 +59,9 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .key(key.clone())
         .w_full()
         .h(RAIL_ITEM_HEIGHT)
-        .px(if expanded { 9.0 } else { 0.0 })
+        .px(if expanded { 12.0 } else { 0.0 })
         .center_y()
-        .gap(if expanded { 8.0 } else { 0.0 })
+        .gap(if expanded { 10.0 } else { 0.0 })
         .radius(0.0)
         .role("tab")
         .focus_selected(selected)
@@ -72,7 +72,7 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         });
     let item = if expanded { item.help(label) } else { item };
     let mut item = rail_control(item, move |state| {
-        if section == Section::Connections {
+        if section == Section::Connections && state.active != Section::Workspace {
             state.select_databases();
         } else {
             state.select(section);
@@ -116,7 +116,7 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     let colors = crate::ui::theme::colors(dark);
     let expanded = state.sidebar_expanded();
     let width = state.sidebar_rail_width() as f32;
-    // Work surfaces above, installation and preferences below.
+    // Match the primary group in React WorkspaceModeSidebar.
     let mut items = col().w_full();
     let mut entry = |section| {
         crate::shell_feedback::rail_hint(
@@ -129,12 +129,11 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
         )
     };
     for section in [
-        Section::Home,
         Section::Connections,
-        Section::SqlLibrary,
         Section::Workflows,
         Section::Dashboards,
         Section::WorkspacePages,
+        Section::Wapps,
     ] {
         items = items.child(entry(section));
     }
@@ -189,14 +188,12 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     } else {
         toggle.justify_center().child(glyph)
     };
-    let extensions = entry(Section::Wapps);
     let settings = entry(Section::Settings);
     let toggle =
         crate::shell_feedback::rail_hint(state, "rail-toggle", toggle_label, toggle, dark, hints);
     let bottom = col()
         .key("rail-bottom")
         .w_full()
-        .child(extensions)
         .child(settings)
         .child(toggle);
     col()

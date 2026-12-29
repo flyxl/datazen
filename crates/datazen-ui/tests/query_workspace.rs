@@ -417,35 +417,51 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
         assert!(action.focusable);
         tap_query(&mut rt, toggle);
         assert!(rt.find(panel).is_some());
-        assert!(rt.find("splitter:query-sidebar-width").is_some());
+        let history = panel == "query-history-panel";
+        let handle = if history {
+            "splitter:query-history-height"
+        } else {
+            "splitter:query-sidebar-width"
+        };
+        assert!(rt.find(handle).is_some());
         let pane = query_rect(&rt, "query-sidebar-pane");
         let opened = query_rect(&rt, "query-toolbar");
-        let separator = query_rect(&rt, "splitter:query-sidebar-width");
+        let separator = query_rect(&rt, handle);
         let expected_width = if panel == "query-snippets-panel" {
             QUERY_SIDEBAR_WIDTH_DEFAULT
         } else {
             256
         };
-        assert_eq!(pane[2], expected_width as f32);
-        assert_eq!(separator[2], 1.0);
-        assert_eq!([separator[1], separator[3]], [parent[1], parent[3]]);
-        assert_eq!([pane[1], pane[3]], [parent[1], parent[3]]);
-        assert_eq!(opened[2] + separator[2] + pane[2], full[2]);
-        if panel == "query-snippets-panel" {
-            assert_eq!(
-                pane[0], full[0],
-                "working Snippets panel still belongs on the left"
-            );
-            assert_eq!(pane[0] + pane[2], separator[0]);
-            assert_eq!(separator[0] + separator[2], opened[0]);
+        if history {
+            assert_eq!([pane[0], pane[2]], [parent[0], parent[2]]);
+            assert_eq!(pane[1] + pane[3], parent[1] + parent[3]);
+            assert_eq!(separator[1] + separator[3], pane[1]);
+            assert_eq!(separator[3], 1.);
+            assert_eq!(opened[2], full[2]);
         } else {
-            assert_eq!(
-                opened[0], full[0],
-                "drawer doesn't indent the actual Query canvas"
-            );
-            assert_eq!(opened[0] + opened[2], separator[0]);
-            assert_eq!(separator[0] + separator[2], pane[0]);
-            assert_eq!(pane[0] + pane[2], full[0] + full[2]);
+            assert_eq!(pane[2], expected_width as f32);
+            assert_eq!(separator[2], 1.0);
+            assert_eq!([separator[1], separator[3]], [parent[1], parent[3]]);
+            assert_eq!([pane[1], pane[3]], [parent[1], parent[3]]);
+            assert_eq!(opened[2] + separator[2] + pane[2], full[2]);
+            if panel == "query-snippets-panel" {
+                assert_eq!(
+                    pane[0], full[0],
+                    "working Snippets panel still belongs on the left"
+                );
+                assert_eq!(pane[0] + pane[2], separator[0]);
+                assert_eq!(separator[0] + separator[2], opened[0]);
+            } else {
+                assert_eq!(
+                    opened[0], full[0],
+                    "drawer doesn't indent the actual Query canvas"
+                );
+                assert_eq!(opened[0] + opened[2], separator[0]);
+                assert_eq!(separator[0] + separator[2], pane[0]);
+                assert_eq!(pane[0] + pane[2], full[0] + full[2]);
+            }
+        }
+        if panel != "query-snippets-panel" {
             assert!(rt.find("query-sidebar-tabs").is_none());
             let title = if panel == "query-history-panel" {
                 datazen_ui::i18n::t("query.historyTitle")
@@ -496,7 +512,7 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
 
     const HANDLE: &str = "splitter:query-sidebar-width";
     const PANE: &str = "query-sidebar-pane";
-    const HISTORY: &str = "query-library-history-toggle";
+    const FAVORITES: &str = "query-library-favorites-toggle";
 
     let mut rt = runtime();
     rt.set_full_keyboard_access(true);
@@ -543,7 +559,7 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
             .any(|e| !e.exiting && e.key.as_deref() == Some(key) && e.focused)
     };
 
-    tap_query(&mut rt, HISTORY);
+    tap_query(&mut rt, FAVORITES);
     assert_drawer(&rt, 288.0);
     let (x, y) = point(&rt);
     rt.pointer_down(x, y);
@@ -594,7 +610,7 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
 
     tap_query(&mut rt, "query-library-close");
     assert!(
-        focused(&rt, HISTORY),
+        focused(&rt, FAVORITES),
         "closing the drawer returns focus to its real opener"
     );
     assert!(rt.find(PANE).is_none());
@@ -615,7 +631,7 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
         .set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 240)
         .unwrap();
     settle(&mut rt);
-    for opener in [HISTORY, "query-library-favorites-toggle"] {
+    for opener in [FAVORITES] {
         tap_query(&mut rt, opener);
         // Reopening can start a width transition on the input frame.
         // Advance it, then settle before checking the exact drawn geometry.

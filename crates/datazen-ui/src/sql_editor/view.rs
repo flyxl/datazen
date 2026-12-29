@@ -15,6 +15,40 @@ pub(crate) fn query_font_family(family: datazen_ui_api::EditorFontFamily) -> run
     }
 }
 
+// Expand an unambiguous saved name only in an otherwise empty document.
+// Store values are literal SQL, including dollar signs and braces.
+fn expand_saved_snippet(state: &mut crate::AppState) -> bool {
+    let draft = &state.sql;
+    let range = draft.selection().main();
+    if draft.selection().len() != 1 || range.anchor != range.head || draft.composition().is_some() {
+        return false;
+    }
+    let name = draft.doc().trim_start_matches([' ', '\t']);
+    if name.is_empty()
+        || range.head != draft.doc().len()
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    {
+        return false;
+    }
+    let mut entries = state
+        .native_editor_snippets()
+        .into_iter()
+        .filter(|s| s.name == name);
+    let Some(entry) = entries.next() else {
+        return false;
+    };
+    if entry.sql.is_empty() || entries.next().is_some() {
+        return false;
+    }
+    state
+        .sql
+        .set_main_selection(range.head - name.len(), range.head);
+    state.insert_snippet_sql(&entry.sql);
+    true
+}
+
 pub(super) fn focused_query_canvas_key(
     state: &mut crate::AppState,
     ev: &KeyEvent,
@@ -41,6 +75,7 @@ pub(super) fn focused_query_canvas_key(
         && (super::builtin_snippets::step(&mut state.sql, ev.mods.shift)
             || (!ev.mods.shift
                 && (super::builtin_snippets::expand_select_all(&mut state.sql)
+                    || expand_saved_snippet(state)
                     || state.sql.try_accept_completion())))
     {
         tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");

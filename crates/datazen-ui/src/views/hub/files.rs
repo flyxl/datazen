@@ -12,8 +12,7 @@ pub(super) struct Reading {
 }
 
 pub(super) fn choose(state: &mut AppState, tx: &mut Tx) {
-    if state.active != Section::SqlLibrary || !state.can_start_sql() || state.hub.reading.is_some()
-    {
+    if !state.sql_search_open() || !state.can_start_sql() || state.hub.reading.is_some() {
         return;
     }
     let lease = Rc::new(());
@@ -27,7 +26,7 @@ pub(super) fn choose(state: &mut AppState, tx: &mut Tx) {
     .filter("SQL", &["sql"]);
     tx.open_file(options, move |s: &mut AppState, result, tx| {
         if !s.hub.picker.as_ref().is_some_and(|p| Rc::ptr_eq(p, &lease))
-            || s.active != Section::SqlLibrary
+            || !s.sql_search_open()
             || s.query_editor_current_connection() != owner
             || s.navigator_value_search_session_generation != generation
         {
@@ -56,7 +55,7 @@ impl Hub {
 }
 
 fn start_read(s: &mut AppState, path: PathBuf, tx: &mut Tx) {
-    if s.active != Section::SqlLibrary || s.hub.reading.is_some() || !s.can_start_sql() {
+    if !s.sql_search_open() || s.hub.reading.is_some() || !s.can_start_sql() {
         return;
     }
     if !path
@@ -154,7 +153,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let Some(read) = state.hub.reading.take() else {
         return false;
     };
-    if state.active != Section::SqlLibrary
+    if !state.sql_search_open()
         || state.query_editor_current_connection() != read.owner
         || state.navigator_value_search_session_generation != read.generation
     {

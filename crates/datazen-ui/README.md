@@ -10,7 +10,7 @@ The same Rust view tree is used by:
 - the in-memory demo binary `datazen-rune`;
 - the WebAssembly entrypoint selected by the Web host with the query parameter ui=rune.
 
-Home resumes recent and open tabs, reopens closed tables in the current session, and prioritizes pinned and recently used connections. Databases owns the connection tree, table browser, schema views and SQL editor. The SQL library brings together open queries, drafts, SQL files, favorites, snippets and a link to query history on supported hosts. Workflows, Dashboards and Extension apps are separate destinations. Manage extensions and Settings are at the bottom of the navigation rail.
+Databases opens by default, resumes recent and open tabs, reopens closed tables in the current session, and prioritizes pinned and recently used connections. Databases owns the connection tree, table browser, schema views and SQL editor. The database navigator offers SQL search, favorites and files alongside the editor. Resume work filters open drafts, and the editor provides snippets and query history. The primary rail follows React’s WorkspaceModeSidebar (Databases, Workflows, Dashboards, Workspace, Extensions), with Settings and the sidebar toggle at the bottom.
 
 Save opens a new SQL file destination and never overwrites an existing file. Adding a favorite is a separate action. Recent file references stay in memory for the session. Reopening reads the file from disk without executing its contents.
 

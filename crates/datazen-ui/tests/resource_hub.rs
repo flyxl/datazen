@@ -1,3 +1,4 @@
+mod common;
 use datazen_ui::{app_key, app_poll, test_support::*};
 use datazen_ui_api::WorkspaceApi;
 use rune::{Key, KeyEvent, Mods, TextEdit};
@@ -47,13 +48,16 @@ fn home_and_library_resume_the_exact_live_tab_in_visit_order() {
     for id in [a, b, table] {
         assert!(rt.find(&format!("tab-dirty-{id}")).is_some());
     }
-    click(&mut rt, "rail-home");
-    assert!(rt.find("hub-home").is_some());
-    assert!(rt.find("datazen-navigator").is_none());
+    click(&mut rt, "rail-connections");
+    assert!(rt.find("rail-home").is_none());
+    assert!(rt.find("rail-sql-library").is_none());
+    assert!(rt.find("datazen-navigator").is_some());
     assert_eq!(
         tab_order(&rt),
         [a, b, table].map(|id| format!("hub-tab-{id}"))
     );
+    click(&mut rt, "home-drafts");
+    assert_eq!(tab_order(&rt), [a, b].map(|id| format!("hub-tab-{id}")));
     click(&mut rt, "home-open");
     assert_eq!(
         tab_order(&rt),
@@ -61,7 +65,8 @@ fn home_and_library_resume_the_exact_live_tab_in_visit_order() {
     );
     click(&mut rt, &format!("hub-tab-{table}"));
     assert_eq!(rt.state.grid.cell(0, 1), "draft value");
-    click(&mut rt, "rail-sql-library");
+    click(&mut rt, "sql-search");
+    assert!(rt.find("sql-editor-scroll").is_none());
     click(&mut rt, "library-drafts");
     assert_eq!(tab_order(&rt), [a, b].map(|id| format!("hub-tab-{id}")));
     click(&mut rt, "hub-search");
@@ -74,7 +79,7 @@ fn home_and_library_resume_the_exact_live_tab_in_visit_order() {
     click(&mut rt, &format!("hub-tab-{b}"));
     assert_eq!(rt.state.sql.doc(), "UPDATE notes SET n=1");
     assert_eq!(rt.state.grid.dirty_cells(), 0);
-    click(&mut rt, "rail-home");
+    click(&mut rt, "rail-connections");
     click(&mut rt, "home-recent");
     assert_eq!(
         tab_order(&rt),
@@ -91,7 +96,7 @@ fn closed_tables_reopen_and_discarded_queries_stay_discarded() {
     click(&mut rt, &format!("tab-close-{table}"));
     click(&mut rt, &format!("tab-close-{sql}"));
     click(&mut rt, "unsaved-query-discard");
-    click(&mut rt, "rail-home");
+    click(&mut rt, "rail-connections");
     click(&mut rt, "home-closed");
     assert!(rt.find(&format!("hub-reopen-{sql}")).is_none());
     click(&mut rt, &format!("hub-reopen-{table}"));
@@ -128,13 +133,12 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), rt.state.sql.doc());
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert!(rt.find(&format!("tab-dirty-{tab}")).is_none());
-    click(&mut rt, "rail-sql-library");
-    click(&mut rt, "library-files");
+    click(&mut rt, "sql-files");
     assert_eq!(tab_order(&rt), [format!("hub-tab-{tab}")]);
     click(&mut rt, &format!("hub-tab-{tab}"));
     click(&mut rt, &format!("tab-close-{tab}"));
     assert!(rt.state.tabs.tabs().is_empty());
-    click(&mut rt, "rail-sql-library");
+    click(&mut rt, "sql-search");
     click(&mut rt, "hub-open-file");
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
     settle(&mut rt);
@@ -143,7 +147,7 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     assert!(rt.state.close_tab(rt.state.tabs.selected().unwrap().id));
     // Reopening a closed file must read the new disk contents.
     std::fs::write(&path, "SELECT 99;").unwrap();
-    click(&mut rt, "rail-sql-library");
+    click(&mut rt, "sql-files");
     click(&mut rt, "hub-file-0");
     wait_for_file(&mut rt);
     assert_eq!(rt.state.sql.doc(), "SELECT 99;");
@@ -156,7 +160,7 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
 fn library_manages_snippets_and_extensions_have_distinct_destinations() {
     let mut rt = connected();
     rt.state.open_query_tab("Query").unwrap();
-    click(&mut rt, "rail-sql-library");
+    click(&mut rt, "sql-search");
     click(&mut rt, "library-snippets");
     click(&mut rt, "snippet-add");
     assert!(rt
@@ -214,7 +218,7 @@ fn rename_is_shared_across_tabs_home_and_library_without_editing_sql() {
         mods: Mods::default(),
     });
     click(&mut rt, "hub-rename-confirm");
-    for key in ["rail-connections", "rail-home", "rail-sql-library"] {
+    for key in ["rail-connections", "rail-connections", "sql-search"] {
         click(&mut rt, key);
         assert!(
             rt.elements()
@@ -229,7 +233,7 @@ fn rename_is_shared_across_tabs_home_and_library_without_editing_sql() {
 }
 
 #[test]
-fn home_is_independent_of_database_search_and_resumes_an_open_connection() {
+fn database_landing_filters_connections_and_resumes_an_open_connection() {
     let mut rt = connected();
     rt.state.record_recent_connection("local");
     rt.state.connection_search = TextEdit::new("no connection matches");
@@ -238,15 +242,17 @@ fn home_is_independent_of_database_search_and_resumes_an_open_connection() {
     rt.state.grid.begin_edit();
     rt.state.grid.editor = TextEdit::new("keep pending");
     rt.state.commit_grid_edit();
-    click(&mut rt, "rail-home");
-    assert!(rt.find("home-connections-filter").is_none());
+    click(&mut rt, "rail-connections");
+    assert!(rt.find("home-connections-filter").is_some());
+    assert!(rt.find("connection-local").is_none());
+    click(&mut rt, "home-connections-filter-clear");
     assert!(rt.find("connection-local").is_some());
     click(&mut rt, "conn-open-local");
     assert_eq!(rt.state.active, Section::Workspace);
     assert_eq!(rt.state.tabs.selected().unwrap().id, id);
     assert_eq!(rt.state.grid.cell(0, 1), "keep pending");
     assert_eq!(rt.state.grid.dirty_cells(), 1);
-    click(&mut rt, "rail-sql-library");
+    click(&mut rt, "sql-search");
     assert!(rt.find("hub-current-target").is_some());
     click(&mut rt, "hub-new-query");
     assert!(rt.find("sql-editor-scroll").is_some());
@@ -275,7 +281,7 @@ fn same_named_queries_show_their_own_database_in_tabs_and_search() {
             && e.key.as_deref() == Some(&key)
             && e.text.as_deref().is_some_and(|s| s.ends_with(db))));
     }
-    click(&mut rt, "rail-sql-library");
+    click(&mut rt, "sql-search");
     click(&mut rt, "hub-search");
     rt.paste("reporting");
     settle(&mut rt);
@@ -350,4 +356,66 @@ fn empty_extension_apps_has_one_action_that_reaches_management() {
     );
     click(&mut rt, "workspace-open-extensions");
     assert!(rt.find("extension-management-page").is_some());
+}
+
+#[test]
+fn navigator_inserts_favorites_and_snippets_without_replacing_the_draft() {
+    let mut rt = connected();
+    let id = rt.state.open_query_tab("Draft").unwrap();
+    rt.state.desktop = Box::new(common::FavoritesHostAdapter { favorites: vec![] });
+    rt.state.sql.insert("42");
+    rt.state.favorite_title = TextEdit::new("answer");
+    rt.state.save_favorite_form();
+    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT ");
+    rt.state.sql.set_main_caret(7);
+    click(&mut rt, "sql-favorites");
+    assert!(rt.find("sql-editor-scroll").is_some());
+    click(&mut rt, "hub-favorite-0");
+    assert_eq!(rt.state.sql.doc(), "SELECT 42");
+    rt.state
+        .workspace
+        .save_snippet("suffix", " AS result;")
+        .unwrap();
+    click(&mut rt, "sql-search");
+    click(&mut rt, "library-snippets");
+    click(&mut rt, "snippet-insert-0");
+    assert_eq!(rt.state.sql.doc(), "SELECT 42 AS result;");
+    assert_eq!(rt.state.tabs.selected().unwrap().id, id);
+    assert_eq!(rt.state.tabs.tabs().len(), 1);
+    assert!(rt.state.query_result_tabs.is_empty());
+}
+
+#[test]
+fn search_shortcut_keeps_editor_and_escape_restores_tree() {
+    let mut rt = connected();
+    rt.state.open_query_tab("Draft").unwrap();
+    rt.state.sql.insert("SELECT 123");
+    settle(&mut rt);
+    rt.key(KeyEvent {
+        key: Key::Command('f'),
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(&mut rt);
+    assert!(rt.find("hub-search").is_some());
+    assert!(rt.find("sql-editor-scroll").is_some());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.focused && e.path.contains("hub-search")),
+        "shortcut must focus search"
+    );
+    rt.paste("123");
+    settle(&mut rt);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert!(rt.find("hub-search").is_none());
+    assert!(rt.find("object-tree").is_some());
+    assert_eq!(rt.state.sql.doc(), "SELECT 123");
 }

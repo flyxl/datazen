@@ -430,7 +430,7 @@ fn connections_home_shows_hero_cards_and_recent_queries_section() {
             "connections-home-title",
             "connWin.home.selectConnectionTitle",
         ),
-        ("connections-section-title", "connWin.home.yourConnections"),
+        ("connections-section-title", "hub.frequent"),
         ("connections-recent-title", "connWin.home.recentQueries"),
     ] {
         let title = elements
@@ -582,48 +582,39 @@ fn connections_home_filters_and_pages_the_card_list() {
 }
 
 #[test]
-fn connection_cards_show_the_status_pill_and_the_connected_open_button() {
-    // A1: rows render the status pill; an open session flips the row to
-    // the Connected pill with the Open button.
+fn connection_cards_open_directly_without_idle_status_or_nested_buttons() {
     let mut rt = runtime();
-    rt.frame(0.0);
-    assert!(
-        rt.find("conn-status-local").is_some(),
-        "the status pill is on the row"
-    );
-    let texts: Vec<String> = rt
-        .elements()
-        .iter()
-        .filter_map(|e| e.text.clone())
-        .collect();
-    assert!(
-        texts
+    for connected in [false, true] {
+        if connected {
+            rt.state.desktop_connection = Some("local".into());
+        }
+        rt.invalidate();
+        rt.frame(0.);
+        rt.settle_all();
+        assert!(rt.find("conn-status-local").is_none());
+        assert!(rt.find("conn-open-local").is_some());
+        let elements = rt.elements();
+        let card = elements
             .iter()
-            .any(|t| t == datazen_ui::i18n::t("connWin.home.status.offline")),
-        "an unopened row reads offline: {texts:?}"
-    );
-
-    // The live host's open session marks the row connected.
-    rt.state.desktop_connection = Some("local".into());
-    rt.settle_all();
-    rt.frame(0.0);
-    let texts: Vec<String> = rt
-        .elements()
-        .iter()
-        .filter_map(|e| e.text.clone())
-        .collect();
-    assert!(
-        texts
-            .iter()
-            .any(|t| t == datazen_ui::i18n::t("conn.connected")),
-        "the opened row reads connected: {texts:?}"
-    );
-    assert!(
-        texts
-            .iter()
-            .any(|t| t == datazen_ui::i18n::t("connWin.home.connections.open")),
-        "the opened row's button says Open: {texts:?}"
-    );
+            .find(|e| e.key.as_deref() == Some("connection-local"))
+            .unwrap();
+        assert_eq!(card.role, "button");
+        assert_eq!(
+            elements
+                .iter()
+                .filter(|e| e.path.starts_with(&card.path) && e.role == "button")
+                .count(),
+            1
+        );
+        for key in [
+            "connWin.home.status.offline",
+            "conn.connected",
+            "connWin.home.connections.open",
+        ] {
+            assert!(!elements.iter().any(|e| e.path.starts_with(&card.path)
+                && e.text.as_deref() == Some(datazen_ui::i18n::t(key))));
+        }
+    }
 }
 
 #[test]

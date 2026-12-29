@@ -2225,9 +2225,9 @@ impl AppState {
                         self.table_read_error = None;
                         self.query_history.reset_context();
                         self.refresh_query_history_if_open();
-                        let from_connections =
-                            matches!(self.active, Section::Connections | Section::Home);
-                        let from_history = from_connections || self.active == Section::SqlLibrary;
+                        let from_connections = matches!(self.active, Section::Connections);
+                        let from_history = from_connections || self.sql_search_open();
+                        self.close_sql_search();
                         self.active = Section::Workspace;
                         if self.native_kv.is_some() {
                             self.tabs = Default::default();
@@ -2280,10 +2280,9 @@ impl AppState {
                     Err(sentence) => {
                         self.finish_history_row_open(generation, &id, false);
                         self.reconcile_failed_kv_open(&id);
-                        self.failed_connection_open =
-                            (matches!(self.active, Section::Connections | Section::Home)
-                                && self.desktop_connection.is_none())
-                            .then(|| (id, sentence.clone()));
+                        self.failed_connection_open = (matches!(self.active, Section::Connections)
+                            && self.desktop_connection.is_none())
+                        .then(|| (id, sentence.clone()));
                         self.desktop_error = Some(sentence);
                     }
                 }

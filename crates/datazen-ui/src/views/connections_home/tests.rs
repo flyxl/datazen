@@ -69,7 +69,7 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
             .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
             .and_then(|element| element.text.as_deref())
     };
-    let connections_title = t("connWin.home.yourConnections");
+    let connections_title = t("hub.frequent");
     let recent_title = t("connWin.home.recentQueries");
     let recent_empty = t("connWin.home.noRecentQueries");
     let new_connection = t("common.newConnection");

@@ -361,7 +361,7 @@ impl AppState {
         match owner {
             Some(owner) => self.connected_global_history_owner().as_ref() == Some(owner),
             None => {
-                matches!(self.active, Section::Home | Section::SqlLibrary)
+                self.sql_search_open()
                     || (self.active == Section::Connections && self.home_slot.is_none())
             }
         }
@@ -396,7 +396,7 @@ impl AppState {
                 name: profile.name,
             })
             .collect();
-        let search = if self.active == Section::SqlLibrary {
+        let search = if self.sql_search_open() {
             self.library_search().to_owned()
         } else {
             String::new()
@@ -1161,9 +1161,12 @@ mod tests {
     #[test]
     fn history_reopens_sql_without_running_it_from_every_entry_point() {
         use datazen_ui_api::{AdapterDelivery, Catalog};
-        for section in [Section::Home, Section::Connections, Section::SqlLibrary] {
+        for section in [Section::Connections, Section::Workspace] {
             let mut state = AppState::default();
             state.active = section;
+            if section == Section::Workspace {
+                state.open_sql_search();
+            }
             let h = &mut state.global_query_history;
             h.vm.open = true;
             h.vm.loading = true;

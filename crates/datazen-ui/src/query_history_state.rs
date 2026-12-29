@@ -242,11 +242,10 @@ impl AppState {
 
     fn invalidate_query_sidebar_drag(&mut self) {
         self.query_sidebar_drag_epoch = self.query_sidebar_drag_epoch.wrapping_add(1);
-        if self
-            .splitter_preview
-            .as_ref()
-            .is_some_and(|(key, _)| key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY)
-        {
+        if self.splitter_preview.as_ref().is_some_and(|(key, _)| {
+            key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY
+                || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY
+        }) {
             self.splitter_preview = None;
         }
     }

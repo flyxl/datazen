@@ -153,7 +153,7 @@ fn section_and_card_keys_are_pinned() {
         "home-conn-card-conn-0",
         "conn-chip-conn-0",
         "conn-meta-conn-0",
-        "conn-status-conn-0",
+        "connection-conn-2",
         "conn-open-conn-0",
         "home-conn-connect-conn-0",
         "connection-new",
@@ -164,12 +164,12 @@ fn section_and_card_keys_are_pinned() {
         assert!(has(&rt, key), "{key} is mounted");
     }
     for (key, icon_size) in [
-        ("conn-open-conn-0", None),
+        ("conn-open-conn-0", Some(16.0)),
         ("conn-connecting-conn-1", Some(14.0)),
-        ("conn-open-conn-2", Some(12.0)),
+        ("conn-open-conn-2", Some(16.0)),
     ] {
         let button = element(&rt, key);
-        assert_eq!((button.radius, button.rect[3]), (9.0, 28.0), "{key}");
+        assert!(!button.focusable, "the whole card owns the action");
         let glyph = rt
             .elements()
             .into_iter()
@@ -180,14 +180,21 @@ fn section_and_card_keys_are_pinned() {
             "{key}"
         );
     }
-    assert!(datazen_ui::icons::ICON_PLAY_FILLED
-        .body
-        .contains(r#"fill="currentColor""#));
+    assert_eq!(datazen_ui::icons::ICON_ARROW_RIGHT.name, "arrow-right");
     let rendered = texts(&rt);
-    for key in [
-        "connWin.home.yourConnections",
+    for label in [
         "connWin.home.status.connected",
-        "conn.connecting",
+        "connWin.home.status.offline",
+        "connWin.home.connections.connect",
+    ] {
+        assert!(!rendered.iter().any(|text| text == t(label)));
+    }
+    assert_eq!(
+        element(&rt, "conn-connecting-conn-1").label.as_deref(),
+        Some(t("conn.connecting"))
+    );
+    for key in [
+        "hub.frequent",
         "common.newConnection",
         "common.importConnections",
     ] {
@@ -320,13 +327,20 @@ fn card_list_fits_both_windows_in_both_palettes() {
             for key in [
                 "connection-new",
                 "import-connections",
-                "conn-open-conn-0",
-                "conn-open-conn-1",
+                "connection-conn-0",
+                "connection-conn-1",
             ] {
                 let button = element(&rt, key);
                 assert_eq!(
                     (button.radius, button.rect[3]),
-                    (9.0, 28.0),
+                    (
+                        9.0,
+                        if key.starts_with("connection-conn") {
+                            60.
+                        } else {
+                            28.
+                        }
+                    ),
                     "{key} dark={dark} {size:?}"
                 );
             }
@@ -360,7 +374,6 @@ fn hovering_cards_and_actions_changes_paint_without_moving_or_connecting() {
         let k = datazen_ui::ui::kit::kit(dark);
         for (key, color) in [
             ("connection-conn-0", k.c.surface_raised),
-            ("conn-open-conn-0", k.c.submit_hover),
             ("connection-new", k.c.submit_hover),
             ("import-connections", k.c.surface_raised),
         ] {
@@ -372,12 +385,12 @@ fn hovering_cards_and_actions_changes_paint_without_moving_or_connecting() {
             rt.frame(0.25);
             assert_eq!(element(&rt, key).rect, before);
             assert!(element(&rt, key).hover > 0.9, "{key}");
-            if key != "connection-conn-0" {
+            {
                 assert_eq!(element(&rt, key).radius, 9.0, "{key} hover");
             }
             assert!(
                 rt.instances.iter().any(|i| {
-                    i.rect == before
+                    i.rect == before.map(f32::round)
                         && i.fill
                             .iter()
                             .zip(color.premul_srgb(1.0))
@@ -393,5 +406,25 @@ fn hovering_cards_and_actions_changes_paint_without_moving_or_connecting() {
             assert_eq!(element(&rt, key).rect, before);
         }
         assert!(rt.state.events.is_empty());
+    }
+}
+
+#[test]
+fn filtering_or_resizing_keeps_short_rows_aligned() {
+    let mut rt = runtime(probe(5), (1200., 720.));
+    for (width, columns) in [(1200., 3), (760., 2), (520., 1), (1200., 3)] {
+        rt.set_viewport((width, 720.), 1.);
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+        let first = element(&rt, "connection-conn-0").rect;
+        let last = element(&rt, "connection-conn-4").rect;
+        let items = (0..5).map(|i| element(&rt, &format!("connection-conn-{i}")).rect);
+        assert_eq!(
+            items.filter(|r| (r[1] - first[1]).abs() < 1.).count(),
+            columns,
+            "width {width}"
+        );
+        assert!(first[2] > 250. && (last[2] - first[2]).abs() < 1.);
     }
 }

@@ -24,6 +24,9 @@ fn card_and_action_open_their_own_connection() {
         ("home-conn-card-local", "connection-local", "local"),
         ("home-conn-connect-replica", "conn-open-replica", "replica"),
     ] {
+        if !has(&rt, target) {
+            click(&mut rt, "rail-connections");
+        }
         assert!(!element(&rt, marker).focusable);
         assert!(element(&rt, marker)
             .path
@@ -70,33 +73,20 @@ fn filter_matches_engine_and_host_but_not_internal_ids() {
     }
 }
 
-/// Status pill and engine chip carry the exact pinned translations per state.
 #[test]
-fn status_pill_and_engine_chip_pin_exact_text() {
+fn connection_card_is_one_action_in_both_states() {
     let mut rt = runtime(true, (1440.0, 816.0), fixtures());
-    let rendered = texts(&rt);
-    assert!(
-        rendered
-            .iter()
-            .any(|x| x == datazen_ui::i18n::t("connWin.home.status.offline")),
-        "offline pill label is exact"
-    );
-    assert!(
-        rendered.iter().any(|x| x == "PostgreSQL"),
-        "engine chip shows the engine label"
-    );
-
-    // An open connection switches the pill text to `conn.connected`.
-    rt.state.desktop_connection = Some("conn-1".to_owned());
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-    assert!(has(&rt, "conn-status-conn-1"), "pill stays keyed when open");
-    assert!(
-        texts(&rt)
-            .iter()
-            .any(|x| x == datazen_ui::i18n::t("conn.connected")),
-        "open pill uses the connected translation"
-    );
+    assert!(texts(&rt).iter().any(|x| x == "PostgreSQL"));
+    for id in [None, Some("conn-1".to_owned())] {
+        rt.state.desktop_connection = id;
+        refresh(&mut rt);
+        assert!(!has(&rt, "conn-status-conn-1"));
+        assert!(element(&rt, "connection-conn-1").focusable);
+        assert!(!element(&rt, "conn-open-conn-1").focusable);
+        for key in ["connWin.home.status.offline", "conn.connected"] {
+            assert!(!texts(&rt).iter().any(|x| x == datazen_ui::i18n::t(key)));
+        }
+    }
 }
 
 /// The copy marker is request-bound: it holds before the deadline, a second

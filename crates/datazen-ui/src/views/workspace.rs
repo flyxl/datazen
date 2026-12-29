@@ -73,8 +73,6 @@ pub(crate) fn poll_workspace_pages(state: &mut AppState, tx: &mut Tx) -> bool {
 
 pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     match state.active {
-        Section::Home => super::hub::home(state, theme, dark),
-        Section::SqlLibrary => super::hub::library(state, theme, dark),
         Section::Connections => connection_list(state, theme, dark),
         Section::Workspace => workspace_body(state, theme, dark, layer),
         Section::WorkspacePages => pages_route::view(state, dark),
@@ -560,7 +558,11 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 .query_tool_view(theme, dark)
                 .unwrap_or_else(|| crate::sql_editor::query_panel(state, theme.text, dark)),
         );
-    let editor = if uses_chart_result && explicit_split {
+    let bottom_history = state.query_sidebar_shows(crate::types::QuerySidebarPanel::History)
+        && !state.query_sidebar_shows(crate::types::QuerySidebarPanel::Favorites);
+    let editor = if bottom_history {
+        editor.grow(1.)
+    } else if uses_chart_result && explicit_split {
         editor
             .h(editor_h.min(query_result_layout::chart_editor_max().unwrap_or(editor_h)))
             .shrink()
@@ -592,7 +594,44 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .child(editor)
         .children(notice);
 
-    if split {
+    if bottom_history {
+        // History temporarily occupies the results area. Keep result tabs and their split untouched.
+        let key = crate::constants::QUERY_HISTORY_HEIGHT_KEY;
+        let max = rune::memo::layout_with("query-main", |rect| {
+            (rect[3] as u32).saturating_sub(QUERY_EDITOR_HEIGHT_MIN + 60)
+        })
+        .unwrap_or(420)
+        .clamp(120, 520);
+        let height = splitter::splitter_size(state, key, 240).clamp(120, max);
+        main = main
+            .child(splitter::splitter_handle_reversed(
+                state,
+                key,
+                splitter::SplitAxis::Horizontal,
+                120,
+                max,
+                240.min(max),
+            ))
+            .child(
+                col()
+                    .key("query-history-dock")
+                    .w_full()
+                    .h(height as f32)
+                    .child(
+                        col()
+                            .key("query-sidebar-pane")
+                            .w_full()
+                            .h_full()
+                            .child(query_sidebar(
+                                state,
+                                theme,
+                                dark,
+                                crate::types::QuerySidebarPanel::History,
+                                false,
+                            )),
+                    ),
+            );
+    } else if split {
         let rendered_editor = (uses_table_result || uses_chart_result)
             .then(|| rune::memo::layout_with("query-editor-pane", |rect| rect[3].round() as u32))
             .flatten()
@@ -709,8 +748,6 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     }
     let panel = if favorites {
         Favorites
-    } else if history {
-        History
     } else if state.query_sidebar_shows(Snippets) {
         Snippets
     } else {
@@ -725,7 +762,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     };
     let width = splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, default_width);
     let pane = pane(panel, width, false);
-    // History and Favorites are right drawers in the original Query tab.
+    // A standalone history panel already occupies the results area.
     // The existing inner Snippets tab remains a saved-only pane.
     let lanes = match panel {
         Favorites | History => lanes

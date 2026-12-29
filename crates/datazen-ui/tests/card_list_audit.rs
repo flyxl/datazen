@@ -56,32 +56,58 @@ fn probe(connections: Vec<ConnectionCardVm>) -> Probe {
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let host = ConnectionCardListHostPort {
-        on_connect: Some(Rc::new(|st: &mut Probe, id: String| st.events.push(Event::Connect(id)))),
+        on_connect: Some(Rc::new(|st: &mut Probe, id: String| {
+            st.events.push(Event::Connect(id))
+        })),
         ..ConnectionCardListHostPort::default()
     };
-    col().w_full().h_full().child(connection_card_list(&s.vm, s.dark, host))
+    col()
+        .w_full()
+        .h_full()
+        .child(connection_card_list(&s.vm, s.dark, host))
 }
 
 fn runtime(p: Probe, size: (f32, f32)) -> Runtime<Probe> {
     let dark = p.dark;
-    let mut rt = Runtime::new(p, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        p,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
-    rt.elements().iter().filter_map(|e| e.text.clone()).collect()
+    rt.elements()
+        .iter()
+        .filter_map(|e| e.text.clone())
+        .collect()
 }
 
 /// React renders `<span>{getDbLabel(databaseType)}</span>` beside the name: the
 /// full engine label ("PostgreSQL"), not a two-letter monogram or nothing.
 #[test]
 fn card_shows_the_full_engine_label() {
-    let rt = runtime(probe(vec![conn("c1", "Orders", "postgresql", Some("db.internal"))]), (1440.0, 816.0));
+    let rt = runtime(
+        probe(vec![conn(
+            "c1",
+            "Orders",
+            "postgresql",
+            Some("db.internal"),
+        )]),
+        (1440.0, 816.0),
+    );
     let rendered = texts(&rt);
     let expected = "PostgreSQL"; // React getDbLabel('postgresql')
     assert!(
@@ -94,8 +120,14 @@ fn card_shows_the_full_engine_label() {
 /// that has NO React data-testid; the port must not expose a connect button.
 #[test]
 fn connecting_card_has_no_connect_testid() {
-    let mut p = probe(vec![conn("c1", "Orders", "postgresql", Some("db.internal"))]);
-    p.vm.active.insert("c1".to_owned(), CardConnectionStatus::Connecting);
+    let mut p = probe(vec![conn(
+        "c1",
+        "Orders",
+        "postgresql",
+        Some("db.internal"),
+    )]);
+    p.vm.active
+        .insert("c1".to_owned(), CardConnectionStatus::Connecting);
     let rt = runtime(p, (1440.0, 816.0));
     assert!(
         !has(&rt, "home-conn-connect-c1"),
@@ -106,12 +138,27 @@ fn connecting_card_has_no_connect_testid() {
 /// The card row is a keyboard-activatable button in React (Enter/Space).
 #[test]
 fn card_keyboard_enter_connects() {
-    let mut rt = runtime(probe(vec![conn("c1", "Orders", "postgresql", Some("db.internal"))]), (1440.0, 816.0));
-    let (x, y) = rt.find("connection-c1").unwrap_or_else(|| panic!("card laid out"));
+    let mut rt = runtime(
+        probe(vec![conn(
+            "c1",
+            "Orders",
+            "postgresql",
+            Some("db.internal"),
+        )]),
+        (1440.0, 816.0),
+    );
+    let (x, y) = rt
+        .find("connection-c1")
+        .unwrap_or_else(|| panic!("card laid out"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    assert_eq!(rt.state.events, [Event::Connect("c1".to_owned())]);
+    rt.state.events.clear();
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
     rt.frame(1.0);
     assert_eq!(rt.state.events, [Event::Connect("c1".to_owned())]);
 }
@@ -122,7 +169,11 @@ fn filter_matches_the_engine_label() {
     let c = conn("c1", "Orders", "postgresql", Some("db.internal"));
     let label = "PostgreSQL"; // React getDbLabel('postgresql')
     let matched = filtered_connections(&[c], &label);
-    assert_eq!(matched.len(), 1, "filtering by {label:?} must match the card");
+    assert_eq!(
+        matched.len(),
+        1,
+        "filtering by {label:?} must match the card"
+    );
 }
 
 /// Long names/groups stay inside both windows in both palettes (rect channel).
@@ -141,7 +192,11 @@ fn long_card_content_fits_both_windows_both_palettes() {
             let mut outside = Vec::new();
             for e in rt.elements() {
                 let r = e.rect;
-                if r[0] < -0.5 || r[1] < -0.5 || r[0] + r[2] > size.0 + 0.5 || r[1] + r[3] > size.1 + 0.5 {
+                if r[0] < -0.5
+                    || r[1] < -0.5
+                    || r[0] + r[2] > size.0 + 0.5
+                    || r[1] + r[3] > size.1 + 0.5
+                {
                     outside.push(format!("{} {:?}", e.key.unwrap_or(e.path), r));
                 }
             }

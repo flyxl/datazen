@@ -25,7 +25,6 @@ pub(in crate::views) fn build(
             groups.entry(id).or_insert(group);
         }
     }
-    let home = state.active == crate::types::Section::Home;
     let metadata: HashMap<_, _> = state
         .native_folders
         .view
@@ -37,12 +36,8 @@ pub(in crate::views) fn build(
         .collect();
     let mut vm = ConnectionCardListVm {
         connections: Vec::with_capacity(connections.len()),
-        filter: if home {
-            TextEdit::default()
-        } else {
-            state.connection_search.clone()
-        },
-        expanded: !home && state.connections_show_all,
+        filter: state.connection_search.clone(),
+        expanded: state.connections_show_all,
         can_import: true,
         ..Default::default()
     };
@@ -79,10 +74,6 @@ pub(in crate::views) fn build(
     }
     let mut host = ConnectionCardListHostPort::<AppState>::default();
     host.on_connect = Some(Rc::new(|state, id| {
-        if state.active != crate::types::Section::Home {
-            state.open_connection(&id);
-            return;
-        }
         if state.connect_loading.is_some() {
             return;
         }
@@ -101,11 +92,7 @@ pub(in crate::views) fn build(
     }));
     host.on_expand = Some(Rc::new(|state, expanded| {
         state.connections_show_all = expanded;
-        if state.active == crate::types::Section::Home {
-            state.connection_search = TextEdit::default();
-            state.select_databases();
-        }
     }));
     host.filter_edit = Some(Rc::new(|state| &mut state.connection_search));
-    ranked_connection_card_list(&vm, dark, host, &state.recent_connection_ids, home)
+    ranked_connection_card_list(&vm, dark, host, &state.recent_connection_ids)
 }

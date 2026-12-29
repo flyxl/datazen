@@ -207,6 +207,29 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                     .min_w(0.0)
                     .truncate(),
             );
+            if state.library_snippets()
+                && state
+                    .query_editor_viewport()
+                    .is_some_and(|v| v.owns_current_query(state))
+            {
+                let sql = snippet.sql.clone();
+                let key = format!("snippet-insert-{index}");
+                let insert = move |s: &mut AppState, tx: &mut rune::Tx| {
+                    if s.library_snippets() && s.insert_in_query(&sql) {
+                        tx.focus(crate::sql_editor::QUERY_EDITOR, false);
+                    }
+                };
+                content = focused_enter(
+                    content
+                        .key(key.clone())
+                        .role("button")
+                        .focusable(true)
+                        .label(snippet.name.clone())
+                        .on_press_tx(insert.clone()),
+                    key,
+                    insert,
+                );
+            }
             list = list.child(
                 row()
                     .key(format!("snippet-row-{index}"))

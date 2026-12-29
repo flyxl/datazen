@@ -47,7 +47,7 @@ pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         kv_connection_home(state, theme, dark)
     } else {
         let connections = state.visible_connections();
-        if connections.is_empty() {
+        if connections.is_empty() && state.tabs.tabs().is_empty() {
             empty_page(state, theme, dark)
         } else {
             landing(state, theme, dark, connections)

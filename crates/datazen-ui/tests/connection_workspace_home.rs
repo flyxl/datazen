@@ -140,7 +140,7 @@ fn landing_keeps_all_react_section_and_action_keys() {
         "home-connections-filter",
         "home-conn-card-conn-1",
         "home-conn-connect-conn-1",
-        "conn-status-conn-1",
+        "conn-open-conn-1",
         "conn-chip-conn-1",
         "home-recent-queries-section",
         "view-all-history-button",
@@ -157,7 +157,7 @@ fn landing_keeps_all_react_section_and_action_keys() {
         texts(&rt).iter().any(|x| x == "datazen --mcp"),
         "the MCP CLI command is shown"
     );
-    for (key, size) in [("conn-chip-conn-1", 34.0), ("conn-badge-postgresql", 22.0)] {
+    for (key, size) in [("conn-chip-conn-1", 30.0), ("conn-badge-postgresql", 22.0)] {
         let badge = element(&rt, key);
         assert!(
             rt.elements().iter().any(|node| {
@@ -202,14 +202,14 @@ fn landing_keeps_all_react_section_and_action_keys() {
 // ---- Cards, filter and paging -------------------------------------------------------------------
 
 #[test]
-fn card_row_and_connect_button_dispatch_open() {
+fn card_body_and_arrow_dispatch_open() {
     // The memory workspace only records a connection after a successful open.
     for target in ["connection-local", "conn-open-local"] {
         let profiles = vec![profile("local", "Local Postgres", "postgres")];
         let mut rt = runtime(true, (1440.0, 816.0), profiles);
         assert!(has(&rt, "home-conn-card-local"));
         assert!(!element(&rt, "home-conn-connect-local").focusable);
-        assert!(element(&rt, target).focusable);
+        assert_eq!(element(&rt, target).focusable, target == "connection-local");
         click(&mut rt, target);
         assert!(
             rt.state.connection_is_open("local"),

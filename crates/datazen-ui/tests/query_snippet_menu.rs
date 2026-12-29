@@ -140,3 +140,22 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
     assert_eq!(rt.state.host_snippets()[0].sql, saved);
     assert!(rt.state.query_result_tabs.is_empty());
 }
+
+#[test]
+fn tab_expands_an_exact_saved_name_as_literal_sql() {
+    let mut rt = runtime();
+    rt.on_key = Some(datazen_ui::app_key);
+    rt.state.workspace.connect("local").unwrap();
+    rt.state.open_query_tab("Draft").unwrap();
+    let sql = "SELECT '${1:literal}';";
+    rt.state
+        .workspace
+        .save_snippet("report.total", sql)
+        .unwrap();
+    rt.frame(0.);
+    click(&mut rt, EDITOR);
+    key(&mut rt, Key::Text("report.total".into()), Mods::default());
+    key(&mut rt, Key::Tab, Mods::default());
+    assert_eq!(rt.state.sql.doc(), sql);
+    assert!(rt.state.query_result_tabs.is_empty());
+}

@@ -147,7 +147,7 @@ impl QuerySidebarDragOwner {
             // accept a Move/Up if it never accepted an owned Down.
             && (matches!(phase, Phase::Down)
                 || state.splitter_preview.as_ref().is_some_and(|(key, _)| {
-                    key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY
+                    key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY
                 }))
     }
 }
@@ -182,7 +182,8 @@ fn splitter_handle_inner(
     // Drag resizes: Down seeds the start, Move previews, Up persists (or the
     // cancel path discards the preview). A reversed handle (right-edge
     // panel) grows when the pointer travels left, so the travel flips.
-    let query_sidebar = key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY;
+    let query_sidebar = key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY
+        || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY;
     let query_owner = query_sidebar
         .then(|| QuerySidebarDragOwner::capture(state))
         .flatten();

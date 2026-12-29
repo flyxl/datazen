@@ -84,15 +84,12 @@ impl AppState {
             self.retire_native_snippet_add();
             self.retire_snippet_delete_confirmation();
         }
-        self.leave_hub(section);
+        self.close_sql_search();
         self.active = section;
-        if entering && section == Section::SqlLibrary {
-            self.enter_sql_library();
-        }
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         self.sync_general_locale_entry();
         self.sync_query_tool_target();
-        if matches!(section, Section::Connections | Section::Home)
+        if matches!(section, Section::Connections)
             || (section == Section::Tools && self.desktop.supports_native_transfer())
         {
             self.sync_desktop_connections();

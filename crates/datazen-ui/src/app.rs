@@ -307,6 +307,14 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if workspace_fallback_keys_blocked(state) || state.toolbar_history_clear_dialog().is_some() {
         return true;
     }
+    if matches!(state.active, Section::Connections | Section::Workspace) {
+        if ev.is_command('f') && ev.mods.shift {
+            state.navigator_hidden = false;
+            state.open_sql_search();
+            tx.focus("hub-search", true);
+            return true;
+        }
+    }
     if query_shortcuts::close_window(state, ev, tx)
         || query_shortcuts::new_query(state, ev, tx)
         || crate::views::shell_menu::shortcut(state, ev, tx)

@@ -15,6 +15,15 @@ pub(crate) mod saved_object_filter;
 
 /// The Navigator toolbar, search, and scrollable connection/catalog tree.
 pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    if state.sql_search_open() {
+        return col()
+            .key("datazen-navigator")
+            .w(state.navigator_width() as f32)
+            .h_full()
+            .min_h(0.)
+            .fill(theme.bg)
+            .child(super::hub::search_panel(state, dark));
+    }
     let vm = navigator_toolbar::NavigatorToolbarVm {
         search_query: state.navigator_filter.clone(),
     };
@@ -71,4 +80,5 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .fill(theme.bg)
         .children(children)
         .child(tree)
+        .child(super::hub::navigator_actions(dark))
 }

@@ -14,12 +14,12 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, Color, El, TextEdit};
+use rune::{col, icon, row, text, El, TextEdit};
 use rune_kit::{headless::Button as HeadlessButton, Button, ButtonVariant, ControlSize};
 
 use crate::components::db_type_badge::driver_badge;
 use crate::i18n::t;
-use crate::icons::{ICON_DOWNLOAD, ICON_LOADER2, ICON_PLAY_FILLED, ICON_PLUS, ICON_SEARCH, ICON_X};
+use crate::icons::{ICON_ARROW_RIGHT, ICON_DOWNLOAD, ICON_LOADER2, ICON_PLUS, ICON_SEARCH, ICON_X};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::views::engine_label;
@@ -145,20 +145,6 @@ pub fn host_port_label(conn: &ConnectionCardVm) -> String {
     }
 }
 
-fn status_pill(status: CardConnectionStatus, dark: bool) -> El {
-    let k = kit(dark);
-    let (label, ink) = match status {
-        CardConnectionStatus::Connected => (t("connWin.home.status.connected"), k.c.success.fg),
-        CardConnectionStatus::Connecting => (t("conn.connecting"), k.c.text_accent),
-        CardConnectionStatus::Offline => (t("connWin.home.status.offline"), k.c.text_muted),
-    };
-    row()
-        .gap(6.0)
-        .center_y()
-        .child(row().w(6.0).h(6.0).radius(3.0).fill(ink))
-        .child(text(label).font(k.ty.text_xsmall).color(ink))
-}
-
 fn card<S: 'static>(
     conn: &ConnectionCardVm,
     status: CardConnectionStatus,
@@ -166,17 +152,6 @@ fn card<S: 'static>(
     host: &ConnectionCardListHostPort<S>,
 ) -> El {
     let k = kit(dark);
-    // The row and its trailing action dispatch the same single request.
-    let connect = |content: El, label: String| {
-        let mut button = HeadlessButton::new(content)
-            .label(label)
-            .press_on_return(false);
-        if let Some(on_connect) = host.on_connect.clone() {
-            let id = conn.id.clone();
-            button = button.on_press(move |s: &mut S| on_connect(s, id.clone()));
-        }
-        button.build()
-    };
     let base = host_port_label(conn);
     let engine = engine_label(&conn.engine);
     let show_engine = base != engine;
@@ -194,18 +169,23 @@ fn card<S: 'static>(
                 .a11y_hidden(),
         )
         .w_full()
+        .radius(crate::ui::BUTTON_RADIUS)
+        .border(1., k.c.border_base)
+        .fill(k.c.surface_base)
+        .focus_ring(2., -2., k.c.border_focus)
+        .hover_border(k.c.border_hover)
         .hover(k.c.surface_raised)
         .hover_group_pointer()
         .cursor(rune::Cursor::Pointer)
-        .min_h(64.0)
+        .h(60.0)
         .px(14.0)
-        .py(11.0)
+        .py(8.0)
         .gap(12.0)
         .center_y()
         .child(driver_badge(
             &conn.engine,
             format!("conn-chip-{}", conn.id),
-            34.0,
+            30.0,
             dark,
         ))
         .child(
@@ -233,73 +213,47 @@ fn card<S: 'static>(
                         ),
                 )
                 .child(
-                    text(meta)
+                    text(meta.clone())
+                        .truncate()
                         .key(format!("conn-meta-{}", conn.id))
                         .font(k.ty.text_xsmall)
                         .color(k.c.text_muted),
                 ),
         )
-        .child(
+        .child(if status == CardConnectionStatus::Connecting {
             row()
-                .key(format!("conn-status-{}", conn.id))
-                .child(status_pill(status, dark)),
-        );
-
-    let row_el = connect(row_el, format!("Connect {}", conn.name));
-    let action = row().h(28.0).radius(crate::ui::BUTTON_RADIUS);
-    if status == CardConnectionStatus::Connecting {
-        return row_el.child(
-            action
                 .key(format!("conn-connecting-{}", conn.id))
-                .w(28.0)
-                .center()
                 .label(t("conn.connecting"))
-                .disabled(true)
-                .opacity(0.6)
-                .child(icon(&ICON_LOADER2, 14.0).color(k.c.text_muted)),
-        );
-    }
-
-    let (label, fill, hover, border, hover_border, ink, glyph) =
-        if status == CardConnectionStatus::Connected {
-            (
-                t("connWin.home.connections.open"),
-                k.c.surface_base,
-                k.c.surface_raised,
-                k.c.border_base,
-                k.c.border_hover,
-                k.c.text_base,
-                col().size(0.0, 0.0),
-            )
+                .child(icon(&ICON_LOADER2, 14.).color(k.c.text_muted))
         } else {
-            (
-                t("connWin.home.connections.connect"),
-                k.c.text_accent,
-                k.c.submit_hover,
-                Color::TRANSPARENT,
-                Color::TRANSPARENT,
-                k.c.text_inverse,
-                icon(&ICON_PLAY_FILLED, 12.0).color(k.c.text_inverse),
-            )
-        };
-    let action = action
-        .key(format!("conn-open-{}", conn.id))
-        .child(
             row()
-                .key(format!("home-conn-connect-{}", conn.id))
-                .a11y_hidden(),
-        )
-        .px(10.0)
-        .gap(6.0)
-        .center_y()
-        .fill(fill)
-        .hover(hover)
-        .border(1.0, border)
-        .hover_border(hover_border)
-        .child(glyph)
-        .child(text(label).font(k.ty.text_xsmall).color(ink));
-    k.apply_hover_motion(row_el)
-        .child(connect(k.apply_hover_motion(action), label.to_owned()))
+                .key(format!("conn-open-{}", conn.id))
+                .child(
+                    row()
+                        .key(format!("home-conn-connect-{}", conn.id))
+                        .a11y_hidden(),
+                )
+                .child(
+                    icon(&ICON_ARROW_RIGHT, 16.)
+                        .color(k.c.text_muted)
+                        .group_color(k.c.text_accent),
+                )
+                .a11y_hidden()
+        });
+    let label = format!(
+        "{} {} · {meta}",
+        t("connWin.home.connections.open"),
+        conn.name
+    );
+    let mut button =
+        HeadlessButton::new(k.apply_hover_motion(row_el).help(label.clone())).label(label);
+    if let Some(on_connect) = host.on_connect.clone() {
+        let id = conn.id.clone();
+        button = button.on_press(move |s: &mut S| on_connect(s, id.clone()));
+    }
+    button
+        .build()
+        .disabled(status == CardConnectionStatus::Connecting)
 }
 
 /// Build the section. `loading` and empty results are honest states, never
@@ -309,7 +263,7 @@ pub fn connection_card_list<S: 'static>(
     dark: bool,
     host: ConnectionCardListHostPort<S>,
 ) -> El {
-    ranked_connection_card_list(vm, dark, host, &[], false)
+    ranked_connection_card_list(vm, dark, host, &[])
 }
 
 pub(crate) fn ranked_connection_card_list<S: 'static>(
@@ -317,7 +271,6 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
     dark: bool,
     host: ConnectionCardListHostPort<S>,
     recent: &[String],
-    home: bool,
 ) -> El {
     let k = kit(dark);
     let mut filtered = ordered(&vm.connections, &vm.filter.text);
@@ -346,16 +299,12 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
         .flex_wrap()
         .center_y()
         .child(
-            text(t(if home {
-                "hub.frequent"
-            } else {
-                "connWin.home.yourConnections"
-            }))
-            .key("connections-section-title")
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
-            .grow(1.0)
-            .min_w(0.0),
+            text(t("hub.frequent"))
+                .key("connections-section-title")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .grow(1.0)
+                .min_w(0.0),
         );
 
     let mut filter_field = TextField::new("home-connections-filter", &vm.filter)
@@ -394,9 +343,7 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
             .h(16.0);
         filter = filter.child(clear);
     }
-    if !home {
-        header = header.child(filter);
-    }
+    header = header.child(filter);
 
     let header_button = |key: &str,
                          marker: &str,
@@ -453,14 +400,33 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
         .gap(10.0)
         .child(header);
 
-    let mut list = col()
-        .key("connections-card-list")
-        .w_full()
-        .radius(12.0)
-        .border(1.0, k.c.border_base);
-    for conn in filtered.iter().take(visible_count) {
-        let status = vm.active.get(&conn.id).copied().unwrap_or_default();
-        list = list.child(card(conn, status, dark, &host));
+    // Use the available content lane, excluding the navigator. Empty slots
+    // keep an incomplete final row aligned when the filter changes.
+    let width = rune::memo::layout_size("connections-card-list").map_or(0., |size| size[0]);
+    let columns = if width >= 920. {
+        3
+    } else if width >= 600. {
+        2
+    } else {
+        1
+    };
+    let mut list = col().key("connections-card-list").w_full().gap(10.);
+    for chunk in filtered[..visible_count].chunks(columns) {
+        let mut line = row().w_full().gap(10.);
+        for conn in chunk {
+            let status = vm.active.get(&conn.id).copied().unwrap_or_default();
+            line = line.child(
+                col()
+                    .w(0.)
+                    .grow(1.)
+                    .min_w(0.)
+                    .child(card(conn, status, dark, &host)),
+            );
+        }
+        for _ in chunk.len()..columns {
+            line = line.child(col().w(0.).grow(1.).a11y_hidden());
+        }
+        list = list.child(line);
     }
     if filtered.is_empty() {
         let mut empty = col()

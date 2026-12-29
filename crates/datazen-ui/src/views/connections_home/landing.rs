@@ -59,7 +59,10 @@ pub(super) fn landing(
         .self_center()
         .gap(if parity_landing { 20.0 } else { 22.0 })
         .child(home_hero(state, theme, dark, &connections, parity_landing));
-    content = content.child(cards::build(state, connections, dark));
+    content = content.children(crate::views::hub::home_activity(state, dark));
+    if !connections.is_empty() {
+        content = content.child(cards::build(state, connections, dark));
+    }
     let recent_queries = recent::recent_queries_card(state, dark);
     let recent_queries = if parity_landing {
         recent_queries.mt(5.0)

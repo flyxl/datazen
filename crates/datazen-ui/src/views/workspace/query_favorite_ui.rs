@@ -39,7 +39,7 @@ struct Lease {
 
 impl Lease {
     fn live(state: &AppState) -> Option<Self> {
-        let editor = if state.active == crate::types::Section::SqlLibrary {
+        let editor = if state.sql_search_open() {
             None
         } else {
             Some(
@@ -59,7 +59,7 @@ impl Lease {
 
     fn current(&self, state: &AppState) -> bool {
         match &self.editor {
-            None => state.active == crate::types::Section::SqlLibrary,
+            None => state.sql_search_open(),
             Some(editor) => editor.owns_current_query(state),
         }
     }
@@ -99,7 +99,7 @@ pub(super) fn scoped(state: &AppState) -> bool {
 }
 
 fn showing(state: &AppState) -> bool {
-    state.active == crate::types::Section::SqlLibrary
+    state.sql_search_open()
         || (state.active == crate::types::Section::Workspace
             && state.query_sidebar_shows(QuerySidebarPanel::Favorites))
 }
@@ -370,7 +370,7 @@ enum Action {
     Copy,
 }
 
-fn can_apply(state: &AppState) -> bool {
+pub(crate) fn can_apply(state: &AppState) -> bool {
     state.session_open()
         && state.can_apply_toolbar_history()
         && state.connect_loading.is_none()
@@ -626,8 +626,8 @@ mod tests {
         assert!(row.saved(&state).is_none());
         assert!(state.query_library_dock_is_open(History));
 
-        // The standalone library owns a fresh read, independent of the editor dock.
-        state.select(crate::types::Section::SqlLibrary);
+        // The navigator search owns a fresh read, independent of the editor dock.
+        state.open_sql_search();
         let library_generation = *jobs.borrow().last().unwrap();
         assert_ne!(third, library_generation);
         deliver(&mut state, third, Ok(response.clone()));

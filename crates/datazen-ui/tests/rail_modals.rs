@@ -4,13 +4,11 @@
 use datazen_ui::test_support::*;
 
 #[test]
-fn the_live_rail_groups_work_and_management_at_both_widths() {
+fn the_live_rail_matches_react_order_and_labels_at_both_widths() {
     use datazen_ui::i18n::t;
 
     let sections = [
-        Section::Home,
         Section::Connections,
-        Section::SqlLibrary,
         Section::Workflows,
         Section::Dashboards,
         Section::WorkspacePages,
@@ -31,17 +29,19 @@ fn the_live_rail_groups_work_and_management_at_both_widths() {
         };
 
         let [x, y, w, h] = item("datazen-rail").rect;
+        let labels = ["数据库", "工作流", "看板", "工作区", "扩展"];
+        assert_eq!(item("rail-settings").label.as_deref(), Some("设置"));
         assert_eq!(w, width);
         for (index, section) in sections.iter().enumerate() {
             let id = format!("rail-{}", section.key());
             let button = item(&id);
-            let top = if *section == Section::Wapps {
-                y + h - 120.0
-            } else {
-                y + index as f32 * 40.0
-            };
+            let top = y + index as f32 * 40.0;
+            assert_eq!(button.label.as_deref(), Some(labels[index]));
             assert_eq!(button.rect, [x, top, w - 1.0, 40.0]);
             let label_id = format!("{id}-label");
+            if expanded {
+                assert_eq!(item(&label_id).rect[0], x + 12.0 + 16.0 + 10.0);
+            }
             assert_eq!(
                 elements
                     .iter()
@@ -69,11 +69,6 @@ fn the_rail_icons_are_the_react_lucide_set() {
     // The rail draws React-aligned lucide icons for the primary sections and
     // the toggle (WorkspaceModeSidebar: Database/Workflow/Gauge/LayoutGrid/
     // Puzzle/Settings/PanelLeft*). Tools keeps its wrench icon.
-    assert_eq!(datazen_ui::icons::section_icon(Section::Home).name, "home");
-    assert_eq!(
-        datazen_ui::icons::section_icon(Section::SqlLibrary).name,
-        "book-open"
-    );
     assert_eq!(
         datazen_ui::icons::section_icon(Section::Connections).name,
         "database"
