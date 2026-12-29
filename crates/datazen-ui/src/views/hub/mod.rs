@@ -18,14 +18,6 @@ use rune::{col, icon, row, text, El, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant};
 use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
-// A visual link to the navigator, never an inferred production/safety classification.
-pub(crate) fn connection_ink(id: &str, dark: bool) -> rune::Color {
-    let index = id
-        .bytes()
-        .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
-    rune::tok::accent(index, dark)
-}
-
 #[derive(Default)]
 pub(crate) struct Hub {
     visits: Vec<u32>,

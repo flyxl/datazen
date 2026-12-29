@@ -388,10 +388,7 @@ fn tab_strip_internal(
             .filter(|_| view.is_some())
             .map(crate::ui::theme::colors);
         let underline = if selected {
-            state
-                .resource_owner(tab)
-                .map(|id| super::hub::connection_ink(id, dark.unwrap_or(false)))
-                .unwrap_or_else(|| crate::ui::theme::accent(dark.unwrap_or(false)))
+            crate::ui::theme::accent(dark.unwrap_or(false))
         } else {
             Color::TRANSPARENT
         };

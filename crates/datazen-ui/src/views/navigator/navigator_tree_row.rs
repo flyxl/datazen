@@ -226,14 +226,6 @@ pub fn navigator_tree_row<S: 'static>(vm: &RowVm, dark: bool, host: &TreeRowHost
                 .hover_group_pointer()
                 .focus_selected(*is_selected)
                 .child(marker("data-conn-item"));
-            el = el.child(
-                row()
-                    .absolute(0.0, 0.0)
-                    .w(if *is_selected { 3.0 } else { 2.0 })
-                    .h_full()
-                    .fill(crate::views::hub::connection_ink(id, dark))
-                    .a11y_hidden(),
-            );
             if *drop_before {
                 el = el.child(
                     row()

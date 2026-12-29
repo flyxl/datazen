@@ -311,19 +311,7 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
                 Ok(None) => t("hub.target").replace("{name}", &profile.name),
                 Err(()) => t("hub.noSession").to_owned(),
             };
-            body = body.child(
-                row()
-                    .key("hub-current-target")
-                    .gap(8.)
-                    .center_y()
-                    .child(
-                        col()
-                            .size(8., 8.)
-                            .radius(4.)
-                            .fill(connection_ink(&owner, dark)),
-                    )
-                    .child(hint(&target, dark).min_w(0.).shrink()),
-            );
+            body = body.child(hint(&target, dark).key("hub-current-target").min_w(0.));
         }
     }
     if let Some(error) = state.hub.error {
